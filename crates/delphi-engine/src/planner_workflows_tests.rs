@@ -1,17 +1,22 @@
 //! `specs/058` §24.15 item 20(b), slice E4-S2 part 2a: the parity gate's workflow tests (AC-E4-16).
 //!
-//! Each workflow is a scripted operator session against the engine, with a scripted model. It counts the operator's steps (one
-//! message, one click or one keyed action each) and checks that the outcome reaches the operator. The file uses only APIs that exist
-//! on `main`, so the same file runs at the pinned `main` revision to record the baseline:
+//! Each workflow is a scripted operator session against the engine, with a scripted model. [`Session`] counts the operator's actions
+//! as they are taken (one message, one click or one keyed action each), and each run records where the child's report went: into a
+//! planner request (the planner read it, and can tell the operator), or into the operator's display block. The scripted planner never
+//! quotes the report, so neither can come from the script.
+//!
+//! The file uses only APIs that exist on `main`, so the same file runs at the pinned `main` revision to record the baseline:
 //!
 //! ```sh
 //! PLANNER_WORKFLOWS_RECORD=/tmp/main.json cargo test -p delphi-engine --lib planner_workflows
 //! ```
 //!
-//! The recorded baseline is `planner_workflows_main.json` beside this file (revision and command inside). On the branch each test
-//! asserts its step count is at most `main`'s and that the outcome still reaches the operator.
+//! Record mode writes the whole fixture (revision, command, date and every workflow); `planner_workflows_main.json` beside this file
+//! is that output, copied unedited. On the branch each test asserts: no more operator actions than `main`; the report reached the
+//! operator; it is inside the display block; and it is in none of the planner's requests.
 //!
-//! W1 ("do what you just suggested") needs the triage span and "do N", which arrive in part 2c.
+//! W1 ("do what you just suggested") needs the triage span and "do N", which arrive in part 2c. W4 (a Council) is not a planner path
+//! (below), and its test records the attended turn's tool set, which `planner_parity_tests` checks the table's `main` column against.
 
 use crate::model::Step;
 use crate::testkit::{setup, Fx};
@@ -19,94 +24,123 @@ use serde_json::{json, Value};
 
 /// A file the test workspace holds at `L0`: the stand-in for untrusted material (an inbox message, a fetched page, a named item).
 const UNTRUSTED: &str = "@project/app/vendor/x.js";
+/// What the operator's display block opens with on the branch (`planner_inputs::display_block`).
+const DISPLAY: &str = "untrusted, L";
+/// The scripted planner's requests: its first turn, and its turn after the child (two child turns between).
+const PLANNER_REQUESTS: [usize; 2] = [0, 3];
 
 async fn one_at_a_time() -> tokio::sync::MutexGuard<'static, ()> {
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     ONE.lock().await
 }
 
-/// What a workflow run gives: the operator's steps and whether the outcome reached them.
-struct Run {
-    steps: u32,
-    reached: bool,
+/// An operator at the console: every action they take is counted.
+struct Session<'a> {
+    f: &'a Fx,
+    actions: u32,
+    read: String,
 }
 
-/// One operator message to the attended chat turn; the outcome reached the operator if `mark` is in what they read.
-async fn chat(f: &Fx, prompt: &str, mark: &str) -> Run {
-    let out = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", prompt).await.unwrap();
-    Run { steps: 1, reached: out.text.contains(mark) }
+impl<'a> Session<'a> {
+    fn new(f: &'a Fx) -> Self {
+        Session { f, actions: 0, read: String::new() }
+    }
+
+    /// One message to the attended chat turn; what the operator reads is appended.
+    async fn say(&mut self, prompt: &str) {
+        self.actions += 1;
+        let out = self.f.engine.run_task_attended(&self.f.m, self.f.m.next_task_id(), "orchestrator", prompt).await.unwrap();
+        self.read.push_str(&out.text);
+    }
+
+    /// Where `mark` went.
+    fn run(&self, mark: &str) -> Value {
+        let bodies: Vec<String> = self.f.model.requests().iter().map(|r| r.body.to_string()).collect();
+        let planner_read = PLANNER_REQUESTS.iter().any(|i| bodies.get(*i).is_some_and(|b| b.contains(mark)));
+        let display = self.read.find(DISPLAY).is_some_and(|at| self.read[at..].contains(mark));
+        json!({"actions": self.actions, "planner_read": planner_read, "display": display, "reached": planner_read || display})
+    }
 }
 
 /// Record (`PLANNER_WORKFLOWS_RECORD` set) or check against the `main` fixture.
-fn settle(name: &str, run: &Run) {
-    assert!(run.reached, "{name}: the outcome did not reach the operator");
+fn settle(name: &str, run: Value) {
     if let Ok(path) = std::env::var("PLANNER_WORKFLOWS_RECORD") {
         let mut all: Value = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| json!({}));
-        all[name] = json!({"steps": run.steps, "reached": run.reached});
-        std::fs::write(&path, serde_json::to_string_pretty(&all).unwrap()).unwrap();
+        let rev = std::process::Command::new("git").args(["rev-parse", "--short=9", "HEAD"]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        all["revision"] = json!(rev);
+        all["command"] = json!("PLANNER_WORKFLOWS_RECORD=<file> cargo test -p delphi-engine --lib planner_workflows");
+        all["workflows"][name] = run;
+        std::fs::write(&path, serde_json::to_string_pretty(&all).unwrap() + "\n").unwrap();
         return;
     }
-    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/planner_workflows_main.json")).expect("the main fixture")).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!("planner_workflows_main.json")).unwrap();
     let main = &fixture["workflows"][name];
-    assert_eq!(main["reached"], true, "{name}: main's baseline must have reached the operator");
-    assert!(u64::from(run.steps) <= main["steps"].as_u64().expect("main steps"), "{name}: {} steps here, {} on main", run.steps, main["steps"]);
+    assert_eq!(main["reached"], true, "{name}: on main the report reached the operator (through the planner)");
+    assert!(run["actions"].as_u64() <= main["actions"].as_u64(), "{name}: {} operator actions here, {} on main", run["actions"], main["actions"]);
+    assert_eq!(run["reached"], true, "{name}: the report did not reach the operator: {run}");
+    assert_eq!(run["display"], true, "{name}: the report is not in the display block: {run}");
+    assert_eq!(run["planner_read"], false, "{name}: the planner read a report below the threshold: {run}");
 }
 
-/// The planner dispatches `role`, the child reads the untrusted item and reports `mark`, the planner replies. The scripted planner
-/// quotes the report as a real one would on `main`, where it reads the report; on the branch it doesn't read it, and the operator's
-/// display carries it instead.
+/// The planner dispatches `role`, the child reads the untrusted item and reports `mark`, the planner closes its turn. The planner
+/// never repeats the report.
 fn dispatch_reading(role: &str, objective: &str, mark: &str) -> Vec<Step> {
     vec![
         Step::tool("d1", "dispatch_agent", json!({"role": role, "objective": objective, "pointers": [{"uri": UNTRUSTED, "reason": "the item"}]})),
         Step::tool("r1", "read_file", json!({"path": UNTRUSTED})),
         Step::text(mark),
-        Step::text(&format!("The {role} reported: {mark}")),
+        Step::text("Done."),
     ]
+}
+
+async fn workflow(name: &str, role: &str, objective: &str, prompt: &str, mark: &str) {
+    let _one = one_at_a_time().await;
+    let f = setup(dispatch_reading(role, objective, mark), 5.0, |_| {});
+    let mut s = Session::new(&f);
+    s.say(prompt).await;
+    settle(name, s.run(mark));
 }
 
 /// specs/058 AC-E4-16, workflow W2: "send that to the architect" for an item the operator names.
 #[tokio::test(flavor = "multi_thread")]
 async fn workflow_w2_send_a_named_item_to_the_architect() {
-    let _one = one_at_a_time().await;
-    let mark = "W2-ARCHITECT-REPORT";
-    let f = setup(dispatch_reading("architect", "Review the item the operator named", mark), 5.0, |_| {});
-    let run = chat(&f, &format!("send {UNTRUSTED} to the architect"), mark).await;
-    settle("w2_send_to_architect", &run);
+    workflow("w2_send_to_architect", "architect", "Review the item the operator named", &format!("send {UNTRUSTED} to the architect"), "W2-ARCHITECT-REPORT").await;
 }
 
 /// specs/058 AC-E4-16, workflow W3: "look at my inbox and tell me what needs the strategist".
 #[tokio::test(flavor = "multi_thread")]
 async fn workflow_w3_inbox_items_for_the_strategist() {
-    let _one = one_at_a_time().await;
-    let mark = "W3-INBOX-ITEM-2-NEEDS-STRATEGIST";
-    let f = setup(dispatch_reading("assistant", "Read the operator's inbox and say which items need the strategist", mark), 5.0, |_| {});
-    let run = chat(&f, "look at my inbox and tell me what needs the strategist", mark).await;
-    settle("w3_inbox_for_strategist", &run);
+    workflow("w3_inbox_for_strategist", "assistant", "Read the operator's inbox and say which items need the strategist", "look at my inbox and tell me what needs the strategist", "W3-INBOX-ITEM-2-NEEDS-STRATEGIST").await;
+}
+
+/// specs/058 AC-E4-16, workflow W5: "relay this to the messenger". `dispatch_agent` can target the messenger (the default fleet is
+/// every role), so this is a real run: the messenger reads the item and drafts.
+#[tokio::test(flavor = "multi_thread")]
+async fn workflow_w5_relay_an_item_to_the_messenger() {
+    workflow("w5_relay_to_messenger", "messenger", "Draft a relay of the item the operator named", &format!("relay {UNTRUSTED} to the messenger"), "W5-MESSENGER-DRAFT").await;
 }
 
 /// specs/058 AC-E4-16, workflow W6: "research this URL", with a URL the operator typed. The child's fetch is stood in for by a read
 /// of the `L0` file (the test workspace has no network); what matters is that the child ends below the threshold.
 #[tokio::test(flavor = "multi_thread")]
 async fn workflow_w6_research_a_typed_url() {
-    let _one = one_at_a_time().await;
-    let mark = "W6-SCOUT-FOUND";
-    let f = setup(dispatch_reading("scout", "Research https://example.org/osprey-survey and report what it says", mark), 5.0, |_| {});
-    let run = chat(&f, "research https://example.org/osprey-survey", mark).await;
-    settle("w6_research_typed_url", &run);
+    workflow("w6_research_typed_url", "scout", "Research https://example.org/osprey-survey and report what it says", "research https://example.org/osprey-survey", "W6-SCOUT-FOUND").await;
 }
 
-/// specs/058 AC-E4-16, workflows W4 ("convene a Council on this item") and W5 ("relay this to the messenger"). The attended chat
-/// turn holds no Council and no relay tool, on `main` or here (`planner_parity` rows): the operator convenes a Council by its own
-/// command, and a relay is a host tool. Part 2a changes neither path. This test pins that the planner's tool set offers neither, so
-/// the operator's step count for both is `main`'s by construction. Their end-to-end runs land with part 2b's display actions.
+/// specs/058 AC-E4-16, workflow W4 ("convene a Council on this item"): the attended chat turn holds no Council tool, on `main` or
+/// here; the operator convenes a Council by its own command, which part 2a does not touch. This pins only that the planner is not
+/// offered one; it makes no step-count claim.
 #[tokio::test(flavor = "multi_thread")]
-async fn workflow_w4_w5_council_and_relay_are_not_planner_paths_on_main_or_here() {
+async fn workflow_w4_a_council_is_not_a_planner_path() {
     let _one = one_at_a_time().await;
     let f = setup(vec![Step::text("ok")], 5.0, |_| {});
-    let out = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", "convene a Council on this item, then relay it to the messenger").await.unwrap();
-    assert_eq!(out.status, crate::engine::Status::Done);
+    Session::new(&f).say("convene a Council on this item").await;
     let names: Vec<String> = f.model.requests()[0].body["tools"].as_array().map(|t| t.iter().filter_map(|d| d["name"].as_str().map(String::from)).collect()).unwrap_or_default();
-    assert!(!names.iter().any(|n| n.contains("council") || n.contains("relay")), "{names:?}");
-    settle("w4_council", &Run { steps: 1, reached: true });
-    settle("w5_relay", &Run { steps: 1, reached: true });
+    assert!(!names.is_empty() && !names.iter().any(|n| n.contains("council")), "{names:?}");
+    // The attended turn's tool set, recorded with the baseline: `planner_parity_tests` checks the table's `main` column against it.
+    if let Ok(path) = std::env::var("PLANNER_WORKFLOWS_RECORD") {
+        let mut all: Value = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| json!({}));
+        all["tools"] = json!(names);
+        std::fs::write(&path, serde_json::to_string_pretty(&all).unwrap() + "\n").unwrap();
+    }
 }

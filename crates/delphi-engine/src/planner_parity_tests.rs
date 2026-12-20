@@ -16,3 +16,14 @@ async fn planner_tool_table_matches_the_live_turn_and_every_difference_is_traced
     assert!(untraced().is_empty(), "untraced differences: {:?}", untraced());
     assert!(markdown().lines().count() == ROWS.len() + 2);
 }
+
+/// specs/058 AC-E4-16 (tools): the table's `main` column equals the tool set recorded on `main` at the pinned revision (the workflow
+/// fixture, written by `planner_workflows_tests` in record mode), in order.
+#[test]
+fn the_main_column_is_the_tool_set_recorded_on_main() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!("planner_workflows_main.json")).unwrap();
+    let recorded: Vec<&str> = fixture["tools"].as_array().expect("the fixture records main's tools").iter().filter_map(|t| t.as_str()).collect();
+    let main: Vec<&str> = ROWS.iter().filter(|r| r.main).map(|r| r.tool).collect();
+    assert_eq!(main, recorded, "the main column drifted from the recorded main tool set");
+    assert!(fixture["revision"].as_str().is_some_and(|r| r.starts_with(crate::planner_parity::MAIN_REVISION) || crate::planner_parity::MAIN_REVISION.starts_with(r)), "recorded at the pinned revision");
+}

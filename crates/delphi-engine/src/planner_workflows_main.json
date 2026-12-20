@@ -1,27 +1,67 @@
 {
+  "command": "PLANNER_WORKFLOWS_RECORD=<file> cargo test -p delphi-engine --lib planner_workflows",
   "revision": "1e23800a9",
-  "command": "PLANNER_WORKFLOWS_RECORD=<file> cargo test -p delphi-engine --lib planner_workflows (this file's tests, copied onto main at the revision)",
-  "recorded": "2026-12-19",
+  "tools": [
+    "read_file",
+    "read_doc",
+    "list_dir",
+    "search",
+    "check",
+    "write_file",
+    "name_thread",
+    "raise_decision",
+    "record_change",
+    "note",
+    "suggest_rule",
+    "kb_search",
+    "recall_memory",
+    "xenia_search",
+    "xenia_help",
+    "external_available",
+    "request_research",
+    "inspect_system",
+    "propose_admin_action",
+    "request_test_authorization",
+    "write_archive",
+    "write_html",
+    "write_chart",
+    "write_report",
+    "write_deck",
+    "write_sheet",
+    "write_diagram",
+    "record_finding",
+    "flag_wrong",
+    "ratify_fact",
+    "validate_claims",
+    "dispatch_agent",
+    "timer",
+    "change_setting",
+    "read_untrusted"
+  ],
   "workflows": {
     "w2_send_to_architect": {
-      "reached": true,
-      "steps": 1
+      "actions": 1,
+      "display": false,
+      "planner_read": true,
+      "reached": true
     },
     "w3_inbox_for_strategist": {
-      "reached": true,
-      "steps": 1
+      "actions": 1,
+      "display": false,
+      "planner_read": true,
+      "reached": true
     },
-    "w4_council": {
-      "reached": true,
-      "steps": 1
-    },
-    "w5_relay": {
-      "reached": true,
-      "steps": 1
+    "w5_relay_to_messenger": {
+      "actions": 1,
+      "display": false,
+      "planner_read": true,
+      "reached": true
     },
     "w6_research_typed_url": {
-      "reached": true,
-      "steps": 1
+      "actions": 1,
+      "display": false,
+      "planner_read": true,
+      "reached": true
     }
   }
 }

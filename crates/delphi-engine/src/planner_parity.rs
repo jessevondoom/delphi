@@ -3,7 +3,8 @@
 //! Every tool the orchestrator's attended chat turn holds on `main` (pinned below, which already carries E2) and after E4 on this
 //! branch, in the test workspace's configuration (no connectors, no worktree, no grant). A difference between the two columns must
 //! carry a trace to §24.13 rule 1 or to a numbered narrowing of item 20; `planner_parity_tests` fails on an untraced difference and
-//! on any drift between the live turn and the `branch` column. Part 2a changes no tool.
+//! on any drift between the live turn and the `branch` column, and on any drift between the `main` column and the tool set recorded on
+//! `main` (`planner_workflows_main.json`). Part 2a changes no tool.
 
 /// The `main` revision the `main` column was read at.
 pub const MAIN_REVISION: &str = "1e23800a9";
