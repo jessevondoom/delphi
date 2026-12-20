@@ -490,7 +490,12 @@ pub fn card_input(line: &str) -> Input {
         "s" | "/s" => Input::Answer(Decision::AllowSession),
         "" | "n" | "no" | "/n" => Input::Answer(Decision::Deny),
         "d" | "/d" => Input::Answer(Decision::View),
-        _ => parse_input(line),
+        _ => match parse_input(line) {
+            // The exact matcher above is the only way a line answers a card: a legacy alias or a slash command with trailing text
+            // (`/yes`, `/approve y`, `/y now`) answers nothing.
+            Input::Answer(_) => Input::Unknown("a card is answered by exactly y, a, s, n or d; send other text with a leading \\".into()),
+            other => other,
+        },
     }
 }
 
@@ -1625,10 +1630,12 @@ impl Shared {
     fn print(&self, f: impl FnOnce(&mut Screen) -> Option<String>) {
         let mut screen = self.screen.lock().unwrap();
         if let Some(s) = f(&mut screen).filter(|s| !s.is_empty()) {
-            say(&s);
+            let shown = say_checked(&s);
             screen.printed(&s);
-            // The prompt is on the screen: discard what was typed before it, and again when its focus guard ends.
-            if let (Some(g), Some(r)) = (screen.arm.take(), self.reader.get()) {
+            // The prompt is on the screen: discard what was typed before it, and again when its focus guard ends. Only when it was
+            // written and flushed without error, to the terminal that is also standard input (`specs/058` §27.3 item 3).
+            let arm = screen.arm.take();
+            if let (Some(g), Some(r), true) = (arm, self.reader.get(), shown && stdio_same_tty()) {
                 r.arm(g);
             }
         }
@@ -1812,14 +1819,35 @@ fn emit(o: Out) {
 /// Everything that reaches the screen passes through here: text from models and tools is stripped of terminal
 /// control sequences first, so it can neither move the cursor nor forge the pinned block.
 pub fn say(s: &str) {
+    say_checked(s);
+}
+
+/// [`say`], reporting whether the text was written and flushed without error.
+fn say_checked(s: &str) -> bool {
     let clean = delphi_engine::observe::sanitize(s);
     if let Some(tx) = SINK.lock().unwrap().as_ref() {
-        let _ = tx.send(Out::Text(clean));
-        return;
+        return tx.send(Out::Text(clean)).is_ok();
     }
     let mut out = std::io::stdout().lock();
-    let _ = out.write_all(clean.as_bytes());
-    let _ = out.flush();
+    out.write_all(clean.as_bytes()).and_then(|_| out.flush()).is_ok()
+}
+
+/// Standard input and standard output are one terminal device: both are terminals with the same device number, so what is printed is
+/// what the operator reads the answer against.
+pub(crate) fn stdio_same_tty() -> bool {
+    same_terminal(0, 1)
+}
+
+/// Descriptors `a` and `b` are both terminals and the same device.
+fn same_terminal(a: i32, b: i32) -> bool {
+    // SAFETY: isatty and fstat only inspect the descriptors; the stat structs are plain-data out parameters.
+    unsafe {
+        if libc::isatty(a) != 1 || libc::isatty(b) != 1 {
+            return false;
+        }
+        let (mut x, mut y): (libc::stat, libc::stat) = (std::mem::zeroed(), std::mem::zeroed());
+        libc::fstat(a, &mut x) == 0 && libc::fstat(b, &mut y) == 0 && x.st_rdev == y.st_rdev && (x.st_mode & libc::S_IFMT) == libc::S_IFCHR && (y.st_mode & libc::S_IFMT) == libc::S_IFCHR
+    }
 }
 
 /// This executable: the daemon is `delphi __core --daemon …`, so there is nothing else to find.
@@ -2370,8 +2398,7 @@ impl Session {
             Usable::FlushFailed => return self.shared.say(&format!("the terminal's pending input could not be cleared, so no answer is taken from it: {app}\n")),
         }
         // stdout is part of the terminal evidence: an answer whose card went to a file or pipe was not seen by anyone
-        // SAFETY: isatty only inspects descriptor 1.
-        let out_tty = unsafe { libc::isatty(1) == 1 };
+        let out_tty = stdio_same_tty();
         let obs = LineObs { cooked: true, own_tty: out_tty && self.opened_tty.is_some() && self.opened_tty == tty_name(), paste_observable: false, pasted: false, read_after_guard: true };
         let (env, parents) = (std::env::vars().map(|(k, _)| k).collect::<Vec<_>>(), parent_names());
         if let Some(why) = relay_refusal(&env, parents.as_deref(), &obs) {
@@ -3582,6 +3609,34 @@ mod tests {
         assert!(answer_refusal(&card, Decision::Allow, true, read_before).unwrap().contains("ignored"));
         assert!(answer_refusal(&card, Decision::Deny, true, shown + Duration::from_millis(100)).is_some());
         assert_eq!(answer_refusal(&card, Decision::Allow, true, shown + FOCUS_GUARD), None);
+    }
+
+    #[test]
+    fn an_answer_needs_stdin_and_stdout_on_one_terminal() {
+        let (mut m1, mut s1, mut m2, mut s2) = (0, 0, 0, 0);
+        let mut p = [0; 2];
+        // SAFETY: plain libc calls on descriptors this test opens and closes.
+        unsafe {
+            assert_eq!(libc::openpty(&mut m1, &mut s1, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()), 0);
+            assert_eq!(libc::openpty(&mut m2, &mut s2, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()), 0);
+            assert_eq!(libc::pipe(p.as_mut_ptr()), 0);
+            let s1b = libc::dup(s1);
+            assert!(same_terminal(s1, s1b), "one terminal, two descriptors");
+            assert!(!same_terminal(s1, s2), "two terminals");
+            assert!(!same_terminal(s1, p[1]), "a terminal and a pipe");
+            assert!(!same_terminal(p[0], p[1]), "two pipe ends");
+            for fd in [m1, s1, m2, s2, p[0], p[1], s1b] {
+                libc::close(fd);
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_exact_matcher_answers_a_card() {
+        for l in ["/yes", "/approve y", "/approve n", "/y now", "/n please", "/always", "/session", "/diff", "/d x", "/s later"] {
+            assert!(!matches!(card_input(l), Input::Answer(_)), "{l:?} answers nothing");
+        }
+        assert_eq!(card_input(" /Y "), Input::Answer(Decision::Allow));
     }
 
     #[test]

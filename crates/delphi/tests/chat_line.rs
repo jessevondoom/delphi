@@ -534,7 +534,9 @@ fn spec_146_ac_4_no_card_is_answered_from_a_pipe() {
     let (code, all) = p.finish();
     assert_eq!(code, 0, "{all}");
     assert!(!all.contains(": approved") && !all.contains("allow? y = allow"), "{all}");
-    assert_eq!(all.matches("no card is answered from a pipe").count(), 4, "{all}");
+    // `/approve y` is no answer at all, not even a refused one (the exact matcher is the only way a line answers a card)
+    assert_eq!(all.matches("no card is answered from a pipe").count(), 3, "{all}");
+    assert_eq!(all.matches("a card is answered by exactly y, a, s, n or d").count(), 1, "{all}");
     assert!(!e.ws.join("team/specs/009-line.md").exists());
 }
 
