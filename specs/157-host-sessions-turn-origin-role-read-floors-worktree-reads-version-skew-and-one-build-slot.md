@@ -4,7 +4,7 @@ title: "157: Host sessions: who is speaking, who wrote it, reading branches, and
 author: architect
 timestamp: "2026-12-20T00:00:00Z"
 status: draft
-reviewed_by: []   # history: cross-family red-team reads t_0017 to t_0021, t_0024, t_0027, t_0029, t_0031 and t_0033 read revisions 1 to 6c, and Council t_0022 held approval of revision 5a. Revision 7 replaces that design, so none of them covers it. t_0035 read revision 7 (changes, no P0); revision 7a answers it. A cross-family red-team re-read of revision 7a is required before approval (specs/153). The entries of reviewed_by name committed review records; a waiver is never one of them (§12)
+reviewed_by: []   # history: cross-family red-team reads t_0017 to t_0021, t_0024, t_0027, t_0029, t_0031 and t_0033 read revisions 1 to 6c, and Council t_0022 held approval of revision 5a. Revision 7 replaces that design, so none of them covers it. t_0035 read revision 7 (changes, no P0); revision 7a answers it. t_0038 read revision 7a (changes, no P0); revision 7b answers it. A cross-family red-team re-read of revision 7b is required before approval (specs/153). The entries of reviewed_by name committed review records; a waiver is never one of them (§12)
 source_type: internal_generated
 confidence: low   # code paths are cited from the specs that own them, not read in code; host behaviour is from one host and one plugin release
 source_mission: 2026-12-19-host-parity
@@ -28,6 +28,14 @@ tags: [spec, hosts, hooks, workers, tools, attribution, version-skew]
 > - the write grant is future work (§3, OD-1).
 >
 > On a host whose hook input carries no version, every turn is now `unknown`. Typed mentions still work there, through the neutral line.
+>
+> **Revision 7b answers t_0038** (no P0). It was weighed with the premise check: where a finding would make Delphi stricter than the host for the same actor, it states a residual or an exception instead of adding mechanism.
+> - the tools are offered only to roles whose worker reads the project, and `grant_unknown` is a declared exception to exact parity (§4 item 5);
+> - a named supported git version, a wider promisor check before any call, and a residual for hosts without a sandbox (§4 item 2);
+> - one call in flight per caller, and a memory residual (§4 item 4);
+> - selectorless working-tree bytes are labelled as such (§4 item 6);
+> - the deadline is stated as 10.3 s (§4 item 4);
+> - skew advice is given per case (§5 item 2).
 
 ## 1. Scope and objectives
 
@@ -142,7 +150,8 @@ tags: [spec, hosts, hooks, workers, tools, attribution, version-skew]
    - Overrides: `--no-pager`, `--no-optional-locks`, `-c core.fsmonitor=false`, `-c core.hooksPath=` set to an empty directory, `-c diff.external=`, `-c gc.auto=0`, `-c maintenance.auto=false`, `-c protocol.allow=never`, `--no-ext-diff`, `--no-textconv`.
    - The environment is cleared of `GIT_*` variables, then `GIT_TERMINAL_PROMPT=0` and `GIT_NO_LAZY_FETCH=1` are set, and `-c credential.helper=` is added.
    - **Subprocess policy.** The only program Delphi starts is `git`, by absolute path. Git may run its own built-in subcommands. Any other program (a helper, pager, remote helper, ssh, filter or hook) is a failure.
-   - **No fetch and no write, or no call.** Lazy fetching on partial clones is disabled by `GIT_NO_LAZY_FETCH`. A git older than the first release that honours it gets `unsupported_git` for a repository with a promisor remote (`extensions.partialClone`), and no call is made. Where the host already provides a subprocess sandbox, the tools run inside it; Delphi adds none of its own.
+   - **No fetch and no write, or no call.** The supported git is 2.44 or later, the release this spec takes as the first to honour `GIT_NO_LAZY_FETCH`; F2's first task confirms that against git's release notes and corrects the number if needed. On any older git, a repository that can lazy-fetch gets `unsupported_git` before any git call, resolution included. A repository can lazy-fetch when it has `extensions.partialClone`, any `remote.*.promisor`, any `remote.*.partialclonefilter`, or a `.promisor` pack file. An ordinary repository works on any git the project already supports. Where the host already provides a subprocess sandbox, the tools run inside it; Delphi adds none of its own.
+   - **Stated residual, without a host sandbox.** The policy relies on git honouring the overrides. A violation is found by the tests of AC-10, not prevented at runtime. That is the same exposure as the host session running its own git in the same repository.
    - Revisions follow `--end-of-options`, and paths follow `--` (item 3 defines the operands).
    - A helper, fetch or write found despite this is a bug. The tools are withdrawn on that git version until an override closes it (§7).
 3. **Targets and operands.** An optional `worktree`, which must be registered in the project's common directory, or an optional `branch`, never both (`ambiguous_target`). Anything outside the project is `not_of_project`. Operands, per tool:
@@ -152,18 +161,20 @@ tags: [spec, hosts, hooks, workers, tools, attribution, version-skew]
 
    Each operand is one revision. Expressions such as `HEAD~2` are allowed, but an operand must resolve to exactly one commit. A range or set written into one operand (`a..b`, `a...b`, `^a`) is `range_in_operand`. Each operand is resolved once to a commit ID, git then runs on those IDs rather than the names, and the answer reports every resolved endpoint. A ref moved after resolution changes nothing in the answer.
 4. **Limits and disclosure.**
-   - **One deadline.** 10 s from the call's start covers resolution and execution together.
+   - **One deadline.** Work stops at 10 s from the call's start, counting resolution and execution together. With the 200 ms kill grace and reaping, the call returns within 10.3 s.
+   - **One call in flight per caller.** A second `repo_*` call from the same caller waits for the first, within its own deadline, and returns `busy` if the first is still running.
+   - **Stated residual, memory.** Git's own memory use is not bounded by Delphi. It is the same as the session's own git on the same command. Delphi's buffers are bounded by the stream caps.
    - **Bounded streams.** stdout and stderr are read concurrently while the child runs, stdout capped at 1 MiB and stderr at 64 KiB. On either cap, reading stops, the process group is killed, and the answer is truncated with a marker naming the stream.
-   - **Cancellation and cleanup.** At the deadline, on a cap, or when the caller cancels, the process group gets SIGTERM, then SIGKILL after 200 ms, and is reaped. The tool returns by the deadline even if a descendant holds a pipe open; it does not wait for end of file. No child outlives the call.
+   - **Cancellation and cleanup.** At the deadline, on a cap, or when the caller cancels, the process group gets SIGTERM, then SIGKILL after 200 ms, and is reaped. The tool returns within 10.3 s even if a descendant holds a pipe open; it does not wait for end of file. No child outlives the call.
    - **Disclosure.** The secret list and redactor of `specs/135` §21 item 3 apply to every output, error text included.
 5. **Who is offered them, and which targets.** A read through these tools, or through item 6's selectors, never returns more than the caller could read itself.
    - **Daemon seats** use their own enforced grant. A seat whose role reads `*` inside its sandbox may read the project; any other seat gets `not_offered`.
    - **Host sessions and their workers** use the host session's readable roots: its working directory plus the directories the host reports as readable, from the hook input or the host's settings as O0 maps them.
-     - A `worktree` must lie inside those roots.
+     - A `worktree` must lie inside those roots, together with the project's common directory, which holds its objects.
      - A `branch`, a commit, or a read with no selector needs the project's common directory inside them.
      - Otherwise the call is `outside_session_reads`.
-   - Delphi's tools are host tools: a worker whose host policy denies them cannot call them, so no worker reaches past its own host policy through them.
-   - **Unknown is refused.** Where Delphi cannot establish the roots (an unmapped host, settings it cannot read), selectors and `repo_*` are refused as `grant_unknown`, and the answer says so.
+   - **Offered only to roles whose worker reads the project.** Generated worker files (item 1) offer `repo_*` and the selectors only to roles whose host worker policy reads the project natively. Today every role offered them does, and no role has a narrower worker grant. A role added later with a narrower worker grant is not offered them (§7). Delphi's tools are host tools, so a worker whose host policy denies them cannot call them.
+   - **Unknown is refused: a declared exception to exact parity.** Where Delphi cannot establish the roots (an unmapped host, settings it cannot read), selectors and `repo_*` are refused as `grant_unknown`, and the answer says so. This can be stricter than the host, because Delphi cannot show the read is allowed. It costs only the Delphi read tools on such hosts; native reads are untouched.
    - **Narrower grants.** An app or bridge key, or a guest, held to a narrower grant gets `not_offered`, never a partly scoped answer (§7).
    - `ask_family` and `request_review` keep their existing taint and outbound gates (`specs/135` §21) on top of this.
 6. **Cross-family reads and spec reads name their source** (amends `specs/135` §20.6 and §21 item 3).
@@ -171,12 +182,12 @@ tags: [spec, hosts, hooks, workers, tools, attribution, version-skew]
    - Pointers resolve at the resolved commit, and a pointer absent there is `not_at_commit`.
    - A remote-tracking base is resolved locally, never fetched, and the answer says "base as last fetched".
    - Every answer names its ref and commit.
-   - With neither selector, `specs/135` §21 item 3 applies unchanged, and the answer says `read from the registered root at <commit>; name a worktree or branch to read another`.
+   - With neither selector, `specs/135` §21 item 3 applies unchanged. An answer carrying bytes read from the registered root's working tree labels its source `working tree of the registered root (may include uncommitted changes; HEAD is <commit>)`, never the commit alone: the commit is named only as the comparison base. The answer adds `name a worktree or branch to read a commit`.
 
 ## 5. V: version skew, reported only (extends `specs/074` §12)
 
 1. **The versions:** the installed program; each connected host's Delphi plugin (`specs/074` §12); and, in a Delphi source checkout, the checkout's version and commit.
-2. **Reporting.** `delphi doctor` reports them. When any differ, the session-start brief adds one fixed line within its budget: `Delphi versions differ: program <v>, <host> plugin <v>[, this checkout <v> at <short>]. Run delphi update.` A pack header's `delphi_version` is the serving program's real version.
+2. **Reporting.** `delphi doctor` reports them. When any differ, the session-start brief adds one fixed line within its budget: `Delphi versions differ: program <v>, <host> plugin <v>[, this checkout <v> at <short>].<advice>`. The advice is ` Run delphi update.` when the program is older than a connected plugin, and ` Run delphi connect <host> --update.` when a plugin is older than the program. It is empty when only a source checkout differs, because a checkout ahead of the program is intentional while developing. A pack header's `delphi_version` is the serving program's real version.
 3. **No outcome is excused.** A gate failure blocks, whichever program produced it. Skew is shown beside the failure and never creates an override. Only the operator decides to proceed, by the gate's own rules.
 4. **What each artefact is.** Runtime enforcement belongs to the installed program. Worker and hooks files are the installed plugin's (`delphi connect <host> --update`). When a role, skill or rule is changed in a Delphi checkout, the branch's files are the text under change, and the pack header says a served pack is the installed release's.
 
@@ -209,6 +220,7 @@ tags: [spec, hosts, hooks, workers, tools, attribution, version-skew]
 **Reopening triggers:**
 - Delphi serves read tools to a caller with less trust than the operator's session (a Xenia guest, a remote relay, another operator). That boundary gets its own spec, where scoped reads belong; until then such callers get `not_offered`.
 - A host ships worker path scopes that it enforces itself.
+- A role whose worker reads less than the project is added. It gets no Delphi read tools until a spec covers it.
 - A helper or write is found that the overrides of §4 item 2 cannot stop.
 
 ## 8. Authority and trust
@@ -231,13 +243,13 @@ tags: [spec, hosts, hooks, workers, tools, attribution, version-skew]
 | AC-7 | O0's report is committed, per host and version: which field, on which delivery paths, which wrappers, whether the mapping is authoritative (with the contract cited), the session's readable roots, and the hosts where typed and delivered turns cannot be told apart. The mappings in code equal it | `host_hooks::tests::mappings_match_o0_report` |
 | AC-8 | `forge finish --body` writes the author and scribe line from the trailers; the mismatch line appears only when X is not Y and only where the mapping shows both fields | `finisher::tests::scribe_line`, `host_hooks::tests::subagent_label_mismatch_line` |
 | AC-9 | No generated worker file for a read-only role denies native read, list or search on a host whose format can express it. Each host that cannot is reported `degraded` with what it lacks | `mcp_hosts::tests::read_only_roles_keep_native_reads` |
-| AC-10 | Against a hostile repository (repo config with fsmonitor, external diff, textconv, pager and hooks; a credential helper; a partial clone with a missing object; `GIT_*` set in the caller's environment), the `repo_*` tools start no program but git and its built-ins (a `GIT_TRACE2_EVENT` trace records every child start, and any other is a failure); attempt no lazy fetch on the partial clone (the trace, and a runner failing on any connection); and attempt no write (a file-system spy where the platform has one, otherwise an inode and mtime snapshot of `.git` and the worktree). On a git without `GIT_NO_LAZY_FETCH`, the partial clone gets `unsupported_git` | `repo_tools::tests::hostile_repo_runs_nothing` |
+| AC-10 | Against a hostile repository (repo config with fsmonitor, external diff, textconv, pager and hooks; a credential helper; a partial clone with a missing object; `GIT_*` set in the caller's environment), the `repo_*` tools start no program but git and its built-ins (a `GIT_TRACE2_EVENT` trace records every child start, and any other is a failure); attempt no lazy fetch on the partial clone (the trace, and a runner failing on any connection); and attempt no write (a file-system spy where the platform has one, otherwise an inode and mtime snapshot of `.git` and the worktree). On a git older than the supported version, repositories with `extensions.partialClone`, a `remote.*.promisor` setting, a `remote.*.partialclonefilter` setting, or a `.promisor` pack each get `unsupported_git` before any git call, resolution included; an ordinary repository on that git works | `repo_tools::tests::hostile_repo_runs_nothing` |
 | AC-11 | A revision or path beginning with `-` is taken literally; `HEAD~2` works as an operand; `a..b`, `a...b` and `^a` in one operand are `range_in_operand`; a `base`-and-`head` log or diff reports both resolved IDs; a ref moved between resolution and execution (moved by the test runner) changes no byte of the answer; `worktree` plus `branch` is `ambiguous_target`; an unregistered worktree or another repository is `not_of_project` | `repo_tools::tests::operands_targets_and_pinning` |
-| AC-12 | A stalled resolver and a slowed command each return `timeout` within 10.3 s of the call's start, the two phases counted together; a stderr flood stops at 64 KiB and a stdout flood at 1 MiB, each truncated with its marker; a child that leaves a descendant holding the pipe open still returns by the deadline; a caller cancellation behaves the same; after every case, no process of the group remains | `repo_tools::tests::limits` |
+| AC-12 | A stalled resolver and a slowed command each return `timeout` within 10.3 s of the call's start, the two phases counted together; a stderr flood stops at 64 KiB and a stdout flood at 1 MiB, each truncated with its marker; a child that leaves a descendant holding the pipe open still returns within 10.3 s; a caller cancellation behaves the same; after every case, no process of the group remains; a second call from the same caller waits for the first within its own deadline, and returns `busy` if the first is still running | `repo_tools::tests::limits` |
 | AC-13 | A secret marker in a diff, a commit message, a path and a git error never appears in output | `repo_tools::tests::disclosure_covers_history_and_errors` |
-| AC-14 | Mismatch: with a sibling worktree outside the host session's readable roots but openable by Delphi's service, `repo_log`, `repo_show`, `repo_diff`, `ask_family`, `request_review` and `specs_show` each refuse it as `outside_session_reads`, and a spy records no read and no send. With the roots unknown, each gives `grant_unknown`. A daemon seat without `read: *`, and an app key, a bridge key and a guest with a narrower grant, each get `not_offered` | `repo_tools::tests::reads_never_exceed_the_caller`, `repo_tools::tests::narrower_callers_not_offered` |
-| AC-15 | `ask_family` with a `worktree` or `branch` resolves pointers at that commit and names it; an absent pointer is `not_at_commit`; `origin/main` as a base is resolved locally with no fetch; `specs_show` names ref and commit; without a selector the omission line appears and `specs/135` §21's `uncommitted` behaviour is unchanged | `ask_family_reads_named_commit`, `ask_family_remote_base_without_fetch`, `mcp_host::tests::specs_show_names_source` |
-| AC-16 | Doctor and the brief report skew; the pack header carries the real version; a failure from either program blocks, with skew beside it | `doctor::tests::version_skew`, `gate_report::tests::skew_never_excuses_a_failure` |
+| AC-14 | Mismatch: with a sibling worktree outside the host session's readable roots but openable by Delphi's service, `repo_log`, `repo_show`, `repo_diff`, `ask_family`, `request_review` and `specs_show` each refuse it as `outside_session_reads`, and a spy records no read and no send. With the roots unknown, each gives `grant_unknown`. A daemon seat without `read: *`, and an app key, a bridge key and a guest with a narrower grant, each get `not_offered`. The generated worker files offer `repo_*` and the selectors only to roles whose worker policy reads the project natively, and a fixture role with a narrower worker grant is not offered them. A `worktree` inside the roots whose common directory is outside them is `outside_session_reads` | `repo_tools::tests::reads_never_exceed_the_caller`, `repo_tools::tests::narrower_callers_not_offered` |
+| AC-15 | `ask_family` with a `worktree` or `branch` resolves pointers at that commit and names it; an absent pointer is `not_at_commit`; `origin/main` as a base is resolved locally with no fetch; `specs_show` names ref and commit; without a selector, `specs/135` §21's `uncommitted` behaviour is unchanged, and a pointer whose working-tree bytes differ from `HEAD` is labelled `working tree of the registered root …`, naming the commit only as the base and never as the source | `ask_family_reads_named_commit`, `ask_family_remote_base_without_fetch`, `mcp_host::tests::specs_show_names_source` |
+| AC-16 | Doctor and the brief report skew, with §5 item 2's advice for each case (program behind a plugin; plugin behind the program; only a checkout differs, no advice); the pack header carries the real version; a failure from either program blocks, with skew beside it | `doctor::tests::version_skew`, `gate_report::tests::skew_never_excuses_a_failure` |
 | AC-17 | Generated docs, catalog and ecosystem files are current | `cargo test -p delphi --test docs` |
 
 ## 10. Verification Plan
@@ -256,10 +268,10 @@ tags: [spec, hosts, hooks, workers, tools, attribution, version-skew]
 | O1 | origin rule, mention line for `unknown`, origin-based counts, §6 item 1 line, §2 item 6 skill line and eval cases | 1-6 | 4-6 |
 | L1 | trailers, finisher body line, mismatch line | 8 | 2-3 |
 | R1 | generated worker files keep native reads; `degraded` in doctor | 9 | 2-3 |
-| R2 | `repo_*` tools with overrides, limits, redaction, `not_offered`; `worktree` and `branch` for `ask_family`, `request_review` and `specs_show` | 10-15 | 10-14 |
+| R2 | `repo_*` tools with overrides, limits, redaction, `not_offered`; `worktree` and `branch` for `ask_family`, `request_review` and `specs_show` | 10-15 | 11-15 |
 | S1 | skew reporting, real pack version, failures shown with skew, spec-read labels | 16, 17 | 4-6 |
 
-Total about 26 to 37 hours. O1 merges after O0's report is on `main`. If 0.7.6 cannot carry all of it, the recommended order is O0, O1, R1, R2; then L1, S1.
+Total about 27 to 38 hours. O1 merges after O0's report is on `main`. If 0.7.6 cannot carry all of it, the recommended order is O0, O1, R1, R2; then L1, S1.
 
 ## 12. Required review
 
