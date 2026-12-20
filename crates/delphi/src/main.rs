@@ -3,6 +3,7 @@
 mod app_cmd;
 mod avatar;
 mod bundle_add;
+mod chat_input;
 mod bundle_cmd;
 mod bundle_compat;
 mod bundle_connect;

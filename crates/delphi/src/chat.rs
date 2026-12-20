@@ -398,6 +398,8 @@ pub struct Card {
     /// The card as the daemon sent it, and who asked, to show it again when it comes to the front of the queue.
     pub event: Value,
     pub who: String,
+    /// The prompt generation this card was last shown under (`specs/058` §27.3 item 3); 0 until shown.
+    pub generation: u64,
 }
 
 impl Card {
@@ -417,6 +419,7 @@ impl Card {
             session_allowed: payload["session_allowed"].as_bool().unwrap_or(false) && tier != "red",
             event: payload.clone(),
             who: payload["role"].as_str().unwrap_or("agent").into(),
+            generation: 0,
             tier,
         }
     }
@@ -454,33 +457,39 @@ pub fn flat(s: &str, max: usize) -> String {
     format!("{}… ({} more, d = details)", out.chars().take(max).collect::<String>(), n - max)
 }
 
-/// The one prompt line printed under a card in line mode (`specs/146` §2.2 item 5): it names the tool and the card, and offers
-/// `a` and `s` only when the daemon does, with the pattern each would allow.
+/// The one prompt line printed under a card in line mode (`specs/146` §19.1 item 2): a Red card offers no `a` or `s`.
 pub fn card_prompt(card: &Card) -> String {
-    let mut offers = Vec::new();
-    let pattern = flat(&card.pattern, 60);
-    if card.similar_allowed {
-        offers.push(format!("a = all \"{pattern}\" this task"));
+    if card.tier == "red" {
+        "allow? y = allow  (d = details, Enter = deny, \\ sends a line as chat)".into()
+    } else {
+        "allow? y = allow  (a = similar, s = this session, d = details, Enter = deny, \\ sends a line as chat)".into()
     }
-    if card.session_allowed {
-        offers.push(format!("s = all \"{pattern}\" this session"));
-    }
-    offers.push("d = details".into());
-    format!("allow {} ({})? [y/N]  {}", flat(&card.tool, 40), flat(&card.approval_id, 40), offers.join(", "))
 }
 
 /// What is printed under a card instead of the prompt when standard input is not a terminal (`specs/146` OD-4).
 pub const NO_ANSWER_FROM_A_PIPE: &str = "answer it in the app, or run delphi chat at a terminal";
 
-/// A line typed while a card waits (`specs/146` §2.2 item 5): `y`/`yes` allow, `n`/`no`/an empty line deny (the safe default),
-/// `a`, `s` and `d` as offered; the slash forms parse as always. Any other line is an ordinary line, not an answer.
+/// A line typed while a card waits (`specs/146` §19.1 item 3), sorted in this order: a leading `\` sends the rest as chat; `y`, `yes`
+/// and `/y` allow once; `a`, `s`, `/a` and `/s` allow their scope; `n`, `no`, an empty line, `d`, `/n` and `/d` deny or show details;
+/// any other line is ordinary chat and answers nothing.
 pub fn card_input(line: &str) -> Input {
-    match line.trim().to_ascii_lowercase().as_str() {
-        "y" | "yes" => Input::Answer(Decision::Allow),
-        "" | "n" | "no" => Input::Answer(Decision::Deny),
-        "a" => Input::Answer(Decision::AllowSimilar),
-        "s" => Input::Answer(Decision::AllowSession),
-        "d" => Input::Answer(Decision::View),
+    let t = line.trim();
+    if let Some(chat) = t.strip_prefix('\\') {
+        return match chat.trim() {
+            "" => Input::Empty,
+            // chat only: `\@role text` still routes, but a `\` never runs a command or answers a card
+            c => match parse_input(c) {
+                p @ Input::Prompt { .. } => p,
+                _ => Input::Prompt { target: None, text: c.to_string() },
+            },
+        };
+    }
+    match t.to_ascii_lowercase().as_str() {
+        "y" | "yes" | "/y" => Input::Answer(Decision::Allow),
+        "a" | "/a" => Input::Answer(Decision::AllowSimilar),
+        "s" | "/s" => Input::Answer(Decision::AllowSession),
+        "" | "n" | "no" | "/n" => Input::Answer(Decision::Deny),
+        "d" | "/d" => Input::Answer(Decision::View),
         _ => parse_input(line),
     }
 }
@@ -533,6 +542,7 @@ pub struct LineObs {
 
 /// The observations for a line from what its reader reported. Missing metadata is not a cooked read: every field is false, so it
 /// refuses.
+#[cfg(test)]
 pub(crate) fn obs_of(seen: Option<LineSeen>, own_tty: bool, read_after_guard: bool) -> LineObs {
     match seen {
         Some(LineSeen::Cooked) => LineObs { cooked: true, own_tty, paste_observable: false, pasted: false, read_after_guard },
@@ -576,7 +586,7 @@ pub fn relay_refusal(env_names: &[String], parents: Option<&[String]>, obs: &Lin
 /// could not be read is `null`, which the daemon takes as no evidence.
 fn origin_report(env: &[String], parents: Option<&[String]>, obs: &LineObs) -> Value {
     // Only the variables a multiplexer sets are named; the rest of the environment stays here.
-    let env: Vec<&String> = env.iter().filter(|n| matches!(n.as_str(), "TMUX" | "STY")).collect();
+    let env: Vec<&String> = env.iter().filter(|n| matches!(n.as_str(), "TMUX" | "STY" | "SSH_CONNECTION" | "SSH_CLIENT" | "SSH_TTY" | "ZELLIJ")).collect();
     json!({"own_tty": obs.own_tty, "after_guard": obs.read_after_guard, "pasted": obs.pasted, "paste_observable": obs.paste_observable, "env": env, "parents": parents})
 }
 
@@ -613,7 +623,17 @@ pub fn resolve_params(card: &Card, d: Decision) -> Value {
         Decision::AllowSession => "allow_session",
         _ => "deny",
     };
-    json!({"approval_id": card.approval_id, "workspace": card.workspace, "payload_blake3": card.payload_blake3, "decision": decision})
+    let action = match d {
+        Decision::Allow => Some("once"),
+        Decision::AllowSimilar => Some("similar"),
+        Decision::AllowSession => Some("session"),
+        _ => None,
+    };
+    let mut p = json!({"approval_id": card.approval_id, "workspace": card.workspace, "payload_blake3": card.payload_blake3, "decision": decision});
+    if let Some(a) = action {
+        p["action"] = json!(a);
+    }
+    p
 }
 
 // ── /settings, /pace, /attest, /validate (`specs/146` §12.5) ────────────────
@@ -1060,11 +1080,14 @@ pub struct Screen {
     inline: bool,
     /// The last thing printed ended with the waiting card's prompt (so it need not be printed again).
     prompt_last: bool,
+    /// The last prompt generation handed out, and the one just shown whose discards the reader has yet to be told to start.
+    generation: u64,
+    arm: Option<u64>,
 }
 
 impl Screen {
     pub fn new(prompts: bool, inline: bool) -> Screen {
-        Screen { stream: Coalescer::default(), cards: Default::default(), prompts, inline, prompt_last: false }
+        Screen { stream: Coalescer::default(), cards: Default::default(), prompts, inline, prompt_last: false, generation: 0, arm: None }
     }
 
     /// Something was printed (`s`) or typed: whether the waiting card's prompt is now the last line.
@@ -1079,6 +1102,13 @@ impl Screen {
             return None;
         }
         Some(self.prompt_line()).filter(|p| !p.is_empty())
+    }
+
+    /// A new prompt generation for the card now shown; its two discards are due (`specs/058` §27.3 item 3).
+    fn next_generation(&mut self) -> u64 {
+        self.generation += 1;
+        self.arm = (self.prompts && !self.inline).then_some(self.generation);
+        self.generation
     }
 
     /// The card being answered: the oldest that waits.
@@ -1143,6 +1173,7 @@ impl Screen {
         if self.cards.is_empty() {
             let mut card = card;
             card.rendered_at = now;
+            card.generation = self.next_generation();
             out.push_str(&self.show(&card));
             self.cards.push_back(card);
         } else {
@@ -1165,6 +1196,9 @@ impl Screen {
         Some(match self.cards.front_mut() {
             Some(next) => {
                 next.rendered_at = now;
+                self.generation += 1;
+                next.generation = self.generation;
+                self.arm = (self.prompts && !self.inline).then_some(self.generation);
                 let next = next.clone();
                 self.show(&next)
             }
@@ -1577,6 +1611,8 @@ pub(crate) struct Shared {
     mission_id: String,
     /// A command connection the reader opened after a daemon restart, taken by the next input in place of the dead one.
     fresh_cmd: Mutex<Option<Client>>,
+    /// The one terminal reader of the line console at a terminal (`specs/058` §27.3 item 3); absent from a pipe and the inline console.
+    reader: std::sync::OnceLock<crate::chat_input::Reader>,
 }
 
 impl Shared {
@@ -1591,6 +1627,10 @@ impl Shared {
         if let Some(s) = f(&mut screen).filter(|s| !s.is_empty()) {
             say(&s);
             screen.printed(&s);
+            // The prompt is on the screen: discard what was typed before it, and again when its focus guard ends.
+            if let (Some(g), Some(r)) = (screen.arm.take(), self.reader.get()) {
+                r.arm(g);
+            }
         }
     }
 
@@ -1981,6 +2021,8 @@ pub(crate) struct Session {
     pub(crate) line_read_at: Option<Instant>,
     /// What the reader observed about that line (a paste seen, whether a paste can be seen at all).
     pub(crate) line_seen: Option<LineSeen>,
+    /// The generation whose second discard had completed when that line's first byte was read (0: none).
+    pub(crate) line_armed: Option<u64>,
     /// The inline console's bracketed paste is on. False when it could not be enabled: no card is answered from that console.
     pub(crate) paste_detection: bool,
     /// The terminal this console attached on; an answer must come from the same one.
@@ -2056,7 +2098,7 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
         }
     }
     let screen = Screen::new(is_tty(), inline());
-    let shared = Arc::new(Shared { screen: Mutex::new(screen), obs: Mutex::new(obs), renderer: Mutex::new(Renderer::new(names.clone()).saving_replies(ws_dir, &mission_id)), names, more: Mutex::new(Vec::new()), running: AtomicUsize::new(0), failures: AtomicUsize::new(0), closed: AtomicBool::new(false), seat: Mutex::new(seat), stopped: Mutex::new(None), mission_id: mission_id.clone(), fresh_cmd: Mutex::new(None) });
+    let shared = Arc::new(Shared { screen: Mutex::new(screen), obs: Mutex::new(obs), renderer: Mutex::new(Renderer::new(names.clone()).saving_replies(ws_dir, &mission_id)), names, more: Mutex::new(Vec::new()), running: AtomicUsize::new(0), failures: AtomicUsize::new(0), closed: AtomicBool::new(false), seat: Mutex::new(seat), stopped: Mutex::new(None), mission_id: mission_id.clone(), fresh_cmd: Mutex::new(None), reader: std::sync::OnceLock::new() });
     let s2 = shared.clone();
     std::thread::spawn(move || reader(ev, s2));
     // The stream's writer: whatever reply text arrived is written at most once each 16 ms (`specs/146` §2.2 item 4), and held
@@ -2089,7 +2131,7 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
             say(&format!("{} proposal(s) await your ratification: /ratify\n", pending));
         }
     }
-    Ok(Session { cmd, mission_id, shared, ws_dir: ws_dir.to_path_buf(), home: home.to_path_buf(), last_ratify: Vec::new(), last_held: HeldList::default(), line_read_at: None, line_seen: None, paste_detection: false, opened_tty: tty_name() })
+    Ok(Session { cmd, mission_id, shared, ws_dir: ws_dir.to_path_buf(), home: home.to_path_buf(), last_ratify: Vec::new(), last_held: HeldList::default(), line_read_at: None, line_seen: None, line_armed: None, paste_detection: false, opened_tty: tty_name() })
 }
 
 impl Session {
@@ -2241,7 +2283,11 @@ impl Session {
                     self.shared.say("no approval is waiting\n");
                     return true;
                 };
-                if let Some(why) = answer_refusal(&card, d, is_tty(), read_at) {
+                let allow = matches!(d, Decision::Allow | Decision::AllowSimilar | Decision::AllowSession);
+                // An allow is judged by its prompt generation (the reader's two discards), not by this clock: it is given a read time
+                // past the guard, and `usable` below decides.
+                let judged = if allow { card.rendered_at + FOCUS_GUARD } else { read_at };
+                if let Some(why) = answer_refusal(&card, d, is_tty(), judged) {
                     self.shared.say(&format!("{}\n", why));
                     return true;
                 }
@@ -2249,23 +2295,12 @@ impl Session {
                     self.shared.say(&details(&card));
                     return true;
                 }
-                // `specs/058` §24.14 E3-6 item 3: a terminal that cannot show where an answer came from (a multiplexer or a relay,
-                // OD-E3-1 (a)) has no evidence, so it approves nothing and points to the app.
-                let obs = obs_of(self.line_seen.take(), self.opened_tty.is_some() && self.opened_tty == tty_name(), card.may_answer(read_at).is_ok());
-                let (env, parents) = (std::env::vars().map(|(k, _)| k).collect::<Vec<_>>(), parent_names());
-                if let Some(why) = relay_refusal(&env, parents.as_deref(), &obs) {
-                    self.shared.say(&format!("{why}\n"));
+                if allow {
+                    let armed = self.line_armed.take();
+                    self.allow(&card, d, armed);
                     return true;
                 }
-                // An approving answer from a reader that saw its line (the inline console) reports what it saw, and the daemon's gate
-                // decides on it; the plain line console's cooked read reports nothing and answers as on main until part 2a.
-                let mut params = resolve_params(&card, d);
-                if !obs.cooked && d != Decision::Deny {
-                    params["instance"] = json!(card.instance);
-                    params["plan_hash"] = json!(card.plan_hash);
-                    params["origin"] = origin_report(&env, parents.as_deref(), &obs);
-                }
-                match self.cmd.call("approval.resolve", params) {
+                match self.cmd.call("approval.resolve", resolve_params(&card, d)) {
                     // Answered: the next waiting card is shown now, not when the daemon's `approval.resolved` arrives.
                     Ok(_) => self.shared.print(|s| s.resolved(&card.approval_id, Instant::now())),
                     Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
@@ -2316,6 +2351,59 @@ impl Session {
         true
     }
 
+    /// A terminal allow (`specs/058` §27.3, `specs/146` §19.1): only a line the reader read after its card's second discard, from the
+    /// terminal this console opened, on a terminal that shows where it came from, is sent, as `tty_confirm` with this connection's
+    /// session secret. Anything else says why and points to the app; the daemon decides again and its refusal is printed.
+    fn allow(&mut self, card: &Card, d: Decision, armed: Option<u64>) {
+        use crate::chat_input::Usable;
+        let app = delphi_engine::approval_input::APPROVE_IN_APP;
+        let usable = match (self.shared.reader.get(), armed) {
+            (Some(r), Some(a)) => r.usable(card.generation, a),
+            _ => {
+                self.shared.say(&format!("this console cannot confirm an answer from the terminal: {app}\n"));
+                return;
+            }
+        };
+        match usable {
+            Usable::Yes => {}
+            Usable::TooSoon => return self.shared.say("too soon: type y again\n"),
+            Usable::FlushFailed => return self.shared.say(&format!("the terminal's pending input could not be cleared, so no answer is taken from it: {app}\n")),
+        }
+        // stdout is part of the terminal evidence: an answer whose card went to a file or pipe was not seen by anyone
+        // SAFETY: isatty only inspects descriptor 1.
+        let out_tty = unsafe { libc::isatty(1) == 1 };
+        let obs = LineObs { cooked: true, own_tty: out_tty && self.opened_tty.is_some() && self.opened_tty == tty_name(), paste_observable: false, pasted: false, read_after_guard: true };
+        let (env, parents) = (std::env::vars().map(|(k, _)| k).collect::<Vec<_>>(), parent_names());
+        if let Some(why) = relay_refusal(&env, parents.as_deref(), &obs) {
+            return self.shared.say(&format!("{why}\n"));
+        }
+        let secret = match self.cmd.call("approval.session", json!({})) {
+            Ok(v) => v["secret"].as_str().unwrap_or("").to_string(),
+            Err(e) => return self.shared.say(&format!("{}: {app}\n", rpc_error(&e))),
+        };
+        let mut params = resolve_params(card, d);
+        params["instance"] = json!(card.instance);
+        params["plan_hash"] = json!(card.plan_hash);
+        let mut origin = origin_report(&env, parents.as_deref(), &obs);
+        origin["kind"] = json!("tty_confirm");
+        origin["secret"] = json!(secret);
+        params["origin"] = origin;
+        match self.cmd.call("approval.resolve", params) {
+            // Answered: the next waiting card is shown now, not when the daemon's `approval.resolved` arrives.
+            Ok(_) => self.shared.print(|s| s.resolved(&card.approval_id, Instant::now())),
+            Err(e) => {
+                let reason = match &e {
+                    ClientError::Rpc { data: Some(d), .. } => d["reason"].as_str().unwrap_or("").to_string(),
+                    _ => String::new(),
+                };
+                // A scope the daemon refuses leaves the card and its prompt as they were; so do the other refusals of this one answer,
+                // and the ones that mean this terminal cannot be the origin point to the app.
+                let to_app = matches!(reason.as_str(), "unsupported_client" | "span_descendant" | "sandbox_off" | "no_terminal_evidence" | "origin_not_issued");
+                self.shared.say(&if to_app { format!("{} ({reason}): {app}\n", rpc_error(&e)) } else { format!("{}\n", rpc_error(&e)) });
+            }
+        }
+    }
+
     /// The approval mode, for the footer.
     pub(crate) fn permission_mode(&mut self) -> String {
         self.cmd.call("permissions.get", json!({})).ok().and_then(|v| v["mode"].as_str().map(String::from)).unwrap_or_else(|| "default".into())
@@ -2343,7 +2431,7 @@ impl Session {
 /// What the line console's loop is handed: a line, the end of input, or a Ctrl+C.
 enum Feed {
     /// A line, and when the reader thread read it (the focus guard counts against this).
-    Line(String, Instant),
+    Line(String, Instant, u64),
     End,
     Interrupt,
 }
@@ -2426,23 +2514,44 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
     }
     let interactive = is_tty();
     let (tx, rx) = std::sync::mpsc::channel();
-    let lines = tx.clone();
-    std::thread::spawn(move || {
-        let stdin = std::io::stdin();
-        let mut buf = Vec::new();
-        loop {
-            buf.clear();
-            // Bytes that are not UTF-8 are replaced, not taken for the end of input.
-            let feed = match stdin.lock().read_until(b'\n', &mut buf) {
-                Ok(0) | Err(_) => Feed::End,
-                Ok(_) => Feed::Line(String::from_utf8_lossy(&buf).into_owned(), Instant::now()),
-            };
-            let end = matches!(feed, Feed::End);
-            if lines.send(feed).is_err() || end {
-                return;
-            }
+    if interactive {
+        // At a terminal one reader does every read and both discards (`specs/058` §27.3 item 3).
+        let (lines, ended) = (std::sync::Mutex::new(tx.clone()), std::sync::Mutex::new(tx.clone()));
+        let reader = crate::chat_input::Reader::spawn(
+            0,
+            FOCUS_GUARD,
+            move |l| {
+                let _ = lines.lock().unwrap().send(Feed::Line(l.text, l.at, l.armed));
+            },
+            move || {
+                let _ = ended.lock().unwrap().send(Feed::End);
+            },
+        );
+        let _ = session.shared.reader.set(reader);
+        // A card shown before the reader started gets its discards now.
+        let screen = session.shared.screen.lock().unwrap();
+        if let (Some(c), Some(r)) = (screen.current().map(|c| c.generation), session.shared.reader.get()) {
+            r.arm(c);
         }
-    });
+    } else {
+        let lines = tx.clone();
+        std::thread::spawn(move || {
+            let stdin = std::io::stdin();
+            let mut buf = Vec::new();
+            loop {
+                buf.clear();
+                // Bytes that are not UTF-8 are replaced, not taken for the end of input.
+                let feed = match stdin.lock().read_until(b'\n', &mut buf) {
+                    Ok(0) | Err(_) => Feed::End,
+                    Ok(_) => Feed::Line(String::from_utf8_lossy(&buf).into_owned(), Instant::now(), 0),
+                };
+                let end = matches!(feed, Feed::End);
+                if lines.send(feed).is_err() || end {
+                    return;
+                }
+            }
+        });
+    }
     if interactive {
         watch_ctrl_c(tx);
     } else {
@@ -2474,8 +2583,9 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
                 }
                 continue;
             }
-            Feed::Line(l, at) => {
+            Feed::Line(l, at, armed) => {
                 session.line_read_at = Some(at);
+                session.line_armed = Some(armed);
                 // a cooked line read cannot tell a paste from typing (`paste_observable: false`); tolerated as on main until E3-S2 part 2
                 session.line_seen = Some(LineSeen::Cooked);
                 l
@@ -2491,6 +2601,7 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
         }
         session.line_read_at = None;
         session.line_seen = None;
+        session.line_armed = None;
         // Whenever a card waits, its prompt is the last line: printed again unless it already is.
         if interactive {
             session.shared.print(|s| s.reprompt());
@@ -3327,8 +3438,8 @@ mod tests {
     #[test]
     fn spec_146_ac_3_the_prompt_offers_similar_and_session_only_for_a_card_that_is_not_red() {
         let t0 = Instant::now();
-        assert_eq!(card_prompt(&card_of("amber", t0)), "allow run_command (ap_7)? [y/N]  a = all \"run_command sh\" this task, s = all \"run_command sh\" this session, d = details");
-        assert_eq!(card_prompt(&card_of("red", t0)), "allow run_command (ap_7)? [y/N]  d = details");
+        assert_eq!(card_prompt(&card_of("amber", t0)), "allow? y = allow  (a = similar, s = this session, d = details, Enter = deny, \\ sends a line as chat)");
+        assert_eq!(card_prompt(&card_of("red", t0)), "allow? y = allow  (d = details, Enter = deny, \\ sends a line as chat)");
     }
 
     /// Red-team P2 (#1008): the prompt offers only what the daemon offers for this card, and the card's answer line matches it.
@@ -3337,13 +3448,13 @@ mod tests {
         let t0 = Instant::now();
         let write = json!({"approval_id": "ap_3", "tier": "amber", "tool": "write_file", "pattern": "write_file specs/*", "similar_allowed": true, "session_allowed": false, "summary": "write", "payload": {}, "timeout_secs": 60});
         let c = Card::from_event(&write, t0);
-        assert_eq!(card_prompt(&c), "allow write_file (ap_3)? [y/N]  a = all \"write_file specs/*\" this task, d = details");
+        assert_eq!(card_prompt(&c), "allow? y = allow  (a = similar, s = this session, d = details, Enter = deny, \\ sends a line as chat)");
         let shown = render_card(&write, "Daedalus");
         assert!(shown.contains("/a allow similar") && !shown.contains("/s "), "{shown}");
         assert!(answer_refusal(&c, Decision::AllowSession, true, t0 + Duration::from_secs(1)).unwrap().contains("does not offer"));
         let none = json!({"approval_id": "ap_4", "tier": "amber", "tool": "merge", "similar_allowed": false, "session_allowed": false, "payload": {}});
         let c = Card::from_event(&none, t0);
-        assert_eq!(card_prompt(&c), "allow merge (ap_4)? [y/N]  d = details");
+        assert_eq!(card_prompt(&c), "allow? y = allow  (a = similar, s = this session, d = details, Enter = deny, \\ sends a line as chat)");
         assert!(!render_card(&none, "x").contains("/a ") && answer_refusal(&c, Decision::AllowSimilar, true, t0 + Duration::from_secs(1)).is_some());
     }
 
@@ -3390,7 +3501,7 @@ mod tests {
         // A line printed now keeps the stream held (no agent text sits above the prompt) and ends with the real prompt.
         let out = s.note("\n  → read_file(x)\n", t0 + Duration::from_secs(6));
         assert!(!out.contains("Athena: done.") && !out.contains("allow? [y/N]"), "the stream stays held: {out}");
-        assert!(out.trim_end().ends_with("allow write_file (ap_1)? [y/N]  a = all \"write_file *\" this task, d = details"), "{out}");
+        assert!(out.trim_end().ends_with("allow? y = allow  (a = similar, s = this session, d = details, Enter = deny, \\ sends a line as chat)"), "{out}");
         assert_eq!(out.lines().last(), Some(card_prompt(s.current().unwrap()).as_str()));
         // Answered: the held stream is written, in order, and the stream flows again.
         s.frame("more");
@@ -3446,13 +3557,13 @@ mod tests {
         let mut s = Screen::new(true, false);
         s.card(card_with("ap_1", t0), t0);
         let queued = s.card(card_with("ap_2", t0), t0 + Duration::from_millis(50));
-        assert!(queued.contains("another card is waiting: ap_2") && queued.trim_end().ends_with("(ap_1)? [y/N]  a = all \"write_file *\" this task, d = details"), "{queued}");
+        assert!(queued.contains("another card is waiting: ap_2") && queued.trim_end().ends_with("allow? y = allow  (a = similar, s = this session, d = details, Enter = deny, \\ sends a line as chat)"), "{queued}");
         assert_eq!(s.current().unwrap().approval_id, "ap_1");
         assert_eq!(s.card(card_with("ap_2", t0), t0), "", "a card is queued once");
         // ap_1 is answered elsewhere at t1; ap_2 is shown whole now.
         let t1 = t0 + Duration::from_secs(2);
         let next = s.resolved("ap_1", t1).unwrap();
-        assert!(next.contains("── approval needed") && next.trim_end().ends_with("(ap_2)? [y/N]  a = all \"write_file *\" this task, d = details"), "{next}");
+        assert!(next.contains("── approval needed") && next.trim_end().ends_with("allow? y = allow  (a = similar, s = this session, d = details, Enter = deny, \\ sends a line as chat)"), "{next}");
         let ap2 = s.current().unwrap().clone();
         // A `y` typed for ap_1 (read before ap_2 was shown, handled late) does not answer ap_2.
         assert!(answer_refusal(&ap2, Decision::Allow, true, t1 - Duration::from_millis(10)).unwrap().contains("ignored"));
@@ -3479,7 +3590,7 @@ mod tests {
         assert_eq!(card_input(" YES \n"), Input::Answer(Decision::Allow));
         assert_eq!(card_input("/y"), Input::Answer(Decision::Allow), "the slash forms still work");
         let p = resolve_params(&card_of("amber", Instant::now()), Decision::Allow);
-        assert_eq!(p, json!({"approval_id": "ap_7", "workspace": "ws_1", "payload_blake3": "b3-of-the-payload", "decision": "allow"}));
+        assert_eq!(p, json!({"approval_id": "ap_7", "workspace": "ws_1", "payload_blake3": "b3-of-the-payload", "decision": "allow", "action": "once"}));
     }
 
     #[test]
