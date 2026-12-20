@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="24" viewBox="0 0 160 24" style="isolation:isolate;">
+  <g>
+    <circle cx="12" cy="12" r="10" fill="#00AEEF" style="mix-blend-mode:multiply;"/>
+    <circle cx="26" cy="12" r="10" fill="#EC008C" style="mix-blend-mode:multiply;"/>
+    <circle cx="40" cy="12" r="10" fill="#FFF200" style="mix-blend-mode:multiply;"/>
+  </g>
+  <text x="64" y="16.5" fill="#5C6370" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="500" letter-spacing="3.5">DELPHI</text>
+</svg>
