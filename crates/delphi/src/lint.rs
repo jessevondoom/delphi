@@ -815,9 +815,13 @@ fn check_slice_tables_against(tree: &Tree, r: &mut Report, baseline: &[(&str, &s
 /// - `work-breakdown-structures` and `critical-path-sequencing` lost their only listing role when spec 124 S2 narrowed the
 ///   administrator. Giving them to the orchestrator or the strategist would widen that role, which is the operator's call.
 ///
+/// - `load-aware-scheduling` (`specs/135` §25.5) authorizes the orchestrator, the builder and the investigator (§23.2.7), but no
+///   manifest lists it yet: listing it grows the orchestrator's compact pack past its `specs/106` A9 bound and the builder's past
+///   its pre-A9 pin (`pack_size_tests.rs`), and shifts the investigator's routing text. Slice A9-L3 takes it off this list.
+///
 /// To take a name off: add the skill to the manifests of the roles it authorizes (or retire it), then delete the entry. The
 /// check fails an entry that a manifest does list, so the two cannot be mixed.
-const ON_DEMAND_SKILLS: [&str; 3] = ["reading-labels", "work-breakdown-structures", "critical-path-sequencing"];
+const ON_DEMAND_SKILLS: [&str; 4] = ["reading-labels", "work-breakdown-structures", "critical-path-sequencing", "load-aware-scheduling"];
 
 /// The built-in roles a built-in skill authorizes each list it in `authorized_skills`. The other direction (a manifest lists a
 /// skill that does not authorize it) is a `manifest` failure already. Source repo only: in a workspace an override may narrow a

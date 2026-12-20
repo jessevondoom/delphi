@@ -1049,3 +1049,22 @@ fn prompt_log_entries_satisfy_their_schema() {
     sys["prompt"] = serde_json::json!("");
     must_fail("prompt-log.schema.json", "empty prompt", &sys);
 }
+
+/// `specs/135` §25.4 AC-A11-5 (135-A11): the load-aware-scheduling skill exists, names `slot take` as the only record and never
+/// teaches writing `BUILD-SLOTS.md`; the catalogs list it. It is on demand (in no manifest) until A9-L3 lists it (§23.2.7).
+#[test]
+fn ac_a11_5_the_skill_names_the_register_as_the_only_record() {
+    let read = |p: &str| std::fs::read_to_string(root().join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let skill = read("skills/load-aware-scheduling/SKILL.md");
+    assert!(skill.starts_with("---\nname: load-aware-scheduling\n"));
+    assert!(skill.contains("**The register is the only record.** `slot take` is the only way to reserve a build."));
+    assert!(skill.contains("never write, edit or delete it, and never count its lines yourself"));
+    let teaches_writing = skill.lines().any(|l| {
+        let l = l.to_lowercase();
+        l.contains("build-slots.md") && (l.contains("add your line") || l.contains("write both") || l.contains("append") || l.contains("stricter of the two"))
+    });
+    assert!(!teaches_writing, "the skill never teaches writing BUILD-SLOTS.md");
+    assert!(skill.contains("authorized_agents:\n  - orchestrator\n  - builder\n  - investigator\n"));
+    assert!(read("skills/CATALOG.md").contains("| `load-aware-scheduling` |"));
+    assert!(read("docs/reference/catalog.md").contains("load-aware-scheduling"), "regenerate docs/reference/catalog.md");
+}
