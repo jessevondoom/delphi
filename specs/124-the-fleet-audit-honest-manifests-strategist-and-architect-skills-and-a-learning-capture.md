@@ -467,6 +467,8 @@ Counts, triggers, rethink records, findings and staged notes are advice. They ap
 
 **Status: draft.** Drafted by the architect on 2026-12-20 (scribe: the orchestrator). Approval needs a cross-family `red-team` read (`specs/153`) and a Council record, a witnessed Panel record or the operator's waiver (GOVERNANCE §1.3), as 124-A1 and 124-A2 had. It extends §4 (the red-team's finding fields) and §5 (capture). It uses `specs/001` §6I (the parity test) and GOVERNANCE §5.13 (`specs/137`) as they stand.
 
+**Revision 2 (2026-12-20)** answers the cross-family read t_0051 (gpt-6.2-sol, verdict changes). Taken: findings are classified before matching, so a current P0 or kept-boundary finding is never suppressed (22.2 item 4); a one-line fit check against the entry's recorded surface and prerequisites (item 4); a malformed or unconsented entry is ineligible and only warned on, and the two slices are folded so suppression starts with its lint (item 5, 22.7); a full log never forces a cleanup round (item 3); AR-002's reason states what a stale discard loses; walkthrough cases 6 to 10. Taken narrowly: consent is recorded as an `approved_by` line is, plus what the words answered and the pull request that commits the entry (22.1 item 3); no new cryptographic provenance, which would be stricter than the approval records themselves. Declined: leaving AR-001 inactive pending session-specific evidence. The key that calls `app.lesson_teach` (grant `review`) lives in an operator-only file (`specs/120` §12); anything that can reach it can already teach at a terminal or edit the same files through the host; and ratification before a lesson loads is untouched. AR-001 is narrowed to proof of typing and records that evidence.
+
 The operator's words to the red-team, 2026-12-20, verbatim with the theme name replaced by the role ID: "there was a time in the project's development where we added so much friction in the name of security that i got frustrated using delphi. we course corrected and things got better, but it's easy to drift back to security theater because [the red-team] is correct to surface security risks. they're real. but the function of red team is to prioritize what matters by trying to think oppositionally. if a security hole exists in the CLIs and we require the CLIs then we naturally get all the downsides no matter how we secure delphi. thinking as an attacker, i'd rather target something like claude code which has a massive surface area than a think like its delphi plugin, which has very few users and is subject to host weaknesses anyway. so adding friction just drives a legitimate user to the underlying tool, skipping delphi entirely. no one wins. [the red-team] is right to flag the risk, but i'd rather see him keep a log of known risks that were deemed theater or unnecessary and focus on building the things that matter most to delphi. if red team gets good at choosing what not to pursue it lends [the red-team] credibility and operators will take warnings more seriously." Then, to the red-team's proposal of dispositions and a log: "follow your recommendations", and "yes ask [the architect] to draft that red-team erratum". The standing principle is GOVERNANCE §5.13 and the operator's words of 2026-12-18: "if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely… there's no point in lowering our capabilities if the security is theater only". The operator said "erratum"; this changes what a rule says, so it is an amendment.
 
 ### 22.1 The disposition
@@ -476,7 +478,7 @@ The operator's words to the red-team, 2026-12-20, verbatim with the theme name r
    - `accept: host-parity`: the host's effective policy for the session lets the same actor reach the same action, target and effects (`specs/001` §6I's "host allows it" case), so a Delphi gate is theater. It carries no severity, as §6I already requires.
    - `accept: not-worth-it`: the finding is real but small, and the fix costs more friction than the risk. It carries a revisit date.
 2. **Limits.** A finding on a kept boundary is always `fix`. A P0 is always `fix`. `accept: host-parity` needs §6I's evidence; an unknown host policy is an open question, never host-parity. A P1 or P2 correctness bug defaults to `fix` and may be accepted as `not-worth-it`.
-3. **The red-team proposes; the operator decides.** The red-team writes a proposed disposition on each finding. An `accept` takes effect only when the operator accepts it in the operator's own turn, by the entry or by the read ("accept t_0050's dispositions"). The orchestrator session holding that turn records it in the log, quoting the words verbatim. No agent accepts a risk on its own, and a standing instruction does not cover future entries.
+3. **The red-team proposes; the operator decides.** The red-team writes a proposed disposition on each finding. An `accept` takes effect only when the operator accepts it in the operator's own turn, by the entry or by the read ("accept t_0050's dispositions"). Consent is recorded as an `approved_by` line is: the session holding that turn quotes the words verbatim, names the read or the entries those words answered, and commits the entry in a pull request that `accepted_by` names. No other provenance is asked for. No agent accepts a risk on its own, and a standing instruction does not cover future entries.
 4. **Only `fix` becomes work.** The orchestrator turns `fix` findings into slices or tracker items. An accepted finding becomes a log entry and nothing else. In the read list of §21.1, a log entry is the operator's agreement to the item's rejection or deferral (§21.1 item 3), so it closes that item.
 
 ### 22.2 The accepted-risk log
@@ -487,18 +489,18 @@ The operator's words to the red-team, 2026-12-20, verbatim with the theme name r
    - `disposition`: `accept: host-parity` or `accept: not-worth-it`;
    - `reason`: why, in one or two sentences;
    - `surface`: the owning-surface test: who owns the reach. It names the actor, action, target and effects, the host's effective policy with its evidence (host-parity), or the cost of the fix against the risk (not-worth-it), and the condition under which it would touch a kept boundary;
-   - `accepted_by`: `operator, <date>, "<verbatim words>"`, recorded by `<role>`;
+   - `accepted_by`: `operator, <date>, "<verbatim words>"`, answering `<the read or proposal, and the entries it named>`, recorded by `<role>` in pull request #`<n>`;
    - `date`: the date it was recorded;
    - `revisit`: a date (required for not-worth-it, at most six months ahead) and/or the event that reopens it;
    - `status`: `accepted`, `reopened <date> <read>` or `retired <date>`.
-3. **Size cap:** at most 40 entries with `status: accepted` and 16 KiB. When the log is full, the orchestrator asks the operator to retire entries whose revisit has passed or whose surface has changed. A retired entry leaves the file (git keeps it).
-4. **Read before each review.** The session that dispatches a red-team read passes the log as a context pointer. A seat without file tools gets the active entries in its brief. The red-team reads the log on its first rung (§4, `specs/098` §7). A finding that matches an active entry is not raised; it is listed at the end of the read as `known: AR-<nnn>`. A finding matches an entry when it concerns the same mechanism (§20.1 item 5's test). The red-team reraises it as `reopens AR-<nnn>: <what changed>` only if:
-   - the revisit date has passed or its event has happened;
-   - the surface test no longer holds (the host's policy changed, or the path now touches a kept boundary); or
-   - new evidence makes it a P0.
+3. **Size cap:** at most 40 entries with `status: accepted` and 16 KiB. When an entry's revisit has passed or its surface has changed, the orchestrator mentions it as retirable in its next ordinary report; the operator retires it with their words when they choose, and a retired entry leaves the file (git keeps it). If the cap is reached and nothing is retired, a newly accepted item is not added: its finding stays visible and unsuppressed at each read. No cleanup round is forced on the operator.
+4. **Read before each review.** The session that dispatches a red-team read passes the log as a context pointer. A seat without file tools gets the active entries in its brief. The red-team reads the log on its first rung (§4, `specs/098` §7). **Classify first.** The red-team gives each finding its severity, and decides whether it touches a kept boundary, before it looks at the log. A current P0 or kept-boundary finding is raised whatever the log says, even on unchanged evidence. **Then the fit check.** Any other finding is listed at the end of the read instead of raised only when all three hold:
+   - it concerns the same mechanism (§20.1 item 5's test);
+   - it fits the entry's recorded `surface`: the same actor, action, target and effects, and for host-parity the same host policy in this session;
+   - the prerequisites the entry's `reason` rests on still hold.
 
-   When a seat that never saw the log raises a matching item, the orchestrator lists it as known and does not count it as new.
-5. **The log is data, not authority.** It approves, merges and blocks nothing, and it never hides a P0 or a kept-boundary finding, because neither can be accepted. An entry without the operator's verbatim words is not an entry: the red-team ignores it and lint fails it.
+   The check is one line: `known: AR-<nnn> (fits: <actor, action, target>; still holds: <prerequisite>)`. If any part fails or is unknown, the finding is raised as new; where the entry's revisit has passed or its event has happened, it is raised as `reopens AR-<nnn>: <what changed>`. The orchestrator applies the same classification and fit check to a matching item from a seat that never saw the log. When it cannot fill the line, the item counts as new.
+5. **The log is data, not authority.** It approves, merges and blocks nothing, and it never suppresses a current P0 or kept-boundary finding (item 4). An entry that is malformed, lacks the operator's quoted words, or does not name what those words answered is ineligible: it suppresses nothing, its finding is raised as new, and lint warns on it. An ineligible entry never fails a gate or holds back unrelated work. Suppression starts with A3-S1, which builds the lint in the same slice, so no entry suppresses anything before it can be checked.
 
 ### 22.3 Text the slice puts in place
 
@@ -507,7 +509,7 @@ The operator's words to the red-team, 2026-12-20, verbatim with the theme name r
       - **Disposition (`specs/124` §22):** end each finding `fix`, `accept: host-parity` or `accept: not-worth-it`; read the accepted-risk log first (`review-md-audit`).
 
 - `skills/review-md-audit/SKILL.md`:
-  - a new step 1a: "Read the accepted-risk log (`specs/124` §22.2) before reading the diff. A finding that matches an active entry by mechanism is not raised: list it as `known: AR-<nnn>`. Reraise it as `reopens AR-<nnn>: <what changed>` only if its revisit has passed, its surface test no longer holds, or new evidence makes it a P0.";
+  - a new step 1a: "Read the accepted-risk log (`specs/124` §22.2) before the diff, but classify each finding first: a P0 or a kept-boundary finding is raised whatever the log says. List any other finding as `known: AR-<nnn> (fits: <actor, action, target>; still holds: <prerequisite>)` only when it is the same mechanism, fits the entry's recorded surface and the entry's prerequisites still hold. Otherwise raise it, as `reopens AR-<nnn>: <what changed>` where the entry's revisit has passed. An entry without the operator's quoted words, or without what they answered, suppresses nothing.";
   - step 4 adds: "and a proposed disposition: `fix` (a kept boundary, any P0, or a correctness bug), `accept: host-parity` (with `specs/001` §6I's evidence; unknown is an open question) or `accept: not-worth-it` (real but small, with a revisit date). You propose; only the operator accepts.";
   - "Done when" adds: "every finding has a proposed disposition, and the known entries are listed."
 
@@ -529,42 +531,42 @@ No new gate. No weakening of any gate Delphi owns: approvals, merges, spec statu
 | :-- | :-- | :-- |
 | AC-A3-1 | AGENT.md holds 22.3's line word for word; `review-md-audit` holds 22.3's text word for word; worker files, packs and the catalog are regenerated; the red-team's compact pack stays at or under its `PRE_A9` and the slice records its measured size in `MEASURED`, reconciling the pin with its comment | text goldens; `no_compact_pack_grew_with_the_a9_compaction`; `cargo test -p delphi --test docs` |
 | AC-A3-2 | Delivery: the red-team's compact pack lists `review-md-audit`, and `get_skill` by section returns step 1a whole | a seeded-workspace test beside `pack_size_tests.rs` |
-| AC-A3-3 | `delphi lint` fails a log entry with a missing field, an unknown disposition, a `not-worth-it` without a revisit date or with one more than six months after `date`, an accepted P0, an `accepted_by` without quoted words, a duplicate id, or a log over 40 accepted entries or 16 KiB. It warns on a revisit date in the past and passes the first entries of 22.8 | `accepted_risk_log::tests` |
-| AC-A3-4 | **Walkthrough** on the built text, recorded in the tracker: (1) a read restating AR-001 in other words: listed as known, not raised; (2) the same, where the teach path now writes a lesson without ratification: reopened as `fix`; (3) AR-002 after its revisit date: reraised; (4) a host-allow finding whose host policy is unknown: an open question, not host-parity; (5) a P0 proposed as not-worth-it: stays `fix` | the tracker record, reviewed in the slice's pull request |
+| AC-A3-3 | `delphi lint` warns, and never fails, on a log entry with a missing field, an unknown disposition, a `not-worth-it` without a revisit date or with one more than six months after `date`, an accepted P0 or kept-boundary finding, an `accepted_by` without quoted words or without what they answered, a duplicate id, or a log over 40 accepted entries or 16 KiB; it marks each such entry ineligible. It warns on a revisit date in the past and is silent on 22.8's entries | `accepted_risk_log::tests` |
+| AC-A3-4 | **Walkthrough** on the built text, recorded in the tracker: (1) a read restating AR-001 in other words: listed as known, not raised; (2) the same, where the teach path now writes a lesson without ratification: reopened as `fix`; (3) AR-002 after its revisit date: reraised; (4) a host-allow finding whose host policy is unknown: an open question, not host-parity; (5) a P0 proposed as not-worth-it: stays `fix`; (6) a current P0 matching an entry on unchanged evidence: raised; (7) a structurally valid entry whose `accepted_by` lacks quoted words: ineligible, its finding raised, lint warns, and nothing else is held back; (8) a host-parity entry whose host policy for the session has since become a prompt (a stale host allow): the fit check fails and the finding is raised; (9) a seat without file tools, given the entries in its brief, raises a matching item in other words: the orchestrator fills the fit line and lists it as known, or counts it as new when it cannot; (10) the cap is reached with nothing retired: the new item stays visible and unsuppressed, and no cleanup is asked of the operator | the tracker record, reviewed in the slice's pull request |
 
 ### 22.7 Slices
 
 | Slice | Work | ACs | Hours |
 | :-- | :-- | :-- | --: |
-| A3-S1 | AGENT.md line, skill text, the log with 22.8's entries, regenerated files, pack measurement, delivery test, walkthrough | AC-A3-1, AC-A3-2, AC-A3-4 | 2-3 |
-| A3-S2 | the log lint and its tests | AC-A3-3 | 2-3 |
+| A3-S1 | AGENT.md line, skill text, the log with 22.8's entries, the log lint and its tests, regenerated files, pack measurement, delivery test, walkthrough | AC-A3-1 to AC-A3-4 | 4-6 |
 
 ### 22.8 First entries (from read t_0050 on pull request #1230)
 
 t_0050's P0 batch and its P1 on the preview and hash are `fix`. They are being built and are not entries.
 
-    ### AR-001: `app.lesson_teach` cannot prove the operator typed the lesson
-    - finding: t_0050, no severity (withdrawn under `specs/001` §6I); the teach path cannot tell text the operator typed from text a process with the operator's reach supplied
+    ### AR-001: `app.lesson_teach` cannot prove that a human typed the lesson (proof of typing only)
+    - finding: t_0050, no severity (withdrawn under `specs/001` §6I); the teach path cannot prove that a person typed the text, rather than a process holding the paired app's key
     - disposition: accept: host-parity
-    - reason: a process with the operator's reach can already drive the paired app or write the same text through the host; proof of typing would defend against nothing the host does not allow (GOVERNANCE §5.13)
-    - surface: host-owned reach (the operator's session). The kept boundary is ratification: the text becomes a lesson only when the operator ratifies it (GOVERNANCE §4, §7), and this entry does not touch that
-    - accepted_by: operator, 2026-12-20, "follow your recommendations"; recorded by the orchestrator
+    - reason: the key that calls `app.lesson_teach` (grant `review`) is held only by the paired app, in `<home>/app/key.json`, mode 0600 in a directory of mode 0700, readable only by the operator's own user (`specs/120` §12 item 2; item 3 states the limit: any process running as the operator can read it). Anything that can reach that key can already run `delphi teach` at a terminal or edit the same files through the host, so proof of typing would defend against nothing the host does not already allow (GOVERNANCE §5.13)
+    - surface: actor, a process running as the operator's user; action, submitting lesson text; target, the teach path; effects, a lesson proposal, never a loaded lesson. Host policy: the operator's user reads its own mode-0600 files. The kept boundary, ratification before a lesson loads (GOVERNANCE §4, §7), is untouched. Where `specs/137` S3's carrier sandbox runs, unattended seats are denied reads of `<home>/app/**` (`specs/138a` §2.1 item 1)
+    - accepted_by: operator, 2026-12-20, "follow your recommendations", answering the red-team's proposal of 2026-12-20, which named this entry's disposition (accept: host-parity); recorded by the orchestrator in pull request #1380
     - date: 2026-12-20
-    - revisit: when the teach path can store, load or ratify a lesson without the operator's ratification (it then reopens as `fix`)
+    - revisit: when the teach path can store, load or ratify a lesson without the operator's ratification, or when the key leaves the operator-only file (it then reopens as `fix`)
     - status: accepted
 
     ### AR-002: discarding held research is bound by its path only
     - finding: t_0050, P2; the discard of held research names its item by path, not by its content
     - disposition: accept: not-worth-it
-    - reason: real, but it needs the held item to change between listing and discard, and held research is rarely busy; binding by content adds work and friction now for little gain
+    - reason: a stale discard loses at most one held research item, which can be fetched or run again; a discard approves, ratifies, loads or sends nothing. Binding it to content would add a preview-and-hash step to every discard to save one re-run
     - surface: Delphi-owned path, no kept boundary: a discard removes a held item and approves, ratifies or sends nothing
-    - accepted_by: operator, 2026-12-20, "follow your recommendations"; recorded by the orchestrator
+    - accepted_by: operator, 2026-12-20, "follow your recommendations", answering the red-team's proposal of 2026-12-20, which named this entry's disposition (accept: not-worth-it); recorded by the orchestrator in pull request #1380
     - date: 2026-12-20
-    - revisit: 2027-03-20 (a date the architect proposed; the operator named the event), or sooner when held research gets busy
+    - revisit: 2027-03-20 (a date the architect proposed; the operator named the event), or sooner when held research gets busy, or at once if a discard can remove anything other than one held research item (it then reopens as `fix`)
     - status: accepted
 
 ### 22.9 Not verified
 
 - Whether the dispositions lower re-raises or friction: the tracker counts `known:` lines and reopenings per read.
 - The red-team's current compact-pack size (see AC-A3-1).
+- AR-001's surface rests on the key file of `specs/120` §12; the grant (`review`, `crates/delphi/tests/app_grants.toml`) and `delphi teach` were checked against `main` on 2026-12-20.
 - Whether "accept: host-parity" for AR-001 holds once the app's `review` credential can be reached by anything other than a process running as the operator (the reach this entry assumes).
