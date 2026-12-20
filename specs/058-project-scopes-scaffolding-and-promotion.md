@@ -1848,6 +1848,7 @@ the findings object is delivered to the triage span only; the trusted planner's 
 **The operator's words (2026-12-20, verbatim; the role's theme name is written as "[the architect]", as the lint requires):**
 1. "have we considered sanitizing as a first step? how would @[the architect] rethink this approach for maximum capability and minimal friction"
 2. "use @[the architect]' new approach instead, follow his recommendations. rethink E4 as erratum E5, stop 2b, ship the admission change in 0.7.5"
+3. "make the explicit reversal and stay the course" (on revision 3's narrowing of E2's attended-chat exception and spec 020 §11 rule 6, item 10 of 24.19.2; the operator keeps E6's direction)
 
 The operator said "E5". §24.18 already holds 058-A12-E5 (approved 2026-12-18), so this erratum is numbered **E6**. The standing principle it applies, as the coordinator relayed it verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only"; and "only ask if the tool would have been blocked i do not want additional operator hassle".
 
