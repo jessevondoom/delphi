@@ -352,6 +352,8 @@ Whether the check changes outcomes: it measures that the section exists, not the
 
 **Revision 2a** answers t_0044 (three partly-closed items): an earned rethink carried across a restart belongs to its own count (21.1 item 5); a confirmed closure must be current (21.1 item 3); walkthrough case H8 (AC-A2-3).
 
+**Revision 2b** (scribe, on the operator's words of 2026-12-20, verbatim: ""confirmation closes an item only if it reads the latest revision" should only count for specs. i'd like PRs to be mergable by slice or preemptively by number still"): 21.4 states the scope. The read list, the ledger and its closure rule cover review reads of specs and amendments only, never pull requests or merges.
+
 ### 21.1 The trigger
 
 1. **The read list.** A read is a round as defined in §20.1 item 5: one completed review of one revision by one reviewer of record. The count is one ordered list of completed reads of the same spec or amendment, across its revisions, keyed by revision and reviewer of record, in order of completion.
@@ -397,6 +399,8 @@ Whether the check changes outcomes: it measures that the section exists, not the
 ### 21.4 Authority
 
 Counts, triggers, rethink records, findings and staged notes are advice. They approve, merge and block nothing. They change no Council round or seat cap and no review requirement. §20's P0 stop is unchanged.
+
+**Scope.** 21.1 to 21.3 (the read list, the finding ledger and its closure rule, the triggers) apply only to review reads of specs and amendments. They never apply to pull requests: a pull request still merges on the operator's slice words or, ahead of time, on its number (`specs/094`, `AGENTS.md`). No finding in this ledger, and no read of a later revision, holds back or reopens a merge.
 
 ### 21.5 Premise check of this amendment
 
