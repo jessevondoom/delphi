@@ -1858,7 +1858,8 @@ fn write_all_fd(fd: i32, mut bytes: &[u8], wait: Duration) -> bool {
         let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
         if n < 0 {
             match std::io::Error::last_os_error().kind() {
-                std::io::ErrorKind::Interrupted => continue,
+                // every retry answers to the one deadline, an interrupted write included
+                std::io::ErrorKind::Interrupted if Instant::now() < deadline => continue,
                 std::io::ErrorKind::WouldBlock => {
                     let left = deadline.saturating_duration_since(Instant::now());
                     if left.is_zero() {
@@ -1867,6 +1868,9 @@ fn write_all_fd(fd: i32, mut bytes: &[u8], wait: Duration) -> bool {
                     let mut p = libc::pollfd { fd, events: libc::POLLOUT, revents: 0 };
                     // SAFETY: `p` is one live pollfd.
                     unsafe { libc::poll(&mut p, 1, left.as_millis().min(i32::MAX as u128) as i32) };
+                    if p.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+                        return false;
+                    }
                 }
                 _ => return false,
             }
@@ -3706,6 +3710,22 @@ mod tests {
         assert_eq!(drain.join().unwrap(), want, "every byte arrived");
         // SAFETY: closing the write end opened above.
         unsafe { libc::close(w) };
+    }
+
+    #[test]
+    fn a_pipe_whose_reader_is_gone_fails_at_once() {
+        let mut p = [0; 2];
+        // SAFETY: a pipe this test opens and closes.
+        unsafe {
+            assert_eq!(libc::pipe(p.as_mut_ptr()), 0);
+            libc::fcntl(p[1], libc::F_SETFL, libc::O_NONBLOCK);
+            libc::close(p[0]);
+        }
+        let t = Instant::now();
+        assert!(!write_all_fd(p[1], b"x", WRITE_WAIT));
+        assert!(t.elapsed() < Duration::from_millis(500), "a hung-up descriptor does not wait out the budget");
+        // SAFETY: the write end opened above.
+        unsafe { libc::close(p[1]) };
     }
 
     #[test]
