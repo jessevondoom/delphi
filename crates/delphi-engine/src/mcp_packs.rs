@@ -258,7 +258,7 @@ const INSIDE_ONLY_END: &str = "<!-- /inside-only -->";
 
 /// A manifest body without the blocks between `<!-- inside-only -->` and `<!-- /inside-only -->` (a block that describes a Delphi tool
 /// a host does not have). An opening marker with no closing one leaves the rest as it is: less is never cut than was marked.
-fn drop_inside_only(body: &str) -> String {
+pub(crate) fn drop_inside_only(body: &str) -> String {
     let mut out = String::new();
     let mut rest = body;
     while let Some(i) = rest.find(INSIDE_ONLY) {
