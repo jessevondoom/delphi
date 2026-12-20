@@ -1869,6 +1869,23 @@ fn taint_and_arm(cli: Cli, cmd: &mut std::process::Command) -> Result<crate::tai
     Ok(launch)
 }
 
+/// Taints, spawns, re-checks the recorded executable and publishes the group, in one out-of-line step: the nested starts of a
+/// dispatching seat carry only its result, not its locals.
+#[inline(never)]
+fn spawn_held(l: &Launch, cmd: &mut tokio::process::Command, recorded_exe: &Option<(String, crate::plan::FileId)>) -> Result<(tokio::process::Child, Box<Held>, i32), String> {
+    let launch = taint_and_arm(l.cli, cmd.as_std_mut())?;
+    let mut child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {}", l.program, e))?;
+    if let Some((p, id)) = recorded_exe {
+        if let Some(why) = crate::plan::exe_stat_drift(p, *id) {
+            let _ = child.start_kill();
+            return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable changed while it started: {why}"));
+        }
+    }
+    let pgid = child.id().unwrap_or(0) as i32;
+    let held = settle_launch(launch, &mut child, pgid)?;
+    Ok((child, held, pgid))
+}
+
 /// A seat is a span Delphi launched: its descendants may not answer a card as the console (`specs/058` §27.3 item 4), and its group is
 /// published (a clear waits for it) before the child runs and stays tracked for as long as the session lives. A group that cannot be
 /// published was killed before it has run.
@@ -1972,16 +1989,7 @@ impl Session {
                 return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable is not the one the plan was evaluated against: {why}"));
             }
         }
-        let launch = taint_and_arm(l.cli, cmd.as_std_mut())?;
-        let mut child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {}", l.program, e))?;
-        if let Some((p, id)) = &recorded_exe {
-            if let Some(why) = crate::plan::exe_stat_drift(p, *id) {
-                let _ = child.start_kill();
-                return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable changed while it started: {why}"));
-            }
-        }
-        let pgid = child.id().unwrap_or(0) as i32;
-        let held = settle_launch(launch, &mut child, pgid)?;
+        let (mut child, held, pgid) = spawn_held(l, &mut cmd, &recorded_exe)?;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         // A bounded tail only: a CLI that talks forever on stderr costs a 4 KB buffer, not the disk.
