@@ -3306,7 +3306,7 @@ impl EngineService {
             }
         }
         if v.get("ruling").is_some() {
-            crate::research_host::attach_identity(&mut v, &crate::research_host::identity(&ws.dir, &ws.home, "orchestrator", None), style, mode, Some("the Council's ruling"));
+            crate::research_host::attach_identity_to_card(&mut v, &crate::research_host::identity(&ws.dir, &ws.home, "orchestrator", None), style, mode, Some("the Council's ruling"));
         }
         v
     }

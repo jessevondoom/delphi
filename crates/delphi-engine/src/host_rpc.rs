@@ -1290,14 +1290,14 @@ pub fn findings_card(r: &Value) -> String {
     let seat_words = |f: &Value| {
         let fam = f["family"].as_str().unwrap_or("unknown");
         let src = if f["family_source"] == "receipt" { "from the receipt" } else { "host-declared" };
-        (f["seat"].as_str().unwrap_or("").to_string(), fam.to_string(), src)
+        (md_code(f["seat"].as_str().unwrap_or("")), md_untrusted_line(fam), src)
     };
     let groups = r["finding_groups"].as_array().cloned().unwrap_or_default();
     if !groups.is_empty() {
         // Grouped by the same issue (`crate::findings`): worst first; a group names every seat that raised it and its own family.
         for g in &groups {
             let seats = g["seats"].as_array().cloned().unwrap_or_default();
-            let (sev, title) = (g["severity"].as_str().unwrap_or("?"), g["title"].as_str().unwrap_or(""));
+            let (sev, title) = (md_untrusted_line(g["severity"].as_str().unwrap_or("?")), md_untrusted_line(g["title"].as_str().unwrap_or("")));
             if seats.len() == 1 {
                 let (seat, fam, src) = seat_words(&seats[0]);
                 s.push_str(&format!("- **{sev}** {title} (`{seat}`, family {fam}, {src})\n"));
@@ -1313,7 +1313,7 @@ pub fn findings_card(r: &Value) -> String {
         }
         for f in &fs {
             let (seat, fam, src) = seat_words(f);
-            s.push_str(&format!("- **{}** {} (`{seat}`, family {fam}, {src})\n", f["severity"].as_str().unwrap_or("?"), f["title"].as_str().unwrap_or("")));
+            s.push_str(&format!("- **{}** {} (`{seat}`, family {fam}, {src})\n", md_untrusted_line(f["severity"].as_str().unwrap_or("?")), md_untrusted_line(f["title"].as_str().unwrap_or(""))));
         }
     }
     s.push('\n');
@@ -1335,12 +1335,17 @@ fn one_family_line(r: &Value, homog: bool, panel: bool) -> Option<String> {
     })
 }
 
+use delphi_core::research::{md_code, md_untrusted, md_untrusted_line};
+
 /// A decided Council as one block of markdown for the operator (spec 086 §7), built from the structured ruling only, so every
 /// host shows the same thing. Dissent is the record's text unchanged; nothing here is summarised by a model. The host is told to
 /// show it as it stands.
 pub fn ruling_card(v: &Value, tokens: u64) -> String {
     let r = &v["ruling"];
-    let text = |x: &Value| x.as_str().unwrap_or("").trim().to_string();
+    // Record and host text is untrusted: escaped where it is put in, so it stays text inside the card's own markdown
+    // (`specs/087` §14.3 item 1, red-team read t_0023). `text` for a slot on one line, `code` inside a code span.
+    let text = |x: &Value| md_untrusted_line(x.as_str().unwrap_or("").trim());
+    let code = |x: &Value| md_code(x.as_str().unwrap_or("").trim());
     let mut s = String::new();
     let homog = r["homogeneous"].as_bool().unwrap_or(false);
     if v["venue"] == "panel" && v["counts_as_independent_review"] == false {
@@ -1351,7 +1356,7 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
     }
     if v["venue"] == "panel" {
         // A Panel's seats were run by the host: Delphi held the barrier and the rules, the rest is the host's word (spec 086 section 4.2).
-        let models: std::collections::BTreeSet<&str> = r["seat_positions"].as_array().into_iter().flatten().filter_map(|p| p["model"].as_str()).collect();
+        let models: std::collections::BTreeSet<String> = r["seat_positions"].as_array().into_iter().flatten().filter_map(|p| p["model"].as_str()).map(md_untrusted_line).collect();
         let blind = match v["blind"].as_str() {
             Some("yes") => "blind: yes (host-reported)",
             Some("no") => "blind: NO (the host could not isolate its seats)",
@@ -1366,11 +1371,11 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
         let families = match (r["families"].as_array(), v["foreign_seat"]["family"].as_str()) {
             // From the receipts (`specs/091`): the served family of each seat Delphi ran, plus the host's own as the host reported it.
             (Some(fs), _) if !fs.is_empty() || r["families_unknown"].as_u64().unwrap_or(0) > 0 => {
-                let names: Vec<&str> = fs.iter().filter_map(Value::as_str).collect();
+                let names: Vec<String> = fs.iter().filter_map(Value::as_str).map(md_untrusted_line).collect();
                 let unknown = r["families_unknown"].as_u64().filter(|n| *n > 0).map(|n| format!(", {n} unknown (not counted)")).unwrap_or_default();
                 format!("{} famil{}: {}{unknown}{}", names.len(), if names.len() == 1 { "y" } else { "ies" }, if names.is_empty() { "none known".to_string() } else { names.join(", ") }, if homog { " (homogeneous)" } else { "" })
             }
-            (_, Some(f)) => format!("2 families: the host's and {f} (seat `{}` run by Delphi)", v["foreign_seat"]["role"].as_str().unwrap_or("?")),
+            (_, Some(f)) => format!("2 families: the host's and {} (seat `{}` run by Delphi)", md_untrusted_line(f), code(&v["foreign_seat"]["role"])),
             _ => "1 family reported".to_string(),
         };
         s.push_str(&format!(
@@ -1385,7 +1390,7 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
             s.push_str(&line);
         }
         if let Some(ind) = v["independence"].as_str() {
-            s.push_str(&format!("**independence:** {} · {}\n\n", crate::council_panel::one_line(ind), crate::council_panel::RELAYED_NOTE));
+            s.push_str(&format!("**independence:** {} · {}\n\n", md_untrusted_line(&crate::council_panel::one_line(ind)), crate::council_panel::RELAYED_NOTE));
         }
         s.push_str(&format!("**Options:** {options_line} (host-reported)\n\n"));
         if let (Some(n), Some(false)) = (r["require_families"].as_u64(), r["require_families_met"].as_bool()) {
@@ -1396,7 +1401,7 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
         }
     } else {
         // Spec 123 §3 item 2: the one-phrase summary, then the families by name (served, or planned while no receipt exists).
-        let names: Vec<&str> = r["families"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let names: Vec<String> = r["families"].as_array().into_iter().flatten().filter_map(Value::as_str).map(md_untrusted_line).collect();
         let named = match names.len() {
             0 => String::new(),
             n => format!(" · seats on {n} famil{}: {}", if n == 1 { "y" } else { "ies" }, names.join(", ")),
@@ -1417,8 +1422,8 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
     if let Some(steps) = r["next_steps"].as_array().filter(|a| !a.is_empty()) {
         s.push_str("**Next steps**\n");
         for (i, st) in steps.iter().enumerate() {
-            let opt = st["option"].as_str().map(|o| format!(" (if {o})")).unwrap_or_default();
-            s.push_str(&format!("{}. `{}`{}: {}\n", i + 1, text(&st["role"]), opt, text(&st["objective"])));
+            let opt = st["option"].as_str().map(|o| format!(" (if {})", md_untrusted_line(o))).unwrap_or_default();
+            s.push_str(&format!("{}. `{}`{}: {}\n", i + 1, code(&st["role"]), opt, text(&st["objective"])));
         }
         s.push('\n');
     }
@@ -1426,8 +1431,8 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
     let seats: Vec<String> = r["seat_positions"].as_array().into_iter().flatten().map(|p| {
         let label = if unverified.contains(&p["seat"].as_str().unwrap_or("")) { format!(", {}", crate::seat::UNVERIFIED_AGAINST_REPO) } else { String::new() };
         match p["model"].as_str() {
-            Some(m) => format!("`{}` ({}, {m}{label})", text(&p["seat"]), text(&p["status"])),
-            None => format!("`{}` ({}{label})", text(&p["seat"]), text(&p["status"])),
+            Some(m) => format!("`{}` ({}, {}{label})", code(&p["seat"]), text(&p["status"]), md_untrusted_line(m)),
+            None => format!("`{}` ({}{label})", code(&p["seat"]), text(&p["status"])),
         }
     }).collect();
     if !seats.is_empty() {
@@ -1441,11 +1446,11 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
                 Some(false) => "no",
                 None => "n/a",
             };
-            let tools = d["tools_offered"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).filter(|t| !t.is_empty()).unwrap_or_else(|| "none".into());
-            let model = d["served_model"].as_str().unwrap_or("not reported");
+            let tools = d["tools_offered"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(md_untrusted_line).collect::<Vec<_>>().join(", ")).filter(|t| !t.is_empty()).unwrap_or_else(|| "none".into());
+            let model = md_untrusted_line(d["served_model"].as_str().unwrap_or("not reported"));
             s.push_str(&format!(
                 "- `{}`: model {model}, family {}, carrier {}, tools {tools}; round 1 parsed: {}, round 2 readable: {}, declined: {}, tokens {}{}\n",
-                text(&d["seat"]),
+                code(&d["seat"]),
                 text(&d["family"]),
                 if text(&d["carrier"]).is_empty() { "none (did not sit)".to_string() } else { text(&d["carrier"]) },
                 yn(&d["round1_parsed"]),
@@ -1460,7 +1465,7 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
             }
             // `specs/131` S4: a seat started but not heard does not count toward the families, and the card says why.
             if d["heard"] == false {
-                s.push_str(&format!("  - not heard ({}): it does not count toward the families{}\n", d["why"].as_str().unwrap_or("abstained").replace('_', " "), if d["cut_suspected"] == true { "; its prompt may have been cut in transit" } else { "" }));
+                s.push_str(&format!("  - not heard ({}): it does not count toward the families{}\n", md_untrusted_line(&d["why"].as_str().unwrap_or("abstained").replace('_', " ")), if d["cut_suspected"] == true { "; its prompt may have been cut in transit" } else { "" }));
             } else if d["heard_rounds"] == "round 1 only" {
                 s.push_str("  - heard in round 1 only\n");
             }
@@ -1468,7 +1473,7 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
         s.push('\n');
     }
     if !unverified.is_empty() {
-        s.push_str(&format!("**{}:** {} ran without a tool that could read the repo, so what it says about files or code is unchecked; weigh it as an opinion, not a finding.\n\n", crate::seat::UNVERIFIED_AGAINST_REPO, unverified.iter().map(|u| format!("`{u}`")).collect::<Vec<_>>().join(", ")));
+        s.push_str(&format!("**{}:** {} ran without a tool that could read the repo, so what it says about files or code is unchecked; weigh it as an opinion, not a finding.\n\n", crate::seat::UNVERIFIED_AGAINST_REPO, unverified.iter().map(|u| format!("`{}`", md_code(u))).collect::<Vec<_>>().join(", ")));
     }
     let split: Vec<String> = r["critiques"]
         .as_array()
@@ -1479,10 +1484,10 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
             // cause is a name from a closed list; the text is in the record, never on the card.
             let why = match (c["cause"].as_str(), c["kept"].as_bool()) {
                 (Some("conflicting_block"), Some(true)) => "; kept; conflicting block dropped".to_string(),
-                (Some(cause), _) if c["recommendation"].is_null() => format!(" ({cause}; the text is in the record under Round 2 critiques)"),
+                (Some(cause), _) if c["recommendation"].is_null() => format!(" ({}; the text is in the record under Round 2 critiques)", md_untrusted_line(cause)),
                 _ => String::new(),
             };
-            format!("`{}`: {}{}{}", text(&c["seat"]), c["recommendation"].as_str().unwrap_or("no readable critique"), match c["concur"].as_bool() { Some(false) => ", did not concur", _ => "" }, why)
+            format!("`{}`: {}{}{}", code(&c["seat"]), md_untrusted_line(c["recommendation"].as_str().unwrap_or("no readable critique")), match c["concur"].as_bool() { Some(false) => ", did not concur", _ => "" }, why)
         })
         .collect();
     if !split.is_empty() {
@@ -1494,13 +1499,13 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
     }
     if let Some(d) = r["dissent"].as_str().filter(|d| !d.trim().is_empty()) {
         s.push_str("**Dissent (verbatim from the record)**\n");
-        for l in d.lines() {
+        for l in md_untrusted(d).lines() {
             s.push_str(&format!("> {l}\n"));
         }
         s.push('\n');
     }
     if let Some(why) = r["escalated"].as_str() {
-        s.push_str(&format!("**You must answer:** {why}.\n"));
+        s.push_str(&format!("**You must answer:** {}.\n", md_untrusted_line(why)));
         for o in r["options_considered"].as_array().into_iter().flatten() {
             s.push_str(&format!("- {}\n", text(&o["label"])));
         }
@@ -1518,7 +1523,7 @@ pub fn ruling_card(v: &Value, tokens: u64) -> String {
             None => format!("{} tokens on Delphi's seats", crate::council::thousands(tokens)),
         }
     };
-    s.push_str(&format!("**Cost:** {cost}. **Record:** `{}`.\n", text(&r["record"])));
+    s.push_str(&format!("**Cost:** {cost}. **Record:** `{}`.\n", code(&r["record"])));
     s
 }
 
@@ -1953,7 +1958,7 @@ mod tests {
         log.push(ev("task.completed", json!({"status": "done", "reason": ""}), "t-1"));
         let v = council_view(&log, dir.path(), "t-1").unwrap();
         let card = v["display"].as_str().unwrap();
-        assert!(card.contains("**Decision:** table") && card.contains("1. `builder`: write it") && card.contains("> - [P1] red-team: keep a file"), "{card}");
+        assert!(card.contains("**Decision:** table") && card.contains("1. `builder`: write it") && card.contains("> \\- \\[P1\\] red-team: keep a file"), "the dissent is escaped record text (`specs/087` §14.3 item 1): {card}");
         assert!(card.contains("homogeneous") && card.contains("120 tokens") && card.contains("missions/m/councils/001-x.md"), "{card}");
         assert!(!card.contains("You must answer"), "an unescalated ruling asks nothing");
         assert_eq!((v["state"].as_str(), v["ruling"]["decision"].as_str(), v["ruling"]["seat_positions"][0]["position"].as_str()), (Some("decided"), Some("table"), Some("table")));
@@ -2155,7 +2160,7 @@ mod tests {
         let card = v["display"].as_str().unwrap();
         assert!(card.contains("- `architect`: PROCEED\n"), "a clean read says nothing extra: {card}");
         assert!(card.contains("- `red-team`: PROCEED-WITH-CHANGES, did not concur; kept; conflicting block dropped\n"), "{card}");
-        assert!(card.contains("- `strategist`: no readable critique (no_recommendation; the text is in the record under Round 2 critiques)\n"), "{card}");
+        assert!(card.contains("- `strategist`: no readable critique (no\\_recommendation; the text is in the record under Round 2 critiques)\n"), "{card}");
         assert_eq!((v["ruling"]["critiques"][1]["cause"].as_str(), v["ruling"]["critiques"][1]["kept"].as_bool()), (Some("conflicting_block"), Some(true)));
     }
 
