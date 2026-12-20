@@ -1051,7 +1051,7 @@ fn prompt_log_entries_satisfy_their_schema() {
 }
 
 /// `specs/135` §25.4 AC-A11-5 (135-A11): the load-aware-scheduling skill exists, names `slot take` as the only record and never
-/// teaches writing `BUILD-SLOTS.md`; the catalogs list it. The investigator carries it; the orchestrator and builder join with A9-L3 (§23.2.7), once their compact packs have room.
+/// teaches writing `BUILD-SLOTS.md`; the catalogs list it. It is on demand (in no manifest) until A9-L3 lists it (§23.2.7).
 #[test]
 fn ac_a11_5_the_skill_names_the_register_as_the_only_record() {
     let read = |p: &str| std::fs::read_to_string(root().join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
@@ -1064,7 +1064,7 @@ fn ac_a11_5_the_skill_names_the_register_as_the_only_record() {
         l.contains("build-slots.md") && (l.contains("add your line") || l.contains("write both") || l.contains("append") || l.contains("stricter of the two"))
     });
     assert!(!teaches_writing, "the skill never teaches writing BUILD-SLOTS.md");
-    assert!(skill.contains("authorized_agents:\n  - investigator\n") && read("agents/investigator/AGENT.md").contains("\n  - load-aware-scheduling\n"));
+    assert!(skill.contains("authorized_agents:\n  - orchestrator\n  - builder\n  - investigator\n"));
     assert!(read("skills/CATALOG.md").contains("| `load-aware-scheduling` |"));
     assert!(read("docs/reference/catalog.md").contains("load-aware-scheduling"), "regenerate docs/reference/catalog.md");
 }

@@ -2,6 +2,8 @@
 name: load-aware-scheduling
 description: "Run cargo only under a build slot of your own session, and work an API queue while no slot is free or the machine is loaded. Use at the start of a session that builds and before every cargo run."
 authorized_agents:
+  - orchestrator
+  - builder
   - investigator
 input_schema:
   type: object

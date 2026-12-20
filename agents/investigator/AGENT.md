@@ -19,7 +19,6 @@ authorized_skills:
   - failure-mode-audit
   - close-source-search
   - cross-session-coordination
-  - load-aware-scheduling
 memory_scope: "memory/agents/investigator/"
 max_turn_budget: 40
 search_use: explore
