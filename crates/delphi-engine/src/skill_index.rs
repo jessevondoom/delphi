@@ -503,6 +503,17 @@ pub(crate) mod tests {
         assert!(!only_architect.is_empty() && only_architect.iter().all(|n| !theirs.contains(&format!("{}: ", n))), "the strategist is not shown the architect's skills");
     }
 
+    // Spec 124 erratum 124-A1-E1 (§20.7 item 5, delivery (d)): a daemon seat of the architect has `spec-authoring`, where the
+    // premise check now lives, in its `skills` section.
+    #[tokio::test]
+    async fn an_architect_seat_is_shown_spec_authoring() {
+        let f = setup(vec![Step::text("ok")], 5.0, |_| {});
+        ratify_role_skills(&f.engine.ws, "architect");
+        f.engine.run_task(&f.m, "architect", "Draft the spec").await.unwrap();
+        let body = section(&f, 0).expect("a seat with tools has the index");
+        assert!(body.lines().any(|l| l.starts_with("spec-authoring: ") || l.starts_with("spec-authoring ")), "{body}");
+    }
+
     // AC-15: a seat with no tools cannot read a skill file, so it gets no index: a Council seat that is handed stances, and one
     // asked for with `tools: none`. The same role with tools, in the same workspace, has it.
     #[tokio::test]

@@ -142,6 +142,7 @@ pub mod exec;
 pub mod finalize;
 pub mod merge_class;
 pub mod checks;
+pub mod spec_check;
 pub mod frontmatter;
 pub mod gate_evidence;
 pub mod gates;
