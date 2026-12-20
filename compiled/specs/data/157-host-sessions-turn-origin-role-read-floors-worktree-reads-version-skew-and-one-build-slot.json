@@ -10,115 +10,115 @@
     },
     {
       "level": 2,
-      "line": 37,
+      "line": 44,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 53,
+      "line": 60,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 60,
+      "line": 67,
       "number": "1.2",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 78,
+      "line": 85,
       "number": "1.3",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 82,
+      "line": 89,
       "number": "2",
       "title": "Principles"
     },
     {
       "level": 2,
-      "line": 89,
+      "line": 96,
       "number": "3",
       "title": "O: turn origin at the prompt hook (amends `specs/105` §4)"
     },
     {
       "level": 2,
-      "line": 108,
+      "line": 115,
       "number": "4",
       "title": "A: authorship when a role cannot write"
     },
     {
       "level": 2,
-      "line": 134,
+      "line": 141,
       "number": "5",
       "title": "F: a read-only tool floor per role (amends `specs/106` §4 item 4, `specs/126` §3)"
     },
     {
       "level": 2,
-      "line": 157,
+      "line": 164,
       "number": "6",
       "title": "P: reads name a branch of the project (amends `specs/135` §20.6, §21 item 3)"
     },
     {
       "level": 2,
-      "line": 176,
+      "line": 188,
       "number": "7",
       "title": "V: version skew, reported only (extends `specs/074` §12)"
     },
     {
       "level": 2,
-      "line": 183,
+      "line": 195,
       "number": "8",
       "title": "B: one build-slot register (amends `specs/135` §23)"
     },
     {
       "level": 2,
-      "line": 193,
+      "line": 205,
       "number": "9",
       "title": "N: notifications and spec-read telemetry (amends `specs/087` §14.5)"
     },
     {
       "level": 2,
-      "line": 198,
+      "line": 210,
       "number": "10",
       "title": "Authority and trust"
     },
     {
       "level": 2,
-      "line": 206,
+      "line": 218,
       "number": "11",
       "title": "Acceptance criteria (each with its test, `specs/133`)"
     },
     {
       "level": 2,
-      "line": 233,
+      "line": 245,
       "number": "12",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 241,
+      "line": 253,
       "number": "13",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 256,
+      "line": 268,
       "number": "14",
       "title": "Required review"
     },
     {
       "level": 2,
-      "line": 261,
+      "line": 273,
       "number": "15",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 272,
+      "line": 284,
       "number": "16",
       "title": "What is not verified"
     }
@@ -126,7 +126,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/157-host-sessions-turn-origin-role-read-floors-worktree-reads-version-skew-and-one-build-slot.md",
-    "sha256": "1141453dfc31adb0ba07b29957f6a3c3857bd37e79ace2b359eeea9b5d669892"
+    "sha256": "c1db8b43f772a94442154d5cabfbc8e92afd7e2098e6737a90324c100eafb301"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +139,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "1141453dfc31adb0ba07b29957f6a3c3857bd37e79ace2b359eeea9b5d669892",
+    "sha256": "c1db8b43f772a94442154d5cabfbc8e92afd7e2098e6737a90324c100eafb301",
     "word": "draft"
   },
   "spec": {
@@ -154,10 +154,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2889,
-      "end_line": 39,
-      "line": 39,
-      "start": 2613
+      "end": 3444,
+      "end_line": 46,
+      "line": 46,
+      "start": 3168
     },
     "text": "**The operator's words (2026-12-19, verbatim):** \"yeah draft a spec and make sure to inly include instructions relevant to all instances, not just this one\". So every rule here holds for any Delphi install and any host CLI. Host names appear only in mapping rows and examples."
   }

@@ -4,7 +4,7 @@ title: "157: Host sessions: who is speaking at the prompt, a read floor for ever
 author: architect
 timestamp: "2026-12-19T00:00:00Z"
 status: draft
-reviewed_by: []   # cross-family red-team reads: t_0017 read revision 1 (changes, three P0s); t_0018 read revision 2 (changes, three new P0s); t_0019 read revision 3 (changes, no P0, six P1 and one P2); revision 4 answers t_0019; a re-read of revision 4 is required before approval (specs/153)
+reviewed_by: []   # cross-family red-team reads: t_0017 read revision 1 (changes, three P0s); t_0018 read revision 2 (changes, three new P0s); t_0019 read revision 3 (changes, no P0, six P1 and one P2); t_0020 read revision 4 (changes, no P0, four P1 and one P2); revision 5 answers t_0020; a re-read of revision 5 is required before approval (specs/153)
 source_type: internal_generated
 confidence: low   # code paths are cited from the specs that own them, not read in code; host behaviour is from one host and one plugin release
 source_mission: 2026-12-19-host-parity
@@ -33,6 +33,13 @@ tags: [spec, hosts, hooks, workers, tools, forge, attribution, version-skew]
 > - the slot cap is guaranteed among managed admissions only, and a legacy overrun is detected (§8 item 3);
 > - the `repo_*` tools ship with the §6 resolver in one slice (§13);
 > - tags are peeled and targets checked (§5 item 3, §6 item 1).
+>
+> **Revision 5 (2026-12-19)** answers read t_0020 (no P0):
+> - every source of a read passes the caller's scope: default `HEAD`, both diff endpoints, each path (§6 item 2);
+> - the live probe identifies the serving executable, never a command name (§3 item 2);
+> - over cap counts total occupancy, and managed admission pauses at capacity (§8 item 3);
+> - attribution diffs are redacted or withheld (§4 item 2);
+> - F2 refreshes the floor probes before advertising `repo_*` (§5 item 4).
 
 ## 1. Scope and objectives
 
@@ -91,9 +98,9 @@ Option A above, guidance text only. Rejected as the whole answer for the reasons
 1. **Origins:** `operator`, `host-notice` (a host-generated turn: a task notification, a subagent result delivered as a turn), `relay` (a message from another agent or session, including a Delphi relay line or envelope, `specs/001` §6E), and `unknown`.
 2. **Versioned mappings, bound to the running host.** O0 records, per host and per host version, which hook-input field the host sets to name a turn's source, and which structural wrappers it uses. At run time the hook uses a mapping only when the version of the host that is running this session matches the mapping's version. That version comes from:
    - (a) a version field in the hook input, where the mapping says the host sends one; or
-   - (b) a live probe of the host's version made by the session-start hook within its budget, recorded for that session ID only and discarded when the host executable's file identity (device, inode, modification time) changes.
+   - (b) a live probe of the executable that is actually serving the session, made by the session-start hook within its budget. That executable is the host's own report of its path in the hook input, where the mapping says it sends one. Otherwise it is the nearest ancestor of the hook process whose executable path matches a layout the mapping records for that host, read from the process table. It is never found by looking a command name up on `PATH`. Its version is read from that exact executable (by its absolute path, or from the install record beside it). The result is recorded for that session ID only, and discarded when that executable's file identity (device, inode, modification time) changes.
 
-   A version recorded at another time (by `delphi doctor` or `specs/074` §12) is never used for this. A missing or unreadable version, a version with no mapping, or a changed executable makes every turn `unknown`.
+   A version recorded at another time (by `delphi doctor` or `specs/074` §12) is never used for this. Any of these makes every turn `unknown`: a missing or unreadable version; a version with no mapping; a changed executable; a serving executable that cannot be identified (no candidate, more than one, or an unreadable process table).
 3. **Precedence: any non-operator signal suppresses.** A turn is `operator` only when all three hold:
    - the current mapping's field is present, well formed and names the turn as typed by the user;
    - no wrapper of the mapping and no Delphi relay header matches at the start of the prompt (the first non-blank line, within the first 4 KiB);
@@ -122,7 +129,7 @@ Option A above, guidance text only. Rejected as the whole answer for the reasons
    - the artifact path;
    - the SHA-256 of the artifact block the scribe names in the returned bytes;
    - `committed bytes match: yes|no`, with the full commit ID that was compared;
-   - a link to, or an inline copy of, the full diff between the returned artifact and the file at that commit ID, pinned to that ID, for review. No line count stands in for the diff.
+   - a link to, or an inline copy of, the full diff between the returned artifact and the file at that commit ID, pinned to that ID, for review. No line count stands in for the diff. The secret list and redactor of `specs/135` §21 item 3, and the rules for where the diff is going (the pull-request body, a linked copy), are applied to both the inline and the linked diff before either is written. A diff, or any part of one, that cannot be shared under them stays local in the workspace, and the line says `diff: withheld (<reason>)`. The `committed bytes match` line is still shown.
 
    When the file changes in a later commit, the line reads `stale: compared at <id>` until the scribe asks again.
 
@@ -152,7 +159,7 @@ Option A above, guidance text only. Rejected as the whole answer for the reasons
    - **Refs.** Only `HEAD`, `refs/heads/*`, `refs/remotes/*` and `refs/tags/*` are accepted, each resolved once to a full object ID. A tag is peeled to the commit it names. A ref whose final target is not a commit (a tree, a blob, or a tag of either) is refused as `not_a_commit`. Revision expressions (`..`, `^`, `~`, `@{…}`, `:`) are refused. A range is built by Delphi from two resolved IDs. A ref that does not resolve locally is `ref_not_local`, with nothing fetched.
    - **Literal paths.** Paths are literal, never parsed as options, with no pathspec magic. Options come from a fixed set per tool.
    - **Disclosure.** The secret list and redactor of `specs/135` §21 item 3 apply to every output: diff hunks, file lists, log entries, commit messages, `show` bodies and error text. A listed path's content is withheld, and output is capped.
-4. **Ordering.** The first callable `repo_*` tool ships in slice F2 together with §6's resolver and caller-scope check. The slice merges only with AC-10 to AC-15, AC-20 and AC-22 passing. No earlier slice advertises `repo_*`.
+4. **Ordering.** The first callable `repo_*` tool ships in slice F2 together with §6's resolver and caller-scope check. The slice merges only with AC-10 to AC-15, AC-20's scope part and AC-22 passing. It must also refresh the AC-8 and AC-9 probe records for the `repo_*` tools, on every host and every distinct policy, before any generated file or adapter row advertises them. No earlier slice advertises `repo_*`.
 
 ## 6. P: reads name a branch of the project (amends `specs/135` §20.6, §21 item 3)
 
@@ -162,7 +169,12 @@ Option A above, guidance text only. Rejected as the whole answer for the reasons
    - Anything else is refused as `not_of_project` before anything is spent. Naming both `worktree` and `branch` is refused as `ambiguous_target`.
 2. **Why not a per-session grant (the sibling-worktree objection, weighed).** Every worktree of a project shares one object store and one set of refs. The host session can already read all of them with its own tools (`git log` and `git show` on any branch, or a plain file read of a sibling worktree). A grant that lets a session read only its own worktree's commits through Delphi would deny nothing the session cannot read directly. It would add a binding to protect, and it would be security theater (§2 item 2). What matters here is that a read stays inside the project, never runs a helper or reaches the network, and comes from committed objects. §5 item 3 and this section enforce exactly that. Uncommitted files in a sibling worktree are never read through Delphi.
 
-   **The caller's own scope still applies.** That argument holds for a caller whose own reach covers the project, not for one whose reach is narrower. So Delphi checks the caller before resolving or forwarding anything. Where Delphi holds a narrower read scope for the caller (a role's `read` scope in a daemon seat, or an app or bridge key's grant), a `worktree` or `branch` outside that scope is refused as `outside_caller_scope` before anything is read or spent. Reads then stay at what that scope allows.
+   **The caller's own scope still applies.** That argument holds for a caller whose own reach covers the project, not for one whose reach is narrower. So Delphi checks the caller before resolving or forwarding anything. Where Delphi holds a narrower read scope for the caller (a role's `read` scope in a daemon seat, or an app or bridge key's grant), every source a call would read must pass it before anything is read, spent or forwarded:
+   - the selected `worktree` or `branch`, or, with neither, the registered root's `HEAD` and the branch it names (a detached `HEAD` fails a scope that limits refs);
+   - both endpoints of a diff, base and head;
+   - each requested path and `context_pointers` entry.
+
+   If any one fails, the whole call is refused as `outside_caller_scope`, naming the source that failed.
 
    A cross-family seat receives only what its caller selected, inside the caller's scope and the disclosure consent of `specs/135` §21 (OD-A8-2). Delphi forwards nothing its caller could not read itself.
 
@@ -186,7 +198,7 @@ Option A above, guidance text only. Rejected as the whole answer for the reasons
 2. **Machine-wide.** The register is in the machine directory of `specs/135` §19.2, shared by every Delphi home, scratch `--home` runs included. If it is not, slice B1 makes it so.
 3. **A legacy entry is never ignored.** During and after the overlap of `specs/135` §23.2.7 item 7, every managed admission counts each live entry of a legacy slot file as an occupied slot, naming its holder. That covers `slot take`, `heavy start` and every Delphi command that starts a gated build. Delphi never writes the legacy file.
 
-   **The guarantee is limited.** The machine-wide cap holds among managed admissions only. A legacy-only client that admits after a managed one, or at the same moment, can exceed it, because the register cannot stop an edit to a file it does not own. Delphi detects this instead. When a live legacy entry appears while managed slots already fill the capacity, `slot status`, the brief and `delphi doctor` report `over cap: legacy holder <name>`, and no further managed admission is made until the total is back under the cap.
+   **The guarantee is limited.** The machine-wide cap holds among managed admissions only. A legacy-only client that admits after a managed one, or at the same moment, can exceed it, because the register cannot stop an edit to a file it does not own. Delphi detects this instead. Occupancy is the number of live managed entries plus live legacy entries. When occupancy is above capacity, `slot status`, the brief and `delphi doctor` report `over cap: <occupancy>/<capacity>`, naming each legacy holder. Managed admission stays paused while occupancy is at or above capacity, and resumes only when it falls below.
 4. **Older register-aware programs.** At the cutover, the register's format version is raised. A program that reads the register but predates the cutover then refuses to admit (exit 4, as for an unknown store version in `specs/135` §22), rather than admitting under old rules. A program that knows only the legacy file cannot be stopped by code it does not run. That residual is stated, and is covered from the other side by item 3.
 5. **Visibility.** The forge block of the session-start brief (`specs/135` §16.2) gains one line: the band, slots used against capacity, and any legacy holder. `delphi doctor` names a live legacy file and any program below the cutover.
 
@@ -212,7 +224,7 @@ Option A above, guidance text only. Rejected as the whole answer for the reasons
 | AC-3 | A marker after the first line, or past 4 KiB, changes nothing | `host_hooks::tests::markers_only_at_start` |
 | AC-4 | Only `operator` turns are counted; with no current mapping the marker records `prompts: unverified` | `host_hooks::tests::counts_only_verified_operator_turns` |
 | AC-5 | A source scan finds origin, labels, trailers, receipts and the notice line read by no merge, card, send or approval code; the notice line contains "authorizes nothing" | `host_hooks::tests::origin_and_labels_are_not_authority` |
-| AC-6 | A receipt records the run id, the role from the subagent type and the SHA-256 of the returned bytes; `forge finish --body` shows the artifact hash, `committed bytes match` with the commit ID compared, and the full diff pinned to that ID; after a later commit to the file the line reads `stale: compared at <id>`; a trailer with no receipt, and a committed file differing from the returned artifact, show `unverified` and `match: no` with the diff | `host_hooks::tests::attribution_receipt`, `finisher::tests::receipt_match_and_diff` |
+| AC-6 | A receipt records the run id, the role from the subagent type and the SHA-256 of the returned bytes; `forge finish --body` shows the artifact hash, `committed bytes match` with the commit ID compared, and the full diff pinned to that ID; after a later commit to the file the line reads `stale: compared at <id>`; a diff holding a planted secret is redacted both inline and in the linked copy; a diff that cannot be shared is kept local, and the line reads `diff: withheld (<reason>)` while still showing the match; a trailer with no receipt, and a committed file differing from the returned artifact, show `unverified` and `match: no` with the diff | `host_hooks::tests::attribution_receipt`, `finisher::tests::receipt_match_and_diff` |
 | AC-7 | The mismatch line appears only when X is not Y, and only where the current mapping shows both fields | `host_hooks::tests::subagent_label_mismatch_line` |
 | AC-8 | For every host, role and floor capability the state is `native` or `unavailable` with a probe record, or `delphi`; `READ_ONLY_TOOLS` (and `repo_*` once F2 has merged) are `delphi` on every host loading Delphi's server; a fixture marking them `unavailable` fails; no row names `repo_*` before F2; a worker with any `unavailable` capability, one with no floor capability at all, and one whose policy has no probe record are each reported `degraded` | `mcp_hosts::tests::read_floor_states_are_complete_and_honest` |
 | AC-9 | Per host and per distinct generated tool policy, a probe record shows a worker with that policy calling each `native` and `delphi` capability and getting data; a policy with no record fails the test | `mcp_hosts::tests::floor_probe_records_per_policy` (fixtures from O0/F1) |
@@ -226,8 +238,8 @@ Option A above, guidance text only. Rejected as the whole answer for the reasons
 | AC-17 | Two processes from two homes (one a scratch `--home`) and two host IDs race for the last slot: exactly one wins | `forge_slot::tests::last_slot_race_across_homes_and_hosts` |
 | AC-18 | Mixed admission: with a live legacy entry and a free register, `slot take`, `heavy start` and a gated build all wait, during and after the overlap, naming the holder; a program at the pre-cutover register version refuses to admit (exit 4) after the version is raised; the brief shows band, slots and legacy holder | `forge_slot::tests::mixed_old_new_admission`, `host_hooks::tests::forge_block_shows_slots` |
 | AC-19 | Generated docs, catalog and ecosystem files are current | `cargo test -p delphi --test docs` |
-| AC-20 | An unrestricted parent session reads a sibling branch's committed file; a caller whose held scope excludes that branch gets `outside_caller_scope` with nothing read; a cross-family ask from that caller naming the branch is refused before anything is sent. Slots: a legacy entry first makes managed admission wait; a managed admission first, then a legacy entry, gives `over cap: legacy holder` and refuses the next managed admission; a simultaneous pair gives the same report | `ask_family_respects_caller_scope`, `forge_slot::tests::legacy_orderings_and_over_cap` |
-| AC-21 | A stale recorded host version that matches a mapping, while the live hook-input version or live probe does not, gives `unknown`; a changed executable identity discards the session's probe; a matching live version enables the mapping | `host_hooks::tests::mapping_binds_to_running_host_version` |
+| AC-20 | Scope: an unrestricted parent session reads a sibling branch's committed file; a caller whose held scope excludes that branch gets `outside_caller_scope` with nothing read; a cross-family ask from that caller naming it is refused before anything is sent; with no selector, a registered-root `HEAD` on an excluded branch, and a detached `HEAD` under a ref-limited scope, are refused; a diff with an allowed head and an excluded base is refused, naming the base; a path outside a path-limited scope is refused, naming it. Slots: a legacy entry first makes managed admission wait; a managed admission first, then a legacy entry, and a simultaneous pair, each pause the next managed admission; with capacity 3, two managed and two legacy entries report `over cap: 4/3`, naming both legacy holders, and managed admission stays paused at occupancy 4 and at 3, resuming only at 2 | `ask_family_respects_caller_scope_for_every_source`, `forge_slot::tests::legacy_orderings_and_occupancy` |
+| AC-21 | A stale recorded host version that matches a mapping, while the live hook-input version or live probe does not, gives `unknown`; a changed executable identity discards the session's probe; a matching live version enables the mapping. Two installations: with two installs of one host at different versions, and `PATH` resolving to the one not serving the session, the probe reports the serving install's version, and no command-name lookup is made (a fake `PATH` entry that fails the test if run); with no identifiable serving executable (no candidate, two candidates, an unreadable process table) the turn is `unknown` | `host_hooks::tests::mapping_binds_to_running_host_version`, `host_hooks::tests::probe_identifies_serving_executable` |
 | AC-22 | An annotated tag resolves to its commit; a tag of a tree or a blob, and a ref naming a tree or a blob, are `not_a_commit`; `worktree` and `branch` together are `ambiguous_target` | `repo_tools::tests::tags_peeled_targets_checked` |
 
 ## 12. Verification Plan
@@ -244,14 +256,14 @@ Option A above, guidance text only. Rejected as the whole answer for the reasons
 | :-- | :-- | :-- | --: |
 | S0 | this spec | none | 1-2 |
 | O0 | per-host, per-version hook-input fixtures and mappings | none | 2-3 |
-| O1 | origin rule with mappings bound to the running host version, operator-only counts, §9 item 1 line | 1-5, 21 | 5-7 |
-| A1 | advisory receipts, finisher body lines and diff, mismatch line | 6, 7 | 3-5 |
+| O1 | origin rule with mappings bound to the running host version, serving-executable probe, operator-only counts, §9 item 1 line | 1-5, 21 | 6-8 |
+| A1 | advisory receipts, finisher body lines, redacted or withheld diff, mismatch line | 6, 7 | 4-6 |
 | F1 | floor states per host and per distinct policy with probe records, `degraded`, generated files (no `repo_*` yet) | 8, 9 | 5-6 |
-| F2 | the isolated `repo_*` object reader and §6's resolver in one slice: project-bounded `worktree`/`branch`, caller scope, tag peeling, pinned-object reads, `not_at_commit`, omission line, remote bases, `specs_show` source | 10-15, 20 (scope part), 22 | 13-19 |
+| F2 | the isolated `repo_*` object reader and §6's resolver in one slice: project-bounded `worktree`/`branch`, caller scope on every source, tag peeling, pinned-object reads, `not_at_commit`, omission line, remote bases, `specs_show` source, and refreshed floor probes for `repo_*` before they are advertised | 8 and 9 (`repo_*` part), 10-15, 20 (scope part), 22 | 14-20 |
 | V1 | skew reporting, real pack version, failures shown with skew | 16 | 2-4 |
 | B1 | machine-wide register, legacy entries counted, over-cap detection, register version raise, brief line, race, mixed and ordering tests | 17, 18, 20 (slot part) | 4-6 |
 
-Total about 35 to 52 hours. If 0.7.6 cannot carry all of it, the recommended order is O0, O1, F1, F2; then A1, V1, B1. B1 changes admission, so its slice merges at a terminal, as does any `AGENTS.md` change.
+Total about 38 to 55 hours. If 0.7.6 cannot carry all of it, the recommended order is O0, O1, F1, F2; then A1, V1, B1. B1 changes admission, so its slice merges at a terminal, as does any `AGENTS.md` change.
 
 ## 14. Required review
 
@@ -272,7 +284,7 @@ Total about 35 to 52 hours. If 0.7.6 cannot carry all of it, the recommended ord
 ## 16. What is not verified
 
 - Which hosts set a prompt-source field that content cannot forge, and on which versions. Until one is verified, the hook gives no routing advice on that host, and mention routing rests on the host `delphi` skill alone.
-- Whether each host sends its version in hook input, and whether a live version probe fits the session-start hook's budget on each host.
+- Whether each host sends its version or executable path in hook input, whether the serving executable can be identified from the hook's process ancestry on each host, and whether the probe fits the session-start hook's budget.
 - For which callers Delphi holds a narrower read scope, and whether any host lets Delphi tell a worker from its session. Where none does, the session's scope applies (§6 item 2).
 - Whether each host's subagent-stop input carries a run id and the returned bytes.
 - Whether the git library in use can read objects with every configuration source disabled (F2's first task).
