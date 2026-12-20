@@ -3,7 +3,8 @@ id: spec-157-host-sessions-turn-origin-role-read-floors-worktree-reads-version-s
 title: "157: Host sessions: who is speaking, who wrote it, reading branches, and version skew"
 author: architect
 timestamp: "2026-12-20T00:00:00Z"
-status: draft
+status: approved   # by the operator, 2026-12-20, revision 7d at 03c06ca13, by waiver
+approved_by: "operator (2026-12-20, PR #1367, revision 7d at 03c06ca137753310e0aea6ba9a6bb719521e5d84, \"fold t_0042 into 157 and approve it by waiver at the resulting SHA\")"
 reviewed_by: []   # history: cross-family red-team reads t_0017 to t_0021, t_0024, t_0027, t_0029, t_0031 and t_0033 read revisions 1 to 6c, and Council t_0022 held approval of revision 5a. Revision 7 replaces that design, so none of them covers it. t_0035 read revision 7 (changes, no P0); revision 7a answers it. t_0038 read revision 7a (changes, no P0); revision 7b answers it. t_0040 read revision 7b (changes, no P0); revision 7c answers it. t_0042 read revision 7c (changes, no P0); revision 7d answers it and is approved by the operator's waiver, with no further read (status block). The entries of reviewed_by name committed review records; a waiver is never one of them (§12)
 source_type: internal_generated
 confidence: low   # code paths are cited from the specs that own them, not read in code; host behaviour is from one host and one plugin release
@@ -13,7 +14,7 @@ tags: [spec, hosts, hooks, workers, tools, attribution, version-skew]
 
 # Spec 157: Host sessions: who is speaking, who wrote it, reading branches, and version skew
 
-> **Status: draft.** Nothing here takes effect until the operator approves it.
+> **Status: approved, revision 7d, at `03c06ca137753310e0aea6ba9a6bb719521e5d84`.** `approved_by: operator (2026-12-20)  # on the operator's words, "fold t_0042 into 157 and approve it by waiver at the resulting SHA"`, recorded by the orchestrator session that holds the operator's turn (`specs/135` §20.3). Revision 7d is the result of that fold. Those words waive the Council review and any further read; the review is the cross-family `red-team` reads t_0035, t_0038, t_0040 and t_0042 of revisions 7 to 7c (gpt-6.2-sol via Copilot), none with a P0. The decisions of §13 take their recommendations.
 > **Release:** 0.7.6. **Author of record:** `architect`. **Scribe:** `orchestrator` (§3).
 > **Amends:** `specs/105` §4 (the prompt hook), `specs/087` §14.5 (its `UserPromptSubmit` row), `specs/106` §4 item 4 and `specs/126` §3 (worker tool policy), `specs/135` §20.6 and §21 item 3 (where cross-family reads resolve). **Extends:** `specs/074` §12.
 >
