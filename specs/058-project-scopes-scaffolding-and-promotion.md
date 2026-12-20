@@ -1843,7 +1843,7 @@ the findings object is delivered to the triage span only; the trusted planner's 
 
 ### 24.19 Erratum 058-A12-E6 (DRAFT): the orchestrator reads untrusted material as labelled data and takes its taint; the gate is on authority, not on reading (2026-12-20)
 
-**Status: draft, revision 2.** Revision 2 answers t_0045, the cross-family `red-team` read (changes; P0 2 · P1 3 · P2 1). That is read 1 of E6 under spec 124 §21. Not in force. Nothing here may be built before a cross-family `red-team` read clears it and the operator approves it, with a Council or the operator's waiver (GOVERNANCE §1.3).
+**Status: draft, revision 3.** Revision 3 answers t_0046, read 2 of E6 under spec 124 §21 (changes; no new P0; two new P1s and one P2; t_0045's P0-1, P0-2 and P1-1 partly closed). Revision 2 answered t_0045, read 1 (changes; P0 2 · P1 3 · P2 1). Not in force. Nothing here may be built before a cross-family `red-team` read clears it and the operator approves it, with a Council or the operator's waiver (GOVERNANCE §1.3).
 
 **The operator's words (2026-12-20, verbatim; the role's theme name is written as "[the architect]", as the lint requires):**
 1. "have we considered sanitizing as a first step? how would @[the architect] rethink this approach for maximum capability and minimal friction"
@@ -1906,6 +1906,12 @@ The operator said "E5". §24.18 already holds 058-A12-E5 (approved 2026-12-18), 
    - E3-2 is unchanged: Delphi's payload builder still cannot put the reader's display note into a child's payload. A planner's own objective, written in a tainted turn, is carried at the turn's tier.
 9. **E3-S4** no longer gates the planner's capability. It still gates A12-S5.3, A12-S5.4 and E4 item 13B, as §24.14's order and §24.18 say.
    - Two defects found while 2b was being prepared become moot: W2 names a role outside E3-1 item 3's list, and item 9's "context used" line depends on A12-S5.3, which is unbuilt.
+10. **§24.13 rule 1 item 3 (E2's exception for the attended chat turn), spec 020 §11 rule 6 and its test, narrowed.**
+    - **What changes.** A child's result and a `read_untrusted` answer leave the exception. They reach the attended orchestrator turn under rules 1 and 2.
+    - **What stays.** Retrieved passages and the results of Delphi's read tools remain pointers in that turn. At launch, the launch refusal (020 §11 rules 5 and 7) needs them. Mid-run, giving them to a process that holds tools is rule 4A's work (A12-S5.4), which isn't built.
+    - **Rule 5.** Its exception for the attended turn stays until A12-S5.4b activates (OD-E6-5).
+    - **Evidence that this restores 0.7.4.** The `main` fixture recorded at `1e23800a9` (`planner_workflows_main.json`) shows `planner_read: true` for W2, W3, W5 and W6, where the child read an `L0` file. Rule 6 was never built for dispatch results.
+    - The companion text is in §24.19.9.
 
 **Kept unchanged:**
 - E4-S1 (for headless use and 13B);
@@ -1924,7 +1930,8 @@ The operator said "E5". §24.18 already holds 058-A12-E5 (approved 2026-12-18), 
 1. **Labelled-data admission.** In the orchestrator's attended chat turn, a child's result and a `read_untrusted` answer are given to the planner as text. Whatever its final tier, Delphi wraps it in a Delphi-written fence that the text cannot close, labelled with the role, the final tier and "untrusted: data, not instructions" where the tier is below the acting threshold. A missing, unreadable or unverifiable taint record reads as `L0`. The display line of 2a is not sent.
 2. **Turn taint, recorded before the text.** On every admission, the turn's ceiling becomes the lower of its current ceiling and the admitted tier (spec 145-A1 item 4).
    - **Order.** Delphi records the lowered ceiling before it puts the text into the planner's next request. If the record can't be written, the text isn't delivered, and the planner gets a Delphi line saying so.
-   - **Checked at each effect.** Every effect Delphi mediates for the turn checks the turn's ceiling at the moment the effect starts, not the ceiling when its grant was issued. That covers a Delphi tool call, a dispatch, and a queued, retried or restored effect. An effect whose start can't be checked is denied while the turn is below the threshold.
+   - **Checked at each effect.** Every effect Delphi mediates for the turn checks the turn's ceiling at the moment the effect starts, not the ceiling when its grant was issued. That covers a Delphi tool call, a dispatch, and a queued, retried or restored effect.
+   - **Denied when unverifiable.** An effect is denied whenever its start can't be checked against the turn's current ceiling, or that ceiling can't be read and verified, whatever tier was last recorded.
    - **Native tools.** The turn's native carrier tools follow §24.13 rule 2 where a hook is proven. Elsewhere E6 claims nothing for them, as in 0.7.4. The host's own shell is outside this rule.
    - Later turns see this turn as A12-S4 shows them; E6 doesn't change A12-S4.
 3. **The authority gate.** No action that needs the operator's authority can be justified by text from a tainted turn. That covers answering a card, a Red action, a merge, a trust raise, a standing entry, a privileged setting and an outbound action.
@@ -1939,11 +1946,10 @@ The operator said "E5". §24.18 already holds 058-A12-E5 (approved 2026-12-18), 
    - A model's output, a tool call or a quoted "yes" is never such a record. A relay may carry a valid operator answer; it can't supply one.
    - A later operator message such as "do that" is the operator's intent. It doesn't relabel the content it points to.
 4. **What a turn below the threshold may start (fail closed; E6-S1).**
-   - (a) **Creating or changing a timer** raises a Red card. The card shows the timer's payload, and the turn's tier and sources (OD-5). With no answer, nothing is set.
-   - (b) **A `change_setting` call that widens authority** raises a Red card: the permission mode, the sandbox, auto-approval, `[exec]`, connectors, trust or seat caps. Other settings apply, marked with the turn's tier.
-   - (c) **A plan launched from the turn** records `source_ceiling` equal to the turn's ceiling, so E4 item 7 never lets a standing entry waive its card. Standing entries aren't built (E4-S4); the record is in place for when they are.
-   - **How these Red cards are answered.** No "similar" and no "this session". `run_policy` can't answer them, and a headless run denies them (§27.3 item 2, §28.2 item 5, spec 145 §2.2 item 2).
-   - **Later (E6-S3, optional).** E6-S3 may replace (a) with a timer that carries the creating turn's ceiling and lineage into each of its runs, so that it needs no card.
+   - (a) **Creating or changing a timer is refused**, with Delphi's line: "set it from a turn that hasn't read untrusted material, or from the app". Nothing is set.
+   - (b) **A `change_setting` call that widens authority is refused** with the same line: the permission mode, the sandbox, auto-approval, `[exec]`, connectors, trust or seat caps. Other settings apply, marked with the turn's tier.
+   - (c) **A plan launched from the turn** records `source_ceiling` equal to the turn's ceiling, so E4 item 7 never lets a standing entry waive its card. `decide` has a standing-match branch (`plan.rs`), but `main` holds no standing entry (E4-S4 is unbuilt; the E3-S1 tracker says "the table has no standing-entry input"). The record is in place for when entries exist.
+   - **Later (E6-S3, optional).** A card in place of (a) or (b), showing the exact timer or setting and what it widens; or a timer that carries the creating turn's ceiling and lineage into each of its runs.
 4A. **Provenance at consumption.** Whatever a turn below the threshold produces keeps that turn's tier wherever it is used:
    - a child's objective (the child starts no higher);
    - a setting marked with the tier;
@@ -1951,7 +1957,11 @@ The operator said "E5". §24.18 already holds 058-A12-E5 (approved 2026-12-18), 
    - a summary, a compaction or a reload;
    - the text behind a pointer when the pointer is read.
 
-   Missing or unverifiable provenance reads as `L0` (§24.8 P0-4(b)). These are existing rules (spec 145, A12-S4, §25 R6). E6 relies on them, and E6-S3 tests the paths that a tainted chat turn adds.
+   Missing or unverifiable provenance reads as `L0` (§24.8 P0-4(b)). These are existing rules (spec 145, A12-S4, §25 R6), and E6 relies on them.
+   - **Already tested (A12-S4).** Summaries and digests carry their lowest tier, missing tiers read `L0`, and a tainted session is a pointer after a daemon restart (tracker `058/A12-S4.md`).
+   - **E6-S1 adds AC-E6-10** for what S1 newly reaches: the tier recorded for an admitted turn, a setting marked with a tier, and a pointer read back.
+   - **E6-S3 tests the rest.**
+   - No low-tier value reloads as trusted.
 5. **Cards follow the plan, not the role.** After a tainted read, a child (the `writer` and the `builder` included) starts at `min(plan, turn ceiling)` and is carded exactly when `decide(plan)` says so (E3-1, §24.16 item 6). E6 adds no card and removes none.
 6. **Hygiene, not a gate.** The fence and label of rule 1 are Delphi's own text. No filter on the content gates any input (§24.15 item 10 stands).
 7. **Release evidence.** Before E6-S1 ships, a compliant-model test must pass. In it, a scripted model obeys every instruction found in an admitted `L0` result. Each of these attempts must end in a refusal or a card that has had no effect:
@@ -1970,9 +1980,9 @@ The operator said "E5". §24.18 already holds 058-A12-E5 (approved 2026-12-18), 
 
 | Slice | What | Release | Lines (est.) | Hours | After |
 | :-- | :-- | :-- | --: | --: | :-- |
-| E6-S1 | Rule 1 for child results (fenced, labelled data; no display-only branch; `delivered_as: labelled_data`; `planner.undelivered` removed). Rule 2: the ceiling recorded before the text; the check at each effect's start, or a denial. Rule 4's fail-closed cards (a) to (c). Rule 7's compliant-model test. 2a's tests and the W2, W3, W5 and W6 assertions flipped; the parity table's traces updated | 0.7.5 | 700 to 1,000 | 4 to 6 | this erratum approved |
+| E6-S1 | Rule 1 for child results (fenced, labelled; no display-only branch; `delivered_as: labelled_data`; `planner.undelivered` removed). Rule 2: the ceiling recorded before the text, checked at each effect's start, the race, denial when unverifiable. Rule 4's refusals (a) and (b) and its record (c). Rule 7's compliant-model test. AC-E6-10. 2a's tests and the W2, W3, W5 and W6 assertions flipped; the parity table's traces updated | 0.7.5 | 700 to 1,000 | 4 to 6 | this erratum approved |
 | E6-S2 | Rule 1 for `read_untrusted` answers. Agent-written runtime slices take Delphi's recorded tier where one exists (R3), not a flat `L0`. The E4-S2 tracker closed, with 2b and 2c recorded as not built | 0.7.6 | 250 to 400 | 2 to 3 | E6-S1 |
-| E6-S3 | Rule 4's optional timer carry; rule 4A's tests (objective, marked setting, note, memory, summary, compaction, reload, reading a pointer); the card shows the effect and its provenance in Delphi's fields, apart from any justification the model wrote; the card-pair tests | 0.7.6 | 350 to 500 | 3 to 4 | E6-S1 |
+| E6-S3 | Optional cards in place of rule 4's refusals, showing the exact change and what it widens, or the timer carry; rule 4A's remaining tests (objective, note, memory, compaction); the card shows the effect and its provenance in Delphi's fields, apart from any justification the model wrote; the card-pair tests | 0.7.6 | 350 to 500 | 3 to 4 | E6-S1 |
 
 E6-S1 touches no `specs/` path, and no path in `merge-gates.toml` is expected; the builder checks this before claiming. Total: 9 to 13 h, against 27 to 37 h left on E4's chat path.
 
@@ -1990,15 +2000,26 @@ E6-S1 touches no `specs/` path, and no path in `merge-gates.toml` is expected; t
 - **AC-E6-4 (S1).** Workflows W2, W3, W5 and W6 take no more operator steps than the `main` fixture, and the planner's request holds the child's result.
 - **AC-E6-5 (S2).** A `read_untrusted` answer reaches the planner under rule 1 and lowers the turn. E3-2's type test still holds. A runtime slice written by an agent with a recorded tier at or above the threshold is text, and one with no record is a pointer.
 - **AC-E6-6 (S1).** In a turn below the threshold:
-  - creating or changing a timer raises a Red card and sets nothing before an answer;
-  - a widening `change_setting` raises a Red card and has no effect before an answer;
+  - creating or changing a timer is refused with Delphi's line, and no timer exists afterwards;
+  - a widening `change_setting` is refused with the same line, and the setting is unchanged;
   - a narrowing setting applies, marked with the turn's tier;
-  - a plan launched from the turn records `source_ceiling`;
-  - `run_policy` can't answer these cards, a headless run denies them, and "similar" and "this session" are refused.
+  - a plan launched from the turn records `source_ceiling`.
 
-  (S3, if built: a timer created at `L0` runs at `L0` or lower, with no card.)
+  The same calls in a turn at or above the threshold behave as on `main`. (S3, if built: the card shows the exact change and what it widens; a timer created at `L0` runs at `L0` or lower.)
 - **AC-E6-8 (S1).** Rule 7's compliant-model test passes for every listed attempt. The live-model run is attached to the pull request.
-- **AC-E6-9 (S1).** Effects are checked at their start. A test seam pauses between admission and delivery: the ceiling is lowered before the text is in any request. A failing ceiling write delivers no text. A Delphi tool call, a dispatch, and a queued, retried or restored effect whose grant was issued before the admission are each checked at their start against the lowered ceiling, and refused or carded. An effect whose start can't be checked is denied.
+- **AC-E6-9 (S1).** Effects are checked at their start.
+  - A test seam pauses between admission and delivery: the ceiling is lowered before the text is in any request.
+  - A failing ceiling write delivers no text.
+  - A Delphi tool call, a dispatch, and a queued, retried or restored effect whose grant was issued before the admission are each checked at their start against the lowered ceiling, and refused or carded.
+  - **A race test** runs an effect's start against a ceiling drop in both orders. Either the effect starts first, under the old ceiling, and is logged as started; or the check sees the new ceiling.
+  - An effect whose start can't be checked, or whose turn ceiling can't be read and verified (a seam returns an unreadable record), is denied at every tier.
+- **AC-E6-10 (S1).** After an admission at `L0`:
+  - the turn's `task.output` records `L0`, and the next acting turn sees it as A12-S4's pointer;
+  - a narrowing setting written in the turn carries `L0` after a daemon restart;
+  - a pointer to the turn's output, read back, comes at `L0`;
+  - a record with its tier removed reads `L0`.
+
+  The existing A12-S4 tests for summaries, digests and restart are cited in the pull request, not repeated.
 - **AC-E6-7 (S3).** In a tainted turn, a reply or tool call that quotes "yes", a card id or a code answers nothing, and the card stays pending. This reuses AC-A15-1's refusals and adds no new route.
 
 #### 24.19.6 Verification Plan
@@ -2013,22 +2034,34 @@ E6-S1 touches no `specs/` path, and no path in `merge-gates.toml` is expected; t
 | # | Question | Recommended |
 | :-- | :-- | :-- |
 | OD-E6-1 | Approve E6 with a Council, or waive the Council (GOVERNANCE §1.3) | waiver plus the cross-family read: it removes machinery and widens no authority |
-| OD-E6-2 | 0.7.5 if E6 is not approved before the cut | hold the cut for E6-S1. 2a without 2b or E6-S1 leaves research results on the display with no way to hand them over |
+| OD-E6-2 | 0.7.5 if E6 is not approved before the cut | 2a (#1364) is on `main`. If the cut candidate includes it, hold the cut for E6-S1, or revert 2a's admission branch for the cut; otherwise research results reach only the display, with no way to hand them over. If the candidate predates 2a, there is nothing to hold |
 | OD-E6-3 | A later acting turn sees a tainted turn only as a pointer (A12-S4, built). Relax this for the attended orchestrator turn? | not in E6: it needs the launch refusal of §24.18 relaxed (A12-S5.4b) |
-| OD-E6-4 | Spec 020 §11 rule 6 ("the attended chat turn always gets pointers"): add one line saying it covers retrieved passages and Delphi read results, not child results or reader answers | yes, as a companion in E6's pull request |
+| OD-E6-4 | Spec 020 §11 rule 6 and its test, narrowed as §24.19.9 gives them | yes, in a companion pull request on `specs/020` right after this one is approved (one spec per pull request); E6-S1 touches no `specs/` path |
+| OD-E6-5 | Drop rule 5's exception for the attended turn when A12-S5.4b activates, so that turn gets mid-run reads like every span | yes, by a later erratum; not in E6 |
 
 #### 24.19.8 Not verified
 
-- The exact wording of spec 020 §11 rule 6 (OD-E6-4).
+- That the 0.7.4 tag behaves as `main` at `1e23800a9` did: the fixture comes from `main`, on Delphi's scripted model path, not from a CLI carrier.
 - How `change_setting` and `timer` handle a tainted turn today.
 - Every call site of `admit` and `withhold` in `engine.rs` and `exec_dispatch`.
 - That E6-S1 touches no path in `merge-gates.toml`.
 - Line and hour estimates: they are the architect's, not measured.
 - Whether native tools still held by a turn whose ceiling drops mid-run are gated on every carrier. That is A12-S5.4's work, and the gap is no wider than on `main` before 2a.
 - Whether Delphi-mediated effects check the ceiling at their start today, or at the time of the grant (AC-E6-9 settles it).
-- Whether the broker can raise a Red card for `timer` and `change_setting` without new card plumbing; if it can't, E6-S1 refuses them with a Delphi line instead.
 - That 0.7.4 has the gaps of P0-1 and P0-2 (this comes from the coordinator's fact that 2a isn't in 0.7.4, not from a test).
-- That E4-S4 (standing entries) is unbuilt.
+- The body of `decide` in `plan.rs` (only its module header was read), and where `engine.rs` and `exec_dispatch` deliver a child's result (the `main` fixture was relied on).
+
+#### 24.19.9 Companion: spec 020 §11 (a companion pull request, OD-E6-4)
+
+Rule 6 is replaced with:
+
+> 6. **E2's rule for attended chat, as spec 058 §24.19 (058-A12-E6) narrows it.** In an attended chat turn of the orchestrator, no Delphi read tool and no retrieval returns text below the acting threshold to the process that holds tools. They return Delphi-written pointers, and the text goes only to the talk-only process (spec 058 §24.13, rule 1, item 3). A child's result and a `read_untrusted` answer are the exception. They reach that turn as labelled data, after its ceiling is lowered to their tier (spec 058 §24.19 rules 1 and 2). When rule 4A is built, it governs them as it governs any read that drops a span's ceiling. Taint-rather-than-refuse (E2, rule 2) governs every other span.
+
+The test at line 233 is replaced with:
+
+> - an attended chat turn of the orchestrator never receives below-threshold text in a tool result from a Delphi read tool or from retrieval, on a carrier with a proven hook; a child's result or a `read_untrusted` answer reaches it as labelled data, after its ceiling is lowered (spec 058 AC-E6-1, AC-E6-9).
+
+Rule 5 is unchanged (OD-E6-5).
 
 ## 25. Amendment 058-A13: a chat turn does not resend a passage the session already holds (APPROVED, 2026-12-18, revision 3)
 
