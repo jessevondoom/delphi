@@ -346,109 +346,109 @@
     },
     {
       "level": 3,
-      "line": 930,
+      "line": 872,
       "number": null,
       "title": "6H.7 Display"
     },
     {
       "level": 3,
-      "line": 938,
+      "line": 880,
       "number": null,
       "title": "6H.8 Hooks per host, and the end-of-turn and compaction events"
     },
     {
       "level": 3,
-      "line": 958,
+      "line": 900,
       "number": null,
       "title": "6H.9 Authority"
     },
     {
       "level": 3,
-      "line": 983,
+      "line": 925,
       "number": null,
       "title": "6H.10 Dependencies and what is out"
     },
     {
       "level": 3,
-      "line": 996,
+      "line": 938,
       "number": null,
       "title": "6H.11 Simpler alternative considered (GOVERNANCE §2)"
     },
     {
       "level": 3,
-      "line": 1007,
+      "line": 949,
       "number": null,
       "title": "6H.12 Decisions (open, with recommendations)"
     },
     {
       "level": 3,
-      "line": 1050,
+      "line": 991,
       "number": null,
       "title": "6H.13 Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 1079,
+      "line": 1020,
       "number": null,
       "title": "6H.14 Slices (each one pull request; H0.5 first)"
     },
     {
       "level": 3,
-      "line": 1095,
+      "line": 1036,
       "number": null,
       "title": "6H.15 Not verified"
     },
     {
       "level": 3,
-      "line": 1163,
+      "line": 1103,
       "number": null,
       "title": "6H.16 Erratum 001-A9-E1 (draft, 2026-12-18)"
     },
     {
       "level": 3,
-      "line": 1252,
+      "line": 1203,
       "number": null,
       "title": "6H.17 Keeping trust despite messaging (draft, 2026-12-18; not built under this erratum)"
     },
     {
       "level": 2,
-      "line": 1317,
+      "line": 1264,
       "number": null,
       "title": "6I. Amendment 001-A10 (approved 2026-12-18): the parity test is a core trait of the red-team"
     },
     {
       "level": 2,
-      "line": 1372,
+      "line": 1319,
       "number": null,
       "title": "6J. Amendment 001-A11 (approved 2026-12-19): one header per message; a role's result is shown in its own voice"
     },
     {
       "level": 3,
-      "line": 1379,
+      "line": 1326,
       "number": null,
       "title": "6J.1 Every insertion and replacement"
     },
     {
       "level": 3,
-      "line": 1395,
+      "line": 1342,
       "number": null,
       "title": "6J.2 Unchanged"
     },
     {
       "level": 3,
-      "line": 1404,
+      "line": 1351,
       "number": null,
       "title": "6J.3 Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1417,
+      "line": 1364,
       "number": null,
       "title": "6J.4 Slice"
     },
     {
       "level": 2,
-      "line": 1421,
+      "line": 1368,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -456,7 +456,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "bd7878fc01df139a41323486bee2e86ced1b13a3117db729e07e2b8842cbddf5"
+    "sha256": "c6b35680447190a998a2881358ba684dcd2a8c711476b2446304337f40ac28ba"
   },
   "source_status_at_hash": {
     "line": {
@@ -469,7 +469,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "bd7878fc01df139a41323486bee2e86ced1b13a3117db729e07e2b8842cbddf5",
+    "sha256": "c6b35680447190a998a2881358ba684dcd2a8c711476b2446304337f40ac28ba",
     "word": "approved"
   },
   "spec": {
@@ -484,10 +484,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3540,
+      "end": 3578,
       "end_line": 38,
       "line": 33,
-      "start": 3049
+      "start": 3087
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }
