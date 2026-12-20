@@ -2179,51 +2179,73 @@ All rows use real git with fixture repositories and a fake `gh`.
 
 **Status: draft.** Nothing here takes effect until the operator approves it. Spec 135 keeps its status and its original `approved_by`; sections 1 to 24 are not edited, and where this section changes how §23 behaves, it says so. It takes §25, the amendment id 135-A11, slice `A11-S1`, criteria `AC-A11-*` and decisions `OD-A11-*`. Drafted by the architect on 2026-12-20 (scribe: the orchestrator), for the session that holds the operator's turn, after Council t_0022 moved build slots out of spec 157. Spec 135 is above `specs/134`, so approval needs a cited review (GOVERNANCE §1.3; `specs/153`): a cross-family `red-team` read, plus a Council record, a witnessed Panel record or the operator's waiver.
 
+**Revision 2 (2026-12-20)** answers cross-family `red-team` read t_0026 (changes, no P0): what this section supersedes (25.1a), recovery instead of a blanket pause (25.2 item 3), the lock and the two-read check as best effort (items 2 and 3), and one-to-one matching on an identity the line can carry (item 1).
+
 ### 25.1 Why
 
 Two slot records are in use during the overlap of §23.2.7 item 7: the register and the hand-edited `BUILD-SLOTS.md`. §23 Erratum E1 item 3 already says admission uses the **deduplicated sum** of register entries and **unmatched** legacy lines, matched by session and slice, for `take` and `heavy start`. It leaves three things open: what happens when the legacy file cannot be read or is half written; which other Delphi commands that start a build use the sum; and how dual writes avoid double counting.
 
+### 25.1a What this supersedes, and what it keeps
+
+1. **The arithmetic.** §23.2.7 item 7 says "the larger count of builds decides". §23 Erratum E1 item 3 says admission uses the deduplicated sum. They differ: one register entry plus one unrelated legacy line gives 1 by the first rule and 2 by the second. **E1 item 3 controls.** The "larger count decides" sentence is superseded. This section extends E1 item 3 from `take` and `heavy start` to every gated start (25.2 item 1), and replaces its matching rule with the one-to-one rule of 25.2 item 1.
+2. **Who writes the legacy line.** §23.2.7 item 7's "write both" is a duty of the session, done by its host agent by hand or by the skill's recipe. It is never a duty of Delphi's code. Any reading of item 7 as a duty of Delphi to write the file is superseded: no Delphi command writes it (25.2 item 4).
+3. **Unchanged:**
+   - item 7's retirement threshold (stop writing the file once every session on the machine runs a release with A9-L1);
+   - E1 item 3's caveat on unlocked legacy writers (restated in 25.2 item 5);
+   - E1 items 1, 2 and 4.
+
 ### 25.2 The rule
 
 1. **Occupancy.** Occupancy is the number of live register entries plus the number of live build lines in `BUILD-SLOTS.md` that match no live register entry.
-   - A line matches an entry when both name the same session and the same slice.
-   - A line naming neither, or only one of them, matches nothing and is counted.
+   - **Identity.** A line's identity is the fields it actually carries out of: session, slice, and start time. Matching uses only fields that both the line and the entry carry, and needs at least session and slice. Where both carry a start time, it must match too.
+   - **One to one.** Each live register entry consumes at most one legacy line, and each line is consumed at most once. When several lines share one entry's identity, one is matched and the rest count. When several entries share one line's identity, the line is matched to one entry and the others count as usual. Lines that share an identity with another line or another entry are reported in `slot status` as `ambiguous`, beside the count.
+   - **A valid line without identity** (it parses as a build line but names no session or no slice) matches nothing and counts as one occupied slot.
+   - **A malformed marked line** (it carries §23.2.7's build-line marker but fails to parse) is different. It counts as one occupied slot, and is reported for repair (item 3).
    - This applies to `slot take`, `heavy start`, the finisher's own slot and every Delphi command that starts a gated build. It changes no other part of §23's charging (§23.2.3).
-2. **Admission.** A managed admission is made only while occupancy is below `build_slots`. When occupancy is above capacity, `slot status`, the session-start brief's forge block (§16.2) and `delphi doctor` report `over cap: <occupancy>/<capacity>`, naming each unmatched legacy holder. Managed admission stays paused while occupancy is at or above capacity.
-3. **An indeterminate legacy file pauses admission; it never counts as zero.** The legacy file is indeterminate when any of these holds:
-   - it exists but cannot be opened or read;
-   - two reads taken moments apart differ in size, modification time or content hash, which marks it as being written;
-   - a line that carries §23.2.7's build-line marker fails to parse.
+2. **Admission.** A managed admission is made only while occupancy is below `build_slots`. The occupancy check and the reservation it permits are one transaction under the machine-wide register lock that §23's admission already holds (`heavy start` admits "under the same lock", §23.2.1). That lock is in the machine directory of §19.2, so two managed admissions from any homes or hosts are serialised. The legacy file is read inside that transaction. When occupancy is above capacity, `slot status`, the session-start brief's forge block (§16.2) and `delphi doctor` report `over cap: <occupancy>/<capacity>`, naming each unmatched legacy holder. Managed admission stays paused while occupancy is at or above capacity.
+3. **Problems in the legacy file: counted, reported and repaired, never counted as zero.**
+   - **Malformed marked lines** each count as one occupied slot (item 1). They do not pause admission.
+   - **Change during the read (best effort).** The file is read twice inside the transaction of item 2. If the two reads differ in size, modification time or content hash, it is read again, up to three times, and the reading that gives the larger occupancy is used. This is change detection, not proof of a consistent read (item 5).
+   - **Unreadable.** Only a file that exists but cannot be opened or read pauses managed admission. Each managed admission is refused, as a capacity refusal is, with `indeterminate: BUILD-SLOTS.md <reason>`.
+   - **Last good read.** The register remembers the unmatched lines of the last good read, each until its own lapse (twice its expected time, as §19.4 item 1 says, or `slot_expect` when the line gives none). While the file is unreadable, or after it disappears, those remembered lines stay counted until they lapse. Deleting the file therefore frees no slot a legacy build may still hold. Live cargo of a session root with no entry is also still charged as `unreserved` (§23.2.3 item 5).
+   - **Who repairs, and how.** `delphi forge slot status` and `delphi doctor` print the file's path, the reason, and each malformed or ambiguous line by number with its first 80 characters, escaped and labelled agent text. The session that wrote the line, or the operator, fixes it in the file by hand, or removes it once its build has ended. Delphi never edits the file.
+   - **Resumption.** It is automatic: the next good read inside an admission ends the pause, or drops the slot a repaired line held. `slot status` then shows `legacy file: ok (<n> lines, <m> unmatched, <k> remembered)`.
+   - **A missing file** counts zero new lines. Remembered lines still count until they lapse.
+4. **Dual writes during the overlap (§23.2.7 item 7, as 25.1a item 2 reads it).** No Delphi command writes the legacy file: not `slot take`, `heavy start`, the finisher or any gated start. During the overlap, the session writes its own legacy line, by its host agent by hand or by the skill's recipe. It writes the line with the same session and slice as its register entry, and the start time where the format carries one, so the line matches one-to-one and is counted once. A line written without them counts in addition, which errs toward fewer builds. When the overlap ends (OD-A11-2), sessions stop writing the file. Delphi keeps reading it, and keeps counting unmatched and remembered lines, until the file is gone and the remembered lines have lapsed.
+5. **Stated residuals, accepted.** Legacy writes take no lock (§23 Erratum E1 item 3), so the cap is guaranteed among managed admissions only. A legacy overrun is detected (item 2), not prevented. Two cases are accepted explicitly:
+   - a write paused partway, which two equal reads can miss (item 3's check is best effort);
+   - a legacy write after the read and before the reservation, inside the transaction of item 2.
 
-   Then every managed admission is refused, as a capacity refusal is, with the diagnostic `indeterminate: BUILD-SLOTS.md <reason>[, line <n>]`. `slot status`, the brief and `delphi doctor` show the same diagnostic. Admission resumes once a stable read parses. A missing file is not indeterminate: it counts zero lines.
-4. **Dual writes during the overlap (§23.2.7 item 7).** Delphi never writes the legacy file. A session that writes both writes its legacy line with the same session and slice as its register entry, so the line matches and is counted once. A line written without them is counted in addition, which errs toward fewer builds. When the overlap ends (OD-A11-2), sessions stop writing the file; Delphi keeps reading it, and keeps counting unmatched lines, until the file is gone.
-5. **Stated residual.** Legacy writes take no lock, so a hand edit can race an admission (§23 Erratum E1 item 3). The cap is guaranteed among managed admissions only. A legacy overrun is detected (item 2), not prevented.
+   In both, the next admission's read counts the line, and admission stays paused while occupancy is at or above capacity.
 6. **Machine-wide.** The register and the legacy file are read from one location for every Delphi home on the machine, scratch `--home` runs included (§19.2). If that does not already hold, A11-S1 makes it so.
 
 ### 25.3 Acceptance criteria and tests (spec 133)
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
-| AC-A11-1 | **Matched:** a live register entry and a legacy line with the same session and slice count 1 | `forge_slot::tests::matched_line_counts_once` |
-| AC-A11-2 | **Unmatched:** a legacy line with no session, with another slice, or with no matching live entry counts 1 more; at capacity 3, two managed entries and two unmatched lines report `over cap: 4/3`, naming both holders, and admission stays paused at 4 and at 3, resuming at 2 | `forge_slot::tests::unmatched_lines_and_occupancy` |
-| AC-A11-3 | **Unreadable or half written:** an unreadable file, a file that changes between the two reads, and a marked line that fails to parse each refuse `slot take`, `heavy start` and a gated build with the `indeterminate` diagnostic (naming the line where there is one), never counting zero; a missing file counts zero | `forge_slot::tests::indeterminate_legacy_pauses` |
-| AC-A11-4 | **Orderings:** a legacy line first makes a managed admission wait; a managed admission first, then an unmatched line, and a simultaneous pair each pause the next managed admission | `forge_slot::tests::legacy_orderings` |
-| AC-A11-5 | **Homes and hosts:** two processes from two homes (one a scratch `--home`) and two host IDs race for the last slot: exactly one wins | `forge_slot::tests::last_slot_race_across_homes_and_hosts` |
-| AC-A11-6 | Delphi never writes `BUILD-SLOTS.md` (a spy on writes finds none from any slot command) | `forge_slot::tests::never_writes_legacy_file` |
+| AC-A11-1 | **Matched, one to one:** an entry and a line with the same session and slice count 1; with matching start times also 1, and with differing start times 2. One entry with two lines of its identity counts 2 (one matched, one counted), and `slot status` shows `ambiguous: 1`. Two entries with one line of their identity count 2 | `forge_slot::tests::matching_is_one_to_one_on_identity` |
+| AC-A11-2 | **Unmatched and overrun:** a valid line with no identity, one with another slice, and one with no live entry each count 1. At capacity 3, two managed entries and two unmatched lines report `over cap: 4/3`, naming both holders. The next admission is refused at 4 and again at 3, and succeeds only at 2 | `forge_slot::tests::unmatched_lines_and_overrun` |
+| AC-A11-3 | **Problems, deterministically:** an injected read error (a fake filesystem) refuses `slot take`, `heavy start`, the finisher's slot and a gated build with `indeterminate`. A malformed marked line counts 1 and does not pause. A controlled change injected between the two reads triggers re-reads, and the larger occupancy is used. After a repair (the error cleared, the line fixed), the next admission succeeds and `slot status` shows `legacy file: ok` | `forge_slot::tests::legacy_problems_and_repair` |
+| AC-A11-4 | **Orderings, with barriers, not sleeps:** a legacy line first makes a managed admission wait. A managed admission first, then an unmatched line, pauses the next managed admission. A legacy write released by a barrier between the read and the reservation (the accepted residual) is counted by the next admission | `forge_slot::tests::legacy_orderings_with_barriers` |
+| AC-A11-5 | **Homes and hosts:** two homes (one a scratch `--home`) resolve the same register, lock and legacy file. Two processes from those homes, with two host IDs, released together by a barrier, race for the last slot: exactly one wins | `forge_slot::tests::last_slot_race_across_homes_and_hosts` |
+| AC-A11-6 | Delphi never writes `BUILD-SLOTS.md`: a write spy finds none from `slot take`, `renew`, `release`, `heavy start`, the finisher, or any gated start | `forge_slot::tests::never_writes_legacy_file` |
+| AC-A11-7 | **Deletion is not a bypass:** with two unmatched live lines, deleting the file keeps both counted until each lapses (a fake clock); a session root with live cargo and no entry is still charged `unreserved` | `forge_slot::tests::deleted_legacy_file_keeps_remembered_lines` |
+| AC-A11-8 | **Repair report:** `slot status` and `delphi doctor` print the path, the reason, and each malformed or ambiguous line's number and first 80 characters, escaped and labelled agent text | `forge_slot::tests::repair_report` |
 
 ### 25.4 Slice
 
 | Slice | Work | ACs | Hours |
 | :-- | :-- | :-- | --: |
-| A11-S1 | the deduplicated sum for every managed admission, indeterminate detection, over-cap report, machine-wide location check, tests | AC-A11-1 to AC-A11-6 | 4-6 |
+| A11-S1 | the deduplicated sum with one-to-one matching for every gated start, under the register lock; problem counting, the unreadable pause, the remembered last good read, the repair report; over-cap; machine-wide check; deterministic tests | AC-A11-1 to AC-A11-8 | 6-9 |
 
 ### 25.5 Decisions
 
-- **OD-A11-1. A marked line that fails to parse.** Recommend: indeterminate, so admission pauses. Alternative: count it as one unmatched line, which errs the same way without pausing.
+- **OD-A11-1. A marked line that fails to parse.** Recommend: count it as one occupied slot until repaired (25.2 items 1 and 3). This errs toward fewer builds without stopping every session for one bad line, and the repair report names it. Only an unreadable file pauses. Alternative (revision 1): pause all admission until it is repaired.
 - **OD-A11-2. When the overlap ends.** Recommend: when every session on the machine runs a release with A9-L1 (§23.2.7 item 7), declared by the operator. Delphi still counts unmatched lines until the file is removed.
 
 ### 25.6 Not verified
 
-- The exact build-line format the §23.2.7 parser recognises, and whether lines carry a session and a slice today.
+- The exact build-line format the §23.2.7 parser recognises, and whether lines carry a session, a slice and a start time today. One-to-one matching (25.2 item 1) can use only the fields the format actually carries. This must be verified before A11-S1 is built.
+- That the machine-wide register lock of §23.2.1 exists as described, and that the legacy file can be read inside it within admission's time.
 - Whether the register already lives in a location every Delphi home shares.
-- Whether two reads moments apart reliably detect a half-written file on every filesystem.
+- How often two reads moments apart detect a half-written file. They are best effort by design (25.2 items 3 and 5).
