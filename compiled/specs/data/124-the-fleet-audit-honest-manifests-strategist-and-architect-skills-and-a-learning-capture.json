@@ -268,55 +268,55 @@
     },
     {
       "level": 3,
-      "line": 476,
+      "line": 478,
       "number": "22.1",
       "title": "The disposition"
     },
     {
       "level": 3,
-      "line": 486,
+      "line": 488,
       "number": "22.2",
       "title": "The accepted-risk log"
     },
     {
       "level": 3,
-      "line": 507,
+      "line": 509,
       "number": "22.3",
       "title": "Text the slice puts in place"
     },
     {
       "level": 3,
-      "line": 518,
+      "line": 520,
       "number": "22.4",
       "title": "Not in scope"
     },
     {
       "level": 3,
-      "line": 522,
+      "line": 524,
       "number": "22.5",
       "title": "Premise check"
     },
     {
       "level": 3,
-      "line": 530,
+      "line": 532,
       "number": "22.6",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 539,
+      "line": 541,
       "number": "22.7",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 545,
+      "line": 547,
       "number": "22.8",
       "title": "First entries of Delphi's own log (from read t_0050 on pull request #1230)"
     },
     {
       "level": 3,
-      "line": 569,
+      "line": 571,
       "number": "22.9",
       "title": "Not verified"
     }
@@ -324,7 +324,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/124-the-fleet-audit-honest-manifests-strategist-and-architect-skills-and-a-learning-capture.md",
-    "sha256": "e9c9900d5e3645034b0f8f2abbf719f5d509f0f19d2dfb46522866a55ca9e1b8"
+    "sha256": "476960e3b92587962fb3c583271452920ce4134a30b1a3f2ea2ac25342ee415e"
   },
   "source_status_at_hash": {
     "line": {
@@ -337,7 +337,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-17, in a session, after seeing the build plan and this draft being written: \"i saw your drafting of the steps for 124 so i'll approve it when ready. if it's based on this conversation consider it approved and run hard at it\". Earlier the same day they answered the three questions: \"1. repo-wide. include the first set of recommendations too. 2. go with your pick. 3. no. now go\". The text was written from that conversation; the operator has not read it line by line. Open questions OD-1 to OD-4 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the operator merges the pull request that carries it."
     },
-    "sha256": "e9c9900d5e3645034b0f8f2abbf719f5d509f0f19d2dfb46522866a55ca9e1b8",
+    "sha256": "476960e3b92587962fb3c583271452920ce4134a30b1a3f2ea2ac25342ee415e",
     "word": "approved"
   },
   "spec": {
