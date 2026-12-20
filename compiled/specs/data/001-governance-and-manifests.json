@@ -364,91 +364,91 @@
     },
     {
       "level": 3,
-      "line": 925,
+      "line": 933,
       "number": null,
       "title": "6H.10 Dependencies and what is out"
     },
     {
       "level": 3,
-      "line": 938,
+      "line": 946,
       "number": null,
       "title": "6H.11 Simpler alternative considered (GOVERNANCE §2)"
     },
     {
       "level": 3,
-      "line": 949,
+      "line": 957,
       "number": null,
       "title": "6H.12 Decisions (open, with recommendations)"
     },
     {
       "level": 3,
-      "line": 991,
+      "line": 999,
       "number": null,
       "title": "6H.13 Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 1020,
+      "line": 1029,
       "number": null,
       "title": "6H.14 Slices (each one pull request; H0.5 first)"
     },
     {
       "level": 3,
-      "line": 1036,
+      "line": 1045,
       "number": null,
       "title": "6H.15 Not verified"
     },
     {
       "level": 3,
-      "line": 1103,
+      "line": 1113,
       "number": null,
       "title": "6H.16 Erratum 001-A9-E1 (draft, 2026-12-18)"
     },
     {
       "level": 3,
-      "line": 1203,
+      "line": 1219,
       "number": null,
       "title": "6H.17 Keeping trust despite messaging (draft, 2026-12-18; not built under this erratum)"
     },
     {
       "level": 2,
-      "line": 1264,
+      "line": 1280,
       "number": null,
       "title": "6I. Amendment 001-A10 (approved 2026-12-18): the parity test is a core trait of the red-team"
     },
     {
       "level": 2,
-      "line": 1319,
+      "line": 1335,
       "number": null,
       "title": "6J. Amendment 001-A11 (approved 2026-12-19): one header per message; a role's result is shown in its own voice"
     },
     {
       "level": 3,
-      "line": 1326,
+      "line": 1342,
       "number": null,
       "title": "6J.1 Every insertion and replacement"
     },
     {
       "level": 3,
-      "line": 1342,
+      "line": 1358,
       "number": null,
       "title": "6J.2 Unchanged"
     },
     {
       "level": 3,
-      "line": 1351,
+      "line": 1367,
       "number": null,
       "title": "6J.3 Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1364,
+      "line": 1380,
       "number": null,
       "title": "6J.4 Slice"
     },
     {
       "level": 2,
-      "line": 1368,
+      "line": 1384,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -456,7 +456,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "c6b35680447190a998a2881358ba684dcd2a8c711476b2446304337f40ac28ba"
+    "sha256": "d3b6478755e08938deb28a78d04797c9b80aa57c7a14b186bd51f6264f9fdf10"
   },
   "source_status_at_hash": {
     "line": {
@@ -469,7 +469,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "c6b35680447190a998a2881358ba684dcd2a8c711476b2446304337f40ac28ba",
+    "sha256": "d3b6478755e08938deb28a78d04797c9b80aa57c7a14b186bd51f6264f9fdf10",
     "word": "approved"
   },
   "spec": {
