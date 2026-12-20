@@ -193,12 +193,72 @@
       "line": 343,
       "number": "20.6",
       "title": "Not verified"
+    },
+    {
+      "level": 2,
+      "line": 347,
+      "number": "21",
+      "title": "Amendment 124-A2 (draft): the larger rethink, the strategist, and recurring patterns"
+    },
+    {
+      "level": 3,
+      "line": 351,
+      "number": "21.1",
+      "title": "The trigger"
+    },
+    {
+      "level": 3,
+      "line": 365,
+      "number": "21.2",
+      "title": "What the larger rethink requires"
+    },
+    {
+      "level": 3,
+      "line": 385,
+      "number": "21.3",
+      "title": "Learning from recurring patterns"
+    },
+    {
+      "level": 3,
+      "line": 391,
+      "number": "21.4",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 395,
+      "number": "21.5",
+      "title": "Premise check of this amendment"
+    },
+    {
+      "level": 3,
+      "line": 402,
+      "number": "21.6",
+      "title": "Acceptance criteria and tests"
+    },
+    {
+      "level": 3,
+      "line": 411,
+      "number": "21.7",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 417,
+      "number": "21.8",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 3,
+      "line": 423,
+      "number": "21.9",
+      "title": "Not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/124-the-fleet-audit-honest-manifests-strategist-and-architect-skills-and-a-learning-capture.md",
-    "sha256": "4d24d0a52f0eaa52c62cc843a218681e5fadbf304b45c7b53c7f9d296c1742b3"
+    "sha256": "6e33528cf99ce4e379d1db02a933e96ff6d89230e635dcc2e80e4e5f935e7e4f"
   },
   "source_status_at_hash": {
     "line": {
@@ -211,7 +271,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-17, in a session, after seeing the build plan and this draft being written: \"i saw your drafting of the steps for 124 so i'll approve it when ready. if it's based on this conversation consider it approved and run hard at it\". Earlier the same day they answered the three questions: \"1. repo-wide. include the first set of recommendations too. 2. go with your pick. 3. no. now go\". The text was written from that conversation; the operator has not read it line by line. Open questions OD-1 to OD-4 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the operator merges the pull request that carries it."
     },
-    "sha256": "4d24d0a52f0eaa52c62cc843a218681e5fadbf304b45c7b53c7f9d296c1742b3",
+    "sha256": "6e33528cf99ce4e379d1db02a933e96ff6d89230e635dcc2e80e4e5f935e7e4f",
     "word": "approved"
   },
   "spec": {
