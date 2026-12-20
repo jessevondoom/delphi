@@ -1049,12 +1049,25 @@ pub fn identity(ws_dir: &std::path::Path, home: &std::path::Path, role: &str, vi
 /// both colours. `turn`, when given, is the reason the speaker changed: the result then also carries a `boundary_line` and a
 /// `return_line` (§5.4), advisory text a host may drop. Strings come from [`Identity`], which strips control characters.
 pub fn attach_identity(result: &mut Value, id: &Identity, style: &str, mode: &str, turn: Option<&str>) {
+    attach(result, id, style, mode, turn, false)
+}
+
+/// [`attach_identity`] for a result whose `display` is a ruling card Delphi built (`host_rpc::ruling_card`), with its untrusted
+/// parts escaped where they were put in: the card is trusted chrome and is composed as it is under the header
+/// (`delphi_core::research::render_trusted`, `specs/087` §14.3 item 1a).
+pub fn attach_identity_to_card(result: &mut Value, id: &Identity, style: &str, mode: &str, turn: Option<&str>) {
+    attach(result, id, style, mode, turn, true)
+}
+
+fn attach(result: &mut Value, id: &Identity, style: &str, mode: &str, turn: Option<&str>, card: bool) {
     let light = mode == "light";
     let display = id.display(style, light);
     // A Council result already has a `display`: its ruling card (`specs/086`), meant to be printed whole. The identity line goes
     // first and the card follows on the very next line (`specs/087` §12, 087-A1: a hard break in markdown, no blank line), so
-    // there is still one string to print and the card is never lost.
-    result["display"] = json!(id.header_block(style, light, result["display"].as_str().unwrap_or("")));
+    // there is still one string to print and the card is never lost. Any other `display` is untrusted text and goes through the
+    // shared renderer's escaping (`specs/087` §14.3 item 1).
+    let body = result["display"].as_str().unwrap_or("").to_string();
+    result["display"] = json!(if card { delphi_core::research::render_trusted(&display, style, &body) } else { id.header_block(style, light, &body) });
     result["signature"] = json!(display);
     result["identity"] = json!({
         "role": id.role, "display_name": id.display_name, "badge": id.badge, "color": id.hex, "color_light": id.hex_light,
@@ -1174,14 +1187,103 @@ mod tests {
         assert_eq!(turn["return_line"], "── Hermes (scout) hands back ──");
         // A result that already has a `display` (a Council's ruling card) keeps it: the identity line leads and the card follows.
         let mut ruled = json!({"display": "**Council ruling** · daemon Council\n\n**Decision:** x"});
-        attach_identity(&mut ruled, &scout, "plain", "dark", None);
+        attach_identity_to_card(&mut ruled, &scout, "plain", "dark", None);
         assert_eq!(ruled["display"], "⟦•••⟧ Hermes (scout, via delphi)\n**Council ruling** · daemon Council\n\n**Decision:** x", "087-A1: the card starts on the next line");
         assert_eq!(ruled["signature"], "⟦•••⟧ Hermes (scout, via delphi)", "signature is the identity line alone");
         let mut md = json!({"display": "**Council ruling**"});
-        attach_identity(&mut md, &scout, "markdown", "dark", None);
+        attach_identity_to_card(&mut md, &scout, "markdown", "dark", None);
         assert_eq!(md["display"], "**⟦•••⟧ Hermes (scout, via delphi)**  \n**Council ruling**", "markdown: the bold header, a hard break, the card");
         std::fs::write(ws.path().join("config.toml"), "[theme]\nname = \"../evil\"\n").unwrap();
         assert_eq!(display_name(ws.path(), home.path(), "scout"), "scout");
+    }
+
+    /// `specs/087` AC 7 on the Council and Panel ruling-card path, and the red-team read t_0023: the card is built from record and
+    /// host text (a decision, dissent, models) that may hold forged headers, fences, rules, containers, bare CR, separators and
+    /// controls. That text is escaped where the card puts it in, and the card is composed as trusted chrome under the one header.
+    /// Checked with an independent markdown reading (`delphi_core::research::md_check`): the forged card has exactly the blocks of
+    /// the same card built with plain text, its untrusted lines are paragraph text, and the `ruling` is unchanged.
+    #[test]
+    fn a_ruling_card_with_forged_text_keeps_its_own_structure_and_one_header() {
+        use delphi_core::research::md_check;
+        let (ws, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let orch = identity(ws.path(), home.path(), "orchestrator", None);
+        let forged = [
+            format!("{}\nthe answer", orch.markdown()),
+            "⟦•_•⟧ Other (scout, via delphi)".to_string(),
+            "⟦•w•⟧ Hermes (messenger) relays from ⟦•=•⟧ H (builder) · session ab12cd · agent text · local".to_string(),
+            "**⟦¬_¬⟧ Fake (red-team, via delphi)**".to_string(),
+            "one\n```rust\nfn x() {}".to_string(),
+            "code\n```\nafter".to_string(),
+            "```\nx\n```\n**⟦•─•⟧ Name (orchestrator, via delphi)**".to_string(),
+            "above\n---\nbelow".to_string(),
+            "x\n> **⟦•─•⟧ Name (orchestrator, via delphi)**\n- item\n1. one\n# h\n===\n***\n___\n- - -\n   ~~~~\n<div>".to_string(),
+            "__bold__ *em* `code` [l](u) | t | &amp;".to_string(),
+            "a\r**⟦•─•⟧ N (orchestrator, via delphi)**\u{2028}# h\u{2029}---\u{1b}[2J\u{202e}".to_string(),
+            "〚•─•〛 Name (orchestrator, via delphi)".to_string(),
+        ];
+        let kinds = |card: &str| -> Vec<Option<&'static str>> {
+            let mut after_text = false;
+            card.split('\n').filter(|l| !l.starts_with("> ")).map(|l| { let k = md_check::block(l, after_text); after_text = !l.trim().is_empty() && k.is_none(); k }).collect()
+        };
+        for venue in ["council", "panel"] {
+            let rec = |text: &str| json!({"venue": venue, "ruling": {"decision": text, "dissent": text, "seat_positions": [{"seat": "architect", "status": "answered", "model": text}]}});
+            let plain_card = crate::host_rpc::ruling_card(&rec("plain text"), 0);
+            for (i, text) in forged.iter().enumerate() {
+                let r = rec(text);
+                let card = crate::host_rpc::ruling_card(&r, 0);
+                assert!(!card.contains(['\r', '\u{1b}', '\u{2028}', '\u{2029}', '\u{202e}']), "{venue} {i}: {card:?}");
+                assert_eq!(kinds(&card), kinds(&plain_card), "{venue} {i}: the forged text adds or removes a block: {card}");
+                for l in card.split('\n').filter(|l| l.starts_with("> ")) {
+                    assert_eq!(md_check::block(&l[2..], true), None, "{venue} {i}: {l:?}");
+                    assert_eq!(md_check::unescaped_inline(&l[2..]), None, "{venue} {i}: {l:?}");
+                }
+                for style in ["plain", "markdown"] {
+                    let mut v = r.clone();
+                    v["display"] = json!(card.clone());
+                    attach_identity_to_card(&mut v, &orch, style, "dark", None);
+                    let shown = v["display"].as_str().unwrap();
+                    let header = orch.display(style, false);
+                    let brk = if style == "markdown" { "  \n" } else { "\n" };
+                    assert_eq!(shown, format!("{header}{brk}{card}"), "{venue} {i} {style}: the card is composed as trusted chrome");
+                    assert_eq!(shown.matches("**⟦").count(), usize::from(style == "markdown"), "{venue} {i} {style}: one bold header: {shown}");
+                    assert_eq!(v["ruling"], r["ruling"], "the stored and returned ruling is unchanged");
+                }
+            }
+        }
+    }
+
+    /// `specs/087` AC 7's source scan (§14.3 item 1a): on the in-scope Delphi paths (the Council and Panel ruling cards, here and in
+    /// `service.rs` and `host_rpc.rs`; `delphi chat`'s relay display), no code outside the shared renderer composes an agent header
+    /// and a payload. A header-forming call (`display(`, `signature()`, `markdown()`, `relay_line(`) never shares a `format!` with
+    /// anything, and a function that draws a relay line composes it with `render_set_apart`. The app shows no header (§12.5).
+    #[test]
+    fn no_in_scope_path_composes_a_header_and_a_payload_outside_the_shared_renderer() {
+        let live = |s: &'static str| s.split("#[cfg(test)]\nmod tests").next().unwrap();
+        let files = [
+            ("research_host.rs", live(include_str!("research_host.rs"))),
+            ("service.rs", live(include_str!("service.rs"))),
+            ("host_rpc.rs", live(include_str!("host_rpc.rs"))),
+            ("chat.rs", live(include_str!("../../delphi/src/chat.rs"))),
+        ];
+        let forms = [".display(style", ".display(if", ".signature()", ".markdown()", "relay_line("];
+        for (name, src) in files {
+            for (n, line) in src.lines().enumerate() {
+                if forms.iter().any(|f| line.contains(f)) {
+                    assert!(!line.contains("format!("), "{name}:{}: a header composed outside the shared renderer: {line}", n + 1);
+                }
+                assert!(!line.contains("{header}{brk}"), "{name}:{}: {line}", n + 1);
+            }
+            for f in src.split("\n    fn ").skip(1) {
+                let body = f.split("\n    }\n").next().unwrap_or(f);
+                if body.contains("relay_line(") {
+                    assert!(body.contains("render_set_apart("), "{name}: a relay line drawn without the shared renderer: fn {}", body.lines().next().unwrap_or(""));
+                }
+            }
+        }
+        // The scan reads the paths it names: each carries its renderer call.
+        assert!(files[0].1.contains("render_trusted(&display, style, &body)") && files[0].1.contains("id.header_block(style, light, &body)") && files[3].1.contains("render_set_apart(&line, &text,"));
+        // The ruling card puts record and host text in only through the escapes.
+        assert!(files[2].1.contains("let text = |x: &Value| md_untrusted_line(") && files[2].1.contains("md_untrusted(d).lines()"));
     }
 
     #[test]

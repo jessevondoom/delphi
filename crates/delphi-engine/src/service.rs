@@ -3306,7 +3306,7 @@ impl EngineService {
             }
         }
         if v.get("ruling").is_some() {
-            crate::research_host::attach_identity(&mut v, &crate::research_host::identity(&ws.dir, &ws.home, "orchestrator", None), style, mode, Some("the Council's ruling"));
+            crate::research_host::attach_identity_to_card(&mut v, &crate::research_host::identity(&ws.dir, &ws.home, "orchestrator", None), style, mode, Some("the Council's ruling"));
         }
         v
     }
@@ -11259,6 +11259,9 @@ mod tests {
             assert_eq!((got["state"].as_str(), got["venue"].as_str(), got["ruling"]["decision"].as_str()), (Some("decided"), Some("panel"), Some("use a table")), "{got}");
             let card = got["display"].as_str().unwrap();
             assert!(card.contains("**Panel ruling**") && card.contains("isolation: host-reported") && card.contains("opus") && card.contains("Delphi spent none"), "{card}");
+            // `specs/087` AC 7: the Panel card reaches the host through the shared renderer: one header-shaped line, the first.
+            assert_eq!(card.lines().filter(|l| delphi_core::research::header_shaped(l)).count(), 1, "{card}");
+            assert!(delphi_core::research::header_shaped(card.lines().next().unwrap()), "{card}");
             // Spec 087 §5.2: the identity line leads the card in `display`, and `signature` is that line alone.
             // This Panel is the host's family alone, so the card says first that it is not an independent review (spec 104 §12 A8, amended 2026-11-21).
             assert!(card.starts_with("⟦") && card.contains("(orchestrator, via delphi)\nThis Panel does not count as an independent review: only one model family gave stances (single family), so its seats may share blind spots.\n\n**Panel ruling**"), "{card}");
