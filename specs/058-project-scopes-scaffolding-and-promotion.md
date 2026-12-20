@@ -2163,7 +2163,7 @@ The confirming read of revision 3: changes, P0 1 · P1 1; the P2 closed, and the
 
 The confirming read of revision 4 (the red-team subagent on openai gpt-6.2-sol): **accept**, P0 0 · P1 0 · P2 1 (editorial: AC-A15-4's "same-boot" wording, taken). It judged the stated residual an honest boundary for ordinary approvals that does not extend `tty_confirm` to E4, standing policy or terminal-only gates.
 
-## 28. Amendment 058-A16: the terminal "yes" is refused only while an unsandboxed launch is live (draft, 2026-12-20, revision 1)
+## 28. Amendment 058-A16: the terminal "yes" is refused only while an unsandboxed launch is live (draft, 2026-12-20, revision 2)
 
 **Status: draft.** Proposed by the orchestrator on 2026-12-20 from the architect's review, at the operator's request ("ask [the architect] to find a better option. this app-clear direction feels like unnecessary friction and a lot of built time"; "go, and i'm heavily biased towards [the architect's] direction"). Sections before §28 are not edited; where they differ, this section governs once it is approved.
 
@@ -2171,14 +2171,15 @@ The confirming read of revision 4 (the red-team subagent on openai gpt-6.2-sol):
 
 §27.3 item 4 made the unsandboxed-launch taint sticky: home-wide, surviving exit and restart, cleared only by a reboot or a warned app clear. Built in #1365, that turned the terminal "yes" off for the rest of the boot after any host CLI seat (a Council, `ask_family` or run seat) or any `!` line, and the app clear needed its own bound confirmation to be honest. The friction was real; the protection was not:
 - **The sticky part only stops a deliberate forger that won't touch the record.** A process that forges terminal input on purpose can also rewrite the taint record, the ledger and the home's files, and restart the daemon; §27.2 already accepts that under the parity posture (`specs/137` §2.1, §2.6). A process that escaped tracking by accident doesn't forge a "yes".
-- **The operator's own `!` lines are the operator acting.** Tainting on them protects the operator from themself.
+- **The operator's own `!` lines are the operator acting.** Keeping the terminal "yes" off for the rest of the boot after one protects the operator from themself; refusing it only while that command's group runs costs nothing.
 - **The app clear exists only to undo the stickiness.** Without stickiness there is nothing to clear.
 
 ### 28.2 The change
 
-1. **§27.3 item 4's taint bullet and its three sub-bullets are replaced by:** while any process group that a daemon of this home launched outside the sandbox (`[exec] sandbox` off, the sandbox unavailable, an approved unsandboxed command, or a host CLI seat) is alive, or such a launch is in flight (decided, its group not yet recorded), `tty_confirm` is refused as `sandbox_off`; the card prints the app line and the reason, and the app's button approves. The launch is recorded in a home-wide record, under the lock the broker uses to resolve cards, before the child runs; if the record can't be written the launch doesn't happen, and if it can't be read `tty_confirm` is refused. Once every recorded group has exited, the terminal "yes" works again, with no reboot and no clear.
-2. **The operator's own `!` lines are not such launches.**
-3. **Removed:** the taint's stickiness in memory, the ledger replay on restart, the boot-identifier clear and the `app_button` clear ("terminal approvals: re-enable"). Nothing is left to clear.
+1. **§27.3 item 4's taint bullet and its three sub-bullets are replaced by:** while any process group that a daemon of this home launched outside the sandbox (`[exec] sandbox` off, the sandbox unavailable, an approved unsandboxed command, or a host CLI seat) is alive, or such a launch is in flight (decided, its group not yet recorded), `tty_confirm` is refused as `sandbox_off`; the card prints the app line and the reason, and the app's button approves. The launch is recorded in a home-wide record, under the lock the broker uses to resolve cards, before the child runs; if the record can't be written the launch doesn't happen. Once every recorded group has exited, the terminal "yes" works again, with no reboot and no clear.
+   - **A lost record is not a clean home.** Each launch also appends a durable launch entry to the ledger (the group id and its leader's start time). A daemon that finds the record missing, unreadable or malformed rebuilds liveness from those entries: if any group they name is still alive, or a launch entry has no recorded group (a launch that never settled), `tty_confirm` is refused; if every named group has exited, the home is clean. If the ledger can't be read either, `tty_confirm` is refused. Liveness is what is checked; a verified exit is never sticky.
+2. **The operator's own `!` lines count while they run.** An `!` command's group is recorded like any other launch, so the terminal "yes" is off only while that command or a process it started is alive, and back as soon as it exits.
+3. **Removed:** the taint's stickiness in memory, the boot-identifier clear and the `app_button` clear ("terminal approvals: re-enable"). Nothing is left to clear.
 4. **Kept unchanged:** the peer credential and session-secret check; the span-descendant check (now with the live record, the boundary for processes still tracked); the relay check; the broker's `scope_refused` classes (E4 raising decisions, standing-policy entries, terminal-only gates, and "similar" or "this session" on a Red card); A14's action-bound one-use token; §27.3 items 1 to 3 and 5 to 8.
 5. **The run-policy origin (built with E3-S2 part 2).** `delphi run --on-card policy:<file>` answers through its own origin, `run_policy`. The daemon issues a run identity to the connection that started the task (workspace, mission and task), the policy is pinned to it by digest, and each answer carries the run identity, the digest, the card's plan hash and instance, and `action: once`. Only an Amber card that a pinned rule names is accepted, once; the `scope_refused` classes are excluded. The policy is the run's starter's choice, not an operator grant: an agent that starts its own run sets its own policy, as before A15. A per-run operator grant (`specs/092`) is deferred to 0.7.6.
 
@@ -2189,9 +2190,14 @@ A process Delphi launched outside the sandbox that leaves tracking (by `setsid` 
 ### 28.4 Acceptance criteria
 
 - **AC-A15-1** stands, except that its `sandbox_off` bullet reads: "a launch outside the sandbox is in flight, or a group it recorded is alive, including a group member that outlived its leader, and when the launch record is unreadable: `sandbox_off`".
-- **AC-A15-4 is replaced by AC-A16-1 (the live check is ordered).** With a test seam pausing between recording the launch and the child running, a `tty_confirm` allow sent in that window is refused as `sandbox_off`; with the record write failing, the launch doesn't happen. While a recorded group, or any member of it, is alive, `tty_confirm` is refused, including from another daemon of the same home. Once every recorded group has exited, a `tty_confirm` allow is accepted, with no reboot. An operator `!` line leaves `tty_confirm` accepted.
+- **AC-A15-4 is replaced by AC-A16-1 (the live check is ordered).** With a test seam pausing between recording the launch and the child running, a `tty_confirm` allow sent in that window is refused as `sandbox_off`; with the record write failing, the launch doesn't happen. While a recorded group, or any member of it, is alive, `tty_confirm` is refused, including from another daemon of the same home. Once every recorded group has exited, a `tty_confirm` allow is accepted, with no reboot. While an operator `!` command's group is alive `tty_confirm` is refused, and accepted once it exits. With the record deleted while a recorded group is alive, a restarted daemon still refuses `tty_confirm`, and accepts it once that group has exited; with both the record and the ledger unreadable it refuses.
 - **AC-A16-2 (the run policy).** A `run_policy` pin from a connection that didn't start the task is refused; an answer with another run's identity, a different digest, a stale plan hash or instance, an action other than `once`, a card the policy doesn't name, or a card in a `scope_refused` class is refused, and the card stays pending; a second answer to the same card is refused.
 
 ### 28.5 Review
 
-Pending: the cross-family red-team read of revision 1.
+The red-team read of revision 1 (the red-team subagent on openai gpt-6.2-sol, told the operator's "no security theater"): changes, P0 0 · P1 2 · P2 0. Revision 2 answers it:
+
+| Finding | Answer |
+| :-- | :-- |
+| P1: without stickiness or replay, a lost record looks like an empty home while a group is still alive | liveness rebuilt from the ledger's launch entries (group id, leader start time); unsettled launches and an unreadable ledger fail closed; a verified exit is never sticky (item 1, AC-A16-1) |
+| P1: the `!` carve-out exempts live children, not only operator intent | `!` groups are recorded and checked while alive, and stop counting when they exit (item 2, AC-A16-1) |

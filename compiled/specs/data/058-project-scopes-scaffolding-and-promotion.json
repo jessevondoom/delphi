@@ -546,7 +546,7 @@
       "level": 2,
       "line": 2166,
       "number": "28",
-      "title": "Amendment 058-A16: the terminal \"yes\" is refused only while an unsandboxed launch is live (draft, 2026-12-20, revision 1)"
+      "title": "Amendment 058-A16: the terminal \"yes\" is refused only while an unsandboxed launch is live (draft, 2026-12-20, revision 2)"
     },
     {
       "level": 3,
@@ -562,19 +562,19 @@
     },
     {
       "level": 3,
-      "line": 2185,
+      "line": 2186,
       "number": "28.3",
       "title": "What this accepts, beyond §27.2"
     },
     {
       "level": 3,
-      "line": 2189,
+      "line": 2190,
       "number": "28.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 2195,
+      "line": 2196,
       "number": "28.5",
       "title": "Review"
     }
@@ -582,7 +582,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "8f211c7eeb66d3d7232cebd748020a33c9fcf57efc64bca87919e27f3ee12fc7"
+    "sha256": "e1d223813e15a857de84af919736581451ce50771311c219af6fb87d66e567aa"
   },
   "source_status_at_hash": {
     "line": {
@@ -595,7 +595,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "8f211c7eeb66d3d7232cebd748020a33c9fcf57efc64bca87919e27f3ee12fc7",
+    "sha256": "e1d223813e15a857de84af919736581451ce50771311c219af6fb87d66e567aa",
     "word": "approved"
   },
   "spec": {
