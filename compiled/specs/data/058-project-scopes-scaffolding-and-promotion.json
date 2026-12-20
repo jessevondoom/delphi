@@ -423,158 +423,212 @@
       "title": "Erratum 058-A12-E5 (approved 2026-12-18): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17; revised 2026-12-18 after the red-team's HOLD on #1291)"
     },
     {
+      "level": 3,
+      "line": 1844,
+      "number": "24.19",
+      "title": "Erratum 058-A12-E6 (DRAFT): the orchestrator reads untrusted material as labelled data and takes its taint; the gate is on authority, not on reading (2026-12-20)"
+    },
+    {
+      "level": 4,
+      "line": 1856,
+      "number": "24.19.1",
+      "title": "Larger rethink (spec 124 §21.2 item 5)"
+    },
+    {
+      "level": 4,
+      "line": 1881,
+      "number": "24.19.2",
+      "title": "What E6 reverses or replaces"
+    },
+    {
+      "level": 4,
+      "line": 1920,
+      "number": "24.19.3",
+      "title": "Rules"
+    },
+    {
+      "level": 4,
+      "line": 1935,
+      "number": "24.19.4",
+      "title": "Slices"
+    },
+    {
+      "level": 4,
+      "line": 1945,
+      "number": "24.19.5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 4,
+      "line": 1955,
+      "number": "24.19.6",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 4,
+      "line": 1962,
+      "number": "24.19.7",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 4,
+      "line": 1971,
+      "number": "24.19.8",
+      "title": "Not verified"
+    },
+    {
       "level": 2,
-      "line": 1843,
+      "line": 1980,
       "number": "25",
       "title": "Amendment 058-A13: a chat turn does not resend a passage the session already holds (APPROVED, 2026-12-18, revision 3)"
     },
     {
       "level": 3,
-      "line": 1847,
+      "line": 1984,
       "number": "25.1",
       "title": "What is true on `main` today"
     },
     {
       "level": 3,
-      "line": 1856,
+      "line": 1993,
       "number": "25.2",
       "title": "Rules (hard; each with its criteria)"
     },
     {
       "level": 3,
-      "line": 1887,
+      "line": 2024,
       "number": "25.3",
       "title": "Threat note"
     },
     {
       "level": 3,
-      "line": 1896,
+      "line": 2033,
       "number": "25.4",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1910,
+      "line": 2047,
       "number": "25.5",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1937,
+      "line": 2074,
       "number": "25.6",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 1944,
+      "line": 2081,
       "number": "25.7",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 1948,
+      "line": 2085,
       "number": "26",
       "title": "Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (approved 2026-12-18, revision 6)"
     },
     {
       "level": 3,
-      "line": 1952,
+      "line": 2089,
       "number": "26.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 1956,
+      "line": 2093,
       "number": "26.2",
       "title": "What the code guarantees"
     },
     {
       "level": 3,
-      "line": 1962,
+      "line": 2099,
       "number": "26.3",
       "title": "The change"
     },
     {
       "level": 3,
-      "line": 2018,
+      "line": 2155,
       "number": "26.4",
       "title": "Acceptance criteria (058 side)"
     },
     {
       "level": 3,
-      "line": 2046,
+      "line": 2183,
       "number": "26.5",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 2060,
+      "line": 2197,
       "number": "27",
       "title": "Amendment 058-A15: a plain terminal \"yes\" allows a card; the card code is deferred (approved 2026-12-19, revision 4)"
     },
     {
       "level": 3,
-      "line": 2064,
+      "line": 2201,
       "number": "27.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 2073,
+      "line": 2210,
       "number": "27.2",
       "title": "What this accepts"
     },
     {
       "level": 3,
-      "line": 2079,
+      "line": 2216,
       "number": "27.3",
       "title": "The change"
     },
     {
       "level": 3,
-      "line": 2122,
+      "line": 2259,
       "number": "27.4",
       "title": "Acceptance criteria (058 side)"
     },
     {
       "level": 3,
-      "line": 2138,
+      "line": 2275,
       "number": "27.5",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 2166,
+      "line": 2303,
       "number": "28",
       "title": "Amendment 058-A16: the terminal \"yes\" is refused only while an unsandboxed launch is live (approved, 2026-12-20, revision 2)"
     },
     {
       "level": 3,
-      "line": 2170,
+      "line": 2307,
       "number": "28.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 2177,
+      "line": 2314,
       "number": "28.2",
       "title": "The change"
     },
     {
       "level": 3,
-      "line": 2186,
+      "line": 2323,
       "number": "28.3",
       "title": "What this accepts, beyond §27.2"
     },
     {
       "level": 3,
-      "line": 2190,
+      "line": 2327,
       "number": "28.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 2196,
+      "line": 2333,
       "number": "28.5",
       "title": "Review"
     }
@@ -582,7 +636,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "3a790d266239883af4598c38d5f5c7a9f14e5ce279984eb75b3f67e180cf242b"
+    "sha256": "35c63dca538ce20651f0e5da55f0beefa5edf57601a4ea6152d92ab2d8b3283b"
   },
   "source_status_at_hash": {
     "line": {
@@ -595,7 +649,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "3a790d266239883af4598c38d5f5c7a9f14e5ce279984eb75b3f67e180cf242b",
+    "sha256": "35c63dca538ce20651f0e5da55f0beefa5edf57601a4ea6152d92ab2d8b3283b",
     "word": "approved"
   },
   "spec": {

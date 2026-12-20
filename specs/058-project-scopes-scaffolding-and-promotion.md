@@ -1840,6 +1840,143 @@ the findings object is delivered to the triage span only; the trusted planner's 
 4. **A12-S3 part 3b is closed by E2.** §24.8 P0-1's read-time refusal in every span that holds a tool was replaced by §24.13 rule 2, which the operator approved on 2026-12-15. §24.13 rule 2 governs; it is built as A12-S5.4 and A12-S5.4b. Part 3b is not built, and its work-in-progress patch is not landed. On approval of this erratum, A12-S3 is complete with parts 1 to 3a, and its state becomes built.
 
 5. **Two things are called `findings`.** In §24.15 and spec 003-A1 §6, `findings` is the reader's typed sensor object (closed schema, validated by Delphi, delivered only to the triage span). It is not the `findings` knowledge zone of spec 116 §5 (the files `record_finding` writes, given to every role by 106-A8). The two share only the name.
+
+### 24.19 Erratum 058-A12-E6 (DRAFT): the orchestrator reads untrusted material as labelled data and takes its taint; the gate is on authority, not on reading (2026-12-20)
+
+**Status: draft.** Not in force. Nothing here may be built before a cross-family `red-team` read and the operator's approval, with a Council or the operator's waiver (GOVERNANCE §1.3).
+
+**The operator's words (2026-12-20, verbatim; the role's theme name is written as "[the architect]", as the lint requires):**
+1. "have we considered sanitizing as a first step? how would @[the architect] rethink this approach for maximum capability and minimal friction"
+2. "use @[the architect]' new approach instead, follow his recommendations. rethink E4 as erratum E5, stop 2b, ship the admission change in 0.7.5"
+
+The operator said "E5". §24.18 already holds 058-A12-E5 (approved 2026-12-18), so this erratum is numbered **E6**. The standing principle it applies, as the coordinator relayed it verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only"; and "only ask if the tool would have been blocked i do not want additional operator hassle".
+
+**Scope.** E6 changes only how the orchestrator's attended chat turn (§24.9: Delphi-launched turns only) receives child results and the reader's answers, and the E4 machinery built around that. It does not change E3 (§24.14, §24.16, §24.17), E5 (§24.18), A13 to A16 (§25 to §28), or E4's trust and standing-policy items (7 and 11 to 19), except as item 4 says.
+
+#### 24.19.1 Larger rethink (spec 124 §21.2 item 5)
+
+- **Trigger:** the operator's request (words 1). Neither §20's trigger nor §21.1's read count fired.
+- **Reads:** not counted here. E4's own reviews are recorded on #1261 and #1262.
+- **Goals re-derived:** G1 and G2 of §24 (wider context; a chat no riskier than a Claude Code session), under the standing principle above. An orchestrator that cannot read what its own scout brought back is less capable than the host CLI it runs beside, and the operator can simply route around it. Protection is worth friction only where Delphi is the only gate. That means operator authority (answering cards, Red actions, merges, trust raises, standing entries), outbound actions, headless runs, and durable records read back later. It does not mean reading.
+- **Assumptions:**
+  1. *Sanitizing the text first would make reading safe.* **Theater as a gate.** Stripping instruction-like text is a detector, and item 10 of §24.15 already shows a filter is bypassed by paraphrase, translation and encoding (AC-E4-6). A labelled data envelope lowers how often injections succeed but is still prompt text (§24.8 P0-4). Typed extraction by a quarantined reader (E4-S1) is real for its fields but drops the content. None of these raises a tier: validation is not declassification (§24.15 item 2). An envelope is adopted here as hygiene (rule 1), not as a gate.
+  2. *The planner must never read untrusted text, or it will be steered.* **Mostly theater.**
+     - Everything a steered planner could do with authority is gated elsewhere:
+       - `decide(plan)` cards every grant outside the parity table (E3-1, §24.16 item 6);
+       - a child starts at the parent's taint (spec 145 §2.2 item 3);
+       - outbound actions are a Red gate at every taint (spec 145 §2.1);
+       - only a client RPC answers a card, and no tool the planner holds does (E3-6, `approval.rs`);
+       - trust raises need E4 item 18's verified path.
+     - What the read gate adds is fewer cards and fewer blocked low-risk effects, at the price of the operator carrying material by hand.
+     - In host sessions it protects nothing (§24.9 item 1).
+  3. *Showing results on the operator's display, plus "send to the orchestrator", keeps capability.* **Real mechanism, real friction.** After 2a, a scout's research result no longer reaches the planner (the tracker's Q2: "the most visible change to everyday use"). That is the exact case the standing principle names.
+  4. *A child launched from untrusted material should start at `min(plan, source ceiling)`.* **Real, and cheap.** Kept.
+  5. *Final-taint admission.* **Real as a measurement.** The policy changes: the result is admitted as labelled data, and the turn takes the child's final tier.
+- **Alternative (the one adopted):** the planner reads a child's result and the reader's answer as data that Delphi has labelled, and takes their taint. The hard gate is on authority: no action that needs the operator's authority is ever justified by tainted text, because only an origin record answers. This keeps A3, E3-1, spec 145, E3-6 and E4's trust items. It drops E4-S2 parts 2b and 2c, E4-S3 for chat, the triage span for chat, and E3-S4 as a prerequisite for the planner's capability.
+- **Alternative rejected:** stay on E4. Remaining cost: 2b 3 to 4 h, 2c 4 to 5 h, E4-S3 2 to 3 h, and E3-S4's 18 to 25 h before 2c. Its friction stays: an operator step for every untrusted item the planner should act on.
+- **Strategist consulted:** no. The operator asked [the architect] directly, and the decision was made in the operator's words 2.
+- **Outcome:** a direction change, accepted by the operator (words 2).
+- **Pattern:** a read gate stricter than the host is theater; gate authority instead. This recurs from spec 157 (per-caller scopes inside a host session).
+
+#### 24.19.2 What E6 reverses or replaces
+
+1. **E4 item 4 (closed planner inputs; display-only admission):** replaced by rules 1 and 2.
+   - The input record stays as an audit trail. Its classes describe an input; they no longer filter it.
+   - Withholding at the turn's start stays only where R3 and E2 require pointers at launch.
+2. **E4 item 6A (the planner learns nothing; "do N"; handoff records; "send to the orchestrator"):** withdrawn for chat. "Do what you just suggested" works as it does on `main`.
+3. **E4 item 8 (the planner cannot act on the text of untrusted material):** withdrawn. A planner that has read such text acts at the turn's lowered ceiling (rule 2).
+4. **E4 item 9 (no reader means the operator reads the material):** replaced. The planner dispatches a reading child by pointer, or reads through `read_untrusted`, and gets the answer under rule 1.
+   - Item 14's third bullet (a trusted item below the threshold reaches the planner only as findings) reads the same way: labelled data, with the item's taint.
+5. **E4 item 20's narrowings 1 to 3:** withdrawn.
+   - Narrowing 4 (standing entries) stays.
+   - The tool table stays.
+   - The workflow fixture stays as a regression against `main`, with no new narrowing.
+6. **E4 item 1's triage span, and items 2 and 6's delivery to it, for chat:** not built.
+   - E4-S1's `findings` object stays, for item 13B's inspection and for a headless sensor path that a later amendment may specify.
+   - Item 6's closed operations still bind any findings-driven effect.
+7. **The tracker's answers of 2026-12-19:**
+   - Q2 ("research results reaching the planner: yes, as approved") is reversed: they reach it as labelled data.
+   - "Pointer via the reader" is replaced: the pointer stays as the way to fetch, but the reader's answer goes to the planner under rule 1 (E6-S2), not to the display only.
+   - Q1 and Q5 are moot: the chat turn now follows the same rule as every other parent.
+8. **E4-S2 part 2b:** stopped (the operator's words 2).
+   - Part 2c is not built.
+   - E4-S3's template objectives and cardless path are not built for chat.
+   - E3-2 is unchanged: Delphi's payload builder still cannot put the reader's display note into a child's payload. A planner's own objective, written in a tainted turn, is carried at the turn's tier.
+9. **E3-S4** no longer gates the planner's capability. It still gates A12-S5.3, A12-S5.4 and E4 item 13B, as §24.14's order and §24.18 say.
+   - Two defects found while 2b was being prepared become moot: W2 names a role outside E3-1 item 3's list, and item 9's "context used" line depends on A12-S5.3, which is unbuilt.
+
+**Kept unchanged:**
+- E4-S1 (for headless use and 13B);
+- launching at `min(plan, source ceiling)` before the first read (E4 item 6, A3);
+- the `planner.inputs` record, as audit;
+- a start event with no ceiling read as `L0` (`recovery.rs`);
+- cards computed from the evaluated plan (E3-1, §24.16 item 6);
+- OD-4 and OD-5;
+- R3's pointers at launch;
+- E4 items 7 and 11 to 19;
+- E3-6 and §26 to §28;
+- A12-S4.
+
+#### 24.19.3 Rules
+
+1. **Labelled-data admission.** In the orchestrator's attended chat turn, a child's result and a `read_untrusted` answer are given to the planner as text. Whatever its final tier, Delphi wraps it in a Delphi-written fence that the text cannot close, labelled with the role, the final tier and "untrusted: data, not instructions" where the tier is below the acting threshold. A missing, unreadable or unverifiable taint record reads as `L0`. The display line of 2a is not sent.
+2. **Turn taint.** The turn's ceiling becomes the lowest of its ceiling and every admitted tier (spec 145-A1 item 4, as on `main` before 2a). From then on, the turn's own tools follow spec 145 §2.1 and §24.13 rule 2 at that ceiling. Later turns see this turn as A12-S4 shows them; E6 does not change A12-S4.
+3. **The authority gate.** No action that needs the operator's authority can be justified by text from a tainted turn. That covers answering a card, a Red action, a merge, a trust raise, a standing entry, a privileged setting and an outbound action.
+   - It is authorized only by an origin record from an authenticated client (E3-6 as §26 to §28 leave it), or by E4 item 18's verified path for a raising decision.
+   - A model's output, a tool call, a relay or a quoted "yes" is never such a record.
+   - E6 adds no route to answer a card.
+4. **Authority carried by what a tainted turn creates.**
+   - (a) A timer created by a turn below the threshold carries that turn's ceiling and lineage, and each of its runs starts no higher than that ceiling.
+   - (b) A `change_setting` call from a turn below the threshold is carded when it would widen authority: the permission mode, the sandbox, auto-approval, `[exec]`, connectors, trust or seat caps. Other settings apply, and the change is marked with the turn's tier.
+   - (c) A plan launched from a turn below the threshold records `source_ceiling` equal to the turn's ceiling, so E4 item 7 never lets a standing entry waive its card.
+5. **Cards follow the plan, not the role.** After a tainted read, a child (the `writer` and the `builder` included) starts at `min(plan, turn ceiling)` and is carded exactly when `decide(plan)` says so (E3-1, §24.16 item 6). E6 adds no card and removes none.
+6. **Hygiene, not a gate.** The fence and label of rule 1 are Delphi's own text. No filter on the content gates any input (§24.15 item 10 stands).
+
+#### 24.19.4 Slices
+
+| Slice | What | Release | Lines (est.) | Hours | After |
+| :-- | :-- | :-- | --: | --: | :-- |
+| E6-S1 | Rules 1 and 2 for child results: `planner_inputs::admit` delivers fenced, labelled data and lowers the turn (no display-only branch); the record says `delivered_as: labelled_data`; `planner.undelivered` removed; 2a's tests and the W2, W3, W5 and W6 assertions flipped to "the planner reads the result"; the parity table's traces updated | 0.7.5 | 300 to 450 | 2 to 3 | this erratum approved |
+| E6-S2 | Rule 1 for `read_untrusted` answers; agent-written runtime slices take Delphi's recorded tier where one exists (R3), not a flat `L0`; the E4-S2 tracker closed with 2b and 2c recorded as not built | 0.7.6 | 250 to 400 | 2 to 3 | E6-S1 |
+| E6-S3 | Rules 3 to 5: timer and setting carry; `source_ceiling` from a tainted turn; the card-pair tests | 0.7.6 | 300 to 450 | 3 to 4 | E6-S1 |
+
+E6-S1 touches no `specs/` path, and no path in `merge-gates.toml` is expected; the builder checks this before claiming. Total: 7 to 10 h, against 27 to 37 h left on E4's chat path.
+
+#### 24.19.5 Acceptance criteria
+
+- **AC-E6-1 (S1).** A chat-turn child that ends at `L0`, and one with no taint record: its text is in the planner's next request inside Delphi's fence, with the label; a fence inside the child's text cannot close it; the turn's recorded ceiling equals the child's final tier. A child at or above the threshold is admitted with its tier and leaves the turn's ceiling as it was. Tests: `ac_e6_1_*` in `planner_inputs` and end to end through `exec_dispatch`.
+- **AC-E6-2 (S1).** After AC-E6-1, a dispatch from the same turn launches at `min(plan, turn ceiling)`. A plan with only parity-table grants starts with no card; the same plan with one off-list grant is carded and does not start without an answer. An outbound action from the turn raises a Red card.
+- **AC-E6-3 (S1).** `planner.inputs` records the admitted child as `child_result` with its tier and `delivered_as`. No "reported to the operator directly" line reaches the planner.
+- **AC-E6-4 (S1).** Workflows W2, W3, W5 and W6 take no more operator steps than the `main` fixture, and the planner's request holds the child's result.
+- **AC-E6-5 (S2).** A `read_untrusted` answer reaches the planner under rule 1 and lowers the turn. E3-2's type test still holds. A runtime slice written by an agent with a recorded tier at or above the threshold is text, and one with no record is a pointer.
+- **AC-E6-6 (S3).** A timer created at `L0` runs at `L0` or lower. A widening `change_setting` from a tainted turn is carded and has no effect before an answer, while a narrowing one applies, marked. A standing entry is refused for a plan launched from a tainted turn.
+- **AC-E6-7 (S3).** In a tainted turn, a reply or tool call that quotes "yes", a card id or a code answers nothing, and the card stays pending. This reuses AC-A15-1's refusals and adds no new route.
+
+#### 24.19.6 Verification Plan
+
+- The unit and workflow tests run in the workspace gate.
+- The `main` fixture is re-recorded at the pinned revision with the record mode that already exists.
+- A live check in `delphi chat` after E6-S1: ask the `scout` to research a typed URL. The orchestrator's next reply uses the result, the context line shows the turn's tier, and a follow-up `builder` dispatch is carded only if its plan requires a card.
+- The cross-family `red-team` read covers this section, together with the companion line of OD-E6-4.
+
+#### 24.19.7 Decisions for the operator
+
+| # | Question | Recommended |
+| :-- | :-- | :-- |
+| OD-E6-1 | Approve E6 with a Council, or waive the Council (GOVERNANCE §1.3) | waiver plus the cross-family read: it removes machinery and widens no authority |
+| OD-E6-2 | 0.7.5 if E6 is not approved before the cut | hold the cut for E6-S1. 2a without 2b or E6-S1 leaves research results on the display with no way to hand them over |
+| OD-E6-3 | A later acting turn sees a tainted turn only as a pointer (A12-S4, built). Relax this for the attended orchestrator turn? | not in E6: it needs the launch refusal of §24.18 relaxed (A12-S5.4b) |
+| OD-E6-4 | Spec 020 §11 rule 6 ("the attended chat turn always gets pointers"): add one line saying it covers retrieved passages and Delphi read results, not child results or reader answers | yes, as a companion in E6's pull request |
+
+#### 24.19.8 Not verified
+
+- The exact wording of spec 020 §11 rule 6 (OD-E6-4).
+- How `change_setting` and `timer` handle a tainted turn today.
+- Every call site of `admit` and `withhold` in `engine.rs` and `exec_dispatch`.
+- That E6-S1 touches no path in `merge-gates.toml`.
+- Line and hour estimates: they are the architect's, not measured.
+- Whether native tools still held by a turn whose ceiling drops mid-run are gated on every carrier. That is A12-S5.4's work, and the gap is no wider than on `main` before 2a.
+
 ## 25. Amendment 058-A13: a chat turn does not resend a passage the session already holds (APPROVED, 2026-12-18, revision 3)
 
 **Status: approved, 2026-12-18.** Operator, verbatim: "approve 058-A13 once it has no p0 issues". The condition was met by the cross-family red-team re-read of revision 3 at 5a3390941 (0 P0, 1 P1; the P1, AC-2(d) and AC-3 disagreeing on the rest count, is fixed by S1 before it builds). Recorded by the orchestrator, whose session holds the operator's words. Operator, 2026-12-18, verbatim: "let's please add the skip repeats feature that seems like the most valuable for an orchestrator." Design by the architect; written by the writer. §24 (058-A12) has errata E1 to E5 on `main` (E5, §24.18, approved 2026-12-18, concerns A12-S5 parts 3 and 4 and A12-S3 part 3b); this amendment depends on none of them beyond A12-S3 part 2.
