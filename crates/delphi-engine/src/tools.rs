@@ -1731,16 +1731,10 @@ pub fn pinned_pointer(ctx: &mut ToolCtx, uri: &str, mut bytes: Vec<u8>, pinned_r
     let byte_cut = bytes.len() > MAX_READ_BYTES;
     bytes.truncate(MAX_READ_BYTES);
     let clean = match (zone_of(path), project_root(ctx, path)) {
-        ((Zone::Project, rel), Some(root)) => pinned_rev.is_some_and(|r| live_head(&root).as_deref() == Some(r)) && ctx.probe.clean_at_base(&root, &rel),
+        ((Zone::Project, rel), Some(root)) => pinned_rev.is_some_and(|r| ctx.probe.live_head(&root).as_deref() == Some(r)) && ctx.probe.clean_at_base(&root, &rel),
         _ => false,
     };
     pointer_excerpt(ctx, path, range, bytes, byte_cut, &delphi_core::pathguard::Opened { rel: None }, Some(clean))
-}
-
-/// The commit `root`'s `HEAD` names now, if git can say.
-fn live_head(root: &std::path::Path) -> Option<String> {
-    let out = std::process::Command::new("git").arg("-C").arg(root).args(["rev-parse", "--verify", "HEAD"]).env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
 }
 
 fn pointer_excerpt(ctx: &mut ToolCtx, path: &str, range: Option<&str>, bytes: Vec<u8>, byte_cut: bool, opened: &delphi_core::pathguard::Opened, clean_given: Option<bool>) -> Result<(String, Tier), String> {
