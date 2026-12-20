@@ -886,43 +886,43 @@
     },
     {
       "level": 3,
-      "line": 2184,
+      "line": 2186,
       "number": "25.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 2188,
+      "line": 2190,
       "number": null,
       "title": "25.1a What this supersedes, and what it keeps"
     },
     {
       "level": 3,
-      "line": 2197,
+      "line": 2199,
       "number": "25.2",
       "title": "The rule"
     },
     {
       "level": 3,
-      "line": 2222,
+      "line": 2230,
       "number": "25.3",
       "title": "Acceptance criteria and tests (spec 133)"
     },
     {
       "level": 3,
-      "line": 2235,
+      "line": 2243,
       "number": "25.4",
       "title": "Slice"
     },
     {
       "level": 3,
-      "line": 2241,
+      "line": 2249,
       "number": "25.5",
       "title": "Decisions"
     },
     {
       "level": 3,
-      "line": 2246,
+      "line": 2254,
       "number": "25.6",
       "title": "Not verified"
     }
@@ -930,7 +930,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "c41db6511edf2cf14e470a5661e8187f11dbba14d228c70286de7d16722c783a"
+    "sha256": "9b874fc81c1811908aa0771539bb09670349a96cde303cc8fc61beece69e13c0"
   },
   "source_status_at_hash": {
     "line": {
@@ -943,7 +943,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "c41db6511edf2cf14e470a5661e8187f11dbba14d228c70286de7d16722c783a",
+    "sha256": "9b874fc81c1811908aa0771539bb09670349a96cde303cc8fc61beece69e13c0",
     "word": "approved"
   },
   "spec": {
