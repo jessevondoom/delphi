@@ -882,55 +882,55 @@
       "level": 2,
       "line": 2178,
       "number": "25",
-      "title": "Amendment 135-A11 (draft): build-slot admission with a legacy slot file"
+      "title": "Amendment 135-A11 (draft): retiring `BUILD-SLOTS.md`; the register is the only count"
     },
     {
       "level": 3,
-      "line": 2186,
+      "line": 2184,
       "number": "25.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 2190,
-      "number": null,
-      "title": "25.1a What this supersedes, and what it keeps"
-    },
-    {
-      "level": 3,
-      "line": 2199,
+      "line": 2188,
       "number": "25.2",
       "title": "The rule"
     },
     {
       "level": 3,
-      "line": 2230,
+      "line": 2209,
       "number": "25.3",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 2213,
+      "number": "25.4",
       "title": "Acceptance criteria and tests (spec 133)"
     },
     {
       "level": 3,
-      "line": 2243,
-      "number": "25.4",
+      "line": 2223,
+      "number": "25.5",
       "title": "Slice"
     },
     {
       "level": 3,
-      "line": 2249,
-      "number": "25.5",
+      "line": 2229,
+      "number": "25.6",
       "title": "Decisions"
     },
     {
       "level": 3,
-      "line": 2254,
-      "number": "25.6",
+      "line": 2234,
+      "number": "25.7",
       "title": "Not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "9b874fc81c1811908aa0771539bb09670349a96cde303cc8fc61beece69e13c0"
+    "sha256": "a52884c0c7a3b1f0cbcd264deb87dca278dc39a21a8f64d4b97c59179477cb11"
   },
   "source_status_at_hash": {
     "line": {
@@ -943,7 +943,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "9b874fc81c1811908aa0771539bb09670349a96cde303cc8fc61beece69e13c0",
+    "sha256": "a52884c0c7a3b1f0cbcd264deb87dca278dc39a21a8f64d4b97c59179477cb11",
     "word": "approved"
   },
   "spec": {
