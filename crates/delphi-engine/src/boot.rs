@@ -869,6 +869,7 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         inventory: Arc::new(crate::inventory::Inventory::open(ws_dir.join("local/harness-tools.json"))),
         toolless: Default::default(),
         forge_reads: Default::default(),
+        ask_seats: Default::default(),
         operator_prompts: Default::default(),
         readonly_tasks: Default::default(),
         attended_tasks: Default::default(),
@@ -1172,9 +1173,18 @@ mod tests {
     #[test]
     fn the_seats_block_defaults_to_never_refusing_for_families_and_one_foreign_seat() {
         let d = settings_from(&toml::from_str("").unwrap());
-        assert_eq!((d.require_families, d.max_foreign_seats, d.max_foreign_tokens), (None, 1, 100_000), "unset never refuses");
+        assert_eq!((d.require_families, d.max_foreign_seats, d.max_foreign_tokens), (None, 1, 400_000), "unset never refuses; 400,000 by erratum 135-A8-E3");
         let s = settings_from(&toml::from_str("[seats]\nrequire_families = 2\nmax_foreign_seats = 0\nmax_foreign_tokens = 5000\n").unwrap());
         assert_eq!((s.require_families, s.max_foreign_seats, s.max_foreign_tokens), (Some(2), 0, 5000));
+        // Erratum 135-A8-E3: unset is 400,000; the old default and 0 are still honoured as written. A Council's foreign seat with a
+        // ceiling of 300,000 fits the new default, is refused at 100,000, and every foreign seat is refused at 0, before any spend.
+        let old = settings_from(&toml::from_str("[seats]\nmax_foreign_tokens = 100000\n").unwrap());
+        let zero = settings_from(&toml::from_str("[seats]\nmax_foreign_tokens = 0\n").unwrap());
+        assert_eq!((old.max_foreign_tokens, zero.max_foreign_tokens), (100_000, 0));
+        assert_eq!(crate::seat::over_budget(1, 300_000, d.max_foreign_seats, d.max_foreign_tokens), None, "fits the default");
+        assert!(crate::seat::over_budget(1, 300_000, old.max_foreign_seats, old.max_foreign_tokens).is_some_and(|w| w.contains("max_foreign_tokens = 100000")));
+        assert!(crate::seat::over_budget(1, 1, zero.max_foreign_seats, zero.max_foreign_tokens).is_some_and(|w| w.contains("max_foreign_tokens = 0")));
+        assert_eq!(crate::ask_seat::Ledger::new(d.max_foreign_tokens).left(), 400_000, "an ask's ledger starts at the cap");
         // Spec 104 §12 A4: the standing consent is an `[access]` key, off by default; a `[seats]` key of that name is not read.
         assert_eq!(d.standing_foreign_tokens, 0);
         assert_eq!(settings_from(&toml::from_str("[access]\nstanding_foreign_tokens = 40000\n").unwrap()).standing_foreign_tokens, 40_000);

@@ -217,6 +217,7 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         inventory: Arc::new(crate::inventory::Inventory::memory()),
         toolless: Default::default(),
         forge_reads: Default::default(),
+        ask_seats: Default::default(),
         operator_prompts: Default::default(),
         readonly_tasks: Default::default(),
         attended_tasks: Default::default(),

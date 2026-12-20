@@ -206,6 +206,15 @@ file = "crates/delphi/src/tracker_migrate.rs"
 count = 1
 class = "git"
 
+# `delphi forge clean` (specs/135 section 24, erratum E1): one runner (`SystemRunner`) for `git` (reads with GIT_OPTIONAL_LOCKS=0,
+# no fsmonitor, hooks or credential helper, no replace refs; and the one fetch of `refs/remotes/origin/<default>`) and `gh pr list`
+# bound to the remote's host. Every argument is a constant or a path, branch or OID git itself printed. Nothing it starts deletes:
+# the printed commands are for the agent's host to run.
+[[site]]
+file = "crates/delphi/src/forge_clean.rs"
+count = 1
+class = "git"
+
 [[site]]
 file = "crates/delphi/src/merge/cleanup.rs"
 count = 1

@@ -16,6 +16,7 @@ Delphi is a team of AI agents for research, strategy and product work. The agent
 | have the team build a change, or settle a hard decision | [Builds and Councils](guides/builds-and-councils.md) |
 | run a task from a script or CI | [Headless runs and CI](guides/headless-and-ci.md) |
 | answer approval cards from my phone, or wake an agent later | [Away mode](guides/away-mode.md) |
+| know what approval cards cover, and what they don't | [What approval cards cover](guides/what-approvals-cover.md) |
 | use Delphi's roles, specs and memory from Claude Code, Copilot, Codex, Antigravity (agy) or Gemini CLI | [Using Delphi from other tools](guides/using-delphi-from-other-tools.md) |
 | watch the team, a council, the knowledge base and what was produced in a window | [The desktop app](guides/desktop-app.md) |
 | share knowledge, skills and goals across a team | [Org bundles](guides/org-bundles.md) |
