@@ -1860,16 +1860,25 @@ struct Tail {
 fn spawn_recorded(l: &Launch, cmd: &mut tokio::process::Command, recorded_exe: &Option<(String, crate::plan::FileId)>) -> Result<(tokio::process::Child, delphi_sandbox::launched::Launched, i32), String> {
     let launch = crate::taint::launch_in_process(&format!("[harness] a {:?} host CLI was started outside the sandbox", l.cli))?;
     let mut child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {}", l.program, e))?;
+    // From here the launch is never abandoned: the group is published first, and every later refusal stops the whole group, which
+    // stays in the record until it has exited (the check prunes only a group that is gone).
+    let pgid = child.id().unwrap_or(0) as i32;
+    let stop = |child: &mut tokio::process::Child| {
+        if pgid > 0 {
+            // SAFETY: killpg signals the group this launch just created.
+            unsafe { libc::killpg(pgid, libc::SIGKILL) };
+        }
+        let _ = child.start_kill();
+    };
+    if let Err(why) = launch.track(pgid) {
+        stop(&mut child);
+        return Err(format!("{LAUNCH_CHECK_FAILED}: the host CLI's process group could not be recorded in the home, so it was stopped: {why}"));
+    }
     if let Some((p, id)) = recorded_exe {
         if let Some(why) = crate::plan::exe_stat_drift(p, *id) {
-            let _ = child.start_kill();
+            stop(&mut child);
             return Err(format!("{LAUNCH_CHECK_FAILED}: the Claude executable changed while it started: {why}"));
         }
-    }
-    let pgid = child.id().unwrap_or(0) as i32;
-    if let Err(why) = launch.track(pgid) {
-        let _ = child.start_kill();
-        return Err(format!("{LAUNCH_CHECK_FAILED}: the host CLI's process group could not be recorded in the home, so it was stopped: {why}"));
     }
     Ok((child, delphi_sandbox::launched::register(pgid), pgid))
 }
@@ -2506,6 +2515,7 @@ pub(crate) mod tests {
     /// terminal yes is refused while that group is alive and back once it has exited.
     #[tokio::test]
     async fn a_host_cli_is_recorded_before_it_spawns_and_refuses_the_terminal_yes_only_while_it_lives() {
+        let _one = RECORDED.lock().await;
         let home = tempfile::tempdir().unwrap();
         let taint = crate::taint::Taint::open(home.path());
         let _registered = crate::taint::register(&taint);
@@ -2527,6 +2537,37 @@ pub(crate) mod tests {
         assert!(taint.check().is_ok(), "exited: nothing left to refuse");
         let ledger = std::fs::read_to_string(taint.launches_path()).unwrap();
         assert!(ledger.contains("\"launch\"") && ledger.contains("\"group\""), "{ledger}");
+    }
+
+    /// Launches are recorded in every registered home of the process, so the tests that read a home's record run one at a time.
+    static RECORDED: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    // The executable drifted after the spawn: the whole group is stopped, and it is recorded (never abandoned) until it is gone.
+    #[tokio::test]
+    async fn drift_after_spawn_stops_the_whole_group_and_never_abandons_the_launch() {
+        let _one = RECORDED.lock().await;
+        let home = tempfile::tempdir().unwrap();
+        let taint = crate::taint::Taint::open(home.path());
+        let _registered = crate::taint::register(&taint);
+        let d = tempfile::tempdir().unwrap();
+        let prog = fake_cli(d.path(), "sleep 30 & wait");
+        let l = launch(prog.clone(), d.path());
+        let mut cmd = tokio::process::Command::new(&prog);
+        cmd.process_group(0).current_dir(d.path());
+        let drifted = Some((prog, crate::plan::FileId::default()));
+        let err = spawn_recorded(&l, &mut cmd, &drifted).expect_err("drift refuses the launch");
+        assert!(err.contains("changed while it started"), "{err}");
+        let rec: Value = serde_json::from_str(&std::fs::read_to_string(taint.record_path()).unwrap()).unwrap();
+        assert!(!rec["groups"].as_array().unwrap().is_empty() || taint.check().is_ok(), "the group was published before the refusal: {rec}");
+        let ledger = std::fs::read_to_string(taint.launches_path()).unwrap();
+        assert!(ledger.contains("\"group\"") && !ledger.contains("abandoned"), "{ledger}");
+        for _ in 0..200 {
+            if taint.check().is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(taint.check().is_ok(), "every member of the group is gone");
     }
 
     // 2026-12-01: agy refused a model it no longer offers and exited before reading the prompt; writing a large prompt then
