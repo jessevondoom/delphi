@@ -346,109 +346,109 @@
     },
     {
       "level": 3,
-      "line": 929,
+      "line": 930,
       "number": null,
       "title": "6H.7 Display"
     },
     {
       "level": 3,
-      "line": 937,
+      "line": 938,
       "number": null,
       "title": "6H.8 Hooks per host, and the end-of-turn and compaction events"
     },
     {
       "level": 3,
-      "line": 957,
+      "line": 958,
       "number": null,
       "title": "6H.9 Authority"
     },
     {
       "level": 3,
-      "line": 982,
+      "line": 983,
       "number": null,
       "title": "6H.10 Dependencies and what is out"
     },
     {
       "level": 3,
-      "line": 995,
+      "line": 996,
       "number": null,
       "title": "6H.11 Simpler alternative considered (GOVERNANCE §2)"
     },
     {
       "level": 3,
-      "line": 999,
+      "line": 1007,
       "number": null,
       "title": "6H.12 Decisions (open, with recommendations)"
     },
     {
       "level": 3,
-      "line": 1042,
+      "line": 1050,
       "number": null,
       "title": "6H.13 Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 1069,
+      "line": 1079,
       "number": null,
       "title": "6H.14 Slices (each one pull request; H0.5 first)"
     },
     {
       "level": 3,
-      "line": 1085,
+      "line": 1095,
       "number": null,
       "title": "6H.15 Not verified"
     },
     {
       "level": 3,
-      "line": 1153,
+      "line": 1163,
       "number": null,
       "title": "6H.16 Erratum 001-A9-E1 (draft, 2026-12-18)"
     },
     {
       "level": 3,
-      "line": 1235,
+      "line": 1252,
       "number": null,
-      "title": "6H.17 Keeping trust despite messaging (draft, 2026-12-18; not a decision)"
+      "title": "6H.17 Keeping trust despite messaging (draft, 2026-12-18; not built under this erratum)"
     },
     {
       "level": 2,
-      "line": 1295,
+      "line": 1317,
       "number": null,
       "title": "6I. Amendment 001-A10 (approved 2026-12-18): the parity test is a core trait of the red-team"
     },
     {
       "level": 2,
-      "line": 1350,
+      "line": 1372,
       "number": null,
       "title": "6J. Amendment 001-A11 (approved 2026-12-19): one header per message; a role's result is shown in its own voice"
     },
     {
       "level": 3,
-      "line": 1357,
+      "line": 1379,
       "number": null,
       "title": "6J.1 Every insertion and replacement"
     },
     {
       "level": 3,
-      "line": 1373,
+      "line": 1395,
       "number": null,
       "title": "6J.2 Unchanged"
     },
     {
       "level": 3,
-      "line": 1382,
+      "line": 1404,
       "number": null,
       "title": "6J.3 Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1395,
+      "line": 1417,
       "number": null,
       "title": "6J.4 Slice"
     },
     {
       "level": 2,
-      "line": 1399,
+      "line": 1421,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -456,7 +456,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "1bb01d38d4e77809d37491512a3012263bac74930220fbbaa727561b391363c7"
+    "sha256": "bd7878fc01df139a41323486bee2e86ced1b13a3117db729e07e2b8842cbddf5"
   },
   "source_status_at_hash": {
     "line": {
@@ -469,7 +469,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "1bb01d38d4e77809d37491512a3012263bac74930220fbbaa727561b391363c7",
+    "sha256": "bd7878fc01df139a41323486bee2e86ced1b13a3117db729e07e2b8842cbddf5",
     "word": "approved"
   },
   "spec": {
