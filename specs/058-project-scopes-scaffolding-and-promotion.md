@@ -2201,3 +2201,5 @@ The red-team read of revision 1 (the red-team subagent on openai gpt-6.2-sol, to
 | :-- | :-- |
 | P1: without stickiness or replay, a lost record looks like an empty home while a group is still alive | liveness rebuilt from the ledger's launch entries (group id, leader start time); unsettled launches and an unreadable ledger fail closed; a verified exit is never sticky (item 1, AC-A16-1) |
 | P1: the `!` carve-out exempts live children, not only operator intent | `!` groups are recorded and checked while alive, and stop counting when they exit (item 2, AC-A16-1) |
+
+The confirming read of revision 2 (the red-team subagent on openai gpt-6.2-sol): **accept**, P0 0 · P1 0 · P2 0. It judged that revision 2 keeps the refusal while a tracked group is alive or its status is unknown, without keeping a taint after a verified exit, and that the E4, standing-policy and terminal-only refusals are intact.
