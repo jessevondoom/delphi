@@ -1448,10 +1448,13 @@ fn the_decision_inbox_approves_one_card_bound_to_its_payload_and_shift_tab_chang
     std::thread::sleep(Duration::from_millis(400)); // the guard, from when the detail opened
     c.type_keys("1");
     // Spec 058 §27 (A15): the frozen full-screen console sends a plain console allow, which the daemon no longer takes (a terminal yes is
-    // a `tty_confirm` from `delphi chat`, and the frozen ui gets no such path). It shows the daemon's refusal, which points to the app,
+    // a `tty_confirm` from `delphi chat`, and the frozen ui gets no such path). It shows the daemon's refusal, which points to the app (in the chat, as a note),
     // and the card stays pending: nothing is written.
-    c.wait_for("approve in the Delphi app");
-    std::thread::sleep(Duration::from_millis(300));
+    // The ui posts the refusal as a note in the chat, so leave the inbox to read it.
+    std::thread::sleep(Duration::from_millis(500));
+    c.type_keys("\x1b");
+    c.type_keys("\x1b[1;2D"); // Shift+Left: back to the chat deck
+    c.wait_for("no evidence where this input came from");
     assert!(!e.ws.join("team/specs/009-e2e.md").exists(), "a refused allow writes nothing");
     let _ = c.ctrl_c_out();
     let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
