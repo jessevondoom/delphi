@@ -381,22 +381,153 @@ pub fn mark_episode_superseded(ws_dir: &Path, id: &str) -> Option<PathBuf> {
 /// Ratify `p` into its scope's `heuristics.md`. The caller is the operator's own command and has already confirmed;
 /// the proposal's scope is whatever the operator chose. Refuses on any [`problems`] and on a file with unratified edits.
 pub fn accept(home: &Path, ws_dir: &Path, p: &LiveProposal) -> Result<Accepted, String> {
+    let mut done = accept_rules(home, ws_dir, p, false)?;
+    mark_episodes(ws_dir, p, &mut done.retired);
+    Ok(done)
+}
+
+/// [`accept`]'s write of the rules file alone, without marking superseded episodes. `held`: the caller holds the scope's ratify lock.
+fn accept_rules(home: &Path, ws_dir: &Path, p: &LiveProposal, held: bool) -> Result<Accepted, String> {
     let found = check(home, ws_dir, p);
     if !found.is_empty() {
         return Err(found.join("; "));
     }
     let scope = scope_of(p);
-    let mut retired: Vec<(String, String)> = current_rules(home, ws_dir, p).into_iter().filter(|r| p.op == "add" && p.supersedes.contains(&r.id)).map(|r| (r.id, r.block.trim_end().to_string())).collect();
-    let pin = ratify::edit_pinned(home, ws_dir, scope, "heuristics.md", |cur| edited(cur, p)).map_err(|e| match e {
+    let retired: Vec<(String, String)> = current_rules(home, ws_dir, p).into_iter().filter(|r| p.op == "add" && p.supersedes.contains(&r.id)).map(|r| (r.id, r.block.trim_end().to_string())).collect();
+    let pin = if held {
+        let [live, ..] = ratify::pinned_files(home, ws_dir, scope, "heuristics.md");
+        ratify::edit_pinned_locked(home, ws_dir, scope, "heuristics.md", &live, |cur| edited(cur, p))
+    } else {
+        ratify::edit_pinned(home, ws_dir, scope, "heuristics.md", |cur| edited(cur, p))
+    };
+    let pin = pin.map_err(|e| match e {
         RatifyError::Stale { .. } => "the rules file has edits that were never ratified; review them with /ratify first".to_string(),
         other => other.to_string(),
     })?;
+    Ok(Accepted { scope, file: if scope == Scope::Operator { "operator/heuristics.md".into() } else { "local/heuristics.md".into() }, pin, retired })
+}
+
+fn mark_episodes(ws_dir: &Path, p: &LiveProposal, retired: &mut Vec<(String, String)>) {
     for ep_id in p.supersedes.iter().filter(|id| is_episode_id(id)) {
         if let Some(path) = mark_episode_superseded(ws_dir, ep_id) {
             retired.push((ep_id.clone(), format!("superseded episode at {}", path.display())));
         }
     }
-    Ok(Accepted { scope, file: if scope == Scope::Operator { "operator/heuristics.md".into() } else { "local/heuristics.md".into() }, pin, retired })
+}
+
+/// The rules files of a `/retro` batch as they were before it wrote anything (each file [`ratify::pinned_files`] names, for each scope
+/// the batch writes; `None` for a file that did not exist), so that [`Undo::restore`] can put them back.
+pub struct Undo {
+    saved: Vec<(Scope, Saved)>,
+}
+
+/// Each file of a scope and its bytes before the batch (`None`: absent).
+type Saved = Vec<(PathBuf, Option<Vec<u8>>)>;
+
+impl Undo {
+    fn take(home: &Path, ws_dir: &Path, ps: &[LiveProposal]) -> Result<Undo, String> {
+        let mut saved: Vec<(Scope, Saved)> = Vec::new();
+        for scope in ps.iter().map(scope_of) {
+            if saved.iter().any(|(s, _)| *s == scope) {
+                continue;
+            }
+            let mut files = Vec::new();
+            for f in ratify::pinned_files(home, ws_dir, scope, "heuristics.md") {
+                match std::fs::read(&f) {
+                    Ok(b) => files.push((f, Some(b))),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => files.push((f, None)),
+                    Err(e) => return Err(format!("could not read {}: {}", f.display(), e)),
+                }
+            }
+            saved.push((scope, files));
+        }
+        Ok(Undo { saved })
+    }
+
+    /// Put every saved file back as it was (the lock first, then the copy, then the live file: the reverse of the write), holding every
+    /// saved scope's ratify lock. Returns what could not be put back.
+    pub fn restore(&self, home: &Path, ws_dir: &Path) -> Result<(), String> {
+        let scopes: Vec<Scope> = self.saved.iter().map(|(s, _)| *s).collect();
+        with_scopes_locked(home, ws_dir, &scopes, || self.restore_held())?
+    }
+
+    /// [`Undo::restore`] for a caller that holds every saved scope's ratify lock.
+    fn restore_held(&self) -> Result<(), String> {
+        let mut failed = Vec::new();
+        for (_, files) in &self.saved {
+            {
+                for (path, before) in files.iter().rev() {
+                    // A file the batch did not change is left alone.
+                    if std::fs::read(path).ok() == *before {
+                        continue;
+                    }
+                    let r = match before {
+                        Some(b) => delphi_core::lock::write_atomic(path, b),
+                        // Absent before: removed if the batch made it (a path that cannot hold a file holds none).
+                        None => match std::fs::symlink_metadata(path) {
+                            Ok(_) => std::fs::remove_file(path),
+                            Err(_) => Ok(()),
+                        },
+                    };
+                    if let Err(e) = r {
+                        failed.push(format!("{}: {}", path.display(), e));
+                    }
+                }
+            }
+        }
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(failed.join("; "))
+        }
+    }
+}
+
+/// Accept every proposal of a `/retro` batch, whole or not at all (`specs/138b` §2.3 C2, §19.16 item 2). The rules files the batch may
+/// write are read first; when a member fails (a later member that repeats an earlier one, a file that cannot be written), every one of
+/// them is put back as it was and nothing is accepted. Superseded episodes are marked only once every rules file is written. Returns the
+/// accepted members, in order, and the [`Undo`] for a caller whose own record of them fails.
+pub fn accept_all(home: &Path, ws_dir: &Path, ps: &[LiveProposal]) -> Result<(Vec<Accepted>, Undo), String> {
+    let mut scopes: Vec<Scope> = Vec::new();
+    for s in ps.iter().map(scope_of) {
+        if !scopes.contains(&s) {
+            scopes.push(s);
+        }
+    }
+    // Every scope's lock is held from the read of its files to the last write or the restore: no other writer comes in between.
+    let (mut done, undo) = with_scopes_locked(home, ws_dir, &scopes, || accept_all_held(home, ws_dir, ps))??;
+    for (p, a) in ps.iter().zip(done.iter_mut()) {
+        mark_episodes(ws_dir, p, &mut a.retired);
+    }
+    Ok((done, undo))
+}
+
+/// Run `f` holding the ratify lock of each of `scopes`, always the workspace's before the operator's.
+fn with_scopes_locked<T>(home: &Path, ws_dir: &Path, scopes: &[Scope], f: impl FnOnce() -> T) -> Result<T, String> {
+    let op = scopes.contains(&Scope::Operator);
+    let inner = || if op { ratify::with_scope_lock(home, ws_dir, Scope::Operator, f).map_err(|e| e.to_string()) } else { Ok(f()) };
+    if scopes.contains(&Scope::Workspace) {
+        ratify::with_scope_lock(home, ws_dir, Scope::Workspace, inner).map_err(|e| e.to_string())?
+    } else {
+        inner()
+    }
+}
+
+fn accept_all_held(home: &Path, ws_dir: &Path, ps: &[LiveProposal]) -> Result<(Vec<Accepted>, Undo), String> {
+    let undo = Undo::take(home, ws_dir, ps)?;
+    let mut done = Vec::new();
+    for p in ps {
+        match accept_rules(home, ws_dir, p, true) {
+            Ok(a) => done.push(a),
+            Err(e) => {
+                return Err(match undo.restore_held() {
+                    Ok(()) => format!("{} was not accepted ({})", p.reference(), e),
+                    Err(u) => format!("{} was not accepted ({}), and putting the rules files back failed ({})", p.reference(), e, u),
+                })
+            }
+        }
+    }
+    Ok((done, undo))
 }
 
 #[cfg(test)]

@@ -31,7 +31,7 @@ pub fn run(kind: &str, target: &Path, repo: Option<&Path>) -> Result<Report, Str
         k if checks::TEXT_KINDS.contains(&k) => {
             let text = fs::read_to_string(target).map_err(|e| format!("cannot read {}: {}", target.display(), e))?;
             // Without --repo there is nothing to resolve spec links against, so they are not judged.
-            let o = checks::check_text(k, &text, &|p| repo.is_none_or(|root| root.join(p).is_file()))?;
+            let o = checks::check_text_at(k, &target.to_string_lossy(), &text, &|p| repo.is_none_or(|root| root.join(p).is_file()))?;
             o.fails.iter().for_each(|m| r.fail(k, "", m));
             o.warns.iter().for_each(|m| r.warn(k, "", m));
             o.notes.iter().for_each(|m| r.push(Level::Ok, k, "", m));

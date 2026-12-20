@@ -1,6 +1,6 @@
 ---
 name: encyclopedia-synthesis
-description: "Write an encyclopedia-style Markdown page from records: lead, infobox, contents, inline figures, citations, hatnotes, cache lifetime. Use when a search needs a page built or refreshed from records."
+description: "Write a library or KB page from records: lead, citations, caveats. Proposed through `propose_kb_page`, never written into the library by hand."
 authorized_agents:
   - writer
 input_schema:

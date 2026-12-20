@@ -742,6 +742,56 @@ fn specs_136_ac_7_delphi_workspaces_lists_the_home_and_writes_nothing() {
     assert!(text(&o.stderr).contains("unknown option `--all`"), "{}", text(&o.stderr));
 }
 
+/// specs/135 AC-A9-21 (the seat part): `forge finish --gates --no-slot` inside a Delphi seat exits 2, runs no gate, and writes
+/// nothing: no register in the machine directory, no file in the checkout.
+#[test]
+fn no_slot_refused_in_a_seat() {
+    let t = tempfile::tempdir().unwrap();
+    let (home, machine, repo) = (t.path().join("home"), t.path().join("machine"), t.path().join("repo"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&repo).unwrap();
+    let o = Command::new(DELPHI)
+        .args(["forge", "finish", "--gates", "--no-slot", "--repo"])
+        .arg(&repo)
+        .arg("--home")
+        .arg(&home)
+        .env("DELPHI_SEAT", "1")
+        .env("DELPHI_MACHINE_DIR", &machine)
+        .env_remove("DELPHI_WORKSPACE")
+        .stdin(Stdio::null())
+        .current_dir(t.path())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("--no-slot is refused inside a Delphi seat") && text(&o.stdout).is_empty(), "{}", text(&o.stderr));
+    assert!(!machine.exists(), "no register was touched");
+    assert!(std::fs::read_dir(&repo).unwrap().next().is_none(), "nothing was written in the checkout");
+    // `--slot-wait <dur>` takes a value (it is not read as a subcommand): the same refusal, and a bad value is a usage error.
+    let finish = |extra: &[&str]| {
+        Command::new(DELPHI)
+            .args(["forge", "finish", "--gates"])
+            .args(extra)
+            .arg("--repo")
+            .arg(&repo)
+            .arg("--home")
+            .arg(&home)
+            .env("DELPHI_SEAT", "1")
+            .env("DELPHI_MACHINE_DIR", &machine)
+            .env_remove("DELPHI_WORKSPACE")
+            .stdin(Stdio::null())
+            .current_dir(t.path())
+            .output()
+            .unwrap()
+    };
+    let o = finish(&["--slot-wait", "5m", "--no-slot"]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("--no-slot is refused inside a Delphi seat") && !text(&o.stderr).contains("subcommand"), "{}", text(&o.stderr));
+    let o = finish(&["--slot-wait", "soon", "--no-slot"]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+    assert!(!text(&o.stderr).contains("subcommand") && !text(&o.stderr).contains("--no-slot is refused"), "a bad duration is its own usage error: {}", text(&o.stderr));
+    assert!(!machine.exists());
+}
+
 /// specs/135 AC-A5-6 and AC-A5-7: the skill's three-line pattern (§19.4 item 2), run in a shell against a short process, leaves
 /// no heavy entry behind on success or on failure and keeps the heavy process's exit code; the register is in
 /// `$DELPHI_MACHINE_DIR`, never in `--home` or `$HOME`.
@@ -751,17 +801,25 @@ fn specs_135_ac_a5_6_the_skills_heavy_pattern_leaves_no_entry_behind() {
     let home = t.path().join("home");
     let machine = t.path().join("machine");
     std::fs::create_dir_all(home.join("workspaces/default")).unwrap();
-    // The thresholds are the workspace's: set high so the machine's real load never refuses the test.
-    std::fs::write(home.join("workspaces/default/config.toml"), "[forge]\nheavy_start_load = 1024\n").unwrap();
+    // The thresholds are the workspace's: set high so the machine's real load and builds never refuse the test (from spec 135
+    // §23.2.1, A9-L1, `heavy start` runs the slot admission: the band and the capacity).
+    std::fs::write(home.join("workspaces/default/config.toml"), "[forge]\nbuild_load = 1000\nhost_only_load = 1024\nbuild_slots = 1024\n").unwrap();
     let script = r#"
 sh -c 'sleep 1; exit "$0"' "$CODE" & pid=$!
-"$DELPHI" forge heavy start "cargo test --workspace" --pid "$pid" --expect 1m --home "$H" || { kill "$pid"; exit 1; }
-wait "$pid"; code=$?; "$DELPHI" forge heavy done; exit "$code"
+"$DELPHI" forge heavy start "cargo test --workspace" --pid "$pid" --expect 1m --by heavy-test --home "$H" || { kill "$pid"; exit 1; }
+wait "$pid"; code=$?; "$DELPHI" forge heavy done --by heavy-test; exit "$code"
 "#;
+    // The pattern runs detached (re-parented to PID 1), so its `delphi` resolves no session root and records §19.4's anchor
+    // entry, as on CI. Run under a host session, the entry would be owned by the session root, and `heavy done` would rightly
+    // wait for that session's build processes, the `cargo test` running this test among them (spec 135 §23.2.3 item 8).
+    let detached = r#"( sleep 1; /bin/sh -c "$SCRIPT" > "$OUT/out" 2> "$OUT/err"; echo $? > "$OUT/code.tmp"; mv "$OUT/code.tmp" "$OUT/code" ) & exit 0"#;
     for code in [0, 3] {
+        let outd = tempfile::tempdir().unwrap();
         let o = Command::new("/bin/sh")
             .arg("-c")
-            .arg(script)
+            .arg(detached)
+            .env("SCRIPT", script)
+            .env("OUT", outd.path())
             .env("DELPHI", DELPHI)
             .env("H", &home)
             .env("CODE", code.to_string())
@@ -773,9 +831,15 @@ wait "$pid"; code=$?; "$DELPHI" forge heavy done; exit "$code"
             .current_dir(t.path())
             .output()
             .unwrap();
-        let out = text(&o.stdout);
-        assert_eq!(o.status.code(), Some(code), "{out}{}", text(&o.stderr));
-        assert!(out.contains("starting heavy: cargo test --workspace, ~1 min (pid ") && out.contains("done heavy: cargo test --workspace ("), "{out}{}", text(&o.stderr));
+        assert!(o.status.success());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !outd.path().join("code").exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let got = std::fs::read_to_string(outd.path().join("code")).unwrap_or_default();
+        let (out, err) = (std::fs::read_to_string(outd.path().join("out")).unwrap_or_default(), std::fs::read_to_string(outd.path().join("err")).unwrap_or_default());
+        assert_eq!(got.trim(), code.to_string(), "{out}{err}");
+        assert!(out.contains("starting heavy: cargo test --workspace, ~1 min (pid ") && out.contains("done heavy: cargo test --workspace ("), "{out}{err}");
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(machine.join("heavy.json")).unwrap()).unwrap();
         assert_eq!(v["entries"].as_array().map(Vec::len), Some(0), "no entry is left behind: {v}");
     }

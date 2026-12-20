@@ -318,9 +318,9 @@ impl Engine {
             span.observe_input(low);
             slices.push(ContextSlice { label: "@runtime/read".into(), tier: low.as_str().into(), text });
             read_below.extend(given.iter().map(|h| h.id.clone()));
-            let items: Vec<String> = given.iter().filter_map(|h| crate::handling::item_of(&h.hit.zone, &h.hit.rel_path)).collect();
+            let items: Vec<String> = given.iter().filter_map(|h| h.hit.as_ref()).filter_map(|h| crate::handling::item_of(&h.zone, &h.rel_path)).collect();
             crate::handling::note_given(&crate::handling::Handling::of(&self.ws.dir, &self.ws.home), &self.ws.dir, &crate::handling::span_key(&m.id, ROLE), &items);
-            self.mark_shared(m, task_id, &crate::shared_research::marks_of(given.iter().map(|h| &h.hit)), "turn").await?;
+            self.mark_shared(m, task_id, &crate::shared_research::marks_of(given.iter().filter_map(|h| h.hit.as_ref())), "turn").await?;
         }
         let mut conversation = hold.conversation.clone();
         if wants.iter().any(|id| id == TURNS_ID) {

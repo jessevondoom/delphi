@@ -12,6 +12,8 @@ Evaluate every Pull Request or Spec Amendment against the linked Specification (
 - **🟠 MAJOR (`P1`):** Logic bugs, concurrency/worktree races, unhandled provider timeouts/fallbacks, destructive overwrites in `delphi update`, or missing regression tests for core paths.
 - **🟡 MINOR (`P2`):** Non-blocking edge cases, suboptimal context token usage (>500 lines in a `SKILL.md` or `AGENT.md`), or missing YAML provenance frontmatter.
 
+- **Parity test for proposed gates (`specs/001` §6I):** A finding that proposes a gate is judged against the host's effective policy for that action in that session: allow, prompt or deny; unknown, partial, stale or conflicting evidence is unknown, never allow. The cases are cumulative: a host denial always controls, and otherwise a gate a kept boundary requires holds whatever the host allows. Where the host allows it, the finding is theater and is withdrawn, with no severity, unless it names a boundary GOVERNANCE §5.13 keeps or a confirmation §5.4 requires. Where the host prompts, a Delphi path must ask at least as the host does; where it denies, a Delphi path must refuse, and a Delphi confirmation never replaces the denial. An unknown baseline is an open question, not a withdrawal. Deterministic hygiene that refuses nothing an honest operator directs is not a gate (`agents/red-team/AGENT.md` §2 item 4).
+
 ---
 
 ## 2. Security & Sovereignty Invariants (`Red-Team` Audit Scope)

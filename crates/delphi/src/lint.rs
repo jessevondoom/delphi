@@ -815,9 +815,13 @@ fn check_slice_tables_against(tree: &Tree, r: &mut Report, baseline: &[(&str, &s
 /// - `work-breakdown-structures` and `critical-path-sequencing` lost their only listing role when spec 124 S2 narrowed the
 ///   administrator. Giving them to the orchestrator or the strategist would widen that role, which is the operator's call.
 ///
+/// - `load-aware-scheduling` (`specs/135` §25.5) authorizes the orchestrator, the builder and the investigator (§23.2.7), but no
+///   manifest lists it yet: listing it grows the orchestrator's compact pack past its `specs/106` A9 bound and the builder's past
+///   its pre-A9 pin (`pack_size_tests.rs`), and shifts the investigator's routing text. Slice A9-L3 takes it off this list.
+///
 /// To take a name off: add the skill to the manifests of the roles it authorizes (or retire it), then delete the entry. The
 /// check fails an entry that a manifest does list, so the two cannot be mixed.
-const ON_DEMAND_SKILLS: [&str; 3] = ["reading-labels", "work-breakdown-structures", "critical-path-sequencing"];
+const ON_DEMAND_SKILLS: [&str; 4] = ["reading-labels", "work-breakdown-structures", "critical-path-sequencing", "load-aware-scheduling"];
 
 /// The built-in roles a built-in skill authorizes each list it in `authorized_skills`. The other direction (a manifest lists a
 /// skill that does not authorize it) is a `manifest` failure already. Source repo only: in a workspace an override may narrow a
@@ -1519,8 +1523,9 @@ pub fn write_glob_error(role: &str, glob: &str) -> Option<String> {
     if let Some(rest) = lower.strip_prefix("@worktree/") {
         return match role {
             "builder" => None,
-            "writer" if rest == "readme.md" || rest.starts_with("docs/") => None,
-            _ => bad("only builder (and writer, for README.md and docs/**) may write `@worktree/**`"),
+            // `specs/107` §12.6 item 3: the writer also writes release-note fragments, `changelog.d/**`, and nothing else new.
+            "writer" if rest == "readme.md" || rest.starts_with("docs/") || rest.starts_with("changelog.d/") => None,
+            _ => bad("only builder (and writer, for README.md, docs/** and changelog.d/**) may write `@worktree/**`"),
         };
     }
     if lower.starts_with("@project/") {
@@ -1768,6 +1773,12 @@ mod tests {
     fn write_glob_rules() {
         assert!(write_glob_error("builder", "@worktree/**").is_none());
         assert!(write_glob_error("writer", "@worktree/docs/**").is_none());
+        // `specs/107` §12.6 item 3 (A4-AC10): the writer's one new scope, and nothing next to it.
+        assert!(write_glob_error("writer", "@worktree/changelog.d/**").is_none());
+        for wider in ["@worktree/**", "@worktree/changelog.dx/**", "@worktree/changelog.d/../src/**", "@worktree/src/**", "@worktree/CHANGELOG.md"] {
+            assert!(write_glob_error("writer", wider).is_some(), "{wider}");
+        }
+        assert!(write_glob_error("scout", "@worktree/changelog.d/**").is_some());
         assert!(write_glob_error("red-team", "@worktree/**").is_some());
         assert!(write_glob_error("builder", "@worktree/.git/hooks/x").is_some());
         assert!(write_glob_error("messenger", ".github/**").is_some());

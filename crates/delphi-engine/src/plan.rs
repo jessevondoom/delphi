@@ -1308,9 +1308,12 @@ impl Plan {
 }
 
 /// Item 3(b): the standing entry matches only when the grant-set hash is equal, there is no `source_ceiling`, and `trust_deps` holds
-/// no principal item, no source entry and a lineage that is not `unknown`.
+/// no principal item, no source entry and a lineage that is not `unknown`. `specs/058` §24.19 rule 4(c) (E6-S1): nor when the plan starts
+/// below the acting threshold, so a standing entry never waives the card of a plan launched from a tainted turn. That bar is the start
+/// tier, not a `source_ceiling`, which would strip the grants rule 5 keeps (`e4_ineligible`).
 fn standing_matches(plan: &Plan, s: &Standing) -> bool {
     s.grant_set_hash == plan.grant_set_hash()
+        && plan.start_tier >= crate::session::ACTING_THRESHOLD
         && plan.source_ceiling.is_none()
         && plan.trust_deps.principal_items.is_empty()
         && plan.trust_deps.source_entries.is_empty()
@@ -1347,6 +1350,33 @@ pub fn decide(plan: &Plan, standing: Option<&Standing>) -> Decision {
         return Decision::Standing { id: s.id.clone(), version: s.version };
     }
     Decision::Card { plan_hash: plan.hash() }
+}
+
+/// What the team capability card (`specs/106` §16, A5) says about a launch card for `role`, from the role's possible plans, each decided
+/// by [`decide`]: the plan its manifest gives, and the read-only span's plan (the manifest with no write scope and only `agent-dispatch`
+/// and `org-context` left of `execute`, as `plan_of_child` narrows it). Never a bare `no`: approval depends on the plan and on whether a
+/// principal-admitted item is in context. The label is advice and decides nothing; the launcher decides from the evaluated plan.
+pub fn card_need(role: &str, m: &AgentManifest) -> &'static str {
+    let carded = |m: &AgentManifest| {
+        let p = Plan::build(&Inventory::current(), Want::from_manifest(role, Tier::L0, m));
+        (matches!(decide(&p, None), Decision::Card { .. }), p)
+    };
+    let (full_carded, full) = carded(m);
+    if !full_carded {
+        return "no, read-only plan";
+    }
+    let mut read_only = m.clone();
+    read_only.write = Vec::new();
+    read_only.execute.retain(|e| e == "agent-dispatch" || e == "org-context");
+    if carded(&read_only).0 {
+        return "always";
+    }
+    let only_worktree_or_shell = full.off_list().iter().all(|g| matches!(full.class_of(g), Some(Class::WorktreeWrite | Class::Shell)));
+    if only_worktree_or_shell {
+        "yes, if the plan writes the worktree or uses a shell"
+    } else {
+        "depends on the plan; see the card"
+    }
 }
 
 /// The wait before an account-connector discovery that failed is tried again: 30 s, doubling each failure, to at most 10 minutes.
@@ -2446,5 +2476,38 @@ mod tests {
         assert_eq!(evidence_for(&seats, "/x/claude", Some("2.1.348 (Claude Code)"), Some("a")).len(), 1, "one seat, one executable, one version");
         assert_eq!(seat_key("a", "/x/claude"), "a|/x/claude");
         assert_ne!(seat_key("a", "/x/claude"), seat_key("a", "/y/claude"));
+    }
+
+    /// specs/058 AC-E6-6 (rule 4(c)): a standing entry whose hash matches a plan launched from a tainted turn (start tier `L2`, no
+    /// `source_ceiling`, no trust dependencies, a known lineage) gives a card; the same plan at `L3` matches.
+    #[test]
+    fn spec_058_ac_e6_6_a_standing_entry_never_waives_a_plan_below_the_threshold() {
+        let at = |t: Tier| {
+            let mut w = Want::new("scout", t).grant(id(kind::DELPHI, "search_kb")).grant(id(kind::DELPHI, "spawn_agent_pack"));
+            w.trust_deps.lineage = Some(vec!["span_1".into()]);
+            Plan::build(&inv(), w)
+        };
+        let low = at(Tier::L2);
+        assert_eq!((low.source_ceiling(), low.start_tier()), (None, Tier::L2));
+        assert!(matches!(decide(&low, Some(&standing_for(&low))), Decision::Card { .. }));
+        let high = at(Tier::L3);
+        assert_eq!(decide(&high, Some(&standing_for(&high))), Decision::Standing { id: "st_1".into(), version: 3 });
+    }
+
+    /// specs/058 AC-E6-6 (rule 5): a plan launched from a tainted turn starts at the turn's ceiling and keeps its grants: the `writer`
+    /// keeps `write:worktree`, and the `builder` its shell and delegation (no grant is stripped as on E4's restricted path).
+    #[test]
+    fn spec_058_ac_e6_6_a_tainted_writer_and_builder_keep_their_grants() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agents");
+        let plan = |role: &str| {
+            let m = AgentManifest::parse(&std::fs::read_to_string(dir.join(role).join("AGENT.md")).unwrap()).unwrap();
+            Plan::build(&inv(), Want::from_manifest(role, Tier::L2, &m))
+        };
+        let writer = plan("writer");
+        assert!(writer.grants().contains(&"write:worktree".to_string()) && writer.refused.is_empty(), "{:?}", writer.grants());
+        let builder = plan("builder");
+        assert!(builder.holds_class(Class::Shell) && builder.holds_class(Class::Delegation) && builder.refused.is_empty(), "{:?}", builder.grants());
+        assert_eq!((builder.start_tier(), builder.source_ceiling()), (Tier::L2, None));
+        assert!(matches!(decide(&builder, None), Decision::Card { .. }), "carded by its plan, as on main");
     }
 }

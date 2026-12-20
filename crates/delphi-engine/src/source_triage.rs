@@ -1,5 +1,10 @@
-//! Source triage (`specs/098` §20.3 R4 and R8): at the end of a research run, a card of kind `source` for each untrusted host whose
-//! pages the run kept, so the operator can trust it, reject it, or leave it for now.
+//! Source triage (`specs/098` §20.3 R4 and R8): at the end of a research run, each untrusted host whose pages the run kept is noted,
+//! so the operator can trust it, reject it, or leave it for now.
+//!
+//! **List or cards (`specs/098` §22.2, amendment 098-A3 Part T).** By default (`[research] triage = "list"`, [`Mode::List`]) a run
+//! raises no card: a host past R8's thresholds is listed by `delphi sources pending` and on one line of the weekly digest, and the
+//! operator answers it with `delphi sources trust|reject|not-now <host>` at a terminal. `triage = "cards"` raises one `source` card
+//! per such host, at most [`CARDS_PER_RUN`] a run, as before. In list mode a `source` card's answer is refused from every surface.
 //!
 //! Everything a card shows is computed here by code: the host as the daemon fetched it (its ASCII form, with the Unicode form beside
 //! it for an internationalised name) and counts. No title, snippet or quote from a page reaches a card. Pure functions over the run's
@@ -17,6 +22,32 @@ pub const CARDS_PER_RUN: usize = 5;
 pub const EXPIRY_DAYS: i64 = 14;
 /// What a caller that is not an operator keystroke is told when it answers trust or reject (`specs/098` §20.3 R7).
 pub const KEYSTROKE_ONLY: &str = "trusting or rejecting a source is the operator's keystroke: answer it in the app's card view, or run `delphi sources trust <host>` or `delphi sources reject <host>` at a terminal. Here a source card takes `not now` only.";
+/// What an answer to a `source` card is told in list mode (`specs/098` §22.2 item 2): refused, nothing written.
+pub const LIST_MODE: &str = "source triage is a list here (`[research] triage = \"list\"`), so a source card is not answered: run `delphi sources pending` at a terminal, then `delphi sources trust <host> --kind <kind>`, `delphi sources reject <host>` or `delphi sources not-now <host>`. Nothing was written.";
+/// Hosts the weekly digest's line names (`specs/098` §22.2 item 3).
+pub const DIGEST_HOSTS: usize = 5;
+
+/// `[research] triage` (`specs/098` §22.2 item 1): how hosts awaiting triage reach the operator. Read when the daemon starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// The default: no card; `delphi sources pending` and the weekly digest list the hosts.
+    #[default]
+    List,
+    /// One card of kind `source` per host, at most [`CARDS_PER_RUN`] a run (§20.3 R4).
+    Cards,
+}
+
+impl Mode {
+    /// `"list"` or `"cards"`; anything else is `None` (the caller keeps the default).
+    pub fn parse(s: &str) -> Option<Mode> {
+        match s {
+            "list" => Some(Mode::List),
+            "cards" => Some(Mode::Cards),
+            _ => None,
+        }
+    }
+}
+
 /// The card's choices, in order: id and label.
 pub const CHOICES: [(&str, &str); 3] = [("trust", "Trust this source"), ("reject", "Reject this source"), ("not_now", "Not now")];
 const HOSTS_MAX: usize = 2000;
@@ -59,10 +90,13 @@ pub struct KeptClaim<'a> {
 }
 
 /// The exact host of a fetched address, as a trust entry would name it: lower case, ASCII (punycode for an internationalised name),
-/// without a trailing dot. `None` for an address with no host, an IP address or an internal name.
+/// without a trailing dot. A numeric port and a `user@` part are dropped, never kept or shown (`specs/098` §22.2 item 1). `None` for
+/// an address with no host, an IP address, an internal name, or a name that after IDNA holds anything but lower-case letters, digits,
+/// `.` and `-` (a control character included).
 pub fn host_of(url: &str) -> Option<String> {
-    let authority = crate::verify_source::host_of(url)?;
-    if authority.starts_with('[') {
+    let authority = crate::verify_source::authority_of(url)?;
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    if authority.is_empty() || authority.starts_with('[') {
         return None;
     }
     let name = match authority.rsplit_once(':') {
@@ -205,6 +239,98 @@ impl State {
             e.card = None;
         }
     }
+
+    /// Every open card is closed as R8's 14-day expiry closes one: the host stays noted (`specs/098` §22.2 item 2, a daemon that
+    /// starts in list mode). How many were closed.
+    pub fn expire_cards(&mut self) -> usize {
+        let mut n = 0;
+        for e in self.hosts.values_mut() {
+            n += usize::from(e.card.take().is_some());
+        }
+        n
+    }
+}
+
+/// The lock a process holds while it reads, changes and writes the triage state: the daemon and `delphi sources not-now` are
+/// separate processes (the daemon's own writers also hold `service::SOURCE_TRIAGE`).
+pub fn lock_path(ws_dir: &Path) -> PathBuf {
+    ws_dir.join("research/.source-triage.lock")
+}
+
+/// Load the state, let `f` change it, and save it when `f` says so, holding [`lock_path`] throughout (given up after 5 seconds).
+pub fn update<T>(ws_dir: &Path, f: impl FnOnce(&mut State) -> (bool, T)) -> std::io::Result<T> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    delphi_core::lock::with_lock_until(&lock_path(ws_dir), deadline, || {
+        let mut st = State::load(ws_dir);
+        let (save, out) = f(&mut st);
+        if save {
+            st.save(ws_dir)?;
+        }
+        Ok(out)
+    })?
+}
+
+/// One host awaiting triage, as `delphi sources pending` and the digest show it: the host and counts, never page text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pending {
+    pub host: String,
+    pub runs: u32,
+    pub claims: u32,
+}
+
+/// The hosts awaiting triage (`specs/098` §22.2 item 1): noted, past R8's thresholds, not snoozed by `not now`, with no open card,
+/// and still `untrusted` (not on a trusted list, not rejected). Most claims first, then by host.
+pub fn pending(st: &State, now: &str, t: &Thresholds, untrusted: &dyn Fn(&str) -> bool) -> Vec<Pending> {
+    let mut out: Vec<Pending> = st
+        .hosts
+        .iter()
+        .filter(|(h, e)| {
+            let card_open = e.card.as_ref().is_some_and(|(_, _, raised)| !later(now, &add_days(raised, EXPIRY_DAYS)));
+            let snoozed = e.snoozed_until.as_deref().is_some_and(|until| later(until, now));
+            (e.runs >= t.min_runs || e.claims >= t.min_claims) && !card_open && !snoozed && host_of(&format!("https://{h}/")).as_deref() == Some(h.as_str()) && untrusted(h)
+        })
+        .map(|(h, e)| Pending { host: h.clone(), runs: e.runs, claims: e.claims })
+        .collect();
+    out.sort_by(|a, b| b.claims.cmp(&a.claims).then_with(|| a.host.cmp(&b.host)));
+    out
+}
+
+/// Text drawn inert: every control, bidirectional-formatting and zero-width character written as `\u{..}`, so a name cannot reorder
+/// or hide what is shown beside it.
+pub fn inert(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        let hidden = c.is_control() || matches!(c, '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}');
+        if hidden {
+            out.push_str(&format!("\\u{{{:04X}}}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A host as the pending list and the digest show it: the ASCII form, and its Unicode form beside it, inert, only when they differ.
+pub fn shown(host: &str) -> String {
+    match unicode_of(host) {
+        Some(u) => format!("{host} ({})", inert(&u)),
+        None => host.to_string(),
+    }
+}
+
+/// The lines of `delphi sources pending`: one per host, counts only.
+pub fn pending_lines(list: &[Pending]) -> Vec<String> {
+    list.iter().map(|p| format!("{}  seen in {} run(s), {} claim(s) kept", shown(&p.host), p.runs, p.claims)).collect()
+}
+
+/// The weekly digest's line (`specs/098` §22.2 item 3), or `None` when no host awaits triage.
+pub fn digest_line(list: &[Pending]) -> Option<String> {
+    if list.is_empty() {
+        return None;
+    }
+    let named: Vec<String> = list.iter().take(DIGEST_HOSTS).map(|p| format!("{} ({})", shown(&p.host), p.claims)).collect();
+    let (n, verb) = (list.len(), if list.len() == 1 { "host awaits" } else { "hosts await" });
+    Some(format!("{n} {verb} triage: {}; `delphi sources pending` lists them.", named.join(", ")))
 }
 
 /// `at` plus `days`, as RFC 3339; `at` unreadable gives `at` itself, which never silences anything.
@@ -318,7 +444,8 @@ mod tests {
         assert_eq!(c["other.example"], HostCount { pages: 1, claims: 1, quotes_found: 1, contested: 1, disproved: 0 });
         assert!(!c.contains_key("10.0.0.1"), "an address is never offered");
         assert_eq!(host_of("https://Bücher.Example:8443/x"), Some("xn--bcher-kva.example".to_string()), "an IDN is kept in its ASCII form, without the port");
-        assert_eq!((host_of("https://[::1]/x"), host_of("https://u@pub.example/"), host_of("https://localhost/")), (None, None, None));
+        assert_eq!((host_of("https://[::1]/x"), host_of("https://localhost/")), (None, None));
+        assert_eq!(host_of("https://u@pub.example/").as_deref(), Some("pub.example"), "a user part is dropped (specs/098 §22.2)");
         assert_eq!(from_json(&to_json(&c)), c);
     }
 
@@ -358,6 +485,50 @@ mod tests {
         let ws = tempfile::tempdir().unwrap();
         st.save(ws.path()).unwrap();
         assert_eq!(State::load(ws.path()), st, "the state reads back whole");
+    }
+
+    /// `specs/098` AC 098-A3-10: the pending list shows counts only; an address with a port or a user part is listed by its host name;
+    /// an IP address, an internal name or a host with a control character is not listed; an IDN is shown in punycode with its Unicode
+    /// form beside it, drawn inert, in the pending list and the digest alike.
+    #[test]
+    fn pending_list_shows_counts_and_normalized_hosts_only() {
+        let u = |v: &[&str]| s(v);
+        let (u1, q1) = (u(&["https://user:pw@pub.example:8443/a", "https://evil.example@pub.example/b"]), u(&["found", ""]));
+        let (u2, q2) = (u(&["https://10.0.0.1/x", "https://[::1]/y", "https://localhost/z", "https://intranet/w", "https://bad\u{7}host.example/v", "https://ctl\u{202E}name.example/"]), u(&["", "", "", "", "", ""]));
+        let (u3, q3) = (u(&["https://Bücher.Example/p"]), u(&["found"]));
+        let claims = [
+            KeptClaim { urls: &u1, quotes: &q1, contested: false, disproved: false },
+            KeptClaim { urls: &u1, quotes: &q1, contested: false, disproved: false },
+            KeptClaim { urls: &u1, quotes: &q1, contested: false, disproved: false },
+            KeptClaim { urls: &u2, quotes: &q2, contested: false, disproved: false },
+            KeptClaim { urls: &u3, quotes: &q3, contested: false, disproved: false },
+        ];
+        let counts = count(&claims);
+        assert_eq!(counts.keys().collect::<Vec<_>>(), ["pub.example", "xn--bcher-kva.example"], "the port and user part dropped; addresses, internal names and control characters never noted");
+        let t = Thresholds::default();
+        let mut st = State::default();
+        let now = "2026-12-18T00:00:00Z";
+        after_run(&mut st, "r-1", &counts, now, &t, &|_| true);
+        let list = pending(&st, now, &t, &|_| true);
+        assert_eq!(list, vec![Pending { host: "pub.example".into(), runs: 1, claims: 3 }], "only the host past R8's thresholds (3 claims); the IDN with one claim in one run is not yet");
+        after_run(&mut st, "r-2", &counts, now, &t, &|_| true);
+        let list = pending(&st, now, &t, &|_| true);
+        assert_eq!(list.iter().map(|p| (p.host.as_str(), p.runs, p.claims)).collect::<Vec<_>>(), [("pub.example", 2, 6), ("xn--bcher-kva.example", 2, 2)]);
+        let lines = pending_lines(&list);
+        assert_eq!(lines, ["pub.example  seen in 2 run(s), 6 claim(s) kept", "xn--bcher-kva.example (bücher.example)  seen in 2 run(s), 2 claim(s) kept"]);
+        assert!(lines.iter().all(|l| !l.contains("found") && !l.contains("8443") && !l.contains("user") && !l.contains("evil")), "counts and the host only: {lines:?}");
+        let digest = digest_line(&list).unwrap();
+        assert!(digest.contains("xn--bcher-kva.example (bücher.example) (2)"), "the digest draws the host the same way: {digest}");
+        // A trusted or rejected host, a snoozed one and one with an open card are not listed.
+        assert!(pending(&st, now, &t, &|h| h != "pub.example").iter().all(|p| p.host != "pub.example"));
+        st.snooze("pub.example", now, &t);
+        st.hosts.get_mut("xn--bcher-kva.example").unwrap().card = Some(("rd_001".into(), "m".into(), now.into()));
+        assert!(pending(&st, now, &t, &|_| true).is_empty());
+        assert_eq!(st.expire_cards(), 1);
+        assert_eq!(pending(&st, now, &t, &|_| true).len(), 1, "an expired card leaves the host listed");
+        // Inert: a Unicode form is drawn with its control, bidirectional and zero-width characters escaped.
+        assert_eq!(inert("a\u{202E}b\u{7}c\u{200B}d"), "a\\u{202E}b\\u{0007}c\\u{200B}d");
+        assert_eq!(shown("plain.example"), "plain.example", "no Unicode form when the two are the same");
     }
 
     #[test]

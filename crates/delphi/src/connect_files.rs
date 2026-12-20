@@ -134,13 +134,16 @@ pub fn cmd(host: &str, status: bool, dry: bool, remove: bool, models: &BTreeMap<
             return 1;
         }
     };
-    match hi::write_owned_manifest(&plan, Some(&record)) {
-        Ok((written, skipped)) => {
+    match hi::write_owned_retiring(&plan, Some(&record)) {
+        Ok((written, skipped, retired)) => {
             for p in written {
                 println!("wrote {}", sanitize(&p.display().to_string()));
             }
             for p in skipped {
                 println!("left alone (Delphi did not write it): {}", sanitize(&p.display().to_string()));
+            }
+            for line in retired.report() {
+                println!("{}", sanitize(&line));
             }
         }
         Err(e) => {

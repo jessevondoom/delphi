@@ -335,10 +335,13 @@ pub const MAX_START_CHARS: usize = delphi_adapter::config::MAX_START_CHARS;
 /// Zone `research` (`specs/112` §3 item 5: topic records, their answers and library claims) is read as the library is: at the
 /// library's one tier, each passage labelled by its own status (*not validated* unless a claim's derived status says more), and
 /// the span that is given one starts at that tier. A mission scoped to a registered project also starts from that project's own
-/// claims and, where the operator shares research, the other projects' claims and findings (`specs/115` slice X4,
+/// claims and, where the operator shares research, the other projects' claims (`specs/115` slice X4,
 /// `shared_research::session_view`); a claim from an internal source among the passages marks the session ([`Start::internal`]).
 /// A mission in no project is given every non-private project's shared claims (the operator, 2026-11-15). Nothing private is in the zone at all (`research_index::files`).
-pub const START_ZONES: [&str; 9] = ["core", "context", "specs", "knowledge", "library", "bundles", crate::research_index::ZONE, crate::finding_record::ZONE, crate::provisional_notes::ZONE];
+///
+/// Findings (zone `findings`) are **not** here (`specs/116` §4 item 3, §5 item 7, AC-16): a span is handed one only as a path in its
+/// objective, or finds it by its own explicit search. No automatic retrieval, at a span's start or at a turn, builds text from one.
+pub const START_ZONES: [&str; 8] = ["core", "context", "specs", "knowledge", "library", "bundles", crate::research_index::ZONE, crate::provisional_notes::ZONE];
 
 /// How much a span starts with: `[retrieval] start_passages` and `start_chars`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -462,8 +465,7 @@ pub fn page_views(db: &Path, hits: &[Hit], texts: Vec<String>) -> (Vec<String>, 
 /// text when `budget.held`, no other role's memory), at most `budget.passages` passages and `budget.chars` characters in all, at most [`START_PER_DOC`] from one document.
 /// Each passage keeps its pointer and its label. `once` is for a root span: the same query is made once per mission, since the
 /// conversation carries what the first one found; a child span starts with nothing of its parent's, so it always asks. `None`
-/// when nothing applies: no query, a zero budget, a repeated root query, no index, or nothing found. Findings are those of the
-/// mission's own project and of the home layer (`<ws>/local/state.db` gives the workspace; any other index has no missions).
+/// when nothing applies: no query, a zero budget, a repeated root query, no index, or nothing found. No finding is given (see [`START_ZONES`]).
 /// Provisional notes (`specs/116` §2, §4 item 3) are the role's own and any role's `fact`, of the same layers, never one written
 /// after reading untrusted content, and at most [`crate::provisional_notes::START_CAP`] of the passages; each is labelled
 /// `unreviewed note by <role>, <date>`.

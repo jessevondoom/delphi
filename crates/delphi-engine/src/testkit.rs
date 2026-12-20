@@ -179,6 +179,8 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
     };
     let pool = Arc::new(crate::pool::Pool::open(Some(ws_dir_for_exec.join("local/pool-state.json")), Default::default(), clock.clone()));
     let broker = Broker::new_unique(&crate::approval::workspace_id(&ws.dir));
+    let exec = Arc::new(crate::exec::ExecEnv::new(&ws_dir_for_exec, exec_cfg, delphi_sandbox::Sandbox::detect().ok()));
+    exec.set_taint(Some(broker.attach_taint(&ws.home)));
     let engine = Arc::new(Engine {
         research_ask: Default::default(),
         validator: Default::default(),
@@ -197,10 +199,12 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         rules: OriginRules::with_defaults(),
         clock: Arc::new(|| "2026-10-24T00:00:00.000Z".to_string()),
         tools: Arc::new(crate::tools::Registry::builtin().with_validator(delphi_adapter::config::ValidatorMode::Advisory)),
-        exec: Arc::new(crate::exec::ExecEnv::new(&ws_dir_for_exec, exec_cfg, delphi_sandbox::Sandbox::detect().ok())),
+        exec,
         injected: Default::default(),
         seat_deadlines: Default::default(),
         ratify_previews: Default::default(),
+        ratify_settle: Default::default(),
+        ratify_io: std::sync::Mutex::new((delphi_core::registry_lock::LOCK_WAIT, Arc::new(delphi_core::durable::Real))),
         bundle_seen: Default::default(),
         xenia_seen: Default::default(),
         org_cache: Default::default(),
@@ -215,6 +219,7 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         inventory: Arc::new(crate::inventory::Inventory::memory()),
         toolless: Default::default(),
         forge_reads: Default::default(),
+        ask_seats: Default::default(),
         operator_prompts: Default::default(),
         readonly_tasks: Default::default(),
         attended_tasks: Default::default(),

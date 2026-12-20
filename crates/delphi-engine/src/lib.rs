@@ -3,6 +3,8 @@
 //! `delphi-engine`: what runs inside the daemon: tools, approvals and the agent loop.
 
 pub mod agent_pool;
+pub mod ask_inputs;
+pub mod ask_seat;
 pub mod app_audit;
 pub mod app_cache;
 pub mod app_connect;
@@ -17,6 +19,8 @@ pub mod assign;
 pub mod corroboration;
 pub mod fact_check;
 pub mod fact_fetch;
+#[cfg(test)]
+mod fetch_inventory_tests;
 pub mod finding_record;
 pub mod findings;
 pub mod library;
@@ -88,11 +92,13 @@ pub mod mcp_host;
 mod mcp_test_peer;
 pub mod mcp_check;
 pub mod delivery_manifest;
+pub mod host_payload;
 pub mod mcp_hosts;
 pub mod path_trust;
 pub mod mcp_packs;
 pub mod charter_excerpt;
 pub mod mcp_project;
+pub mod mcp_roots;
 pub mod spec_lookup;
 pub mod spec_write;
 pub mod transcript;
@@ -136,7 +142,9 @@ pub mod exec;
 pub mod finalize;
 pub mod merge_class;
 pub mod checks;
+pub mod spec_check;
 pub mod frontmatter;
+pub mod gate_evidence;
 pub mod gates;
 pub mod emergency;
 pub mod emergency_run;
@@ -151,8 +159,23 @@ pub mod coverage;
 pub mod harness_opts;
 pub mod native_sandbox;
 pub mod note_record;
+#[cfg(test)]
+mod planner_e6_tests;
+pub mod planner_inputs;
+#[cfg(test)]
+mod planner_inputs_tests;
+pub mod planner_parity;
+#[cfg(test)]
+mod planner_parity_tests;
+#[cfg(test)]
+mod planner_workflows_tests;
+pub mod reader_findings;
+#[cfg(test)]
+mod reader_findings_tests;
 pub mod parity;
 pub mod plan;
+pub mod approval_input;
+pub mod approval_gate;
 pub mod talk_only;
 #[cfg(test)]
 mod talk_only_tests;
@@ -272,6 +295,7 @@ pub mod route;
 pub mod route_infer;
 pub mod customize;
 pub mod ratify;
+pub mod ratify_commit;
 pub mod ratchet;
 pub mod retro;
 pub mod trace_mine;
@@ -281,6 +305,7 @@ pub mod status;
 pub mod tier_audit;
 pub mod accept_all;
 pub mod timers;
+pub mod taint;
 pub mod tools;
 pub mod use_signals;
 pub mod workspace;

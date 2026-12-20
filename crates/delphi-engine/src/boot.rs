@@ -127,6 +127,10 @@ pub fn settings_from(root: &toml::Value) -> Settings {
         if let Some(n) = fg.get("pr_read_max_batches").and_then(|v| v.as_integer()).filter(|v| (1..=16).contains(v)) {
             s.pr_read_max_batches = n as usize;
         }
+        // §21 item 2 (A8-S1a): pinned (`lock::PINNED_KEYS`), so this is the ratified copy's value; only `none` changes the default.
+        if fg.get("ask_family_tools").and_then(|v| v.as_str()) == Some("none") {
+            s.ask_family_tools = "none".into();
+        }
         // §14.7 rule 1: `[forge.tools.<harness>] read`, a list of names; `forge_tools::read_list` keeps only the carrier's read tools,
         // so a list can narrow or turn off (`[]`) a carrier's read tools, never widen them. A value of the wrong shape is ignored.
         if let Some(t) = fg.get("tools").and_then(|v| v.as_table()) {
@@ -164,6 +168,10 @@ pub fn settings_from(root: &toml::Value) -> Settings {
     }
     if let Some(n) = research_int("triage_snooze_days") {
         s.triage.snooze_days = n.min(365);
+    }
+    // `specs/098` §22.2: "list" or "cards"; anything else keeps the default, the list.
+    if let Some(m) = root.get("research").and_then(|r| r.get("triage")).and_then(|v| v.as_str()).and_then(crate::source_triage::Mode::parse) {
+        s.triage_mode = m;
     }
     // `specs/114` §3 item 3: when a new question continues a topic Delphi has. A share of the question's content words (above 0, at
     // most 1) and a retrieval score (0 to 1); anything else keeps the default.
@@ -405,9 +413,13 @@ fn now_rfc3339() -> String {
 /// Re-read `config.toml` through the ratification rule and swap it into the running engine. Called after the
 /// operator ratifies an endpoint change, so it takes effect without a restart. Returns the new notices, with the one that names what
 /// of the change waits for a restart ([`Reloaded::restart`]).
+/// From a committed snapshot only (§20.17.5 item 2): "not reloaded" while an app change is settling.
 pub fn reload_config(engine: &Engine) -> Result<Vec<String>, String> {
-    reload(engine).map(|r| r.notices.into_iter().chain(r.restart).collect())
+    reload_committed(engine, delphi_core::registry_lock::LOCK_WAIT).unwrap_or_else(|| Err(NOT_RELOADED.into())).map(|r| r.notices.into_iter().chain(r.restart).collect())
 }
+
+/// What a caller other than the config follower is told when [`reload_committed`] loads nothing (§20.17.5 item 2).
+pub const NOT_RELOADED: &str = "not reloaded: an app change is settling; Delphi loads it once it is settled";
 
 /// What a reload found: the attach notices, and the sentence naming a ratified change the daemon reads only at start.
 pub struct Reloaded {
@@ -415,8 +427,8 @@ pub struct Reloaded {
     pub restart: Option<String>,
 }
 
-/// [`reload_config`], with the restart sentence apart.
-pub fn reload(engine: &Engine) -> Result<Reloaded, String> {
+/// The load itself, with the restart sentence apart. Called only by [`reload_committed_locked`] (§20.17.5 item 2; a test fences it).
+fn reload_unchecked(engine: &Engine) -> Result<Reloaded, String> {
     // What the configuration is built from is noted first, and even when the file then fails to load: a bad file is reported once,
     // not at every look of [`follow_ratified`].
     let now = LoadedFrom::read(&engine.ws.dir);
@@ -455,7 +467,123 @@ pub fn follow_ratified(engine: &Engine) -> Option<Result<Reloaded, String>> {
     if engine.cfg_from.lock().unwrap_or_else(|e| e.into_inner()).pin == access_pin(&engine.ws.dir) {
         return None;
     }
-    Some(reload(engine))
+    reload_committed(engine, FOLLOW_WAIT)
+}
+
+/// How long the config follower waits for the writer locks before it leaves the look to the next tick.
+const FOLLOW_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Reload the configuration from a committed snapshot only (`specs/138b` §20.17.5, red-team #1297 P1-1 and round 3 P1-B): under the
+/// writer locks, taken within `wait`, and only when the files are a committed snapshot ([`crate::ratify_commit::snapshot`]). `None` when
+/// the locks are not free within `wait` or an app change is settling: nothing is loaded and what the configuration was built from is
+/// left as it was, so the follower's next look tries again; any other caller says [`NOT_RELOADED`]. Every reload of a running daemon
+/// goes through here.
+pub fn reload_committed(engine: &Engine, wait: std::time::Duration) -> Option<Result<Reloaded, String>> {
+    reload_committed_with(engine, wait, || ()).map(|((), r)| r)
+}
+
+/// [`reload_committed`], with `first` run under the same locks and only when the reload goes ahead: the console's credential handover
+/// (137-A1), which belongs to the configuration it is loaded with.
+pub fn reload_committed_with<T>(engine: &Engine, wait: std::time::Duration, first: impl FnOnce() -> T) -> Option<(T, Result<Reloaded, String>)> {
+    crate::ratify_commit::with_writer_locks_within(&engine.ws.home, &engine.ws.dir, wait, || {
+        if crate::ratify_commit::snapshot(&engine.ws.dir, &engine.ratify_settle) != crate::ratify_commit::Snapshot::Committed {
+            return None;
+        }
+        let t = first();
+        Some((t, reload_unchecked(engine)))
+    })
+    .ok()
+    .flatten()
+}
+
+/// [`reload_committed`] for a caller that already holds the writer locks (the app's apply, after its commit): the same check, the locks
+/// not taken again.
+pub fn reload_committed_locked(engine: &Engine) -> Option<Result<Reloaded, String>> {
+    if crate::ratify_commit::snapshot(&engine.ws.dir, &engine.ratify_settle) != crate::ratify_commit::Snapshot::Committed {
+        return None;
+    }
+    Some(reload_unchecked(engine))
+}
+
+/// How often the start gate tries a commit that settles on its own, and for how long (§20.17.5 item 3).
+const GATE_EVERY: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(50) } else { std::time::Duration::from_secs(5) };
+/// One start deadline for recovery, every lock wait and the snapshot, short of the launcher's 15 s ready wait (`spawn::START_TIMEOUT`,
+/// #1298 round 2 item 3), so a start that cannot settle fails with its reason rather than a launcher timeout.
+const GATE_LIMIT: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(400) } else { std::time::Duration::from_secs(12) };
+
+/// The configuration a start is built from, captured under the start gate's writer locks (#1298 round 2 item 3): policy consumers use it
+/// and do not reopen the files.
+pub(crate) struct StartSnapshot {
+    pub loaded_from: LoadedFrom,
+    pub text: String,
+    pub notices: Vec<String>,
+}
+
+impl StartSnapshot {
+    fn capture(ws_dir: &Path) -> Result<StartSnapshot, String> {
+        // What it is built from is read before the files, so a ratification made while they are read is followed later rather than missed.
+        let loaded_from = LoadedFrom::read(ws_dir);
+        let live_text = std::fs::read_to_string(ws_dir.join("config.toml")).map_err(|e| format!("cannot read {}/config.toml: {}", ws_dir.display(), e))?;
+        let (text, notices) = effective_config(ws_dir, &live_text)?;
+        Ok(StartSnapshot { loaded_from, text, notices })
+    }
+}
+
+/// The start gate (`specs/138b` §20.17.5 item 3, red-team #1297 round 3 P1-A; #1298 rounds 2-4): one writer-lock acquisition covers
+/// start-up recovery, the eligibility check (the durable blockers: a journal, a keep record, a decided receipt, a binding not closed, a
+/// held phase) and the snapshot the start is built from. A state that settles on its own is tried again every [`GATE_EVERY`]; one only
+/// the operator can settle ends the start at once. One deadline, [`GATE_LIMIT`], bounds it all, each lock wait included. Either way the
+/// start fails closed with `delphi doctor --fix` named, before any policy is built.
+pub(crate) fn start_gate(home: &Path, ws_dir: &Path, settle: &crate::ratify_commit::Settle, fs: &dyn delphi_core::durable::Fs) -> Result<StartSnapshot, String> {
+    start_gate_within(home, ws_dir, settle, fs, GATE_LIMIT)
+}
+
+pub(crate) fn start_gate_within(home: &Path, ws_dir: &Path, settle: &crate::ratify_commit::Settle, fs: &dyn delphi_core::durable::Fs, limit: std::time::Duration) -> Result<StartSnapshot, String> {
+    gate_within(home, ws_dir, settle, fs, limit, &mut || StartSnapshot::capture(ws_dir))
+}
+
+/// The launcher's start gate ([`delphi_core::daemon_env::LaunchGate`], §20.17.5 items 3 and 4): the daemon's own rule, run by the
+/// launcher before it selects the daemon's environment and its migration record (`select`), inside the same writer-lock acquisition and
+/// within the same start deadline, short of the launcher's ready wait. Registered by the binary at its start.
+pub fn launch_gate(home: &Path, ws_dir: &Path, select: &mut dyn FnMut()) -> Result<(), String> {
+    gate_within(home, ws_dir, &crate::ratify_commit::Settle::default(), &delphi_core::durable::Real, GATE_LIMIT, &mut || {
+        select();
+        Ok(())
+    })
+}
+
+/// [`start_gate_within`]'s loop, `capture` run under the gate's writer locks once the files are a committed snapshot.
+pub(crate) fn gate_within<T>(home: &Path, ws_dir: &Path, settle: &crate::ratify_commit::Settle, fs: &dyn delphi_core::durable::Fs, limit: std::time::Duration, capture: &mut dyn FnMut() -> Result<T, String>) -> Result<T, String> {
+    use crate::ratify_commit::{self as rc, Snapshot};
+    let began = std::time::Instant::now();
+    let late = |why: &str| format!("{why}, and it did not settle within {} s; Delphi does not start until it is: run `delphi doctor --fix`", limit.as_secs_f32().round());
+    loop {
+        let left = limit.saturating_sub(began.elapsed());
+        let state = rc::with_writer_locks_within(home, ws_dir, left, || -> Result<Result<T, Snapshot>, String> {
+            if settle.phase().is_some() {
+                rc::settle_once(fs, ws_dir, settle);
+            } else {
+                rc::recover_at_start(fs, ws_dir, settle)?;
+            }
+            // What recovery settled closes its request, then its binding (§20.17.4 item 1): a binding left open would block the start.
+            rc::close_requests_offline(fs, ws_dir, settle);
+            match rc::snapshot(ws_dir, settle) {
+                Snapshot::Committed => Ok(Ok(capture()?)),
+                other => Ok(Err(other)),
+            }
+        });
+        let state = match state {
+            Ok(r) => r.map_err(|e| format!("cannot recover an unsettled ratification commit: {e}"))?,
+            Err(e) if began.elapsed() >= limit => return Err(late(&format!("the writer locks were not free ({e})"))),
+            Err(e) => return Err(format!("cannot recover an unsettled ratification commit: {e}")),
+        };
+        match state {
+            Ok(snap) => return Ok(snap),
+            Err(Snapshot::Operator(why)) => return Err(format!("{why}; Delphi does not start until `delphi doctor --fix` settles it")),
+            Err(Snapshot::Settling(why)) if began.elapsed() + GATE_EVERY > limit => return Err(late(&why)),
+            Err(_) => std::thread::sleep(GATE_EVERY),
+        }
+    }
 }
 
 /// The ratified tables a running daemon reads only when it starts (into its settings, its command runner and its hooks). A ratified
@@ -657,10 +785,12 @@ pub fn build(home: &Path, ws_dir: &Path, hub: Hub) -> Result<Booted, String> {
 
 /// As [`build`], optionally with a model client supplied (tests).
 pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<dyn ModelClient>>) -> Result<Booted, String> {
-    // Read before the files, so a ratification made while they are read is followed later rather than missed.
-    let loaded_from = LoadedFrom::read(ws_dir);
-    let live_text = std::fs::read_to_string(ws_dir.join("config.toml")).map_err(|e| format!("cannot read {}/config.toml: {}", ws_dir.display(), e))?;
-    let (text, mut notices) = effective_config(ws_dir, &live_text)?;
+    // `specs/138b` §20.5 and §20.17.5 item 3: a commit an earlier daemon left unsettled is recovered under the writer locks before
+    // anything reads the configuration, and nothing that depends on policy is built until the files are a committed snapshot. A recovery
+    // that cannot run, or a commit that does not settle, is a failed start, not a daemon reading files mid-commit.
+    let settle = Arc::new(crate::ratify_commit::Settle::default());
+    // With no `local/`, no app change was ever committed here: nothing to settle, and nothing to lock against.
+    let StartSnapshot { loaded_from, text, mut notices } = if ws_dir.join("local").is_dir() { start_gate(home, ws_dir, &settle, &delphi_core::durable::Real)? } else { StartSnapshot::capture(ws_dir)? };
     let cfg = Config::parse(&text).map_err(|errs| format!("config.toml has problems:\n  - {}", errs.join("\n  - ")))?;
     let root: toml::Value = toml::from_str(&text).map_err(|e| e.to_string())?;
     let secrets = SecretRegistry::new();
@@ -693,13 +823,22 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
     // Spec 103 M3: what a relay and a mailbox are sent passes the daemon's filter first, so agent-written text of a task that read a private
     // entry never reaches them. A task that read nothing private is sent exactly what it always was.
     crate::private_read::install_relay_filter(&hub, ws_dir);
+    // The home's record of unsandboxed launches (`specs/058` §28): the broker checks it before a terminal allow, and a launch outside the
+    // sandbox is recorded in it before it runs.
+    let broker = Broker::new_unique(&crate::approval::workspace_id(ws_dir));
+    let exec = Arc::new(crate::exec::ExecEnv::new(ws_dir, crate::exec::ExecConfig::from_root(&root, &std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()), delphi_sandbox::Sandbox::detect().ok()));
+    exec.set_taint(Some(broker.attach_taint(home)));
+    // every host CLI this daemon starts outside the sandbox taints this home before it spawns, for as long as the daemon lives
+    if let Some(t) = broker.taint() {
+        crate::taint::register_for_life(&t);
+    }
     let engine = Arc::new(Engine {
         research_ask: Default::default(),
         validator: Default::default(),
         ws: WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() },
         cfg,
         hub,
-        broker: Broker::new_unique(&crate::approval::workspace_id(ws_dir)),
+        broker,
         model,
         secrets,
         job_failures: Default::default(),
@@ -718,10 +857,12 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         rules,
         clock: Arc::new(now_rfc3339),
         tools: Arc::new(crate::tools::Registry::builtin().with_validator(delphi_adapter::config::ValidatorMode::Advisory)),
-        exec: Arc::new(crate::exec::ExecEnv::new(ws_dir, crate::exec::ExecConfig::from_root(&root, &std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()), delphi_sandbox::Sandbox::detect().ok())),
+        exec,
         injected: Default::default(),
         seat_deadlines: Default::default(),
         ratify_previews: Default::default(),
+        ratify_settle: settle,
+        ratify_io: Mutex::new((delphi_core::registry_lock::LOCK_WAIT, Arc::new(delphi_core::durable::Real))),
         bundle_seen: Default::default(),
         xenia_seen: Default::default(),
         org_cache: Default::default(),
@@ -737,6 +878,7 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         inventory: Arc::new(crate::inventory::Inventory::open(ws_dir.join("local/harness-tools.json"))),
         toolless: Default::default(),
         forge_reads: Default::default(),
+        ask_seats: Default::default(),
         operator_prompts: Default::default(),
         readonly_tasks: Default::default(),
         attended_tasks: Default::default(),
@@ -1022,6 +1164,15 @@ mod tests {
         for bad in ["0", "17", "\"8\""] {
             assert_eq!(settings_from(&toml::from_str(&format!("[forge]\npr_read_max_batches = {bad}\n")).unwrap()).pr_read_max_batches, 4, "{bad}");
         }
+        // specs/135 AC-A8-5: `[forge] ask_family_tools`, `readonly` by default; only `none` changes it.
+        assert_eq!((d.ask_family_tools.as_str(), settings_from(&toml::from_str("[forge]\nask_family_tools = \"none\"\n").unwrap()).ask_family_tools.as_str()), ("readonly", "none"));
+        let errs = delphi_adapter::config::Config::parse("[forge]\nask_family_tools = \"write\"\n").err().unwrap_or_default();
+        assert!(errs.iter().any(|e| e.contains("[forge] ask_family_tools")), "a value other than readonly or none is refused at load: {errs:?}");
+        for ok in ["none", "readonly"] {
+            let errs = delphi_adapter::config::Config::parse(&format!("[forge]\nask_family_tools = \"{ok}\"\n")).err().unwrap_or_default();
+            assert!(!errs.iter().any(|e| e.contains("ask_family_tools")), "{ok}: {errs:?}");
+        }
+        assert!(delphi_core::lock::PINNED_KEYS.contains(&("forge", "ask_family_tools")), "ratified: read from the ratified copy only");
         for bad in ["review_commands = [[]]", "review_commands = [\"cargo test\"]", "review_commands = [[1]]", "review_diff_chars = 10", "review_diff_chars = 9000000"] {
             let s = settings_from(&toml::from_str(&format!("[forge]\n{bad}\n")).unwrap());
             assert_eq!((s.review_commands, s.review_diff_chars), (None, 40_000), "{bad}");
@@ -1031,9 +1182,18 @@ mod tests {
     #[test]
     fn the_seats_block_defaults_to_never_refusing_for_families_and_one_foreign_seat() {
         let d = settings_from(&toml::from_str("").unwrap());
-        assert_eq!((d.require_families, d.max_foreign_seats, d.max_foreign_tokens), (None, 1, 100_000), "unset never refuses");
+        assert_eq!((d.require_families, d.max_foreign_seats, d.max_foreign_tokens), (None, 1, 400_000), "unset never refuses; 400,000 by erratum 135-A8-E3");
         let s = settings_from(&toml::from_str("[seats]\nrequire_families = 2\nmax_foreign_seats = 0\nmax_foreign_tokens = 5000\n").unwrap());
         assert_eq!((s.require_families, s.max_foreign_seats, s.max_foreign_tokens), (Some(2), 0, 5000));
+        // Erratum 135-A8-E3: unset is 400,000; the old default and 0 are still honoured as written. A Council's foreign seat with a
+        // ceiling of 300,000 fits the new default, is refused at 100,000, and every foreign seat is refused at 0, before any spend.
+        let old = settings_from(&toml::from_str("[seats]\nmax_foreign_tokens = 100000\n").unwrap());
+        let zero = settings_from(&toml::from_str("[seats]\nmax_foreign_tokens = 0\n").unwrap());
+        assert_eq!((old.max_foreign_tokens, zero.max_foreign_tokens), (100_000, 0));
+        assert_eq!(crate::seat::over_budget(1, 300_000, d.max_foreign_seats, d.max_foreign_tokens), None, "fits the default");
+        assert!(crate::seat::over_budget(1, 300_000, old.max_foreign_seats, old.max_foreign_tokens).is_some_and(|w| w.contains("max_foreign_tokens = 100000")));
+        assert!(crate::seat::over_budget(1, 1, zero.max_foreign_seats, zero.max_foreign_tokens).is_some_and(|w| w.contains("max_foreign_tokens = 0")));
+        assert_eq!(crate::ask_seat::Ledger::new(d.max_foreign_tokens).left(), 400_000, "an ask's ledger starts at the cap");
         // Spec 104 §12 A4: the standing consent is an `[access]` key, off by default; a `[seats]` key of that name is not read.
         assert_eq!(d.standing_foreign_tokens, 0);
         assert_eq!(settings_from(&toml::from_str("[access]\nstanding_foreign_tokens = 40000\n").unwrap()).standing_foreign_tokens, 40_000);
@@ -1047,6 +1207,11 @@ mod tests {
         let t = settings_from(&toml::from_str("[research]\ntriage_min_runs = 4\ntriage_min_claims = 9\ntriage_snooze_days = 900\n").unwrap()).triage;
         assert_eq!((t.min_runs, t.min_claims, t.snooze_days), (4, 9, 365));
         assert_eq!(settings_from(&toml::from_str("[research]\ntriage_min_runs = 0\ntriage_min_claims = \"x\"\n").unwrap()).triage, Default::default());
+        // `[research] triage` (specs/098 §22.2): the list by default; "cards" restores the cards; anything else keeps the list.
+        use crate::source_triage::Mode;
+        assert_eq!(settings_from(&toml::from_str("").unwrap()).triage_mode, Mode::List);
+        assert_eq!(settings_from(&toml::from_str("[research]\ntriage = \"cards\"\n").unwrap()).triage_mode, Mode::Cards);
+        assert_eq!(settings_from(&toml::from_str("[research]\ntriage = \"Cards\"\n").unwrap()).triage_mode, Mode::List);
         // `[research] thin_below` (specs/098 §7.5 item 4): default 3, a positive integer, capped at 50; anything else keeps the default.
         assert_eq!(settings_from(&toml::from_str("").unwrap()).thin_below, 3);
         assert_eq!(settings_from(&toml::from_str("[research]\nthin_below = 5\n").unwrap()).thin_below, 5);
@@ -1165,6 +1330,23 @@ mod tests {
         assert_eq!(read(w.path(), "[seats]\nmax_foreign_seats = 2\n"), (false, 2), "nor does removing it");
         let none = tempfile::tempdir().unwrap();
         assert_eq!(read(none.path(), "[seats]\nspread = \"two\"\n"), (true, 1), "with nothing ratified a live \"two\" does not narrow a Council");
+    }
+
+    // specs/135 AC-A8-5: `[forge] ask_family_tools` counts only from the ratified copy; a live edit changes nothing.
+    #[test]
+    fn ask_family_tools_counts_only_from_the_ratified_copy() {
+        let w = tempfile::tempdir().unwrap();
+        let blocks = access_blocks("[forge]\nask_family_tools = \"none\"\n");
+        fs::create_dir_all(w.path().join("local/ratified")).unwrap();
+        let mut l = lock::LockFile::default();
+        l.files.insert(crate::ratify::CONFIG_KEY.into(), hash(blocks.as_bytes()));
+        lock::write(&w.path().join("local/ratified.lock"), &l).unwrap();
+        fs::write(w.path().join("local/ratified").join(crate::ratify::CONFIG_COPY), &blocks).unwrap();
+        let read = |dir: &Path, live: &str| settings_from(&toml::from_str(&effective_config(dir, live).unwrap().0).unwrap()).ask_family_tools;
+        assert_eq!(read(w.path(), "[forge]\nask_family_tools = \"readonly\"\n"), "none", "the ratified value, not the live edit");
+        assert_eq!(read(w.path(), ""), "none");
+        let none = tempfile::tempdir().unwrap();
+        assert_eq!(read(none.path(), "[forge]\nask_family_tools = \"none\"\n"), "readonly", "an unratified live value counts for nothing");
     }
 
     // specs/056 §10.5 test 3: a live edit of `[routing] max_cost_class` changes nothing until it is ratified; the rest of `[routing]`

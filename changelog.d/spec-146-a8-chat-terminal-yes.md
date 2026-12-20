@@ -1,0 +1,4 @@
+---
+section: Added
+---
+- **`delphi chat` allows a card with `y`** (spec 146 §19, A8; depends on the daemon side, spec 058 A15/A16): under a card the prompt is `allow? y = allow  (a = similar, s = this session, d = details, Enter = deny, \ sends a line as chat)`. `y`, `yes` and `/y` allow once; `a`, `s` and their slash forms allow their scope; a line starting with `\` or any other line is chat and answers nothing. One reader thread does every read, with the terminal's pending input and its own buffer discarded when the prompt is printed and again when the 300 ms focus guard ends, so typed-ahead, pasted or early input never allows; an early `y` reads `too soon: type y again`. Without terminal evidence (tmux, screen, ssh, a pipe) or when the daemon refuses, the card says to approve in the Delphi app. Not verified by a pseudo-terminal test: a Red card's refusal of `a` and `s` (unit tests only), and a stdout redirected to a file.

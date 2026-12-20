@@ -415,12 +415,234 @@
       "line": 1769,
       "number": "24.17",
       "title": "Erratum 058-A12-E3, Part 2a (APPROVED): a Claude version that shows connector identity only at launch (2026-12-17)"
+    },
+    {
+      "level": 3,
+      "line": 1782,
+      "number": "24.18",
+      "title": "Erratum 058-A12-E5 (approved 2026-12-18): A12-S5 parts 3 and 4 in the spec; A12-S3 part 3b closed by E2; two meanings of `findings` (2026-12-17; revised 2026-12-18 after the red-team's HOLD on #1291)"
+    },
+    {
+      "level": 3,
+      "line": 1844,
+      "number": "24.19",
+      "title": "Erratum 058-A12-E6 (APPROVED 2026-12-20, revision 3b): the orchestrator reads untrusted material as labelled data and takes its taint; the gate is on authority, not on reading (2026-12-20)"
+    },
+    {
+      "level": 4,
+      "line": 1857,
+      "number": "24.19.1",
+      "title": "Larger rethink (spec 124 §21.2 item 5)"
+    },
+    {
+      "level": 4,
+      "line": 1884,
+      "number": "24.19.2",
+      "title": "What E6 reverses or replaces"
+    },
+    {
+      "level": 4,
+      "line": 1929,
+      "number": "24.19.3",
+      "title": "Rules"
+    },
+    {
+      "level": 4,
+      "line": 1987,
+      "number": "24.19.4",
+      "title": "Slices"
+    },
+    {
+      "level": 4,
+      "line": 1997,
+      "number": "24.19.5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 4,
+      "line": 2037,
+      "number": "24.19.6",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 4,
+      "line": 2044,
+      "number": "24.19.7",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 4,
+      "line": 2054,
+      "number": "24.19.8",
+      "title": "Not verified"
+    },
+    {
+      "level": 4,
+      "line": 2066,
+      "number": "24.19.9",
+      "title": "Companion: spec 020 §11 (a companion pull request, OD-E6-4)"
+    },
+    {
+      "level": 2,
+      "line": 2084,
+      "number": "25",
+      "title": "Amendment 058-A13: a chat turn does not resend a passage the session already holds (APPROVED, 2026-12-18, revision 3)"
+    },
+    {
+      "level": 3,
+      "line": 2088,
+      "number": "25.1",
+      "title": "What is true on `main` today"
+    },
+    {
+      "level": 3,
+      "line": 2097,
+      "number": "25.2",
+      "title": "Rules (hard; each with its criteria)"
+    },
+    {
+      "level": 3,
+      "line": 2128,
+      "number": "25.3",
+      "title": "Threat note"
+    },
+    {
+      "level": 3,
+      "line": 2137,
+      "number": "25.4",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 2151,
+      "number": "25.5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 2178,
+      "number": "25.6",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 2185,
+      "number": "25.7",
+      "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 2189,
+      "number": "26",
+      "title": "Amendment 058-A14: a terminal allow is proven by a card code, not by paste markers (approved 2026-12-18, revision 6)"
+    },
+    {
+      "level": 3,
+      "line": 2193,
+      "number": "26.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 2197,
+      "number": "26.2",
+      "title": "What the code guarantees"
+    },
+    {
+      "level": 3,
+      "line": 2203,
+      "number": "26.3",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 2259,
+      "number": "26.4",
+      "title": "Acceptance criteria (058 side)"
+    },
+    {
+      "level": 3,
+      "line": 2287,
+      "number": "26.5",
+      "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 2301,
+      "number": "27",
+      "title": "Amendment 058-A15: a plain terminal \"yes\" allows a card; the card code is deferred (approved 2026-12-19, revision 4)"
+    },
+    {
+      "level": 3,
+      "line": 2305,
+      "number": "27.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 2314,
+      "number": "27.2",
+      "title": "What this accepts"
+    },
+    {
+      "level": 3,
+      "line": 2320,
+      "number": "27.3",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 2363,
+      "number": "27.4",
+      "title": "Acceptance criteria (058 side)"
+    },
+    {
+      "level": 3,
+      "line": 2379,
+      "number": "27.5",
+      "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 2407,
+      "number": "28",
+      "title": "Amendment 058-A16: the terminal \"yes\" is refused only while an unsandboxed launch is live (approved, 2026-12-20, revision 2)"
+    },
+    {
+      "level": 3,
+      "line": 2411,
+      "number": "28.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 2418,
+      "number": "28.2",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 2427,
+      "number": "28.3",
+      "title": "What this accepts, beyond §27.2"
+    },
+    {
+      "level": 3,
+      "line": 2431,
+      "number": "28.4",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 2437,
+      "number": "28.5",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "ee3f49e2ea1e4879c74158ddda1ac453788fe3d332d2e2616e085ff8c5e1bd88"
+    "sha256": "b1967b953534753fb4a8d671ee4c46b29fba1b7e9566ff84516e5393daf586c7"
   },
   "source_status_at_hash": {
     "line": {
@@ -433,7 +655,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "ee3f49e2ea1e4879c74158ddda1ac453788fe3d332d2e2616e085ff8c5e1bd88",
+    "sha256": "b1967b953534753fb4a8d671ee4c46b29fba1b7e9566ff84516e5393daf586c7",
     "word": "approved"
   },
   "spec": {

@@ -394,7 +394,7 @@ fn a_draft_spec_waits_for_the_operator_and_the_focus_guard_and_binding_hold() {
     s.wait_for("write specs/009-e2e.md");
     // Answering at once is ignored by the focus guard; the file does not exist.
     s.type_keys("/y\r");
-    s.wait_for("ignored: the card appeared");
+    s.wait_for("too soon: type y again");
     assert!(!e.ws.join("team/specs/009-e2e.md").exists());
     std::thread::sleep(Duration::from_millis(400));
     s.type_keys("/d\r");
@@ -1446,13 +1446,16 @@ fn the_decision_inbox_approves_one_card_bound_to_its_payload_and_shift_tab_chang
     assert!(!e.ws.join("team/specs/009-e2e.md").exists(), "nothing is written before the answer");
     std::thread::sleep(Duration::from_millis(400)); // the guard, from when the detail opened
     c.type_keys("1");
-    c.wait_for("Nothing needs you");
+    // Spec 058 §27 (A15): the frozen full-screen console sends a plain console allow, which the daemon no longer takes (a terminal yes is
+    // a `tty_confirm` from `delphi chat`, and the frozen ui gets no such path). It shows the daemon's refusal, which points to the app (in the chat, as a note),
+    // and the card stays pending: nothing is written.
+    // The ui posts the refusal as a note in the chat, so leave the inbox to read it.
+    std::thread::sleep(Duration::from_millis(500));
     c.type_keys("\x1b");
-    c.wait_for("Drafted specs/009-e2e.md.");
-    assert!(std::fs::read_to_string(e.ws.join("team/specs/009-e2e.md")).unwrap().contains("# E2E spec"));
-    // The reply can appear a frame before the status line settles, so wait for it rather than assert on one snapshot.
-    c.wait_for("delphi v");
-    assert_eq!(c.ctrl_c_out(), 0);
+    c.type_keys("\x1b[1;2D"); // Shift+Left: back to the chat deck
+    c.wait_for("no evidence where this input came from");
+    assert!(!e.ws.join("team/specs/009-e2e.md").exists(), "a refused allow writes nothing");
+    let _ = c.ctrl_c_out();
     let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
 }
 

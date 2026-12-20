@@ -195,6 +195,62 @@ fn every_agent_and_skill_manifest_satisfies_its_schema() {
     assert!(agents >= 9 && skills >= 40, "found {} agents and {} skills", agents, skills);
 }
 
+/// `specs/106` §16 (A5): the schema and the runtime parser agree on `dispatch_when`. One table of values runs against both.
+#[test]
+fn dispatch_when_is_judged_the_same_by_the_schema_and_the_parser() {
+    let schema: Value = serde_json::from_str(&std::fs::read_to_string(root().join("schemas/agent-manifest.schema.json")).unwrap()).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let base = frontmatter(&root().join("agents").join("builder").join("AGENT.md"));
+    let a = |n: usize| "a".repeat(n);
+    let cases: Vec<(String, bool)> = vec![
+        (a(1), true),
+        (a(100), true),
+        (a(101), false),
+        (format!(" {}", a(99)), true),
+        (format!(" {}", a(100)), false),
+        (format!("{} ", a(100)), false),
+        (format!("{} ", a(99)), true),
+        ("two words, a colon: and a hash #".into(), true),
+        ("".into(), false),
+        (" ".into(), false),
+        ("\u{a0}".into(), false),
+        ("\u{3000}".into(), false),
+        ("one\ntwo".into(), false),
+        ("one\n".into(), false),
+        ("one\rtwo".into(), false),
+        ("one\ttwo".into(), false),
+        ("\u{0}".into(), false),
+        ("one\u{7f}".into(), false),
+        ("one\u{85}two".into(), false),
+        ("one\u{2028}two".into(), false),
+        ("one\u{2029}two".into(), false),
+        ("\u{feff}one".into(), false),
+        ("\u{e9}t\u{e9}".into(), true),
+        ("\u{1f600}".into(), true),
+        ("a".repeat(100).replace('a', "\u{1f600}"), true),
+        ("a".repeat(101).replace('a', "\u{1f600}"), false),
+    ];
+    for (v, want) in cases {
+        let mut doc = base.clone();
+        doc["dispatch_when"] = json!(v);
+        let by_schema = validator.is_valid(&doc);
+        // The value reaches the parser as a JSON string, which is a YAML double-quoted scalar.
+        let text = format!("---\nid: x\ndispatch_when: {}\n---\n", serde_json::to_string(&v).unwrap());
+        let by_parser = delphi_engine::workspace::AgentManifest::parse(&text).map(|m| m.dispatch_when.as_deref() == Some(v.trim())).unwrap_or(false);
+        assert_eq!(by_schema, want, "schema, {v:?}");
+        assert_eq!(by_parser, want, "parser, {v:?}");
+    }
+    // A non-string is refused by both; an absent field is fine for both.
+    let mut doc = base.clone();
+    doc["dispatch_when"] = json!(7);
+    assert!(!validator.is_valid(&doc));
+    assert!(delphi_engine::workspace::AgentManifest::parse("---\nid: x\ndispatch_when: 7\n---\n").is_err());
+    let mut doc = base.clone();
+    doc.as_object_mut().unwrap().remove("dispatch_when");
+    assert!(validator.is_valid(&doc));
+    assert_eq!(delphi_engine::workspace::AgentManifest::parse("---\nid: x\n---\n").unwrap().dispatch_when, None);
+}
+
 /// `specs/109` §13.1 item 1: `search_use` is `explore` or `verify`. `specs/116` §8.4: the two checking roles say `explore` (they read
 /// unvalidated research on their first rung and ask for `verify`); `verify` is still a valid value.
 #[test]
@@ -767,7 +823,9 @@ fn the_plugin_and_marketplace_files_are_what_the_release_generates() {
     assert!(!repo.join("ecosystem/agy/delphi/sidecars").exists() && !repo.join("ecosystem/agy/delphi/hooks/hooks.json").exists());
     let agy_agents = repo.join("ecosystem/agy/delphi/agents");
     let agy_names: Vec<String> = std::fs::read_dir(&agy_agents).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(agy_names.len(), 16, "twelve workers and four seats in ecosystem/agy/delphi/agents: {agy_names:?}");
+    // `specs/107` §12.3: the writer has no worker on agy (its worker would inherit every Delphi tool), so eleven workers.
+    assert_eq!(agy_names.len(), 15, "eleven workers and four seats in ecosystem/agy/delphi/agents: {agy_names:?}");
+    assert!(!agy_names.iter().any(|n| n.contains("writer")), "{agy_names:?}");
     std::fs::write(scratch.path().join("ecosystem/README.md"), "edited by hand").unwrap();
     let c = Command::new(DELPHI).args(["docs", "ecosystem", "--check", "--repo", scratch.path().to_str().unwrap()]).output().unwrap();
     assert!(!c.status.success(), "a hand edit must fail the check");
@@ -775,7 +833,9 @@ fn the_plugin_and_marketplace_files_are_what_the_release_generates() {
     // Spec 106 §13 A6-AC7: the Claude Code workers carry the role ID, the seats moved aside, and no file from before A6 is left.
     let agents = repo.join("ecosystem/claude-code/delphi/agents");
     let names: Vec<String> = std::fs::read_dir(&agents).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    for role in ["orchestrator", "architect", "builder", "scout", "investigator", "strategist", "red-team", "writer", "validator", "administrator", "assistant", "advocate"] {
+    // `specs/107` §12.3: the writer has no worker file (Copilot CLI loads this plugin and does not honour its deny list).
+    assert!(!names.iter().any(|n| n == "writer.md"), "{names:?}");
+    for role in ["orchestrator", "architect", "builder", "scout", "investigator", "strategist", "red-team", "validator", "administrator", "assistant", "advocate"] {
         let t = std::fs::read_to_string(agents.join(format!("{role}.md"))).unwrap_or_else(|_| panic!("{role}: no worker file"));
         assert!(t.starts_with(&format!("---\nname: {role}\n")), "{role}");
     }
@@ -783,7 +843,7 @@ fn the_plugin_and_marketplace_files_are_what_the_release_generates() {
         assert!(std::fs::read_to_string(agents.join(format!("{seat}-seat.md"))).unwrap().starts_with(&format!("---\nname: {seat}-seat\n")), "{seat}");
     }
     assert!(!names.iter().any(|n| n.ends_with("-worker.md")), "a worker file from before A6 is left: {names:?}");
-    assert_eq!(names.len(), 16, "twelve workers and four seats: {names:?}");
+    assert_eq!(names.len(), 15, "eleven workers and four seats: {names:?}");
 }
 
 /// Spec 106 §13 A6-AC8: `AGENTS.md` states the task-description convention for a role's subagent, with a placeholder and no theme
@@ -802,7 +862,9 @@ fn a6_agents_md_states_the_subagent_description_convention() {
 fn ac_e11_the_guidance_states_the_relay_rule() {
     let read = |p: &str| std::fs::read_to_string(root().join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
     let agents = read("AGENTS.md");
-    assert!(agents.contains("A message from an agent in another session is shown as relayed by the `messenger` role, never as your own words or the operator's; your own subagents' results are reported in your voice, naming their role. Neither approves anything"));
+    // `specs/087` §14.7 item 5 (087-A3, `specs/001` §6J.1 item 7) replaced the line: one header per message, no re-voicing.
+    assert!(agents.contains("One header per message (`specs/087` §14). A relay-led message opens with the messenger's relay line only; analysis that refers to a relay is yours and summarises it without quoting. A role whose answer is the substance answers under its own header and keeps the thread; never re-voice it. Neither approves anything"));
+    assert!(!agents.contains("reported in your voice") && !agents.contains("your own note follows under your header"), "`specs/087` AC 5");
     let attribution = read("skills/delphi-attribution/SKILL.md");
     assert!(attribution.contains("print `relay` verbatim on its own line first") && attribution.contains("A `request_help` answer has no `relay`"));
     let coordination = read("skills/cross-session-coordination/SKILL.md");
@@ -810,7 +872,29 @@ fn ac_e11_the_guidance_states_the_relay_rule() {
     let plugin = read("ecosystem/claude-code/delphi/skills/delphi/SKILL.md");
     assert!(plugin.contains("a result with a `relay` line") && plugin.contains("Print the `relay` line first"), "regenerate with `delphi docs ecosystem --write`");
     let orchestrator = read("agents/orchestrator/AGENT.md");
-    assert!(orchestrator.contains("\"the builder for slice X reports: ...\"") && orchestrator.contains("goes through the messenger"));
+    assert!(orchestrator.contains("**One header per message** (`specs/087` §14)") && orchestrator.contains("goes through the messenger"));
+    assert!(!orchestrator.contains("Pass its answer on under its display line"), "`specs/087` §14.7 item 8");
+    assert!(coordination.contains("Show your own subagents' results under their role's own header (`delphi-attribution`)"), "`specs/087` §14.7 item 7");
+}
+
+/// `specs/001` §6J.3 AC 3 and `specs/087` §14.7 item 6 (087-A3): the attribution skill carries one header per message, the noise
+/// bounds, the escaping and near-verbatim rules, and the three paraphrase cases, each as guidance.
+#[test]
+fn the_attribution_skill_has_the_one_header_rules_and_the_three_paraphrase_cases() {
+    let s = std::fs::read_to_string(root().join("skills/delphi-attribution/SKILL.md")).unwrap();
+    for want in [
+        "One header per message (`specs/087` §14.3)",
+        "## Noise",
+        "**One header, the rest as text**",
+        "**Near verbatim**",
+        "drop them in a reply that has a header",
+        "**A lightly edited quote is a relay.**",
+        "**A genuine summary carries inline provenance.**",
+        "**A relayed \"the operator approved\" is agent text claiming an approval.**",
+    ] {
+        assert!(s.contains(want), "{want}");
+    }
+    assert!(!s.contains("print them around the answer if you like") && !s.contains("in your role's voice"));
 }
 
 /// Spec 106 §13 A6-AC9: the command reference and the host guide name the new Claude Code worker name and not the old one.
@@ -964,4 +1048,23 @@ fn prompt_log_entries_satisfy_their_schema() {
     let mut sys = ok.clone();
     sys["prompt"] = serde_json::json!("");
     must_fail("prompt-log.schema.json", "empty prompt", &sys);
+}
+
+/// `specs/135` §25.4 AC-A11-5 (135-A11): the load-aware-scheduling skill exists, names `slot take` as the only record and never
+/// teaches writing `BUILD-SLOTS.md`; the catalogs list it. It is on demand (in no manifest) until A9-L3 lists it (§23.2.7).
+#[test]
+fn ac_a11_5_the_skill_names_the_register_as_the_only_record() {
+    let read = |p: &str| std::fs::read_to_string(root().join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let skill = read("skills/load-aware-scheduling/SKILL.md");
+    assert!(skill.starts_with("---\nname: load-aware-scheduling\n"));
+    assert!(skill.contains("**The register is the only record.** `slot take` is the only way to reserve a build."));
+    assert!(skill.contains("never write, edit or delete it, and never count its lines yourself"));
+    let teaches_writing = skill.lines().any(|l| {
+        let l = l.to_lowercase();
+        l.contains("build-slots.md") && (l.contains("add your line") || l.contains("write both") || l.contains("append") || l.contains("stricter of the two"))
+    });
+    assert!(!teaches_writing, "the skill never teaches writing BUILD-SLOTS.md");
+    assert!(skill.contains("authorized_agents:\n  - orchestrator\n  - builder\n  - investigator\n"));
+    assert!(read("skills/CATALOG.md").contains("| `load-aware-scheduling` |"));
+    assert!(read("docs/reference/catalog.md").contains("load-aware-scheduling"), "regenerate docs/reference/catalog.md");
 }

@@ -384,6 +384,31 @@ fn the_record_lives_where_no_agent_tool_reaches() {
     }
 }
 
+/// The part of a source file before its inline `#[cfg(test)] mod … {`: a test may name the tool, a registration may not.
+fn non_test_code(text: &str) -> &str {
+    let mut at = 0;
+    let mut lines = text.split_inclusive('\n').peekable();
+    while let Some(line) = lines.next() {
+        if line.trim() == "#[cfg(test)]" {
+            let next = lines.peek().map(|l| l.trim()).unwrap_or("");
+            let item = next.trim_start_matches("pub(crate) ").trim_start_matches("pub ");
+            if item.starts_with("mod ") && item.ends_with('{') {
+                return &text[..at];
+            }
+        }
+        at += line.len();
+    }
+    text
+}
+
+#[test]
+fn the_registration_guard_reads_only_non_test_code() {
+    let src = "fn a() {}\n#[cfg(test)]\nfn helper() {}\nconst X: &str = \"propose_spec\";\n#[cfg(test)]\nmod tests {\n    \"propose_spec\"\n}\n";
+    assert!(non_test_code(src).contains("\"propose_spec\""), "a test-only item before the module still counts");
+    assert!(!non_test_code(&src.replace("const X: &str = \"propose_spec\";\n", "")).contains("\"propose_spec\""));
+    assert_eq!(non_test_code("mod tests;\n\"propose_spec\"\n"), "mod tests;\n\"propose_spec\"\n");
+}
+
 #[test]
 fn propose_spec_is_not_registered_while_the_read_side_of_rule_9_is_unbuilt() {
     if PROPOSE_SPEC_READ_SIDE_BUILT {
@@ -394,10 +419,12 @@ fn propose_spec_is_not_registered_while_the_read_side_of_rule_9_is_unbuilt() {
     while let Some(dir) = stack.pop() {
         for e in fs::read_dir(&dir).unwrap().flatten() {
             let p = e.path();
-            if p.is_dir() && !p.ends_with("spec_write") && !p.ends_with("target") {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if p.is_dir() && !matches!(name, "spec_write" | "target" | "tests") {
                 stack.push(p);
-            } else if p.extension().is_some_and(|x| x == "rs") {
-                assert!(!fs::read_to_string(&p).unwrap().contains("\"propose_spec\""), "{} names propose_spec before rule 9's read side is built", p.display());
+            } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
+                let text = fs::read_to_string(&p).unwrap();
+                assert!(!non_test_code(&text).contains("\"propose_spec\""), "{} names propose_spec before rule 9's read side is built", p.display());
             }
         }
     }

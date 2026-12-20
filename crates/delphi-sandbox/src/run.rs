@@ -144,6 +144,7 @@ pub fn run_bounded(mut cmd: Command, opts: &RunOptions) -> std::io::Result<RunOu
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn()?;
     let pgid = child.id() as i32;
+    let _launched = crate::launched::register(pgid);
     let capped = Arc::new(AtomicBool::new(false));
     let (out_buf, err_buf): (Shared, Shared) = (Default::default(), Default::default());
     let out_t = drain(child.stdout.take().expect("piped"), opts.max_output_bytes, out_buf.clone(), capped.clone());

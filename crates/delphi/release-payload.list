@@ -1,0 +1,23 @@
+# The files of each plugin tree the release ships (spec 074-A1 (b)): `<tree> <path>`, the path relative to the tree's folder.
+# build.rs hashes exactly these into the release's expected payload; a test checks this list against `git ls-files`.
+claude-code .claude-plugin/plugin.json
+claude-code .mcp.json
+claude-code adapter.json
+claude-code agents/administrator.md
+claude-code agents/advocate.md
+claude-code agents/architect-seat.md
+claude-code agents/architect.md
+claude-code agents/assistant.md
+claude-code agents/builder-seat.md
+claude-code agents/builder.md
+claude-code agents/investigator.md
+claude-code agents/orchestrator.md
+claude-code agents/red-team-seat.md
+claude-code agents/red-team.md
+claude-code agents/scout.md
+claude-code agents/strategist-seat.md
+claude-code agents/strategist.md
+claude-code agents/validator.md
+claude-code hooks/hooks.json
+claude-code skills/delphi-council/SKILL.md
+claude-code skills/delphi/SKILL.md

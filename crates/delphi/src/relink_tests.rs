@@ -592,3 +592,24 @@ fn a_journal_that_is_a_link_or_names_another_workspace_is_refused() {
     let e = format!("{:#}", set_project_private(&ws, "p", true).unwrap_err());
     assert!(e.contains("unreadable journal"), "a link still holds the writers: {e}");
 }
+
+/// specs/138b AC-45 (audit: `delphi relink`): under both registry locks, a relink refuses while the app's commit journal or keep
+/// record is pending and writes nothing, not even its own journal; once the entry is gone the same binding commits.
+#[test]
+fn spec_138b_ac_45_audit_relink_honours_the_commit_journal_and_writes_nothing() {
+    for pending in [delphi_core::registry_lock::COMMIT_JOURNAL, delphi_core::registry_lock::KEEP_RECORD] {
+        let f = fx();
+        let ws = f.ws("w");
+        let (rec, new) = f.moved(&ws, "p", "p-new");
+        let b = bind(&f.home, "w", &rec.project_id, &new, false).unwrap();
+        fs::write(ws.join(pending), "{}").unwrap();
+        let before = files(&ws);
+        let e = format!("{:#}", relink_commit(&f.home, &b).unwrap_err());
+        assert!(e.contains("delphi doctor --fix"), "{pending}: {e}");
+        assert_eq!(files(&ws), before, "{pending}: nothing was written");
+        assert_eq!(fs::read(ws.join(pending)).unwrap(), b"{}");
+        fs::remove_file(ws.join(pending)).unwrap();
+        relink_commit(&f.home, &b).unwrap();
+        assert_eq!(root_of(&ws, &rec.project_id), new);
+    }
+}

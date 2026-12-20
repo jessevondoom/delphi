@@ -47,7 +47,7 @@ pub const RELAY_METHODS: [&str; 5] = ["session.ping", "events.subscribe", "appro
 
 /// The only methods the host socket answers (besides the `hello` handshake): stage a lesson or a summary as untrusted
 /// content, and keep or read one handoff (`specs/062` §8). A host cannot start work, read events or approve anything.
-pub const HOST_METHODS: [&str; 34] = ["session.ping", "host.search_kb", "host.propose_note", "host.propose_kb_entry", "host.record_finding", "host.flag_wrong","host.request_test_authorization", "host.record_session_summary", "host.handoff_put", "host.handoff_get", "host.recall_sessions", "host.ingest_transcript", "host.request_help", "host.help_result", "host.request_council", "host.council_status", "host.council_result", "host.council_open", "host.council_frame", "host.council_brief", "host.council_submit", "host.council_choose", "host.request_research", "host.research_status", "host.research_result", "host.record_research", "host.capture_source", "host.research_feed", "host.cancel_job", "host.route_decided", "host.reads_seen", "host.ask_family", "host.ask_result", "host.review"];
+pub const HOST_METHODS: [&str; 35] = ["session.ping", "host.search_kb", "host.propose_note", "host.propose_kb_entry", "host.propose_kb_page", "host.record_finding", "host.flag_wrong","host.request_test_authorization", "host.record_session_summary", "host.handoff_put", "host.handoff_get", "host.recall_sessions", "host.ingest_transcript", "host.request_help", "host.help_result", "host.request_council", "host.council_status", "host.council_result", "host.council_open", "host.council_frame", "host.council_brief", "host.council_submit", "host.council_choose", "host.request_research", "host.research_status", "host.research_result", "host.record_research", "host.capture_source", "host.research_feed", "host.cancel_job", "host.route_decided", "host.reads_seen", "host.ask_family", "host.ask_result", "host.review"];
 
 /// The console methods that pair, list, revoke and grant the desktop app's keys (`specs/120` §2, §5, §13.1) and that list and approve
 /// a pending update (§13.2 item 5). All need the console scope; the ones that change what a key may do or approve something (all
@@ -782,6 +782,7 @@ impl Daemon {
         // ── Authenticated phase.
         let queue = ClientQueue::new(self.cfg.queue_cap);
         let client_id = self.hub.attach(scope, queue.clone());
+        self.hub.note_peer(client_id, peer_pid, cred.uid());
         // The `hello` reply, with the seat when the console claimed it (`specs/136` §3.2 item 2). A refusal ends the connection.
         let seat_cut = Arc::new(Notify::new());
         let mut driver = None;

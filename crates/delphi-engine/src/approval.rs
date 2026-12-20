@@ -24,6 +24,7 @@
 //!   its [`Reopened`] guard lives, and ends the task again when the guard drops, on every exit path (an error, a panic, or a
 //!   future that is cancelled), so a reopened task can never be left open (`specs/138a` §14.8 item 16, fix F4).
 
+use crate::approval_input::Refusal;
 use crate::tools::{ActionKind, Classified, ToolTier};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -240,11 +241,16 @@ struct State {
     next_id: u64,
 }
 
+/// The gate's step inside a broker resolution: spends the ledger's token and returns the answer's audit record.
+pub(crate) type GateStep<'a> = dyn FnMut(&Request) -> Result<Value, Refusal> + 'a;
+
 pub struct Broker {
     state: Mutex<State>,
     prefix: String,
     /// The workspace this broker raises cards in ([`workspace_id`]).
     workspace: String,
+    /// The ledger and the clients' authentication behind an approving answer (`specs/058` §24.14 E3-6).
+    pub(crate) gate: crate::approval_gate::Gate,
 }
 
 /// Waits for the operator's answer (or the timeout).
@@ -275,13 +281,13 @@ impl Broker {
     /// Its cards belong to `workspace` (a [`workspace_id`]).
     pub fn new_unique(workspace: &str) -> Arc<Broker> {
         let tag = delphi_core::server::random_token().map(|t| t[..8].to_string()).unwrap_or_else(|_| "00000000".into());
-        Arc::new(Broker { state: Mutex::new(State::default()), prefix: format!("ap_{}_", tag), workspace: workspace.to_string() })
+        Arc::new(Broker { state: Mutex::new(State::default()), prefix: format!("ap_{}_", tag), workspace: workspace.to_string(), gate: Default::default() })
     }
 
     /// A broker for unit tests: fixed id prefix, workspace `ws_test`.
     #[cfg(test)]
     pub fn new(id_prefix: &str) -> Arc<Broker> {
-        Arc::new(Broker { state: Mutex::new(State::default()), prefix: id_prefix.to_string(), workspace: "ws_test".into() })
+        Arc::new(Broker { state: Mutex::new(State::default()), prefix: id_prefix.to_string(), workspace: "ws_test".into(), gate: Default::default() })
     }
 
     /// The workspace this broker's cards belong to.
@@ -367,6 +373,7 @@ impl Broker {
             let deadline = tokio::time::Instant::now() + req.timeout;
             st.pending.insert(req.approval_id.clone(), Pending { req: req.clone(), tx, deadline });
         }
+        self.gate.raise(&req, req.timeout);
         let (me, id, timeout) = (self.clone(), req.approval_id.clone(), req.timeout);
         tokio::spawn(async move {
             tokio::time::sleep(timeout).await;
@@ -376,6 +383,7 @@ impl Broker {
     }
 
     fn expire(&self, approval_id: &str) {
+        self.gate.withdraw(approval_id);
         let mut st = self.state.lock().unwrap();
         if let Some(p) = st.pending.remove(approval_id) {
             st.resolved.insert(approval_id.to_string(), (Resolution::TimedOut, "timeout".into()));
@@ -396,26 +404,50 @@ impl Broker {
     /// workspace, or shows another action than the one the answer approves. Under one lock, so of two concurrent
     /// answers exactly one commits. `by` identifies the answering console for the others to see.
     pub fn resolve_bound(&self, workspace: &str, approval_id: &str, payload_blake3: &str, answer: Answer, by: &str) -> Result<Resolution, ResolveError> {
+        self.resolve_with(workspace, approval_id, payload_blake3, answer, by, None).map_err(|e| match e {
+            crate::approval_gate::GateError::Resolve(e) => e,
+            crate::approval_gate::GateError::Refused(_) => unreachable!("no gate step was given"),
+        })
+    }
+
+    /// [`Broker::resolve_bound`] with an optional gate step (`specs/058` §24.14 E3-6). Every broker check (pending, workspace,
+    /// deadline, payload, decision) runs first, under the broker's lock; only then does the gate step run (it spends the ledger's
+    /// token) and return the audit record of the answer, which is stored in the same critical section as the winning resolution. A
+    /// refused step leaves the card pending and answerable; an answer that loses, or a deny or a timeout that wins, leaves no record.
+    pub(crate) fn resolve_with(
+        &self,
+        workspace: &str,
+        approval_id: &str,
+        payload_blake3: &str,
+        answer: Answer,
+        by: &str,
+        gate_step: Option<&mut GateStep<'_>>,
+    ) -> Result<Resolution, crate::approval_gate::GateError> {
+        use crate::approval_gate::GateError;
         let mut st = self.state.lock().unwrap();
         let Some(p) = st.pending.get(approval_id) else {
             let prior = st.resolved.get(approval_id).cloned();
-            return Err(ResolveError::Gone { resolution: prior.as_ref().map(|(r, _)| r.clone()), by: prior.map(|(_, b)| b) });
+            return Err(GateError::Resolve(ResolveError::Gone { resolution: prior.as_ref().map(|(r, _)| r.clone()), by: prior.map(|(_, b)| b) }));
         };
         if p.req.workspace != workspace {
-            return Err(ResolveError::WrongWorkspace);
+            return Err(GateError::Resolve(ResolveError::WrongWorkspace));
         }
         if tokio::time::Instant::now() >= p.deadline {
             // Expired: end it here as the timer would, so a late answer never wins a race against a slow timer.
             let p = st.pending.remove(approval_id).expect("checked above");
             st.resolved.insert(approval_id.to_string(), (Resolution::TimedOut, "timeout".into()));
             let _ = p.tx.send(Resolution::TimedOut);
-            return Err(ResolveError::Gone { resolution: Some(Resolution::TimedOut), by: Some("timeout".into()) });
+            return Err(GateError::Resolve(ResolveError::Gone { resolution: Some(Resolution::TimedOut), by: Some("timeout".into()) }));
         }
         if p.req.payload_blake3 != payload_blake3 {
-            return Err(ResolveError::PayloadMismatch);
+            return Err(GateError::Resolve(ResolveError::PayloadMismatch));
         }
         if answer == Answer::AllowSimilar && !p.req.similar_allowed() || answer == Answer::AllowSession && !p.req.session_allowed() {
-            return Err(ResolveError::SimilarNotAllowedForRed);
+            return Err(GateError::Resolve(ResolveError::SimilarNotAllowedForRed));
+        }
+        if let Some(step) = gate_step {
+            let rec = step(&p.req).map_err(GateError::Refused)?;
+            self.gate.store_origin(approval_id, rec);
         }
         let p = st.pending.remove(approval_id).expect("checked above");
         let resolution = match answer {
@@ -435,6 +467,7 @@ impl Broker {
         };
         st.resolved.insert(approval_id.to_string(), (resolution.clone(), by.to_string()));
         let _ = p.tx.send(resolution.clone());
+        self.gate.withdraw(approval_id);
         Ok(resolution)
     }
 

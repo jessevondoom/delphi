@@ -16,6 +16,7 @@ pub mod bundle_trust;
 pub mod bundles;
 pub mod client;
 pub mod daemon_env;
+pub mod durable;
 pub mod elog;
 pub mod event;
 pub mod handoff;

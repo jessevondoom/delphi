@@ -34,9 +34,12 @@ const BLOCK_ROWS: u16 = 7;
 pub struct Editor {
     text: Vec<char>,
     cursor: usize,
-    history: Vec<String>,
-    /// While browsing history: the index shown, and what was being typed.
-    browsing: Option<(usize, String)>,
+    /// Submitted lines, each with whether a paste went into it.
+    history: Vec<(String, bool)>,
+    /// While browsing history: the index shown, and what was being typed (with its paste mark).
+    browsing: Option<(usize, (String, bool))>,
+    /// A paste went into the line being edited (cleared when the line is submitted or killed).
+    pasted: bool,
 }
 
 impl Editor {
@@ -50,6 +53,7 @@ impl Editor {
     }
 
     pub fn insert_str(&mut self, s: &str) {
+        self.pasted = true;
         for c in s.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t') {
             self.insert(if c == '\t' { ' ' } else { c });
         }
@@ -91,6 +95,7 @@ impl Editor {
     }
 
     pub fn kill_line(&mut self) {
+        self.pasted = false;
         self.text.clear();
         self.cursor = 0;
         self.browsing = None;
@@ -106,6 +111,11 @@ impl Editor {
         }
     }
 
+    /// Whether a paste went into the line being edited.
+    pub fn was_pasted(&self) -> bool {
+        self.pasted
+    }
+
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
@@ -117,8 +127,8 @@ impl Editor {
     /// The submitted line; it goes into the history unless it repeats the last one.
     pub fn take(&mut self) -> String {
         let t = self.text();
-        if !t.trim().is_empty() && self.history.last() != Some(&t) {
-            self.history.push(t.clone());
+        if !t.trim().is_empty() && self.history.last().map(|h| &h.0) != Some(&t) {
+            self.history.push((t.clone(), self.pasted));
             if self.history.len() > 500 {
                 self.history.remove(0);
             }
@@ -132,10 +142,12 @@ impl Editor {
             return;
         }
         let next = match &self.browsing {
-            None => (self.history.len() - 1, self.text()),
+            None => (self.history.len() - 1, (self.text(), self.pasted)),
             Some((i, draft)) => (i.saturating_sub(1), draft.clone()),
         };
-        self.text = self.history[next.0].chars().collect();
+        // the paste mark follows the text: a recalled pasted line is still pasted
+        self.text = self.history[next.0].0.chars().collect();
+        self.pasted = self.history[next.0].1;
         self.cursor = self.text.len();
         self.browsing = Some(next);
     }
@@ -143,10 +155,12 @@ impl Editor {
     pub fn history_next(&mut self) {
         let Some((i, draft)) = self.browsing.clone() else { return };
         if i + 1 < self.history.len() {
-            self.text = self.history[i + 1].chars().collect();
+            self.text = self.history[i + 1].0.chars().collect();
+            self.pasted = self.history[i + 1].1;
             self.browsing = Some((i + 1, draft));
         } else {
-            self.text = draft.chars().collect();
+            self.text = draft.0.chars().collect();
+            self.pasted = draft.1;
             self.browsing = None;
         }
         self.cursor = self.text.len();
@@ -447,7 +461,8 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
     }
     {
         use ratatui::crossterm::{event::EnableBracketedPaste, execute};
-        let _ = execute!(std::io::stdout(), EnableBracketedPaste);
+        // if this fails a paste cannot be seen, and no card is answered from this console
+        session.paste_detection = execute!(std::io::stdout(), EnableBracketedPaste).is_ok();
     }
     let code = event_loop(&mut term, &mut session, &rx, &names, pal);
     {
@@ -538,6 +553,7 @@ fn event_loop(term: &mut ratatui::DefaultTerminal, session: &mut Session, rx: &m
                 match k.code {
                     KeyCode::Enter if alt => editor.insert('\n'),
                     KeyCode::Enter => {
+                        let pasted = editor.was_pasted();
                         let text = editor.take();
                         if text.trim().is_empty() {
                             continue;
@@ -546,8 +562,14 @@ fn event_loop(term: &mut ratatui::DefaultTerminal, session: &mut Session, rx: &m
                         let echo: Vec<String> = text.lines().enumerate().map(|(i, l)| if i == 0 { format!("› {}", l) } else { format!("  {}", l) }).collect();
                         let _ = print_lines(term, &echo, width, pal);
                         let input = parse_input(&text);
+                        // raw mode with bracketed paste: a paste is seen, and the line is read now
+                        session.line_read_at = Some(Instant::now());
+                        session.line_seen = Some(chat::LineSeen::Raw { paste_observable: session.paste_detection, pasted });
                         let was_permissions = matches!(input, chat::Input::Permissions(Some(_)));
-                        if !session.handle(input) {
+                        let more = session.handle(input);
+                        session.line_read_at = None;
+                        session.line_seen = None;
+                        if !more {
                             return 0;
                         }
                         if was_permissions {
@@ -639,6 +661,47 @@ mod tests {
         let mut e = typed("é日本");
         e.backspace();
         assert_eq!(e.text(), "é日", "multi-byte characters delete whole");
+    }
+
+    #[test]
+    fn a_paste_marks_the_line_until_it_is_submitted_or_cleared() {
+        let mut e = typed("y");
+        assert!(!e.was_pasted());
+        e.insert_str("y");
+        assert!(e.was_pasted(), "the paste provenance survives to the submit");
+        e.take();
+        assert!(!e.was_pasted());
+        e.insert_str("n");
+        e.kill_line();
+        assert!(!e.was_pasted());
+    }
+
+    #[test]
+    fn the_paste_mark_follows_history_recall_and_draft_restore() {
+        let mut e = Editor::default();
+        e.insert_str("y");
+        e.take(); // a pasted line, in the history
+        for c in "n".chars() {
+            e.insert(c);
+        }
+        assert!(!e.was_pasted(), "a typed draft");
+        e.history_prev();
+        assert_eq!(e.text(), "y");
+        assert!(e.was_pasted(), "the recalled line was pasted");
+        e.history_next();
+        assert_eq!(e.text(), "n");
+        assert!(!e.was_pasted(), "the typed draft is restored as typed");
+        // and the other way: a pasted draft stays pasted when restored, a typed history line is typed
+        let mut e = Editor::default();
+        for c in "a".chars() {
+            e.insert(c);
+        }
+        e.take();
+        e.insert_str("b");
+        e.history_prev();
+        assert!(!e.was_pasted(), "the recalled line was typed");
+        e.history_next();
+        assert!(e.was_pasted(), "the pasted draft is restored as pasted");
     }
 
     #[test]

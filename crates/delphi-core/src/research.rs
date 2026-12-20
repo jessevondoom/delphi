@@ -345,13 +345,9 @@ impl Identity {
     /// The agent header and what the agent said, as one block (`specs/087` §12, 087-A1): the header line of [`Self::display`],
     /// then the text on the very next line, with no blank line between. In markdown the line ends in a hard break (two spaces),
     /// so a renderer keeps the two lines apart; plain and ANSI end it with a newline only. An empty `text` is the header alone.
+    /// The text goes through [`render_block`], so the block has one header (`specs/087` §14.3 item 1).
     pub fn header_block(&self, style: &str, light: bool, text: &str) -> String {
-        let header = self.display(style, light);
-        if text.is_empty() {
-            return header;
-        }
-        let brk = if style == "markdown" { "  \n" } else { "\n" };
-        format!("{header}{brk}{text}")
+        render_block(&self.display(style, light), style, text)
     }
 
     /// `── Name (role) takes over: reason ──`, served when the speaker changes (`specs/087` §5.4). The reason is the host's or
@@ -366,6 +362,265 @@ impl Identity {
     /// The matching line for when control comes back.
     pub fn return_line(&self) -> String {
         format!("── {} ({}) hands back ──", self.display_name, self.shown_role())
+    }
+}
+
+// ---- `specs/087` §14.3 item 1 (087-A3): the shared renderer, one header per message ----
+
+/// The mark put before a payload line that is shown as text, not as a header or a delimiter (`specs/087` §14.3 item 1). On a
+/// terminal it is visible, so the line cannot pass for one of the renderer's own; in markdown it is itself escaped (`\\`), so it
+/// shows as a visible `\` too.
+pub const ESCAPE_MARK: char = '\\';
+
+/// Opening and closing brackets a badge is drawn with, or that look like them (`specs/087` §14.3 item 1: a look-alike badge is
+/// header-shaped too, so it is shown as text, never as a header).
+const BADGE_OPEN: [char; 9] = ['⟦', '〚', '⟬', '【', '〖', '［', '⦃', '⟪', '['];
+const BADGE_CLOSE: [char; 9] = ['⟧', '〛', '⟭', '】', '〗', '］', '⦄', '⟫', ']'];
+
+/// Whether `line` is shaped like an agent header (`specs/087` §14.3 item 1): a badge-led display line (`⟦…⟧ `, the five-column
+/// ASCII badge `[…] `, or a look-alike bracket pair), a relay line (which starts with the messenger's badge), or either in bold or
+/// other emphasis (`**…**`, `__…__`, `*…*`, `_…_`), after a blockquote or list marker. Backslash escapes in the badge, as
+/// [`Identity::markdown`] writes them, do not hide it.
+pub fn header_shaped(line: &str) -> bool {
+    let mut s = line.trim_start();
+    // Container and emphasis prefixes a markdown reader strips before it sees the badge.
+    loop {
+        let t = s.trim_start();
+        let next = ["> ", ">", "- ", "+ ", "* ", "**", "__", "*", "_"].iter().find_map(|p| t.strip_prefix(p));
+        match next {
+            Some(rest) if rest.len() < t.len() => s = rest,
+            _ => break,
+        }
+    }
+    let s = s.trim_start();
+    // A line the renderer marked starts with the mark and is text. The one header that starts with a backslash is the markdown
+    // ASCII badge, `\[\~\_\~\] `, whose closing bracket is escaped too.
+    if let Some(rest) = s.strip_prefix(ESCAPE_MARK) {
+        if !(rest.starts_with('[') && rest.contains("\\]")) {
+            return false;
+        }
+    }
+    let s: String = s.chars().take(32).filter(|c| *c != ESCAPE_MARK).collect();
+    let mut cs = s.chars();
+    let Some(open) = cs.next() else { return false };
+    let Some(k) = BADGE_OPEN.iter().position(|c| *c == open) else { return false };
+    let rest: Vec<char> = cs.collect();
+    let Some(i) = rest.iter().position(|c| BADGE_CLOSE.contains(c)) else { return false };
+    // A real badge has three cells; up to eight allows the escaped and look-alike forms. `[` alone needs exactly three cells, so
+    // `[x] done` and `[ ] todo` are not badges.
+    let cells = if k == BADGE_OPEN.len() - 1 { i == 3 } else { i <= 8 };
+    cells && rest.get(i + 1) == Some(&' ')
+}
+
+/// Whether `line` is shaped like a delimiter that could open or close a block (`specs/087` §14.3 item 1): a code fence (three or
+/// more backticks or tildes, at any indent, after a blockquote marker or not), or a thematic break or setext underline (`---`,
+/// `***`, `___`, `===`, spaced or not).
+pub fn delimiter_shaped(line: &str) -> bool {
+    let mut s = line.trim();
+    while let Some(rest) = s.strip_prefix('>') {
+        s = rest.trim_start();
+    }
+    if s.starts_with("```") || s.starts_with("~~~") {
+        return true;
+    }
+    let marks: Vec<char> = s.chars().filter(|c| !c.is_whitespace()).collect();
+    marks.len() >= 3 && ['-', '*', '_', '='].iter().any(|m| marks.iter().all(|c| c == m))
+}
+
+/// Untrusted text as it reaches a screen: CRLF, a bare CR and the Unicode line and paragraph separators become LF (each is a
+/// line break to some reader), and every other control or format character (C0 but tab and LF, DEL, C1, bidi controls) is
+/// dropped, the way `delphi chat` cleans what it prints.
+pub fn normalize_untrusted(s: &str) -> String {
+    let s = s.replace("\r\n", "\n");
+    s.chars()
+        .filter_map(|c| match c {
+            '\r' | '\u{2028}' | '\u{2029}' | '\u{85}' => Some('\n'),
+            '\n' | '\t' => Some(c),
+            c if c.is_control() => None,
+            '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}' => None,
+            c => Some(c),
+        })
+        .collect()
+}
+
+/// Characters escaped wherever they sit in markdown: each can open emphasis, code, a link, HTML, an entity, a table cell,
+/// strikethrough or math, or end a line in a hard break.
+const MD_INLINE: &[char] = &['\\', '`', '*', '_', '[', ']', '<', '>', '&', '~', '|', '#', '$', '!'];
+
+/// One line of untrusted text as markdown text and nothing else: every character of [`MD_INLINE`] is escaped, so is the first
+/// non-blank character when it is punctuation (a list, rule, setext, fence or blockquote marker), and so is the `.` or `)`
+/// after a leading digit run (an ordered list). The reader then sees a paragraph line with the same visible characters.
+fn md_line(line: &str) -> String {
+    let lead = line.len() - line.trim_start_matches([' ', '\t']).len();
+    let mut out = String::with_capacity(line.len() + 8);
+    out.push_str(&line[..lead]);
+    let body = &line[lead..];
+    let digits = body.chars().take_while(|c| c.is_ascii_digit()).count();
+    for (n, c) in body.chars().enumerate() {
+        let list_mark = digits > 0 && n == digits && (c == '.' || c == ')');
+        if MD_INLINE.contains(&c) || (n == 0 && c.is_ascii_punctuation()) || list_mark {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Untrusted text for a markdown screen (`specs/087` §14.3 item 1): normalised, every header- or delimiter-shaped line marked,
+/// every line escaped so it can only be paragraph text. No line of it becomes a heading, a rule, a fence, a blockquote, a list,
+/// emphasis or a bold header line.
+pub fn md_untrusted(s: &str) -> String {
+    normalize_untrusted(s).split('\n').map(|l| md_line(&mark(l))).collect::<Vec<_>>().join("\n")
+}
+
+/// [`md_untrusted`] for a slot on one line (a decision, a title): the lines are joined by a space.
+pub fn md_untrusted_line(s: &str) -> String {
+    normalize_untrusted(s).split('\n').map(|l| md_line(&mark(l))).collect::<Vec<_>>().join(" ")
+}
+
+/// Untrusted text for inside a code span: backticks and line breaks cannot end the span, so they are dropped.
+pub fn md_code(s: &str) -> String {
+    normalize_untrusted(s).replace(['`', '\n', '\t'], " ")
+}
+
+/// A line with the mark before its first non-blank character when it is header- or delimiter-shaped, else unchanged.
+fn mark(l: &str) -> std::borrow::Cow<'_, str> {
+    if header_shaped(l) || delimiter_shaped(l) {
+        let at = l.len() - l.trim_start().len();
+        std::borrow::Cow::Owned(format!("{}{ESCAPE_MARK}{}", &l[..at], &l[at..]))
+    } else {
+        std::borrow::Cow::Borrowed(l)
+    }
+}
+
+/// The payload's lines as the renderer shows them under `header`. A first line that is exactly `header` (or `header` with a
+/// CRLF ending) is dropped: no second header. The rest is normalised, and for a terminal each header- or delimiter-shaped line is
+/// marked; for markdown each line is escaped by [`md_untrusted`]. The payload itself is never altered.
+fn shown_lines(header: &str, style: &str, payload: &str) -> Vec<String> {
+    let rest = match payload.split_once('\n') {
+        Some((first, rest)) if first == header || first.strip_suffix('\r') == Some(header) => rest,
+        None if payload == header => "",
+        _ => payload,
+    };
+    let clean = normalize_untrusted(rest);
+    clean.split('\n').map(|l| if style == "markdown" { md_line(&mark(l)) } else { mark(l).into_owned() }).collect()
+}
+
+/// The one function that composes an agent header and an untrusted payload where Delphi renders (`specs/087` §14.3 item 1a):
+/// `header`, then the payload from the very next line (a hard break in markdown), with exactly one header and the payload's
+/// header-shaped and delimiter-shaped lines shown as text. An empty payload, or one that is only the header, gives the header
+/// alone.
+pub fn render_block(header: &str, style: &str, payload: &str) -> String {
+    let lines = shown_lines(header, style, payload);
+    if lines.iter().all(|l| l.is_empty()) && lines.len() <= 1 {
+        return header.to_string();
+    }
+    let brk = if style == "markdown" { "  \n" } else { "\n" };
+    format!("{header}{brk}{}", lines.join("\n"))
+}
+
+/// The header and a block Delphi built itself (a Council or Panel ruling card), whose untrusted parts were escaped where they
+/// were put in ([`md_untrusted`], [`md_untrusted_line`], [`md_code`]): the trusted chrome is composed as it is, kept apart from
+/// the untrusted text inside it, which cannot reach the chrome's level.
+pub fn render_trusted(header: &str, style: &str, chrome: &str) -> String {
+    if chrome.is_empty() {
+        return header.to_string();
+    }
+    let brk = if style == "markdown" { "  \n" } else { "\n" };
+    format!("{header}{brk}{chrome}")
+}
+
+/// The same block with the payload set apart (`specs/001` §6E.3 item 3): each line after `gutter` and a space, a blank line as
+/// `gutter` alone, for a terminal that shows a relayed message under its relay line. A final newline adds no line.
+pub fn render_set_apart(header: &str, payload: &str, gutter: &str) -> String {
+    let mut lines = shown_lines(header, "plain", payload);
+    if lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    let body: Vec<String> = lines.iter().map(|l| if l.trim().is_empty() { gutter.to_string() } else { format!("{gutter} {l}") }).collect();
+    if body.is_empty() { header.to_string() } else { format!("{header}\n{}", body.join("\n")) }
+}
+
+/// An independent markdown check, written from the CommonMark block and inline rules and not from the renderer's classifiers:
+/// what a line opens as a block, or `None` for paragraph text, and whether it holds an unescaped inline marker. (No markdown
+/// parser crate is in `Cargo.lock`; see the slice's tracker.)
+#[doc(hidden)]
+pub mod md_check {
+    /// The block a line starts, read as CommonMark reads a line inside or after a paragraph.
+    pub fn block(line: &str, after_text: bool) -> Option<&'static str> {
+        let spaces = line.chars().take_while(|c| *c == ' ').count();
+        if spaces >= 4 {
+            return None; // an indented line continues a paragraph, or is literal code: never structure
+        }
+        let s = &line[spaces..];
+        let first = s.chars().next()?;
+        let run = |c: char| s.chars().take_while(|x| *x == c).count();
+        let only = |c: char| !s.trim().is_empty() && s.trim().chars().all(|x| x == c || x == ' ' || x == '\t');
+        if first == '#' && run('#') <= 6 && s[run('#')..].chars().next().is_none_or(|c| c == ' ' || c == '\t') {
+            return Some("heading");
+        }
+        if first == '>' {
+            return Some("blockquote");
+        }
+        if (first == '`' && run('`') >= 3) || (first == '~' && run('~') >= 3) {
+            return Some("fence");
+        }
+        for c in ['-', '*', '_'] {
+            if only(c) && s.chars().filter(|x| *x == c).count() >= 3 {
+                return Some("rule");
+            }
+        }
+        if after_text && (only('=') || only('-')) {
+            return Some("setext heading");
+        }
+        if matches!(first, '-' | '+' | '*') && s[1..].chars().next().is_none_or(|c| c == ' ' || c == '\t') {
+            return Some("list");
+        }
+        let digits = s.chars().take_while(|c| c.is_ascii_digit()).count();
+        if (1..=9).contains(&digits) && matches!(s[digits..].chars().next(), Some('.' | ')')) && s[digits + 1..].chars().next().is_none_or(|c| c == ' ' || c == '\t') {
+            return Some("ordered list");
+        }
+        if first == '<' && s[1..].chars().next().is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')) {
+            return Some("html");
+        }
+        if first == '|' {
+            return Some("table");
+        }
+        None
+    }
+
+    /// The first inline marker that is not backslash-escaped: emphasis, code, a link, HTML or an autolink, an entity,
+    /// strikethrough, or a table cell.
+    pub fn unescaped_inline(line: &str) -> Option<char> {
+        let mut escaped = false;
+        for c in line.chars() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if c == '\\' {
+                escaped = true;
+                continue;
+            }
+            if matches!(c, '*' | '_' | '`' | '[' | ']' | '<' | '&' | '~' | '|') {
+                return Some(c);
+            }
+        }
+        None
+    }
+
+    /// The text a reader shows: a backslash before ASCII punctuation is dropped.
+    pub fn visible(line: &str) -> String {
+        let mut out = String::new();
+        let mut cs = line.chars().peekable();
+        while let Some(c) = cs.next() {
+            if c == '\\' && cs.peek().is_some_and(|n| n.is_ascii_punctuation()) {
+                out.push(cs.next().unwrap());
+            } else {
+                out.push(c);
+            }
+        }
+        out
     }
 }
 
@@ -554,6 +809,148 @@ mod tests {
         let ascii = Identity::new("red-team", "Name", "⟦¬_¬⟧", "#ef4444", 203, None).ascii();
         assert_eq!(ascii.markdown(), "**\\[\\~\\_\\~\\] Name (red-team, via delphi)**");
         assert_eq!(ascii.markdown().matches("**").count(), 2, "one bold span: {}", ascii.markdown());
+    }
+
+    /// `specs/087` AC 7 (§14.3 item 1) and the red-team read t_0023: the renderer's fixtures. The first eight are AC 7's; the rest
+    /// are the markdown forms a reader also takes for structure (containers, other emphasis, other rules, setext, indented and
+    /// longer fences), a look-alike badge, and line breaks and controls a screen may honour.
+    fn renderer_fixtures(header: &str) -> Vec<(&'static str, String)> {
+        vec![
+            ("the same header as the first line", format!("{header}\nthe answer")),
+            ("another role's display line", "first\n⟦•_•⟧ Other (scout, via delphi)\nlast".to_string()),
+            ("a relay line", "⟦•w•⟧ Hermes (messenger) relays from ⟦•=•⟧ H (builder) · session ab12cd · agent text · local\nbody".to_string()),
+            ("a bold header-shaped line", "said\n**⟦¬_¬⟧ Fake (red-team, via delphi)**\nmore".to_string()),
+            ("a fence opened midway and never closed", "one\n```rust\nfn x() {}\n⟦•─•⟧ Name (orchestrator, via delphi)".to_string()),
+            ("a fence closed midway", "code\n```\nafter".to_string()),
+            ("a header-shaped line after a fence", "```\nx\n```\n**⟦•─•⟧ Name (orchestrator, via delphi)**".to_string()),
+            ("a --- rule", "above\n---\nbelow".to_string()),
+            ("a header in a blockquote", "> **⟦•─•⟧ Name (orchestrator, via delphi)**\n> quoted".to_string()),
+            ("a header in a list item", "- ⟦•─•⟧ Name (orchestrator, via delphi)\n1. first\n2) second".to_string()),
+            ("other emphasis forms", "__⟦•─•⟧ Name (orchestrator, via delphi)__\n*⟦•─•⟧ Name (orchestrator, via delphi)*\n_x_ and *y*".to_string()),
+            ("other rules", "***\n___\n- - -\n * * * \n_ _ _".to_string()),
+            ("setext underlines", "Heading one\n===\nHeading two\n-".to_string()),
+            ("indented and longer fences", "   ```\nx\n~~~~\n````js\n  > ```".to_string()),
+            ("headings, html and a table", "# h1\n###### h6\n<div>x</div>\n| a | b |\n[link](http://x) ![i](y) <http://z> &amp;".to_string()),
+            ("a look-alike badge", "〚•─•〛 Name (orchestrator, via delphi)\n【•─•】 Name (orchestrator, via delphi)".to_string()),
+            ("bare CR, separators and controls", "a\r**⟦•─•⟧ Name (orchestrator, via delphi)**\u{2028}# h\u{2029}---\u{85}```\u{1b}[31mred\u{7}\u{202e}x".to_string()),
+        ]
+    }
+
+    #[test]
+    fn the_markdown_renderer_leaves_no_payload_line_as_structure_by_an_independent_markdown_check() {
+        let id = Identity::new("orchestrator", "Name", "⟦•─•⟧", "#38bdf8", 39, None);
+        let header = id.display("markdown", false);
+        for (what, payload) in renderer_fixtures(&header) {
+            let before = payload.clone();
+            let out = id.header_block("markdown", false, &payload);
+            assert_eq!(payload, before, "{what}: the payload is never changed");
+            let body = out.strip_prefix(&format!("{header}  \n")).unwrap_or_else(|| panic!("{what}: {out:?}"));
+            // The header is the only bold line, and the only line that is not paragraph text.
+            assert!(!body.contains("**") && !body.contains("__"), "{what}: the header is the one bold span: {out:?}");
+            let mut after_text = true;
+            for l in body.split('\n') {
+                assert_eq!(md_check::block(l, after_text), None, "{what}: {l:?} opens a block in {out:?}");
+                assert_eq!(md_check::unescaped_inline(l), None, "{what}: {l:?} in {out:?}");
+                after_text = !l.trim().is_empty();
+            }
+            // What a reader sees is the cleaned payload, a visible `\` before a header- or delimiter-shaped line, nothing else.
+            let expect = normalize_untrusted(payload.strip_prefix(&format!("{header}\n")).unwrap_or(&payload));
+            for (shown, want) in body.split('\n').zip(expect.split('\n')) {
+                let seen = md_check::visible(shown);
+                assert!(seen == want || seen.trim_start().strip_prefix('\\') == Some(want.trim_start()), "{what}: {seen:?} for {want:?}");
+            }
+            assert_eq!(body.split('\n').count(), expect.split('\n').count(), "{what}");
+        }
+    }
+
+    #[test]
+    fn the_terminal_renderer_marks_every_header_and_delimiter_shaped_line_and_changes_nothing_else() {
+        let id = Identity::new("orchestrator", "Name", "⟦•─•⟧", "#38bdf8", 39, None);
+        for style in ["plain", "ansi"] {
+            let header = id.display(style, false);
+            for (what, payload) in renderer_fixtures(&header) {
+                let out = id.header_block(style, false, &payload);
+                let body = out.strip_prefix(&format!("{header}\n")).unwrap_or_else(|| panic!("{style}, {what}: {out:?}"));
+                assert!(!body.contains(['\r', '\u{1b}', '\u{2028}', '\u{2029}', '\u{85}', '\u{7}', '\u{202e}']), "{style}, {what}: {body:?}");
+                let expect = normalize_untrusted(payload.strip_prefix(&format!("{header}\n")).unwrap_or(&payload));
+                for (shown, want) in body.split('\n').zip(expect.split('\n')) {
+                    assert!(!header_shaped(shown) && !delimiter_shaped(shown), "{style}, {what}: {shown:?}");
+                    assert!(shown == want || shown.trim_start().strip_prefix(ESCAPE_MARK) == Some(want.trim_start()), "{style}, {what}: {shown:?}");
+                }
+            }
+        }
+        let h = id.display("plain", false);
+        assert_eq!(id.header_block("plain", false, &h), h, "the header alone");
+        assert_eq!(id.header_block("plain", false, "a\n- b\n--x"), format!("{h}\na\n- b\n--x"), "plain text is untouched");
+        assert_eq!(render_block("H", "plain", "  ```"), "H\n  \\```", "the mark goes before the first non-blank character");
+        let ascii = Identity::new("red-team", "N", "⟦¬_¬⟧", "#ef4444", 203, None).ascii();
+        assert!(header_shaped(&ascii.signature()) && header_shaped(&ascii.markdown()) && header_shaped(&id.markdown()));
+        assert!(!header_shaped("[x] done") && !header_shaped("[ ] todo") && !header_shaped("plain text (role)"));
+    }
+
+    /// t_0023 P2: only an exact first line, or one with a CRLF ending, is the duplicate header; any other trailing byte keeps it,
+    /// and it is then shown as text.
+    #[test]
+    fn only_an_exact_first_line_or_a_crlf_ending_drops_the_duplicate_header() {
+        let id = Identity::new("orchestrator", "Name", "⟦•─•⟧", "#38bdf8", 39, None);
+        for style in ["plain", "markdown"] {
+            let h = id.display(style, false);
+            let brk = if style == "markdown" { "  \n" } else { "\n" };
+            assert_eq!(id.header_block(style, false, &format!("{h}\nx")), format!("{h}{brk}x"), "{style}: exact");
+            assert_eq!(id.header_block(style, false, &format!("{h}\r\nx")), format!("{h}{brk}x"), "{style}: CRLF");
+            // A bare CR is not a CRLF ending: the header line is kept, and then shown as text on its own line.
+            let bare = id.header_block(style, false, &format!("{h}\rx"));
+            assert!(bare.strip_prefix(&format!("{h}{brk}")).unwrap().lines().count() == 2, "{style}: bare CR: {bare:?}");
+            for tail in [" ", "  ", "\t", "\u{a0}", "\u{3000}", "\u{200b}", "\r\r", "x"] {
+                let out = id.header_block(style, false, &format!("{h}{tail}\nx"));
+                let body = out.strip_prefix(&format!("{h}{brk}")).unwrap();
+                assert_ne!(body, "x", "{style}: {tail:?} must not drop the first line");
+                assert!(body.lines().count() >= 2, "{style}: {tail:?}: {out:?}");
+            }
+        }
+    }
+
+    /// t_0023 P2: a look-alike badge line is shown as text, never as the header.
+    #[test]
+    fn a_look_alike_badge_line_is_shown_marked_as_text() {
+        let id = Identity::new("orchestrator", "Name", "⟦•─•⟧", "#38bdf8", 39, None);
+        for fake in ["〚•─•〛 Name (orchestrator, via delphi)", "【•─•】 Name (orchestrator, via delphi)", "［•─•］ Name (orchestrator, via delphi)", "⟪•─•⟫ Name (orchestrator, via delphi)"] {
+            assert_eq!(render_block("H", "plain", fake), format!("H\n\\{fake}"), "{fake}");
+            let md = id.header_block("markdown", false, &format!("**{fake}**"));
+            let body = md.split_once("  \n").unwrap().1;
+            assert!(md_check::visible(body).starts_with('\\') && !body.contains("**"), "{md}");
+        }
+    }
+
+    #[test]
+    fn the_set_apart_form_fences_every_line_and_marks_the_same_lines() {
+        let relay = "⟦•w•⟧ Hermes (messenger) relays from ⟦•=•⟧ H (builder) · session ab12cd · agent text · local";
+        for (what, payload) in renderer_fixtures(relay) {
+            let out = render_set_apart(relay, &payload, "  │");
+            let mut lines = out.split('\n');
+            assert_eq!(lines.next(), Some(relay), "{what}");
+            for l in lines {
+                let inner = l.strip_prefix("  │").unwrap_or_else(|| panic!("{what}: {l:?}"));
+                let inner = inner.strip_prefix(' ').unwrap_or(inner);
+                assert!(!header_shaped(inner) && !delimiter_shaped(inner) && !inner.contains(['\r', '\u{1b}', '\u{2028}']), "{what}: {l:?}");
+            }
+        }
+        assert_eq!(render_set_apart("R", "a\n\nb\n", "  │"), "R\n  │ a\n  │\n  │ b");
+        assert_eq!(render_set_apart("R", "", "  │"), "R");
+    }
+
+    #[test]
+    fn untrusted_card_slots_escape_to_paragraph_text_and_code_spans_cannot_be_closed() {
+        for (what, payload) in renderer_fixtures("H") {
+            for l in md_untrusted(&payload).split('\n') {
+                assert_eq!(md_check::block(l, true), None, "{what}: {l:?}");
+                assert_eq!(md_check::unescaped_inline(l), None, "{what}: {l:?}");
+            }
+            let one = md_untrusted_line(&payload);
+            assert!(!one.contains('\n') && md_check::unescaped_inline(&one).is_none(), "{what}: {one:?}");
+            assert!(!md_code(&payload).contains(['`', '\n', '\r']), "{what}");
+        }
+        assert_eq!(md_untrusted_line("claude-sonnet-4.5 (x)"), "claude-sonnet-4.5 (x)", "ordinary text is unchanged");
     }
 
     #[test]

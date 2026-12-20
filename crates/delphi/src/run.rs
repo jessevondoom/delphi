@@ -623,6 +623,34 @@ fn drive(attached: &mut delphi_core::spawn::Attached, opts: &Opts, started: Inst
         }
     };
     let mut sum = Summary { task_id: Some(task_id.clone()), mission_id: mission_id.clone(), ..Default::default() };
+    // A policy is pinned in the daemon, on this connection, before any card is answered: the daemon matches each allow to the exact
+    // pending card (this task's, Amber, not terminal-only) and refuses what the pin does not cover.
+    // The daemon answers with the run's identity (its workspace, this mission and task, and a run id it issued), and the card filter
+    // below takes only the cards of that identity: another mission's task of the same id is another run.
+    let mut run_identity: Option<Value> = None;
+    if let OnCard::Policy(p) = &opts.on_card {
+        let pairs: Vec<(String, Option<String>)> = p.allow.iter().map(|r| (r.tool.clone(), r.pattern.clone())).collect();
+        let rules: Vec<Value> = p.allow.iter().map(|r| json!({"tool": r.tool, "pattern": r.pattern})).collect();
+        let digest = delphi_engine::approval_gate::run_digest(&pairs);
+        match cmd.call("approval.pin_run_policy", json!({"mission_id": mission_id, "task_id": task_id, "rules": rules, "digest": digest})) {
+            Ok(v) if v["digest"] == json!(digest) && v["run_id"].as_str().is_some_and(|r| !r.is_empty()) => run_identity = Some(v),
+            other => {
+                let why = match other {
+                    Err(e) => rpc(&e),
+                    Ok(_) => "the daemon pinned another policy than this one".to_string(),
+                };
+                say_err(&format!("the policy could not be pinned in the daemon, so no card is allowed: {why}"));
+                let _ = cmd.call("task.cancel", json!({"task_id": task_id}));
+                return EXIT_INFRA;
+            }
+        }
+    }
+    // a card is this run's when its task, its mission and (once the daemon has issued one) its workspace are this run's
+    let is_this_runs_card = |e: &Value| {
+        e["payload"]["task_id"].as_str() == Some(task_id.as_str())
+            && e["mission_id"].as_str().is_none_or(|m| m == mission_id)
+            && run_identity.as_ref().is_none_or(|r| e["mission_id"].as_str() == Some(mission_id.as_str()) && e["payload"]["workspace"] == r["workspace"])
+    };
     let deadline = opts.timeout.map(|t| started + t);
     let mut timed_out = false;
     let mut lost = false;
@@ -651,16 +679,48 @@ fn drive(attached: &mut delphi_core::spawn::Attached, opts: &Opts, started: Inst
         if kind.starts_with("authorization.") {
             say_err(&format!("{kind} {}", e["payload"]).replace(|c: char| c.is_control() || c == '\u{1b}', " "));
         }
-        if kind == "approval.requested" && e["payload"]["task_id"].as_str() == Some(task_id.as_str()) {
+        if kind == "approval.requested" && is_this_runs_card(&e) {
             let card = &e["payload"];
             match decide(&opts.on_card, card) {
                 Some((decision, reason)) => {
                     sum.card(card, decision, &reason);
-                    if let Err(err) = cmd.call("approval.resolve", json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": decision, "reason": reason})) {
-                        // A card that already timed out or was answered elsewhere is not an error for this run.
+                    let mut params = json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": decision, "reason": reason});
+                    if let (true, Some(r)) = (decision == "allow", &run_identity) {
+                        // the card as this run observed it, and the run and policy the daemon pinned
+                        params["plan_hash"] = card["plan_hash"].clone();
+                        params["instance"] = card["instance"].clone();
+                        params["run_id"] = r["run_id"].clone();
+                        params["policy_digest"] = r["digest"].clone();
+                    }
+                    // A policy allow is a `run_policy` answer (spec 058 §27: no console allow takes any other origin than the terminal's):
+                    // this connection's own session secret, on the connection that sends the allow.
+                    if decision == "allow" {
+                        match cmd.call("approval.session", json!({})) {
+                            Ok(s) => {
+                                params["origin"] = json!({"kind": "run_policy", "secret": s["secret"]});
+                                params["action"] = json!("once");
+                            }
+                            Err(_) => {
+                                lost = true;
+                                break;
+                            }
+                        }
+                    }
+                    if let Err(err) = cmd.call("approval.resolve", params) {
+                        // A card that already timed out or was answered elsewhere is not an error for this run; a refused allow is
+                        // surfaced, and the card is denied so the run ends instead of waiting on it.
                         if !matches!(err, ClientError::Rpc { .. }) {
                             lost = true;
                             break;
+                        }
+                        if decision == "allow" {
+                            let gone = matches!(&err, ClientError::Rpc { data: Some(d), .. } if d["reason"] == "card_resolved");
+                            if !gone {
+                                say_err(&format!("the daemon refused the policy's allow of {} ({}): {}", card["summary"].as_str().unwrap_or("a card"), card["approval_id"].as_str().unwrap_or("?"), rpc(&err)));
+                                sum.denied_non_merge = true;
+                                let deny = json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": "deny", "reason": "headless run: the daemon refused the policy's allow"});
+                                let _ = cmd.call("approval.resolve", deny);
+                            }
                         }
                     }
                 }

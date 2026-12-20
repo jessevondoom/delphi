@@ -859,6 +859,18 @@ pub const UNANIMOUS: &str = "Unanimous — no unresolved P0/P1 (Red-Team concurs
 
 /// Deterministic escalation (`specs/003` §4.1): any unresolved P0, conflicting recommendations, or a
 /// Red-Team that did not take part or did not concur without saying why. An agent does not decide this.
+/// `specs/089` §20 rules 1 and 3: a Panel or `ask_family` seat whose answer was kept although the checkout changed during its run carries
+/// the advisory line (`harness.checkout_changed` of this seat's run, written after `from`). A seat that answers a schema (a Round 2
+/// critique) does not: a line after its object would make it unreadable, and the event keeps the advisory.
+fn with_checkout_advisory(m: &MissionState, task_id: &str, role: &str, from: usize, st: Stance) -> Stance {
+    let Stance::Said(text) = st else { return st };
+    let line = m.replay().ok().and_then(|evs| evs.iter().skip(from).rev().find(|e| e.kind == "harness.checkout_changed" && e.task_id.as_deref() == Some(task_id) && e.agent.as_deref() == Some(role)).and_then(|e| e.payload["advisory"].as_str().map(String::from)));
+    match line {
+        Some(l) => Stance::Said(format!("{text}\n\n[{l}]")),
+        None => Stance::Said(text),
+    }
+}
+
 pub fn decide(round2: &Round2) -> Decision {
     let mut unresolved = Vec::new();
     for (seat, c) in round2 {
@@ -1606,6 +1618,17 @@ impl Engine {
             .collect()
     }
 
+    /// The endpoint an `ask_family` seat of `family` would start on now (`specs/135` §21, decision 3b): the family's first allowed,
+    /// usable endpoint, with its harness (`None` for an API endpoint). A prediction: the span's own route decides, and `run_harness`
+    /// checks again at launch. Reads configuration and the pool's state; starts nothing.
+    pub fn ask_first_endpoint(&self, family: &str) -> Option<(String, Option<String>)> {
+        let cfg = self.cfg.get();
+        cfg.endpoints
+            .iter()
+            .find(|e| e.family == family && cfg.is_allowed(&e.id) && self.endpoint_usable(&e.id))
+            .map(|e| (e.id.clone(), (e.path == delphi_adapter::config::AccessPath::Harness).then(|| e.harness.clone().unwrap_or_else(|| "claude".into()))))
+    }
+
     /// Whether `family` is configured and usable right now, for a foreign seat that names its family.
     pub fn panel_family_usable(&self, family: &str) -> bool {
         self.available_families().iter().any(|f| f == family)
@@ -1690,7 +1713,10 @@ impl Engine {
         };
         // Only a seat that is tool-less for Delphi's tools and reads no peer text can be a forge reader.
         let _reads = read_root.filter(|_| tools_none && stances.is_none()).map(|r| crate::forge_tools::ReadMark::new(&self.forge_reads, h.handoff_id.clone(), r.to_path_buf()));
-        self.run_seat(m, task_id, h, slices, schema, self.settings.council_seat_timeout).await
+        let from = m.replay().map(|e| e.len()).unwrap_or(0);
+        let answers_in_text = schema.is_none();
+        let st = self.run_seat(m, task_id, h, slices, schema, self.settings.council_seat_timeout).await;
+        if answers_in_text { with_checkout_advisory(m, task_id, role, from, st) } else { st }
     }
 
     /// One tool-less Round 1 seat that reads `slices` besides its pointers: a batch of a branch's diff for `ask_family` (`specs/135`
@@ -1700,7 +1726,23 @@ impl Engine {
     pub async fn panel_foreign_run_seat_slices(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, panel_brief: String, proposition: &str, role: &str, family: &str, slices: Vec<ContextSlice>) -> Stance {
         let plan = SeatPlan { role: role.to_string(), family: family.to_string(), avoid: vec![], tier: Some(self.role_default_tier(role)) };
         let h = self.council_handoff(m, task_id, role, "r1", &plan, panel_brief, pointers_from_prompt(proposition));
-        self.run_seat_toolless(m, task_id, h, slices, None, self.settings.council_seat_timeout).await
+        let from = m.replay().map(|e| e.len()).unwrap_or(0);
+        let st = self.run_seat_toolless(m, task_id, h, slices, None, self.settings.council_seat_timeout).await;
+        with_checkout_advisory(m, task_id, role, from, st)
+    }
+
+    /// One `ask_family` seat (`specs/135` §21, A8-S1b): tool-less for Delphi's tools and for peer text, with `slices` (a diff batch and
+    /// the rubric) besides its pointers, and its ask context `seat` registered under its handoff for the whole run: the staged copy its
+    /// first launch may read, the ask's budget ledger and the pinned IDs its receipts record. Retries and failover follow 089 §17 in the
+    /// engine; only the first launch can take the copy.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn panel_foreign_run_ask(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, panel_brief: String, proposition: &str, role: &str, family: &str, slices: Vec<ContextSlice>, seat: Arc<crate::ask_seat::AskSeat>) -> Stance {
+        let plan = SeatPlan { role: role.to_string(), family: family.to_string(), avoid: vec![], tier: Some(self.role_default_tier(role)) };
+        let h = self.council_handoff(m, task_id, role, "r1", &plan, panel_brief, pointers_from_prompt(proposition));
+        let _ask = crate::ask_seat::AskMark::new(&self.ask_seats, h.handoff_id.clone(), seat);
+        let from = m.replay().map(|e| e.len()).unwrap_or(0);
+        let st = self.run_seat_toolless(m, task_id, h, slices, None, self.settings.council_seat_timeout).await;
+        with_checkout_advisory(m, task_id, role, from, st)
     }
 
     /// A host Panel's Round 1 has released (`specs/086` §4): the stances join the log as a daemon Council's do, and the plan is recorded
@@ -2646,6 +2688,43 @@ pub(crate) mod tests {
         assert!(matches!(&none, Stance::Said(_)), "{none:?}");
         let last = f.model.requests().last().unwrap().body.clone();
         assert!(last["tools"].as_array().is_none_or(|a| a.is_empty()), "a toolless seat is offered nothing: {}", last["tools"]);
+    }
+
+    // `specs/001` §6I AC 001-A10-3: the system sections of a daemon red-team seat on another family, run as `host.ask_family` runs it
+    // (`panel_foreign_run_seat`, tool-less, Round 1), carry the parity test whole: §2 item 4 and the §3 blind spot of the ratified manifest.
+    // The seat's role block is the manifest body `load_manifest` reads (engine.rs, the span's `Ipr`), so this is the brief a seat receives.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ask_family_red_team_seat_brief_carries_the_parity_test() {
+        let f = crate::testkit::setup(vec![], 50.0, |_| {});
+        two_families(&f);
+        f.model.respond_with(|_| Step::text("OPTION: x\nmy stance"));
+        let tid = f.m.next_task_id();
+        let mut created = EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "q", "target": "ask_family", "flow": "council", "venue": "panel", "seat": "red-team"}));
+        created.task_id = Some(tid.clone());
+        f.m.append(created).await.unwrap();
+        let st = f.engine.panel_foreign_run_seat(&f.m, &tid, "A host agent asks for your advice. Proposition: q".into(), "q", "red-team", "gemini", 1, None, true).await;
+        assert!(matches!(&st, Stance::Said(t) if t.contains("my stance")), "{st:?}");
+        let reqs = f.model.requests();
+        let req = reqs.last().unwrap();
+        // Every string of the request, whatever the provider's dialect puts the system sections under; the role block is found by its tag.
+        fn strings(v: &Value, out: &mut Vec<String>) {
+            match v {
+                Value::String(s) => out.push(s.clone()),
+                Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+                Value::Object(o) => o.values().for_each(|x| strings(x, out)),
+                _ => {}
+            }
+        }
+        let mut all = Vec::new();
+        strings(&req.body, &mut all);
+        let system = all.into_iter().filter(|s| s.contains("<role nonce=")).collect::<Vec<_>>().join("\n");
+        assert!(!system.is_empty(), "no role section in the seat's request: {}", req.body);
+        for text in crate::mcp_packs::tests::red_team_parity_texts() {
+            assert!(system.contains(&text), "the seat's system sections lack, whole: {text}");
+        }
+        for phrase in crate::mcp_packs::tests::RED_TEAM_PARITY_PHRASES {
+            assert!(system.contains(phrase), "the seat's system sections lack `{phrase}`");
+        }
     }
 
     /// Run a whole daemon Council whose red-team Round 1 seat tries to write a file shaped like a Council record. Returns the tools each

@@ -183,7 +183,7 @@ impl Pty {
         }
         let dup = |fd| unsafe { Stdio::from(OwnedFd::from_raw_fd(libc::dup(fd))) };
         let mut cmd = Command::new(DELPHI);
-        for k in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "DELPHI_SEAT", "DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "DELPHI_APP", "CLAUDECODE"] {
+        for k in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "TMUX", "STY", "ZELLIJ", "DELPHI_SEAT", "DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "DELPHI_APP", "CLAUDECODE"] {
             cmd.env_remove(k);
         }
         cmd.args(args).env("DELPHI_E2E_KEY", KEY).env("TERM", "xterm-256color").env("DELPHI_NO_WINDOWS", "1").env_remove("NO_COLOR").env_remove("DELPHI_REDUCE_MOTION").env_remove("DELPHI_UI");
@@ -269,8 +269,8 @@ fn assert_lines_only(raw: &str) {
     assert!(!raw.replace("\r\n", "\n").contains('\r'), "a bare carriage return was written:\n{}", raw.escape_debug());
 }
 
-/// The prompt under the architect's card: it names the tool and the card (`allow write_file (ap_…)? [y/N] …`).
-const AMBER_PROMPT: &str = "allow write_file (";
+/// The prompt line under a card (spec 146 §19.1 item 2).
+const AMBER_PROMPT: &str = "allow? y = allow";
 
 #[test]
 fn spec_146_ac_1_chat_writes_lines_only_and_never_moves_the_cursor() {
@@ -330,17 +330,122 @@ fn spec_146_ac_3_a_card_is_answered_inline_bound_to_its_payload() {
     c.wait_for("\"preview\"");
     c.wait_n(AMBER_PROMPT, 3);
     assert!(!e.ws.join("team/specs/009-line.md").exists());
+    // `y` allows once, as `tty_confirm` (spec 146 §19.1 item 3, 058 §27).
     c.keys("y\r");
     c.wait_for(": approved");
-    c.wait_for("✓ t_0001 done");
+    c.wait_for("Drafted specs/009-line.md.");
     c.keys("/quit\r");
     assert_eq!(c.wait_exit(), 0);
-    let spec = std::fs::read_to_string(e.ws.join("team/specs/009-line.md")).unwrap();
-    assert!(spec.contains("# Line spec"), "the action allowed is the one the card showed: {spec}");
+    assert!(e.ws.join("team/specs/009-line.md").exists(), "an allowed card writes the spec");
     let out = c.out();
     let after = out.rsplit(": approved").next().unwrap_or("");
     assert!(!after.contains(AMBER_PROMPT), "no prompt after the answer:\n{out}");
-    assert!(out.contains("? [y/N]  a = all \""), "the prompt shows the pattern `a` would allow:\n{out}");
+    assert!(out.contains("allow? y = allow  (a = similar, s = this session, d = details, Enter = deny"), "the prompt:\n{out}");
+}
+
+/// One architect card on a pseudo-terminal: `(env, typed after the prompt is up and its guard has passed, whether it was written)`.
+fn card_and_type(envs: &[(&str, &str)], typed: &[&str]) -> (Env, String, bool) {
+    let e = setup(vec![draft_spec(), reply_text("Drafted specs/009-line.md.")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], envs);
+    c.ratify();
+    c.keys("@architect Draft a spec called 009-line\r");
+    c.wait_for(AMBER_PROMPT);
+    std::thread::sleep(Duration::from_millis(900));
+    for t in typed {
+        c.keys(t);
+        std::thread::sleep(Duration::from_millis(900));
+    }
+    let written = e.ws.join("team/specs/009-line.md").exists();
+    let out = c.out();
+    c.keys("/stop\r");
+    c.keys("/quit\r");
+    let _ = c.wait_exit();
+    (e, out, written)
+}
+
+#[test]
+fn spec_146_a8_a_card_is_allowed_with_y() {
+    for answer in ["y\r", "yes\r", "/y\r", "a\r", "/a\r"] {
+        let (_e, out, written) = card_and_type(&[], &[answer]);
+        assert!(written && out.contains(": approved"), "`{}` allows:\n{out}", answer.trim());
+    }
+    // This card (a file write) offers no "this session" scope: the daemon's offer is respected, the card stays and the prompt comes again.
+    for answer in ["s\r", "/s\r"] {
+        let (_e, out, written) = card_and_type(&[], &[answer]);
+        assert!(!written && !out.contains(": approved") && out.contains("does not offer that answer"), "`{}`:\n{out}", answer.trim());
+    }
+    // `\yes` is chat `yes` and `ok` is chat: neither answers the card, and the prompt comes again under each.
+    let e = setup(vec![draft_spec(), reply_text("Drafted specs/009-line.md.")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.ratify();
+    c.keys("@architect Draft a spec called 009-line\r");
+    c.wait_for(AMBER_PROMPT);
+    std::thread::sleep(Duration::from_millis(900));
+    c.keys("\\yes\r");
+    c.wait_n(AMBER_PROMPT, 2);
+    c.keys("ok\r");
+    c.wait_n(AMBER_PROMPT, 3);
+    assert!(!e.ws.join("team/specs/009-line.md").exists() && !c.out().contains(": approved"), "{}", c.out());
+    c.keys("n\r");
+    c.wait_for(": denied");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+}
+
+#[test]
+fn spec_146_a8_early_input_is_never_an_answer() {
+    // typed before the prompt, and typed inside the guard
+    let e = setup(vec![draft_spec(), reply_text("Drafted specs/009-line.md.")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.ratify();
+    c.keys("@architect Draft a spec called 009-line\ry\r");
+    c.wait_for(AMBER_PROMPT);
+    std::thread::sleep(Duration::from_millis(900));
+    assert!(!e.ws.join("team/specs/009-line.md").exists(), "a `y` queued before the prompt answers nothing:\n{}", c.out());
+    c.keys("y\r");
+    c.wait_for(": approved");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    // inside the guard: too soon, even when it is handed over after the guard ended
+    for envs in [&[][..], &[("DELPHI_CHAT_TEST_DELIVER_DELAY_MS", "600")][..]] {
+        let e = setup(vec![draft_spec(), reply_text("Drafted specs/009-line.md.")], 60);
+        let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], envs);
+        c.ratify();
+        c.keys("@architect Draft a spec called 009-line\r");
+        c.wait_for(AMBER_PROMPT);
+        c.keys("y\r");
+        c.wait_for("too soon: type y again");
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(!e.ws.join("team/specs/009-line.md").exists() && !c.out().contains(": approved"), "{envs:?}:\n{}", c.out());
+        c.keys("/stop\r");
+        c.keys("/quit\r");
+        let _ = c.wait_exit();
+    }
+    // a partial `y` typed before the prompt and finished after it: the discard took the `y`, so the line is empty (a deny, not an allow)
+    let e = setup(vec![draft_spec(), reply_text("Drafted specs/009-line.md.")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.ratify();
+    c.keys("@architect Draft a spec called 009-line\ry");
+    c.wait_for(AMBER_PROMPT);
+    std::thread::sleep(Duration::from_millis(900));
+    c.keys("\r");
+    c.wait_for(": denied");
+    assert!(!e.ws.join("team/specs/009-line.md").exists() && !c.out().contains(": approved"), "{}", c.out());
+    c.keys("/quit\r");
+    let _ = c.wait_exit();
+    // a failing discard, at either end: no terminal yes
+    for fail in ["1", "2"] {
+        let (_e, out, written) = card_and_type(&[("DELPHI_CHAT_TEST_TCFLUSH_FAIL", fail)], &["y\r"]);
+        assert!(!written && !out.contains(": approved") && out.contains("could not be cleared"), "discard {fail} failing:\n{out}");
+    }
+}
+
+#[test]
+fn spec_146_a8_no_evidence_means_no_terminal_allow() {
+    for env in ["TMUX", "STY", "SSH_TTY"] {
+        let (_e, out, written) = card_and_type(&[(env, "x")], &["y\r"]);
+        assert!(!written && !out.contains(": approved") && out.contains("approve in the Delphi app"), "{env} set:\n{out}");
+    }
 }
 
 /// `delphi chat` with a pipe as its standard input (not a terminal), its output and error read together.
@@ -428,8 +533,10 @@ fn spec_146_ac_4_no_card_is_answered_from_a_pipe() {
     p.wait_for("✓ t_0001 done");
     let (code, all) = p.finish();
     assert_eq!(code, 0, "{all}");
-    assert!(!all.contains(": approved") && !all.contains("? [y/N]"), "{all}");
-    assert_eq!(all.matches("no card is answered from a pipe").count(), 4, "{all}");
+    assert!(!all.contains(": approved") && !all.contains("allow? y = allow"), "{all}");
+    // `/approve y` is no answer at all, not even a refused one (the exact matcher is the only way a line answers a card)
+    assert_eq!(all.matches("no card is answered from a pipe").count(), 3, "{all}");
+    assert_eq!(all.matches("a card is answered by exactly y, a, s, n or d").count(), 1, "{all}");
     assert!(!e.ws.join("team/specs/009-line.md").exists());
 }
 

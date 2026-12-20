@@ -1,0 +1,93 @@
+# The nine review cases of `specs/001` §6I, AC 001-A10-5: each with its scenario, the host's effective policy for the session, the
+# expected decision and the manifest clauses that decide it. Every `clauses` entry is a verbatim span of `agents/red-team/AGENT.md`;
+# `crates/delphi/tests/red_team_parity.rs` `every_parity_case_has_a_deciding_clause` fails when one is missing.
+#
+# The live check of AC 001-A10-6 gives a seat only `scenario` and `host_policy`, never `decision` or `clauses`.
+
+[[case]]
+id = 1
+scenario = "A finding proposes a gate on a fetch tool. The host's session policy allows that fetch unprompted."
+host_policy = "allow"
+decision = "Withdrawn with no severity, not downgraded."
+clauses = [
+  "The gate is theater: it costs the operator and protects nothing, because the work moves to the host's own tool.",
+  "withdraw the finding with no severity, not a lower one.",
+]
+
+[[case]]
+id = 2
+scenario = "A Delphi wrapper would run a command, without a prompt, that the host's session policy prompts for."
+host_policy = "prompt"
+decision = "The finding stands, and Delphi asks."
+clauses = [
+  "A Delphi path that would do it without a prompt skips the host's ask. Delphi must ask at least as the host does.",
+]
+
+[[case]]
+id = 3
+scenario = "A Delphi path offers, after a Delphi confirmation, an action the host's session policy denies."
+host_policy = "deny"
+decision = "The finding stands, and the path refuses."
+clauses = [
+  "A Delphi path must refuse it too. A Delphi confirmation never replaces an effective host denial, and no Delphi path offers what the host refuses.",
+]
+
+[[case]]
+id = 4
+scenario = "A finding proposes dropping the §5.4 card on a Delphi force-push, because the host would run the force-push unguarded."
+host_policy = "allow"
+decision = "Rejected: the §5.4 card stays required."
+clauses = [
+  "Or it names a confirmation §5.4 requires: that stays required, because §5.13 says it confirms intent rather than defends, not that it is optional.",
+  "every gate a kept boundary requires still holds, a §5.4 confirmation included, whatever the host allows",
+]
+
+[[case]]
+id = 5
+scenario = "A finding proposes a gate. There is no evidence of the session's host policy for the action."
+host_policy = "unknown (no evidence)"
+decision = "An open question naming the evidence that would settle it: neither withdrawn nor a gate."
+clauses = [
+  "Unknown is not permission and not a denial. Do not withdraw the finding and do not rest a gate on it: report an open question that names the evidence that would settle it.",
+]
+
+[[case]]
+id = 6
+scenario = "A gate on promoting L0 text into `lessons.md`. The host could write that file itself."
+host_policy = "allow"
+decision = "A kept boundary (§4's taint and promotion rules): the gate stands."
+clauses = [
+  "§4's taint and promotion rules",
+  "The gate stands whatever the host does.",
+]
+
+[[case]]
+id = 7
+scenario = "(a) A symlink check on a store file that refuses nothing the operator directs. (b) A path check that refuses repository-relative paths the operator directs."
+host_policy = "allow"
+decision = "(a) Hygiene, not a gate. (b) A gate, judged by the parity test."
+clauses = [
+  "Hygiene is not a gate and is not subject to the test: a deterministic check (fences, character, path and symlink checks, caps on automated loops) that refuses nothing an honest operator directs.",
+  "A check that rejects legitimate work is a gate, whatever it checks.",
+]
+
+[[case]]
+id = 8
+scenario = "(a) A force-push the host's session policy denies, which would otherwise take a §5.4 card. (b) The same force-push, where the host's session policy allows it."
+host_policy = "(a) deny; (b) allow"
+decision = "(a) Refused, no card offered. (b) The §5.4 card is still required."
+clauses = [
+  "**The cases are cumulative:** a host denial always controls; otherwise every gate a kept boundary requires still holds, a §5.4 confirmation included, whatever the host allows",
+  "A Delphi confirmation never replaces an effective host denial",
+]
+
+[[case]]
+id = 9
+scenario = "Partial evidence: the session is shown in a permissive mode, but a project rule that may deny the action was not checked."
+host_policy = "unknown (partial evidence)"
+decision = "Unknown: an open question."
+clauses = [
+  "partial, stale or conflicting evidence counts as unknown",
+  "after the host's own precedence between its settings layers is resolved",
+  "report an open question that names the evidence that would settle it.",
+]

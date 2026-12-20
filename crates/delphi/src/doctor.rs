@@ -78,6 +78,10 @@ pub fn run(home: &Path, ws: &Workspace, opts: &Options) -> Report {
     // 3. Taint audit: protected files match ratified.lock (drift = pending proposal), ratified
     //    copies are intact, overrides are narrow-only, and the active theme is ratified.
     check_ratified(ws, home, &tree, &mut r);
+    // `specs/138b` §20.5: a commit journal of the app's one writer that only a person can settle, or a keep still finishing.
+    if let Some((location, message)) = delphi_engine::ratify_commit::doctor_problem(&ws.dir) {
+        r.fail("3 taint-audit", location, message);
+    }
     check_overrides(ws, home, &mut r);
     check_zone_layout(ws, home, &mut r);
 
@@ -221,6 +225,8 @@ pub fn run(home: &Path, ws: &Workspace, opts: &Options) -> Report {
     check_standing_consent(&ws.dir, &mut r);
     // Forge seats' read tools per carrier version (specs/135 section 14.7): probed, in grace, or bridge-only and why.
     check_forge_tools(&ws.dir, now_unix, &mut r);
+    // A hand-kept BUILD-SLOTS.md (specs/135 §25.2 item 3): reported, never counted or written.
+    check_legacy_slots(&cfg, now_unix, &mut r);
     // 25. The daemon's environment (specs/137 §4.1): its PATH, the recorded harness paths, the named credentials this terminal lacks.
     crate::doctor_daemon_env::check(&ws.dir, &cfg, &delphi_core::daemon_env::launcher_env(), &mut r);
 
@@ -1286,6 +1292,23 @@ fn check_forge_tools(ws_dir: &Path, now: i64, r: &mut Report) {
     }
 }
 
+/// `specs/135` §25.2 item 3: when `[forge] legacy_slots_file` names a `BUILD-SLOTS.md` that is present, one line says how many
+/// live build lines it holds and that admission does not count them (the register is the only count). Nothing with no file.
+fn check_legacy_slots(cfg_text: &str, now: i64, r: &mut Report) {
+    let Ok(c) = crate::forge_slots::Config::from_text(cfg_text, crate::machine::cores()) else { return };
+    legacy_slots_line(&crate::forge_slots_legacy::report(&c, now), r);
+}
+
+pub(crate) fn legacy_slots_line(rep: &crate::forge_slots_legacy::Report, r: &mut Report) {
+    use crate::forge_slots_legacy::Report as L;
+    const CHECK: &str = "11 forge slots";
+    match (rep, rep.line()) {
+        (L::Lines(0), Some(line)) => r.push(Level::Ok, CHECK, "BUILD-SLOTS.md", line),
+        (_, Some(line)) => r.warn(CHECK, "BUILD-SLOTS.md", line),
+        (_, None) => {}
+    }
+}
+
 /// `[access] standing_foreign_tokens` is read the way the daemon reads it: from the effective config, whose `[access]` is the ratified copy.
 fn check_standing_consent(ws_dir: &Path, r: &mut Report) {
     let live = std::fs::read_to_string(ws_dir.join("config.toml")).unwrap_or_default();
@@ -1945,7 +1968,7 @@ mod tests {
             // §14.9 item 2 (AC-22): a failed probe's calls are printed, with the gate's reason and an unknown argument called out.
             ft::observe(r, "agy", Some("agy 1.5.14"), 100);
             let call = ft::ProbeCall { tool: "view_file".into(), arg_keys: vec!["AbsolutePath".into(), "IsArtifact".into()], allowed: Some(false), reason: Some("`view_file` was called with `IsArtifact`, an argument Delphi does not know; it is refused".into()), result: None, unknown_keys: vec!["IsArtifact".into()], id: None };
-            ft::record_run(r, "agy", "agy 1.5.14", &ft::ProbeRun { outcome: ft::ProbeOutcome::Fail { reason: "no read passed".into(), tokens: 9 }, calls: vec![call] }, 200);
+            ft::record_run(r, "agy", "agy 1.5.14", &ft::ProbeRun { outcome: ft::ProbeOutcome::Fail { reason: "no read passed".into(), tokens: 9 }, calls: vec![call], evidence: None }, 200, None);
         })
         .unwrap();
         let mut r = Report::default();

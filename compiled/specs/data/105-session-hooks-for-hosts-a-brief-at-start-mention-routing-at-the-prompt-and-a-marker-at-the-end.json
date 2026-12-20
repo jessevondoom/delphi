@@ -103,12 +103,78 @@
       "line": 158,
       "number": "14",
       "title": "Amendment 105-A10 (approved by the operator, 2026-12-16: \"1261 and 1262 are approved\"): `record_finding` at the end of a task"
+    },
+    {
+      "level": 2,
+      "line": 162,
+      "number": "15",
+      "title": "Amendment 105-A11 (approved 2026-12-19): the end-of-turn and compaction events, and the adopted role after a compaction"
+    },
+    {
+      "level": 3,
+      "line": 168,
+      "number": "15.1",
+      "title": "What exists (at `main` a6c80e813)"
+    },
+    {
+      "level": 3,
+      "line": 177,
+      "number": "15.2",
+      "title": "Design"
+    },
+    {
+      "level": 3,
+      "line": 195,
+      "number": "15.3",
+      "title": "Ownership against 001-A9 (no merge order leaves two owners)"
+    },
+    {
+      "level": 3,
+      "line": 203,
+      "number": "15.4",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 3,
+      "line": 207,
+      "number": "15.5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 221,
+      "number": "15.6",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 3,
+      "line": 231,
+      "number": "15.7",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 244,
+      "number": "15.8",
+      "title": "Not verified"
+    },
+    {
+      "level": 3,
+      "line": 251,
+      "number": "15.9",
+      "title": "Options considered and review"
+    },
+    {
+      "level": 3,
+      "line": 273,
+      "number": "15.10",
+      "title": "Open decisions"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/105-session-hooks-for-hosts-a-brief-at-start-mention-routing-at-the-prompt-and-a-marker-at-the-end.md",
-    "sha256": "057ae657aa229f21c50d11807fef594c4be9626edd1df4596efbb60c16b89c6b"
+    "sha256": "3a0598917b7714a128b33f18ffa6a345d079859f14562d6273bf7585cbe38777"
   },
   "source_status_at_hash": {
     "line": {
@@ -121,7 +187,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 1, hooks opt-in, read-only at start, a summary and handoff at the end) BEFORE this text was written; the operator has not read the text. What goes beyond that plan is listed in §10."
     },
-    "sha256": "057ae657aa229f21c50d11807fef594c4be9626edd1df4596efbb60c16b89c6b",
+    "sha256": "3a0598917b7714a128b33f18ffa6a345d079859f14562d6273bf7585cbe38777",
     "word": "approved"
   },
   "spec": {
@@ -136,10 +202,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2244,
+      "end": 2417,
       "end_line": 26,
       "line": 26,
-      "start": 1812
+      "start": 1985
     },
     "text": "Today everything that makes a host session a Delphi session depends on the host's model remembering to do it: look at the specs, know the roster, notice `@name`, leave a summary. This spec moves the parts that need no judgement into three hooks, so the model starts each session already knowing who is on the team, what the project's specs say and what the last session left, and so `@name` works without a skill having to match it."
   }

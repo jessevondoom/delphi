@@ -138,6 +138,9 @@ pub struct Settings {
     pub review_context_chars: usize,
     /// `[forge] pr_read_max_batches` (`specs/135` §20.6 item 3): the most seats one `ask_family` read of a diff runs (1 to 16).
     pub pr_read_max_batches: usize,
+    /// `[forge] ask_family_tools` (`specs/135` §21 item 2), ratified (`lock::PINNED_KEYS`): `none` turns an `ask_family` seat's read
+    /// tools off for the workspace; anything else keeps the default, `readonly`.
+    pub ask_family_tools: String,
     /// `[forge.tools.<harness>] read` (`specs/135` §14.7 rule 1): a carrier's read list for forge seats, when configured; the shipped
     /// default otherwise (`forge_tools::read_list`, which keeps only the carrier's known read tools).
     pub forge_tools: BTreeMap<String, Vec<String>>,
@@ -150,6 +153,9 @@ pub struct Settings {
     /// `[research] triage_min_runs`, `triage_min_claims` and `triage_snooze_days` (`specs/098` §20.3 R8): when a host the research
     /// runs keep pages from is first offered to the operator as a source, and how long `not now` silences it. Defaults 2, 3 and 30.
     pub triage: crate::source_triage::Thresholds,
+    /// `[research] triage` (`specs/098` §22.2): `"list"` (the default) raises no source card and lists the hosts for
+    /// `delphi sources pending`; `"cards"` raises a card per host as §20.3 R4 did. Read when the daemon starts.
+    pub triage_mode: crate::source_triage::Mode,
     /// `[research] continue_overlap` and `continue_score` (`specs/114` §3 item 3): when a new question is the same research as a
     /// topic Delphi has, so the run continues that topic. Defaults: half of the question's content words, a retrieval score of 0.003.
     pub continue_bar: crate::research_method::ContinueBar,
@@ -267,17 +273,20 @@ impl Default for Settings {
             council_earlier_rulings: true,
             require_families: None,
             max_foreign_seats: 1,
-            max_foreign_tokens: 100_000,
+            // Erratum 135-A8-E3, approved by the operator and merged as #1354: 400,000, so a pinned-diff batch fits.
+            max_foreign_tokens: 400_000,
             spread_all: true,
             standing_foreign_tokens: 0,
             review_commands: None,
             review_diff_chars: crate::review_job::DEFAULT_DIFF_CHARS,
             review_context_chars: crate::review_job::DEFAULT_CONTEXT_CHARS,
             pr_read_max_batches: crate::review_job::DEFAULT_PR_READ_BATCHES,
+            ask_family_tools: "readonly".into(),
             forge_tools: Default::default(),
             thin_below: 3,
             recall_max: 3,
             triage: Default::default(),
+            triage_mode: Default::default(),
             continue_bar: Default::default(),
             archive: Default::default(),
             chain: Default::default(),
@@ -459,6 +468,11 @@ pub struct Engine {
     pub(crate) seat_deadlines: Mutex<HashMap<String, std::time::Instant>>,
     /// The ratification previews the app has asked for and not yet applied, by preview id (`specs/138b` §19.9 item 1): ten minutes each, used once.
     pub(crate) ratify_previews: Mutex<HashMap<String, crate::service::app_ratify::Preview>>,
+    /// The one writer's settlement state for the app's `setting` applies (`specs/138b` §20.5): its fence phase and the outcomes still to emit.
+    pub(crate) ratify_settle: Arc<crate::ratify_commit::Settle>,
+    /// How long the one writer waits for the writer locks, and the filesystem it writes through: `LOCK_WAIT` and the real one, a short
+    /// wait and the fault shim in tests.
+    pub(crate) ratify_io: Mutex<(std::time::Duration, Arc<dyn delphi_core::durable::Fs + Send + Sync>)>,
     /// What each mission has been told about the added bundles (`bundle_events.rs`): mission id to bundle id to hash.
     pub(crate) bundle_seen: Mutex<HashMap<String, crate::bundle_events::Seen>>,
     /// What each mission has been told about the joined Xenia stores (`xenia_events.rs`): mission id to store to journal seq.
@@ -492,6 +506,8 @@ pub struct Engine {
     pub(crate) toolless: Mutex<HashSet<String>>,
     /// Tool-less handoffs that are forge readers (`specs/135` §14.7), by handoff id, with the review copy they may read.
     pub(crate) forge_reads: Mutex<HashMap<String, PathBuf>>,
+    /// `ask_family` seats (`specs/135` §21, A8-S1b), by handoff id: the staged copy their first launch may read and the ask's budget.
+    pub(crate) ask_seats: Mutex<HashMap<String, std::sync::Arc<crate::ask_seat::AskSeat>>>,
     /// The operator prompt behind each operator-rooted task (by `<mission id>/<task id>`), for the artifact prompt log (`specs/070` §3). Tasks a timer, a host or another agent started have none.
     pub(crate) operator_prompts: Mutex<HashMap<String, String>>,
     /// Tasks raised by a host agent (`specs/062` §6.3, §7), by `<mission id>/<task id>`: every span of one, dispatched or not, runs
@@ -644,8 +660,12 @@ pub(crate) struct SpanCtx {
     pub(crate) forge_read: Option<PathBuf>,
     /// Set by `run_harness` when the read tools were given: what the gate and the watchdog hold the seat to.
     pub(crate) forge: Option<crate::forge_tools::ForgeSeat>,
+    /// An `ask_family` seat's context (`specs/135` §21, A8-S1b): its staged copy, `tools` as asked, and the ask's budget ledger.
+    pub(crate) ask: Option<std::sync::Arc<crate::ask_seat::AskSeat>>,
     /// This span belongs to a host-originated task: no writes, no commands, no timers, no settings, no connectors.
     pub(crate) readonly: bool,
+    /// The span's lowered ceiling could not be put on record (`specs/058` §24.19 rule 2): every further effect is denied.
+    pub(crate) ceiling_unverified: bool,
     /// A harness was already tried for this span (and failed for a reason that is not a spent quota, so the pool does not know).
     pub(crate) harness_tried: std::sync::atomic::AtomicBool,
     /// The Claude seat (endpoint id) the harness is being tried on, so the connector evidence and the "gate not verified" fallback are
@@ -757,7 +777,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn span_ctx(&self, m: &Arc<MissionState>, task_id: &str, span_id: &str, depth: u32, span: Span, handoff: &HandoffEnvelope, manifest: AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, history: &[Turn], tier: String, family: String, thinking: u32) -> SpanCtx {
         let seat_readonly = self.readonly_handoffs.lock().unwrap().contains(&readonly_key(&m.id, &handoff.handoff_id));
-        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, investigate_in: None, investigation: None, plan: None }
+        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, ceiling_unverified: false, investigate_in: None, investigation: None, plan: None }
     }
 
     /// The CLI's own tools a carrier could give this span: the ceiling of what a launch may hold natively. A Builder's is the standard set of
@@ -781,7 +801,7 @@ impl Engine {
             }
         }
         // A forge reader's read list (a council seat is tool-less otherwise).
-        if sc.forge_read.is_some() {
+        if sc.forge_read.is_some() || sc.ask.as_ref().is_some_and(|a| a.may_read()) {
             for h in ["claude", "agy"] {
                 out.extend(crate::forge_tools::read_list(&self.settings.forge_tools, h));
             }
@@ -843,7 +863,7 @@ impl Engine {
         for c in &connectors {
             inventory = inventory.with_connector(c);
         }
-        want.mode = crate::plan::Mode { readonly: sc.readonly, toolless: sc.toolless, forge: sc.forge.is_some() || sc.forge_read.is_some(), granted: self.grant.get().is_some(), builder: builds(&sc.manifest) };
+        want.mode = crate::plan::Mode { readonly: sc.readonly, toolless: sc.toolless, forge: sc.forge.is_some() || sc.forge_read.is_some() || sc.ask.as_ref().is_some_and(|a| a.may_read()), granted: self.grant.get().is_some(), builder: builds(&sc.manifest) };
         // E3-1 item 6: the Claude account connectors, by exact tool name from the verified account inventory, bound at evaluation.
         // The seat is the one this span is being tried on, or the one its route resolves to now: evidence is never pooled across seats.
         let seat = sc.connector_seat.lock().unwrap().clone().or_else(|| self.route_harness(sc).map(|e| e.id));
@@ -1180,6 +1200,12 @@ fn timer_def() -> ToolDef {
 }
 
 impl Engine {
+    /// What the app's one writer is handed for a `setting` apply (`specs/138b` §20.5).
+    pub(crate) fn ratify_commit(&self) -> crate::service::app_ratify::Commit {
+        let (wait, fs) = self.ratify_io.lock().unwrap().clone();
+        crate::service::app_ratify::Commit { wait, settle: self.ratify_settle.clone(), fs, engine: None, reloaded: Default::default(), bind: None, close: None, closed: Default::default() }
+    }
+
     pub fn is_interactive(&self, role: &str) -> bool {
         if self.is_forbidden(role) {
             return false;
@@ -1473,6 +1499,10 @@ impl Engine {
             let readonly = self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id));
             let ceiling = parent.as_ref().map(|p| p.ceiling()).unwrap_or(delphi_core::provenance::Tier::L5);
             let mut created = EventEnvelope::new(&m.id, "task.created", json!({"prompt": prompt, "target": target, "bundle_agent": bundle_agent, "source": if operator_task { "operator" } else if readonly { "host" } else if from_handoff { "handoff" } else { "timer" }, "ceiling": ceiling.as_str(), "readonly": readonly}));
+            // `specs/058` §24.19 rule 4: the attended chat turn's policy scope is on record, so a turn resumed after a restart keeps it.
+            if self.attended_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id)) {
+                created.payload["attended"] = json!(true);
+            }
             if let Some(by) = &by {
                 created.payload["by"] = json!(by);
             }
@@ -1697,6 +1727,9 @@ impl Engine {
             let mut stamps_unused = Vec::new();
             // What lowered the ceiling, for the `span.taint` event below: a library claim opened here, or another pointer.
             let mut claim_lowered = false;
+            // `specs/058` §24.15 item 4: the trusted planner (the orchestrator's attended chat turn). Its pointers are read on a scratch
+            // span; what it is then given lowers its span below (`planner_inputs::withhold`), and the rest is held for the reader.
+            let planner = fresh && handoff.parent_span_id == "operator" && self.attended_turn(m, task_id, &sc.role, sc.depth);
             for p in &handoff.context_pointers {
                 // A library claim opens in a tainted, read-only span: its text is someone's statement, never trusted.
                 if p.uri.starts_with(crate::library::claims::POINTER_PREFIX) && sc.readonly {
@@ -1722,17 +1755,37 @@ impl Engine {
                     slices.push(ContextSlice { label: p.uri.clone(), tier: "L3".into(), text });
                     continue;
                 }
+                // `specs/116` §5 item 7 and AC-16: a finding reaches another agent as the path alone. The pointer stays in the first prompt as
+                // a path; its text is never inlined here, whatever it was stored at. The agent opens it with its own `read_file`, which labels it.
+                if crate::finding_record::is_finding_pointer(&p.uri) {
+                    slices.push(ContextSlice { label: p.uri.clone(), tier: "pointer".into(), text: "(a finding: a path only; open it with read_file to read it, labelled `agent finding, not validated`)".into() });
+                    continue;
+                }
                 let resolved = {
                     let mut idx = m.index.lock().unwrap();
                     let now = self.now();
-                    let mut ctx = ToolCtx { guard: &sc.guard, span: &mut sc.span, index: &mut idx, rules: &self.rules, probe: &*self.probe, role: &sc.role, mission_id: &m.id, now_rfc3339: &now, stamps: vec![], events: vec![], held_by_default: crate::retrieval::held_for(self.settings.taint_table, &sc.role, &sc.manifest.write, &sc.manifest.execute) };
-                    let r = tools::read_pointer(&mut ctx, &p.uri);
+                    let mut scratch = sc.span.clone();
+                    let span = if planner { &mut scratch } else { &mut sc.span };
+                    let mut ctx = ToolCtx { guard: &sc.guard, span, index: &mut idx, rules: &self.rules, probe: &*self.probe, role: &sc.role, mission_id: &m.id, now_rfc3339: &now, stamps: vec![], events: vec![], held_by_default: crate::retrieval::held_for(self.settings.taint_table, &sc.role, &sc.manifest.write, &sc.manifest.execute) };
+                    // `specs/135` §21 item 3 (A8-S1b): a pointer of an `ask_family` seat whose copy was staged is cut from its bytes at the
+                    // pinned commit, taken (and redacted) when the copy was staged; the live tree is not read again.
+                    // A seat with a staged copy never reads a pointer live: one missing from the pinned map (a secret-listed path, or one
+                    // not staged) is refused (P2-2 of the #1351 review).
+                    let logical = p.uri.split_once("#L").map_or(p.uri.as_str(), |(path, _)| path);
+                    let staged = sc.ask.as_ref().filter(|a| a.root.is_some());
+                    let r = match (sc.ask.as_ref().and_then(|a| a.pinned_pointer(logical)), staged) {
+                        (Some(bytes), _) => tools::pinned_pointer(&mut ctx, &p.uri, bytes, sc.ask.as_ref().and_then(|a| a.pinned["head"].as_str())),
+                        (None, Some(_)) => Err("this pointer was not taken at the pinned commit when the copy was staged, and a staged seat never reads the live tree".to_string()),
+                        (None, None) => tools::read_pointer(&mut ctx, &p.uri),
+                    };
                     stamps_unused.append(&mut ctx.stamps);
                     r
                 };
                 match resolved {
                     // What a distill span reads has been through the redactor and the step 8 scan's masks first.
-                    Ok((text, tier)) => slices.push(ContextSlice { label: p.uri.clone(), tier: tier.as_str().into(), text: if handoff.distill.is_some() { self.secrets.redact(&crate::distill::mask(&self.ws.dir, &text)) } else { text } }),
+                    // `specs/135` §21 item 3 (A8-S1a): a tool-less seat's pointer excerpts (an `ask_family` or foreign Panel seat's, bound
+                    // for another provider) pass the redactor too.
+                    Ok((text, tier)) => slices.push(ContextSlice { label: p.uri.clone(), tier: tier.as_str().into(), text: if handoff.distill.is_some() { self.secrets.redact(&crate::distill::mask(&self.ws.dir, &text)) } else if sc.toolless { self.secrets.redact(&text) } else { text } }),
                     Err(e) => slices.push(ContextSlice { label: p.uri.clone(), tier: "unavailable".into(), text: format!("(could not be read: {})", e) }),
                 }
             }
@@ -1840,8 +1893,13 @@ impl Engine {
                 }
             }
             // The operator's answers to decisions that were raised: told once to the role that raised them and once to the orchestrator.
-            if let Some((ids, text)) = m.replay().ok().and_then(|events| crate::decision_raised::undelivered(&events, &sc.role)) {
-                slices.push(ContextSlice { label: "@runtime/decision-answers".into(), tier: "L5".into(), text });
+            if let Some((ids, text, own)) = m.replay().ok().and_then(|events| crate::decision_raised::undelivered_split(&events, &sc.role)) {
+                if planner {
+                    slices.push(ContextSlice { label: "@runtime/decision-answers".into(), tier: "L5".into(), text: own });
+                    slices.push(ContextSlice { label: crate::planner_inputs::DECISION_TITLES.into(), tier: "L5".into(), text });
+                } else {
+                    slices.push(ContextSlice { label: "@runtime/decision-answers".into(), tier: "L5".into(), text });
+                }
                 for id in ids {
                     m.append(sc.ev("decision.delivered", json!({"id": id, "to": sc.role}))).await?;
                 }
@@ -1863,6 +1921,21 @@ impl Engine {
                     let ec = &self.exec.cfg;
                     slices.push(ContextSlice { label: "@runtime/workspace".into(), tier: "L3".into(), text: crate::loopctl::workspace_slice(w, ec.test_command.as_deref(), ec.check_command.as_deref(), &std::env::var("PATH").unwrap_or_default()) });
                 }
+            }
+            // `specs/058` §24.15 item 4 (E4-S2 part 2a): the trusted planner is given the closed list only; the rest becomes Delphi
+            // pointers held for the talk-only reader, and the turn's recorded input set names each input by class and tier.
+            if planner {
+                let plan = crate::planner_inputs::withhold(&handoff.conversation, before, std::mem::take(&mut slices));
+                for s in &plan.slices {
+                    if let Some(t) = delphi_core::provenance::Tier::parse(&s.tier) {
+                        sc.span.observe_input(t);
+                    }
+                }
+                if let Some(hold) = self.talk_holds.lock().unwrap().get_mut(&readonly_key(&m.id, task_id)) {
+                    hold.held.extend(plan.held.into_iter().map(|w| crate::turn_retrieval::Held { id: w.id, tier: w.tier, text: w.text, hit: None }));
+                }
+                slices = plan.slices;
+                m.append(sc.ev(crate::planner_inputs::EVENT, plan.record)).await?;
             }
             if sc.span.ceiling() != before {
                 m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": if claim_lowered { "library claim" } else { "context pointers" }}))).await?;
@@ -1911,6 +1984,8 @@ impl Engine {
             // tried by the family's API endpoints; and the other way round when every API endpoint is down.
             let mut harness_tried = false;
             let mut harness_result: Option<Result<String, Escalate>> = None;
+            // An `ask_family` seat's stalled endpoint whose next endpoint (089 §17) was skipped for being outside the family's list (P2-3).
+            let mut ask_failover_from: Option<String> = None;
             // A distill span never runs in a subscription CLI: that CLI has tools of its own that the narrowed guard does not govern.
             if let Some(hep) = if setup_error.is_none() && handoff.distill.is_none() { self.route_harness(&sc) } else { None } {
                 harness_tried = true;
@@ -1971,6 +2046,9 @@ impl Engine {
                             if let Some(model) = f.stalled.clone() {
                                 let left = self.seat_deadlines.lock().unwrap().get(&handoff.handoff_id).map(|d| d.saturating_duration_since(std::time::Instant::now()));
                                 let next = self.route_harness_after(&sc, &hep.id, &model);
+                                if next.is_none() && sc.ask.is_some() {
+                                    ask_failover_from = Some(hep.id.clone());
+                                }
                                 if let (Some(next), true) = (next, left.is_none_or(|l| l >= crate::harness_run::RETRY_MIN_REMAINING)) {
                                     self.pool.record_stall(&hep.id, &model, STALL_COOLDOWN_SECS);
                                     m.append(sc.ev("harness.fallback", json!({"from": hep.id, "to": next.id, "cause": "no_first_event", "attempt": 3, "cooldown_secs": STALL_COOLDOWN_SECS, "reason": self.secrets.redact(&f.reason).chars().take(200).collect::<String>()}))).await?;
@@ -1983,10 +2061,19 @@ impl Engine {
                 }
                 match first {
                     Ok(text) => harness_result = Some(Ok(text)),
-                    Err(f) if f.retryable && self.has_api_route(&sc) => {
+                    Err(f) if f.retryable && self.has_api_route(&sc) && self.api_route_in_ask_family(&sc) => {
                         m.append(sc.ev("harness.fallback", json!({"from": hep.id, "to": "api", "reason": self.secrets.redact(&f.reason)}))).await?;
                     }
                     Err(f) => harness_result = Some(Err(Escalate(f.reason))),
+                }
+            }
+            // An `ask_family` seat's refusals: a route that picked another family's CLI (P1-2 of the #1351 review: no CLI starts, the
+            // family's own API endpoint may still serve it, with none the outcome says why) and a skipped next endpoint (P2-3). One
+            // out-of-line await for both: this future is deep in the stack.
+            let route_check = !harness_tried && sc.ask.is_some() && setup_error.is_none() && handoff.distill.is_none();
+            if route_check || ask_failover_from.is_some() {
+                if let Some(why) = Box::pin(self.ask_refusals(&sc, ask_failover_from.take(), route_check)).await? {
+                    harness_result = Some(Err(Escalate(why)));
                 }
             }
             // A help task's span is capped in tokens on the API path too (`specs/062` §6.5 item 4); other spans keep their turn budget.
@@ -2061,7 +2148,8 @@ impl Engine {
                 }
                 let turn_index = history.len() as u32 + 1;
                 let sent = self.context_view(&mut sc, &history, turn_index).await?;
-                let (done, ep, model_id) = match self.model_turn(&sc, &ipr, (&history, sent.as_deref()), &defs, turn_index, interruptions).await? {
+                // Boxed: the turn's future is large, and this span future is polled deep in the stack (a child span runs inside a parent's).
+                let (done, ep, model_id) = match Box::pin(self.model_turn(&sc, &ipr, (&history, sent.as_deref()), &defs, turn_index, interruptions)).await? {
                     Ok(t) => t,
                     Err(esc) => {
                         // A harness cannot resume a span: it starts from the first prompt. So the API -> harness fallback is only
@@ -2189,7 +2277,16 @@ impl Engine {
             // The seat receipts of the span's API turns (a harness seat wrote its own when it ended).
             let receipts = sc.seats.lock().unwrap().take_api_receipts(&sc.span_id, &self.family_table(), if matches!(status, Status::Done) { "ok" } else { "error" });
             for (ep_id, r) in receipts {
-                let mut e = sc.ev(crate::seat::RECEIPT_KIND, r.to_value());
+                let mut v = r.to_value();
+                // `specs/135` §21 items 4 and 5: an `ask_family` seat's API attempt (089 §17's last step) records `tools` as run (an API
+                // seat never reads) and the pinned IDs, as a harness attempt's receipt does; its served model is checked like any other.
+                if let Some(a) = &sc.ask {
+                    let label = a.label(false);
+                    v["tools"] = json!(label);
+                    v["pinned"] = a.pinned.clone();
+                    a.note_launch(label);
+                }
+                let mut e = sc.ev(crate::seat::RECEIPT_KIND, v);
                 e.endpoint_id = Some(ep_id);
                 m.append(e).await?;
             }
@@ -2526,6 +2623,25 @@ impl Engine {
                 let body_bytes = serde_json::to_vec(&compiled.body).map(|b| b.len()).unwrap_or(0) as u64;
                 let system_bytes = serde_json::to_vec(delphi_adapter::system_of(ep, &compiled.body)).map(|b| b.len()).unwrap_or(0) as u64;
                 let amount = price.worst_case_micro(body_bytes, system_bytes, max_tokens);
+                // `specs/135` §21 item 4: an `ask_family` seat on the API route (089 §17's last step) reserves each turn's bound from the
+                // ask's ledger too: the request's bytes as tokens plus the turn's `max_tokens`. Without it the turn is not sent.
+                // Failover stays within the family (§21 item 4): an API endpoint of another family never serves an ask seat's turn.
+                if let Some(a) = sc.ask.as_ref().filter(|a| !a.endpoint_ok(&ep.id)) {
+                    return Ok(Err(Escalate(ask_foreign_reason(a, ep))));
+                }
+                let ask_attempt = match &sc.ask {
+                    None => None,
+                    Some(a) => match crate::ask_seat::Attempt::launch(&a.ledger, body_bytes, max_tokens) {
+                        Ok(t) => {
+                            sc.m.append(sc.agent_ev("ask.reserve", json!({"stage": "api_turn", "bound": t.launch_bound(), "left": a.ledger.left(), "turn_index": turn_index}), ep, &model_id)).await?;
+                            Some(t)
+                        }
+                        Err(why) => {
+                            sc.m.append(sc.agent_ev("ask.budget", json!({"stage": "api_turn", "reason": why, "left": a.ledger.left(), "turn_index": turn_index}), ep, &model_id)).await?;
+                            return Ok(Err(Escalate(why)));
+                        }
+                    },
+                };
 
                 // Reserve before dispatch; the gate makes parallel spans see each other's reservations.
                 let rid = {
@@ -2571,6 +2687,10 @@ impl Engine {
                     }
                 };
                 let result = self.model.call(ep, &model_id, &compiled, &mut on_event).await;
+                if let (Some(t), Ok(done)) = (ask_attempt, &result) {
+                    let u = &done.usage;
+                    t.finish(Some(u.input_tokens + u.cache_read_tokens + u.cache_write_tokens + u.output_tokens + u.thinking_tokens));
+                }
                 match result {
                     Ok(done) => {
                         let payload = done.usage.to_payload_for(delphi_adapter::provider_for(ep), Some(&price), amount as f64 / 1e6, Some(rid.clone()), "ok", "reported");
@@ -2905,13 +3025,40 @@ impl Engine {
     }
 
     /// The harness endpoint the resolver would use for this span now, if its pick is one (and needs no confirmation).
+    /// An `ask_family` seat is never routed to an endpoint outside its family's ratified endpoint list (`Config::endpoints_for`; `specs/135` §21 item 4; P1-2
+    /// of the #1351 review): [`Self::ask_foreign_harness`] says why when that is all the route had.
     pub(crate) fn route_harness(&self, sc: &SpanCtx) -> Option<Endpoint> {
+        self.route_harness_any(sc).filter(|e| sc.ask.as_ref().is_none_or(|a| a.endpoint_ok(&e.id)))
+    }
+
+    fn route_harness_any(&self, sc: &SpanCtx) -> Option<Endpoint> {
         let cfg = self.cfg.get();
         let route = resolve_route(&cfg, &self.pool.snapshot(), (self.clock_unix)(), &self.route_request(sc, false));
         if route.needs_confirmation() {
             return None;
         }
         route.key().and_then(|k| cfg.endpoint(&k.endpoint_id)).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness).cloned()
+    }
+
+    /// For an `ask_family` seat whose route picks a harness endpoint outside its family's ratified endpoint list: why no CLI starts.
+    pub(crate) fn ask_foreign_harness(&self, sc: &SpanCtx) -> Option<String> {
+        let a = sc.ask.as_ref()?;
+        self.route_harness_any(sc).filter(|e| !a.endpoint_ok(&e.id)).map(|e| ask_foreign_reason(a, &e))
+    }
+
+    /// An `ask_family` seat whose harness route (`route_check`) is another family's endpoint: the `ask.refused` event, and the reason the
+    /// span ends with when no API endpoint of the family can serve it (`None` when the route is fine or the family's API route takes over).
+    /// `failover_from`: the stalled endpoint whose next endpoint was skipped (one `ask.refused` event of stage `failover`).
+    async fn ask_refusals(&self, sc: &SpanCtx, failover_from: Option<String>, route_check: bool) -> Result<Option<String>, EngineError> {
+        if let Some(from) = failover_from {
+            sc.m.append(sc.ev("ask.refused", ask_refused("failover", &from, "no other endpoint of the family's ratified endpoint list can take the stalled seat; another family's CLI is never started"))).await?;
+        }
+        if !route_check {
+            return Ok(None);
+        }
+        let Some(why) = self.ask_foreign_harness(sc) else { return Ok(None) };
+        sc.m.append(sc.ev("ask.refused", ask_refused("route", "", &why))).await?;
+        Ok((!(self.has_api_route(sc) && self.api_route_in_ask_family(sc))).then_some(why))
     }
 
     /// The harness endpoint this span would take if the pair `(endpoint_id, model_id)` were cooling down: the family's next endpoint in
@@ -2925,7 +3072,15 @@ impl Engine {
         if route.needs_confirmation() {
             return None;
         }
-        route.key().and_then(|k| cfg.endpoint(&k.endpoint_id)).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness && e.id != endpoint_id).cloned()
+        route.key().and_then(|k| cfg.endpoint(&k.endpoint_id)).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness && e.id != endpoint_id && sc.ask.as_ref().is_none_or(|a| a.endpoint_ok(&e.id))).cloned()
+    }
+
+    /// For an `ask_family` seat, whether the API route this span would take is an endpoint of the seat's family (`specs/135` §21 item 4:
+    /// failover stays within the family). Always true for any other span.
+    pub(crate) fn api_route_in_ask_family(&self, sc: &SpanCtx) -> bool {
+        let Some(a) = &sc.ask else { return true };
+        let cfg = self.cfg.get();
+        resolve_route(&cfg, &self.pool.snapshot(), (self.clock_unix)(), &self.route_request(sc, true)).key().is_some_and(|k| a.endpoint_ok(&k.endpoint_id))
     }
 
     /// Is there an API pair that can serve this span turn by turn right now?
@@ -3145,6 +3300,11 @@ impl Engine {
     /// that has read a `noted` entry (text a host or the web left in the knowledge base) is refused every tool, `dispatch` included, for
     /// the rest of the span; the check is on the result of every tool, so a path added later is covered without being named here.
     pub(crate) async fn exec_tool(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, name: &str, args: &Value, rec: &Option<Arc<Recovered>>) -> Result<tools::ToolResult, EngineError> {
+        // `specs/058` §24.19 rule 2: every effect is checked against the span's ceiling when it starts (below, and in each tool's own
+        // gate); one whose ceiling could not be recorded and verified is denied, whatever tier was last recorded.
+        if sc.ceiling_unverified {
+            return Ok(tool_result_error(crate::planner_inputs::UNVERIFIED));
+        }
         if sc.read_noted {
             return Ok(tool_result_error(crate::host_noted::READ_REFUSAL));
         }
@@ -3316,7 +3476,9 @@ impl Engine {
             let mut idx = sc.m.index.lock().unwrap();
             let now = self.now();
             let mut ctx = ToolCtx { guard: &sc.guard, span: &mut sc.span, index: &mut idx, rules: &self.rules, probe: &*self.probe, role: &sc.role, mission_id: &sc.m.id, now_rfc3339: &now, stamps: vec![], events: vec![], held_by_default: crate::retrieval::held_for(self.settings.taint_table, &sc.role, &sc.manifest.write, &sc.manifest.execute) };
+            sc.m.set_journal_who(Some((sc.task_id.clone(), sc.span_id.clone(), sc.role.clone())));
             let r = self.tools.run(&mut ctx, name, args);
+            sc.m.set_journal_who(None);
             (r, std::mem::take(&mut ctx.stamps), std::mem::take(&mut ctx.events))
         };
         // A raised decision gets its id and meets the mission's limit here, against the log (`decision_raised::admit`).
@@ -3373,7 +3535,7 @@ impl Engine {
             }
         }
         self.log_artifact_prompts(sc, name, &stamps, &result.content);
-        let mut events: Vec<EventEnvelope> = stamps.iter().map(|s| sc.ev("provenance.stamp", delphi_core::provenance::Index::stamp_payload(s.zone, &s.path, &s.blake3, s.tier))).collect();
+        let mut events: Vec<EventEnvelope> = stamps.iter().filter(|s| !s.logged).map(|s| sc.ev("provenance.stamp", delphi_core::provenance::Index::stamp_payload(s.zone, &s.path, &s.blake3, s.tier))).collect();
         events.extend(asked.into_iter().map(|(kind, payload)| sc.ev(&kind, payload)));
         if sc.span.ceiling() != before {
             // The notice of a later tainted write names what tainted the span; a tool that did not say what it read is named itself.
@@ -3871,7 +4033,7 @@ impl Engine {
                 // Spec 103 M4: remember which mission this card belongs to (a card record names only its task), so the relay's card list and
                 // its answer find a mark kept under the mission. It records an id pair and nothing from the card.
                 crate::private_read::note_card_raised(&id, &who.m.id);
-                let mut p = raised.event_payload();
+                let mut p = self.broker.card(raised);
                 if let Some(prev) = &reraised_from {
                     p["reraised_from"] = json!(prev);
                 }
@@ -3888,7 +4050,12 @@ impl Engine {
                 Resolution::TimedOut => "timeout".to_string(),
                 _ => answered_by.unwrap_or_else(|| "console".to_string()),
             };
-            who.m.append(ev("approval.resolved", resolution.event_payload(&id, &by))).await?;
+            let mut resolved = resolution.event_payload(&id, &by);
+            // An answer that went through the approval gate carries its origin record (operator, client, origin, ids; no secret).
+            if let Some(origin) = self.broker.take_origin(&id) {
+                resolved["origin"] = origin;
+            }
+            who.m.append(ev("approval.resolved", resolved)).await?;
             if matches!(resolution, Resolution::Approved { .. }) {
                 crate::bundle_cited::emit(who.m, who.task_id, "approval").await?;
             }
@@ -3921,6 +4088,11 @@ impl Engine {
         use crate::timers::{relative, NewTimer};
         let now = (self.clock_unix)();
         let at = |t: i64| delphi_core::time::format_unix_millis(t, 0).replace(".000Z", "Z");
+        // `specs/058` §24.19 rule 4(a): the orchestrator's attended chat turn below the acting threshold neither creates nor changes a
+        // timer. Other spans keep `main`'s rule: the timer carries the ceiling it was set at.
+        if matches!(args["action"].as_str(), Some("set" | "cancel")) && sc.span.ceiling() < crate::session::ACTING_THRESHOLD && self.rule4_scope(sc) {
+            return Ok(tool_result_error(crate::planner_inputs::tainted_refusal("a timer", sc.span.ceiling())));
+        }
         match args["action"].as_str() {
             Some("set") => {
                 let at_unix = match args["at"].as_str() {
@@ -3967,20 +4139,67 @@ impl Engine {
 
     async fn exec_dispatch(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, args: &Value, rec: &Option<Arc<Recovered>>) -> Result<tools::ToolResult, EngineError> {
         let (result, child) = self.dispatch_child(sc, call_id, args, rec).await?;
-        if let Some((ceiling, status)) = child {
-            // What the child read is now in the parent's context: the parent inherits the child's taint.
-            if sc.span.observe_input_from(ceiling, &format!("the result of the dispatched {}", args["role"].as_str().unwrap_or("agent"))) {
+        let Some((ceiling, status, role)) = child else { return Ok(result) };
+        if let NodeStatus::Escalated(r) = &status {
+            sc.child_escalation = Some(format!("the dispatched `{role}` halted: {r}"));
+        }
+        // What the child read is now in the parent's context: the parent inherits the child's taint. A resumed child whose start
+        // recorded no ceiling is read as `L0` (`recovery`).
+        let lowered = sc.span.observe_input_from(ceiling, &format!("the result of the dispatched {role}"));
+        if !self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth) {
+            if lowered {
                 sc.m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": "dispatch result"}))).await?;
             }
-            if let NodeStatus::Escalated(r) = status {
-                sc.child_escalation = Some(format!("the dispatched `{}` halted: {}", args["role"].as_str().unwrap_or("agent"), r));
-            }
+            return Ok(result);
         }
-        Ok(result)
+        // `specs/058` §24.19 rules 1 and 2 (E6-S1): the trusted planner gets the result as labelled data at whatever tier, and the
+        // lowered ceiling is on record before the text is returned, so before it is in any request. If the record cannot be written,
+        // the text is not delivered and every further effect of the turn is denied (`exec_tool`).
+        if let Err(e) = self.record_admission(sc, &role, ceiling, lowered).await {
+            sc.ceiling_unverified = true;
+            delphi_core::elog::warn("engine", "planner_admission", &e.to_string(), json!({"mission": sc.m.id, "task": sc.task_id, "role": role}));
+            return Ok(tool_result_error(crate::planner_inputs::NOT_DELIVERED));
+        }
+        #[cfg(test)]
+        if let Some(crate::planner_inputs::seam::Act::Pause(reached, go)) = crate::planner_inputs::seam::peek(&self.ws.dir) {
+            reached.notify_one();
+            go.notified().await;
+        }
+        Ok(tools::ToolResult { content: crate::planner_inputs::labelled(&role, ceiling, &result.content), is_error: result.is_error })
+    }
+
+    /// Whether `specs/058` §24.19 rule 4 governs this span: the orchestrator's attended chat turn, including one resumed after a restart
+    /// (the in-memory mark is gone, so the `attended` its `task.created` recorded decides). A depth-0 orchestrator span whose log cannot be
+    /// read is treated as in scope: its scope cannot be verified, so it fails closed.
+    pub(crate) fn rule4_scope(&self, sc: &SpanCtx) -> bool {
+        if self.attended_turn(&sc.m, &sc.task_id, &sc.role, sc.depth) {
+            return true;
+        }
+        if sc.depth != 0 || sc.role != "orchestrator" {
+            return false;
+        }
+        match sc.m.replay() {
+            Ok(events) => events.iter().any(|e| e.kind == "task.created" && e.task_id.as_deref() == Some(sc.task_id.as_str()) && e.payload["attended"] == true),
+            Err(_) => true,
+        }
+    }
+
+    /// The trusted planner's admission records: the turn's lowered ceiling first, then the admission and the input record.
+    async fn record_admission(&self, sc: &SpanCtx, role: &str, tier: delphi_core::provenance::Tier, lowered: bool) -> Result<(), EngineError> {
+        #[cfg(test)]
+        if matches!(crate::planner_inputs::seam::peek(&self.ws.dir), Some(crate::planner_inputs::seam::Act::FailRecord)) {
+            return Err(EngineError::Invalid("the ceiling record could not be written (test seam)".into()));
+        }
+        if lowered {
+            sc.m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": "dispatch result"}))).await?;
+        }
+        sc.m.append(sc.ev(crate::planner_inputs::ADMISSION, crate::planner_inputs::admission(role, tier))).await?;
+        sc.m.append(sc.ev(crate::planner_inputs::EVENT, crate::planner_inputs::child_record(role, tier))).await?;
+        Ok(())
     }
 
     /// Run (or recover) the child; returns its report and, if a child ran, its final ceiling and status.
-    async fn dispatch_child(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, args: &Value, rec: &Option<Arc<Recovered>>) -> Result<(tools::ToolResult, Option<(delphi_core::provenance::Tier, NodeStatus)>), EngineError> {
+    async fn dispatch_child(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, args: &Value, rec: &Option<Arc<Recovered>>) -> Result<(tools::ToolResult, Option<(delphi_core::provenance::Tier, NodeStatus, String)>), EngineError> {
         // Resuming: this call may already have a child (finished, or still running when the daemon stopped).
         if let Some(rec) = rec {
             if let Some(child) = rec.spans.get(&sc.span_id).and_then(|p| p.dispatches.get(call_id)).and_then(|id| rec.spans.get(id)) {
@@ -3991,9 +4210,9 @@ impl Engine {
                             Status::Done => NodeStatus::Done,
                             Status::Escalated(r) => NodeStatus::Escalated(r.clone()),
                         };
-                        Ok((Self::dispatch_result(&child.role, &st, &out.text), Some((out.ceiling, st))))
+                        Ok((Self::dispatch_result(&child.role, &st, &out.text), Some((out.ceiling, st, child.role.clone()))))
                     }
-                    done => Ok((Self::dispatch_result(&child.role, done, &child.last_text()), Some((child.ceiling, done.clone())))),
+                    done => Ok((Self::dispatch_result(&child.role, done, &child.last_text()), Some((child.ceiling, done.clone(), child.role.clone())))),
                 };
             }
         }
@@ -4139,8 +4358,24 @@ impl Engine {
             Status::Done => NodeStatus::Done,
             Status::Escalated(r) => NodeStatus::Escalated(r.clone()),
         };
-        Ok((Self::dispatch_result(target, &st, &out.text), Some((out.ceiling, st))))
+        Ok((Self::dispatch_result(target, &st, &out.text), Some((out.ceiling, st, role.to_string()))))
     }
+}
+
+/// The payload of an `ask.refused` event (built out of line: the span futures that emit it are deep in the stack).
+#[inline(never)]
+pub(crate) fn ask_refused(stage: &str, endpoint: &str, reason: &str) -> Value {
+    let mut v = json!({"stage": stage, "reason": reason});
+    if !endpoint.is_empty() {
+        v["endpoint"] = json!(endpoint);
+    }
+    v
+}
+
+/// Why an `ask_family` seat is not served by `ep`: it is not in the family's ratified endpoint list (`Config::endpoints_for`; `specs/135`
+/// §21 item 4: failover stays within the family).
+pub(crate) fn ask_foreign_reason(a: &crate::ask_seat::AskSeat, ep: &Endpoint) -> String {
+    format!("an ask_family seat of family `{}` is not served by endpoint `{}` (family `{}`): it is not in the family's ratified endpoint list ([access] order, then the family's other allowed endpoints), and failover stays within the family", a.family, ep.id, ep.family)
 }
 
 #[cfg(test)]
@@ -7343,6 +7578,31 @@ mod tests {
         assert!(!body["system"].to_string().contains("escalates to the second rung"), "never in the system prompt");
         let done = events_of(&f, "retrieval.done");
         assert_eq!((done.len(), done[0].payload["hits"].clone(), done[0].payload["child"].clone()), (1, json!(1), json!(false)));
+    }
+
+    /// `specs/116` §5 item 7 and AC-16: a handoff whose context pointer names a finding reaches the next agent as the path alone. The
+    /// rendered first prompt holds the pointer and not one word of the finding, whoever the target role is; the agent opens it with
+    /// its own `read_file`.
+    #[tokio::test]
+    async fn spec_116_ac_16_a_finding_pointer_in_a_handoff_is_rendered_as_a_path_and_never_inlined() {
+        for role in ["architect", "red-team", "investigator"] {
+            let f = setup((0..6).map(|_| Step::text("Answered.")).collect(), 5.0, |_| {});
+            let dir = delphi_core::sessions::dir(&f.engine.ws.dir, &f.m.id).join("findings");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("why-the-quollgate-stalls.md"), "---\nkind: finding\nstatus: active\nsource_type: internal_generated\n---\n# Why the quollgate stalls\n\nConclusion (confirmed): the quollgate stalls because the zorblatt lease never renews.\n").unwrap();
+            let m = f.m.id.clone();
+            // Every equivalent spelling of the path is a finding's: none is inlined.
+            let spellings = [format!("missions/{m}/findings/why-the-quollgate-stalls.md"), format!("./missions/{m}/findings/why-the-quollgate-stalls.md"), format!("missions//{m}/findings//why-the-quollgate-stalls.md"), format!("missions/{m}/./findings/why-the-quollgate-stalls.md"), format!("Missions/{m}/Findings/why-the-quollgate-stalls.md"), format!("missions/{m}/findings/why-the-quollgate-stalls.md#L1-L3")];
+            for (n, uri) in spellings.iter().enumerate() {
+                let pointer = crate::handoff::ContextPointer { uri: uri.clone(), heading: String::new(), blake3: String::new(), reason: "an earlier finding".into() };
+                let h = HandoffEnvelope::root(&f.m.id, &format!("t_50{n}"), role, "Continue the quollgate work", vec![pointer]);
+                let out = f.engine.run_span(&f.m, &format!("t_50{n}"), h, None, 0).await.unwrap();
+                assert_eq!(out.status, Status::Done, "{role} {uri}");
+                let user = f.model.requests().last().unwrap().body["messages"][0].to_string();
+                assert!(user.contains(uri.as_str()), "{role}: the pointer is in the first prompt as a path: {user}");
+                assert!(!user.contains("zorblatt") && !user.contains("never renews"), "{role} {uri}: the finding's text is not inlined: {user}");
+            }
+        }
     }
 
     /// `specs/055` §5: an operator's read-write span is handed a library claim as a pointer, never its text. The first request
