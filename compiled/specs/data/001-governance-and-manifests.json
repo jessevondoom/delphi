@@ -346,109 +346,109 @@
     },
     {
       "level": 3,
-      "line": 872,
+      "line": 878,
       "number": null,
       "title": "6H.7 Display"
     },
     {
       "level": 3,
-      "line": 880,
+      "line": 886,
       "number": null,
       "title": "6H.8 Hooks per host, and the end-of-turn and compaction events"
     },
     {
       "level": 3,
-      "line": 900,
+      "line": 906,
       "number": null,
       "title": "6H.9 Authority"
     },
     {
       "level": 3,
-      "line": 933,
+      "line": 939,
       "number": null,
       "title": "6H.10 Dependencies and what is out"
     },
     {
       "level": 3,
-      "line": 946,
+      "line": 952,
       "number": null,
       "title": "6H.11 Simpler alternative considered (GOVERNANCE §2)"
     },
     {
       "level": 3,
-      "line": 957,
+      "line": 980,
       "number": null,
       "title": "6H.12 Decisions (open, with recommendations)"
     },
     {
       "level": 3,
-      "line": 999,
+      "line": 1022,
       "number": null,
       "title": "6H.13 Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 1029,
+      "line": 1052,
       "number": null,
       "title": "6H.14 Slices (each one pull request; H0.5 first)"
     },
     {
       "level": 3,
-      "line": 1045,
+      "line": 1068,
       "number": null,
       "title": "6H.15 Not verified"
     },
     {
       "level": 3,
-      "line": 1113,
+      "line": 1136,
       "number": null,
       "title": "6H.16 Erratum 001-A9-E1 (draft, 2026-12-18)"
     },
     {
       "level": 3,
-      "line": 1220,
+      "line": 1249,
       "number": null,
       "title": "6H.17 Keeping trust despite messaging (draft, 2026-12-18; not built under this erratum)"
     },
     {
       "level": 2,
-      "line": 1281,
+      "line": 1310,
       "number": null,
       "title": "6I. Amendment 001-A10 (approved 2026-12-18): the parity test is a core trait of the red-team"
     },
     {
       "level": 2,
-      "line": 1336,
+      "line": 1365,
       "number": null,
       "title": "6J. Amendment 001-A11 (approved 2026-12-19): one header per message; a role's result is shown in its own voice"
     },
     {
       "level": 3,
-      "line": 1343,
+      "line": 1372,
       "number": null,
       "title": "6J.1 Every insertion and replacement"
     },
     {
       "level": 3,
-      "line": 1359,
+      "line": 1388,
       "number": null,
       "title": "6J.2 Unchanged"
     },
     {
       "level": 3,
-      "line": 1368,
+      "line": 1397,
       "number": null,
       "title": "6J.3 Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1381,
+      "line": 1410,
       "number": null,
       "title": "6J.4 Slice"
     },
     {
       "level": 2,
-      "line": 1385,
+      "line": 1414,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -456,7 +456,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "e47ade8e5fb1f52792e7cb19a03eeef4173dfea2e458633a34a5ce4dd7b3ae87"
+    "sha256": "d907e80b89c7bda1127fb75a53e65dbb6b152cd19f816d750cad91410732d010"
   },
   "source_status_at_hash": {
     "line": {
@@ -469,7 +469,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "e47ade8e5fb1f52792e7cb19a03eeef4173dfea2e458633a34a5ce4dd7b3ae87",
+    "sha256": "d907e80b89c7bda1127fb75a53e65dbb6b152cd19f816d750cad91410732d010",
     "word": "approved"
   },
   "spec": {
