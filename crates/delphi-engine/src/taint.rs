@@ -317,6 +317,12 @@ impl SpawnGate {
                     }
                     let mut st: libc::stat = std::mem::zeroed();
                     if libc::fstat(fd, &mut st) != 0 || st.st_nlink == 0 || waited >= 60_000 {
+                        // the name may have gone just after the release byte was written: read the open descriptor once more before
+                        // denying, so a release that happened is never lost to the unlink that followed it
+                        if libc::pread(fd, (&mut b as *mut u8).cast(), 1, 4) == 1 && b == 1 {
+                            libc::close(fd);
+                            return Ok(());
+                        }
                         libc::close(fd);
                         return Err(std::io::Error::from_raw_os_error(if waited >= 60_000 { libc::ETIMEDOUT } else { libc::EPIPE }));
                     }
@@ -602,7 +608,9 @@ impl Taint {
     /// Decide an unsandboxed launch: write and fsync the ledger line and the record, and set the taint, in one step under the home-wide
     /// lock. When either write fails (or the lock can't be taken) the taint is set anyway and the launch must not happen.
     pub fn begin_launch(self: &Arc<Self>, why: &str) -> Result<LaunchGuard, String> {
-        let id = format!("{}-{}", std::process::id(), NEXT_GATE.fetch_add(1, Ordering::SeqCst));
+        // a random nonce as well as the process id and a counter: a crashed daemon's leftover entry and a reused pid can never share an id
+        let nonce = crate::approval_input::random_hex(8).ok_or_else(|| "no randomness for a launch id, so nothing starts".to_string())?;
+        let id = format!("{}-{}-{nonce}", std::process::id(), NEXT_GATE.fetch_add(1, Ordering::SeqCst));
         let owner = std::process::id() as i32;
         let wrote = self.locked(|st| {
             let line = json!({"event": "launch", "boot": self.boot, "reason": why, "at": now()});
@@ -941,5 +949,19 @@ mod tests {
         }
         drop(a);
         assert!(handle.join().unwrap().is_err(), "a closed channel is a denial");
+    }
+
+    /// Durable pending ids carry a random nonce: two launches of one process never share one, and neither does a restarted process
+    /// that reuses a process id.
+    #[test]
+    fn spec_058_ac_a15_a_pending_launch_ids_carry_a_nonce() {
+        let d = tempfile::tempdir().unwrap();
+        let t = Taint::open_on(d.path(), "b".into());
+        let (a, b) = (t.begin_launch("[exec] one").unwrap(), t.begin_launch("[exec] two").unwrap());
+        assert_ne!(a.id, b.id);
+        assert_eq!(a.id.split('-').count(), 3, "pid, counter and nonce: {}", a.id);
+        assert!(a.id.rsplit('-').next().is_some_and(|n| n.len() == 16 && n.chars().all(|c| c.is_ascii_hexdigit())));
+        let rec = std::fs::read_to_string(t.record_path()).unwrap();
+        assert!(rec.contains(&a.id) && rec.contains(&b.id), "both ids are in the durable record");
     }
 }

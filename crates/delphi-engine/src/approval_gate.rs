@@ -227,6 +227,12 @@ impl Broker {
         m.get(&client_id).map(|s| s.reveal().to_string())
     }
 
+    /// The console connections that hold a session secret (tests find the id of a connection they just gave one).
+    #[cfg(test)]
+    pub fn session_ids(&self) -> Vec<u64> {
+        self.gate.sessions.lock().unwrap().keys().copied().collect()
+    }
+
     /// A headless run's policy, pinned once on its connection before any card is answered: its task and its Amber rules. A second pin,
     /// or an empty task, is refused, so what a `run_policy` allow is matched against cannot change under a running task.
     pub fn pin_run_policy(&self, client_id: u64, pin: RunPin, live: impl Fn(u64) -> bool) -> Result<(), &'static str> {
@@ -318,8 +324,8 @@ impl Broker {
             if !pinned || card.tier != crate::approval::Tier::Amber || terminal_refused(card) || crate::merge_class::console_only(&card.tool, &card.payload).is_some() {
                 return Err(Refusal::ScopeRefused);
             }
-            let instance = self.gate.ledger.instance_of(&card.approval_id).unwrap_or_default();
-            let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance, edit: None, form: Form::BoundAction, evidence };
+            // the instance the run observed, unchanged: a stale one is a different card and the ledger refuses it
+            let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance: a.instance.into(), edit: None, form: Form::BoundAction, evidence };
             let now = Instant::now();
             let token = self.gate.ledger.answer_for(&who, &s, Action::Once, now)?;
             self.gate.ledger.consume_action(&token, &plan_hash_of(card), Action::Once, now)?;

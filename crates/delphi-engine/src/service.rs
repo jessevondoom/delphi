@@ -83,6 +83,9 @@ pub struct EngineService {
     /// Handles to stop the tasks in `running` (`task.cancel`).
     /// By (mission, task): task ids repeat across missions (`t_0001` in each), so the mission is part of the key (`specs/138a` AC-17).
     aborts: Mutex<HashMap<RunKey, tokio::task::AbortHandle>>,
+    /// The console connection that started each run through this daemon (`task.submit`, `build.start`, `council.start`,
+    /// `bundle.distill`), by (mission, task): only that connection may pin a `run_policy` for it (`approval.pin_run_policy`).
+    starters: Mutex<HashMap<RunKey, u64>>,
     /// Handles to stop the Councils and help requests a host session raised (`host.cancel_job`, `specs/098` §19), by (mission, task).
     /// Task ids repeat across missions, so the mission is part of the key.
     host_aborts: Mutex<HashMap<(String, String), tokio::task::AbortHandle>>,
@@ -844,7 +847,7 @@ impl EngineService {
         let _ = engine.research_ask.set(tx);
         // One queue for every research run, under the one limits table (`specs/112` §4 item 6).
         let research_queue = crate::research_jobs::Jobs::with_limits(&engine.settings.research_limits);
-        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), #[cfg(test)]
+        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), starters: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), #[cfg(test)]
             reconcile_pause: Mutex::new(None),
             shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), retrieval_checked: Default::default(), eval_checked: Default::default(), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
             #[cfg(test)]
@@ -5986,6 +5989,20 @@ impl EngineService {
         Ok(json!({"secret": secret}))
     }
 
+    /// Remember which console connection started the run a start call answered for (its mission and task), and pass the answer on.
+    /// Entries of connections that are gone are dropped.
+    fn note_starter(&self, client_id: u64, r: RpcOutcome) -> RpcOutcome {
+        if let Ok(v) = &r {
+            if let (Some(m), Some(t)) = (v["mission_id"].as_str(), v["task_id"].as_str()) {
+                let hub = self.engine.hub.clone();
+                let mut st = self.starters.lock().unwrap();
+                st.retain(|_, c| hub.peer_of(*c).is_some());
+                st.insert((m.to_string(), t.to_string()), client_id);
+            }
+        }
+        r
+    }
+
     /// `approval.pin_run_policy`: a headless run pins the Amber rules it allows and its task, once, on its connection, before it answers
     /// a card; its `run_policy` allows are then matched by the daemon against the exact pending card (`Broker::resolve_run_policy`).
     fn approval_pin_run_policy(&self, p: Value, ctx: CallContext) -> RpcOutcome {
@@ -5995,6 +6012,10 @@ impl EngineService {
         // workspace, and the same task id of another mission is another run
         if mission_id.is_empty() || !self.missions.lock().unwrap().contains_key(&mission_id) {
             return Err(err(code::INVALID_PARAMS, "a policy is pinned to a mission this daemon has open"));
+        }
+        // only the connection that started the run may choose its rules: a console cannot pin a policy for a run it did not start
+        if self.starters.lock().unwrap().get(&(mission_id.clone(), task_id.clone())) != Some(&ctx.client_id) {
+            return Err(Self::refused(Refusal::ScopeRefused));
         }
         let mut rules = Vec::new();
         for r in p["rules"].as_array().into_iter().flatten().take(256) {
@@ -6051,6 +6072,10 @@ impl EngineService {
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
         };
+        // a policy allow is the plain once-only allow, said so: a missing or another `action` is refused before anything resolves
+        if p["action"].as_str() != Some("once") {
+            return Err(Self::refused(Refusal::ActionMismatch));
+        }
         // the card as the run observed it (its plan hash and instance), and the run identity and policy digest the daemon issued
         let asked = Asked { workspace: ws, id, hash, plan_hash: p["plan_hash"].as_str().unwrap_or(""), instance: p["instance"].as_str().unwrap_or("") };
         let by = format!("console-{}", ctx.client_id);
@@ -8176,7 +8201,7 @@ impl Extension for ServiceExt {
                     need_console(&ctx)?;
                     Ok(json!({"paused": true}))
                 })(),
-                "task.submit" => svc.task_submit(params, ctx).await,
+                "task.submit" => { let c = ctx.client_id; let r = svc.task_submit(params, ctx).await; svc.note_starter(c, r) }
                 "session.new" => svc.session_new(params, ctx).await,
                 "session.context" => svc.session_context(params, ctx).await,
                 "session.solo" => svc.session_solo(params, ctx).await,
@@ -8191,7 +8216,7 @@ impl Extension for ServiceExt {
                 "timer.list" => Ok(svc.timers_json()),
                 "timer.set" => svc.timer_set(params, ctx).await,
                 "timer.cancel" => svc.timer_cancel(params, ctx).await,
-                "build.start" => svc.build_start(params, ctx).await,
+                "build.start" => { let c = ctx.client_id; let r = svc.build_start(params, ctx).await; svc.note_starter(c, r) }
                 "build.merge" => svc.build_merge(params, ctx).await,
                 "research.start" => svc.research_start(params, ctx).await,
                 "research.continue" => svc.research_continue(params, ctx).await,
@@ -8288,8 +8313,8 @@ impl Extension for ServiceExt {
                 "digest.act" => svc.digest_act(params, ctx).await,
                 "library.acquire" => svc.library_acquire(ctx).await,
                 "decisions.review" => svc.decisions_review(params, ctx).await,
-                "council.start" => svc.council_start(params, ctx).await,
-                "bundle.distill" => svc.distill_start(params, ctx).await,
+                "council.start" => { let c = ctx.client_id; let r = svc.council_start(params, ctx).await; svc.note_starter(c, r) }
+                "bundle.distill" => { let c = ctx.client_id; let r = svc.distill_start(params, ctx).await; svc.note_starter(c, r) }
                 "private_read.status" => svc.private_read_status(ctx).await,
                 "private_read.clear" => svc.private_read_clear(params, ctx).await,
                 "kb.search" => svc.kb_search(params).await,
@@ -20268,6 +20293,19 @@ mod tests {
         c
     }
 
+    /// A new console connection with its session secret, recorded as the starter of the runs `runs` names (mission, task), as if it had
+    /// started them with `task.submit`.
+    fn starter(svc: &EngineService, engine: &Engine, sock: &std::path::Path, token: &str, runs: &[(&str, &str)]) -> (Client, String) {
+        let before = engine.broker.session_ids();
+        let mut c = console(sock, token);
+        let secret = session_secret(&mut c);
+        let id = engine.broker.session_ids().into_iter().find(|i| !before.contains(i)).expect("the new connection's session");
+        for (m, t) in runs {
+            svc.starters.lock().unwrap().insert((m.to_string(), t.to_string()), id);
+        }
+        (c, secret)
+    }
+
     fn session_secret(c: &mut Client) -> String {
         c.call("approval.session", json!({})).unwrap()["secret"].as_str().unwrap().to_string()
     }
@@ -20552,15 +20590,15 @@ mod tests {
         let (_u, unlisted) = tty_card(&f, T::Amber, "run_command", json!({"argv": ["ls"]}));
         let (_t, trust_card) = tty_card(&f, T::Amber, concat!("raise", "_trust"), json!({"name": "x"}));
         let (_r, red_card) = tty_card(&f, T::Red, "write_file", json!({"path": "b.md"}));
-        let (engine, sock, token) = (f.engine.clone(), s.sock.clone(), s.console.clone());
+        let (engine, sock, token, svc) = (f.engine.clone(), s.sock.clone(), s.console.clone(), s.svc.clone());
         blocking(move || {
             let _l = TTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let mut c = console(&sock, &token);
-            let secret = session_secret(&mut c);
+            // the connection that started the mission's `t_other`
+            let (mut c, secret) = starter(&svc, &engine, &sock, &token, &[("m1", "t_other")]);
             // the run identity and the policy digest the daemon issued at the pin, echoed with the card as observed
             let issued: std::cell::RefCell<Option<Value>> = std::cell::RefCell::new(None);
             let params = |card: &Value, secret: &str, decision: &str| {
-                let mut p = json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "plan_hash": card["plan_hash"], "instance": card["instance"], "decision": decision, "origin": {"kind": "run_policy", "secret": secret}});
+                let mut p = json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "plan_hash": card["plan_hash"], "instance": card["instance"], "decision": decision, "action": "once", "origin": {"kind": "run_policy", "secret": secret}});
                 if let Some(r) = issued.borrow().as_ref() {
                     p["run_id"] = r["run_id"].clone();
                     p["policy_digest"] = r["digest"].clone();
@@ -20577,11 +20615,16 @@ mod tests {
             let pin = |c: &mut Client, mission: &str, task: &str| c.call("approval.pin_run_policy", json!({"mission_id": mission, "task_id": task, "rules": rules}));
             assert!(pin(&mut c, "m1", "").is_err(), "a policy is pinned to a task");
             assert!(pin(&mut c, "no-such-mission", "t_0001").is_err(), "a policy is pinned to a mission the daemon has open");
+            // only the connection that started a run may pin its policy: this one started `t_other`, not `t_0001`, and nobody started
+            // `t_never`
+            for task in ["t_0001", "t_never"] {
+                let (code, reason) = why(pin(&mut c, "m1", task));
+                assert!(code.is_some() && reason.as_deref() == Some("scope_refused"), "{task}: {code:?} {reason:?}");
+            }
             // another mission's task of the same id is another run: a run of mission m2 whose task is also `t_0001` is issued its own
             // identity, and the card of mission m1 task t_0001 is refused to it
             {
-                let mut m2 = console(&sock, &token);
-                let secret_m2 = session_secret(&mut m2);
+                let (mut m2, secret_m2) = starter(&svc, &engine, &sock, &token, &[("m2", "t_0001")]);
                 m2.call("mission.open", json!({"mission_id": "m2"})).unwrap();
                 let run_m2 = pin(&mut m2, "m2", "t_0001").unwrap();
                 assert_eq!((run_m2["mission_id"].as_str(), run_m2["task_id"].as_str()), (Some("m2"), Some("t_0001")));
@@ -20591,22 +20634,22 @@ mod tests {
             }
             let other = pin(&mut c, "m1", "t_other").unwrap();
             *issued.borrow_mut() = Some(other);
-            assert!(pin(&mut c, "m1", "t_0001").is_err(), "pinned once");
             refused(&mut c, params(&card, &secret, "allow"), "scope_refused", &card); // the card is of another task than the pinned one
-            // a second connection pins this run's mission and task
-            let mut c = console(&sock, &token);
-            let secret = session_secret(&mut c);
-            assert!(pin(&mut c, "m1", "t_0001").unwrap()["workspace"] == card["workspace"], "the daemon names the workspace");
-            *issued.borrow_mut() = None;
-            refused(&mut c, params(&card, &secret, "allow"), "scope_refused", &card); // no run id echoed
-            let mut c2 = console(&sock, &token);
-            let secret2 = session_secret(&mut c2);
+            // a second connection started this run, and pins its mission and task
+            let (mut c2, secret2) = starter(&svc, &engine, &sock, &token, &[("m1", "t_0001")]);
             let run2 = pin(&mut c2, "m1", "t_0001").unwrap();
+            assert!(run2["workspace"] == card["workspace"], "the daemon names the workspace");
+            assert!(pin(&mut c2, "m1", "t_0001").is_err(), "pinned once");
+            *issued.borrow_mut() = None;
+            refused(&mut c2, params(&card, &secret2, "allow"), "scope_refused", &card); // no run id echoed
             // a run id issued to another connection is no identity here
             *issued.borrow_mut() = Some(run2.clone());
             refused(&mut c, params(&card, &secret, "allow"), "scope_refused", &card);
             let mut c = c2;
             let secret = secret2;
+            let mut no_action = params(&card, &secret, "allow");
+            no_action.as_object_mut().unwrap().remove("action");
+            refused(&mut c, no_action, "scope_refused", &card); // a policy allow says `once`
             let mut stale = params(&card, &secret, "allow");
             stale["policy_digest"] = json!("0".repeat(64));
             refused(&mut c, stale, "scope_refused", &card); // another policy's digest
@@ -20616,6 +20659,12 @@ mod tests {
             let mut wrong_instance = params(&card, &secret, "allow");
             wrong_instance["instance"] = json!("");
             refused(&mut c, wrong_instance, "scope_refused", &card);
+            // a stale instance (another raising of the card) is refused by the ledger as the daemon forwards it, and the card stays pending
+            let mut stale_instance = params(&card, &secret, "allow");
+            stale_instance["instance"] = json!("a-previous-raising");
+            let (code, reason) = why(c.call("approval.resolve", stale_instance));
+            assert!(code.is_some() && reason.as_deref() == Some("card_replaced"), "{code:?} {reason:?}");
+            assert!(engine.broker.get(card["approval_id"].as_str().unwrap()).is_some(), "the card stays pending");
             refused(&mut c, params(&card, "", "allow"), "unsupported_client", &card);
             refused(&mut c, params(&card, &secret, "allow_similar"), "origin_not_issued", &card);
             refused(&mut c, params(&card, &secret, "allow_session"), "origin_not_issued", &card);
@@ -20676,7 +20725,15 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         drop(g);
-        assert!(tb.clear(crate::approval_input::OriginKind::AppButton).is_ok());
+        let mut cleared = tb.clear(crate::approval_input::OriginKind::AppButton);
+        for _ in 0..100 {
+            if cleared.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            cleared = tb.clear(crate::approval_input::OriginKind::AppButton);
+        }
+        assert!(cleared.is_ok(), "{cleared:?}");
     }
 
     /// A daemon whose one `claude` endpoint is the stand-in Claude CLI running `body` (a git project, roomy seats).

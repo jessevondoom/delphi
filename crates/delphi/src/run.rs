@@ -696,7 +696,10 @@ fn drive(attached: &mut delphi_core::spawn::Attached, opts: &Opts, started: Inst
                     // this connection's own session secret, on the connection that sends the allow.
                     if decision == "allow" {
                         match cmd.call("approval.session", json!({})) {
-                            Ok(s) => params["origin"] = json!({"kind": "run_policy", "secret": s["secret"]}),
+                            Ok(s) => {
+                                params["origin"] = json!({"kind": "run_policy", "secret": s["secret"]});
+                                params["action"] = json!("once");
+                            }
                             Err(_) => {
                                 lost = true;
                                 break;
