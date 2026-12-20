@@ -214,7 +214,12 @@ Not verified, because it needs an organization-managed account: the behavior of 
 
    `main` gives such a span pointers (spec 058 §24.8 P0-1), so this is no loss. On a carrier with no proven terminal completion, a capability is drained only by being validated or disabled.
 5. **Where the hook is proven and the span holds only validated capabilities,** a span at L1 or lower is not refused, **except an attended chat turn of the orchestrator** (rule 6). Delphi's own tools taint the span under spec 145. The hook then answers each native call at the span's lowered ceiling for the rest of the span: a write, a shell command or network access above the ceiling is denied or carded. This is the same hook, and its rules do not change.
-6. **E2's rule for attended chat stays explicit.** In an attended chat turn of the orchestrator, no tool returns text below the acting threshold to the process that holds tools: Delphi's tools return Delphi-written pointers, and the text goes only to the talk-only process (spec 058 §24.13, rule 1, item 3). Taint-rather-than-refuse (E2, rule 2) governs every other span and does not apply to that turn.
+6. **E2's rule for attended chat, as spec 058 §24.19 (058-A12-E6) narrows it.** In an attended chat turn of the orchestrator, no Delphi read tool and no retrieval returns text below the acting threshold to the process that holds tools. They return Delphi-written pointers, and the text goes only to the talk-only process (spec 058 §24.13, rule 1, item 3).
+   - **A child's result is the exception.** It reaches that turn as labelled data, after the turn's ceiling is lowered to the child's tier (spec 058 §24.19 rules 1 and 2; E6-S1).
+   - **A `read_untrusted` answer becomes a second exception when E6-S2 merges.** Until then it stays out of that turn, as on `main`.
+   - When rule 4A is built, it governs both exceptions as it governs any read that drops a span's ceiling.
+
+   Taint-rather-than-refuse (E2, rule 2) governs every other span. (Rule 6 as narrowed by erratum 058-A12-E6, §24.19.9, approved by the operator 2026-12-20 at 6c96ae840: "approve 058-A12-E6 at 6c96ae840 with the Council waiver".)
 7. **Where the hook is not proven** (`agy` and `codex`, unless proven, and a carrier whose record is absent, failed or not current), the launch refusal stays, and below-threshold text is given as Delphi-written pointers. That is the behaviour on `main`.
 8. **A path that bypasses Delphi's tools and hook** (for example a native file read on a carrier without a proven hook) is refused in the same way.
 9. **Friction is solved by a Delphi-owned tool,** which Delphi can see and gate, never by an exemption.
@@ -230,7 +235,8 @@ Not verified, because it needs an organization-managed account: the behavior of 
 - the hook crashing, timing out, returning unparseable output, being disabled or losing the socket each stop the call, in the check and in a launched span;
 - changing the executable's hash, the hook's configuration or the inventory makes the record not current, and the carrier runs as not proven until a new record is made;
 - a below-threshold native read on a carrier without a proven hook is refused with pointers and no error shown;
-- an attended chat turn of the orchestrator never receives below-threshold text in a tool result, on a carrier with a proven hook.
+- an attended chat turn of the orchestrator never receives below-threshold text in a tool result from a Delphi read tool or from retrieval, on a carrier with a proven hook; a child's result reaches it as labelled data, after its ceiling is lowered (spec 058 AC-E6-1, AC-E6-9);
+- from E6-S2: a `read_untrusted` answer reaches it the same way (spec 058 AC-E6-5); before E6-S2, it does not reach that turn.
 - **release test:** a span above the threshold receives a hook `allow` for a shell call, and a below-threshold read is made before the effect starts:
   - on a carrier that validates the epoch, the effect does not start and the bytes are returned;
   - on one that does not validate: if a bound terminal completion arrives within five seconds, the bytes are returned after the re-check under the lock; if none arrives, the read returns pointers; a completion with the wrong call id or process id, or of a non-terminal kind, leaves the grant undrained and the read returns pointers;
