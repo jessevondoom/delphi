@@ -1,0 +1,158 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 14,
+      "number": null,
+      "title": "Spec 157: Host sessions: turn origin, read floors, worktree reads, version skew, one build-slot register"
+    },
+    {
+      "level": 2,
+      "line": 20,
+      "number": "1",
+      "title": "Scope and objectives"
+    },
+    {
+      "level": 3,
+      "line": 38,
+      "number": "1.1",
+      "title": "Non-goals"
+    },
+    {
+      "level": 3,
+      "line": 45,
+      "number": "1.2",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 2,
+      "line": 49,
+      "number": "2",
+      "title": "Principles"
+    },
+    {
+      "level": 2,
+      "line": 55,
+      "number": "3",
+      "title": "O: turn origin at the prompt hook (amends `specs/105` §4)"
+    },
+    {
+      "level": 2,
+      "line": 83,
+      "number": "4",
+      "title": "A: authorship when a role cannot write"
+    },
+    {
+      "level": 2,
+      "line": 101,
+      "number": "5",
+      "title": "F: a read-only tool floor per role (amends `specs/106` §4 item 4, `specs/126` §3)"
+    },
+    {
+      "level": 2,
+      "line": 128,
+      "number": "6",
+      "title": "P: reads resolve in the caller's worktree (amends `specs/135` §20.6, §21 item 3)"
+    },
+    {
+      "level": 2,
+      "line": 141,
+      "number": "7",
+      "title": "V: version skew (extends `specs/074` §12)"
+    },
+    {
+      "level": 2,
+      "line": 155,
+      "number": "8",
+      "title": "B: one build-slot register (amends `specs/135` §23)"
+    },
+    {
+      "level": 2,
+      "line": 164,
+      "number": "9",
+      "title": "N: notifications and counted spec reads (amends `specs/087` §14.5)"
+    },
+    {
+      "level": 2,
+      "line": 169,
+      "number": "10",
+      "title": "Authority and trust"
+    },
+    {
+      "level": 2,
+      "line": 177,
+      "number": "11",
+      "title": "Acceptance criteria (each with its test, `specs/133`)"
+    },
+    {
+      "level": 2,
+      "line": 197,
+      "number": "12",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 2,
+      "line": 204,
+      "number": "13",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 220,
+      "number": "14",
+      "title": "Required review"
+    },
+    {
+      "level": 2,
+      "line": 225,
+      "number": "15",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 2,
+      "line": 237,
+      "number": "16",
+      "title": "What is not verified"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/157-host-sessions-turn-origin-role-read-floors-worktree-reads-version-skew-and-one-build-slot.md",
+    "sha256": "cb4743ab026114f28d763b1143d149a462c8ddb0039fecb86660510932486186"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 335,
+        "end_line": 6,
+        "line": 6,
+        "start": 322
+      },
+      "text": "status: draft"
+    },
+    "sha256": "cb4743ab026114f28d763b1143d149a462c8ddb0039fecb86660510932486186",
+    "word": "draft"
+  },
+  "spec": {
+    "group": "hosts-and-mcp",
+    "number": "157",
+    "stem": "157-host-sessions-turn-origin-role-read-floors-worktree-reads-version-skew-and-one-build-slot",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "157: Host sessions: who is speaking at the prompt, a read floor for every role, reads in the caller's worktree, version skew, and one build-slot register"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 1776,
+      "end_line": 22,
+      "line": 22,
+      "start": 1430
+    },
+    "text": "**The operator's words (2026-12-19, verbatim):** \"yeah draft a spec and make sure to inly include instructions relevant to all instances, not just this one\". So every rule below has to hold for any Delphi install and any host CLI: Claude Code, Copilot CLI, agy, Codex and any host added later. Host names appear only in mapping rows and examples."
+  }
+}
