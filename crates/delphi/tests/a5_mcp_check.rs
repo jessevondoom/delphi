@@ -483,3 +483,38 @@ fn a_mode_that_does_not_read_cwd_rejects_a_non_utf8_value() {
         );
     }
 }
+
+/// Modes that return before startup and `--check` (`--hook`, `--statusline`, `--hooks`, `--enable`) never read `--cwd`, alone or with
+/// `--check`: a non-UTF-8 value after it is rejected, not ignored.
+#[test]
+fn the_early_modes_reject_a_non_utf8_cwd_value_even_with_check() {
+    let f = fixture();
+    for mode in [
+        vec!["--hook", "claude-code"],
+        vec!["--statusline"],
+        vec!["--hooks", "on"],
+        vec!["--enable", "on"],
+    ] {
+        for with_check in [false, true] {
+            let mut args: Vec<std::ffi::OsString> = vec!["mcp".into()];
+            args.extend(mode.iter().map(Into::into));
+            if with_check {
+                args.extend(["--check", "claude-code"].iter().map(Into::into));
+            }
+            args.push("--cwd".into());
+            args.push(bad_bytes(&f.b));
+            let o = check_raw(&f, &f.a, &args);
+            assert_eq!(
+                o.status.code(),
+                Some(2),
+                "{mode:?} check={with_check}: {}",
+                both(&o)
+            );
+            assert!(
+                both(&o).contains("not valid UTF-8"),
+                "{mode:?} check={with_check}: {}",
+                both(&o)
+            );
+        }
+    }
+}

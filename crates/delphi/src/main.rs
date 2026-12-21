@@ -370,8 +370,7 @@ fn main() {
     // other non-UTF-8 argument, a later `--cwd` included, is rejected here, before a command runs.
     {
         let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-        let has = |f: &str| args.iter().any(|a| a == f);
-        let reads_cwd = cmd.as_deref() == Some("mcp") && !has("--install") && (has("--check") || !(has("--print-claude-md") || has("--print-config")));
+        let reads_cwd = cmd.as_deref() == Some("mcp") && mcp_mode(&args).reads_cwd();
         let exempt = if reads_cwd { effective_cwd_slot(&raw) } else { None };
         if let Some(i) = raw.iter().enumerate().position(|(i, a)| a.to_str().is_none() && Some(i) != exempt) {
             eprintln!("delphi: argument {} is not valid UTF-8, and a path is never rewritten; give a UTF-8 path", i + 1);
@@ -1217,33 +1216,70 @@ pub(crate) fn launchable_now(home: &std::path::Path) -> delphi_engine::mcp_check
     }
 }
 
+/// What `delphi mcp` does for these arguments: the first flag below that is present, in this order. Dispatch in [`cmd_mcp`] and the UTF-8
+/// guard in `main` both read it, so they cannot disagree about which flags a mode reads.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum McpMode {
+    Hook,
+    Statusline,
+    Hooks,
+    Enable,
+    Install,
+    Check,
+    PrintClaudeMd,
+    PrintConfig,
+    Serve,
+}
+
+fn mcp_mode(args: &[String]) -> McpMode {
+    const ORDER: [(&str, McpMode); 8] = [
+        ("--hook", McpMode::Hook),
+        ("--statusline", McpMode::Statusline),
+        ("--hooks", McpMode::Hooks),
+        ("--enable", McpMode::Enable),
+        ("--install", McpMode::Install),
+        ("--check", McpMode::Check),
+        ("--print-claude-md", McpMode::PrintClaudeMd),
+        ("--print-config", McpMode::PrintConfig),
+    ];
+    ORDER.iter().find(|(f, _)| args.iter().any(|a| a == f)).map_or(McpMode::Serve, |(_, m)| *m)
+}
+
+impl McpMode {
+    /// Only startup and `--check` read `--cwd` (and so may take it as a non-UTF-8 value).
+    fn reads_cwd(self) -> bool {
+        matches!(self, McpMode::Serve | McpMode::Check)
+    }
+}
+
 /// `delphi mcp`: Delphi for host agents on stdio (`specs/062`). A folder with no workspace still starts, with the defaults.
 fn cmd_mcp(args: &[String]) -> i32 {
     // Spec 105: a host's session hook. Exits 0 and prints nothing on any error (no message: stderr is the host's too).
-    if let Some(i) = args.iter().position(|a| a == "--hook") {
+    let mode = mcp_mode(args);
+    if let (McpMode::Hook, Some(i)) = (mode, args.iter().position(|a| a == "--hook")) {
         return hook_cmd::run_hook(args, args.get(i + 1).map(String::as_str));
     }
     // Spec 106 §12 G6: a host's status line. Exits 0 and prints nothing on any error, like a hook.
-    if args.iter().any(|a| a == "--statusline") {
+    if mode == McpMode::Statusline {
         return hook_cmd::run_statusline(args);
     }
-    if let Some(i) = args.iter().position(|a| a == "--hooks") {
+    if let (McpMode::Hooks, Some(i)) = (mode, args.iter().position(|a| a == "--hooks")) {
         return match resolve_ws("mcp", args) {
             Ok((_, ws)) => hook_cmd::switch(args.get(i + 1).map(String::as_str), &ws.dir),
             Err(code) => code,
         };
     }
     // Spec 146 §17.1 item 2 (row 67): the console's `/mcp on|off`, through the running daemon's `mcp.set` only.
-    if let Some(i) = args.iter().position(|a| a == "--enable") {
+    if let (McpMode::Enable, Some(i)) = (mode, args.iter().position(|a| a == "--enable")) {
         return match resolve_ws("mcp", args) {
             Ok((home, ws)) => host_tools_cmd::run(&home, &ws.dir, args.get(i + 1).map(String::as_str)),
             Err(code) => code,
         };
     }
-    if let Some(i) = args.iter().position(|a| a == "--install") {
+    if let (McpMode::Install, Some(i)) = (mode, args.iter().position(|a| a == "--install")) {
         return cmd_mcp_install(args, args.get(i + 1).map(String::as_str));
     }
-    if let Some(i) = args.iter().position(|a| a == "--check") {
+    if let (McpMode::Check, Some(i)) = (mode, args.iter().position(|a| a == "--check")) {
         let Some(host) = args.get(i + 1) else {
             eprintln!("delphi mcp --check: name a host: {}", delphi_engine::mcp_hosts::HOSTS.join(", "));
             return 2;
@@ -1311,12 +1347,12 @@ fn cmd_mcp(args: &[String]) -> i32 {
             }
         };
     }
-    if args.iter().any(|a| a == "--print-claude-md") {
+    if mode == McpMode::PrintClaudeMd {
         // Spec 098 S5: a section for the project's CLAUDE.md. Printed, never written.
         print!("{}", delphi_engine::host_guidance::claude_md_template());
         return 0;
     }
-    if let Some(i) = args.iter().position(|a| a == "--print-config") {
+    if let (McpMode::PrintConfig, Some(i)) = (mode, args.iter().position(|a| a == "--print-config")) {
         let Some(host) = args.get(i + 1) else {
             eprintln!("delphi mcp --print-config: name a host: {}", delphi_engine::mcp_hosts::HOSTS.join(", "));
             return 2;
@@ -1371,7 +1407,7 @@ fn effective_cwd_slot(raw: &[std::ffi::OsString]) -> Option<usize> {
 fn mcp_named_inputs(_args: &[String]) -> (Option<std::ffi::OsString>, Option<std::ffi::OsString>) {
     // Read from the raw OS arguments: a non-UTF-8 `--cwd` value is kept as given (and refused by detection), never lossily rewritten.
     let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    let cwd_flag = raw.iter().position(|a| a == "--cwd").map(|i| raw.get(i + 1).cloned().unwrap_or_default());
+    let cwd_flag = raw.iter().any(|a| a == "--cwd").then(|| effective_cwd_slot(&raw).map(|j| raw[j].clone()).unwrap_or_default());
     (cwd_flag, std::env::var_os("DELPHI_PROJECT_DIR"))
 }
 
