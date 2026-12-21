@@ -399,7 +399,7 @@ A **generic write tool** is every operation Delphi dispatches that can directly 
 
 **Slices.** None new. A2-S3 (#1325) builds this; its table and witness tests are the A3 mechanism.
 
-## 17. Amendment A3, erratum E1 (draft, revision 3, 2026-12-21): Delphi obeys only ratified specs and manifests
+## 17. Amendment A3, erratum E1 (draft, revision 3b, 2026-12-21): Delphi obeys only ratified specs and manifests
 
 **Status: draft**, requested by the operator. The scribe adds the operator's words and the approval line. References #1325 (A2-S3) and red-team reads t_0080 and t_0082.
 
@@ -414,7 +414,7 @@ A **generic write tool** is every operation Delphi dispatches that can directly 
    - (b) Each approval record binds a governed identity (project id, governed path, rule type: `spec`, `role-manifest` or `policy`) to exact content (`sha256`). Retrieved bytes are checked against that whole binding, not against a hash alone.
    - (c) Role manifests get authoritative records written by the same path: ledger rows on a merge that changes a manifest, plus a legacy pin made from the base branch. Rule 2 is not switched on for manifests until those records exist.
    - (d) Before each snapshot, the daemon checks its approval store against the base-branch ledger. A mismatch fails closed as in rule 3.
-2. **One verified read.** Every consumer that makes a policy or approval decision reads governed bytes once into a buffer. It verifies that buffer against one approval view, then uses the buffer, never the path. One snapshot or decision uses one coherent approval view, named by an id.
+2. **One verified read.** Every consumer that makes a policy or approval decision reads governed bytes once into a buffer. It verifies that buffer against one approval view, then uses the buffer, never the path. One snapshot or decision uses one coherent approval view, named by an id. **Freshness:** each new decision and each child launch reads the current view id from the daemon's store at the moment it is made. A snapshot or a queued child's payload verified under an older view is verified again under the current view before it is used, and refused if it no longer matches. So a permission revoked after a child was queued is never granted at its launch.
    - A match is used as approved.
    - A mismatch or no record is a draft. The approved copy is read by its hash from the ratified revision, verified, and used.
    - The direct consumers are (a) `specs_show` and `delphi specs compile`; (b) `get_agent` and the engine's role-manifest loading for every role, extending AC-A2-7; (c) the policy snapshot of §15 rule 3; (d) the "approved" checks of No Spec, No Build, `forge claim`, lint and preflight. The builder confirms the call sites by code search.
@@ -442,7 +442,8 @@ Each test runs through the consumer's production path and checks its actual outp
 - **AC-A3-E1-6** (`witness_per_consumer_and_launch_path`): every consumer in the inventory has a witness under each launch path (sandboxed, unsandboxed, SafeShell, a dispatched child, a direct `ExecEnv::run` caller).
 - **AC-A3-E1-7** (`observed_change_recorded_not_restored`): a change, a create and a delete under a governed path are each recorded as observed and left as written.
 - **AC-A3-E1-8** (`no_new_card_and_no_unapproved_unsandboxed`): in every mode the cards are the same as on `main` before this erratum, and a backend without glob deny does not run unsandboxed without the existing approval. A SafeShell line in `shell-auto` or `mission-auto` is the named exception of rule 6.
-- **AC-A3-E1-10** (`safeshell_classes_exclude_governed_writes`): every SafeShell class of `specs/061` §4 is shown, by a test over its patterns, never to write a governed or trust-root path. A line that could is classified out of SafeShell, so it asks as `UnsandboxedExec` does today.
+- **AC-A3-E1-11** (`queued_child_rechecked_against_current_view`): a child is queued, a permission it would hold is revoked by a new approval view, then the launch is attempted. The child doesn't start with the revoked permission.
+- **AC-A3-E1-10** (`safeshell_classes_exclude_governed_writes`, a release gate for A2-S3): every SafeShell class of `specs/061` §4 is shown, by a test over its patterns, never to write a governed or trust-root path. A line that could is classified out of SafeShell, so it asks as `UnsandboxedExec` does today.
 - **AC-A3-E1-9** (`sandbox_governed_write_message`): on each backend that supports glob deny, a governed write fails with the rule 6 message.
 
 ### 17.2 Simpler alternatives considered
@@ -456,8 +457,8 @@ Each test runs through the consumer's production path and checks its actual outp
 **What this does not change.** AC-A3-1 and AC-A3-3, the overlap table and the three route classes all stand. So does dispatcher classification. So do `propose_spec` and the approval flow, except rule 1's additions to the record.
 
 **Slices.**
-- **A2-S3 (#1325):** dispatcher classification, the trust-root destinations of rule 1 (a), the sandbox deny of rule 6, and residual (ii)'s record. Revision 3a answers read t_0083 (read 3; 0 P0, 3 P1, 1 P2): fallback is bound to the current approval view, derived payloads are verified themselves, SafeShell is the named exception of rule 6 with a classification test, and every trust-root destination has a denial witness.
-- **A3-E1-S1** (new, after A2-S4; 20 to 28 h): rules 1 (b) to (d) and 2 to 5 and 7; the manifest records; the inventory; AC-A3-E1-1 to 8.
+- **A2-S3 (#1325):** dispatcher classification, the trust-root destinations of rule 1 (a), the sandbox deny of rule 6, AC-A3-E1-10 as its release gate (the SafeShell exception of rule 6 ships only with that witness passing), and residual (ii)'s record. Revision 3a answers read t_0083 (read 3; 0 P0, 3 P1, 1 P2): fallback is bound to the current approval view, derived payloads are verified themselves, SafeShell is the named exception of rule 6 with a classification test, and every trust-root destination has a denial witness. Revision 3b answers read t_0084 (read 4; 0 P0, 2 P1, 1 P2): AC-A3-E1-10 is A2-S3's release gate; each decision and child launch re-checks the current approval view (AC-A3-E1-11); the heading names the revision.
+- **A3-E1-S1** (new, after A2-S4; 20 to 28 h): rules 1 (b) to (d) and 2 to 5 and 7; the manifest records; the inventory; the freshness check of rule 2; AC-A3-E1-1 to 8 and AC-A3-E1-11.
 
 **Not verified.**
 - The consumers' call sites, and the full set of derived state.
