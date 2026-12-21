@@ -37,8 +37,9 @@ def scrub_arg_string(v):
         d = loads(v)
     except Exception:
         return "<redacted>"
-    # Only an object or an array is sanitized recursively; a decoded string or any other scalar could be a prompt.
-    if not isinstance(d, (dict, list)):
+    # A decoded argument value must be an object, which is then sanitized recursively. A string, a number, an
+    # array (its plain string elements could be a prompt) or anything else is replaced whole.
+    if not isinstance(d, dict):
         return "<redacted>"
     return json.dumps(scrub(d))
 

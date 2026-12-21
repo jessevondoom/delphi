@@ -1257,6 +1257,16 @@ fn probe_sanitizer_redacts_prompts_and_fails_closed() {
     assert_eq!(v["user_prompt"], "<redacted>", "a non-string prompt value is redacted whole");
     assert_eq!(v["response"], "", "an empty value stays empty");
     assert_eq!((v["tool_name"].as_str(), v["keep"].as_str(), v["toolArgs"]["n"].as_i64()), (Some("bash"), Some("fine"), Some(1)));
+    // An argument string that decodes to an array is dropped whole, also when it sits inside an encoded argument object.
+    let arr = format!("[\"{canary}\"]");
+    let nested_obj = serde_json::json!({"args": arr.clone(), "ok": 1}).to_string();
+    let sample2 = serde_json::json!({"toolCall": {"args": {"Arguments": arr, "toolArgs": nested_obj}}}).to_string();
+    let (ok, out) = run(&sample2);
+    assert!(ok && !out.contains(canary), "an encoded array under an argument key must not keep its elements: {out}");
+    let v2: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v2["toolCall"]["args"]["Arguments"], "<redacted>");
+    let inner: Value = serde_json::from_str(v2["toolCall"]["args"]["toolArgs"].as_str().unwrap()).unwrap();
+    assert_eq!((inner["args"].as_str(), inner["ok"].as_i64()), (Some("<redacted>"), Some(1)), "argument keys inside a decoded object are handled the same way");
     for bad in ["not json", "", "[1,2]", "\"a string\"", "42", r#"{"a":NaN}"#, r#"{"a":Infinity}"#, r#"{"a":-Infinity}"#] {
         let (ok, out) = run(bad);
         assert!(!ok && out.is_empty(), "{bad:?} must fail closed with no output");
