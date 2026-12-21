@@ -7,6 +7,7 @@
 
 use crate::home;
 use delphi_engine::host_hooks;
+use delphi_engine::session_messages;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
@@ -37,6 +38,26 @@ pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io
     if event == "pre-tool" && host == "claude-code" && input.tool_name.as_deref() == Some("WebFetch") {
         return host_hooks::web_fetch_block(&home::delphi_home(flag(args, "--home").as_deref()), &input);
     }
+    // `specs/001` §6H.6 item 6: a subagent's `inbox` is refused before any lock is taken, and before the agy gate below, which would
+    // otherwise drop a subagent's hook call unseen. The host's own mark decides (Claude Code `agent_id`; agy a conversation that is
+    // not the root one).
+    if event == "pre-tool" {
+        if let Some(tool) = input.tool_name.as_deref().filter(|t| session_messages::hooks::is_inbox_tool(t)) {
+            let _ = tool;
+            let marked = match host {
+                "agy" => input.session_id.is_none() || input.session_id != input.root_session_id,
+                _ => input.agent_id.is_some(),
+            };
+            let cwd = if host == "agy" { input.cwd.clone() } else { input.cwd.clone().or_else(|| std::env::current_dir().ok()) };
+            if let Some(cwd) = cwd {
+                if let Some(ws) = workspace_for(args, &cwd).filter(|ws| host_hooks::switch_on(ws)) {
+                    if let Some(why) = session_messages::hooks::refuse_subagent(&ws, &cwd, host, marked) {
+                        return Some(serde_json::json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}}).to_string());
+                    }
+                }
+            }
+        }
+    }
     // `specs/147` §2.5: AGY sets the hook process OS cwd to `<plugin_dir>` and passes the workspace root in JSON `cwd`, so never fall
     // back to `current_dir()`, and gate out subagent invocations (`conversationId != rootConversationId`) before any workspace writes.
     if host == "agy" && (input.session_id.is_none() || input.session_id != input.root_session_id) {
@@ -46,6 +67,16 @@ pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io
     let ws = workspace_for(args, &cwd)?;
     if !host_hooks::switch_on(&ws) {
         return None;
+    }
+    // `specs/001` §6H.2 (H2): the presence row of a host session, from the hook's own input and the host process it runs under. A
+    // failure is silent: a hook never fails a session.
+    if let Some(id) = input.session_id.as_deref() {
+        match event {
+            "session-start" => session_messages::hooks::register(&ws, &cwd, host, id, input.source.as_deref(), false, input.agent_id.is_some()),
+            "prompt" => session_messages::hooks::register(&ws, &cwd, host, id, None, true, input.agent_id.is_some()),
+            "session-end" => session_messages::hooks::end(&ws, &cwd, host, id),
+            _ => {}
+        }
     }
     // Spec 110 §4 item 3: counts only from a transcript format Delphi reads (Claude Code's); another host's marker has none.
     let root = if host == "claude-code" { host_hooks::claude_projects_root() } else { None };

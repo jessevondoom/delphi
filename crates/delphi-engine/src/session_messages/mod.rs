@@ -27,9 +27,11 @@
 
 pub mod binding;
 pub mod claims;
+pub mod hooks;
 pub mod presence;
 pub mod provenance;
 pub mod store;
+pub mod tools;
 
 #[cfg(test)]
 mod tests;

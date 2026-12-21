@@ -718,7 +718,13 @@ impl<'a> Tx<'a> {
     ///
     /// The caller has already bound the reader (§6H.6 item 2); this takes the row, never an argument that names one.
     pub fn inbox(&mut self, reader: &presence::Row, mark_read: bool) -> Result<Inbox, Error> {
-        let offered: Vec<Row> = self.offered(&reader.host, &reader.session).into_iter().cloned().collect();
+        self.inbox_since(reader, mark_read, 0)
+    }
+
+    /// [`Tx::inbox`] limited to messages whose row `seq` is above `since` (the tool's `since`). A message left out is neither
+    /// returned, tainted for nor marked read.
+    pub fn inbox_since(&mut self, reader: &presence::Row, mark_read: bool, since: u64) -> Result<Inbox, Error> {
+        let offered: Vec<Row> = self.offered(&reader.host, &reader.session).into_iter().filter(|r| r.seq > since).cloned().collect();
         let mut out = Inbox::default();
         for row in offered {
             let Body::Sent { envelope, from_host, subject, body, .. } = &row.body else { continue };

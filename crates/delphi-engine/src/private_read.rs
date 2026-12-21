@@ -192,7 +192,7 @@ pub const HOST_SURFACE: [Surface; 35] = [
 ];
 
 /// The tools of the MCP server (`mcp_host::tools()`).
-pub const MCP_SURFACE: [Surface; 49] = [
+pub const MCP_SURFACE: [Surface; 52] = [
     Surface { name: "search_kb", how: How::Marks },
     no_return("list_roles", PROJECT_FILES),
     no_return("delphi_roster", PROJECT_FILES),
@@ -243,6 +243,10 @@ pub const MCP_SURFACE: [Surface; 49] = [
     no_return("ask_family", "see `host.ask_family`"),
     no_return("ask_result", "see `host.ask_result`"),
     no_return("request_review", "see `host.review`"),
+    // `specs/001` §6H (H2): the store holds the words of host agents only, never a library or host-noted entry, and a body is checked and capped before it is written.
+    no_return("send_message", "writes a message of an agent to another session and returns ids; no library or noted entry is read"),
+    no_return("inbox", "returns another session's message text, which is an agent's words written by a host (never a library or noted entry), fenced as data"),
+    no_return("sessions", "returns presence rows: validated IDs and counts, no entry text"),
 ];
 
 /// The relay stream's event kinds that carry no text an agent wrote, and why. The kinds that do are `AGENT_TEXT_KINDS` (masked above). A

@@ -1916,6 +1916,10 @@ mod tests {
             let Some(list) = worker.lines().find_map(|l| l.strip_prefix("tools: ")) else { continue };
             let listed: Vec<&str> = list.split(", ").filter_map(|t| t.strip_prefix("mcp__delphi__")).collect();
             for name in &delphi_tools {
+                // `specs/001` §6H.6 item 6: a worker is a subagent and is refused `inbox`; a charter may name the host session's own.
+                if name == "inbox" {
+                    continue;
+                }
                 if charter.contains(&format!("`{name}`")) && !listed.contains(&name.as_str()) {
                     missing.push(format!("{role}: {name}"));
                 }
@@ -2275,6 +2279,8 @@ mod tests {
                 text.split('\n')
                     .map(|l| l.replace(", mcp__plugin_delphi_delphi__record_finding", "").replace(", mcp__delphi__record_finding", ""))
                     .map(|l| if l.starts_with("disallowedTools: ") { l.replace(", mcp__plugin_delphi_delphi__propose_kb_page", "").replace(", mcp__delphi__propose_kb_page", "") } else { l })
+                    // `specs/001` §6H.3 (H2) added three tools, which every denylist worker denies under both server names.
+                    .map(|l| if l.starts_with("disallowedTools: ") { ["send_message", "inbox", "sessions"].iter().fold(l, |l, t| l.replace(&format!(", mcp__plugin_delphi_delphi__{t}"), "").replace(&format!(", mcp__delphi__{t}"), "")) } else { l })
                     .collect::<Vec<_>>()
                     .join("\n")
             };
@@ -2463,7 +2469,7 @@ mod tests {
             // The second listed change (`specs/116` §5 item 10): every role's list gains `record_finding`. It is left out of both sides, so
             // this test still pins every other tool; `every_roles_worker_lists_record_finding` pins this one.
             let plain = |l: String| -> String { l.replace(", \"delphi/record_finding\"", "").split(", ").filter(|x| !x.ends_with("record_finding")).collect::<Vec<_>>().join(", ") };
-            let now: Vec<String> = worker_tool_lines(&t).into_iter().map(|l| if l.starts_with("disallowedTools: ") { l.split(", ").filter(|x| !x.ends_with("__propose_kb_page")).collect::<Vec<_>>().join(", ") } else { l }).map(plain).collect();
+            let now: Vec<String> = worker_tool_lines(&t).into_iter().map(|l| if l.starts_with("disallowedTools: ") { l.split(", ").filter(|x| !x.ends_with("__propose_kb_page") && !["__send_message", "__inbox", "__sessions"].iter().any(|m| x.ends_with(m))).collect::<Vec<_>>().join(", ") } else { l }).map(plain).collect();
             let then: Vec<String> = lines.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).map(plain).collect();
             assert_eq!(now, then, "{key}");
             if t.contains("disallowedTools: ") {

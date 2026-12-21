@@ -319,6 +319,17 @@ The wakes the daemon is keeping for roles.
     [--mission <id>] [--workspace <name>] [--home <dir>]
 ```
 
+### `delphi messages`
+
+What sessions said to each other (operator only).
+
+```
+  delphi messages [--project | --all] [--json] [--workspace <name>] [--home <dir>]
+  delphi messages tombstone --taint <session> | --mismatch <envelope>
+```
+
+Shows every row of the session message store, including the text of each message, so you can read what agents said to one another (specs/001 section 6H). `tombstone` removes a taint or mismatch mark by appending a row; nothing is deleted. Both are the operator's: they need a terminal and are refused inside an agent seat.
+
 ### `delphi history`
 
 The project history: turn it off, erase it, see what is kept.

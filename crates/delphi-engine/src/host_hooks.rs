@@ -1381,7 +1381,8 @@ pub const CLAUDE_EVENTS: [(&str, &str, Option<&str>); 7] = [
     ("SubagentStart", "subagent-start", None),
     ("SubagentStop", "subagent-stop", None),
     // `specs/098` §20.11 F2: and for `WebFetch`, whose rejected hosts are denied (`web_fetch_block`).
-    ("PreToolUse", "pre-tool", Some("Bash|WebFetch")),
+    // `specs/001` §6H.6 item 6 (H2): and for Delphi's `inbox`, which a subagent is refused before it runs.
+    ("PreToolUse", "pre-tool", Some("Bash|WebFetch|mcp__.*delphi.*__inbox")),
     // `specs/087` §14.5 item 1 (S10): the subagent tool only, registered with the probe record (AC 11).
     ("PostToolUse", "post-tool", Some(SUBAGENT_TOOL)),
 ];
@@ -2369,7 +2370,7 @@ mod tests {
             assert!(EVENTS.contains(&ours), "{ours} is declared but not answered");
         }
         // Spec 106 A7-AC8: the command hook runs for the shell tool; `specs/098` §20.11 F2 adds the web fetch, and nothing else.
-        assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "Bash|WebFetch");
+        assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "Bash|WebFetch|mcp__.*delphi.*__inbox");
     }
 
     /// Spec 106 §11 G2 item 2: an export on the operator's machine inlines the pack, with its hash first, only for a host without a
