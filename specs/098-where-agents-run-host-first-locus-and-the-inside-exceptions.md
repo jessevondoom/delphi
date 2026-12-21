@@ -4,7 +4,7 @@ title: "098: Where agents run: host first, the inside exceptions (Council, panel
 author: architect
 timestamp: 2026-11-10T00:00:00Z
 status: approved   # by the operator, 2026-11-10 ("approve spec 098"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day ("7a yes, 7b off"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges.
-approved_by: operator (2026-11-10; 098-A3 approved 2026-12-18, PR #1302, at 7c5845930157, "approve […] and 098-A3 (#1302)")
+approved_by: operator (2026-11-10; 098-A3 approved 2026-12-18, PR #1302, at 7c5845930157, "approve […] and 098-A3 (#1302)"; 098-E1 approved 2026-12-21, PR #1401, at 0ad0da31d, with the Council waiver, "approve 098-E1 with the council waiver, merge 1401 when green")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -1043,9 +1043,9 @@ Nothing asks: a broken file adds no operator step. Only the rare both-lost case 
 
 **Not verified.** Whether the app already shows a pending list; the digest's current format; how R8 holds a `not_now` answer per host today; that every source fetch goes through `fact_fetch` (the module note and its boundary test say so; item 5's inventory checks it before the release); whether `[research] triage` is read only when the daemon starts; that `verify_source::host_of` drops a `user@` part (`source_triage::host_of` drops a numeric port; its user-part handling was not read); which grant today's app card answer checks.
 
-## 23. Erratum 098-E1: in-daemon harness slices after host-first: deferred, none retired (DRAFT)
+## 23. Erratum 098-E1: in-daemon harness slices after host-first: deferred, none retired (approved 2026-12-21)
 
-**Status:** draft, 2026-12-21. Takes effect on the operator's approval and the merge of its pull request. It approves no build.
+**Status:** approved, revision 2a, at `0ad0da31d`. `approved_by: operator (2026-12-21)  # on the operator's words, "approve 098-E1 with the council waiver, merge 1401 when green"`. Recorded by the orchestrator session that holds the operator's turn. Reviewed by cross-family `red-team` reads t_0091, t_0092 and t_0093 (accept); no Council (waived). It approves no build.
 
 **Scope:** tracker states and notes for unbuilt slices of specs 045, 046, 049 and 031. No code and no rule changes. The text of those specs is unchanged.
 

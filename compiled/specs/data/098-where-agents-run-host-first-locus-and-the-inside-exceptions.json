@@ -342,7 +342,7 @@
       "level": 2,
       "line": 1046,
       "number": "23",
-      "title": "Erratum 098-E1: in-daemon harness slices after host-first: deferred, none retired (DRAFT)"
+      "title": "Erratum 098-E1: in-daemon harness slices after host-first: deferred, none retired (approved 2026-12-21)"
     },
     {
       "level": 3,
@@ -384,7 +384,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "823a2950dad4215933ffde877c536ad0daf8c7e8d1d67e2d49df49347fcd222c"
+    "sha256": "76290cddbef8033f670016bf0d4d4dde351729283c83430a20bfe7a48fe4bb55"
   },
   "source_status_at_hash": {
     "line": {
@@ -397,7 +397,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "823a2950dad4215933ffde877c536ad0daf8c7e8d1d67e2d49df49347fcd222c",
+    "sha256": "76290cddbef8033f670016bf0d4d4dde351729283c83430a20bfe7a48fe4bb55",
     "word": "approved"
   },
   "spec": {
@@ -412,10 +412,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3270,
+      "end": 3412,
       "end_line": 26,
       "line": 26,
-      "start": 2889
+      "start": 3031
     },
     "text": "When an operator works in a host (Claude Code, Copilot CLI, Codex, `agy`) and calls Delphi, the work should happen **in the host**, with the host's full tools and skills, and Delphi should supply the persona, method, specs, knowledge, memory and the checks the host cannot do for itself. Delphi runs a role **inside** only where its audit trail or its model families are the point."
   }
