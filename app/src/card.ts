@@ -5,7 +5,7 @@
 // covers, the deadline, why it was raised, and for "Allow similar" the pattern the daemon built. The agent's own summary is drawn
 // under that, as quoted text labelled "agent's description". An answer is the card's ids, one of the console's four answers, and
 // for a denial what the operator typed; never a pattern, never any text of the card.
-import { escaped, escapeHidden, hostShown } from './inert.ts';
+import { escaped, escapeHidden, hostShown, isHidden } from './inert.ts';
 import { typedLine } from './requests.ts';
 import type { Conn, Envelope, OState } from './types.ts';
 
@@ -63,7 +63,7 @@ export function fieldsOf(payload: unknown): Field[] {
  * invisible format character (a word joiner U+2060, a bidi control, a zero-width mark, a tag character) drawn as `\u{…}`, so the name
  * can neither close its own delimiters nor hide text. The card puts the delimiters around it; the page draws it inert as well. */
 export function sourceLabel(name: string): string {
-  return Array.from(name).map((c) => (/[\p{Cf}\u2028\u2029‹›\\]/u.test(c) ? escaped(c) : c)).join('');
+  return Array.from(name).map((c) => (isHidden(c) || /[\u200C\u200D‹›\\]/u.test(c) ? escaped(c) : c)).join('');
 }
 
 /** What a launch card (`dispatch_agent`) shows beside its arguments (spec 058 §24.20.2 item 4, AC-E7-3): each grant that needs the card with

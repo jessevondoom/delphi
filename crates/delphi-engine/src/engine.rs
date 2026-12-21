@@ -550,6 +550,10 @@ pub struct Engine {
     /// The starts the talk-only dispatch judged with `plan::launch_gate` (same key as `launch_plans`): their start runs the gate again
     /// (`specs/058` §24.20.2 item 10), here and at `StartLocks::begin`.
     pub(crate) gated_launches: Mutex<HashSet<String>>,
+    /// Test seam (#1403 round 3): a config applied just before the API-to-Claude fallback re-evaluates the span, so a test can make the
+    /// replacement plan differ from the first without a race.
+    #[cfg(test)]
+    pub(crate) fallback_cfg: Mutex<Option<delphi_adapter::config::Config>>,
     /// The one plan object of each span that has started, by `<mission id>/<handoff id>`: built where the span starts, checked there
     /// against the hash `launch_plans` holds, and carried to the launcher (a harness seat) and the API path, which both build only
     /// from it (`specs/058` §24.14, E3-1 items 2 and 5).
@@ -2186,6 +2190,10 @@ impl Engine {
                                     // Round 2 (#1403): a launch the talk-only dispatch gated stays gated across this replacement. The re-evaluated
                                     // plan is checked by the same `launch_gate` before its card is offered, and carries the gate to the start.
                                     let previous = sc.plan.clone();
+                                    #[cfg(test)]
+                                    if let Some(c) = self.fallback_cfg.lock().unwrap().take() {
+                                        self.cfg.set(c);
+                                    }
                                     if let Ok(again_plan) = Box::pin(self.span_plan(&sc)).await {
                                         let again_plan = match crate::plan::carry_launch_gate(previous.as_ref(), again_plan) {
                                             Ok(p) => p,
@@ -2195,7 +2203,9 @@ impl Engine {
                                         // fresh-plan card applies only to a dispatched child (round 8 P2).
                                         let mut approved = sc.depth == 0;
                                         if sc.depth > 0 && crate::plan::fallback_needs_card(&again_plan) {
-                                            let payload = json!({"tool": "dispatch_agent", "role": sc.role, "plan_hash": again_plan.hash(), "grant_set_hash": again_plan.grant_set_hash(), "start_tier": again_plan.start_tier().as_str(), "api_fallback": true});
+                                            // §24.20.3: the replacement card shows what the first card shows: the objective and the grants with their reasons.
+                                            let display = crate::talk_only::fallback_display(&sc.role, &sc.task, &again_plan);
+                                            let payload = json!({"tool": "dispatch_agent", "role": sc.role, "objective": sc.task, "display": display, "plan_hash": again_plan.hash(), "grant_set_hash": again_plan.grant_set_hash(), "start_tier": again_plan.start_tier().as_str(), "api_fallback": true});
                                             let summary = format!("the API path for `{}` failed; the Claude seat `{}` would run it with the account's connectors, a plan that needs its own launch card", sc.role, hep.id);
                                             approved = self.ask(&sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await?.is_none();
                                         }

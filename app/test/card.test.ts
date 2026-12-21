@@ -49,6 +49,8 @@ test('spec 058 AC-E7-3 a launch card draws its grants with reasons and its sourc
   const shown = html.slice(html.indexOf('launch-shown'), html.indexOf('agent-said'));
   assert.ok(shown.includes('‹<span>vendor.md \\u{203A} &lt;img') && shown.includes('\\u{2060}\\u{2039}x</span>›'), shown);
   assert.ok(!shown.includes('\u2060') && !shown.includes('‹x'), 'the word joiner and the inner delimiter are escaped in the source list');
+  // The same hidden set as the page's `inert.ts` (and the CLI's `hidden_char`): a combining grapheme joiner and a blank Braille cell too.
+  assert.equal(sourceLabel('a\u034Fb\u2800c'), 'a\\u{34F}b\\u{2800}c');
   assert.equal(sourceLabel('a\u2060b‹c›d\\e'), 'a\\u{2060}b\\u{2039}c\\u{203A}d\\u{5C}e');
   assert.ok(html.indexOf('Grants that need this card') < html.indexOf('>Allow<'), 'shown before the answer buttons');
   assert.equal(launchShown(card()), null, 'another card shows nothing');

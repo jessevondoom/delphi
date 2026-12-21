@@ -6122,6 +6122,38 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         f
     }
 
+    /// #1403 round 3 (§24.20.2 item 10, P1-1 coverage): a gated, cardless child at `L1` whose API turn is exhausted. The fallback
+    /// re-evaluates the span for the Claude seat and the replacement holds a grant the first plan did not (a native `Bash`) at the same tier. The same `launch_gate` refuses it before any card: the gate refusal is reported,
+    /// and there is no replacement approval, no fallback `span.begun` and no harness spawn.
+    #[tokio::test]
+    async fn spec_058_ac_e7_4_a_gated_childs_off_list_fallback_replacement_is_refused_before_any_card_or_spawn() {
+        let scripts = tempfile::tempdir().unwrap();
+        let prog = crate::harness::tests::fake_cli_versioned(scripts.path(), &format!("{INIT}\n{FINISH}"), "2.1.348 (Claude Code)");
+        let f = setup_with_exec(vec![crate::model::Step::Throttle, crate::model::Step::Throttle, crate::model::Step::Throttle], 5.0, |s| s.harness_program = prog.clone(), |c| c.sandbox = crate::exec::SandboxMode::Off);
+        std::mem::forget(scripts);
+        crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
+        crate::testkit::ratify_spec(&f);
+        f.engine.inventory.record(crate::inventory::SeatRecord { endpoint_id: "claude-sub".into(), harness: "claude".into(), model: "m".into(), tools: vec![], mcp_servers: vec![], bridge: true, seen_unix: 1, executable: Some(prog.clone()), cli_version: Some("2.1.348 (Claude Code)".into()), ..Default::default() });
+        // The replacement's config gives the Claude seat a native `Bash` (an off-list grant); the first plan's gives it none.
+        use_harness_text(&f, "[\"direct\", \"claude-sub\"]", "[\"direct\", \"claude-sub\"]", "[harness.claude]\nnative_tools = [\"Bash\"]\n");
+        let replacement_cfg: delphi_adapter::config::Config = (*f.engine.cfg.get()).clone();
+        use_harness_text(&f, "[\"direct\", \"claude-sub\"]", "[\"direct\", \"claude-sub\"]", "[harness.claude]\nnative_tools = []\n");
+        let tier = delphi_core::provenance::Tier::L1;
+        let h = crate::handoff::HandoffEnvelope::root(&f.m.id, "t_7003", "scout", "Find the vendor's changelog", vec![]);
+        let manifest = f.engine.ws.load_manifest("scout").unwrap();
+        let plan = f.engine.plan_of_child(&f.m, "t_7003", 1, &h, &manifest, None, tier).await.unwrap();
+        assert!(crate::plan::launch_gate(&plan).is_ok() && plan.off_list().is_empty(), "the first plan is cardless and passes the gate: {:?}", plan.off_list());
+        f.engine.expect_gated_plan(&f.m.id, &h.handoff_id, plan.hash());
+        *f.engine.fallback_cfg.lock().unwrap() = Some(replacement_cfg);
+        let parent = delphi_core::provenance::Span::with_ceiling("parent", tier);
+        let out = f.engine.run_span(&f.m, "t_7003", h, Some(parent), 1).await;
+        assert!(format!("{out:?}").contains(crate::plan::GATE_REFUSED_PREFIX), "the gate refusal is reported: {out:?}");
+        assert!(!events_of(&f, "harness.fallback").is_empty(), "the API was exhausted and the fallback was tried");
+        assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty(), "no replacement approval");
+        assert!(events_of(&f, "span.begun").is_empty(), "no fallback span.begun");
+        assert!(events_of(&f, "harness.started").is_empty(), "no harness spawn");
+    }
+
     #[tokio::test]
     async fn spec_058_e3_s1_round15_a_denied_api_fallback_card_launches_the_api_plan_strict() {
         let f = api_fallback_card(false).await;

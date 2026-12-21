@@ -435,6 +435,22 @@ impl Card {
     }
 }
 
+/// The one hidden-character policy of the CLI cards, mirroring the app's (`app/src/inert.ts`, `HIDDEN_ANYWHERE`): every format
+/// character (Unicode category Cf) but the two joiners written languages and emoji need (U+200C, U+200D), the line and paragraph
+/// separators, the Hangul fillers, the combining grapheme joiner (U+034F), the blank Braille pattern, the variation selectors other
+/// than the two that choose text or emoji, and the control characters but a line end and a tab. (`flat` also shows the two joiners.)
+pub fn hidden_char(c: char) -> bool {
+    if matches!(c, '\u{200c}' | '\u{200d}' | '\n' | '\t') {
+        return false;
+    }
+    c.is_control()
+        || matches!(c,
+            '\u{00ad}' | '\u{0600}'..='\u{0605}' | '\u{061c}' | '\u{06dd}' | '\u{070f}' | '\u{0890}'..='\u{0891}' | '\u{08e2}' | '\u{180e}'
+            | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0001}' | '\u{e0020}'..='\u{e007f}'
+            | '\u{2028}' | '\u{2029}' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}' | '\u{034f}' | '\u{2800}' | '\u{fe00}'..='\u{fe0d}' | '\u{e0100}'..='\u{e01ef}')
+}
+
 /// Card text from the daemon (summaries carry a model's arguments) on one line: line breaks and tabs are shown escaped,
 /// zero-width and directional marks as `\u{…}`, other control characters are dropped, and anything past `max` characters is cut
 /// with a visible count. So the text cannot draw a second card or prompt inside the real one.
@@ -445,7 +461,7 @@ pub fn flat(s: &str, max: usize) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push(' '),
-            '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{061c}' =>out.push_str(&format!("\\u{{{:04x}}}", c as u32)),
+            c if (hidden_char(c) && !c.is_control()) || matches!(c, '\u{200c}' | '\u{200d}') => out.push_str(&format!("\\u{{{:04x}}}", c as u32)),
             c => out.push(c),
         }
     }
@@ -1048,7 +1064,7 @@ const PREVIEW_WIDTH: usize = 100;
 pub fn source_label(name: &str, max: usize) -> String {
     let mut out = String::new();
     for c in name.chars() {
-        let invisible = matches!(c, '\u{00ad}' | '\u{0600}'..='\u{0605}' | '\u{061c}' | '\u{06dd}' | '\u{070f}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}');
+        let invisible = hidden_char(c);
         if invisible || matches!(c, '\u{2039}' | '\u{203a}' | '\\') {
             out.push_str(&format!("\\u{{{:04x}}}", c as u32));
         } else {
@@ -3612,6 +3628,11 @@ mod tests {
         assert!(shown.contains("- \u{2039}vendor.md \\u{203a} Notes"), "{shown}");
         assert!(!shown.contains('\u{2060}'), "the word joiner is drawn, not passed through: {shown}");
         assert!(shown.find("grants that need").unwrap() < shown.find("/y approve once").unwrap(), "shown before the answers: {shown}");
+        // #1403 round 3: one hidden-character policy with the app's (`inert.ts`): a combining grapheme joiner and a blank Braille cell are drawn too.
+        let hostile = json!({"approval_id": "ap_8", "tier": "red", "tool": "dispatch_agent", "summary": "s", "timeout_secs": 60, "payload": {"display": {"sources": [{"id": "kb:1", "name": "a\u{034f}b\u{2800}c\u{e0041}d", "tier": "L2"}]}}});
+        let shown = render_card(&hostile, "Athena");
+        assert!(shown.contains("\u{2039}a\\u{034f}b\\u{2800}c\\u{e0041}d\u{203a}"), "{shown}");
+        assert!(!shown.contains(['\u{034f}', '\u{2800}', '\u{e0041}']), "{shown}");
         assert_eq!(launch_card_lines(&json!({})), "", "another card gets nothing");
     }
 

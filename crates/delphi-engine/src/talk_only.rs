@@ -164,6 +164,26 @@ pub fn scope_from(write: &[String], execute: &[String]) -> Scope {
 /// The payload a child receives (P0-2(b), E3-2). From a turn given nothing below the threshold the objective is the orchestrator's,
 /// as a dispatch has always been. From one that was, it is Delphi's template over the operator's own words and Delphi's pointer ids:
 /// the reader's note is display only and is not an input here (E3-2 item 5). `None` when the role or a pointer is not Delphi's.
+/// The grants a plan holds that no cardless row covers, each with its reason (§24.20.2 item 4). The one builder of the launch
+/// card's grant list: the first launch card and the API-fallback replacement card both use it (#1403 round 3).
+pub(crate) fn launch_grants(plan: &crate::plan::Plan, role: &str) -> Vec<(String, String)> {
+    plan.off_list()
+        .into_iter()
+        .map(|g| {
+            let why = format!("{} grant: no cardless row of the parity table covers `{g}` for `{role}`", plan.class_of(&g).map_or("unlisted".to_string(), |c| format!("{c:?}").to_lowercase()));
+            (g, why)
+        })
+        .collect()
+}
+
+/// The display block of the API-fallback replacement card (§24.20.3): the objective the Claude seat would run, the grants with their
+/// reasons, and the (unknown, so empty) sources, built with the same `Display` as the first card.
+pub(crate) fn fallback_display(role: &str, objective: &str, plan: &crate::plan::Plan) -> Option<Value> {
+    let payload = child_payload(role, objective, objective, &[], &[], false)?;
+    let parts = DisplayParts { scope: "api-fallback".into(), start_tier: plan.start_tier(), note: None, sources: Vec::new(), grants: launch_grants(plan, role) };
+    Some(Display::new(&payload, parts).to_value())
+}
+
 pub fn child_payload(role: &str, operator: &str, objective: &str, pointers: &[String], sources: &[String], below: bool) -> Option<Payload> {
     let ptrs: Vec<PointerId> = pointers.iter().map(|p| PointerId::delphi_written(p)).collect::<Option<_>>()?;
     let srcs: Vec<PointerId> = sources.iter().map(|p| PointerId::delphi_written(p)).collect::<Option<_>>()?;
@@ -435,7 +455,7 @@ impl Engine {
                         None => (id.clone(), (id == TURNS_ID).then(|| SourceName::untrusted("this conversation")), span.ceiling()),
                     })
                     .collect();
-                let display = Display::new(&payload, DisplayParts { scope: scope.as_str().into(), start_tier: plan.start_tier(), note: below.then_some(DisplayNote::new(&ask.objective)), sources, grants: plan.off_list().into_iter().map(|g| { let why = format!("{} grant: no cardless row of the parity table covers `{g}` for `{}`", plan.class_of(&g).map_or("unlisted".to_string(), |c| format!("{c:?}").to_lowercase()), ask.role); (g, why) }).collect() });
+                let display = Display::new(&payload, DisplayParts { scope: scope.as_str().into(), start_tier: plan.start_tier(), note: below.then_some(DisplayNote::new(&ask.objective)), sources, grants: launch_grants(&plan, &ask.role) });
                 let payload = json!({"tool": "dispatch_agent", "role": ask.role, "objective": objective, "display": display.to_value(), "scope": scope.as_str(), "plan_hash": plan.hash(), "grant_set_hash": plan.grant_set_hash(), "start_tier": plan.start_tier().as_str(), "sources": read_below, "ceiling": span.ceiling().as_str()});
                 let summary = format!("dispatch `{}` ({}) from an orchestrator turn that read below the acting threshold", ask.role, scope.as_str());
                 let who = Asker { m, task_id, span_id: &span_id, role: ROLE };

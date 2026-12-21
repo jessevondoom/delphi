@@ -210,7 +210,7 @@ async fn ac_e7_1_acts_scope_with_a_nocard_plan_raises_no_card() {
     let f = setup(ask_reader(&id, json!({"reply": "Asking.", "dispatch": [{"role": "writer", "objective": "look"}]}), &["Done.", "Done.", "Done."]), 5.0, |_| {});
     let (found, seen) = acts_scope_nocard_roles(&f).await;
     let role = *found.first().unwrap_or_else(|| panic!("no shipped Acts-scope role has a NoCard plan at L0: {seen:?}"));
-    let f = setup(ask_reader(&id, json!({"reply": "Asking.", "dispatch": [{"role": role, "objective": "look"}]}), &["Done.", "Done.", "Done."]), 5.0, |_| {});
+    let f = setup(ask_reader(&id, json!({"reply": "Asking.", "dispatch": [{"role": role, "objective": "look"}]}), &["CHILD-MARKER-7f3a: the child answered.", "Done.", "Done."]), 5.0, |_| {});
     page_at(&f, L0_FIXTURE);
     let task = attended(&f, "fix the osprey nest survey count");
     let out = finished(task).await;
@@ -218,6 +218,9 @@ async fn ac_e7_1_acts_scope_with_a_nocard_plan_raises_no_card() {
     let d = events_of(&f, "talk_only.dispatch").pop().expect("the child was started");
     assert_eq!((d.payload["scope"].as_str(), d.payload["start"].as_str(), d.payload["approved"].as_bool()), (Some(crate::talk_only::Scope::Acts.as_str()), Some("L0"), Some(false)), "{}", d.payload);
     assert_eq!(child_ceiling(&f, role).as_deref(), Some("L0"), "the child's span ran at the plan's tier: {}", out.text);
+    // The child did run (#1403 round 3): its own model turn's text is in the parent's answer.
+    // The parent's `**role** reported:` line is its own template; the marker is what only the child's own model turn returns.
+    assert!(out.text.contains("CHILD-MARKER-7f3a: the child answered."), "the child's own turn is in its report: {}", out.text);
 }
 
 /// spec 058 AC-A12-5 (§24.10 item 1, OD-4): after an `L0` read, a child that only reads starts with no card, at the reader's tier,

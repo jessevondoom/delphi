@@ -235,6 +235,8 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         readonly_handoffs: Default::default(),
         launch_plans: Default::default(),
         gated_launches: Default::default(),
+        #[cfg(test)]
+        fallback_cfg: Default::default(),
         span_plans: Default::default(),
         start_locks: Default::default(),
         approver_calls: Default::default(),

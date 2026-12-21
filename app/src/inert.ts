@@ -12,6 +12,8 @@
  * variation selectors other than the two that choose text or emoji (U+FE0E, U+FE0F).
  */
 const HIDDEN_ANYWHERE = /(?![\u200C\u200D])\p{Cf}|[\u2028\u2029\u115F\u1160\u3164\uFFA0\u034F\u2800\uFE00-\uFE0D\u{E0100}-\u{E01EF}]|(?![\n\t])\p{Cc}/gu;
+/** Whether one character is shown escaped in every view (the set above); the launch card's source labels use it too. */
+export const isHidden = (c: string): boolean => new RegExp(HIDDEN_ANYWHERE.source, 'u').test(c);
 const MARK = /[\p{Mn}\p{Me}]/u;
 const JOINER = /[\u200C\u200D\uFE0E\uFE0F]/u;
 const GRAPHEMES = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('en', { granularity: 'grapheme' }) : null;
