@@ -3,77 +3,85 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Delphi Control — App Evolution Prototype v2 (2026-12-13)</title>
+  <title>Delphi Control — App Evolution Prototype v2 (delphi-brand v0.1)</title>
   <style>
     :root {
-      --bg: #1a1816;
-      --side: #141210;
-      --panel: #24211e;
-      --inset: #121010;
-      --field-bg: #100f0d;
-      --field-border: #453f39;
-      --field-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
-      --hover: #1f1c19;
-      --line: #38332e;
-      --text: #ece8e3;
-      --muted: #a39c93;
-      --dim: #7a736b;
+      --bg: #111315;
+      --side: #1A1D22;
+      --panel: #1A1D22;
+      --band-soft: #1A1D22;
+      --band-bold: #FFFFFF;
+      --band-bold-text: #111315;
+      --inset: #0C0E10;
+      --field-bg: #0C0E10;
+      --field-border: #2D323B;
+      --field-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+      --hover: #23272F;
+      --line: #282D36;
+      --text: #F3F4F6;
+      --muted: #9AA1AC;
+      --dim: #6B7280;
       --live: #22c55e;
       --red: #ef4444;
       --amber: #f59e0b;
-      --blue: #38bdf8;
-      --badge-bg: #2a2622;
-      --shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
-      --frame-bg: #0f0e0d;
-      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
-      --mono: ui-monospace, "SF Mono", Menlo, Monaco, monospace;
-      /* Role colors (dark mode) */
-      --r-orch: #a855f7;
-      --r-arch: #38bdf8;
-      --r-red: #ef4444;
-      --r-build: #f59e0b;
-      --r-strat: #14b8a6;
-      --r-scout: #facc15;
-      --r-inv: #e2e8f0;
+      --blue: #0099FF;
+      --badge-bg: #23272F;
+      --shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
+      --frame-bg: #0A0B0D;
+      --display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+      --font: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Monaco, monospace;
+      /* Canonical delphi-brand v0.1 agent colors (dark mode) */
+      --r-orch: #008FD5;
+      --r-arch: #635BFF;
+      --r-red: #EC008C;
+      --r-build: #E52421;
+      --r-strat: #009E5C;
+      --r-scout: #00AEEF;
+      --r-inv: #7C3AED;
+      --r-val: #0F766E;
+      --r-writ: #D99B00;
+      /* Extended app/ roles outside brand-spec.json */
       --r-msg: #84cc16;
-      --r-val: #22c55e;
-      --r-writ: #60a5fa;
       --r-admin: #94a3b8;
       --r-asst: #f472b6;
       --r-adv: #fb923c;
     }
 
     html[data-theme="light"] {
-      --bg: #f7f5f2;
-      --side: #efece7;
-      --panel: #ffffff;
-      --inset: #efece7;
-      --field-bg: #ebe7e0;
-      --field-border: #cbc4b9;
-      --field-shadow: inset 0 1px 2px rgba(28, 25, 23, 0.08);
-      --hover: #e7e3dc;
-      --line: #ded9d1;
-      --text: #1c1917;
-      --muted: #5c564f;
-      --dim: #787169;
+      --bg: #FFFFFF;
+      --side: #F4F5F7;
+      --panel: #F4F5F7;
+      --band-soft: #F4F5F7;
+      --band-bold: #111315;
+      --band-bold-text: #FFFFFF;
+      --inset: #ECEEF2;
+      --field-bg: #F4F5F7;
+      --field-border: #D1D5DB;
+      --field-shadow: inset 0 1px 2px rgba(17, 19, 21, 0.06);
+      --hover: #EAECEF;
+      --line: #E2E5EA;
+      --text: #111315;
+      --muted: #5C6370;
+      --dim: #6E7684;
       --live: #15803d;
       --red: #dc2626;
       --amber: #b45309;
-      --blue: #0369a1;
-      --badge-bg: #e4dfd7;
-      --shadow: 0 24px 64px rgba(28, 25, 23, 0.14);
-      --frame-bg: #e7e3dc;
-      /* WCAG AA darkened role colors for light surfaces */
-      --r-orch: #7e22ce;
-      --r-arch: #0369a1;
-      --r-red: #b91c1c;
-      --r-build: #b45309;
-      --r-strat: #0f766e;
-      --r-scout: #854d0e;
-      --r-inv: #475569;
+      --blue: #008FD5;
+      --badge-bg: #E6E8ED;
+      --shadow: 0 24px 64px rgba(17, 19, 21, 0.14);
+      --frame-bg: #ECEEF2;
+      /* Canonical delphi-brand v0.1 agent colors (WCAG AA light-ink adjustments for small text on #FFFFFF/#F4F5F7) */
+      --r-orch: #0077B6;
+      --r-arch: #5046E5;
+      --r-red: #C80077;
+      --r-build: #C81E1B;
+      --r-strat: #007D48;
+      --r-scout: #0077B6;
+      --r-inv: #6D28D9;
+      --r-val: #0F766E;
+      --r-writ: #9A6B00;
       --r-msg: #3f6212;
-      --r-val: #15803d;
-      --r-writ: #1d4ed8;
       --r-admin: #475569;
       --r-asst: #be185d;
       --r-adv: #c2410c;
@@ -186,9 +194,11 @@
     .sidebar-collapsed-flag .collapsed-badge { display: inline-flex; }
 
     .brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
-    .dots { display: flex; align-items: center; gap: 4px; }
-    .dots span { width: 11px; height: 11px; border-radius: 3.5px; display: inline-block; }
-    .wordmark { font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+    .brand-lockup-light { display: none; }
+    .brand-lockup-dark { display: block; }
+    html[data-theme="light"] .brand-lockup-light { display: block; }
+    html[data-theme="light"] .brand-lockup-dark { display: none; }
+    .wordmark { font-family: var(--mono); font-size: 13px; font-weight: 500; letter-spacing: 0.24em; color: var(--muted); text-transform: uppercase; }
 
     .topbar-right { display: flex; align-items: center; gap: 10px; position: relative; flex-shrink: 0; }
 
@@ -316,7 +326,7 @@
       flex-shrink: 0;
       flex-wrap: wrap;
     }
-    .view-title { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+    .view-title { font-family: var(--display); font-size: 17px; font-weight: 700; letter-spacing: -0.03em; }
     .view-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
     .scroll-col { flex: 1; overflow-y: auto; padding: 20px 26px; }
     .narrow-col { max-width: 860px; margin: 0 auto; width: 100%; }
@@ -376,7 +386,7 @@
     .btn.sm { padding: 4px 9px; font-size: 12px; }
 
     .card {
-      background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+      background: var(--band-soft); border: 1px solid transparent; border-radius: 10px; padding: 14px 16px;
     }
     .tag {
       display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600;
@@ -403,17 +413,17 @@
       font-weight: 700; color: #141210; line-height: 1.3; letter-spacing: 0.02em;
       display: inline-flex; align-items: center; justify-content: center;
     }
-    .who-orch { color: var(--r-orch); } .bg-orch { background: #a855f7; }
-    .who-arch { color: var(--r-arch); } .bg-arch { background: #38bdf8; }
-    .who-red  { color: var(--r-red); }  .bg-red  { background: #ef4444; }
-    .who-build{ color: var(--r-build);} .bg-build{ background: #f59e0b; }
-    .who-strat{ color: var(--r-strat);} .bg-strat{ background: #14b8a6; }
-    .who-scout{ color: var(--r-scout);} .bg-scout{ background: #facc15; }
-    .who-inv  { color: var(--r-inv); }  .bg-inv  { background: #e2e8f0; }
+    .who-orch { color: var(--r-orch); } .bg-orch { background: #008FD5; }
+    .who-arch { color: var(--r-arch); } .bg-arch { background: #635BFF; }
+    .who-red  { color: var(--r-red); }  .bg-red  { background: #EC008C; }
+    .who-build{ color: var(--r-build);} .bg-build{ background: #E52421; }
+    .who-strat{ color: var(--r-strat);} .bg-strat{ background: #009E5C; }
+    .who-scout{ color: var(--r-scout);} .bg-scout{ background: #00AEEF; }
+    .who-inv  { color: var(--r-inv); }  .bg-inv  { background: #7C3AED; }
     .who-msg  { color: var(--r-msg); }  .bg-msg  { background: #84cc16; }
-    .who-writ { color: var(--r-writ); } .bg-writ { background: #60a5fa; }
-    .who-val  { color: var(--r-val); }  .bg-val  { background: #4ade80; }
-    .who-admin{ color: var(--r-admin);} .bg-admin{ background: #cbd5e1; }
+    .who-writ { color: var(--r-writ); } .bg-writ { background: #D99B00; }
+    .who-val  { color: var(--r-val); }  .bg-val  { background: #0F766E; }
+    .who-admin{ color: var(--r-admin);} .bg-admin{ background: #94a3b8; }
     .who-asst { color: var(--r-asst); } .bg-asst { background: #f472b6; }
     .who-adv  { color: var(--r-adv); }  .bg-adv  { background: #fb923c; }
 
@@ -766,12 +776,13 @@
 </head>
 <body>
   <div class="preview-bar">
-    <span>Delphi Control — App Evolution Prototype v2 (2026-12-13 Review)</span>
+    <span>Delphi Control — App Evolution Prototype v2 (delphi-brand v0.1)</span>
     <div class="preview-actions">
       <button class="preview-btn" id="toggle-theme">Switch to Light Mode</button>
       <button class="preview-btn" id="toggle-cold">Simulate Cold Start</button>
       <button class="preview-btn" id="toggle-motion">Reduce Motion: Off</button>
       <button class="preview-btn" id="toggle-side-preview">Toggle Sidebar</button>
+      <a class="preview-btn" href="app-tokens-kit.html" style="text-decoration:none;">Tokens &amp; Components &#8599;</a>
     </div>
   </div>
 
@@ -785,13 +796,23 @@
           </svg>
           <span class="collapsed-badge" id="collapsed-decisions-badge">4</span>
         </button>
-        <div class="brand">
-          <div class="dots" aria-hidden="true">
-            <span style="background:#a855f7"></span><span style="background:#38bdf8"></span>
-            <span style="background:#14b8a6"></span><span style="background:#eab308"></span>
-            <span style="background:#ef4444"></span><span style="background:#f59e0b"></span>
-          </div>
-          <span class="wordmark">delphi</span>
+        <div class="brand" aria-label="DELPHI">
+          <svg class="brand-lockup-dark" xmlns="http://www.w3.org/2000/svg" width="144" height="22" viewBox="0 0 160 24" style="isolation:isolate;" aria-hidden="true">
+            <g>
+              <circle cx="12" cy="12" r="10" fill="#0099FF" style="mix-blend-mode:screen;"/>
+              <circle cx="26" cy="12" r="10" fill="#FF1A53" style="mix-blend-mode:screen;"/>
+              <circle cx="40" cy="12" r="10" fill="#00E676" style="mix-blend-mode:screen;"/>
+            </g>
+            <text x="64" y="16.5" fill="#9AA1AC" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="500" letter-spacing="3.5">DELPHI</text>
+          </svg>
+          <svg class="brand-lockup-light" xmlns="http://www.w3.org/2000/svg" width="144" height="22" viewBox="0 0 160 24" style="isolation:isolate;" aria-hidden="true">
+            <g>
+              <circle cx="12" cy="12" r="10" fill="#00AEEF" style="mix-blend-mode:multiply;"/>
+              <circle cx="26" cy="12" r="10" fill="#EC008C" style="mix-blend-mode:multiply;"/>
+              <circle cx="40" cy="12" r="10" fill="#FFF200" style="mix-blend-mode:multiply;"/>
+            </g>
+            <text x="64" y="16.5" fill="#5C6370" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="500" letter-spacing="3.5">DELPHI</text>
+          </svg>
         </div>
       </div>
 
