@@ -18,6 +18,10 @@
 //! (§6H.9); every `sent` row is stamped `source_type: external_untrusted` by code, whatever the sender wrote (§6H.6 item 1). Only
 //! a closed list of modules may name it (AC-H4, checked in H2): the daemon, `merge`, ratification and the gates never read it.
 //!
+//! **The permission boundary.** The store checks the owner and mode bits (`0700`/`0600`) only. Extended ACLs (macOS) are not
+//! inspected: only the owner or root can set one, so an ACL granting another user access is a sharing choice, not an attack.
+//! Binding the project key to the admitted project or a verified linked worktree is left to H2, which first calls the resolver.
+//!
 //! **The switch.** `[mcp] session_messages` (default on, §6H.6 item 8). Every way into the store takes a [`Messaging`], which can
 //! only be made from the workspace's `config.toml` text and only when messaging is on, so a switch that is off writes nothing.
 
