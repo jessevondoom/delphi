@@ -1111,8 +1111,10 @@ fn probe_report_complete() {
             assert!(status_ok(&row[3]), "item {id} on {host}: status {:?}", row[3]);
             assert!(!row[2].is_empty() && row[4].len() >= 6, "item {id} on {host}: an empty answer");
             let named = fixture_exists(host, &row[5]);
-            if row[3] == "verified" && row[5] != "none" {
-                assert!(!named.is_empty(), "item {id} on {host} is verified but names no fixture");
+            if row[3] == "verified" {
+                let types = ["measurement", "process listing", "environment listing", "live model reply", "screenshot"];
+                let explicit = types.iter().any(|t| row[5] == format!("none (evidence: {t})"));
+                assert!(!named.is_empty() || explicit, "item {id} on {host} is verified but cites no existing fixture and names no evidence type: {:?}", row[5]);
             }
         }
     }
@@ -1127,11 +1129,14 @@ fn probe_report_complete() {
     for r in &p95 {
         assert_eq!(r.len(), 6, "p95 row {r:?}");
         match r[4].parse::<f64>() {
-            Ok(v) => assert!(v > 0.0 && r[3].parse::<u32>().unwrap_or(0) > 0, "a measured p95 needs a positive run count: {r:?}"),
+            Ok(v) => assert!(v.is_finite() && v > 0.0 && r[3].parse::<u32>().unwrap_or(0) > 0, "a measured p95 needs a positive run count: {r:?}"),
             Err(_) => assert!(r[4] == "n/a" && r[3] == "0" && r[5].starts_with("unverified"), "an unmeasured p95 says so: {r:?}"),
         }
     }
-    assert!(p95.iter().any(|r| r[4].parse::<f64>().is_ok()), "at least the baseline hooks have a measured p95");
+    for hook in ["`pre-tool`", "`prompt`"] {
+        let row = p95.iter().find(|r| r[0] == hook && r[1] == "claude-code").unwrap_or_else(|| panic!("the baseline {hook} timing row"));
+        assert!(row[4].parse::<f64>().is_ok_and(|v| v.is_finite() && v > 0.0) && row[3].parse::<u32>().unwrap_or(0) > 0, "baseline {hook} needs a finite positive p95 and a run count: {row:?}");
+    }
 
     // Multi-session cases: every case on every host.
     let cases = rows("Multi-session cases");
@@ -1146,21 +1151,54 @@ fn probe_report_complete() {
         }
     }
 
-    // Privacy (105 §4 item 4): no fixture keeps a prompt, a home path or a real id.
-    for e in walkdir::WalkDir::new(&dir).into_iter().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "json")) {
-        let s = std::fs::read_to_string(e.path()).unwrap();
-        assert!(!s.contains("/Users/") && !s.contains("jessevondoom"), "{} keeps a home path", e.path().display());
+    // Privacy (105 §4 item 4): no fixture, report or script keeps a prompt, a home path or a real id.
+    let has_uuid = |s: &str| {
         let b = s.as_bytes();
-        let has_uuid = (0..b.len().saturating_sub(36)).any(|i| {
+        (0..b.len().saturating_sub(36)).any(|i| {
             let w = &b[i..i + 36];
             [8, 13, 18, 23].iter().all(|&k| w[k] == b'-') && w.iter().enumerate().all(|(k, c)| [8, 13, 18, 23].contains(&k) || c.is_ascii_hexdigit())
-        });
-        assert!(!has_uuid, "{} keeps a real id", e.path().display());
-        let v: Value = serde_json::from_str(&s).unwrap_or_else(|x| panic!("{}: {x}", e.path().display()));
-        for key in ["prompt", "initialPrompt", "response", "last_assistant_message", "customInstructions", "custom_instructions"] {
-            if let Some(t) = v.get(key).and_then(Value::as_str) {
-                assert!(t.is_empty() || t == "<redacted>", "{} keeps {key} text", e.path().display());
+        })
+    };
+    // A prompt-bearing key may hold only nothing or a placeholder, at any depth (`toolArgs.prompt`, agy `lastUserInput`).
+    fn scan(v: &Value, path: &str, file: &str) {
+        const KEYS: [&str; 9] = ["prompt", "initialprompt", "lastuserinput", "user_prompt", "response", "last_assistant_message", "custominstructions", "custom_instructions", "user_markdown"];
+        match v {
+            Value::Object(m) => {
+                for (k, x) in m {
+                    if let Some(t) = x.as_str() {
+                        if KEYS.contains(&k.to_lowercase().as_str()) {
+                            assert!(t.is_empty() || t.starts_with('<'), "{file} keeps text at {path}.{k}");
+                        }
+                    }
+                    scan(x, &format!("{path}.{k}"), file);
+                }
             }
+            Value::Array(a) => a.iter().for_each(|x| scan(x, path, file)),
+            _ => {}
         }
     }
+    for e in walkdir::WalkDir::new(&dir).into_iter().filter_map(Result::ok).filter(|e| e.file_type().is_file()) {
+        let ext = e.path().extension().and_then(|x| x.to_str()).unwrap_or("");
+        if !matches!(ext, "json" | "md" | "sh") {
+            continue;
+        }
+        let s = std::fs::read_to_string(e.path()).unwrap();
+        let name = e.path().display().to_string();
+        assert!(!s.contains("/Users/") && !s.contains("jessevondoom"), "{name} keeps a home path");
+        assert!(!has_uuid(&s), "{name} keeps a real id");
+        if ext == "json" {
+            let v: Value = serde_json::from_str(&s).unwrap_or_else(|x| panic!("{name}: {x}"));
+            scan(&v, "", &name);
+        }
+    }
+    // The reports quote no operator prompt: a probe's own task text is fine, an operator's words are not.
+    for e in walkdir::WalkDir::new(&dir).into_iter().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "md")) {
+        let s = std::fs::read_to_string(e.path()).unwrap();
+        for bad in ["say hi", "say ok"] {
+            assert!(!s.contains(bad), "{} quotes an operator prompt ({bad})", e.path().display());
+        }
+    }
+    // The capture hook redacts stdin before it writes.
+    let hook = std::fs::read_to_string(dir.join("capture-hook.sh")).unwrap();
+    assert!(hook.contains("<redacted>") && !hook.contains("echo \"## stdin\"; cat"), "capture-hook.sh must redact prompt text before writing");
 }
