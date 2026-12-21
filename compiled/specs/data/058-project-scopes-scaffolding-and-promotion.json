@@ -486,7 +486,7 @@
       "level": 3,
       "line": 2078,
       "number": "24.20",
-      "title": "Erratum 058-A12-E7 (draft, 2026-12-21): no separate dispatch approval; the plan is shown, and the launch card covers the one case that asks"
+      "title": "Erratum 058-A12-E7 (approved 2026-12-21, revision 1k): no separate dispatch approval; the plan is shown, and the launch card covers the one case that asks"
     },
     {
       "level": 4,
@@ -702,7 +702,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "0861ad086ed82e9652eba7c2964b7d1d77d8103ab6f791a01baa8eed4ead19ac"
+    "sha256": "e7819274a9cddd3f95edf17c1d94065739aa899dc1124a01d006e3d9b861c0da"
   },
   "source_status_at_hash": {
     "line": {
@@ -715,7 +715,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "0861ad086ed82e9652eba7c2964b7d1d77d8103ab6f791a01baa8eed4ead19ac",
+    "sha256": "e7819274a9cddd3f95edf17c1d94065739aa899dc1124a01d006e3d9b861c0da",
     "word": "approved"
   },
   "spec": {
