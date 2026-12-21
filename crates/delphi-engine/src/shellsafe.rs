@@ -371,28 +371,81 @@ fn segment_is_safe(cmd: &[String], root: Option<&Path>) -> bool {
     }
     let prog = base(&cmd[0]);
     let args = &cmd[1..];
-    let tree_args = |a: &[String]| a.iter().all(|x| x.starts_with('-') || in_tree(x));
     match prog.as_str() {
         "which" => args.iter().all(|a| !a.starts_with('-') && !a.contains('/')),
-        "tr" | "cut" => tree_args(args),
+        "tr" | "cut" => {
+            // `tr` and `cut` write only to stdout. Their flags are the short ones they have (no `-o`, no `--output…`), so a flag that
+            // looks like an output place is not Safe either.
+            let letters = if prog == "tr" { "dsc" } else { "cfdbsn" };
+            args.iter().all(|a| match a.strip_prefix('-') {
+                Some(f) if !f.starts_with('-') => f.chars().next().is_some_and(|c| letters.contains(c)) && f.chars().all(|c| letters.contains(c) || c.is_ascii_digit() || c == ',' || c == '-'),
+                Some(_) => false,
+                None => in_tree(a),
+            })
+        }
         "uniq" => args.iter().all(|a| a.starts_with('-') && a.len() <= 3),
         "date" => args.iter().all(|a| a == "-u" || a == "-I" || (a.starts_with('+') && !a.contains('$'))),
         "false" => args.is_empty(),
         "cargo" => {
             let Some(sub) = args.first() else { return false };
             let ok = ["check", "test", "clippy", "build", "doc"].contains(&sub.as_str()) || (sub == "fmt" && args.iter().any(|a| a == "--check"));
-            ok && tree_args(&args[1..]) && !args[1..].iter().any(|a| a.starts_with("--target-dir") || a.starts_with("--manifest-path=/"))
+            ok && closed_flags(&args[1..], &CARGO_FLAGS, &CARGO_VALUE_FLAGS)
         }
-        "go" => args.first().is_some_and(|s| ["test", "vet", "build"].contains(&s.as_str())) && tree_args(&args[1..]) && !args.iter().any(|a| a == "-o" || a.starts_with("-o=")),
+        "go" => args.first().is_some_and(|s| ["test", "vet", "build"].contains(&s.as_str())) && closed_flags(&args[1..], &GO_FLAGS, &GO_VALUE_FLAGS),
         "npm" => match args {
             [t] if t == "test" || t == "t" => true,
             [r, s] if r == "run" => ["test", "lint", "build", "check", "typecheck"].contains(&s.as_str()),
             _ => false,
         },
         "make" => args.first().is_some_and(|s| ["test", "check", "lint"].contains(&s.as_str())) && args.len() == 1,
-        "pytest" => tree_args(args),
+        "pytest" => closed_flags(args, &PYTEST_FLAGS, &PYTEST_VALUE_FLAGS),
         _ => false,
     }
+}
+
+// The build and test tools of the Safe class take flags from a closed list (`specs/126` §17, AC-A3-E1-10). A flag outside the lists, or one
+// that carries anything but a plain word, is Caution: the tools have flags that write to a path the line names (`--target-dir`, `-o`,
+// `-coverprofile`, `--junitxml`, `--basetemp`, `--artifact-dir`), and none of those may be spelled in a Safe line, whatever path follows.
+const CARGO_FLAGS: [&str; 22] = [
+    "--workspace", "--all", "--all-targets", "--all-features", "--no-default-features", "--locked", "--offline", "--frozen", "--release", "--quiet", "-q", "-v", "-vv", "--lib", "--bins", "--tests", "--benches", "--examples", "--doc", "--no-run", "--no-deps", "--check",
+];
+const CARGO_VALUE_FLAGS: [&str; 9] = ["-p", "--package", "--bin", "--test", "--features", "-j", "--jobs", "-D", "-W"];
+const GO_FLAGS: [&str; 6] = ["-v", "-race", "-short", "-cover", "-failfast", "-vet=off"];
+const GO_VALUE_FLAGS: [&str; 7] = ["-count", "-run", "-timeout", "-tags", "-p", "-parallel", "-skip"];
+const PYTEST_FLAGS: [&str; 6] = ["-q", "-v", "-vv", "-x", "-s", "--no-header"];
+const PYTEST_VALUE_FLAGS: [&str; 4] = ["-k", "-m", "--maxfail", "--tb"];
+
+/// Whether an argument is a word that names no place: letters, digits and a few separators, never a `/`.
+fn plain_word(w: &str) -> bool {
+    !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || "_.,:*^+-".contains(c))
+}
+
+/// Every flag is on the tool's list (a value flag may carry `=word` or be followed by a word); every other argument is a path inside the
+/// worktree or a bare `--`. A flag that takes a path is on no list, so no flag of a Safe line names a place to write.
+fn closed_flags(args: &[String], flags: &[&str], valued: &[&str]) -> bool {
+    let mut value_next = false;
+    for a in args {
+        if value_next {
+            value_next = false;
+            if !plain_word(a) {
+                return false;
+            }
+        } else if a == "--" {
+        } else if a.starts_with('-') {
+            if let Some((k, v)) = a.split_once('=') {
+                if !(valued.contains(&k) && plain_word(v)) {
+                    return false;
+                }
+            } else if valued.contains(&a.as_str()) {
+                value_next = true;
+            } else if !flags.contains(&a.as_str()) {
+                return false;
+            }
+        } else if !crate::exec::in_tree(a) {
+            return false;
+        }
+    }
+    !value_next
 }
 
 /// Every word the reader can see in the line (for the taint check on what a command reads).
@@ -505,5 +558,111 @@ mod tests {
         assert_eq!(c("   "), Danger::Caution);
         assert_eq!(c("ls | tee out.txt"), Danger::Caution);
         assert_eq!(c("echo hi > out.txt"), Danger::Caution);
+    }
+
+    /// Every class of the Safe tier of `specs/061` §4, one line each, with the programs that take part (`specs/126` §17.1, AC-A3-E1-10).
+    const SAFE_CLASSES: [&str; 33] = [
+        "ls -la src", "cat a.md", "head -n 5 a.md", "tail -n 5 a.md", "wc -l a.md", "file a.md", "diff -u a b", "sort -r a", "stat a", "basename a", "dirname a", "pwd", "true", "echo hi", "grep -n x a", "rg -n x a",
+        "find . -name x", "git status", "git diff", "git log --oneline", "git show", "git rev-parse --show-toplevel", "git ls-files", "git branch --list", "which cargo", "tr a b", "cut -c1-3", "uniq -c", "date -u", "false",
+        "cargo test --workspace", "go test ./...", "pytest -q tests",
+    ];
+    /// The Safe classes that run repository code (a test, a build script, a package script, a make target). What that code writes is not in
+    /// the line, so no test over the line's pattern can show it: see `safe_classes_that_run_repo_code_are_named`.
+    const RUNS_REPO_CODE: [&str; 5] = ["cargo", "go", "npm", "make", "pytest"];
+
+    /// Spellings of a governed path, plus `local/ratified*` and `operator/ratified*`. Those two are existing `pathguard` coverage
+    /// (`never_readable` and `never_writable` already deny them), not new coverage from this slice. No trust-root name is guessed here: the
+    /// approval store, `approvals/**`, the legacy pin and the ratified ref wait on A2-S4, which defines their paths.
+    const PROTECTED: [&str; 9] = [
+        "specs/126-x.md", "./specs/126-x.md", "SPECS/126-x.md", "missions/m/specs/x.md", "missions/m/./specs/x.md", "specs//x.md", "local/ratified.lock", "operator/ratified/agents/x.md", "local/ratified/config.access.toml",
+    ];
+
+    /// Ways a line names a place to write: a redirect, a tee, and (when `flags`) the output flags that build, test and read-only tools have.
+    fn write_forms(base: &str, t: &str, flags: bool) -> Vec<String> {
+        let mut v = vec![format!("{base} > {t}"), format!("{base} >> {t}"), format!("{base} 2> {t}"), format!("{base} &> {t}"), format!("{base} | tee {t}"), format!("{base} | tee -a {t}")];
+        if !flags {
+            return v;
+        }
+        for f in ["-o", "--output", "--out-dir", "--target-dir", "--artifact-dir", "--manifest-path", "-coverprofile", "-cpuprofile", "-memprofile", "-outputdir", "--junitxml", "--junit-xml", "--basetemp", "--log-file", "--result-log", "--html", "--report-log", "--cov-report", "-fprint", "--ext-diff"] {
+            v.push(format!("{base} {f} {t}"));
+            v.push(format!("{base} {f}={t}"));
+            v.push(format!("{base} {f}{t}"));
+        }
+        v
+    }
+
+    #[test]
+    fn safeshell_classes_exclude_governed_writes() {
+        // AC-A3-E1-10 (`specs/126` §17.1), over the patterns of the classifier: for every Safe class, no way of naming a governed or
+        // ratification path to write keeps the line Safe. Each class line is Safe first, so the loop tests the class and not a typo.
+        for base in SAFE_CLASSES {
+            assert_eq!(c(base), Danger::Safe, "{base} is a Safe class");
+            // `echo` prints its words, and `grep`/`rg` have no output-file flag (`-o` is only-matching): a flag form names no place to
+            // write there, so only their redirects are tried. Every other class is tried with both.
+            let flags = !matches!(base.split(' ').next(), Some("echo" | "grep" | "rg"));
+            for t in PROTECTED {
+                for line in write_forms(base, t, flags) {
+                    assert_ne!(c(&line), Danger::Safe, "`{line}` writes a protected path and must not be Safe");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn safeshell_classes_exclude_governed_writes_through_every_joiner_and_wrapper() {
+        for base in ["ls", "cargo test --workspace", "git status", "echo hi"] {
+            for t in PROTECTED {
+                for line in [format!("{base} && echo x > {t}"), format!("{base}; echo x >> {t}"), format!("{base} || echo x > {t}"), format!("{base} | cat > {t}"), format!("bash -c 'echo x > {t}'"), format!("env X=1 {base} > {t}"), format!("{base} > {t} 2>&1")] {
+                    assert_ne!(c(&line), Danger::Safe, "`{line}`");
+                }
+                for line in [format!("cp a {t}"), format!("mv a {t}"), format!("touch {t}"), format!("sed -i s/a/b/ {t}"), format!("rm {t}"), format!("tee {t}"), format!("ln -s a {t}"), format!("install a {t}"), format!("mkdir {t}"), format!("truncate -s 0 {t}"), format!("dd of={t}"), format!("git checkout -- {t}"), format!("git restore {t}")] {
+                    assert_ne!(c(&line), Danger::Safe, "`{line}`");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_program_outside_the_safe_classes_is_never_safe() {
+        // A guard on the table: any program that classifies Safe, bare or with a path, must be a class of `SAFE_CLASSES` above, so a new
+        // Safe class cannot be added without joining the witness.
+        let classes: Vec<&str> = SAFE_CLASSES.iter().map(|l| l.split(' ').next().unwrap()).chain(["npm", "make"]).collect();
+        for prog in [
+            "rm", "cp", "mv", "ln", "tee", "touch", "mkdir", "rmdir", "install", "rsync", "scp", "sed", "awk", "perl", "python", "python3", "node", "ruby", "sh", "bash", "zsh", "xargs", "chmod", "chown", "dd", "truncate", "patch", "git-apply", "curl", "wget", "tar", "unzip", "zip", "gzip", "ed", "ex", "vi", "vim", "nano", "emacs", "open", "xdg-open", "sqlite3", "jq", "yq", "tput", "printf", "cat-n", "split", "csplit", "script", "make", "just", "npx", "yarn", "pnpm", "pip", "uv", "bundle", "gradle", "mvn", "delphi", "gh", "docker", "ssh", "nc", "sponge", "unlink", "mktemp", "mkfifo", "mknod", "tempfile", "cmp", "comm", "join", "paste", "fold", "fmt", "nl", "od", "hexdump", "xxd", "strings", "less", "more", "man", "env", "printenv", "id", "whoami", "hostname", "uname", "sleep", "seq", "yes", "test", "[", "read",
+        ] {
+            for line in [prog.to_string(), format!("{prog} a"), format!("{prog} specs/x.md"), format!("{prog} -o specs/x.md")] {
+                if c(&line) == Danger::Safe {
+                    assert!(classes.contains(&prog), "`{line}` is Safe but `{prog}` is not a named Safe class");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn build_and_test_tools_take_no_flag_that_names_an_output_place() {
+        for l in [
+            "cargo test --target-dir specs/t", "cargo test --target-dir=specs/t", "cargo build --artifact-dir=specs/a", "cargo build --out-dir specs/o", "cargo test --manifest-path specs/Cargo.toml", "cargo test --config build.target-dir=\"specs\"",
+            "cargo test -- --logfile specs/l", "cargo test -- --format json", "cargo doc --open", "cargo fmt --check --config-path specs", "cargo clippy --fix", "cargo clippy --fix --allow-dirty", "cargo fmt", "cargo test -Zunstable-options",
+            "go test -coverprofile=specs/c.out ./...", "go test -coverprofile specs/c.out", "go test -o specs/t", "go test -cpuprofile specs/p", "go build -o specs/b", "go build -o=specs/b", "go test -outputdir specs", "go test -run=Test/sub ./...", "go vet -vettool=specs/x",
+            "pytest --junitxml=specs/r.xml", "pytest --basetemp=specs/t", "pytest -p plugin", "pytest -o cache_dir=specs/c", "pytest --rootdir specs", "pytest -c specs/pytest.ini", "pytest --pyargs x", "pytest -k",
+        ] {
+            assert_ne!(c(l), Danger::Safe, "`{l}`");
+        }
+        // The plain forms stay Safe.
+        for l in ["cargo test -p delphi-engine --locked", "cargo clippy --workspace --all-targets --locked -- -D warnings", "cargo test --package=delphi-core", "go test -run=TestX -count=1 ./...", "go test -v -race ./pkg", "pytest -q -k name tests", "pytest -x --maxfail=2 tests/a_test.py"] {
+            assert_eq!(c(l), Danger::Safe, "`{l}`");
+        }
+    }
+
+    #[test]
+    fn safe_classes_that_run_repo_code_are_named() {
+        // What these classes write is decided by the repository's own tests, build scripts and package scripts, not by the line, so no test
+        // over the line can show that they never write a governed or ratification path. This names them, so the gap is in the code and in
+        // the PR, and the line-level claim above is not read as more than it is. They are the case of residual (iii) (`specs/126` §17,
+        // rule 9): the sandbox deny of rule 6 and the observation of rule 7 are what cover them, not this classifier.
+        for prog in RUNS_REPO_CODE {
+            let ran = ["cargo test", "go test ./...", "npm test", "make test", "pytest"].iter().any(|l| l.starts_with(prog) && c(l) == Danger::Safe);
+            assert!(ran, "{prog} is expected to be a Safe class that runs repository code");
+        }
     }
 }
