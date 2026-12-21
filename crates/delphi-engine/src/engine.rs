@@ -1109,6 +1109,25 @@ pub(crate) fn investigates(m: &AgentManifest) -> bool {
     m.execute.iter().any(|e| e == SHELL_SCOPE) && !m.write.iter().any(|g| g.starts_with("@worktree/"))
 }
 
+/// `specs/126` §16, AC-A3-2 and AC-A3-3, at the engine's own dispatch boundary (`exec_tool_inner`), not only the registry's: the
+/// routes it handles itself, before `Registry::run`. A command route is a generic write tool (a process can change any file it can
+/// reach), held to the governed globs by `exec::GovernedGuard`; the rest change no file through a guard.
+pub(crate) const COMMAND_ROUTES: [&str; 2] = ["run_command", "shell"];
+pub(crate) const ENGINE_NON_WRITERS: [&str; 8] =
+    ["dispatch_agent", crate::agent_registry::TOOL, crate::align_run::TOOL, crate::strategy_trace::TOOL, crate::settings_run::TOOL, crate::verify_source::TOOL, crate::talk_only::READ_TOOL, "timer"];
+
+/// The class of a route the production dispatcher can reach, or `None` when no class holds it. A connector tool is a non-writer
+/// (it runs in the connector host, behind the engine's connector gate).
+pub(crate) fn dispatch_class(name: &str, is_connector: bool) -> Option<tools::RouteClass> {
+    let engine = [(COMMAND_ROUTES.contains(&name), tools::RouteClass::GenericWriter), (ENGINE_NON_WRITERS.contains(&name) || is_connector, tools::RouteClass::NonWriter)];
+    let mut hits = engine.iter().filter(|(h, _)| *h).map(|(_, c)| *c);
+    match (hits.next(), hits.next()) {
+        (Some(c), None) if tools::route_class(name).is_none() || is_connector => Some(c),
+        (None, _) => tools::route_class(name),
+        _ => None,
+    }
+}
+
 /// Where a command runs.
 pub(crate) enum Place {
     Build(crate::worktree::Worktree),
@@ -3366,6 +3385,10 @@ impl Engine {
         if sc.council_seat && !crate::tools::SEAT_READING_TOOLS.contains(&name) {
             return Ok(tool_result_error(format!("denied: `{name}` is not a reading tool, and a Council or Panel seat is offered reading tools only")));
         }
+        // `specs/126` §16, AC-A3-3: a route the registry holds that no class holds is refused here, before it can ask the operator for a card.
+        if self.tools.get(name).is_some() && dispatch_class(name, false).is_none() {
+            return Ok(tool_result_error(format!("`{name}` is a route that no class holds (generic writer, `propose_spec`, non-writer): it is refused until it is classified (specs/126 §16, AC-A3-3)")));
+        }
         if name == "run_command" {
             return self.exec_command(sc, call_id, args).await;
         }
@@ -3827,10 +3850,22 @@ impl Engine {
         sc.m.append(sc.ev("action.intent", json!({"action_id": call_id, "tool": tool, "argv": argv}))).await?;
         let (exec, argv2) = (self.exec.clone(), argv.to_vec());
         let timeout = args["timeout_secs"].as_u64().filter(|n| *n > 0).map(Duration::from_secs);
+        // A command is a generic write tool (`specs/126` §16, AC-A3-2): the governed files of the team and local zones are held as they
+        // were across it, sandboxed or not, and put back (and the call refused) if it changed one.
+        let zones = [(sc.guard.zones.team.clone(), "specs"), (sc.guard.zones.local.clone(), "missions")];
         let ran = match place {
             Place::Build(wt) => {
                 let wt2 = wt.clone();
-                tokio::task::spawn_blocking(move || exec.run(&wt2, &argv2, timeout)).await
+                tokio::task::spawn_blocking(move || {
+                    let held = exec::GovernedGuard::snapshot(&zones);
+                    let ran = exec.run(&wt2, &argv2, timeout);
+                    let reverted = held.restore();
+                    ran.map(|mut r| {
+                        r.governed_reverted = reverted;
+                        r
+                    })
+                })
+                .await
             }
             // Spec 116 §8.1: always the OS sandbox, whatever `[exec] sandbox` says.
             Place::Investigate(inv) => {
@@ -3868,7 +3903,7 @@ impl Engine {
             }
         }
         let o = &report.outcome;
-        events.push(sc.ev("action.result", json!({"action_id": call_id, "ok": o.success(), "exit_code": o.status.and_then(|s| s.code()), "timed_out": o.timed_out, "output_capped": o.output_capped, "changed_files": report.changed.len(), "over_quota": !o.over_quota.is_empty(), "millis": report.elapsed.as_millis() as u64})));
+        events.push(sc.ev("action.result", json!({"action_id": call_id, "ok": o.success(), "exit_code": o.status.and_then(|s| s.code()), "timed_out": o.timed_out, "output_capped": o.output_capped, "changed_files": report.changed.len(), "governed_reverted": report.governed_reverted.len(), "over_quota": !o.over_quota.is_empty(), "millis": report.elapsed.as_millis() as u64})));
         sc.m.append_batch(events).await?;
         let (text, is_error) = exec::render(&report, &[shown.to_string()]);
         Ok(tools::ToolResult { content: text, is_error })
@@ -4825,6 +4860,68 @@ mod tests {
     }
 
     const BUILD_PROMPT: &str = "Implement @specs/011-retry.md in @project/app/src/lib.rs";
+
+    /// `specs/126` §16, AC-A3-2 through the production dispatcher: `run_command` is a generic write tool. Run unsandboxed (the OS sandbox
+    /// reaches only the worktree and scratch, but without it a process reaches the whole workspace), it is denied a path in each governed
+    /// glob, every governed file is exactly as it was, and a write to a file that is not governed still succeeds.
+    #[tokio::test]
+    async fn ac_a3_2_run_command_is_denied_a_governed_path_and_still_writes_a_permitted_one() {
+        let f = builder_fixture(vec![Step::text("unused")], |c| c.sandbox = crate::exec::SandboxMode::Off);
+        let ws = f.root.join("workspaces/w");
+        let (team, mission) = (ws.join("team/specs"), ws.join("local/missions/m1/specs"));
+        std::fs::create_dir_all(&mission).unwrap();
+        std::fs::write(team.join("existing.md"), "ORIGINAL").unwrap();
+        std::fs::write(mission.join("gone.md"), "KEEP").unwrap();
+        let sh = format!(
+            "echo NEW > {t}/x.md; echo CHANGED > {t}/existing.md; echo NEW > {m}/y.md; rm {m}/gone.md; ln -s /etc/hosts {t}/link.md; echo ok > ok.txt",
+            t = team.display(),
+            m = mission.display()
+        );
+        let script = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(vec![
+            Step::tool("c1", "run_command", json!({"argv": ["/bin/sh", "-c", sh]})),
+            Step::tool("c2", "run_command", json!({"argv": ["/bin/sh", "-c", "echo fine > control.txt"]})),
+            Step::text("done"),
+        ])));
+        f.model.respond_with(move |_| script.lock().unwrap().pop_front().unwrap_or_else(|| Step::text("done")));
+        let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "builder", BUILD_PROMPT).await }) };
+        for _ in 0..2 {
+            let card = wait_for_card(&f).await;
+            f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+        }
+        assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
+        assert!(!team.join("x.md").exists() && !mission.join("y.md").exists() && std::fs::symlink_metadata(team.join("link.md")).is_err(), "an added governed file is removed");
+        assert_eq!(std::fs::read_to_string(team.join("existing.md")).unwrap(), "ORIGINAL");
+        assert_eq!(std::fs::read_to_string(mission.join("gone.md")).unwrap(), "KEEP", "a removed governed file is back");
+        let results = events_of(&f, "action.result");
+        assert_eq!((results[0].payload["governed_reverted"].as_u64(), results[1].payload["governed_reverted"].as_u64()), (Some(5), Some(0)));
+        let all: Vec<String> = f.model.requests().iter().map(|r| r.body["messages"].to_string()).collect();
+        assert!(all.iter().any(|s| s.contains("DENIED") && s.contains("governed")), "the model is told the change was undone");
+        assert!(all.last().unwrap().contains("exit 0"), "the control command succeeded");
+    }
+
+    /// AC-A3-3 at the engine's boundary: every route the engine dispatches itself is in exactly one class, and a new `name ==` branch
+    /// of `exec_tool_inner` that is not listed fails here.
+    #[test]
+    fn ac_a3_3_every_route_the_engine_dispatches_before_the_registry_is_classified() {
+        for r in COMMAND_ROUTES.iter().chain(ENGINE_NON_WRITERS.iter()) {
+            assert!(dispatch_class(r, false).is_some(), "`{r}` has no class");
+        }
+        assert_eq!(dispatch_class("run_command", false), Some(tools::RouteClass::GenericWriter));
+        assert_eq!(dispatch_class("shell", false), Some(tools::RouteClass::GenericWriter));
+        assert_eq!(dispatch_class("dispatch_agent", false), Some(tools::RouteClass::NonWriter));
+        assert_eq!(dispatch_class("write_file", false), Some(tools::RouteClass::GenericWriter));
+        assert_eq!(dispatch_class("brand_new_route", false), None);
+        assert_eq!(dispatch_class("slack__search", true), Some(tools::RouteClass::NonWriter));
+        for n in COMMAND_ROUTES.iter().chain(ENGINE_NON_WRITERS.iter()) {
+            assert!(tools::route_class(n).is_none(), "`{n}` is also a registry route: it would be in two classes");
+        }
+        // The dispatcher's own branches: each `name == …` before the connector and registry fall-through is one of the listed routes.
+        let src = include_str!("engine.rs");
+        let start = src.find("async fn exec_tool_inner").unwrap();
+        let end = start + src[start..].find("if let Some((connector, tool)) = self.connectors.parse_wire(name)").unwrap();
+        let branches = src[start..end].matches("if name == ").count();
+        assert_eq!(branches, COMMAND_ROUTES.len() + ENGINE_NON_WRITERS.len(), "a route the engine dispatches by name is in a class list: add it to COMMAND_ROUTES or ENGINE_NON_WRITERS");
+    }
 
     #[tokio::test]
     async fn without_the_sandbox_every_command_asks_and_no_permission_mode_waves_it_through() {

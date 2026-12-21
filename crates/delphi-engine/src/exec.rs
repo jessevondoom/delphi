@@ -317,6 +317,130 @@ impl GitGuard {
     }
 }
 
+/// The governed destinations a command could reach (`specs/126` §16, AC-A3-2): `<team>/specs/**` and `<local>/missions/**/specs/**`.
+/// A command is a generic write tool (it can change any file its process can reach), and the OS sandbox has no per-path deny, so a
+/// command route is held to the governed globs by evidence: the governed files are recorded before the command and put back after it,
+/// whether it ran sandboxed or not. A change the command made there is undone and reported, and the command's result is an error.
+/// Judged without following symlinks, as `GitGuard` does.
+pub struct GovernedGuard {
+    /// (zone root, logical path) -> what was there.
+    entries: HashMap<PathBuf, GovernedEntry>,
+    /// The directories walked: the zone's `specs` folder, or its `missions` folder.
+    roots: Vec<(PathBuf, PathBuf)>,
+}
+
+enum GovernedEntry {
+    File(Vec<u8>, u32),
+    /// Too large to keep: compared by (length, mtime) and reported, not restored.
+    Big(u64, i128),
+    Link(PathBuf),
+}
+
+impl GovernedGuard {
+    const MAX_FILE: u64 = 8 << 20;
+
+    /// `zones` are `(zone root, folder under it to watch)`: `(team, "specs")` and `(local, "missions")`.
+    pub fn snapshot(zones: &[(PathBuf, &str)]) -> GovernedGuard {
+        let roots: Vec<(PathBuf, PathBuf)> = zones.iter().map(|(z, sub)| (z.clone(), z.join(sub))).collect();
+        GovernedGuard { entries: Self::scan(&roots, true), roots }
+    }
+
+    fn logical(zone: &Path, p: &Path) -> String {
+        p.strip_prefix(zone).unwrap_or(p).to_string_lossy().replace('\\', "/").to_lowercase()
+    }
+
+    fn scan(roots: &[(PathBuf, PathBuf)], keep: bool) -> HashMap<PathBuf, GovernedEntry> {
+        use std::os::unix::fs::PermissionsExt;
+        fn walk(zone: &Path, dir: &Path, out: &mut HashMap<PathBuf, GovernedEntry>, budget: &mut usize, keep: bool) {
+            let Ok(rd) = std::fs::read_dir(dir) else { return };
+            for e in rd.flatten() {
+                if *budget == 0 {
+                    return;
+                }
+                let p = e.path();
+                let Ok(md) = std::fs::symlink_metadata(&p) else { continue };
+                if md.is_dir() {
+                    walk(zone, &p, out, budget, keep);
+                    continue;
+                }
+                *budget -= 1;
+                if !delphi_core::pathguard::is_governed(&GovernedGuard::logical(zone, &p)) {
+                    continue;
+                }
+                let entry = if md.file_type().is_symlink() {
+                    GovernedEntry::Link(std::fs::read_link(&p).unwrap_or_default())
+                } else if md.len() > GovernedGuard::MAX_FILE || !keep {
+                    let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as i128).unwrap_or(0);
+                    match (keep, std::fs::read(&p)) {
+                        (false, Ok(bytes)) if md.len() <= GovernedGuard::MAX_FILE => GovernedEntry::File(bytes, md.permissions().mode()),
+                        _ => GovernedEntry::Big(md.len(), mtime),
+                    }
+                } else {
+                    match std::fs::read(&p) {
+                        Ok(bytes) => GovernedEntry::File(bytes, md.permissions().mode()),
+                        Err(_) => continue,
+                    }
+                };
+                out.insert(p, entry);
+            }
+        }
+        let mut out = HashMap::new();
+        let mut budget = 200_000usize;
+        for (zone, dir) in roots {
+            walk(zone, dir, &mut out, &mut budget, keep);
+        }
+        out
+    }
+
+    /// Put every governed file back as it was; returns the paths the command had changed, added or removed.
+    pub fn restore(&self) -> Vec<String> {
+        use std::os::unix::fs::PermissionsExt;
+        let now = Self::scan(&self.roots, false);
+        let mut touched = Vec::new();
+        for (p, entry) in &now {
+            if !self.entries.contains_key(p) {
+                // Added: a file or a link of any kind.
+                if std::fs::remove_file(p).is_ok() {
+                    touched.push(p.display().to_string());
+                }
+            } else if let (Some(GovernedEntry::Big(l0, m0)), GovernedEntry::Big(l1, m1)) = (self.entries.get(p), entry) {
+                if (l0, m0) != (l1, m1) {
+                    touched.push(format!("{} (too large to restore)", p.display()));
+                }
+            }
+        }
+        for (p, was) in &self.entries {
+            let (GovernedEntry::File(..) | GovernedEntry::Link(_)) = was else { continue };
+            let same = match (was, now.get(p)) {
+                (GovernedEntry::File(a, _), Some(GovernedEntry::File(b, _))) => a == b,
+                (GovernedEntry::Link(a), Some(GovernedEntry::Link(b))) => a == b,
+                _ => false,
+            };
+            if same {
+                continue;
+            }
+            if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
+                let _ = std::fs::remove_file(p); // never write through a link
+            }
+            if let Some(parent) = p.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            match was {
+                GovernedEntry::File(bytes, mode) => {
+                    if std::fs::write(p, bytes).is_ok() {
+                        let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(*mode));
+                    }
+                }
+                GovernedEntry::Link(target) => drop(std::os::unix::fs::symlink(target, p)),
+                GovernedEntry::Big(..) => {}
+            }
+            touched.push(p.display().to_string());
+        }
+        touched.sort();
+        touched
+    }
+}
+
 /// What the policy says about a command before anything asks the operator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
@@ -499,6 +623,8 @@ pub struct CommandReport {
     pub sandboxed: bool,
     /// Git hooks, config or attributes the command changed; they were put back.
     pub tampered: Vec<String>,
+    /// Governed files (`specs/126` §16) the command changed, added or removed; they were put back.
+    pub governed_reverted: Vec<String>,
     /// Paths (relative to the worktree) the command created or modified.
     pub changed: Vec<String>,
     pub elapsed: Duration,
@@ -662,7 +788,7 @@ impl ExecEnv {
         let opts = RunOptions { timeout: timeout.unwrap_or(self.cfg.timeout).min(self.cfg.timeout), max_output_bytes: self.cfg.max_output_bytes, quota: vec![(scratch, self.cfg.scratch_quota_bytes), (inv.root.clone(), self.cfg.scratch_quota_bytes)], kill_over_quota: false };
         let outcome = run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start `{}`: {}", argv[0], e)))?;
         let after = snapshot(&inv.tree);
-        Ok(CommandReport { outcome, sandboxed: true, tampered: vec![], changed: changed(&before, &after), elapsed: started.elapsed() })
+        Ok(CommandReport { outcome, sandboxed: true, tampered: vec![], governed_reverted: vec![], changed: changed(&before, &after), elapsed: started.elapsed() })
     }
 
     /// The sandbox commands will actually use, per the configured mode.
@@ -873,7 +999,7 @@ impl ExecEnv {
         // The operator's line runs outside the sandbox: its launch is recorded before it starts, its group right after, and the terminal
         // yes is refused only while it runs (`specs/058` §28.2 item 2).
         let outcome = self.run_recorded("[exec] the operator's `!` line ran outside the sandbox", cmd, &opts, "the shell")?;
-        Ok(CommandReport { outcome, sandboxed: false, tampered: vec![], changed: vec![], elapsed: started.elapsed() })
+        Ok(CommandReport { outcome, sandboxed: false, tampered: vec![], governed_reverted: vec![], changed: vec![], elapsed: started.elapsed() })
     }
 
     /// Run `argv` in the worktree: under the sandbox when the mode says so and one exists, directly otherwise.
@@ -906,7 +1032,7 @@ impl ExecEnv {
         };
         let tampered = guard.map(|g| g.restore()).unwrap_or_default();
         let after = snapshot(&wt.path);
-        Ok(CommandReport { outcome, sandboxed: sandbox.is_some(), tampered, changed: changed(&before, &after), elapsed: started.elapsed() })
+        Ok(CommandReport { outcome, sandboxed: sandbox.is_some(), tampered, governed_reverted: vec![], changed: changed(&before, &after), elapsed: started.elapsed() })
     }
 }
 
@@ -940,6 +1066,9 @@ pub fn render(report: &CommandReport, argv: &[String]) -> (String, bool) {
     if !report.tampered.is_empty() {
         text.push_str(&format!("[WARNING: the command changed git hooks or config, which would run on the operator's machine; {} file(s) were restored. Do not do that.]\n", report.tampered.len()));
     }
+    if !report.governed_reverted.is_empty() {
+        text.push_str(&format!("[DENIED: the command changed {} governed file(s) (`specs/**`, `missions/**/specs/**`), which only `propose_spec` may write; the change was undone. Do not do that.]\n", report.governed_reverted.len()));
+    }
     if !o.stdout.is_empty() {
         text.push_str(&format!("--- stdout ---\n{}\n", tail(&o.stdout, 12_000)));
     }
@@ -952,7 +1081,7 @@ pub fn render(report: &CommandReport, argv: &[String]) -> (String, bool) {
     if !o.over_quota.is_empty() {
         text.push_str("[scratch space is over its quota]\n");
     }
-    (text, !o.success() || !report.tampered.is_empty())
+    (text, !o.success() || !report.tampered.is_empty() || !report.governed_reverted.is_empty())
 }
 
 #[cfg(test)]
