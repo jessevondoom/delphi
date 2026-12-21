@@ -10,7 +10,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Agent } from '../Badge.tsx';
 import type { Bridge } from '../bridge.ts';
 import {
-  ClickGuard, DECISION_LABEL, GUARD_MS, REASON_MAX, ability, abilityWords, answerArg, answeredElsewhere, cardFields, cardsOf, coversWords, deadlineOf,
+  ClickGuard, DECISION_LABEL, GUARD_MS, REASON_MAX, ability, abilityWords, answerArg, answeredElsewhere, cardFields, cardsOf, coversWords, deadlineOf, launchShown,
   deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, sessionStill, stillMotion, watchMotion, watchMoves, type Ability, type Card, type Decision, type Outcome,
   SOURCE_CHOICES, SOURCE_COUNTS, SOURCE_LABEL, SOURCE_SCOPE, sourceAnswerArg, sourceCardsOf, sourceConfirm, sourceNonceItem, sourceOutcomeOf, sourceRefusedOf,
   type SourceCard, type SourceChoice, type SourceKind, type SourceOutcome,
@@ -121,6 +121,34 @@ export function CardBody(p: BodyProps) {
         </div>
         <div className="muted hash">bound by hash <span className="mono">{card.payload_blake3}</span></div>
       </section>
+
+      {/* A launch card's grants and sources, before the answer (spec 058 §24.20.2 item 4): Delphi's labels, the source's words inert inside them. */}
+      {(() => {
+        const shown = launchShown(card);
+        if (!shown) return null;
+        return (
+          <section className="stack launch-shown" aria-label="What this launch needs and read">
+            {shown.grants.length > 0 && (
+              <div>
+                <h2 className="caps">Grants that need this card</h2>
+                <ul className="launch-grants">
+                  {shown.grants.map((g, i) => <li key={i}><span className="mono"><Inert s={g.grant} letters /></span> — <Inert s={g.why} /></li>)}
+                </ul>
+              </div>
+            )}
+            {shown.sources.length > 0 && (
+              <div>
+                <h2 className="caps">Read below the acting threshold (untrusted: the source's own words, shown to you only)</h2>
+                <ul className="launch-sources">
+                  {shown.sources.map((s, i) => (
+                    <li key={i}>{s.name === null ? <span className="muted">(no readable name)</span> : <>“<Inert s={s.name} />”</>} <span className="chip">untrusted · <Inert s={s.tier} /></span> <span className="mono"><Inert s={s.id} letters /></span></li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* Under the daemon-built action (§2.2 item 1), cut short so the action stays beside the buttons. */}
       {card.summary && (

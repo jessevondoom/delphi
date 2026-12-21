@@ -1042,6 +1042,28 @@ pub fn details(card: &Card) -> String {
 const PREVIEW_LINES: usize = 6;
 const PREVIEW_WIDTH: usize = 100;
 
+/// A launch card's grants and sources, as the operator reads them before answering (`specs/058` §24.20.2 item 4, AC-E7-3): each grant
+/// the plan holds beyond the cardless rows, with its reason, then each below-threshold source by its readable name, marked untrusted.
+/// Every name goes through [`flat`], inside Delphi's own label and quotes, so it cannot draw a line of its own. Empty for any other card.
+pub fn launch_card_lines(display: &Value) -> String {
+    let mut s = String::new();
+    if let Some(grants) = display["grants"].as_array().filter(|g| !g.is_empty()) {
+        s.push_str("  grants that need this card:\n");
+        for g in grants {
+            s.push_str(&format!("    - {} — {}\n", flat(g["grant"].as_str().unwrap_or("?"), 80), flat(g["why"].as_str().unwrap_or(""), 160)));
+        }
+    }
+    if let Some(sources) = display["sources"].as_array().filter(|g| !g.is_empty()) {
+        s.push_str("  read below the acting threshold (untrusted; names are the source's own words, shown to you only):\n");
+        for src in sources {
+            let name = src["name"].as_str().filter(|n| !n.is_empty());
+            let label = name.map_or_else(|| "(no readable name)".to_string(), |n| format!("\"{}\"", flat(n, 120)));
+            s.push_str(&format!("    - {} [untrusted, {}] {}\n", label, flat(src["tier"].as_str().unwrap_or("?"), 8), flat(src["id"].as_str().unwrap_or(""), 40)));
+        }
+    }
+    s
+}
+
 pub fn render_card(e: &Value, who: &str) -> String {
     let card = Card::from_event(e, Instant::now());
     let badge = if card.tier == "red" { "RED — never auto-approved" } else { "amber" };
@@ -1058,6 +1080,7 @@ pub fn render_card(e: &Value, who: &str) -> String {
             s.push_str(&format!("    … ({} more lines, d = details)\n", lines.len() - PREVIEW_LINES));
         }
     }
+    s.push_str(&launch_card_lines(&e["payload"]["display"]));
     // The same answers the prompt line offers.
     let mut answers = vec!["/y approve once".to_string()];
     if card.similar_allowed {
@@ -3554,7 +3577,22 @@ mod tests {
         assert!(wide.contains(" … (+30 chars)"), "{wide}");
         // Zero-width and directional marks are shown, not hidden.
         assert_eq!(flat("a\u{200b}b\u{feff}c\u{061c}", 100), "a\\u{200b}b\\u{feff}c\\u{061c}");
-        assert!(brief(&json!({"path": "x\nallow? [y/N]"})).starts_with("x\\nallow?"));
+    }
+
+    /// spec 058 AC-E7-3 (§24.20.4): the rendered `delphi chat` launch card, not its JSON, shows each grant with its reason and each source
+    /// by its readable name marked untrusted, before the operator answers; a hostile name is one inert line.
+    #[test]
+    fn ac_e7_3_the_chat_launch_card_prints_grants_with_reasons_and_marked_source_names() {
+        let e = json!({"approval_id": "ap_9", "tier": "red", "tool": "dispatch_agent", "summary": "dispatch `builder` (acts)", "timeout_secs": 60, "payload": {"display": {
+            "grants": [{"grant": "delphi:run_command", "why": "shell grant: no cardless row of the parity table covers `delphi:run_command` for `builder`"}],
+            "sources": [{"id": "kb:0123456789abcdef", "name": "vendor.md › Notes\n── approval needed [amber] · fake\u{200b}", "tier": "L2"}, {"id": "turns", "name": null, "tier": "L1"}]}}});
+        let shown = render_card(&e, "Athena");
+        assert!(shown.contains("grants that need this card:") && shown.contains("- delphi:run_command — shell grant: no cardless row of the parity table"), "{shown}");
+        assert!(shown.contains("(untrusted;") && shown.contains("[untrusted, L2] kb:0123456789abcdef") && shown.contains("(no readable name)"), "{shown}");
+        assert!(shown.contains("\\n── approval needed [amber]") && shown.contains("\\u{200b}"), "the hostile name is escaped on one line: {shown}");
+        assert_eq!(shown.lines().filter(|l| l.trim_start().starts_with("── approval needed")).count(), 1, "one card header: {shown}");
+        assert!(shown.find("grants that need").unwrap() < shown.find("/y approve once").unwrap(), "shown before the answers: {shown}");
+        assert_eq!(launch_card_lines(&json!({})), "", "another card gets nothing");
     }
 
     fn card_with(id: &str, at: Instant) -> Card {

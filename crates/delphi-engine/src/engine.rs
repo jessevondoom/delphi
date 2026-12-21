@@ -547,6 +547,9 @@ pub struct Engine {
     /// The plan hash a dispatched child's start must still match, by `<mission id>/<handoff id>` (`specs/058` §24.14, E3-1): what the
     /// card named, or what `decide` judged. The child's own start builds its plan again and refuses to start on any difference.
     pub(crate) launch_plans: Mutex<HashMap<String, String>>,
+    /// The starts the talk-only dispatch judged with `plan::launch_gate` (same key as `launch_plans`): their start runs the gate again
+    /// (`specs/058` §24.20.2 item 10), here and at `StartLocks::begin`.
+    pub(crate) gated_launches: Mutex<HashSet<String>>,
     /// The one plan object of each span that has started, by `<mission id>/<handoff id>`: built where the span starts, checked there
     /// against the hash `launch_plans` holds, and carried to the launcher (a harness seat) and the API path, which both build only
     /// from it (`specs/058` §24.14, E3-1 items 2 and 5).
@@ -762,6 +765,12 @@ impl Engine {
     /// E3-1: the plan hash this child's start must match. Set by the dispatch that judged or carded the plan; consumed by the start.
     pub(crate) fn expect_plan(&self, mission: &str, handoff_id: &str, plan_hash: String) {
         self.launch_plans.lock().unwrap().insert(readonly_key(mission, handoff_id), plan_hash);
+    }
+
+    /// [`Engine::expect_plan`] for a launch the talk-only dispatch judged with [`crate::plan::launch_gate`]: the start gates it again.
+    pub(crate) fn expect_gated_plan(&self, mission: &str, handoff_id: &str, plan_hash: String) {
+        self.gated_launches.lock().unwrap().insert(readonly_key(mission, handoff_id));
+        self.expect_plan(mission, handoff_id, plan_hash);
     }
 
     /// The bundle agent a span runs as, as its start loads it: one that cannot be loaded gets an agent with no tools, never the host role's.
@@ -1055,7 +1064,16 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn settle_plan(&self, m: &Arc<MissionState>, task_id: &str, depth: u32, handoff: &HandoffEnvelope, manifest: &AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, start: delphi_core::provenance::Tier) -> Result<(), EngineError> {
         let key = readonly_key(&m.id, &handoff.handoff_id);
-        let plan = self.plan_of_child(m, task_id, depth, handoff, manifest, bundle_agent, start).await?;
+        let mut plan = self.plan_of_child(m, task_id, depth, handoff, manifest, bundle_agent, start).await?;
+        // A launch the talk-only dispatch judged: the same gate again where the start is settled, and carried on the plan so the final
+        // start (`StartLocks::begin`) runs it once more, before `span.begun`.
+        if self.gated_launches.lock().unwrap().remove(&key) {
+            if let Err(why) = crate::plan::launch_gate(&plan) {
+                self.launch_plans.lock().unwrap().remove(&key);
+                return Err(EngineError::Invalid(format!("{} ({why})", crate::plan::GATE_REFUSED_PREFIX)));
+            }
+            plan = plan.with_launch_gate();
+        }
         if let Some(expected) = self.launch_plans.lock().unwrap().remove(&key) {
             let now = plan.hash();
             if now != expected {
@@ -6241,6 +6259,26 @@ mod tests {
         // A hash that names some other plan.
         f.engine.expect_plan(&f.m.id, &handoff.handoff_id, "0".repeat(64));
         assert!(refused(f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, tier).await));
+    }
+
+    /// spec 058 AC-E7-4: a gated launch whose tier fails the launch gate is refused at `settle_plan` with the gate's words, leaves no plan
+    /// for the launcher, and consumes its expectation, so no span opens and no model is called.
+    #[tokio::test]
+    async fn spec_058_ac_e7_4_a_gated_launch_refused_by_the_tier_gate_carries_no_plan_to_the_launcher() {
+        let f = setup(vec![Step::text("never")], 5.0, |_| {});
+        let tier = delphi_core::provenance::Tier::L0;
+        let manifest = f.engine.ws.load_manifest("builder").unwrap();
+        let handoff = HandoffEnvelope::root(&f.m.id, "t1", "builder", "Build", vec![]);
+        let plan = f.engine.plan_of_child(&f.m, "t1", 1, &handoff, &manifest, None, tier).await.unwrap();
+        assert!(crate::plan::launch_gate(&plan).is_err(), "the fixture is refused at L0");
+        f.engine.expect_gated_plan(&f.m.id, &handoff.handoff_id, plan.hash());
+        let r = f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, tier).await;
+        assert!(matches!(&r, Err(EngineError::Invalid(e)) if e.starts_with(crate::plan::GATE_REFUSED_PREFIX)), "{r:?}");
+        assert!(f.engine.span_plans.lock().unwrap().is_empty() && f.engine.launch_plans.lock().unwrap().is_empty());
+        assert!(events_of(&f, "dag.node.added").is_empty() && f.model.requests().is_empty());
+        // The same plan on the ordinary path (not gated) is not refused by the gate.
+        f.engine.expect_plan(&f.m.id, &handoff.handoff_id, plan.hash());
+        f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, tier).await.unwrap();
     }
 
     /// A start with a hash that does not match its plan starts nothing: no span is opened and no model is called.

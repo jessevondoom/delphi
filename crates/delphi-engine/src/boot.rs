@@ -893,6 +893,7 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         help_excerpts: Default::default(),
         readonly_handoffs: Default::default(),
         launch_plans: Default::default(),
+        gated_launches: Default::default(),
         span_plans: Default::default(),
         start_locks: Default::default(),
         approver_calls: Default::default(),

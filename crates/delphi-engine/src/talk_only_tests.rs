@@ -110,6 +110,7 @@ async fn ac_e7_3_launch_card_names_sources_and_grants() {
     // P2 from #1399: the card lists the grants that caused it and names each source in readable words.
     let grants = card.payload["display"]["grants"].as_array().unwrap();
     assert!(!grants.is_empty(), "the card lists the evaluated grants that need it: {}", card.payload["display"]);
+    assert!(grants.iter().all(|g| g["grant"].as_str().is_some_and(|x| !x.is_empty()) && g["why"].as_str().is_some_and(|x| x.contains("parity table"))), "each grant carries its reason: {grants:?}");
     let src = &card.payload["display"]["sources"][0];
     assert_eq!((src["id"].as_str(), src["tier"].as_str()), (Some(id.as_str()), Some("L2")));
     assert!(src["name"].as_str().unwrap().contains("vendor-osprey.md"), "a readable name, not only the id: {src}");
@@ -119,6 +120,19 @@ async fn ac_e7_3_launch_card_names_sources_and_grants() {
     assert_eq!(f.model.requests().len(), 3, "no child ran");
     assert!(events_of(&f, "talk_only.dispatch").is_empty());
     assert!(bodies(&f)[2].contains("did not start"), "the acting turn is told, in Delphi's words");
+}
+
+/// The task's own successful result: it finished inside the bound, did not panic or error, and is `Done`. A test that only waited for
+/// the task could pass with no child started at all.
+async fn finished(task: tokio::task::JoinHandle<Result<crate::engine::TaskOutcome, crate::mission::EngineError>>) -> crate::engine::TaskOutcome {
+    let out = tokio::time::timeout(std::time::Duration::from_secs(60), task).await.expect("the task finished in time").expect("the task did not panic").expect("the task succeeded");
+    assert_eq!(out.status, crate::engine::Status::Done, "{}", out.text);
+    out
+}
+
+/// The tier the dispatched child's span actually ran at (`dag.node.added`'s ceiling), not only the tier the dispatch record claims.
+fn child_ceiling(f: &Fx, role: &str) -> Option<String> {
+    events_of(f, "dag.node.added").into_iter().find(|e| e.payload["role"] == role).and_then(|e| e.payload["ceiling"].as_str().map(String::from))
 }
 
 /// spec 058 AC-E7-1 (b), (d) (§24.20.2 items 1 and 3): on the operator's yes the child starts at the plan's tier (`L2`), never raised to `L5`.
@@ -131,10 +145,10 @@ async fn ac_e7_1_off_list_grant_waits_for_launch_card_and_starts_at_the_plans_ti
     let task = attended(&f, "fix the osprey nest survey count");
     let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("a dispatch card");
     f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
-    // A builder with no project may stop at its own setup; what matters is where it was started.
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(30), task).await;
+    let out = finished(task).await;
     let d = events_of(&f, "talk_only.dispatch").pop().expect("the child was started");
     assert_eq!((d.payload["role"].as_str(), d.payload["start"].as_str(), d.payload["approved"].as_bool()), (Some("builder"), Some("L2"), Some(true)), "{}", d.payload);
+    assert_eq!(child_ceiling(&f, "builder").as_deref(), Some("L2"), "the child's span ran at the plan's tier, not the operator's: {}", out.text);
 }
 
 /// spec 058 AC-E7-1 (c), OD-E7-2: after a read at `L0` or at the `L1` stand-in, the same tool-holding plan gets the refusal line
@@ -185,10 +199,11 @@ async fn ac_e7_1_acts_scope_with_a_nocard_plan_raises_no_card() {
     let f = setup(ask_reader(&id, json!({"reply": "Asking.", "dispatch": [{"role": role, "objective": "look"}]}), &["Done.", "Done.", "Done."]), 5.0, |_| {});
     page_at(&f, L0_FIXTURE);
     let task = attended(&f, "fix the osprey nest survey count");
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(30), task).await;
+    let out = finished(task).await;
     assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty(), "no card for `{role}`");
     let d = events_of(&f, "talk_only.dispatch").pop().expect("the child was started");
     assert_eq!((d.payload["scope"].as_str(), d.payload["start"].as_str(), d.payload["approved"].as_bool()), (Some(crate::talk_only::Scope::Acts.as_str()), Some("L0"), Some(false)), "{}", d.payload);
+    assert_eq!(child_ceiling(&f, role).as_deref(), Some("L0"), "the child's span ran at the plan's tier: {}", out.text);
 }
 
 /// spec 058 AC-A12-5 (§24.10 item 1, OD-4): after an `L0` read, a child that only reads starts with no card, at the reader's tier,

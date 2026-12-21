@@ -1428,6 +1428,8 @@ impl Engine {
                 return Ok(Err(err));
             }
             Ok(Err(e)) => return Ok(Err(HarnessErr::retry(e))),
+            // The launch gate refused at the last point before `begun`: no other seat changes the plan, so nothing is retried.
+            Err(crate::plan::StartError::Gate(why)) => return Ok(Err(HarnessErr { reason: format!("{} ({why})", crate::plan::GATE_REFUSED_PREFIX), retryable: false, ..HarnessErr::retry("") })),
             Err(e) => return Ok(Err(HarnessErr::retry(e.to_string()))),
         };
         let (mut text_parts, mut final_text, mut result): (Vec<String>, Option<String>, Option<Event>) = (Vec::new(), None, None);

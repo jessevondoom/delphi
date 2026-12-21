@@ -435,7 +435,7 @@ impl Engine {
                         None => (id.clone(), (id == TURNS_ID).then(|| SourceName::untrusted("this conversation")), span.ceiling()),
                     })
                     .collect();
-                let display = Display::new(&payload, DisplayParts { scope: scope.as_str().into(), start_tier: plan.start_tier(), note: below.then_some(DisplayNote::new(&ask.objective)), sources, grants: plan.off_list() });
+                let display = Display::new(&payload, DisplayParts { scope: scope.as_str().into(), start_tier: plan.start_tier(), note: below.then_some(DisplayNote::new(&ask.objective)), sources, grants: plan.off_list().into_iter().map(|g| { let why = format!("{} grant: no cardless row of the parity table covers `{g}` for `{}`", plan.class_of(&g).map_or("unlisted".to_string(), |c| format!("{c:?}").to_lowercase()), ask.role); (g, why) }).collect() });
                 let payload = json!({"tool": "dispatch_agent", "role": ask.role, "objective": objective, "display": display.to_value(), "scope": scope.as_str(), "plan_hash": plan.hash(), "grant_set_hash": plan.grant_set_hash(), "start_tier": plan.start_tier().as_str(), "sources": read_below, "ceiling": span.ceiling().as_str()});
                 let summary = format!("dispatch `{}` ({}) from an orchestrator turn that read below the acting threshold", ask.role, scope.as_str());
                 let who = Asker { m, task_id, span_id: &span_id, role: ROLE };
@@ -463,9 +463,13 @@ impl Engine {
             let parent = Span::with_ceiling(&span_id, start);
             m.append(ev("talk_only.dispatch", json!({"role": ask.role, "scope": scope.as_str(), "start": start.as_str(), "approved": carded, "plan_hash": plan.hash(), "pointers": pointers}))).await?;
             self.introduce_agent(&ask.role);
-            self.expect_plan(&m.id, &child.handoff_id, plan.hash());
+            self.expect_gated_plan(&m.id, &child.handoff_id, plan.hash());
             let out = match self.run_span(m, task_id, child, Some(parent), 1).await {
                 Ok(o) => o,
+                Err(crate::mission::EngineError::Invalid(e)) if e.starts_with(crate::plan::GATE_REFUSED_PREFIX) => {
+                    notes.push(format!("(The dispatch of `{}` was refused at its start: {e}.)", ask.role));
+                    continue;
+                }
                 Err(crate::mission::EngineError::Invalid(e)) if e.starts_with(crate::plan::CHANGED_PREFIX) => {
                     notes.push(format!("(The dispatch of `{}` was refused at its start: its plan changed after it was evaluated; nothing was started.)", ask.role));
                     continue;

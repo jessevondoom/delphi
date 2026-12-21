@@ -59,6 +59,20 @@ export function fieldsOf(payload: unknown): Field[] {
   return [one('(the whole action)', payload)];
 }
 
+/** What a launch card (`dispatch_agent`) shows beside its arguments (spec 058 §24.20.2 item 4, AC-E7-3): each grant that needs the card with
+ * its reason, and each below-threshold source the turn read, by its readable name. All text is the daemon's or a source's own; the view draws
+ * it inert. `null` for any other card, or a launch card with neither. */
+export interface LaunchShown { grants: { grant: string; why: string }[]; sources: { id: string; name: string | null; tier: string }[] }
+export function launchShown(card: Card): LaunchShown | null {
+  const p = card.payload as Record<string, unknown> | null;
+  const d = card.tool === 'dispatch_agent' && p && typeof p === 'object' ? (p.display as Record<string, unknown> | undefined) : undefined;
+  if (!d || typeof d !== 'object') return null;
+  const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+  const grants = (Array.isArray(d.grants) ? d.grants : []).map((g) => g as Record<string, unknown>).filter((g) => g && typeof g === 'object').map((g) => ({ grant: str(g.grant), why: str(g.why) }));
+  const sources = (Array.isArray(d.sources) ? d.sources : []).map((s) => s as Record<string, unknown>).filter((s) => s && typeof s === 'object').map((s) => ({ id: str(s.id), name: typeof s.name === 'string' && s.name ? s.name : null, tier: str(s.tier) }));
+  return grants.length || sources.length ? { grants, sources } : null;
+}
+
 /** The fields a card draws: the bridge's text of them when it sent it, else what the window makes of the payload. */
 export const cardFields = (card: Card): Field[] => card.fields ?? fieldsOf(card.payload);
 
