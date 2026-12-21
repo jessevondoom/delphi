@@ -1,0 +1,128 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 14,
+      "number": null,
+      "title": "Spec 158: Agent Baseline Hygiene, Model Routing Alignment & Manifest Drift Cleanup (Wave 1)"
+    },
+    {
+      "level": 2,
+      "line": 18,
+      "number": "1",
+      "title": "Scope & Objectives"
+    },
+    {
+      "level": 3,
+      "line": 22,
+      "number": null,
+      "title": "Non-Goals"
+    },
+    {
+      "level": 2,
+      "line": 25,
+      "number": "2",
+      "title": "Requirements"
+    },
+    {
+      "level": 3,
+      "line": 27,
+      "number": "2.1",
+      "title": "`model_classes.toml` Role Alignment"
+    },
+    {
+      "level": 3,
+      "line": 38,
+      "number": "2.2",
+      "title": "Manifest & Skill Drift Fixes"
+    },
+    {
+      "level": 3,
+      "line": 43,
+      "number": "2.3",
+      "title": "Context Docs & `$DELPHI_HOME` Orphan Cleanup"
+    },
+    {
+      "level": 3,
+      "line": 47,
+      "number": "2.4",
+      "title": "Pulled-Forward High-Leverage Improvements (Low-Risk, Existing Primitives)"
+    },
+    {
+      "level": 2,
+      "line": 55,
+      "number": "3",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 65,
+      "number": "4",
+      "title": "Acceptance Criteria & Verification"
+    },
+    {
+      "level": 2,
+      "line": 76,
+      "number": "5",
+      "title": "Premise Check & Simpler Alternative Considered"
+    },
+    {
+      "level": 3,
+      "line": 78,
+      "number": null,
+      "title": "Premise Check"
+    },
+    {
+      "level": 3,
+      "line": 83,
+      "number": null,
+      "title": "Simpler Alternative Considered"
+    },
+    {
+      "level": 3,
+      "line": 87,
+      "number": null,
+      "title": "Verification Plan"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/158-agent-baseline-hygiene-and-routing-alignment.md",
+    "sha256": "1c06c0ce63a7f802ac5ba41a5bccba7ef4b19a57aeff16fd6f4c0ef1c37f7678"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 178,
+        "end_line": 6,
+        "line": 6,
+        "start": 165
+      },
+      "text": "status: draft"
+    },
+    "sha256": "1c06c0ce63a7f802ac5ba41a5bccba7ef4b19a57aeff16fd6f4c0ef1c37f7678",
+    "word": "draft"
+  },
+  "spec": {
+    "group": "orchestration-and-council",
+    "number": "158",
+    "stem": "158-agent-baseline-hygiene-and-routing-alignment",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "158: Agent Baseline Hygiene, Model Routing Alignment & Manifest Drift Cleanup (Wave 1)"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 1016,
+      "end_line": 20,
+      "line": 20,
+      "start": 608
+    },
+    "text": "Close the verified baseline drift across `agents/*/AGENT.md`, `crates/delphi-engine/src/model_classes.toml`, `skills/CATALOG.md`, `context/model-capabilities.md`, `context/model-selection-evidence.md`, and `$DELPHI_HOME` ratified role manifests so every built-in role routes to its intended model class, holds an accurate write/skill scope, and has no orphaned roster entries before org bundles layer on top."
+  }
+}
