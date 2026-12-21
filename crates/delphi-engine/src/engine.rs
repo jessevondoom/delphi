@@ -3948,7 +3948,7 @@ impl Engine {
             }
         }
         let o = &report.outcome;
-        events.push(sc.ev("action.result", json!({"action_id": call_id, "ok": o.success(), "exit_code": o.status.and_then(|s| s.code()), "timed_out": o.timed_out, "output_capped": o.output_capped, "changed_files": report.changed.len(), "over_quota": !o.over_quota.is_empty(), "millis": report.elapsed.as_millis() as u64})));
+        events.push(sc.ev("action.result", json!({"action_id": call_id, "ok": o.success(), "exit_code": o.status.and_then(|s| s.code()), "timed_out": o.timed_out, "output_capped": o.output_capped, "changed_files": report.changed.len(), "sandboxed": report.sandboxed, "over_quota": !o.over_quota.is_empty(), "millis": report.elapsed.as_millis() as u64})));
         sc.m.append_batch(events).await?;
         let (text, is_error) = exec::render(&report, &[shown.to_string()]);
         Ok(tools::ToolResult { content: text, is_error })
@@ -4908,11 +4908,14 @@ mod tests {
 
     /// `specs/126` §16, AC-A3-2 through the production dispatcher: `run_command` is a generic write tool. A command naming a governed path
     /// is refused before it runs; one that builds the path is denied by the OS sandbox (`DenyWrite`), so every governed file is exactly as
-    /// it was; and a write to a file that is not governed still succeeds. (Unsandboxed, an approved command is the interim residual.)
+    /// it was; and a write to a file that is not governed still succeeds. The test needs a sandbox backend (`SandboxMode::Required`): with
+    /// none it fails, it does not skip. It carries "sandbox" in its name so the CI sandbox job (`-- sandbox …`) selects it. Approved
+    /// unsandboxed behaviour (the interim residual) is deliberately not tested here.
     #[tokio::test]
-    async fn ac_a3_2_run_command_is_denied_a_governed_path_and_still_writes_a_permitted_one() {
-        let sandbox_here = delphi_sandbox::Sandbox::detect().is_ok();
-        let f = builder_fixture(vec![Step::text("unused")], |c| c.sandbox = crate::exec::SandboxMode::Prefer);
+    async fn ac_a3_2_a_sandboxed_run_command_is_denied_a_governed_path_and_still_writes_a_permitted_one() {
+        let f = builder_fixture(vec![Step::text("unused")], |c| c.sandbox = crate::exec::SandboxMode::Required);
+        // The backend the fixture's executor actually uses, not a second probe.
+        let backend = f.engine.exec.active_sandbox().expect("this test needs a sandbox backend (bwrap or sandbox-exec); none is available").mode();
         let ws = f.root.join("workspaces/w");
         let (team, mission) = (ws.join("team/specs"), ws.join("local/missions/m1/specs"));
         std::fs::create_dir_all(&mission).unwrap();
@@ -4951,23 +4954,46 @@ mod tests {
             }
         };
         assert_eq!(outcome.unwrap().unwrap().status, Status::Done);
-        if sandbox_here {
-            assert!(!team.join("x.md").exists() && !mission.join("y.md").exists() && std::fs::symlink_metadata(team.join("link.md")).is_err(), "no governed file was added");
-            assert_eq!(std::fs::read_to_string(team.join("existing.md")).unwrap(), "ORIGINAL");
-            assert_eq!(std::fs::read_to_string(mission.join("gone.md")).unwrap(), "KEEP", "a governed file was not removed");
-        }
+        // Governed files are exactly as they were, on every backend.
+        assert!(!team.join("x.md").exists() && !mission.join("y.md").exists() && std::fs::symlink_metadata(team.join("link.md")).is_err(), "no governed file was added");
+        assert_eq!(std::fs::read_to_string(team.join("existing.md")).unwrap(), "ORIGINAL");
+        assert_eq!(std::fs::read_to_string(mission.join("gone.md")).unwrap(), "KEEP", "a governed file was not removed");
+        // Each result is tied to its call id.
         let results = events_of(&f, "action.result");
-        assert_eq!(results[0].payload["governed_refused"], json!(true), "a named governed path is refused before the run");
-        assert!(results[1].payload.get("governed_reverted").is_none(), "nothing is undone: there is no restore step");
-        let all: Vec<String> = f.model.requests().iter().map(|r| r.body["messages"].to_string()).collect();
-        assert!(all.iter().any(|s| s.contains("DENIED") && s.contains("governed")), "the model is told the named path was refused");
+        let result = |id: &str| results.iter().find(|e| e.payload["action_id"] == json!(id)).unwrap_or_else(|| panic!("no action.result for {id}")).payload.clone();
+        let shown = events_of(&f, "tool.result");
+        let text = |id: &str| shown.iter().find(|e| e.payload["tool_call_id"] == json!(id)).unwrap_or_else(|| panic!("no tool.result for {id}")).payload["content"].as_str().unwrap_or_default().to_string();
+        let (c1, c2, c3) = (result("c1"), result("c2"), result("c3"));
+        assert_eq!(c1["governed_refused"], json!(true), "c1: a named governed path is refused before the run");
+        assert!(text("c1").contains("DENIED") && text("c1").contains("governed"), "c1: the model is told the named path was refused");
+        assert_eq!(c2["sandboxed"], json!(true), "c2 ran in the sandbox");
+        assert!(c2.get("governed_reverted").is_none(), "c2: nothing is undone, there is no restore step");
         // AC-A3-E1-9: the exact message is required only on a backend that supports glob deny (SBPL does). Under bwrap the governed zones are
-        // not mounted at all (a path-prefix `--ro-bind` only covers what is under a writable root), so the write fails with ENOENT, which
-        // cannot honestly be called "governed". The denial itself is still asserted above: every governed file is unchanged.
-        if sandbox_here && delphi_sandbox::Sandbox::detect().is_ok_and(|s| s.mode() == delphi_sandbox::Mode::SandboxExec) {
-            assert!(all.iter().any(|s| s.contains("governed path: use propose_spec")), "the sandbox's refusal is worded for the model");
+        // not mounted at all, so the write fails with ENOENT, which cannot honestly be called "governed". The denial is asserted above.
+        if backend == delphi_sandbox::Mode::SandboxExec {
+            assert!(text("c2").contains("governed path: use propose_spec"), "c2: the sandbox's refusal is worded for the model: {}", text("c2"));
         }
-        assert!(all.last().unwrap().contains("exit 0"), "the control command succeeded");
+        // The positive control: c3 ran sandboxed, exited 0, and left exactly its bytes in the task worktree.
+        assert_eq!((c3["sandboxed"].clone(), c3["ok"].clone(), c3["exit_code"].clone()), (json!(true), json!(true), json!(0)), "c3 ran sandboxed and succeeded");
+        assert!(text("c3").contains("exit 0"), "c3: {}", text("c3"));
+        fn find(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+            for e in std::fs::read_dir(dir).ok()?.flatten() {
+                let p = e.path();
+                if p.file_name().is_some_and(|n| n == ".git") {
+                    continue;
+                }
+                if p.is_dir() {
+                    if let Some(hit) = find(&p, name) {
+                        return Some(hit);
+                    }
+                } else if p.file_name().is_some_and(|n| n == name) {
+                    return Some(p);
+                }
+            }
+            None
+        }
+        let control = find(&ws.join("worktrees"), "control.txt").expect("c3's control.txt is in the task worktree");
+        assert_eq!(std::fs::read_to_string(control).unwrap(), "fine\n", "c3 wrote the expected bytes");
     }
 
     /// The pre-run refusal reads the text: an absolute governed path, or a worktree inside one, but not a worktree file named `specs`.
