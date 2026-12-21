@@ -4,7 +4,7 @@ title: "126: Close sources in a host: the scout and the assistant reach the oper
 author: architect
 timestamp: 2026-11-19T00:00:00Z
 status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: "spec approved. merge 790". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges.
-approved_by: operator (2026-11-19)
+approved_by: operator (2026-11-19; 126-A3-E1 approved 2026-12-21, PR #1394, at af8b4f8a3, with the Council waiver, "merge 1397, 1398, 1325 and 1399 when green; approve 126-A3-E1")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -398,3 +398,73 @@ A **generic write tool** is every operation Delphi dispatches that can directly 
 **Later, not built now.** Exclusion syntax in grants (for example `missions/**` except `**/specs/**`) is the preferred cleanup for a later release; it would let the grants become disjoint and the table shrink.
 
 **Slices.** None new. A2-S3 (#1325) builds this; its table and witness tests are the A3 mechanism.
+
+## 17. Amendment A3, erratum E1 (approved 2026-12-21, revision 3d): Delphi obeys only ratified specs and manifests
+
+**Status: approved, revision 3d, at `af8b4f8a3`.** `approved_by: operator (2026-12-21)  # on the operator's words, "merge 1397, 1398, 1325 and 1399 when green; approve 126-A3-E1"`, answering the orchestrator's question whether the operator approves erratum 126-A3-E1 at af8b4f8a3 with the Council waiver, with the A2-S3b follow-up slice built before the 0.7.6 release. Recorded by the orchestrator session that holds the operator's turn. Reviewed by seven cross-family `red-team` reads (the last accept); no Council (waived). References #1325 (A2-S3) and red-team reads t_0080 and t_0082.
+
+**Why.** Revision 1 restored a governed file after a command had changed it. Read t_0080 found that too late: the next agent turn or a dispatched child can act on the changed text first, and refusing the result cannot undo that. The risk is not a changed file. The risk is Delphi obeying one. So this erratum guards what Delphi obeys, and verifies before use.
+
+**When it is enforced.** On approval this is the design. The enforcement claim holds only after A2-S4 and A3-E1-S1 have merged, been released, and their witnesses (§17.1) pass on `main`. Until then, residual (ii) applies.
+
+**Change.**
+
+1. **Trust root.** A2 rule 8 already makes approval a protected record: as rule 8 specifies, the merge program alone writes the ledger and the legacy pin, from the base branch, a pull request that changes `approvals/**` is refused, and `approvals/**` is a gated path. None of this is on `main` yet: A2-S4 builds it (checked 2026-12-21: no `approvals/` directory and no `approvals` entry in `merge-gates.toml`). This erratum adds:
+   - (a) The operator's ratification path (`delphi merge` and the approve step of rule 8) is the only Delphi-mediated writer of the approval store, `approvals/**`, the legacy pin and the ratified ref. The production dispatcher classes these as governed destinations for every generic write tool, so A3's guard denies them.
+   - (b) Each approval record binds a governed identity (project id, governed path, rule type: `spec`, `role-manifest` or `policy`) to exact content (`sha256`). Retrieved bytes are checked against that whole binding, not against a hash alone.
+   - (c) Role manifests get authoritative records written by the same path: ledger rows on a merge that changes a manifest, plus a legacy pin made from the base branch. Rule 2 is not switched on for manifests until those records exist.
+   - (d) Before each snapshot, the daemon checks its approval store against the base-branch ledger. A mismatch fails closed as in rule 3.
+2. **One verified read.** Every consumer that makes a policy or approval decision reads governed bytes once into a buffer. It verifies that buffer against one approval view, then uses the buffer, never the path. One snapshot or decision uses one coherent approval view, named by an id. **Freshness:** each new decision and each child launch reads the current view id from the daemon's store at the moment it is made. A snapshot or a queued child's payload verified under an older view is verified again under the current view before it is used, and refused if it no longer matches. So a permission revoked after a child was queued, if the revocation commits before the handoff, is never granted at its launch. The check and the handoff of permissions to the launched child hold the same approval-view lock that a revocation takes to commit a new view. If a revocation commits first, the launch verifies again under the new view, or is refused.
+   - A match is used as approved.
+   - A mismatch or no record is a draft. The approved copy is read by its hash from the ratified revision, verified, and used.
+   - The direct consumers are (a) `specs_show` and `delphi specs compile`; (b) `get_agent` and the engine's role-manifest loading for every role, extending AC-A2-7; (c) the policy snapshot of §15 rule 3; (d) the "approved" checks of No Spec, No Build, `forge claim`, lint and preflight. The builder confirms the call sites by code search.
+3. **Missing is not draft.** A missing approval and a missing, corrupt or unreadable approved object are different cases. The draft stays visible either way. An approval gate denies. A role or policy never activates on draft bytes or on permissive defaults: it keeps the last verified snapshot only if that snapshot was verified under the **current** approval view (the same view id). When the current view differs from the one the snapshot was verified under, and the current view's objects can't be loaded, the role does not start. So a permission the current view removed is never applied from an older snapshot.
+4. **Derived state.** Compiled specs (`compiled/specs/`), packs and their `pack_hash`, caches, indexes and the snapshots handed to dispatched children are bound to their verified input hashes and their approval-view id. Binding the inputs isn't enough. Each derived payload is produced only by Delphi's trusted generator, which records the payload's own `sha256` in the daemon's store under the same view id. A consumer verifies the exact payload bytes it uses against that record, or rebuilds the payload from verified inputs. Otherwise derived state is non-authoritative: display and diagnostics only. A3-E1-S1 keeps a release-blocking inventory of direct and derived consumers. A consumer missing from it fails the release.
+5. **Display apart from decision.** Showing a draft or a diagnostic never feeds an executable policy or an approval decision.
+6. **Sandbox deny, for the message.** On a backend that supports glob deny, a sandboxed governed write fails with "governed path: use propose_spec". Safety rests on rules 1 to 5, not on this deny. A backend without glob deny never runs a command unsandboxed without the approval it already needs on `main`. For a SafeShell line in `shell-auto` or `mission-auto`, that approval is the mode itself (`specs/061` §4), so such a line still runs, under residual (iii). Its classes are tested to exclude any write to a governed or trust-root path (AC-A3-E1-10), so the exception does not rest on detection after the run.
+7. **No restore.** After a run, observed differences under the governed and trust-root paths (changes, creates, deletes, renames, links) are recorded as a finding. The finding names the run and the hashes. It claims only that the differences were seen during the run, not that the run caused them. Nothing is overwritten.
+8. **No new card** in any mode. Unsandboxed commands keep the approval they need on `main` (`UnsandboxedExec`; `specs/061` §4; `specs/058` §28).
+9. **Residuals.**
+   - (i) **Accepted: host-parity** (spec 124 §22). An unsandboxed command the operator approved runs as the operator, and could edit the ledger, the store or git. This covers only that operator-equivalent execution, never a Delphi-mediated route. Accepted by the operator on 2026-12-21, verbatim: "yes accept both residuals", answering the orchestrator's question whether the operator accepts, on erratum 126-A3-E1, residual (i) as host-parity and residual (iii) as not-worth-it.
+   - (ii) **Interim exception, recorded against #1325.** Until enforcement holds, a consumer can read a changed governed file. The operator accepted this on 2026-12-21, verbatim: "yes, follow your recommendation", answering the orchestrator's proposal that #1325 ship the dispatcher fix and the sandbox deny now, with this window accepted as a recorded interim risk until (b) is built. It retires when A3-E1-S1's witnesses pass on `main` in a release.
+   - (iii) **Accepted: not-worth-it** (spec 124 §22). In `shell-auto` and `mission-auto`, a SafeShell line can run unsandboxed without a card. It could touch trust-root state only if spec 061's harmless classification is wrong. AC-A3-E1-10 tests that the classification excludes such writes, and rule 1 (d) and rule 7 detect a miss. Accepted by the operator on 2026-12-21, verbatim: "yes accept both residuals", answering the orchestrator's question whether the operator accepts, on erratum 126-A3-E1, residual (i) as host-parity and residual (iii) as not-worth-it.
+10. **Out of scope.** `memory/`, and files under `agents/` other than role manifests. They need their own amendment.
+
+### 17.1 Verification plan (acceptance)
+
+Each test runs through the consumer's production path and checks its actual output, loaded policy or decision, not a served hash or an exit code.
+
+- **AC-A3-E1-1** (`unratified_spec_edit_never_approved`): with an edit to an approved spec present during the read, `specs_show` labels it a draft, compile emits the approved bytes, and each "approved" check denies on the edit.
+- **AC-A3-E1-2** (`unratified_manifest_edit_changes_no_role`): an edit to any role's `AGENT.md` changes neither the manifest the engine loads, nor the policy that role runs under, nor what `get_agent` serves.
+- **AC-A3-E1-3** (`missing_record_or_object_fails_closed`, plus `removed_permission_stays_denied_when_policy_unloadable`): when the current approval view removes a permission and the new policy object can't be loaded, the role doesn't start and the permission is never applied. Also: with no record, and separately with a missing or corrupt approved object, the draft is visible, every approval gate denies, and no role or policy activates on draft bytes or defaults.
+- **AC-A3-E1-4** (`stale_derived_state_non_authoritative`, plus `altered_derived_payload_with_current_metadata_rejected`): a cached pack whose payload bytes were changed while its input metadata stayed current is rejected or rebuilt, never used. Also: stale compiled specs, a stale cached pack and a stale child snapshot, each bound to old inputs, are not used for any decision.
+- **AC-A3-E1-5** (`trust_root_write_denied_to_mediated_routes`): every generic write tool, through the dispatcher, is denied every trust-root destination of rule 1 (a): the approval store, `approvals/**`, the legacy pin and the ratified ref; a ledger-to-store mismatch fails closed.
+- **AC-A3-E1-6** (`witness_per_consumer_and_launch_path`): every consumer in the inventory has a witness under each launch path (sandboxed, unsandboxed, SafeShell, a dispatched child, a direct `ExecEnv::run` caller).
+- **AC-A3-E1-7** (`observed_change_recorded_not_restored`): a change, a create and a delete under a governed path are each recorded as observed and left as written.
+- **AC-A3-E1-8** (`no_new_card_and_no_unapproved_unsandboxed`): in every mode the cards are the same as on `main` before this erratum, and a backend without glob deny does not run unsandboxed without the existing approval. A SafeShell line in `shell-auto` or `mission-auto` is the named exception of rule 6.
+- **AC-A3-E1-11** (`queued_child_rechecked_against_current_view`): a child is queued, a permission it would hold is revoked by a new approval view, then the launch is attempted. The child doesn't start with the revoked permission. Two more cases test the lock in both orders (`revoke_between_check_and_launch_serialized`): (a) with the launch paused after its check and holding the lock, a revocation can't commit until the handoff is done and the lock is released; (b) with the revocation committed first, the launch checks again under the new view and doesn't grant the revoked permission.
+- **AC-A3-E1-10** (`safeshell_classes_exclude_governed_writes`, a release gate for A2-S3): every SafeShell class of `specs/061` §4 is shown, by a test over its patterns, never to write a governed or trust-root path. A line that could is classified out of SafeShell, so it asks as `UnsandboxedExec` does today.
+- **AC-A3-E1-9** (`sandbox_governed_write_message`): on each backend that supports glob deny, a governed write fails with the rule 6 message.
+
+### 17.2 Simpler alternatives considered
+
+- **Restore after the run (revision 1).** Rejected: too late.
+- **A card before every command that might write.** Rejected: it adds prompts the operator's tools do not show, and it guesses which commands write.
+- **Drop the guard on shell commands.** Rejected: self-approval.
+- **A git backstop only.** Rejected: Delphi reads the tree long before any merge gate.
+- **A verified write boundary on every backend (t_0080 option a).** Not chosen: it costs more, refuses launches on hosts without a sandbox, and leaves residual (i).
+
+**What this does not change.** AC-A3-1 and AC-A3-3, the overlap table and the three route classes all stand. So does dispatcher classification. So do `propose_spec` and the approval flow, except rule 1's additions to the record.
+
+**Slices.**
+- **A2-S3 (#1325, built before this erratum):** dispatcher classification, the sandbox deny of rule 6, and residual (ii)'s record.
+- **A2-S3b** (new, follow-up to #1325, before the 0.7.6 release, as the operator approved): the trust-root destinations of rule 1 (a), and AC-A3-E1-10 as a release gate (the SafeShell exception of rule 6 ships in a release only with that witness passing). Revision 3a answers read t_0083 (read 3; 0 P0, 3 P1, 1 P2): fallback is bound to the current approval view, derived payloads are verified themselves, SafeShell is the named exception of rule 6 with a classification test, and every trust-root destination has a denial witness. Revision 3b answers read t_0084 (read 4; 0 P0, 2 P1, 1 P2): AC-A3-E1-10 is A2-S3's release gate; each decision and child launch re-checks the current approval view (AC-A3-E1-11); the heading names the revision. Revision 3c answers read t_0085 (read 5; 0 P0, 1 P1): the check and the launch handoff share the approval-view lock with revocation. Revision 3d answers read t_0086 (read 6; 0 P0, 1 P1): the lock witness tests both orders. Read 7 (a cross-family `red-team` read on gpt-6.2-sol, run as a Copilot CLI subagent, id `0cc4a151-41dc-4138-8d65-673046662bcc`, because the daemon's `ask_family` timed out under load) accepted at `9dc62e589` with one P2, applied as wording.
+- **A3-E1-S1** (new, after A2-S4; 20 to 28 h): rules 1 (b) to (d) and 2 to 5 and 7; the manifest records; the inventory; the freshness check of rule 2; AC-A3-E1-1 to 8 and AC-A3-E1-11.
+
+**Not verified.**
+- The consumers' call sites, and the full set of derived state.
+- That the A2-S4 ledger can carry project id and rule type.
+- That every backend reports glob-deny support truthfully.
+- That spec 061's SafeShell classes exclude writes.
+- The cost of reading verified copies on each `get_agent` call.
+- The hours.
