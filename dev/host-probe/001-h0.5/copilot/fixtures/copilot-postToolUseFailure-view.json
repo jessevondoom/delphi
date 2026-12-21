@@ -1,0 +1,11 @@
+{
+  "cwd": "<HOME>/projects/work/<worktree>",
+  "error": "Path does not exist",
+  "sessionId": "<session-1>",
+  "timestamp": 0,
+  "toolArgs": {
+    "path": "<HOME>/projects/work/<worktree>/h05-probe-missing.txt"
+  },
+  "toolCallId": "<tool-use-id-1>",
+  "toolName": "view"
+}

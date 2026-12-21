@@ -1,0 +1,15 @@
+{
+  "artifactDirectoryPath": "~/.gemini/antigravity-cli/brain/<session-1>",
+  "conversationId": "<session-1>",
+  "cwd": "~/projects/work/delphi",
+  "hookEventName": "PreInvocation",
+  "initialNumSteps": 1,
+  "invocationNum": 0,
+  "lastUserInput": "<prompt>",
+  "modelName": "gemini-4-hydrogen-medium",
+  "rootConversationId": "<session-1>",
+  "transcriptPath": "~/.gemini/antigravity-cli/brain/<session-1>/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "~/projects/work/delphi"
+  ]
+}

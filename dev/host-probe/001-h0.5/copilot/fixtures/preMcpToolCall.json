@@ -1,0 +1,12 @@
+{
+  "_meta": {
+    "com.github.copilot/toolCallId": "<TOOL_CALL_ID>"
+  },
+  "arguments": {},
+  "cwd": "<HOME>/projects/work/<worktree>",
+  "serverName": "delphi",
+  "sessionId": "<PARENT_SESSION>",
+  "timestamp": 0,
+  "toolCallId": "<TOOL_CALL_ID>",
+  "toolName": "list_roles"
+}

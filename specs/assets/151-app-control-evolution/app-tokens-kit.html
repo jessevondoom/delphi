@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-reduce-motion="false">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Delphi — Tokens &amp; Components Reference (delphi-brand v0.1 → app/)</title>
+  <style>
+    :root {
+      --bg: #111315;
+      --side: #1A1D22;
+      --panel: #1A1D22;
+      --band-soft: #1A1D22;
+      --band-bold: #FFFFFF;
+      --band-bold-text: #111315;
+      --inset: #0C0E10;
+      --field-bg: #0C0E10;
+      --field-border: #2D323B;
+      --hover: #23272F;
+      --line: #282D36;
+      --text: #F3F4F6;
+      --muted: #9AA1AC;
+      --dim: #6B7280;
+      --live: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --blue: #0099FF;
+      --badge-bg: #23272F;
+      --display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+      --font: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Monaco, monospace;
+      /* Canonical delphi-brand v0.1 agent colors (dark mode) */
+      --r-orch: #008FD5;
+      --r-arch: #635BFF;
+      --r-red: #EC008C;
+      --r-build: #E52421;
+      --r-strat: #009E5C;
+      --r-scout: #00AEEF;
+      --r-inv: #7C3AED;
+      --r-val: #0F766E;
+      --r-writ: #D99B00;
+      /* Extended app/ roles */
+      --r-msg: #84cc16;
+      --r-admin: #94a3b8;
+      --r-asst: #f472b6;
+      --r-adv: #fb923c;
+    }
+
+    html[data-theme="light"] {
+      --bg: #FFFFFF;
+      --side: #F4F5F7;
+      --panel: #F4F5F7;
+      --band-soft: #F4F5F7;
+      --band-bold: #111315;
+      --band-bold-text: #FFFFFF;
+      --inset: #ECEEF2;
+      --field-bg: #F4F5F7;
+      --field-border: #D1D5DB;
+      --hover: #EAECEF;
+      --line: #E2E5EA;
+      --text: #111315;
+      --muted: #5C6370;
+      --dim: #6E7684;
+      --live: #15803d;
+      --red: #dc2626;
+      --amber: #b45309;
+      --blue: #008FD5;
+      --badge-bg: #E6E8ED;
+      /* WCAG AA light-ink adjustments for small text on #FFFFFF / #F4F5F7 */
+      --r-orch: #0077B6;
+      --r-arch: #5046E5;
+      --r-red: #C80077;
+      --r-build: #C81E1B;
+      --r-strat: #007D48;
+      --r-scout: #0077B6;
+      --r-inv: #6D28D9;
+      --r-val: #0F766E;
+      --r-writ: #9A6B00;
+      --r-msg: #3f6212;
+      --r-admin: #475569;
+      --r-asst: #be185d;
+      --r-adv: #c2410c;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+    }
+    html[data-reduce-motion="true"] *,
+    html[data-reduce-motion="true"] *::before,
+    html[data-reduce-motion="true"] *::after {
+      animation-duration: 0.001ms !important;
+      transition-duration: 0.001ms !important;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      height: 54px;
+      background: var(--side);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 24px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 14px; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .brand-lockup-light { display: none; }
+    .brand-lockup-dark { display: block; }
+    html[data-theme="light"] .brand-lockup-light { display: block; }
+    html[data-theme="light"] .brand-lockup-dark { display: none; }
+
+    .container { max-width: 1080px; margin: 0 auto; padding: 28px 24px 64px; display: flex; flex-direction: column; gap: 20px; }
+
+    .btn {
+      padding: 6px 13px; border-radius: 7px; border: 1px solid var(--line);
+      background: var(--panel); color: var(--text); font-family: var(--font); font-size: 12.5px; font-weight: 500;
+      cursor: pointer; white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--muted); background: var(--hover); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn.primary { background: var(--band-bold); color: var(--band-bold-text); border-color: var(--band-bold); }
+    .btn.good { border-color: rgba(34, 197, 94, 0.45); color: var(--live); }
+    .btn.danger { border-color: rgba(239, 68, 68, 0.45); color: var(--red); }
+    .btn.sm { padding: 4px 10px; font-size: 12px; }
+
+    .brand-hero {
+      position: relative;
+      overflow: hidden;
+      background: var(--band-bold);
+      color: var(--band-bold-text);
+      border-radius: 12px;
+      padding: 28px 30px;
+    }
+    .hero-kicker {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      opacity: 0.72;
+      margin-bottom: 6px;
+    }
+    .brand-hero h1 {
+      font-family: var(--display);
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      margin-bottom: 8px;
+    }
+    .brand-hero p { font-size: 14.5px; line-height: 1.65; max-width: 68ch; opacity: 0.88; }
+    .epsilon-backdrop {
+      position: absolute; right: -28px; top: -28px; width: 250px; height: 250px; pointer-events: none; opacity: 0.92;
+    }
+    .epsilon-dark-only { display: none; }
+    .epsilon-light-only { display: block; }
+    html[data-theme="light"] .epsilon-dark-only { display: block; }
+    html[data-theme="light"] .epsilon-light-only { display: none; }
+
+    .section-card {
+      background: var(--band-soft);
+      border-radius: 12px;
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .section-title { font-family: var(--display); font-size: 17px; font-weight: 700; letter-spacing: -0.03em; }
+    .section-sub { font-size: 13px; color: var(--muted); }
+
+    .kit-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .kit-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 900px) { .kit-grid-3, .kit-grid-2 { grid-template-columns: minmax(0, 1fr); } }
+
+    .tile {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .swatch-bar { height: 38px; border-radius: 7px; border: 1px solid var(--line); }
+    .token-name { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--text); }
+    .token-val { font-family: var(--mono); font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+    code { font-family: var(--mono); font-size: 0.92em; }
+
+    .segmented {
+      display: inline-flex; align-items: center; width: fit-content;
+      background: var(--inset); border: 1px solid var(--line); border-radius: 8px; padding: 2px; gap: 2px;
+    }
+    .seg-btn {
+      padding: 4px 10px; border-radius: 6px; border: 1px solid transparent; background: transparent;
+      color: var(--muted); font-family: var(--font); font-size: 12px; font-weight: 500; cursor: pointer;
+    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active { background: var(--panel); color: var(--text); border-color: var(--line); }
+
+    .conn-btn {
+      display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px;
+      border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--text);
+      font-size: 12px; font-weight: 500;
+    }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--live); display: inline-block; }
+    .live-dot.hollow { background: transparent; box-shadow: inset 0 0 0 1.5px var(--live); }
+    .live-dot.amber { background: var(--amber); }
+    .live-dot.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+
+    .tag {
+      display: inline-flex; align-items: center; font-size: 11px; font-weight: 600;
+      padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
+    }
+    .tag.green { color: var(--live); border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.08); }
+    .tag.amber { color: var(--amber); border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.08); }
+    .tag.red { color: var(--red); border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.08); }
+    .tag.blue { color: var(--blue); border-color: rgba(0,153,255,0.4); background: rgba(0,153,255,0.08); }
+
+    .agent-plain {
+      display: inline-flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 13px; font-weight: 600;
+    }
+    .agent-plain .role-sub { font-family: var(--font); font-weight: 400; color: var(--muted); font-size: 12px; }
+    .who-orch { color: var(--r-orch); } .who-arch { color: var(--r-arch); } .who-red { color: var(--r-red); }
+    .who-build { color: var(--r-build); } .who-strat { color: var(--r-strat); } .who-scout { color: var(--r-scout); }
+    .who-inv { color: var(--r-inv); } .who-val { color: var(--r-val); } .who-writ { color: var(--r-writ); }
+    .who-admin { color: var(--r-admin); } .who-adv { color: var(--r-adv); } .who-asst { color: var(--r-asst); } .who-msg { color: var(--r-msg); }
+
+    .split-demo {
+      display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); min-height: 160px;
+    }
+    .split-demo-list { width: 220px; border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 4px; background: var(--side); }
+    .split-row {
+      width: 100%; text-align: left; padding: 8px 10px; border-radius: 7px; border: 1px solid transparent;
+      background: transparent; color: var(--text); font-family: var(--font); font-size: 12.5px; cursor: pointer;
+    }
+    .split-row:hover { background: var(--hover); }
+    .split-row.active { background: var(--bg); border-color: var(--line); font-weight: 600; }
+    .split-demo-detail { flex: 1; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+
+    .code-snippet {
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.55;
+      background: var(--inset); border: 1px solid var(--line); border-radius: 8px;
+      padding: 12px 14px; color: var(--text); overflow-x: auto; white-space: pre;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="btn sm" href="app-evolution-prototype-v2.html">&larr; App Prototype</a>
+      <svg class="brand-lockup-dark" xmlns="http://www.w3.org/2000/svg" width="144" height="22" viewBox="0 0 160 24" style="isolation:isolate;" aria-label="DELPHI">
+        <g>
+          <circle cx="12" cy="12" r="10" fill="#0099FF" style="mix-blend-mode:screen;"/>
+          <circle cx="26" cy="12" r="10" fill="#FF1A53" style="mix-blend-mode:screen;"/>
+          <circle cx="40" cy="12" r="10" fill="#00E676" style="mix-blend-mode:screen;"/>
+        </g>
+        <text x="64" y="16.5" fill="#9AA1AC" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="500" letter-spacing="3.5">DELPHI</text>
+      </svg>
+      <svg class="brand-lockup-light" xmlns="http://www.w3.org/2000/svg" width="144" height="22" viewBox="0 0 160 24" style="isolation:isolate;" aria-label="DELPHI">
+        <g>
+          <circle cx="12" cy="12" r="10" fill="#00AEEF" style="mix-blend-mode:multiply;"/>
+          <circle cx="26" cy="12" r="10" fill="#EC008C" style="mix-blend-mode:multiply;"/>
+          <circle cx="40" cy="12" r="10" fill="#FFF200" style="mix-blend-mode:multiply;"/>
+        </g>
+        <text x="64" y="16.5" fill="#5C6370" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="500" letter-spacing="3.5">DELPHI</text>
+      </svg>
+    </div>
+    <div class="topbar-right">
+      <button class="btn sm" id="toggle-theme">Switch to Light Mode</button>
+      <button class="btn sm" id="toggle-motion">Reduce Motion: Off</button>
+      <button class="btn sm" id="copy-theme-css-btn">Copy theme.css</button>
+      <button class="btn sm primary" id="copy-brand-json-btn">Copy brand-spec.json</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="brand-hero">
+      <svg class="epsilon-backdrop epsilon-dark-only" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" style="isolation:isolate;" aria-hidden="true">
+        <g transform="translate(60,60) skewX(-15) translate(-60,-60)" fill="none" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+          <path style="mix-blend-mode:screen;" transform="translate(-6,-3)" d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#0099FF"/>
+          <path style="mix-blend-mode:screen;" transform="translate(0,0)"   d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#FF1A53"/>
+          <path style="mix-blend-mode:screen;" transform="translate(6,3)"   d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#00E676"/>
+        </g>
+      </svg>
+      <svg class="epsilon-backdrop epsilon-light-only" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" style="isolation:isolate;" aria-hidden="true">
+        <g transform="translate(60,60) skewX(-15) translate(-60,-60)" fill="none" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+          <path style="mix-blend-mode:multiply;" transform="translate(-6,-3)" d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#00AEEF"/>
+          <path style="mix-blend-mode:multiply;" transform="translate(0,0)"   d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#EC008C"/>
+          <path style="mix-blend-mode:multiply;" transform="translate(6,3)"   d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#FFF200"/>
+        </g>
+      </svg>
+      <div class="hero-kicker">delphi-brand v0.1 &rarr; app/ build reference</div>
+      <h1>Tokens &amp; Components for @hephaestus</h1>
+      <p>Kept separate from the app chrome so <a href="app-evolution-prototype-v2.html" style="color:inherit;text-decoration:underline;">app-evolution-prototype-v2.html</a> remains a pure build target. Every token and primitive below is built for <code>app/</code>: Tauri v2, React 19, Vite 8, TypeScript 7, plain CSS (<code>app/src/theme.css</code>), offline font stacks, and <code>stillMotion</code> reduce-motion support.</p>
+    </section>
+
+    <section class="section-card">
+      <div>
+        <div class="section-title">1. Brand Marks (delphi-brand v0.1)</div>
+        <div class="section-sub">Triad and Lockup use <code>mix-blend-mode: multiply</code> on light (<code>#FFFFFF</code>) and <code>screen</code> on dark (<code>#111315</code>) inside <code>isolation: isolate</code>.</div>
+      </div>
+      <div class="kit-grid-3">
+        <div class="tile">
+          <div class="token-name">Overprint Triad (56&times;24)</div>
+          <div style="padding:8px 0;">
+            <svg class="brand-lockup-dark" xmlns="http://www.w3.org/2000/svg" width="76" height="32" viewBox="0 0 56 24" style="isolation:isolate;">
+              <circle cx="12" cy="12" r="10" fill="#0099FF" style="mix-blend-mode:screen;"/>
+              <circle cx="26" cy="12" r="10" fill="#FF1A53" style="mix-blend-mode:screen;"/>
+              <circle cx="40" cy="12" r="10" fill="#00E676" style="mix-blend-mode:screen;"/>
+            </svg>
+            <svg class="brand-lockup-light" xmlns="http://www.w3.org/2000/svg" width="76" height="32" viewBox="0 0 56 24" style="isolation:isolate;">
+              <circle cx="12" cy="12" r="10" fill="#00AEEF" style="mix-blend-mode:multiply;"/>
+              <circle cx="26" cy="12" r="10" fill="#EC008C" style="mix-blend-mode:multiply;"/>
+              <circle cx="40" cy="12" r="10" fill="#FFF200" style="mix-blend-mode:multiply;"/>
+            </svg>
+          </div>
+          <div class="token-val">Small UI, favicons, compact badges</div>
+        </div>
+        <div class="tile">
+          <div class="token-name">Lockup (160&times;24)</div>
+          <div style="padding:8px 0;">
+            <svg class="brand-lockup-dark" xmlns="http://www.w3.org/2000/svg" width="160" height="24" viewBox="0 0 160 24" style="isolation:isolate;">
+              <g><circle cx="12" cy="12" r="10" fill="#0099FF" style="mix-blend-mode:screen;"/><circle cx="26" cy="12" r="10" fill="#FF1A53" style="mix-blend-mode:screen;"/><circle cx="40" cy="12" r="10" fill="#00E676" style="mix-blend-mode:screen;"/></g>
+              <text x="64" y="16.5" fill="#9AA1AC" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="500" letter-spacing="3.5">DELPHI</text>
+            </svg>
+            <svg class="brand-lockup-light" xmlns="http://www.w3.org/2000/svg" width="160" height="24" viewBox="0 0 160 24" style="isolation:isolate;">
+              <g><circle cx="12" cy="12" r="10" fill="#00AEEF" style="mix-blend-mode:multiply;"/><circle cx="26" cy="12" r="10" fill="#EC008C" style="mix-blend-mode:multiply;"/><circle cx="40" cy="12" r="10" fill="#FFF200" style="mix-blend-mode:multiply;"/></g>
+              <text x="64" y="16.5" fill="#5C6370" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="500" letter-spacing="3.5">DELPHI</text>
+            </svg>
+          </div>
+          <div class="token-val">Topbar left in Chrome.tsx</div>
+        </div>
+        <div class="tile">
+          <div class="token-name">Carved Epsilon (&Epsilon; &middot; 120&times;120)</div>
+          <div style="padding:4px 0;">
+            <svg class="brand-lockup-dark" xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 120 120" style="isolation:isolate;">
+              <g transform="translate(60,60) skewX(-15) translate(-60,-60)" fill="none" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+                <path style="mix-blend-mode:screen;" transform="translate(-6,-3)" d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#0099FF"/>
+                <path style="mix-blend-mode:screen;" transform="translate(0,0)"   d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#FF1A53"/>
+                <path style="mix-blend-mode:screen;" transform="translate(6,3)"   d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#00E676"/>
+              </g>
+            </svg>
+            <svg class="brand-lockup-light" xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 120 120" style="isolation:isolate;">
+              <g transform="translate(60,60) skewX(-15) translate(-60,-60)" fill="none" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+                <path style="mix-blend-mode:multiply;" transform="translate(-6,-3)" d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#00AEEF"/>
+                <path style="mix-blend-mode:multiply;" transform="translate(0,0)"   d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#EC008C"/>
+                <path style="mix-blend-mode:multiply;" transform="translate(6,3)"   d="M 70 35 L 70 29 C 70 18, 40 18, 40 31 L 40 49 C 40 56, 48 58, 59 58 C 48 58, 40 60, 40 67 L 40 89 C 40 102, 70 102, 70 91 L 70 85" stroke="#FFF200"/>
+              </g>
+            </svg>
+          </div>
+          <div class="token-val">Architectural hero backdrop only (never icon)</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-card">
+      <div>
+        <div class="section-title">2. Polarity &amp; Surface Tokens (app/src/theme.css)</div>
+        <div class="section-sub">Tonal surface blocks (<code>--bg</code>, <code>--band-soft</code>, <code>--band-bold</code>) replace unnecessary 1px card borders; <code>--line</code> is reserved for split dividers, tables, and form inputs.</div>
+      </div>
+      <div class="kit-grid-3">
+        <div class="tile"><div class="swatch-bar" style="background:var(--bg);"></div><div class="token-name">--bg</div><div class="token-val">Dark #111315 &middot; Light #FFFFFF</div></div>
+        <div class="tile"><div class="swatch-bar" style="background:var(--band-soft);"></div><div class="token-name">--band-soft / --side / --panel</div><div class="token-val">Dark #1A1D22 &middot; Light #F4F5F7</div></div>
+        <div class="tile"><div class="swatch-bar" style="background:var(--band-bold);"></div><div class="token-name">--band-bold / --primary-bg</div><div class="token-val">Dark #FFFFFF &middot; Light #111315</div></div>
+        <div class="tile"><div class="swatch-bar" style="background:var(--inset);"></div><div class="token-name">--inset / --field-bg</div><div class="token-val">Dark #0C0E10 &middot; Light #ECEEF2</div></div>
+        <div class="tile"><div class="swatch-bar" style="background:var(--text);"></div><div class="token-name">--text</div><div class="token-val">Dark #F3F4F6 &middot; Light #111315</div></div>
+        <div class="tile"><div class="swatch-bar" style="background:var(--muted);"></div><div class="token-name">--muted</div><div class="token-val">Dark #9AA1AC &middot; Light #5C6370</div></div>
+      </div>
+    </section>
+
+    <section class="section-card">
+      <div>
+        <div class="section-title">3. Typography &amp; Offline Tauri Font Stacks</div>
+        <div class="section-sub">No external Google Fonts CDN calls in Tauri CSP; uses bundled WOFF2 or native system fallbacks.</div>
+      </div>
+      <div class="tile">
+        <div style="font-family:var(--display);font-size:21px;font-weight:700;letter-spacing:-0.03em;">Space Grotesk &middot; Headlines &amp; Headers</div>
+        <div class="token-val">--display &middot; weight 600/700 &middot; letter-spacing: -0.03em &middot; Never used for body prose</div>
+      </div>
+      <div class="tile">
+        <div style="font-family:var(--font);font-size:15px;line-height:1.65;">Inter &middot; Body prose &amp; UI controls — crisp, neutral legibility at 14px UI and 16px/1.65 reading measure.</div>
+        <div class="token-val">--sans / --font &middot; weight 400/500</div>
+      </div>
+      <div class="tile">
+        <div style="font-family:var(--mono);font-size:13px;font-weight:500;">JetBrains Mono &middot; &#10214;&bull;&minus;&bull;&#10215; DELPHI &middot; specs/151 &middot; #2026-12-20</div>
+        <div class="token-val">--mono &middot; weight 400/500/600 &middot; badges, wordmark, specs, code</div>
+      </div>
+    </section>
+
+    <section class="section-card">
+      <div>
+        <div class="section-title">4. Agent Identity &amp; Color System</div>
+        <div class="section-sub">Plain colored monospace text (<code>BRAND.md</code> &sect;4) for canonical roles, plus the 4 extended <code>app/</code> roles and WCAG AA light-mode ink notes.</div>
+      </div>
+      <div class="tile" style="flex-direction:row;flex-wrap:wrap;gap:14px 22px;">
+        <span class="agent-plain who-orch">&#10214;&bull;&minus;&bull;&#10215; Athena <span class="role-sub">(orchestrator &middot; #008FD5)</span></span>
+        <span class="agent-plain who-strat">&#10214;&bull;u&bull;&#10215; Odysseus <span class="role-sub">(strategist &middot; #009E5C)</span></span>
+        <span class="agent-plain who-writ">&#10214;&bull;_&bull;&#10215; Apollo <span class="role-sub">(writer &middot; #D99B00 / AA #9A6B00)</span></span>
+        <span class="agent-plain who-arch">&#10214;&bull;o&bull;&#10215; Daedalus <span class="role-sub">(architect &middot; #635BFF)</span></span>
+        <span class="agent-plain who-red">&#10214;&not;_&not;&#10215; Ares <span class="role-sub">(red-team &middot; #EC008C)</span></span>
+        <span class="agent-plain who-build">&#10214;&bull;=&bull;&#10215; Hephaestus <span class="role-sub">(builder &middot; #E52421)</span></span>
+        <span class="agent-plain who-scout">&#10214;&bull;&bull;&bull;&#10215; Argos <span class="role-sub">(scout &middot; #00AEEF / AA #0077B6)</span></span>
+        <span class="agent-plain who-inv">&#10214;&bull;_&bull;&#10215; Artemis <span class="role-sub">(investigator &middot; #7C3AED)</span></span>
+        <span class="agent-plain who-val">&#10214;&not;_&bull;&#10215; Horkos <span class="role-sub">(validator &middot; #0F766E)</span></span>
+        <span class="agent-plain who-admin">&#10214;&bull;.&bull;&#10215; Hades <span class="role-sub">(administrator &middot; extended)</span></span>
+        <span class="agent-plain who-adv">&#10214;&bull;^&bull;&#10215; Prometheus <span class="role-sub">(advocate &middot; extended)</span></span>
+        <span class="agent-plain who-asst">&#10214;&bull;&#8255;&bull;&#10215; Ganymede <span class="role-sub">(assistant &middot; extended)</span></span>
+        <span class="agent-plain who-msg">&#10214;&bull;~&bull;&#10215; Hermes <span class="role-sub">(messenger &middot; extended)</span></span>
+      </div>
+    </section>
+
+    <section class="section-card">
+      <div>
+        <div class="section-title">5. Interactive app/ Controls &amp; Layout Primitives</div>
+        <div class="section-sub">Matching <code>app/src/components/Segmented.tsx</code>, <code>Page.tsx</code>, <code>Chrome.tsx</code>, and <code>theme.css</code>.</div>
+      </div>
+      <div class="kit-grid-2">
+        <div class="tile">
+          <div class="token-name">&lt;Segmented /&gt;</div>
+          <div class="segmented" id="kit-seg-demo">
+            <button class="seg-btn active" data-kit-seg="all">All</button>
+            <button class="seg-btn" data-kit-seg="open">Open</button>
+            <button class="seg-btn" data-kit-seg="ratified">Ratified</button>
+          </div>
+          <div class="token-val">role="group" &middot; aria-pressed &middot; no sliding animation</div>
+        </div>
+        <div class="tile">
+          <div class="token-name">Buttons (.btn) &amp; Status (.live-dot &middot; .tag)</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button class="btn sm">Default</button>
+            <button class="btn sm primary">Primary</button>
+            <button class="btn sm good">Allow</button>
+            <button class="btn sm danger">Deny</button>
+            <span class="conn-btn"><span class="live-dot"></span>Connected</span>
+            <span class="tag green">Approved</span>
+            <span class="tag amber">Pending</span>
+            <span class="tag red">Red Gate</span>
+          </div>
+          <div class="token-val">Primary uses --band-bold / --band-bold-text</div>
+        </div>
+      </div>
+      <div class="tile">
+        <div class="token-name">&lt;Split /&gt; &amp; &lt;SplitRow /&gt; Layout Pattern</div>
+        <div class="split-demo" id="split-demo">
+          <div class="split-demo-list">
+            <button class="split-row active" data-split-pick="0">specs/151 &middot; Control</button>
+            <button class="split-row" data-split-pick="1">app/src/theme.css</button>
+            <button class="split-row" data-split-pick="2">Chrome.tsx &middot; Lockup</button>
+          </div>
+          <div class="split-demo-detail" id="split-demo-detail">
+            <strong>specs/151 &middot; Control</strong>
+            <span class="token-val">320px list beside detail pane, separated by 1px --line; active row uses --bg + --line border.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-card">
+      <div>
+        <div class="section-title">6. Extended Tokens &amp; Components Added Beyond delphi-brand v0.1</div>
+        <div class="section-sub"><code>delphi-brand</code> v0.1 defines 6 theme tokens, 2 SVG marks, 3 font families, and 9 agent colors. Everything below is added for <code>app/</code> (not upstreamed to <code>jessevondoom/delphi-brand</code>).</div>
+      </div>
+      <div class="kit-grid-2">
+        <div class="tile">
+          <div class="token-name">Extended Surface &amp; Status Tokens</div>
+          <div class="token-val"><code>--side</code>, <code>--panel</code>, <code>--inset</code>, <code>--field-bg</code>, <code>--field-border</code>, <code>--line</code>, <code>--hover</code>, <code>--badge-bg</code>, <code>--dim</code>, <code>--live</code>, <code>--red</code>, <code>--amber</code>, <code>--blue</code> + WCAG AA light-ink overrides.</div>
+        </div>
+        <div class="tile">
+          <div class="token-name">Extended Roles &amp; React Primitives</div>
+          <div class="token-val">4 extended roles (<code>administrator</code>, <code>advocate</code>, <code>assistant</code>, <code>messenger</code>) + <code>PageHead</code>, <code>Segmented</code>, <code>ConnButton</code>, <code>Split</code>/<code>SplitRow</code>, <code>Plate</code>/<code>Agent</code>, <code>Tag</code>.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const html = document.documentElement;
+      document.getElementById('toggle-theme').addEventListener('click', () => {
+        const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        html.setAttribute('data-theme', next);
+        document.getElementById('toggle-theme').textContent = next === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+      });
+      document.getElementById('toggle-motion').addEventListener('click', () => {
+        const next = html.getAttribute('data-reduce-motion') !== 'true';
+        html.setAttribute('data-reduce-motion', String(next));
+        document.getElementById('toggle-motion').textContent = next ? 'Reduce Motion: On' : 'Reduce Motion: Off';
+      });
+      document.getElementById('kit-seg-demo').addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        document.querySelectorAll('#kit-seg-demo .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+      });
+      const splitDetails = [
+        ['specs/151 · Control', '320px list beside detail pane, separated by 1px --line; active row uses --bg + --line border.'],
+        ['app/src/theme.css', 'Plain CSS custom properties for dark (#111315) and light (#FFFFFF) poles with stillMotion guards.'],
+        ['Chrome.tsx · Lockup', 'Uses Overprint Triad + DELPHI SVG (multiply on light, screen on dark) in the 52px titlebar.']
+      ];
+      document.getElementById('split-demo').addEventListener('click', (e) => {
+        const row = e.target.closest('[data-split-pick]');
+        if (!row) return;
+        document.querySelectorAll('#split-demo .split-row').forEach(r => r.classList.toggle('active', r === row));
+        const [title, desc] = splitDetails[Number(row.dataset.splitPick)];
+        document.getElementById('split-demo-detail').innerHTML = `<strong>${title}</strong><span class="token-val">${desc}</span>`;
+      });
+
+      const THEME_CSS_BLOCK = `:root {\n  color-scheme: dark;\n  --bg: #111315; --side: #1A1D22; --panel: #1A1D22;\n  --band-soft: #1A1D22; --band-bold: #FFFFFF; --band-bold-text: #111315;\n  --inset: #0C0E10; --field-bg: #0C0E10; --field-border: #2D323B;\n  --line: #282D36; --hover: #23272F; --badge-bg: #23272F;\n  --text: #F3F4F6; --muted: #9AA1AC; --dim: #6B7280;\n  --primary-bg: #FFFFFF; --primary-fg: #111315;\n  --display: 'Space Grotesk', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;\n  --sans: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;\n  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;\n}\n:root[data-theme='light'] {\n  color-scheme: light;\n  --bg: #FFFFFF; --side: #F4F5F7; --panel: #F4F5F7;\n  --band-soft: #F4F5F7; --band-bold: #111315; --band-bold-text: #FFFFFF;\n  --inset: #ECEEF2; --field-bg: #F4F5F7; --field-border: #D1D5DB;\n  --line: #E2E5EA; --hover: #EAECEF; --badge-bg: #E6E8ED;\n  --text: #111315; --muted: #5C6370; --dim: #6E7684;\n  --primary-bg: #111315; --primary-fg: #FFFFFF;\n}`;
+      const BRAND_SPEC_JSON = JSON.stringify({
+        schema: 1, version: '0.1.0', name: 'delphi-brand',
+        themes: {
+          light: { bg: '#FFFFFF', bandSoft: '#F4F5F7', bandBold: '#111315', bandBoldText: '#FFFFFF', text: '#111315', muted: '#5C6370' },
+          dark: { bg: '#111315', bandSoft: '#1A1D22', bandBold: '#FFFFFF', bandBoldText: '#111315', text: '#F3F4F6', muted: '#9AA1AC' }
+        },
+        agents: {
+          orchestrator: { name: 'Athena', badge: '⟦•─•⟧', color: '#008FD5' },
+          strategist: { name: 'Odysseus', badge: '⟦•u•⟧', color: '#009E5C' },
+          writer: { name: 'Apollo', badge: '⟦•_•⟧', color: '#D99B00' },
+          architect: { name: 'Daedalus', badge: '⟦•o•⟧', color: '#635BFF' },
+          'red-team': { name: 'Ares', badge: '⟦¬_¬⟧', color: '#EC008C' },
+          builder: { name: 'Hephaestus', badge: '⟦•=•⟧', color: '#E52421' },
+          scout: { name: 'Argos', badge: '⟦•••⟧', color: '#00AEEF' },
+          investigator: { name: 'Artemis', badge: '⟦•_•⟧', color: '#7C3AED' },
+          validator: { name: 'Horkos', badge: '⟦¬_•⟧', color: '#0F766E' }
+        }
+      }, null, 2);
+
+      function wireCopy(id, text) {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        btn.addEventListener('click', () => {
+          if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+          const orig = btn.textContent;
+          btn.textContent = 'Copied ✓';
+          setTimeout(() => { btn.textContent = orig; }, 900);
+        });
+      }
+      wireCopy('copy-theme-css-btn', THEME_CSS_BLOCK);
+      wireCopy('copy-brand-json-btn', BRAND_SPEC_JSON);
+    })();
+  </script>
+</body>
+</html>

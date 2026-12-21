@@ -1,0 +1,8 @@
+{
+  "cwd": "<HOME>/projects/work/<worktree>",
+  "sessionId": "<PARENT_SESSION>",
+  "stopReason": "end_turn",
+  "stop_hook_active": false,
+  "timestamp": 0,
+  "transcriptPath": "<HOME>/.copilot/session-state/<PARENT_SESSION>/events.jsonl"
+}

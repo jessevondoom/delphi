@@ -1,0 +1,19 @@
+{
+  "background_tasks": [],
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "cwd": "~/projects/work/delphi/.claude/worktrees/<worktree>",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "Stop",
+  "last_assistant_message": "<redacted>",
+  "model": "claude-haiku-5-5",
+  "permission_mode": "auto",
+  "prompt_id": "<prompt-id-2>",
+  "session_crons": [],
+  "session_id": "<session-1>",
+  "stop_hook_active": false,
+  "transcript_path": "~/.claude/projects/-<HOME>-projects-work-delphi--claude-worktrees-<worktree>/<session-1>.jsonl"
+}
