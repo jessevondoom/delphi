@@ -595,17 +595,22 @@ fn bwrap_args(r: &Resolved) -> Result<Vec<String>, SandboxError> {
             a.extend(["--ro-bind".to_string(), s(&git), s(&git)]);
         }
     }
-    // Governed places that exist are re-bound read-only over the writable binds (one that does not exist yet cannot be bound).
+    // Governed places that exist are re-bound read-only over the writable binds (one that does not exist yet cannot be bound). Only a
+    // place under a writable root is bound: a bind of anything else would mount it, turning a write denial into a read grant.
+    let writable: Vec<&PathBuf> = r.writable().collect();
+    let under_writable = |p: &Path| writable.iter().any(|w| p.starts_with(w));
     for d in &r.deny_write {
         match d {
             DenyWrite::Subpath(p) => {
-                if p.exists() {
+                if p.exists() && under_writable(p) {
                     a.extend(["--ro-bind".to_string(), s(p), s(p)]);
                 }
             }
             DenyWrite::NamedDirUnder { root, name } => {
                 for p in find_named_dirs(root, name) {
-                    a.extend(["--ro-bind".to_string(), s(&p), s(&p)]);
+                    if under_writable(&p) {
+                        a.extend(["--ro-bind".to_string(), s(&p), s(&p)]);
+                    }
                 }
             }
         }
@@ -784,6 +789,29 @@ mod tests {
         assert_eq!(fs::read_to_string(f.work.join("specs/a.md")).unwrap(), "KEEP");
         assert!(!f.work.join("specs/new.md").exists() && !f.work.join("missions/m1/specs/new.md").exists());
         assert!(w("missions/m1/notes/ok.md") && w("plain.txt"), "everything else stays writable");
+    }
+
+    #[test]
+    fn bwrap_binds_a_denied_path_only_under_a_writable_root() {
+        let f = fx();
+        for d in ["specs", "missions/m1/specs"] {
+            fs::create_dir_all(f.work.join(d)).unwrap();
+            fs::create_dir_all(f.outside.join(d)).unwrap();
+        }
+        let mut s = spec(&f);
+        s.deny_write = vec![
+            DenyWrite::Subpath(f.work.join("specs")),
+            DenyWrite::NamedDirUnder { root: f.work.join("missions"), name: "specs".into() },
+            DenyWrite::Subpath(f.outside.join("specs")),
+            DenyWrite::NamedDirUnder { root: f.outside.join("missions"), name: "specs".into() },
+        ];
+        let args = bwrap_args(&Resolved::new(&s).unwrap()).unwrap();
+        let bound = |p: PathBuf| {
+            let p = p.to_string_lossy().into_owned();
+            args.windows(3).any(|w| w[0] == "--ro-bind" && w[1] == p && w[2] == p)
+        };
+        assert!(bound(f.work.join("specs")) && bound(f.work.join("missions/m1/specs")), "inside the writable root: re-bound read-only");
+        assert!(!args.iter().any(|a| a.starts_with(&*f.outside.to_string_lossy())), "outside every writable root: not mounted at all");
     }
 
     #[test]
