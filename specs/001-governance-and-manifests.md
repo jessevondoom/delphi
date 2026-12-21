@@ -4,7 +4,7 @@ title: "001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas"
 author: architect
 timestamp: 2026-10-23T07:48:00Z
 status: approved   # by the operator, 2026-10-23, after Council 002
-approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158"; 001-A9 approved 2026-12-18, PR #1293, at b0bc5fb5cf1f, "1293 is approved"; 001-A10 approved 2026-12-18, PR #1303, at e0139f5ca91e, "approve 001-A10 (#1303), […]"; 001-A11 approved 2026-12-19, PR #1350, at 0fb22d998, "approve … 001-A11 at 0fb22d998 …" (an excerpt: one line approved several specs; the rest of it names the others))   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
+approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158"; 001-A9 approved 2026-12-18, PR #1293, at b0bc5fb5cf1f, "1293 is approved"; 001-A10 approved 2026-12-18, PR #1303, at e0139f5ca91e, "approve 001-A10 (#1303), […]"; 001-A11 approved 2026-12-19, PR #1350, at 0fb22d998, "approve … 001-A11 at 0fb22d998 …" (an excerpt: one line approved several specs; the rest of it names the others); 001-A9-E2 approved 2026-12-21, PR #1398, at f1a4f8b88, with the Council waiver, "yes approve both with the council waiver, merge when green" (one line approved 062-A5 and this erratum))   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -29,7 +29,7 @@ tags: [spec]
 
 > **Erratum 001-A9-E1 (draft, 2026-12-18):** corrects §6H with a code reading and the H0.5 probe of Claude Code, Copilot CLI and agy: the taint row (a provenance label since revision 6A), the files the MCP process writes, presence with several claims, subagent refusal and presence, the operator-prompt budget, and the probe items; see §6H.16.
 
-> **Erratum 001-A9-E2 (draft, 2026-12-21):** OD-19's probe result, from H0.5 item 12.2; see §6H.18.
+> **Erratum 001-A9-E2 (approved 2026-12-21):** OD-19's probe result, from H0.5 item 12.2; see §6H.18.
 
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
@@ -1426,9 +1426,9 @@ Nothing in this section was built or measured. The hours are estimates.
 
 None of its own. Its texts and the renderer are built in `specs/087` §14 slice S9 (0.7.5), after both amendments are approved.
 
-### 6H.18 Erratum 001-A9-E2 (draft, 2026-12-21): OD-19's probe result
+### 6H.18 Erratum 001-A9-E2 (approved 2026-12-21): OD-19's probe result
 
-**Status: draft.** Not approved. Its evidence is the H0.5 report (`dev/host-probe/001-h0.5/README.md`, item 12.2, with its fixtures), read as data. No test was run.
+**Status: approved, at `f1a4f8b88`.** `approved_by: operator (2026-12-21)  # on the operator's words, "yes approve both with the council waiver, merge when green"`, answering the orchestrator's question whether to approve 062-A5 at 803679ce6 and 001-A9-E2 at f1a4f8b88, each with the Council waiver, and merge PRs #1397 and #1398 once CI is green. Recorded by the orchestrator session that holds the operator's turn. Reviewed by a cross-family `red-team` read (accept); no Council (waived). Its evidence is the H0.5 report (`dev/host-probe/001-h0.5/README.md`, item 12.2, with its fixtures), read as data. No test was run.
 
 1. **OD-19 (6H.12).** "H2 relies on a pre-tool deny blocking an MCP call, verified on Copilot only (6H.15 item 12). H2 does not start until the report shows it on Claude Code and agy" now reads:
    "H2 relies on a pre-tool deny blocking an MCP call. H0.5 item 12.2 shows it on each host:
