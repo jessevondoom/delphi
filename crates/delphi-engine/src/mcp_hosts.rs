@@ -3862,20 +3862,34 @@ mod tests {
             assert_eq!(run_launch(&c, &a, Some(&value), &out), ["mcp".to_string(), "--cwd".into(), value.clone()], "{name}");
             assert!(!marker.exists(), "{name}: the value ran as script");
         }
-        // The `claude mcp add` recipe, run through a shell as an operator would paste it, delivers the same argv.
-        let recipe = config_snippet_arg("claude-code", &real, Some(A5_VAR)).unwrap();
-        let line = recipe.lines().next().unwrap().split_once(" -- ").unwrap().1;
-        assert!(line.contains(&format!("'{A5_COPILOT_SCRIPT}'")), "{line}");
+        // The whole printed recipe, `claude mcp add delphi -- ...`, run by `/bin/sh` as an operator would paste it, against a recording `claude`
+        // on PATH: the stub receives `mcp add delphi --` and then exactly the launch argv, the real path whole as its last word.
+        let bindir = t.path().join("bin");
+        std::fs::create_dir_all(&bindir).unwrap();
+        let claude = bindir.join("claude");
+        std::fs::write(&claude, "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> \"$A5_REC\"; done\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let rec = t.path().join("rec");
+        let record = |var: Option<&str>| -> Vec<String> {
+            let recipe = config_snippet_arg("claude-code", &real, var).unwrap();
+            let line = recipe.lines().next().unwrap().split_once(" or: ").unwrap().1;
+            assert!(line.starts_with("claude mcp add delphi -- "), "{line}");
+            let _ = std::fs::remove_file(&rec);
+            let path = format!("{}:{}", bindir.display(), std::env::var("PATH").unwrap_or_default());
+            assert!(std::process::Command::new("/bin/sh").args(["-c", line]).env("PATH", path).env("A5_REC", &rec).status().unwrap().success());
+            std::fs::read_to_string(&rec).unwrap().lines().map(String::from).collect()
+        };
+        let got = record(Some(A5_VAR));
+        assert_eq!(got, ["mcp", "add", "delphi", "--", "/bin/sh", "-c", A5_COPILOT_SCRIPT, "sh", real.as_str()]);
+        // That launch, run as the host would run it, delivers the value as data.
         let _ = std::fs::remove_file(&out);
-        assert!(std::process::Command::new("/bin/sh").args(["-c", line]).env("A5_OUT", &out).env(A5_VAR, &value).status().unwrap().success());
-        assert_eq!(argv_of(&out), ["mcp".to_string(), "--cwd".into(), value.clone()]);
+        assert_eq!(run_launch(&got[4], &got[5..], Some(&value), &out), ["mcp".to_string(), "--cwd".into(), value.clone()]);
         assert!(!marker.exists());
         // Without a variable the recipe keeps the path whole too.
-        let plain = config_snippet_arg("claude-code", &real, None).unwrap();
-        let line = plain.lines().next().unwrap().split_once(" -- ").unwrap().1;
-        let _ = std::fs::remove_file(&out);
-        assert!(std::process::Command::new("/bin/sh").args(["-c", line]).env("A5_OUT", &out).status().unwrap().success());
-        assert_eq!(argv_of(&out), ["mcp"]);
+        assert_eq!(record(None), ["mcp", "add", "delphi", "--", real.as_str(), "mcp"]);
         // A control character in the path withholds the recipe and cannot add a line.
         let bad = config_snippet_arg("claude-code", "/x\ny", Some(A5_VAR)).unwrap();
         assert_eq!(bad.lines().filter(|l| l.starts_with('#')).count(), 1, "{bad}");

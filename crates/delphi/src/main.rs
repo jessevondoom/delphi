@@ -356,7 +356,7 @@ fn main() {
             let _ = std::env::set_current_dir(d);
         }
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if args.first().map(|s| s.as_str()) != Some("__core") {
         if let Some(code) = help_requested(&args) {
             exit(code);
@@ -1350,8 +1350,10 @@ fn cmd_mcp(args: &[String]) -> i32 {
 /// The named sources of `delphi mcp`, shared by startup and `--check` (spec 062 §3.3.3 Rule 3: no second resolver). `--cwd` supplied with no
 /// value is supplied-but-empty: invalid, never absent (§3.3.1 Rule 2). Both are read as the operating system gives them: a value that is not
 /// valid UTF-8 is refused by detection before any path lookup.
-fn mcp_named_inputs(args: &[String]) -> (Option<std::ffi::OsString>, Option<std::ffi::OsString>) {
-    let cwd_flag = if args.iter().any(|a| a == "--cwd") { Some(flag(args, "--cwd").unwrap_or_default().into()) } else { None };
+fn mcp_named_inputs(_args: &[String]) -> (Option<std::ffi::OsString>, Option<std::ffi::OsString>) {
+    // Read from the raw OS arguments: a non-UTF-8 `--cwd` value is kept as given (and refused by detection), never lossily rewritten.
+    let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let cwd_flag = raw.iter().position(|a| a == "--cwd").map(|i| raw.get(i + 1).cloned().unwrap_or_default());
     (cwd_flag, std::env::var_os("DELPHI_PROJECT_DIR"))
 }
 
@@ -1374,7 +1376,8 @@ fn mcp_check_project_lines(args: &[String], host: &str) -> Vec<String> {
     let Ok(launch) = cwd_for_resolution(args) else { return vec!["project:".into(), "  server: unknown (this folder cannot be read)".into()] };
     let var = delphi_engine::mcp_hosts::project_arg(host);
     let pass = delphi_engine::mcp_detect::HostPass { var, set_here: var.is_some_and(|v| std::env::var_os(v).is_some()) };
-    delphi_engine::mcp_detect::check_block_os(&ws.dir, &launch, cwd_flag.as_deref(), env_dir.as_deref(), Some(pass))
+    let hooks_ws = hook_cmd::workspace_for(args, &launch);
+    delphi_engine::mcp_detect::check_block_os(&ws.dir, &launch, cwd_flag.as_deref(), env_dir.as_deref(), Some(pass), hooks_ws.as_deref())
 }
 
 /// The operator's `[host.models.<host>]` from the workspace's config.toml, quietly: no workspace or no table means no mapping. A mapping

@@ -126,9 +126,12 @@ fn a5_check_parity_a_project_registered_only_in_workspace_b() {
     assert_eq!(server_line(&by_env), "server: source env; admission project", "{}", both(&by_env));
     let by_flag = run(&f, &f.user, &["mcp", "--check", "claude-code", "--cwd", c.to_str().unwrap()], &[], false);
     assert_eq!(server_line(&by_flag), "server: source flag; admission project", "{}", both(&by_flag));
-    // The launch folder in A (workspace w) with the named folder in w2: the named source still decides, as at startup.
-    let launch_a = run(&f, &f.a, &["mcp", "--check", "claude-code"], &[("DELPHI_PROJECT_DIR", c.to_str().unwrap())], false);
+    // The launch folder in B (a project of workspace w) with the named folder in w2: the named source still decides, as at startup.
+    let launch_a = run(&f, &f.b, &["mcp", "--check", "claude-code"], &[("DELPHI_PROJECT_DIR", c.to_str().unwrap())], false);
     assert_eq!(server_line(&launch_a), "server: source env; admission project", "{}", both(&launch_a));
+    // The hook picks its workspace from its own cwd (B, in w): it resolves B there, the server resolves C in w2, so they differ.
+    assert!(both(&launch_a).contains("hooks: project"), "{}", both(&launch_a));
+    assert!(both(&launch_a).contains(MISMATCH), "{}", both(&launch_a));
 }
 
 /// Parity with startup (P1-1): a non-UTF-8 `DELPHI_PROJECT_DIR` is a refused named source, never dropped.
@@ -146,11 +149,34 @@ fn a5_check_parity_non_utf8_env_is_refused_not_dropped() {
     assert_eq!(server_line(&o), "server: source env; admission home (not_admitted)", "{}", both(&o));
 }
 
-/// Parity with startup (P1-1): a trailing `--cwd` is supplied-but-empty, which is refused, never absent.
+/// `--check` with the home given by `DELPHI_HOME` (so the last argument is whatever the test puts last), and `--cwd` raw.
+fn check_raw(f: &Fixture, cwd: &Path, args: &[std::ffi::OsString]) -> Output {
+    let mut c = Command::new(DELPHI);
+    c.args(args).current_dir(cwd).stdin(Stdio::null());
+    c.env("HOME", &f.user).env("DELPHI_HOME", &f.home).env_remove("DELPHI_WORKSPACE").env_remove("DELPHI_PROJECT_DIR").env_remove("COPILOT_PROJECT_DIR").env_remove("CLAUDE_PROJECT_DIR");
+    c.output().unwrap()
+}
+
+/// Parity with startup (P1-1): a `--cwd` that is truly the last argument is supplied-but-empty, which is refused, never absent.
 #[test]
 fn a5_check_parity_a_trailing_cwd_is_refused_not_absent() {
     let f = fixture();
-    let o = run(&f, &f.a, &["mcp", "--check", "claude-code", "--workspace", "w", "--cwd"], &[], false);
-    let line = server_line(&o);
-    assert!(line.starts_with("server: source flag; admission home ("), "{line}\n{}", both(&o));
+    let args: Vec<std::ffi::OsString> = ["mcp", "--check", "claude-code", "--workspace", "w", "--cwd"].iter().map(Into::into).collect();
+    let o = check_raw(&f, &f.a, &args);
+    assert_eq!(args.last().unwrap(), "--cwd");
+    assert_eq!(server_line(&o), "server: source flag; admission home (not_admitted)", "{}", both(&o));
+}
+
+/// Parity with startup (P1-1): a non-UTF-8 `--cwd` value is a refused named source; the binary does not panic.
+#[test]
+fn a5_check_parity_a_non_utf8_cwd_flag_is_refused_not_a_panic() {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let f = fixture();
+    let mut bytes = f.b.as_os_str().as_bytes().to_vec();
+    bytes.push(0xFF);
+    let mut args: Vec<std::ffi::OsString> = ["mcp", "--check", "claude-code", "--workspace", "w", "--cwd"].iter().map(Into::into).collect();
+    args.push(std::ffi::OsString::from_vec(bytes));
+    let o = check_raw(&f, &f.a, &args);
+    assert!(!both(&o).contains("panicked"), "{}", both(&o));
+    assert_eq!(server_line(&o), "server: source flag; admission home (not_admitted)", "{}", both(&o));
 }

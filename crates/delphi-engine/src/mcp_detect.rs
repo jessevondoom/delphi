@@ -108,11 +108,11 @@ fn admission_word(a: &Admission) -> String {
 /// The `project:` block of `delphi mcp --check` (spec 062 §3.3.3 Rule 3), as lines. Diagnostic only. It calls [`detect`] (there is no second
 /// resolver) and prints fixed labels and reason codes: never a project name, a project id or a path.
 pub fn check_block(ws_dir: &Path, launch: &Path, flag: Option<&str>, env: Option<&str>, host: Option<HostPass<'_>>) -> Vec<String> {
-    check_block_os(ws_dir, launch, flag.map(std::ffi::OsStr::new), env.map(std::ffi::OsStr::new), host)
+    check_block_os(ws_dir, launch, flag.map(std::ffi::OsStr::new), env.map(std::ffi::OsStr::new), host, Some(ws_dir))
 }
 
 /// [`check_block`] over the values as the operating system gives them, as [`detect_os`] reads them at startup.
-pub fn check_block_os(ws_dir: &Path, launch: &Path, flag: Option<&std::ffi::OsStr>, env: Option<&std::ffi::OsStr>, host: Option<HostPass<'_>>) -> Vec<String> {
+pub fn check_block_os(ws_dir: &Path, launch: &Path, flag: Option<&std::ffi::OsStr>, env: Option<&std::ffi::OsStr>, host: Option<HostPass<'_>>, hooks_ws: Option<&Path>) -> Vec<String> {
     let d = detect_os(ws_dir, launch, flag, env);
     let mut out = vec!["project:".to_string()];
     out.push(format!("  server: source {}; admission {}", d.source.label(), admission_word(&d.admission)));
@@ -140,10 +140,12 @@ pub fn check_block_os(ws_dir: &Path, launch: &Path, flag: Option<&std::ffi::OsSt
             }
         }
     }
-    // The hooks resolve the project from their stdin `cwd`: here, this terminal's folder. The `default` project is the home layer's own.
-    let hooks = scope::resolve(ws_dir, launch).project.filter(|p| *p != scope::ProjectId::default_project());
+    // The hooks pick their own workspace from their stdin `cwd` (here, this terminal's folder; `hooks_ws` is that choice, made by the hook's own
+    // selector) and resolve the project there. Identities are workspace-qualified: the same id in another workspace is another project.
+    // The `default` project is the home layer's own.
+    let hooks = hooks_ws.and_then(|hw| scope::resolve(hw, launch).project.filter(|p| *p != scope::ProjectId::default_project()).map(|p| (hw.to_path_buf(), p)));
     let server = match &d.admission {
-        Admission::Project(p) => Some(p.clone()),
+        Admission::Project(p) => Some((ws_dir.to_path_buf(), p.clone())),
         Admission::Home(_) => None,
     };
     out.push(format!("  hooks: {}", if hooks.is_some() { "project" } else { "home" }));

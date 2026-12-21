@@ -15,7 +15,7 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 }
 
 /// The workspace a hook serves, from the folder the host session runs in, quietly: `None` when there is none to serve.
-fn workspace_for(args: &[String], cwd: &Path) -> Option<PathBuf> {
+pub(crate) fn workspace_for(args: &[String], cwd: &Path) -> Option<PathBuf> {
     let home = home::delphi_home(flag(args, "--home").as_deref());
     let default = || home.join("workspaces").join(crate::start::DEFAULT_WORKSPACE).join("config.toml").exists().then(|| crate::start::DEFAULT_WORKSPACE.to_string());
     let name = match home::resolve_workspace(&home, cwd, flag(args, "--workspace")) {
