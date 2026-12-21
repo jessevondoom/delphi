@@ -1042,3 +1042,51 @@ Nothing asks: a broken file adds no operator step. Only the rare both-lost case 
 | A3-T1 | Part T: source triage as a list | 5-7 |
 
 **Not verified.** Whether the app already shows a pending list; the digest's current format; how R8 holds a `not_now` answer per host today; that every source fetch goes through `fact_fetch` (the module note and its boundary test say so; item 5's inventory checks it before the release); whether `[research] triage` is read only when the daemon starts; that `verify_source::host_of` drops a `user@` part (`source_triage::host_of` drops a numeric port; its user-part handling was not read); which grant today's app card answer checks.
+
+## 23. Erratum 098-E1: slices made moot by host-first (DRAFT)
+
+**Status:** draft, 2026-12-21. Takes effect on the operator's approval and the merge of its pull request. It approves nothing else.
+
+**Scope:** tracker states for unbuilt slices of specs 045, 046, 049 and 031. No code, no change to any rule. Each named spec's own text is unchanged; this section is the record of why a slice will not be built.
+
+**Why.** Under §2 item 1 and §3.1, roles run in the host, and the host handles its own context, tool loading and stop checks. Build runs in the host (§10). Delphi still launches seats itself in a few cases: Councils (§5); foreign-family Panel and red-team seats (§6); API-key and gateway seats; `delphi run`; app chat, which runs in the daemon. A slice is retired only if it serves none of these, or if a later spec covers it. Compaction (045 H3 with 049 CX2, and 049 CX6) is kept and deferred, for app chat (operator, 2026-12-21).
+
+### 23.1 Dispositions
+
+| Slice | Disposition | Reason |
+| :-- | :-- | :-- |
+| 045 H4 phase reasoning | **retire** | T7 splits planning from writing; writing spans now run in the host (§3.1, §10), and inside seats are Council or review seats that do not write (§5, §6). |
+| 045 H5 progressive tools | keep-deferred | App chat and API-key seats still carry Delphi's whole tool list in the daemon; host tool loading does not reach them. |
+| 045 H6 stop hook for CLI seats | **retire** | The CLI seats Delphi still launches are Council and review seats, which T3 skips; a builder's stop check is the host's (§10 "what is advisory"). |
+| 045 H7 family overlays | keep-deferred | Foreign-family inside seats remain (§6.2, §6.3); still waits on an overlay earned by a 037 run. |
+| 045 H8 trace review | **retire** | The loop it would tune now runs mostly in the host, whose traces are host-reported and cannot feed a change without ratification (§11). |
+| 045 H9 measure and set defaults | keep-deferred | Narrowed to H1, H2, H3 and any of H5/H7 that get built; H4 and H6 drop out. |
+| 046 S1 Claude narrowing flags | **keep-open**, narrowed | Delphi still launches `claude` seats (§5, §6). The safety rows stay: `--restricted`, `--permission-mode plan`, `--permission-prompts none`, `--no-chrome`, `--disallowedTools`. The console-only rows drop: `--forward-subagent-text`, `-n`, `--agent` (`specs/146`: `ui/` frozen). |
+| 046 S3 agy `--project`, `--log-file`, `--agent` | keep-deferred | agy is still a foreign inside seat (§6.2); `--project` keeps its conversations apart from the operator's own. |
+| 046 S4 `--plugin-dir` for bundle skills | **retire** | Skills reach the host through host-portable definitions (§4); inside seats do not load skills by name (031 L5). |
+| 046 S5 chat-completions completeness | keep-deferred | Serves gateway, Ollama and API-key seats, including Council structured output; still not run against a live endpoint. |
+| 046 S6 Responses API | keep-deferred | Serves OpenAI-key seats (046 OD-1); no key to prove it. |
+| 046 S7 embeddings and batch | keep-deferred | Unchanged: 046 OD-5. |
+| 049 CX3 context composition | keep-deferred | App chat's window in the daemon; goes with the deferred compaction. |
+| 049 CX4 summary plus handles between seats | **retire** | Daemon-side role-to-role handoffs are gone: building moved to the host (§10), and Council and review seats return their own record (§11). |
+| 049 CX5 structured session digest | keep-deferred | App chat sessions run in the daemon. |
+| 031 L3 skill candidates and patches | **retire** | Superseded by `specs/129`: lessons come in as cards, and teaching a skill is deferred there (129 §1.1, §12). |
+| 031 L7 seed suites | keep-deferred | L6 is built and `delphi run` is live; suites are the only thing L6 runs. |
+| 031 L8 probe mode, calibration | keep-deferred | Waits on L7. |
+| 031 L9 `train propose`, changelog | keep-deferred | Agent and skill changes still ship in host packs; `specs/156` covers only the pack-cost part of the CI check. |
+| 031 L10 `delphi update` shows changes | keep-deferred | Waits on L9; packs served to the host still change on update. |
+| 031 L11 harvest | keep-deferred | Not affected by host-first; waits on the contribute work. |
+
+A retired slice can return only through a new amendment to its own spec.
+
+### 23.2 Simpler alternatives considered
+
+- **Retire every candidate.** Rejected: it would cut API-key seats, foreign seats, app chat and `delphi run`, which still run in the daemon.
+- **Leave the tracker as it is.** Rejected: slices that will not be built read as backlog and draw claims (`specs/135`).
+- **Put an erratum in each of the four specs.** Rejected: four pull requests for one decision whose cause is this spec.
+
+### 23.3 Verification plan
+
+1. `delphi forge tracker` shows each retired slice (045 H4, H6, H8; 046 S4; 049 CX4; 031 L3) as `superseded` with a reason that cites this section. Every other slice in 23.1 shows `not-built` or `deferred` as stated. 045 H3 and 049 CX6 stay `deferred`.
+2. No code or test refers to a retired slice: searching `crates/`, `app/`, `ui/` and `tests/` for `find_tool`, phase-reasoning config, `--plugin-dir`, a CLI-seat stop hook and seat-handle relay in `handoff.rs` finds no caller that expects them. Any hit is listed in the pull request before merge.
+3. `delphi specs compile` is run and `compiled/` is committed; `delphi lint --repo .` passes.

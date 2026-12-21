@@ -1,6 +1,6 @@
 ---
-state: not-built
-date: 2026-10-28
+state: deferred
+date: 2026-12-21
 title: "context composition in accounting"
 ---
 
@@ -11,3 +11,5 @@ The row (line 282, under `Benchmarking, context and memory (specs 048, 049, 050;
 | Spec | Slice | Content | State |
 | :-- | :-- | :-- | :-- |
 | 049 | CX3 | context composition in accounting | not started |
+
+**2026-12-21, erratum 098-E1 (`specs/098` §23):** kept, deferred (098 §23.1): it still serves a seat Delphi launches itself, app chat or `delphi run`.

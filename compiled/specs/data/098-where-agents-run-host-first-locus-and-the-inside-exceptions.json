@@ -337,12 +337,36 @@
       "line": 998,
       "number": "22.2",
       "title": "Part T: hosts awaiting triage are a list, not cards"
+    },
+    {
+      "level": 2,
+      "line": 1046,
+      "number": "23",
+      "title": "Erratum 098-E1: slices made moot by host-first (DRAFT)"
+    },
+    {
+      "level": 3,
+      "line": 1054,
+      "number": "23.1",
+      "title": "Dispositions"
+    },
+    {
+      "level": 3,
+      "line": 1082,
+      "number": "23.2",
+      "title": "Simpler alternatives considered"
+    },
+    {
+      "level": 3,
+      "line": 1088,
+      "number": "23.3",
+      "title": "Verification plan"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "edf62114d93d73e7f28eed81732a43d6871ff90a7fd34a45e75aaedf9bbdae9f"
+    "sha256": "5b7a79c50c1c00de2c9aefb2836b8b3545031f1f3388e285e85b29685a0f8ecb"
   },
   "source_status_at_hash": {
     "line": {
@@ -355,7 +379,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "edf62114d93d73e7f28eed81732a43d6871ff90a7fd34a45e75aaedf9bbdae9f",
+    "sha256": "5b7a79c50c1c00de2c9aefb2836b8b3545031f1f3388e285e85b29685a0f8ecb",
     "word": "approved"
   },
   "spec": {
