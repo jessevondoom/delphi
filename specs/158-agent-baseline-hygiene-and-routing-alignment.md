@@ -162,9 +162,9 @@ These carry open findings from t_0094 and are recorded in the wave 2 brief. A la
    - Tested on every text kind.
 3. **Other deferred items.** The `writer` `spec-driven-build` grant, the `red-team` and `strategist` turn budgets, `architect` skill trimming, the `tui-design` and `accessibility-audit` coverage of `app/`, orchestrator `plan_making`, the writer floor, and `prefer_wide`. Each is a capability or policy change, not drift.
 
-## 8. Options considered (erratum 158-E1, 2026-12-21; `specs/124` §7)
+## 8. Options considered (erratum 158-E1, approved 2026-12-21; `specs/124` §7)
 
-**Status: draft.** This section adds the record `specs/124` §7 requires of a spec numbered above 124. Spec 158 merged without it, and the repository lint test (`lint::tests::the_options_rule_starts_as_a_warning_and_the_repo_has_no_finding`) fails on `main` because of that. It changes no requirement, slice or test of §3 to §7.
+**Status: approved at `9fea16b84`.** `approved_by: operator (2026-12-21)  # PR #1406, with the Council waiver, "i approve erratum 158-E1 (#1406, 9fea16b84) with the Council waiver. merge 1406 and 1402, 1403 and 1405 when ready"`. Red-team read t_0113 accepted. This section adds the record `specs/124` §7 requires of a spec numbered above 124. Spec 158 merged without it, and the repository lint test (`lint::tests::the_options_rule_starts_as_a_warning_and_the_repo_has_no_finding`) fails on `main` because of that. It changes no requirement, slice or test of §3 to §7.
 
 The question is how routing data is kept in line with each role's manifest (§3.1). §3.2 and §3.3 are not design choices of this kind; their alternatives are in §5 (items 3 to 5).
 
