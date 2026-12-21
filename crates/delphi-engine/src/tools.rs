@@ -490,7 +490,7 @@ pub const ROUTES: &[Route] = &[
     r("write_deck", RouteClass::GenericWriter, Handler::Registry),
     r("write_sheet", RouteClass::GenericWriter, Handler::Registry),
     r("write_diagram", RouteClass::GenericWriter, Handler::Registry),
-    // A process can change any file it can reach: a command route is a generic writer (see `exec::GovernedGuard`).
+    // A process can change any file it can reach: a command route is a generic writer (the sandbox denies the governed globs, see `ExecEnv::spec`).
     r("run_command", RouteClass::GenericWriter, Handler::Command),
     r("shell", RouteClass::GenericWriter, Handler::Shell),
     // The A2-validated route.

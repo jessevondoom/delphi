@@ -1111,7 +1111,7 @@ pub(crate) fn investigates(m: &AgentManifest) -> bool {
 
 /// The reason a command is refused before it runs, when its text names a governed path (`specs/**` of the team zone,
 /// `missions/**/specs/**` of the local zone) or its worktree lies inside one; `None` when it names none. Only what the text shows is
-/// seen: a relative walk (`cd ..`), a glob or a program that builds the path is left to `exec::GovernedGuard` after the run.
+/// seen: a relative walk (`cd ..`), a glob or a program that builds the path is left to the OS sandbox's write denial (`ExecEnv::spec`).
 pub(crate) fn names_governed_path(argv: &[String], cwd: &std::path::Path, team: &std::path::Path, local: &std::path::Path) -> Option<String> {
     let norm = |p: &std::path::Path| p.to_string_lossy().to_lowercase().trim_end_matches('/').to_string();
     let roots = |p: &std::path::Path| {
@@ -3897,7 +3897,8 @@ impl Engine {
         sc.m.append(sc.ev("action.intent", json!({"action_id": call_id, "tool": tool, "argv": argv}))).await?;
         // Refuse before anything runs where the write can be predicted (`specs/126` §16, AC-A3-2): an argument or shell line that names a
         // governed path of the team or local zone, or a worktree inside one. What cannot be seen in the text (a `cd ..`, a glob, a program
-        // that builds the path itself) is caught only afterwards, by the snapshot below.
+        // that builds the path itself) is not seen here: a sandboxed command is refused by the OS (`delphi_sandbox::DenyWrite`, see
+        // `ExecEnv::spec`), and an approved unsandboxed one is the interim residual named in the PR (erratum 126-A3-E1 (b)).
         if let Place::Build(wt) = place {
             if let Some(why) = names_governed_path(argv, &wt.path, &sc.guard.zones.team, &sc.guard.zones.local) {
                 sc.m.append(sc.ev("action.result", json!({"action_id": call_id, "ok": false, "error": why, "governed_refused": true}))).await?;
@@ -3906,22 +3907,10 @@ impl Engine {
         }
         let (exec, argv2) = (self.exec.clone(), argv.to_vec());
         let timeout = args["timeout_secs"].as_u64().filter(|n| *n > 0).map(Duration::from_secs);
-        // A command is a generic write tool (`specs/126` §16, AC-A3-2): the governed files of the team and local zones are held as they
-        // were across it, sandboxed or not, and put back (and the call refused) if it changed one.
-        let zones = [(sc.guard.zones.team.clone(), "specs"), (sc.guard.zones.local.clone(), "missions")];
         let ran = match place {
             Place::Build(wt) => {
                 let wt2 = wt.clone();
-                tokio::task::spawn_blocking(move || {
-                    let held = exec::GovernedGuard::snapshot(&zones);
-                    let ran = exec.run(&wt2, &argv2, timeout);
-                    let reverted = held.restore();
-                    ran.map(|mut r| {
-                        r.governed_reverted = reverted;
-                        r
-                    })
-                })
-                .await
+                tokio::task::spawn_blocking(move || exec.run(&wt2, &argv2, timeout)).await
             }
             // Spec 116 §8.1: always the OS sandbox, whatever `[exec] sandbox` says.
             Place::Investigate(inv) => {
@@ -3959,7 +3948,7 @@ impl Engine {
             }
         }
         let o = &report.outcome;
-        events.push(sc.ev("action.result", json!({"action_id": call_id, "ok": o.success(), "exit_code": o.status.and_then(|s| s.code()), "timed_out": o.timed_out, "output_capped": o.output_capped, "changed_files": report.changed.len(), "governed_reverted": report.governed_reverted.len(), "over_quota": !o.over_quota.is_empty(), "millis": report.elapsed.as_millis() as u64})));
+        events.push(sc.ev("action.result", json!({"action_id": call_id, "ok": o.success(), "exit_code": o.status.and_then(|s| s.code()), "timed_out": o.timed_out, "output_capped": o.output_capped, "changed_files": report.changed.len(), "over_quota": !o.over_quota.is_empty(), "millis": report.elapsed.as_millis() as u64})));
         sc.m.append_batch(events).await?;
         let (text, is_error) = exec::render(&report, &[shown.to_string()]);
         Ok(tools::ToolResult { content: text, is_error })
@@ -4917,19 +4906,20 @@ mod tests {
 
     const BUILD_PROMPT: &str = "Implement @specs/011-retry.md in @project/app/src/lib.rs";
 
-    /// `specs/126` §16, AC-A3-2 through the production dispatcher: `run_command` is a generic write tool. Run unsandboxed (the OS sandbox
-    /// reaches only the worktree and scratch, but without it a process reaches the whole workspace), it is denied a path in each governed
-    /// glob, every governed file is exactly as it was, and a write to a file that is not governed still succeeds.
+    /// `specs/126` §16, AC-A3-2 through the production dispatcher: `run_command` is a generic write tool. A command naming a governed path
+    /// is refused before it runs; one that builds the path is denied by the OS sandbox (`DenyWrite`), so every governed file is exactly as
+    /// it was; and a write to a file that is not governed still succeeds. (Unsandboxed, an approved command is the interim residual.)
     #[tokio::test]
     async fn ac_a3_2_run_command_is_denied_a_governed_path_and_still_writes_a_permitted_one() {
-        let f = builder_fixture(vec![Step::text("unused")], |c| c.sandbox = crate::exec::SandboxMode::Off);
+        let sandbox_here = delphi_sandbox::Sandbox::detect().is_ok();
+        let f = builder_fixture(vec![Step::text("unused")], |c| c.sandbox = crate::exec::SandboxMode::Prefer);
         let ws = f.root.join("workspaces/w");
         let (team, mission) = (ws.join("team/specs"), ws.join("local/missions/m1/specs"));
         std::fs::create_dir_all(&mission).unwrap();
         std::fs::write(team.join("existing.md"), "ORIGINAL").unwrap();
         std::fs::write(mission.join("gone.md"), "KEEP").unwrap();
-        // c1 names a governed path: refused before it runs. c2 builds the same paths from pieces, which the text does not show: it runs,
-        // and the snapshot undoes it. c3 writes a file that is not governed.
+        // c1 names a governed path: refused before it runs. c2 builds the same paths from pieces, which the text does not show: it runs
+        // in the OS sandbox, which denies them (no undo, nothing to restore). c3 writes a file that is not governed.
         let named = format!("echo NEW > {t}/x.md; echo CHANGED > {t}/existing.md", t = team.display());
         let split = |p: &std::path::Path| {
             let s = p.display().to_string();
@@ -4948,19 +4938,32 @@ mod tests {
         ])));
         f.model.respond_with(move |_| script.lock().unwrap().pop_front().unwrap_or_else(|| Step::text("done")));
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "builder", BUILD_PROMPT).await }) };
-        for _ in 0..3 {
-            let card = wait_for_card(&f).await;
-            f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+        // A sandboxed command needs no card; an unsandboxed one does. Answer whichever appear until the task is done.
+        let mut task = task;
+        let outcome = loop {
+            tokio::select! {
+                r = &mut task => break r,
+                _ = tokio::time::sleep(Duration::from_millis(50)) => {
+                    for card in f.engine.broker.pending() {
+                        let _ = f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1");
+                    }
+                }
+            }
+        };
+        assert_eq!(outcome.unwrap().unwrap().status, Status::Done);
+        if sandbox_here {
+            assert!(!team.join("x.md").exists() && !mission.join("y.md").exists() && std::fs::symlink_metadata(team.join("link.md")).is_err(), "no governed file was added");
+            assert_eq!(std::fs::read_to_string(team.join("existing.md")).unwrap(), "ORIGINAL");
+            assert_eq!(std::fs::read_to_string(mission.join("gone.md")).unwrap(), "KEEP", "a governed file was not removed");
         }
-        assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
-        assert!(!team.join("x.md").exists() && !mission.join("y.md").exists() && std::fs::symlink_metadata(team.join("link.md")).is_err(), "an added governed file is removed");
-        assert_eq!(std::fs::read_to_string(team.join("existing.md")).unwrap(), "ORIGINAL");
-        assert_eq!(std::fs::read_to_string(mission.join("gone.md")).unwrap(), "KEEP", "a removed governed file is back");
         let results = events_of(&f, "action.result");
         assert_eq!(results[0].payload["governed_refused"], json!(true), "a named governed path is refused before the run");
-        assert_eq!((results[1].payload["governed_reverted"].as_u64(), results[2].payload["governed_reverted"].as_u64()), (Some(5), Some(0)));
+        assert!(results[1].payload.get("governed_reverted").is_none(), "nothing is undone: there is no restore step");
         let all: Vec<String> = f.model.requests().iter().map(|r| r.body["messages"].to_string()).collect();
-        assert!(all.iter().any(|s| s.contains("DENIED") && s.contains("governed")), "the model is told the change was refused or undone");
+        assert!(all.iter().any(|s| s.contains("DENIED") && s.contains("governed")), "the model is told the named path was refused");
+        if sandbox_here {
+            assert!(all.iter().any(|s| s.contains("governed path: use propose_spec")), "the sandbox's refusal is worded for the model");
+        }
         assert!(all.last().unwrap().contains("exit 0"), "the control command succeeded");
     }
 
