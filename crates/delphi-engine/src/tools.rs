@@ -378,9 +378,11 @@ impl Registry {
         let Some(ToolExec::Local(f)) = self.get(tool).map(|s| s.exec) else {
             return ToolResult::err(format!("unknown tool `{}`", tool));
         };
-        match route_class(tool) {
-            Some(RouteClass::GenericWriter) => f(ctx, args),
-            Some(RouteClass::NonWriter) => {
+        // One table (`ROUTES`): the class and the handler come from the same row the engine's dispatcher resolved. A route whose handler
+        // is not the registry (a command, an engine-owned tool, `propose_spec`) is not run here, whatever was registered under its name.
+        match route(tool, tool.contains('.')) {
+            Some((RouteClass::GenericWriter, Handler::Registry)) => f(ctx, args),
+            Some((RouteClass::NonWriter, Handler::Registry | Handler::Connector)) => {
                 let read_only = ctx.guard.read_only();
                 let mut c = ToolCtx {
                     guard: &read_only,
@@ -399,7 +401,8 @@ impl Registry {
                 (ctx.stamps, ctx.events) = (c.stamps, c.events);
                 r
             }
-            Some(RouteClass::ProposeSpec) => ToolResult::err(format!("`{tool}` is not run by the generic registry: it goes through the validator and the rooted writer")),
+            Some((RouteClass::ProposeSpec, _)) => ToolResult::err(format!("`{tool}` is not run by the generic registry: it goes through the validator and the rooted writer")),
+            Some((_, handler)) => ToolResult::err(format!("`{tool}` is run by the engine ({handler:?}), not by the registry: it is not run here")),
             None => ToolResult::err(format!("`{tool}` is a route that no class holds (generic writer, `propose_spec`, non-writer): it is refused until it is classified (specs/126 §16, AC-A3-3)")),
         }
     }
@@ -417,25 +420,154 @@ pub enum RouteClass {
     NonWriter,
 }
 
-/// The generic write tools: each can change a file at a path its caller names.
-pub const GENERIC_WRITERS: [&str; 8] = ["write_file", "write_archive", "write_html", "write_chart", "write_report", "write_deck", "write_sheet", "write_diagram"];
-/// The A2-validated route.
-pub const PROPOSE_SPEC_ROUTES: [&str; 1] = ["propose_spec"];
-/// The registered routes that change no file through a guard. A connector tool (`<connector>.<tool>`) is one too: it runs in the
-/// connector host, behind the engine's connector gate, and is handed no guard capability.
-pub const NON_WRITERS: [&str; 23] = [
-    "read_file", "read_doc", "list_dir", "search", "check", "name_thread", "raise_decision", "record_change", "note", "suggest_rule", "kb_search", "recall_memory", "xenia_search", "xenia_help", "external_available",
-    "request_research", "inspect_system", "propose_admin_action", "request_test_authorization", "record_finding", "flag_wrong", "ratify_fact", "validate_claims",
+/// What runs a route once the dispatcher has resolved it (`specs/126` §16). The engine's `run_routed` matches this exhaustively, so a
+/// handler added here without an arm does not compile, and a route is dispatched only through its table entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handler {
+    /// A tool of the `Registry`, run by `Registry::run` with the capability its class gives.
+    Registry,
+    /// The A2-validated `propose_spec` route: the validator and the rooted writer, never the dispatcher's generic path.
+    ProposeSpec,
+    /// `run_command`: a process in the task worktree.
+    Command,
+    /// `shell`: a shell line in the task worktree.
+    Shell,
+    DispatchAgent,
+    AgentSearch,
+    Align,
+    StrategyTrace,
+    /// `change_setting`: writes one fixed engine-owned file (the workspace settings file) and the mission log; no path of the caller's.
+    Settings,
+    VerifySource,
+    ReadUntrusted,
+    Timer,
+    /// A connector tool (`<connector>.<tool>`): it runs in the connector host, behind the engine's connector gate.
+    Connector,
+}
+
+impl Handler {
+    /// Every handler, for the test that ties the table to the dispatcher's arms.
+    pub const ALL: [Handler; 13] = [
+        Handler::Registry,
+        Handler::ProposeSpec,
+        Handler::Command,
+        Handler::Shell,
+        Handler::DispatchAgent,
+        Handler::AgentSearch,
+        Handler::Align,
+        Handler::StrategyTrace,
+        Handler::Settings,
+        Handler::VerifySource,
+        Handler::ReadUntrusted,
+        Handler::Timer,
+        Handler::Connector,
+    ];
+}
+
+/// One row of the route table: the name the model calls, the class that decides its capability, and what runs it.
+#[derive(Debug, Clone, Copy)]
+pub struct Route {
+    pub name: &'static str,
+    pub class: RouteClass,
+    pub handler: Handler,
+}
+
+const fn r(name: &'static str, class: RouteClass, handler: Handler) -> Route {
+    Route { name, class, handler }
+}
+
+/// THE route table (`specs/126` §16, AC-A3-2 and AC-A3-3): every route the production dispatcher can reach, registry, engine-owned
+/// and (by `route`) connector alike, in exactly one class. `Registry::run` and the engine's `exec_tool_inner` both resolve a name here
+/// and nothing else, so the class that gives a route its capability is the class it is dispatched under. A name that is not in the
+/// table is refused. Order matters only to the test that lists the generic writers.
+pub const ROUTES: &[Route] = &[
+    // Generic write tools: each can change a file at a path its caller names, through the role's write capability.
+    r("write_file", RouteClass::GenericWriter, Handler::Registry),
+    r("write_archive", RouteClass::GenericWriter, Handler::Registry),
+    r("write_html", RouteClass::GenericWriter, Handler::Registry),
+    r("write_chart", RouteClass::GenericWriter, Handler::Registry),
+    r("write_report", RouteClass::GenericWriter, Handler::Registry),
+    r("write_deck", RouteClass::GenericWriter, Handler::Registry),
+    r("write_sheet", RouteClass::GenericWriter, Handler::Registry),
+    r("write_diagram", RouteClass::GenericWriter, Handler::Registry),
+    // A process can change any file it can reach: a command route is a generic writer (see `exec::GovernedGuard`).
+    r("run_command", RouteClass::GenericWriter, Handler::Command),
+    r("shell", RouteClass::GenericWriter, Handler::Shell),
+    // The A2-validated route.
+    r("propose_spec", RouteClass::ProposeSpec, Handler::ProposeSpec),
+    // Registered routes that change no file through a guard.
+    r("read_file", RouteClass::NonWriter, Handler::Registry),
+    r("read_doc", RouteClass::NonWriter, Handler::Registry),
+    r("list_dir", RouteClass::NonWriter, Handler::Registry),
+    r("search", RouteClass::NonWriter, Handler::Registry),
+    r("check", RouteClass::NonWriter, Handler::Registry),
+    r("name_thread", RouteClass::NonWriter, Handler::Registry),
+    r("raise_decision", RouteClass::NonWriter, Handler::Registry),
+    r("record_change", RouteClass::NonWriter, Handler::Registry),
+    r("note", RouteClass::NonWriter, Handler::Registry),
+    r("suggest_rule", RouteClass::NonWriter, Handler::Registry),
+    r("kb_search", RouteClass::NonWriter, Handler::Registry),
+    r("recall_memory", RouteClass::NonWriter, Handler::Registry),
+    r("xenia_search", RouteClass::NonWriter, Handler::Registry),
+    r("xenia_help", RouteClass::NonWriter, Handler::Registry),
+    r("external_available", RouteClass::NonWriter, Handler::Registry),
+    r("request_research", RouteClass::NonWriter, Handler::Registry),
+    r("inspect_system", RouteClass::NonWriter, Handler::Registry),
+    r("propose_admin_action", RouteClass::NonWriter, Handler::Registry),
+    r("request_test_authorization", RouteClass::NonWriter, Handler::Registry),
+    r("record_finding", RouteClass::NonWriter, Handler::Registry),
+    r("flag_wrong", RouteClass::NonWriter, Handler::Registry),
+    r("ratify_fact", RouteClass::NonWriter, Handler::Registry),
+    r("validate_claims", RouteClass::NonWriter, Handler::Registry),
+    // Engine-owned routes. Each is run with a guard that holds no write capability (`Guard::read_only`); `change_setting` also
+    // writes the one fixed settings file, which the dispatcher refuses to run if a governed glob could reach it.
+    r("dispatch_agent", RouteClass::NonWriter, Handler::DispatchAgent),
+    r(crate::agent_registry::TOOL, RouteClass::NonWriter, Handler::AgentSearch),
+    r(crate::align_run::TOOL, RouteClass::NonWriter, Handler::Align),
+    r(crate::strategy_trace::TOOL, RouteClass::NonWriter, Handler::StrategyTrace),
+    r(crate::settings_run::TOOL, RouteClass::NonWriter, Handler::Settings),
+    r(crate::verify_source::TOOL, RouteClass::NonWriter, Handler::VerifySource),
+    r(crate::talk_only::READ_TOOL, RouteClass::NonWriter, Handler::ReadUntrusted),
+    r("timer", RouteClass::NonWriter, Handler::Timer),
 ];
 
-/// The class of `tool`, or `None` when no class holds it (or more than one does, which a test forbids).
-pub fn route_class(tool: &str) -> Option<RouteClass> {
-    let hits = [(GENERIC_WRITERS.contains(&tool), RouteClass::GenericWriter), (PROPOSE_SPEC_ROUTES.contains(&tool), RouteClass::ProposeSpec), (NON_WRITERS.contains(&tool) || tool.contains('.'), RouteClass::NonWriter)];
-    let mut found = hits.iter().filter(|(h, _)| *h).map(|(_, c)| *c);
-    match (found.next(), found.next()) {
-        (Some(c), None) => Some(c),
+/// Resolve a name to its class and handler, or `None` when no class holds it (or two do, which a test forbids). A connector tool is not
+/// in the table: it is the connector route's non-writer, and a connector whose name is also a table row is refused as two classes.
+pub fn route(name: &str, is_connector: bool) -> Option<(RouteClass, Handler)> {
+    let mut rows = ROUTES.iter().filter(|x| x.name == name);
+    match (rows.next(), rows.next(), is_connector) {
+        (Some(x), None, false) => Some((x.class, x.handler)),
+        (None, _, true) => Some((RouteClass::NonWriter, Handler::Connector)),
         _ => None,
     }
+}
+
+/// The class of `tool` as the registry sees it (a dotted name is a connector's), or `None` when no class holds it.
+pub fn route_class(tool: &str) -> Option<RouteClass> {
+    route(tool, tool.contains('.')).map(|(c, _)| c)
+}
+
+/// The table's registry-run routes of one class, in table order.
+pub fn registry_routes(class: RouteClass) -> Vec<&'static str> {
+    ROUTES.iter().filter(|x| x.class == class && x.handler == Handler::Registry).map(|x| x.name).collect()
+}
+
+/// Can a governed glob reach this absolute path? True when it lies under the team or local zone at `specs/**` or `missions/**/specs/**`.
+/// An engine-owned route that writes one fixed file is run only while this is false for that file (fail closed).
+pub fn reaches_governed(zones: &delphi_core::pathguard::Zones, abs: &std::path::Path) -> bool {
+    let lower = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
+    let mut spellings = vec![abs.to_path_buf()];
+    if let Some(parent) = abs.parent().and_then(|p| p.canonicalize().ok()) {
+        spellings.push(parent.join(abs.file_name().unwrap_or_default()));
+    }
+    [&zones.team, &zones.local].iter().any(|root| {
+        let mut roots = vec![root.to_path_buf()];
+        roots.extend(root.canonicalize().ok());
+        roots.iter().any(|root| {
+            let root = lower(root);
+            spellings.iter().any(|s| lower(s).strip_prefix(root.trim_end_matches('/')).is_some_and(|rel| delphi_core::pathguard::is_governed(rel.trim_start_matches('/'))))
+        })
+    })
 }
 
 /// The only tools a Council or Panel seat is offered or may call (`specs/131` S5): reading, nothing that writes, records, asks for a
@@ -4788,23 +4920,24 @@ tools = { search = "read" }
         let routes: Vec<String> = reg.defs(true).into_iter().map(|d| d.name).collect();
         assert!(routes.len() >= 30, "the production registry was read ({})", routes.len());
         for r in &routes {
-            let holds = [GENERIC_WRITERS.contains(&r.as_str()), PROPOSE_SPEC_ROUTES.contains(&r.as_str()), NON_WRITERS.contains(&r.as_str()) || r.contains('.')];
-            assert_eq!(holds.iter().filter(|h| **h).count(), 1, "`{r}` must be in exactly one class: {holds:?}");
+            // A registered route is held by exactly one row of the table (a dotted name is a connector's, which the table does not list).
+            let rows = ROUTES.iter().filter(|x| x.name == r.as_str()).count();
+            let holds = [rows, usize::from(r.contains('.') && rows == 0)];
+            assert_eq!(holds.iter().sum::<usize>(), 1, "`{r}` must be in exactly one class: {holds:?}");
             assert!(route_class(r).is_some(), "{r}");
         }
-        // The lists hold no stale name: each is a registered route (`propose_spec` is the one route not registered yet).
-        for n in GENERIC_WRITERS.iter().chain(NON_WRITERS.iter()) {
-            assert!(routes.iter().any(|r| r == n), "`{n}` is in a class but is not a registered route");
+        // The table holds no stale name: each registry-run row is a registered route (`propose_spec` and the engine-owned rows are not registered).
+        for x in ROUTES.iter().filter(|x| x.handler == Handler::Registry) {
+            assert!(routes.iter().any(|r| r == x.name), "`{}` is in a class but is not a registered route", x.name);
         }
-        // No name is in two lists.
-        for n in GENERIC_WRITERS.iter().chain(PROPOSE_SPEC_ROUTES.iter()).chain(NON_WRITERS.iter()) {
-            let c = GENERIC_WRITERS.iter().chain(PROPOSE_SPEC_ROUTES.iter()).chain(NON_WRITERS.iter()).filter(|m| *m == n).count();
-            assert_eq!(c, 1, "`{n}` is listed more than once");
+        // No name is in the table twice.
+        for x in ROUTES {
+            assert_eq!(ROUTES.iter().filter(|m| m.name == x.name).count(), 1, "`{}` is listed more than once", x.name);
         }
-        // The engine's own gate for a write is the writers' list: the registered tools that need a write scope are exactly the writers.
+        // The engine's own gate for a write is the writers' list: the registered tools that need a write scope are exactly the registry's writers.
         let mut needs: Vec<String> = reg.specs.iter().filter(|s| s.requires_write_scope).map(|s| s.def.name.clone()).collect();
         needs.sort();
-        let mut writers: Vec<String> = GENERIC_WRITERS.iter().map(|s| s.to_string()).collect();
+        let mut writers: Vec<String> = registry_routes(RouteClass::GenericWriter).iter().map(|s| s.to_string()).collect();
         writers.sort();
         assert_eq!(needs, writers, "a tool that needs a write scope is a generic writer, and the other way round");
     }

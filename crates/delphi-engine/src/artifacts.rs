@@ -1720,7 +1720,7 @@ mod tests {
             ("write_diagram", "svg", diagram_args()),
         ];
         let named: Vec<&str> = cases.iter().map(|c| c.0).collect();
-        assert_eq!(named, crate::tools::GENERIC_WRITERS, "every generic writer is exercised, in the class list's order");
+        assert_eq!(named, crate::tools::registry_routes(crate::tools::RouteClass::GenericWriter), "every generic writer is exercised, in the table's order");
         for dir in ["team/specs", "local/missions/m1/specs", "local/missions/specs", "local/missions/m1/sub/specs"] {
             fs::create_dir_all(f.root.join(dir)).unwrap();
         }

@@ -1109,25 +1109,6 @@ pub(crate) fn investigates(m: &AgentManifest) -> bool {
     m.execute.iter().any(|e| e == SHELL_SCOPE) && !m.write.iter().any(|g| g.starts_with("@worktree/"))
 }
 
-/// `specs/126` §16, AC-A3-2 and AC-A3-3, at the engine's own dispatch boundary (`exec_tool_inner`), not only the registry's: the
-/// routes it handles itself, before `Registry::run`. A command route is a generic write tool (a process can change any file it can
-/// reach), held to the governed globs by `exec::GovernedGuard`; the rest change no file through a guard.
-pub(crate) const COMMAND_ROUTES: [&str; 2] = ["run_command", "shell"];
-pub(crate) const ENGINE_NON_WRITERS: [&str; 8] =
-    ["dispatch_agent", crate::agent_registry::TOOL, crate::align_run::TOOL, crate::strategy_trace::TOOL, crate::settings_run::TOOL, crate::verify_source::TOOL, crate::talk_only::READ_TOOL, "timer"];
-
-/// The class of a route the production dispatcher can reach, or `None` when no class holds it. A connector tool is a non-writer
-/// (it runs in the connector host, behind the engine's connector gate).
-pub(crate) fn dispatch_class(name: &str, is_connector: bool) -> Option<tools::RouteClass> {
-    let engine = [(COMMAND_ROUTES.contains(&name), tools::RouteClass::GenericWriter), (ENGINE_NON_WRITERS.contains(&name) || is_connector, tools::RouteClass::NonWriter)];
-    let mut hits = engine.iter().filter(|(h, _)| *h).map(|(_, c)| *c);
-    match (hits.next(), hits.next()) {
-        (Some(c), None) if tools::route_class(name).is_none() || is_connector => Some(c),
-        (None, _) => tools::route_class(name),
-        _ => None,
-    }
-}
-
 /// The reason a command is refused before it runs, when its text names a governed path (`specs/**` of the team zone,
 /// `missions/**/specs/**` of the local zone) or its worktree lies inside one; `None` when it names none. Only what the text shows is
 /// seen: a relative walk (`cd ..`), a glob or a program that builds the path is left to `exec::GovernedGuard` after the run.
@@ -3423,70 +3404,30 @@ impl Engine {
         if sc.council_seat && !crate::tools::SEAT_READING_TOOLS.contains(&name) {
             return Ok(tool_result_error(format!("denied: `{name}` is not a reading tool, and a Council or Panel seat is offered reading tools only")));
         }
-        // `specs/126` §16, AC-A3-3: a route the registry holds that no class holds is refused here, before it can ask the operator for a card.
-        if self.tools.get(name).is_some() && dispatch_class(name, false).is_none() {
-            return Ok(tool_result_error(format!("`{name}` is a route that no class holds (generic writer, `propose_spec`, non-writer): it is refused until it is classified (specs/126 §16, AC-A3-3)")));
+        // `specs/126` §16, AC-A3-2 and AC-A3-3: one route table (`tools::ROUTES`). The name resolves to its class and handler here, once,
+        // for registry, engine-owned and connector routes alike; a name no class holds is refused before it can ask the operator for a card.
+        let is_connector = self.connectors.parse_wire(name).is_some();
+        let Some((class, handler)) = tools::route(name, is_connector) else {
+            return Ok(tool_result_error(if self.tools.get(name).is_some() || is_connector {
+                format!("`{name}` is a route that no class holds (generic writer, `propose_spec`, non-writer): it is refused until it is classified (specs/126 §16, AC-A3-3)")
+            } else {
+                format!("unknown tool `{name}`")
+            }));
+        };
+        // The class decides the capability, for an engine-owned or connector route as for a registry one: a non-writer is run with a
+        // guard that holds no write capability, so a route that writes anyway is refused there, not merely by its label.
+        let held = if class == tools::RouteClass::NonWriter && handler != tools::Handler::Registry {
+            let read_only = sc.guard.read_only();
+            Some(std::mem::replace(&mut sc.guard, read_only))
+        } else {
+            None
+        };
+        let routed = self.run_routed(sc, call_id, name, args, rec, handler).await;
+        if let Some(guard) = held {
+            sc.guard = guard;
         }
-        if name == "run_command" {
-            return self.exec_command(sc, call_id, args).await;
-        }
-        if name == "shell" {
-            return self.exec_shell(sc, call_id, args).await;
-        }
-        if name == "dispatch_agent" {
-            // The schema is only offered to roles that may dispatch; a call from any other role is refused here too.
-            if !sc.manifest.execute.iter().any(|e| e == "agent-dispatch") {
-                return Ok(tool_result_error("this role's manifest does not authorize agent-dispatch"));
-            }
-            return self.exec_dispatch(sc, call_id, args, rec).await;
-        }
-        if name == crate::agent_registry::TOOL {
-            if !sc.manifest.execute.iter().any(|e| e == "agent-dispatch") {
-                return Ok(tool_result_error("this role's manifest does not authorize agent-dispatch"));
-            }
-            if !self.registry_routes() {
-                return Ok(tool_result_error("the agent registry is not in use: the list of bundle agents is in your context"));
-            }
-            let key = format!("{}/{}", sc.m.id, sc.task_id);
-            let emb = crate::embed::open_default(Some(&self.ws.home)).ok().flatten();
-            return match crate::agent_registry::run_search(&self.ws, &key, args, emb.as_deref()) {
-                Ok((out, logged)) => {
-                    sc.m.append(sc.ev("registry.search", logged)).await?;
-                    Ok(tools::ToolResult { content: out.to_string(), is_error: false })
-                }
-                Err(e) => {
-                    sc.m.append(sc.ev("registry.search", json!({"refused": e}))).await?;
-                    Ok(tool_result_error(e))
-                }
-            };
-        }
-        if name == crate::align_run::TOOL {
-            return self.exec_align(sc, args).await;
-        }
-        if name == crate::strategy_trace::TOOL {
-            return self.exec_strategy_trace(sc, args).await;
-        }
-        if name == crate::settings_run::TOOL {
-            if !sc.manifest.execute.iter().any(|e| e == "settings") {
-                return Ok(tool_result_error("this role's manifest does not authorize changing settings"));
-            }
-            return self.exec_settings(sc, args).await;
-        }
-        if name == crate::verify_source::TOOL {
-            return self.exec_verify_source(sc, args).await;
-        }
-        if name == crate::talk_only::READ_TOOL {
-            return self.exec_read_untrusted(sc, args).await;
-        }
-        if name == "timer" {
-            // As with dispatch: the schema is only offered to roles that may set timers; a forged call is refused here.
-            if !sc.manifest.execute.iter().any(|e| e == "timers") {
-                return Ok(tool_result_error("this role's manifest does not authorize timers"));
-            }
-            return self.exec_timer(sc, args).await;
-        }
-        if let Some((connector, tool)) = self.connectors.parse_wire(name) {
-            return self.exec_connector(sc, call_id, &connector, &tool, args).await;
+        if let Some(result) = routed? {
+            return Ok(result);
         }
         if self.validator_off() && crate::fact_tools::NAMES.contains(&name) {
             return Ok(tool_result_error("the validator is off".to_string()));
@@ -3712,6 +3653,74 @@ impl Engine {
         let who = Asker { m: &sc.m, task_id: &sc.task_id, span_id: &sc.span_id, role: &sc.role };
         self.observe_grant_call(&who, tool, &json!({"tool": tool, "argv": argv})).await?;
         Ok(Some(tool_result_error(crate::authorization_grant::GRANTED_DENIAL)))
+    }
+
+    /// Run the route that `tools::ROUTES` names for this handler (`specs/126` §16, AC-A3-2 and AC-A3-3). The match is exhaustive and has
+    /// no wildcard: a handler added to the table without an arm here does not compile, and `exec_tool_inner` has no dispatch by name of
+    /// its own. `None` means the registry runs it, with the capability its class gives (`Registry::run`).
+    async fn run_routed(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, name: &str, args: &Value, rec: &Option<Arc<Recovered>>, handler: tools::Handler) -> Result<Option<tools::ToolResult>, EngineError> {
+        use tools::Handler as H;
+        let refuse = |why: &str| -> Result<Option<tools::ToolResult>, EngineError> { Ok(Some(tool_result_error(why))) };
+        match handler {
+            H::Registry => Ok(None),
+            H::ProposeSpec => refuse("`propose_spec` goes through the validator and the rooted writer; the dispatcher does not run it"),
+            H::Command => Ok(Some(self.exec_command(sc, call_id, args).await?)),
+            H::Shell => Ok(Some(self.exec_shell(sc, call_id, args).await?)),
+            H::DispatchAgent => {
+                // The schema is only offered to roles that may dispatch; a call from any other role is refused here too.
+                if !sc.manifest.execute.iter().any(|e| e == "agent-dispatch") {
+                    return refuse("this role's manifest does not authorize agent-dispatch");
+                }
+                Ok(Some(self.exec_dispatch(sc, call_id, args, rec).await?))
+            }
+            H::AgentSearch => {
+                if !sc.manifest.execute.iter().any(|e| e == "agent-dispatch") {
+                    return refuse("this role's manifest does not authorize agent-dispatch");
+                }
+                if !self.registry_routes() {
+                    return refuse("the agent registry is not in use: the list of bundle agents is in your context");
+                }
+                let key = format!("{}/{}", sc.m.id, sc.task_id);
+                let emb = crate::embed::open_default(Some(&self.ws.home)).ok().flatten();
+                match crate::agent_registry::run_search(&self.ws, &key, args, emb.as_deref()) {
+                    Ok((out, logged)) => {
+                        sc.m.append(sc.ev("registry.search", logged)).await?;
+                        Ok(Some(tools::ToolResult { content: out.to_string(), is_error: false }))
+                    }
+                    Err(e) => {
+                        sc.m.append(sc.ev("registry.search", json!({"refused": e}))).await?;
+                        Ok(Some(tool_result_error(e)))
+                    }
+                }
+            }
+            H::Align => Ok(Some(self.exec_align(sc, args).await?)),
+            H::StrategyTrace => Ok(Some(self.exec_strategy_trace(sc, args).await?)),
+            H::Settings => {
+                if !sc.manifest.execute.iter().any(|e| e == "settings") {
+                    return refuse("this role's manifest does not authorize changing settings");
+                }
+                // `change_setting` persists settings, so it is a non-writer only while the one file it writes is out of every governed
+                // glob's reach: it takes no path from the model, and it is not run at all if that file could be governed (fail closed).
+                let file = crate::settings_store::path(&self.ws.dir);
+                if tools::reaches_governed(&sc.guard.zones, &file) {
+                    return refuse("the settings file lies where a governed glob reaches it: `change_setting` is not run (specs/126 §16)");
+                }
+                Ok(Some(self.exec_settings(sc, args).await?))
+            }
+            H::VerifySource => Ok(Some(self.exec_verify_source(sc, args).await?)),
+            H::ReadUntrusted => Ok(Some(self.exec_read_untrusted(sc, args).await?)),
+            H::Timer => {
+                // As with dispatch: the schema is only offered to roles that may set timers; a forged call is refused here.
+                if !sc.manifest.execute.iter().any(|e| e == "timers") {
+                    return refuse("this role's manifest does not authorize timers");
+                }
+                Ok(Some(self.exec_timer(sc, args).await?))
+            }
+            H::Connector => match self.connectors.parse_wire(name) {
+                Some((connector, tool)) => Ok(Some(self.exec_connector(sc, call_id, &connector, &tool, args).await?)),
+                None => refuse("not a connector tool"),
+            },
+        }
     }
 
     async fn exec_command(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, args: &Value) -> Result<tools::ToolResult, EngineError> {
@@ -4967,28 +4976,55 @@ mod tests {
         assert!(names_governed_path(&v(&["tee", "/w/team/notes/a.md", "/w/local/missions/m1/notes.md"]), wt, team, local).is_none());
     }
 
-    /// AC-A3-3 at the engine's boundary: every route the engine dispatches itself is in exactly one class, and a new `name ==` branch
-    /// of `exec_tool_inner` that is not listed fails here.
+    /// AC-A3-3 at the engine's boundary, from the one route table (`tools::ROUTES`): every row resolves to its own class and handler;
+    /// a name in no row (or a connector name that is also a row) resolves to nothing; every handler has an arm of `run_routed` and every
+    /// engine-owned handler has a row; and `exec_tool_inner` dispatches nothing by name of its own, so a route cannot be added there
+    /// without a row.
     #[test]
     fn ac_a3_3_every_route_the_engine_dispatches_before_the_registry_is_classified() {
-        for r in COMMAND_ROUTES.iter().chain(ENGINE_NON_WRITERS.iter()) {
-            assert!(dispatch_class(r, false).is_some(), "`{r}` has no class");
+        use tools::{Handler, RouteClass};
+        for x in tools::ROUTES {
+            assert_eq!(tools::route(x.name, false), Some((x.class, x.handler)), "`{}` does not resolve to its own row", x.name);
+            assert_eq!(tools::route(x.name, true), None, "`{}` is a row and a connector tool: two classes", x.name);
         }
-        assert_eq!(dispatch_class("run_command", false), Some(tools::RouteClass::GenericWriter));
-        assert_eq!(dispatch_class("shell", false), Some(tools::RouteClass::GenericWriter));
-        assert_eq!(dispatch_class("dispatch_agent", false), Some(tools::RouteClass::NonWriter));
-        assert_eq!(dispatch_class("write_file", false), Some(tools::RouteClass::GenericWriter));
-        assert_eq!(dispatch_class("brand_new_route", false), None);
-        assert_eq!(dispatch_class("slack__search", true), Some(tools::RouteClass::NonWriter));
-        for n in COMMAND_ROUTES.iter().chain(ENGINE_NON_WRITERS.iter()) {
-            assert!(tools::route_class(n).is_none(), "`{n}` is also a registry route: it would be in two classes");
-        }
-        // The dispatcher's own branches: each `name == …` before the connector and registry fall-through is one of the listed routes.
+        assert_eq!(tools::route("run_command", false), Some((RouteClass::GenericWriter, Handler::Command)));
+        assert_eq!(tools::route("shell", false), Some((RouteClass::GenericWriter, Handler::Shell)));
+        assert_eq!(tools::route("dispatch_agent", false), Some((RouteClass::NonWriter, Handler::DispatchAgent)));
+        assert_eq!(tools::route(crate::settings_run::TOOL, false), Some((RouteClass::NonWriter, Handler::Settings)));
+        assert_eq!(tools::route("write_file", false), Some((RouteClass::GenericWriter, Handler::Registry)));
+        assert_eq!(tools::route("brand_new_route", false), None);
+        assert_eq!(tools::route("slack__search", true), Some((RouteClass::NonWriter, Handler::Connector)));
         let src = include_str!("engine.rs");
+        // Every handler has an arm in `run_routed`, and every handler the engine runs itself has a row in the table.
+        let body = {
+            let from = src.find("async fn run_routed").unwrap();
+            &src[from..from + src[from..].find("async fn exec_command").unwrap()]
+        };
+        for h in Handler::ALL {
+            assert!(body.contains(&format!("H::{h:?} =>")), "`run_routed` has no arm for {h:?}");
+            if !matches!(h, Handler::Connector) {
+                assert!(tools::ROUTES.iter().any(|x| x.handler == h), "{h:?} has an arm but no row in the table");
+            }
+        }
+        // `exec_tool_inner` resolves the route and calls `run_routed`; a `name ==` branch added there would dispatch around the table.
         let start = src.find("async fn exec_tool_inner").unwrap();
-        let end = start + src[start..].find("if let Some((connector, tool)) = self.connectors.parse_wire(name)").unwrap();
-        let branches = src[start..end].matches("if name == ").count();
-        assert_eq!(branches, COMMAND_ROUTES.len() + ENGINE_NON_WRITERS.len(), "a route the engine dispatches by name is in a class list: add it to COMMAND_ROUTES or ENGINE_NON_WRITERS");
+        let end = start + src[start..].find("let mut c = match self.tools.classify(name, args)").unwrap();
+        let inner = &src[start..end];
+        assert!(!inner.contains("if name == ") && !inner.contains("name == \"") && !inner.contains("name == crate::") && !inner.contains("match name"), "exec_tool_inner dispatches a route by name: add a row to `tools::ROUTES` and an arm to `run_routed` instead");
+        assert!(inner.contains("tools::route(name, is_connector)") && inner.contains("self.run_routed("), "exec_tool_inner must resolve through the table and dispatch through run_routed");
+    }
+
+    /// `change_setting` persists settings, so it is classed as a non-writer only while its one fixed file is out of every governed
+    /// glob's reach; the dispatcher refuses to run it otherwise.
+    #[test]
+    fn ac_a3_3_change_setting_writes_one_file_that_no_governed_glob_reaches() {
+        let ws = std::path::PathBuf::from("/w/workspaces/w");
+        let z = delphi_core::pathguard::Zones { local: ws.join("local"), team: ws.join("team"), base: ws.join("base"), ratified: ws.join("ratified"), worktree: None, projects: vec![], bundles: vec![], payload: None };
+        assert!(!tools::reaches_governed(&z, &crate::settings_store::path(&ws)), "the settings file is not under a governed glob");
+        assert!(tools::reaches_governed(&z, &ws.join("team/specs/settings.toml")));
+        assert!(tools::reaches_governed(&z, &ws.join("local/missions/m1/specs/x.md")));
+        assert!(tools::reaches_governed(&z, &ws.join("LOCAL/Missions/m1/SPECS/x.md")), "case folds");
+        assert!(!tools::reaches_governed(&z, &ws.join("local/missions/m1/notes.md")));
     }
 
     #[tokio::test]
