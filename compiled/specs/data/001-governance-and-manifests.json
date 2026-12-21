@@ -10,433 +10,445 @@
     },
     {
       "level": 2,
-      "line": 30,
+      "line": 32,
       "number": "1",
       "title": "Scope & Objectives"
     },
     {
       "level": 3,
-      "line": 38,
+      "line": 40,
       "number": "1.1",
       "title": "Non-Goals"
     },
     {
       "level": 3,
-      "line": 42,
+      "line": 44,
       "number": "1.2",
       "title": "Phase Mapping (what approval of this spec authorizes)"
     },
     {
       "level": 3,
-      "line": 50,
+      "line": 52,
       "number": "1.3",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 2,
-      "line": 56,
+      "line": 58,
       "number": "2",
       "title": "Declarative Agent Manifest Schema (`agents/<role>/AGENT.md`)"
     },
     {
       "level": 3,
-      "line": 60,
+      "line": 62,
       "number": "2.1",
       "title": "YAML Frontmatter Contract"
     },
     {
       "level": 3,
-      "line": 77,
+      "line": 79,
       "number": "2.2",
       "title": "Runtime Enforcement Invariants"
     },
     {
       "level": 3,
-      "line": 98,
+      "line": 100,
       "number": "2.3",
       "title": "Overrides & Ratification"
     },
     {
       "level": 2,
-      "line": 106,
+      "line": 108,
       "number": "3",
       "title": "Progressive-Disclosure Skill Package Schema (`skills/<skill-name>/`)"
     },
     {
       "level": 3,
-      "line": 120,
+      "line": 122,
       "number": "3.1",
       "title": "`SKILL.md` Frontmatter Schema"
     },
     {
       "level": 2,
-      "line": 146,
+      "line": 148,
       "number": "4",
       "title": "Structured Handoff Envelope (`HandoffEnvelope`)"
     },
     {
       "level": 2,
-      "line": 200,
+      "line": 202,
       "number": "5",
       "title": "Provenance & Information Flow Control (IFC) Frontmatter Schema"
     },
     {
       "level": 3,
-      "line": 223,
+      "line": 225,
       "number": "5.1",
       "title": "Provenance Model (`[H-004]` / `[REV-SEC-01]`)"
     },
     {
       "level": 3,
-      "line": 244,
+      "line": 246,
       "number": "5.2",
       "title": "Taint-Gated Tools (`[H-004]` applied to actions)"
     },
     {
       "level": 2,
-      "line": 257,
+      "line": 259,
       "number": "6",
       "title": "Canonical Roles & Theme Packs (D-17)"
     },
     {
       "level": 3,
-      "line": 259,
+      "line": 261,
       "number": "6.1",
       "title": "Canonical Roles"
     },
     {
       "level": 3,
-      "line": 262,
+      "line": 264,
       "number": "6.2",
       "title": "Theme Pack Format"
     },
     {
       "level": 3,
-      "line": 271,
+      "line": 273,
       "number": "6.3",
       "title": "Where Themes Appear"
     },
     {
       "level": 3,
-      "line": 275,
+      "line": 277,
       "number": "6.4",
       "title": "Safety Rules (themes are prompt input)"
     },
     {
       "level": 3,
-      "line": 280,
+      "line": 282,
       "number": "6.5",
       "title": "Creating a Theme (`delphi theme new <name>`)"
     },
     {
       "level": 2,
-      "line": 286,
+      "line": 288,
       "number": null,
       "title": "6A. Amendment 001-A1: Operator Scope (D-20; approved by the operator 2026-10-23 after Council 003)"
     },
     {
       "level": 2,
-      "line": 292,
+      "line": 294,
       "number": null,
       "title": "6B. Amendment 001-A2: Project Read Root & Per-Scope Heuristics (Council 004; approved under the operator's pre-authorization 2026-10-23)"
     },
     {
       "level": 2,
-      "line": 298,
+      "line": 300,
       "number": null,
       "title": "6C. Amendment 001-A4: Taint Containment Across Missions (council 013 D8; approved by the operator 2026-10-30)"
     },
     {
       "level": 2,
-      "line": 305,
+      "line": 307,
       "number": null,
       "title": "6D. Amendment 001-A5: Rename Canonical Role ID `integrator` to `messenger` (approved by the operator 2026-11-01)"
     },
     {
       "level": 2,
-      "line": 318,
+      "line": 320,
       "number": null,
       "title": "6E. Amendment 001-A6 (approved 2026-12-05): every message between agents travels in a messenger envelope, and the messenger is shown only for messages from agents the receiver does not control"
     },
     {
       "level": 3,
-      "line": 331,
+      "line": 333,
       "number": null,
       "title": "6E.1 What exists today"
     },
     {
       "level": 3,
-      "line": 337,
+      "line": 339,
       "number": null,
       "title": "6E.2 The envelope and its two kinds of route"
     },
     {
       "level": 3,
-      "line": 378,
+      "line": 380,
       "number": null,
       "title": "6E.3 Delivery"
     },
     {
       "level": 3,
-      "line": 385,
+      "line": 387,
       "number": null,
       "title": "6E.4 Display"
     },
     {
       "level": 3,
-      "line": 398,
+      "line": 400,
       "number": null,
       "title": "6E.5 Authority"
     },
     {
       "level": 3,
-      "line": 405,
+      "line": 407,
       "number": null,
       "title": "6E.6 Host-agent guidance"
     },
     {
       "level": 3,
-      "line": 412,
+      "line": 414,
       "number": null,
       "title": "6E.7 Decisions"
     },
     {
       "level": 3,
-      "line": 435,
+      "line": 437,
       "number": null,
       "title": "6E.8 Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 453,
+      "line": 455,
       "number": null,
       "title": "6E.9 Slices (approved 2026-12-05; each may be claimed once this text is on `main`)"
     },
     {
       "level": 3,
-      "line": 466,
+      "line": 468,
       "number": null,
       "title": "6E.10 Not verified"
     },
     {
       "level": 2,
-      "line": 470,
+      "line": 472,
       "number": null,
       "title": "6F. Amendment 001-A7 (approved 2026-12-06): the messenger envelope names its Xenia tier"
     },
     {
       "level": 3,
-      "line": 476,
+      "line": 478,
       "number": null,
       "title": "6F.1 The field"
     },
     {
       "level": 3,
-      "line": 489,
+      "line": 491,
       "number": null,
       "title": "6F.2 Authority: a pointer"
     },
     {
       "level": 3,
-      "line": 495,
+      "line": 497,
       "number": null,
       "title": "6F.3 Code, acceptance and slice"
     },
     {
       "level": 2,
-      "line": 507,
+      "line": 509,
       "number": null,
       "title": "6G. Amendment 001-A8 (draft, 2026-12-12): one core persona per role, and a switch for the persona slot"
     },
     {
       "level": 3,
-      "line": 520,
+      "line": 522,
       "number": null,
       "title": "6G.1 Core personas"
     },
     {
       "level": 3,
-      "line": 538,
+      "line": 540,
       "number": null,
       "title": "6G.2 The switch"
     },
     {
       "level": 3,
-      "line": 569,
+      "line": 571,
       "number": null,
       "title": "6G.3 Test 10 with the slot on"
     },
     {
       "level": 3,
-      "line": 577,
+      "line": 579,
       "number": null,
       "title": "6G.4 Authority"
     },
     {
       "level": 3,
-      "line": 584,
+      "line": 586,
       "number": null,
       "title": "6G.5 Slices"
     },
     {
       "level": 3,
-      "line": 598,
+      "line": 600,
       "number": null,
       "title": "6G.6 Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 615,
+      "line": 617,
       "number": null,
       "title": "6G.7 Open decisions (with recommendations)"
     },
     {
       "level": 3,
-      "line": 627,
+      "line": 629,
       "number": null,
       "title": "6G.8 Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 634,
+      "line": 636,
       "number": null,
       "title": "6G.9 Not verified"
     },
     {
       "level": 2,
-      "line": 643,
+      "line": 645,
       "number": null,
       "title": "6H. Amendment 001-A9 (approved 2026-12-18): messages between host sessions, through the messenger"
     },
     {
       "level": 3,
-      "line": 662,
+      "line": 664,
       "number": null,
       "title": "6H.1 What exists today"
     },
     {
       "level": 3,
-      "line": 682,
+      "line": 684,
       "number": null,
       "title": "6H.2 Presence"
     },
     {
       "level": 3,
-      "line": 720,
+      "line": 724,
       "number": null,
       "title": "6H.3 The tools"
     },
     {
       "level": 3,
-      "line": 758,
+      "line": 760,
       "number": null,
       "title": "6H.4 The store"
     },
     {
       "level": 3,
-      "line": 787,
+      "line": 789,
       "number": null,
       "title": "6H.5 Delivery"
     },
     {
       "level": 3,
-      "line": 810,
+      "line": 812,
       "number": null,
       "title": "6H.6 Rules in code"
     },
     {
       "level": 3,
-      "line": 847,
+      "line": 878,
       "number": null,
       "title": "6H.7 Display"
     },
     {
       "level": 3,
-      "line": 855,
+      "line": 886,
       "number": null,
       "title": "6H.8 Hooks per host, and the end-of-turn and compaction events"
     },
     {
       "level": 3,
-      "line": 875,
+      "line": 906,
       "number": null,
       "title": "6H.9 Authority"
     },
     {
       "level": 3,
-      "line": 899,
+      "line": 939,
       "number": null,
       "title": "6H.10 Dependencies and what is out"
     },
     {
       "level": 3,
-      "line": 910,
+      "line": 952,
       "number": null,
       "title": "6H.11 Simpler alternative considered (GOVERNANCE §2)"
     },
     {
       "level": 3,
-      "line": 914,
+      "line": 980,
       "number": null,
       "title": "6H.12 Decisions (open, with recommendations)"
     },
     {
       "level": 3,
-      "line": 950,
+      "line": 1022,
       "number": null,
       "title": "6H.13 Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 975,
+      "line": 1052,
       "number": null,
       "title": "6H.14 Slices (each one pull request; H0.5 first)"
     },
     {
       "level": 3,
-      "line": 989,
+      "line": 1068,
       "number": null,
       "title": "6H.15 Not verified"
     },
     {
+      "level": 3,
+      "line": 1136,
+      "number": null,
+      "title": "6H.16 Erratum 001-A9-E1 (approved 2026-12-20)"
+    },
+    {
+      "level": 3,
+      "line": 1262,
+      "number": null,
+      "title": "6H.17 Keeping trust despite messaging (draft, 2026-12-18; not built under this erratum)"
+    },
+    {
       "level": 2,
-      "line": 1021,
+      "line": 1323,
       "number": null,
       "title": "6I. Amendment 001-A10 (approved 2026-12-18): the parity test is a core trait of the red-team"
     },
     {
       "level": 2,
-      "line": 1076,
+      "line": 1378,
       "number": null,
       "title": "6J. Amendment 001-A11 (approved 2026-12-19): one header per message; a role's result is shown in its own voice"
     },
     {
       "level": 3,
-      "line": 1083,
+      "line": 1385,
       "number": null,
       "title": "6J.1 Every insertion and replacement"
     },
     {
       "level": 3,
-      "line": 1099,
+      "line": 1401,
       "number": null,
       "title": "6J.2 Unchanged"
     },
     {
       "level": 3,
-      "line": 1108,
+      "line": 1410,
       "number": null,
       "title": "6J.3 Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1121,
+      "line": 1423,
       "number": null,
       "title": "6J.4 Slice"
     },
     {
       "level": 2,
-      "line": 1125,
+      "line": 1427,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -444,7 +456,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "f429211a0adf4eab513bc070b1f22f8c6288c1e3938560e43fa80f2c580e4f55"
+    "sha256": "4946a8fc31b79436783cf2969943fb4a503ac4ceda5a47b31127e2a454eac557"
   },
   "source_status_at_hash": {
     "line": {
@@ -457,7 +469,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "f429211a0adf4eab513bc070b1f22f8c6288c1e3938560e43fa80f2c580e4f55",
+    "sha256": "4946a8fc31b79436783cf2969943fb4a503ac4ceda5a47b31127e2a454eac557",
     "word": "approved"
   },
   "spec": {
@@ -472,10 +484,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3231,
-      "end_line": 36,
-      "line": 31,
-      "start": 2740
+      "end": 3578,
+      "end_line": 38,
+      "line": 33,
+      "start": 3087
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }
