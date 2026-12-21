@@ -1154,7 +1154,7 @@ pub(crate) fn names_governed_path(argv: &[String], cwd: &std::path::Path, team: 
     let hit = |text: &str| -> bool {
         let lower = text.to_lowercase();
         let scan = |roots: &[String], missions: bool| {
-            roots.iter().any(|r| lower.match_indices(r.as_str()).any(|(i, _)| governed_after(&lower[i + r.len()..].split(|c: char| c.is_whitespace() || "\"';|&<>()`".contains(c)).next().unwrap_or(""), missions)))
+            roots.iter().any(|r| lower.match_indices(r.as_str()).any(|(i, _)| governed_after(lower[i + r.len()..].split(|c: char| c.is_whitespace() || "\"';|&<>()`".contains(c)).next().unwrap_or(""), missions)))
         };
         scan(&teams, false) || scan(&locals, true)
     };
