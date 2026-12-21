@@ -206,7 +206,7 @@ fn writer_omitted_when_lock_held() {
     let me = HostProc { pid: std::process::id() as i32, started: delphi_core::peer::start_time(std::process::id() as i32).unwrap() };
     register(&store, "b", me, T0);
     let lock = std::fs::File::open(home.path().join("messages").join(key().as_str()).join("lock")).unwrap();
-    let _held = delphi_core::lock::with_locked_file(&lock, Duration::ZERO, || {
+    delphi_core::lock::with_locked_file(&lock, Duration::ZERO, || {
         // Another descriptor, one try, no wait: omitted.
         assert!(capture_writer(&on(), home.path(), &key(), &me, T0).is_none());
     })

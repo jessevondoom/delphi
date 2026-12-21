@@ -45,7 +45,8 @@ pub enum Target {
     Mismatch { envelope_id: String },
 }
 
-/// The kinds of row (§6H.4 item 1).
+/// The kinds of row (§6H.4 item 1). `Sent` is the large one; rows are short-lived values read and written one at a time.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "row", rename_all = "snake_case")]
 pub enum Body {
