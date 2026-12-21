@@ -4961,7 +4961,10 @@ mod tests {
         assert!(results[1].payload.get("governed_reverted").is_none(), "nothing is undone: there is no restore step");
         let all: Vec<String> = f.model.requests().iter().map(|r| r.body["messages"].to_string()).collect();
         assert!(all.iter().any(|s| s.contains("DENIED") && s.contains("governed")), "the model is told the named path was refused");
-        if sandbox_here {
+        // AC-A3-E1-9: the exact message is required only on a backend that supports glob deny (SBPL does). Under bwrap the governed zones are
+        // not mounted at all (a path-prefix `--ro-bind` only covers what is under a writable root), so the write fails with ENOENT, which
+        // cannot honestly be called "governed". The denial itself is still asserted above: every governed file is unchanged.
+        if sandbox_here && delphi_sandbox::Sandbox::detect().is_ok_and(|s| s.mode() == delphi_sandbox::Mode::SandboxExec) {
             assert!(all.iter().any(|s| s.contains("governed path: use propose_spec")), "the sandbox's refusal is worded for the model");
         }
         assert!(all.last().unwrap().contains("exit 0"), "the control command succeeded");
