@@ -64,7 +64,7 @@ Each slice starts by confirming its premises at its own base. A premise that fai
    | `assistant` | default: steady/steady | `floor = "quick"`, `preferred = "quick"`, `plan_following = true` |
    | `investigator` | `floor = "quick"`, `preferred = "quick"`, `plan_following = true` | `preferred = "steady"`; the rest unchanged |
 
-   Any other role the rule flags at the slice's base gets only its `preferred` raised to the mapped class; its floor and plan flags are kept as they are, and it is listed in the pull request body. A fix that needs a floor or flag change comes back as an amendment to this spec.
+   Any other role the rule flags at the slice's base gets only its `preferred` raised to the mapped class; its floor and plan flags are kept as they are, and it is listed in the pull request body. A fix that needs a floor or flag change, or drift above the mapped class on a role without `plan_making`, comes back as an amendment to this spec; it is never lowered here.
 3. **Precedence.** Highest first. The slice writes this order into the file's header comment and adds no new step to it.
    1. **Host-first (`specs/098`).** A role adopted in a host session runs on the host's model, and this file selects nothing there. It governs only work that Delphi dispatches itself (seats and daemon workers).
    2. **Operator overrides.** A workspace `<workspace>/model-classes.toml` replaces this file as a whole. A per-role model pin in `config.toml` wins over class rules, where `specs/056` defines one. A workspace that replaced the file sees none of these changes.
@@ -85,6 +85,7 @@ Each slice starts by confirming its premises at its own base. A premise that fai
    - In the core repository, merging the slice through `delphi merge` on the operator's words is the ratification (`specs/126` §18 item 1). Nothing else is asked.
    - In an installed home, the release that ships the narrowed manifest ratifies it when the operator runs `delphi update` (`specs/126` §18 item 2: `ratified_by: release`, bound to the shipped bytes). No separate card or approval is added.
    - A seat's unmerged edit to the manifest stays a draft, and the approved copy is used (`specs/126` §17).
+   - A home whose `administrator` manifest is locally customized keeps its customization: the update writes no record for it (`specs/126` §18 item 2). With `delphi update --review`, or any pending update gate, the previous approved copy is served until the gate is answered.
    - The pull request body states the diff, the old and new hashes, and the pack cost (`specs/156`).
 3. **`skills/CATALOG.md`.** Remove the claim that `load-aware-scheduling` is authorized on orchestrator, builder and investigator. The skill stays on demand. No manifest changes, and no skill grant is intended.
 4. **Context docs.** Remove the references to missing scripts and the superseded downscale arrow from `context/model-capabilities.md` and `context/model-selection-evidence.md`. Set the evidence file's next review date and record what was re-checked.
@@ -94,7 +95,7 @@ Each slice starts by confirming its premises at its own base. A premise that fai
 
 ### 3.3 W1-S3: retired role detection
 
-1. **Explicit retirement data.** The built-in registry (`specs/041`) gains a list of retired role IDs. Each entry has the replacement and the release that retired it. A retired ID is reserved: a custom, team or bundle role may not take it, and `doctor` reports such a collision as a reserved-ID conflict, not as a retirement. The first entry is `integrator`, replaced by `messenger`.
+1. **Explicit retirement data.** The built-in registry (`specs/041`) gains a list of retired role IDs. Each entry has the replacement and the release that retired it. A retired ID is reserved: a custom, team or bundle role may not take it, and `doctor` reports such a collision as a reserved-ID conflict, not as a retirement. The check applies only to a manifest whose provenance is a past release (its `local/ratified.lock` entry says `ratified_by: release`); a custom, team or bundle manifest with a retired ID is the reserved-ID conflict, never a retirement. The first entry is `integrator`, replaced by `messenger`.
    - A role that is only "not bundled" is never treated as retired. Custom, team, core and bundle-supplied roles are not bundled either.
 2. **`delphi doctor` reports, read-only.** For each role manifest the home holds or has ratified whose ID is on the retired list, it reports the ID, the replacement, and where the file or lock entry is. It writes, moves and deletes nothing.
    - A home role that is neither bundled nor retired gets no warning.
@@ -136,6 +137,8 @@ Every slice runs the three repository gates (`AGENTS.md`). In addition:
 | S1 | Actual selection: with a fixture candidate set holding one model per class, the selector picks each role's `preferred` class | same, calling the real selection function |
 | S1 | Fallback: with the preferred class removed, selection follows `specs/056` and never crosses the floor; with a workspace `model-classes.toml`, the built-in changes have no effect; a plan-following role ratchets only to its floor | same |
 | S2 | Effective permissions: with the resolved ratified `administrator` manifest, writes to `missions/x/roadmap.md`, `missions/x/councils/a.md` and `missions/x/admin/a.md` are refused | `cargo test -p delphi-engine` scope test |
+| S2 | Customized home and review: an update leaves a customized `administrator` manifest as it was, with no new record; with `--review` pending, the previous approved copy is served | same, temp `--home` |
+| S3 | Provenance: a release-ratified `integrator` is reported as retired; a custom `integrator` is reported as a reserved-ID conflict | `cargo test -p delphi doctor` |
 | S2 | Update activates without an extra step: in a temp home installed from the previous release, an update that ships the narrowed manifest serves it as approved with no card; a seat's unmerged edit to it is still a draft | same, temp `--home` |
 | S2 | The packs (`specs/106`) show `write: []` with a new `pack_hash`; worker files and docs show no drift | `cargo test -p delphi --test docs`, pack test |
 | S2 | `delphi lint` passes, and no skill-reference error | `cargo run -q --locked -p delphi -- lint --repo .` |

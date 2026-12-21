@@ -46,31 +46,31 @@
     },
     {
       "level": 3,
-      "line": 95,
+      "line": 96,
       "number": "3.3",
       "title": "W1-S3: retired role detection"
     },
     {
       "level": 2,
-      "line": 105,
+      "line": 106,
       "number": "4",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 115,
+      "line": 116,
       "number": "5",
       "title": "Simpler alternatives considered"
     },
     {
       "level": 2,
-      "line": 129,
+      "line": 130,
       "number": "6",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 146,
+      "line": 149,
       "number": "7",
       "title": "Deferred to a later spec"
     }
@@ -78,7 +78,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/158-agent-baseline-hygiene-and-routing-alignment.md",
-    "sha256": "e74c150fa5a83dce91737759661b9ed2479e79f92630204a63d5cf690cd706dd"
+    "sha256": "16bef4c7e913ddf9ed4ce740711328209d52f299e9cc1e3fa6922cda7c9accc7"
   },
   "source_status_at_hash": {
     "line": {
@@ -91,7 +91,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "e74c150fa5a83dce91737759661b9ed2479e79f92630204a63d5cf690cd706dd",
+    "sha256": "16bef4c7e913ddf9ed4ce740711328209d52f299e9cc1e3fa6922cda7c9accc7",
     "word": "draft"
   },
   "spec": {
