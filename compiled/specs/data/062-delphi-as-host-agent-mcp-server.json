@@ -72,7 +72,7 @@
       "level": 3,
       "line": 534,
       "number": "3.3.3",
-      "title": "Amendment 062-A5 (draft): host configs pass the project folder, and `delphi mcp --check` reports the resolution"
+      "title": "Amendment 062-A5 (approved 2026-12-21): host configs pass the project folder, and `delphi mcp --check` reports the resolution"
     },
     {
       "level": 3,
@@ -282,7 +282,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/062-delphi-as-host-agent-mcp-server.md",
-    "sha256": "976b2b6a1a6c44891c520a3791a55d3784b110441800ee779924f274a45d6b7d"
+    "sha256": "c3c99610ef0da78fbe5ac1a713bb094ba1e90dd4eb1b1ac1b3c526add3253deb"
   },
   "source_status_at_hash": {
     "line": {
@@ -295,7 +295,7 @@
       },
       "text": "status: approved   # §6.4 (2026-11-16) is an amendment written from the operator's words of that day and takes effect when the operator merges its pull request; by the operator, 2026-10-31 (\"approve the spec if it was built on the rules you showed\"): D-1..D-5 ratified; D-6..D-9 follow the architect's recommendations; Q-1..Q-5 stay open and each blocks only the slice named in §12. The text as written is approved when this pull request merges."
     },
-    "sha256": "976b2b6a1a6c44891c520a3791a55d3784b110441800ee779924f274a45d6b7d",
+    "sha256": "c3c99610ef0da78fbe5ac1a713bb094ba1e90dd4eb1b1ac1b3c526add3253deb",
     "word": "approved"
   },
   "spec": {
@@ -310,10 +310,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4435,
+      "end": 4561,
       "end_line": 26,
       "line": 26,
-      "start": 4240
+      "start": 4366
     },
     "text": "An operator uses Delphi and also another coding tool (Claude Code, Copilot CLI, Codex, others): a **host**. This spec lets a host, on the same machine, use Delphi without leaving its own session:"
   }
