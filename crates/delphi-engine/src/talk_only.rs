@@ -452,6 +452,9 @@ impl Engine {
             }
             let plan = base;
             // Where the child starts: the plan's own tier, never raised by a yes.
+            // The first card's display, kept local while the card is open, then handed to the approved child's start for the fallback
+            // card (`Engine::launch_displays`, held only for the span's run and removed when it returns).
+            let mut shown: Option<Value> = None;
             let start = if carded {
                 // The display block: the reader's note apart, labelled "shown to you, not sent to the child" (P0-2(b), (c)). It names the grants
                 // that caused the card and each below-threshold source in readable words (AC-E7-3; display only, never in a prompt).
@@ -463,7 +466,6 @@ impl Engine {
                     })
                     .collect();
                 let display = Display::new(&payload, DisplayParts { scope: scope.as_str().into(), start_tier: plan.start_tier(), note: below.then_some(DisplayNote::new(&ask.objective)), sources, grants: launch_grants(&plan, &ask.role) });
-                self.launch_displays.lock().unwrap().insert(crate::engine::readonly_key(&m.id, &child.handoff_id), display.to_value());
                 let payload = json!({"tool": "dispatch_agent", "role": ask.role, "objective": objective, "display": display.to_value(), "scope": scope.as_str(), "plan_hash": plan.hash(), "grant_set_hash": plan.grant_set_hash(), "start_tier": plan.start_tier().as_str(), "sources": read_below, "ceiling": span.ceiling().as_str()});
                 let summary = format!("dispatch `{}` ({}) from an orchestrator turn that read below the acting threshold", ask.role, scope.as_str());
                 let who = Asker { m, task_id, span_id: &span_id, role: ROLE };
@@ -478,6 +480,7 @@ impl Engine {
                             notes.push(format!("(The plan for `{}` changed while the card was open; nothing was started.)", ask.role));
                             continue;
                         }
+                        shown = Some(display.to_value());
                         plan.start_tier()
                     }
                     _ => {
@@ -492,7 +495,14 @@ impl Engine {
             m.append(ev("talk_only.dispatch", json!({"role": ask.role, "scope": scope.as_str(), "start": start.as_str(), "approved": carded, "plan_hash": plan.hash(), "pointers": pointers}))).await?;
             self.introduce_agent(&ask.role);
             self.expect_gated_plan(&m.id, &child.handoff_id, plan.hash());
-            let out = match self.run_span(m, task_id, child, Some(parent), 1).await {
+            let display_key = crate::engine::readonly_key(&m.id, &child.handoff_id);
+            if let Some(v) = shown {
+                self.launch_displays.lock().unwrap().insert(display_key.clone(), v);
+            }
+            let ran = self.run_span(m, task_id, child, Some(parent), 1).await;
+            // Removed on every exit of the run: done, escalated, refused at its start, or an error.
+            self.launch_displays.lock().unwrap().remove(&display_key);
+            let out = match ran {
                 Ok(o) => o,
                 Err(crate::mission::EngineError::Invalid(e)) if e.starts_with(crate::plan::GATE_REFUSED_PREFIX) => {
                     notes.push(format!("(The dispatch of `{}` was refused at its start: {e}.)", ask.role));

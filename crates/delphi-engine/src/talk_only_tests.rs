@@ -120,6 +120,7 @@ async fn ac_e7_3_launch_card_names_sources_and_grants() {
     assert_eq!(f.model.requests().len(), 3, "no child ran");
     assert!(events_of(&f, "talk_only.dispatch").is_empty());
     assert!(bodies(&f)[2].contains("did not start"), "the acting turn is told, in Delphi's words");
+    assert!(f.engine.launch_displays.lock().unwrap().is_empty(), "a denied launch leaves no display entry behind");
 }
 
 /// The task's own successful result: it finished inside the bound, did not panic or error, and is `Done`. A test that only waited for
@@ -156,12 +157,14 @@ async fn ac_e7_1_off_list_grant_waits_for_launch_card_and_starts_at_the_plans_ti
     f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
     let spec_card = crate::testkit::pending_card_where(&f, |c| c.tool == "build_without_spec").await.expect("the child's build-without-spec card");
     assert_eq!(spec_card.role, "builder", "the card is the child's own, not the parent's");
+    assert_eq!(f.engine.launch_displays.lock().unwrap().len(), 1, "the approved child's start holds the first card's display for its fallback card, while it runs");
     f.engine.broker.resolve(&spec_card.approval_id, &spec_card.payload_blake3, Answer::Allow, "console-1").unwrap();
     let out = finished(task).await;
     let d = events_of(&f, "talk_only.dispatch").pop().expect("the child was started");
     assert_eq!((d.payload["role"].as_str(), d.payload["start"].as_str(), d.payload["approved"].as_bool()), (Some("builder"), Some("L2"), Some(true)), "{}", d.payload);
     assert_eq!(child_ceiling(&f, "builder").as_deref(), Some("L2"), "the child's span ran at the plan's tier, not the operator's: {}", out.text);
     assert!(events_of(&f, "worktree.created").iter().any(|e| e.payload["project"] == "app"), "the child's own worktree was opened");
+    assert!(f.engine.launch_displays.lock().unwrap().is_empty(), "a completed launch leaves no display entry behind");
     assert!(child_model_calls(&f, "L2") >= 1, "the builder child made its own model call at the plan's tier: {} requests", f.model.requests().len());
 }
 
