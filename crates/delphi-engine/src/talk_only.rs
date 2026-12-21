@@ -495,13 +495,20 @@ impl Engine {
             m.append(ev("talk_only.dispatch", json!({"role": ask.role, "scope": scope.as_str(), "start": start.as_str(), "approved": carded, "plan_hash": plan.hash(), "pointers": pointers}))).await?;
             self.introduce_agent(&ask.role);
             self.expect_gated_plan(&m.id, &child.handoff_id, plan.hash());
+            // Scoped: the entry is removed when this guard drops, so a normal return, an error, a panic that unwinds, and a task
+            // abort that drops this future all leave nothing behind.
+            struct DisplayGuard<'a>(&'a std::sync::Mutex<std::collections::HashMap<String, Value>>, String);
+            impl Drop for DisplayGuard<'_> {
+                fn drop(&mut self) {
+                    self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.1);
+                }
+            }
             let display_key = crate::engine::readonly_key(&m.id, &child.handoff_id);
+            let _display = DisplayGuard(&self.launch_displays, display_key.clone());
             if let Some(v) = shown {
-                self.launch_displays.lock().unwrap().insert(display_key.clone(), v);
+                self.launch_displays.lock().unwrap().insert(display_key, v);
             }
             let ran = self.run_span(m, task_id, child, Some(parent), 1).await;
-            // Removed on every exit of the run: done, escalated, refused at its start, or an error.
-            self.launch_displays.lock().unwrap().remove(&display_key);
             let out = match ran {
                 Ok(o) => o,
                 Err(crate::mission::EngineError::Invalid(e)) if e.starts_with(crate::plan::GATE_REFUSED_PREFIX) => {

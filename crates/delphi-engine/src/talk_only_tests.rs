@@ -168,6 +168,26 @@ async fn ac_e7_1_off_list_grant_waits_for_launch_card_and_starts_at_the_plans_ti
     assert!(child_model_calls(&f, "L2") >= 1, "the builder child made its own model call at the plan's tier: {} requests", f.model.requests().len());
 }
 
+/// Round 6: aborting the task while the approved child waits on its own card drops the dispatch future; the display entry goes with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn ac_e7_3_aborting_the_task_leaves_no_display_entry() {
+    let _one = one_at_a_time().await;
+    let id = note_id();
+    let f = setup(ask_reader(&id, json!({"reply": "Asking the builder.", "dispatch": [{"role": "builder", "objective": "apply the vendor fix"}]}), &["Built.", "Built.", "Built.", "Built."]), 5.0, |_| {});
+    page_at(&f, L2_FIXTURE);
+    crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
+    let task = attended(&f, "fix the osprey nest survey count");
+    let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("a dispatch card");
+    f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+    let spec_card = crate::testkit::pending_card_where(&f, |c| c.tool == "build_without_spec").await.expect("the child's own card");
+    assert_eq!(spec_card.role, "builder");
+    assert_eq!(f.engine.launch_displays.lock().unwrap().len(), 1, "the entry is held while the approved child waits");
+    task.abort();
+    let joined = task.await;
+    assert!(joined.is_err_and(|e| e.is_cancelled()), "the task was cancelled");
+    assert!(f.engine.launch_displays.lock().unwrap().is_empty(), "an aborted launch leaves no display entry behind");
+}
+
 /// spec 058 AC-E7-1 (c), OD-E7-2: after a read at `L0` or at the `L1` stand-in, the same tool-holding plan gets the refusal line
 /// before any card, and no child starts. The launch and this pre-card check call the same gate (`plan::launch_gate`).
 #[tokio::test(flavor = "multi_thread")]
