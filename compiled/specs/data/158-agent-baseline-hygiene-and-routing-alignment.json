@@ -78,7 +78,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/158-agent-baseline-hygiene-and-routing-alignment.md",
-    "sha256": "16bef4c7e913ddf9ed4ce740711328209d52f299e9cc1e3fa6922cda7c9accc7"
+    "sha256": "c218b42481f446658bd60376c71168385626aa1ff13bae3efc1e435163c181b8"
   },
   "source_status_at_hash": {
     "line": {
@@ -91,7 +91,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "16bef4c7e913ddf9ed4ce740711328209d52f299e9cc1e3fa6922cda7c9accc7",
+    "sha256": "c218b42481f446658bd60376c71168385626aa1ff13bae3efc1e435163c181b8",
     "word": "draft"
   },
   "spec": {
