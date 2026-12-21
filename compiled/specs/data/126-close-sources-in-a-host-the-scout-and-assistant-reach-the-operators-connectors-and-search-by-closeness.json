@@ -174,7 +174,7 @@
       "level": 2,
       "line": 402,
       "number": "17",
-      "title": "Amendment A3, erratum E1 (draft, revision 3d, 2026-12-21): Delphi obeys only ratified specs and manifests"
+      "title": "Amendment A3, erratum E1 (approved 2026-12-21, revision 3d): Delphi obeys only ratified specs and manifests"
     },
     {
       "level": 3,
@@ -192,7 +192,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "7de466a07ebf71f2d1c84aea26e9bed254c1b86cff175198ba9189a498242298"
+    "sha256": "17ea88731dbb420372955c83824cdc6ba0fe147ca92cf903df1714328982f340"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +205,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "7de466a07ebf71f2d1c84aea26e9bed254c1b86cff175198ba9189a498242298",
+    "sha256": "17ea88731dbb420372955c83824cdc6ba0fe147ca92cf903df1714328982f340",
     "word": "approved"
   },
   "spec": {
@@ -220,10 +220,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2664,
+      "end": 2809,
       "end_line": 25,
       "line": 25,
-      "start": 2420
+      "start": 2565
     },
     "text": "The operator's goal: **the scout must be able to use the operator's storage, communication and social tools whenever its host has them**, because they are vital research tools. The assistant needs the same reach for email, chat and transcripts."
   }

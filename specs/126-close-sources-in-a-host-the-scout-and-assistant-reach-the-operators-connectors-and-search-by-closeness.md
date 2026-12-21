@@ -4,7 +4,7 @@ title: "126: Close sources in a host: the scout and the assistant reach the oper
 author: architect
 timestamp: 2026-11-19T00:00:00Z
 status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: "spec approved. merge 790". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges.
-approved_by: operator (2026-11-19)
+approved_by: operator (2026-11-19; 126-A3-E1 approved 2026-12-21, PR #1394, at af8b4f8a3, with the Council waiver, "merge 1397, 1398, 1325 and 1399 when green; approve 126-A3-E1")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -399,9 +399,9 @@ A **generic write tool** is every operation Delphi dispatches that can directly 
 
 **Slices.** None new. A2-S3 (#1325) builds this; its table and witness tests are the A3 mechanism.
 
-## 17. Amendment A3, erratum E1 (draft, revision 3d, 2026-12-21): Delphi obeys only ratified specs and manifests
+## 17. Amendment A3, erratum E1 (approved 2026-12-21, revision 3d): Delphi obeys only ratified specs and manifests
 
-**Status: draft**, requested by the operator. The scribe adds the operator's words and the approval line. References #1325 (A2-S3) and red-team reads t_0080 and t_0082.
+**Status: approved, revision 3d, at `af8b4f8a3`.** `approved_by: operator (2026-12-21)  # on the operator's words, "merge 1397, 1398, 1325 and 1399 when green; approve 126-A3-E1"`, answering the orchestrator's question whether the operator approves erratum 126-A3-E1 at af8b4f8a3 with the Council waiver, with the A2-S3b follow-up slice built before the 0.7.6 release. Recorded by the orchestrator session that holds the operator's turn. Reviewed by seven cross-family `red-team` reads (the last accept); no Council (waived). References #1325 (A2-S3) and red-team reads t_0080 and t_0082.
 
 **Why.** Revision 1 restored a governed file after a command had changed it. Read t_0080 found that too late: the next agent turn or a dispatched child can act on the changed text first, and refusing the result cannot undo that. The risk is not a changed file. The risk is Delphi obeying one. So this erratum guards what Delphi obeys, and verifies before use.
 
@@ -457,7 +457,8 @@ Each test runs through the consumer's production path and checks its actual outp
 **What this does not change.** AC-A3-1 and AC-A3-3, the overlap table and the three route classes all stand. So does dispatcher classification. So do `propose_spec` and the approval flow, except rule 1's additions to the record.
 
 **Slices.**
-- **A2-S3 (#1325):** dispatcher classification, the trust-root destinations of rule 1 (a), the sandbox deny of rule 6, AC-A3-E1-10 as its release gate (the SafeShell exception of rule 6 ships only with that witness passing), and residual (ii)'s record. Revision 3a answers read t_0083 (read 3; 0 P0, 3 P1, 1 P2): fallback is bound to the current approval view, derived payloads are verified themselves, SafeShell is the named exception of rule 6 with a classification test, and every trust-root destination has a denial witness. Revision 3b answers read t_0084 (read 4; 0 P0, 2 P1, 1 P2): AC-A3-E1-10 is A2-S3's release gate; each decision and child launch re-checks the current approval view (AC-A3-E1-11); the heading names the revision. Revision 3c answers read t_0085 (read 5; 0 P0, 1 P1): the check and the launch handoff share the approval-view lock with revocation. Revision 3d answers read t_0086 (read 6; 0 P0, 1 P1): the lock witness tests both orders. Read 7 (a cross-family `red-team` read on gpt-6.2-sol, run as a Copilot CLI subagent, id `0cc4a151-41dc-4138-8d65-673046662bcc`, because the daemon's `ask_family` timed out under load) accepted at `9dc62e589` with one P2, applied as wording.
+- **A2-S3 (#1325, built before this erratum):** dispatcher classification, the sandbox deny of rule 6, and residual (ii)'s record.
+- **A2-S3b** (new, follow-up to #1325, before the 0.7.6 release, as the operator approved): the trust-root destinations of rule 1 (a), and AC-A3-E1-10 as a release gate (the SafeShell exception of rule 6 ships in a release only with that witness passing). Revision 3a answers read t_0083 (read 3; 0 P0, 3 P1, 1 P2): fallback is bound to the current approval view, derived payloads are verified themselves, SafeShell is the named exception of rule 6 with a classification test, and every trust-root destination has a denial witness. Revision 3b answers read t_0084 (read 4; 0 P0, 2 P1, 1 P2): AC-A3-E1-10 is A2-S3's release gate; each decision and child launch re-checks the current approval view (AC-A3-E1-11); the heading names the revision. Revision 3c answers read t_0085 (read 5; 0 P0, 1 P1): the check and the launch handoff share the approval-view lock with revocation. Revision 3d answers read t_0086 (read 6; 0 P0, 1 P1): the lock witness tests both orders. Read 7 (a cross-family `red-team` read on gpt-6.2-sol, run as a Copilot CLI subagent, id `0cc4a151-41dc-4138-8d65-673046662bcc`, because the daemon's `ask_family` timed out under load) accepted at `9dc62e589` with one P2, applied as wording.
 - **A3-E1-S1** (new, after A2-S4; 20 to 28 h): rules 1 (b) to (d) and 2 to 5 and 7; the manifest records; the inventory; the freshness check of rule 2; AC-A3-E1-1 to 8 and AC-A3-E1-11.
 
 **Not verified.**
