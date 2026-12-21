@@ -1,4 +1,0 @@
----
-section: Changed
----
-- **The architect runs a premise check before it writes options** (spec 124 §20): before drafting a spec or a revision that changes its design, the architect names the design's core assumptions, gives a reason for each verdict, and writes one genuinely different path with what it changes and drops, recorded under "Premise check" in "Options considered". When three review rounds in a row each find new P0 or P1 issues in the same design area, it holds further design revisions of that area until the check is redone; editorial fixes and other areas go on. The full rule is in the `spec-authoring` skill; the architect's pack carries a one-line pointer to it. `delphi check spec` now warns (never fails) when a spec numbered 158 or above has "Options considered" without a "Premise check" subsection. Host sessions get the new text after `delphi update`. Whether the check improves designs is not measured.
