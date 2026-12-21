@@ -399,7 +399,7 @@ A **generic write tool** is every operation Delphi dispatches that can directly 
 
 **Slices.** None new. A2-S3 (#1325) builds this; its table and witness tests are the A3 mechanism.
 
-## 17. Amendment A3, erratum E1 (draft, revision 3c, 2026-12-21): Delphi obeys only ratified specs and manifests
+## 17. Amendment A3, erratum E1 (draft, revision 3d, 2026-12-21): Delphi obeys only ratified specs and manifests
 
 **Status: draft**, requested by the operator. The scribe adds the operator's words and the approval line. References #1325 (A2-S3) and red-team reads t_0080 and t_0082.
 
@@ -442,7 +442,7 @@ Each test runs through the consumer's production path and checks its actual outp
 - **AC-A3-E1-6** (`witness_per_consumer_and_launch_path`): every consumer in the inventory has a witness under each launch path (sandboxed, unsandboxed, SafeShell, a dispatched child, a direct `ExecEnv::run` caller).
 - **AC-A3-E1-7** (`observed_change_recorded_not_restored`): a change, a create and a delete under a governed path are each recorded as observed and left as written.
 - **AC-A3-E1-8** (`no_new_card_and_no_unapproved_unsandboxed`): in every mode the cards are the same as on `main` before this erratum, and a backend without glob deny does not run unsandboxed without the existing approval. A SafeShell line in `shell-auto` or `mission-auto` is the named exception of rule 6.
-- **AC-A3-E1-11** (`queued_child_rechecked_against_current_view`): a child is queued, a permission it would hold is revoked by a new approval view, then the launch is attempted. The child doesn't start with the revoked permission. A second case pauses the launch after its check, commits the revocation, then resumes: the child is verified again under the new view, or refused (`revoke_between_check_and_launch_serialized`).
+- **AC-A3-E1-11** (`queued_child_rechecked_against_current_view`): a child is queued, a permission it would hold is revoked by a new approval view, then the launch is attempted. The child doesn't start with the revoked permission. Two more cases test the lock in both orders (`revoke_between_check_and_launch_serialized`): (a) with the launch paused after its check and holding the lock, a revocation can't commit until the handoff is done and the lock is released; (b) with the revocation committed first, the launch checks again under the new view and doesn't grant the revoked permission.
 - **AC-A3-E1-10** (`safeshell_classes_exclude_governed_writes`, a release gate for A2-S3): every SafeShell class of `specs/061` §4 is shown, by a test over its patterns, never to write a governed or trust-root path. A line that could is classified out of SafeShell, so it asks as `UnsandboxedExec` does today.
 - **AC-A3-E1-9** (`sandbox_governed_write_message`): on each backend that supports glob deny, a governed write fails with the rule 6 message.
 
@@ -457,7 +457,7 @@ Each test runs through the consumer's production path and checks its actual outp
 **What this does not change.** AC-A3-1 and AC-A3-3, the overlap table and the three route classes all stand. So does dispatcher classification. So do `propose_spec` and the approval flow, except rule 1's additions to the record.
 
 **Slices.**
-- **A2-S3 (#1325):** dispatcher classification, the trust-root destinations of rule 1 (a), the sandbox deny of rule 6, AC-A3-E1-10 as its release gate (the SafeShell exception of rule 6 ships only with that witness passing), and residual (ii)'s record. Revision 3a answers read t_0083 (read 3; 0 P0, 3 P1, 1 P2): fallback is bound to the current approval view, derived payloads are verified themselves, SafeShell is the named exception of rule 6 with a classification test, and every trust-root destination has a denial witness. Revision 3b answers read t_0084 (read 4; 0 P0, 2 P1, 1 P2): AC-A3-E1-10 is A2-S3's release gate; each decision and child launch re-checks the current approval view (AC-A3-E1-11); the heading names the revision. Revision 3c answers read t_0085 (read 5; 0 P0, 1 P1): the check and the launch handoff share the approval-view lock with revocation.
+- **A2-S3 (#1325):** dispatcher classification, the trust-root destinations of rule 1 (a), the sandbox deny of rule 6, AC-A3-E1-10 as its release gate (the SafeShell exception of rule 6 ships only with that witness passing), and residual (ii)'s record. Revision 3a answers read t_0083 (read 3; 0 P0, 3 P1, 1 P2): fallback is bound to the current approval view, derived payloads are verified themselves, SafeShell is the named exception of rule 6 with a classification test, and every trust-root destination has a denial witness. Revision 3b answers read t_0084 (read 4; 0 P0, 2 P1, 1 P2): AC-A3-E1-10 is A2-S3's release gate; each decision and child launch re-checks the current approval view (AC-A3-E1-11); the heading names the revision. Revision 3c answers read t_0085 (read 5; 0 P0, 1 P1): the check and the launch handoff share the approval-view lock with revocation. Revision 3d answers read t_0086 (read 6; 0 P0, 1 P1): the lock witness tests both orders.
 - **A3-E1-S1** (new, after A2-S4; 20 to 28 h): rules 1 (b) to (d) and 2 to 5 and 7; the manifest records; the inventory; the freshness check of rule 2; AC-A3-E1-1 to 8 and AC-A3-E1-11.
 
 **Not verified.**
