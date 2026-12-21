@@ -702,7 +702,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "8231bc65911dad80770f183b4dbfbfbb1333e941f81f96f358d67cb250e88dbe"
+    "sha256": "8c15f407f60f0034af79451ebb0ecac6e8c1382a2e09c1c25c6e9bab21bafc8b"
   },
   "source_status_at_hash": {
     "line": {
@@ -715,7 +715,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "8231bc65911dad80770f183b4dbfbfbb1333e941f81f96f358d67cb250e88dbe",
+    "sha256": "8c15f407f60f0034af79451ebb0ecac6e8c1382a2e09c1c25c6e9bab21bafc8b",
     "word": "approved"
   },
   "spec": {
