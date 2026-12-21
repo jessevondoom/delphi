@@ -550,11 +550,11 @@ Test that an on-time usable reply serves a call already waiting, and that `list_
 | agy | a hook runs with `$PWD` set to its `hooks.json` folder, and the workspace is only on stdin (`cwd`, `workspacePaths`; finding 2) | the server's launch folder and environment: **not verified**. No variable naming the workspace is known. That `mcp_config.json` has no `cwd` key comes from 001 §6H.10, not from H0.5: **not verified** here |
 
 **Rule 1. One wrapper, failing open.** Where a host's row in the table of Rule 2 is `verified`, the configuration Delphi writes for it starts the server through `/bin/sh -c`. The wrapper passes `--cwd "$V"` only when the host variable `V` is set to an absolute path, and otherwise runs `delphi mcp` exactly as today:
-`case "$V" in /*) exec <delphi> mcp --cwd "$V" ;; *) exec <delphi> mcp ;; esac`
+`/bin/sh -c 'case "$V" in /*) exec "$1" mcp --cwd "$V" ;; *) exec "$1" mcp ;; esac' sh <delphi>`
 - The shell expands the variable at launch, so the configuration needs no host substitution and holds no folder. An unset, empty or relative value passes nothing, so it can never become a refused named source (§3.3.2 R-9).
 - `<delphi>` is the existing command (`PLUGIN_COMMAND`, `absolute_command`, or agy's `cd && pwd` form).
 - One pure function, `mcp_hosts::project_arg(host) -> Option<&'static str>`, names the variable. Every writer (`--print-config`, `plugin export`, `delphi connect`, the shipped `ecosystem/` files) uses it, and `None` keeps today's text.
-- **The script is a constant.** The configuration text holds the script exactly as above. It never holds `${V}`, `$V` outside the script, or any other form the host itself substitutes before the shell parses it, so a value is only ever data to the shell, never script text. The `<delphi>` part is the same constant per writer as today.
+- **The script is a constant.** The configuration text holds the script exactly as above. It never holds `${V}`, `$V` outside the script, or any other form the host itself substitutes before the shell parses it, so a value is only ever data to the shell, never script text. `<delphi>` (`PLUGIN_COMMAND`, `absolute_command`, or agy's resolved form) is passed to the shell as a separate argument (`$1`), never written into the script, so the script text is one constant for every writer and every install.
 - A host with no wrapper (Windows) keeps today's configuration.
 - **Fallback is today's behavior.** When the wrapper passes nothing, `DELPHI_PROJECT_DIR` (if the host's environment carries one) and the launch folder are read exactly as today (§3.3.1 Rule 1). This amendment adds no new input on fallback.
 
@@ -570,7 +570,7 @@ A row turns `verified` only when a probe under `dev/host-probe/062-a5/` shows, o
 - (a) the variable is in the MCP server's own environment;
 - (b) it names the session's workspace when the host starts in a subfolder and when it starts in the plugin folder's case (§3.3.1 Problem);
 - (c) a host session started inside another one does not inherit the outer session's value (H0.5 11.7 shows that inheritance for a session id);
-- (d) for every writer of that host's configuration (`--print-config`, `plugin export`, `delphi connect`, the shipped `ecosystem/` files), the server's final argv, recorded by a stub binary, with `V` set to a value that holds a space, a quote, `$(…)` and `;`. The argv is exactly `mcp --cwd <the value>` and nothing runs.
+- (d) for every writer of that host's configuration (`--print-config`, `plugin export`, `delphi connect`, the shipped `ecosystem/` files), the script as the host delivers it (byte-equal to the constant) and the server's final argv, recorded by a stub binary at a `<delphi>` path that holds a space and a quote, with `V` set to a value that holds a space, a quote, `$(…)` and `;`. The argv is exactly `mcp --cwd <the value>` and nothing else runs.
 
 The plugin artifact is shared across hosts, so the wrapper is written only into a host-specific configuration whose row is `verified`. A shared file keeps today's text until every host that reads it is verified.
 
@@ -603,7 +603,7 @@ A probe that fails (c) leaves the row unverified: a stale `--cwd` outranks a cor
 | AC-A5-2 | The wrapper with `V` unset, empty or relative runs `delphi mcp` with today's argv; with `V` absolute it passes `--cwd V` (a stub binary records argv) | `a5_wrapper_unset_var_launches_as_today`, `a5_wrapper_set_var_passes_cwd` |
 | AC-A5-3 | `--check` reports the same source and admission as the server for the same inputs: launch folder in a project; flag beats env; a refused env value gives home with its code and no fall-through | `a5_check_equals_server_resolution` |
 | AC-A5-4 | The `project:` block prints no project name or path, inside a seat or not (sentinel names and paths, stdout and stderr) | `a5_check_project_block_prints_no_name_or_path` |
-| AC-A5-8 | For every writer, a stub binary records argv `mcp --cwd <value>` exactly for a `V` holding a space, a quote, `$(…)` and `;`, and nothing else runs; the configuration text holds no `${V}` | `a5_wrapper_value_is_data_not_script` |
+| AC-A5-8 | For every writer, the script text is byte-equal to the constant and holds no `${V}` or `<delphi>`; a stub binary at a `<delphi>` path holding a space and a quote records argv `mcp --cwd <value>` exactly for a `V` holding a space, a quote, `$(…)` and `;`, and nothing else runs | `a5_wrapper_value_is_data_not_script` |
 | AC-A5-5 | The `project:` block never changes the exit code | `a5_check_project_lines_do_not_change_exit_code` |
 | AC-A5-6 | A hooks folder and a server resolution that differ print the `mismatch` line, and the exit code is unchanged | `a5_check_reports_hooks_mismatch` |
 | AC-A5-7 | Every `verified` row cites a probe folder that exists; the golden `tools/list` is unchanged | `a5_verified_rows_cite_probe`, existing golden test |

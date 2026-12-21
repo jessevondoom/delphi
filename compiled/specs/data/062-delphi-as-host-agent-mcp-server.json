@@ -282,7 +282,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/062-delphi-as-host-agent-mcp-server.md",
-    "sha256": "c1773d654bf066b1ef8d0134bc247d3274efe5d763a4343f04d6ff8aac38435c"
+    "sha256": "976b2b6a1a6c44891c520a3791a55d3784b110441800ee779924f274a45d6b7d"
   },
   "source_status_at_hash": {
     "line": {
@@ -295,7 +295,7 @@
       },
       "text": "status: approved   # §6.4 (2026-11-16) is an amendment written from the operator's words of that day and takes effect when the operator merges its pull request; by the operator, 2026-10-31 (\"approve the spec if it was built on the rules you showed\"): D-1..D-5 ratified; D-6..D-9 follow the architect's recommendations; Q-1..Q-5 stay open and each blocks only the slice named in §12. The text as written is approved when this pull request merges."
     },
-    "sha256": "c1773d654bf066b1ef8d0134bc247d3274efe5d763a4343f04d6ff8aac38435c",
+    "sha256": "976b2b6a1a6c44891c520a3791a55d3784b110441800ee779924f274a45d6b7d",
     "word": "approved"
   },
   "spec": {
