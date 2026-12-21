@@ -50,28 +50,60 @@ pub fn project_script(var: &str) -> String {
     format!("case \"${var}\" in /*) exec \"$1\" mcp --cwd \"${var}\" ;; *) exec \"$1\" mcp ;; esac")
 }
 
-/// `"command": ..., "args": [...]` for a JSON host: today's text for `None`, else `/bin/sh -c '<script>' sh <command>`.
-fn json_launch(command: &str, var: Option<&str>) -> String {
+/// The program and its arguments a host runs (spec 062 §3.3.3 Rule 1): `delphi mcp` for `None`, else `/bin/sh -c '<script>' sh <command>`.
+/// `<command>` is one argv element, `$1` of the script, so it is never part of the script's text.
+pub fn launch_argv(command: &str, var: Option<&str>) -> (String, Vec<String>) {
     match var {
-        None => format!("\"command\": \"{command}\", \"args\": [\"mcp\"]"),
-        Some(v) => format!("\"command\": \"/bin/sh\", \"args\": [\"-c\", {}, \"sh\", \"{command}\"]", serde_json::Value::String(project_script(v))),
+        None => (command.to_string(), vec!["mcp".to_string()]),
+        Some(v) => ("/bin/sh".to_string(), vec!["-c".to_string(), project_script(v), "sh".to_string(), command.to_string()]),
     }
+}
+
+/// One JSON string, by the JSON serializer: every quote, backslash and control character in `s` is escaped.
+fn json_str(s: &str) -> String {
+    serde_json::Value::String(s.to_string()).to_string()
+}
+
+/// One TOML string, by the TOML serializer.
+fn toml_str(s: &str) -> String {
+    toml::Value::String(s.to_string()).to_string()
+}
+
+/// `s` as one word of a POSIX shell: bare when it holds only safe characters, else single-quoted with each `'` written `'\''`.
+fn sh_word(s: &str) -> String {
+    if !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-+=:,@%".contains(&b)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+/// `"command": ..., "args": [...]` for a JSON host, from [`launch_argv`], each string serialized as JSON.
+fn json_launch(command: &str, var: Option<&str>) -> String {
+    let (prog, args) = launch_argv(command, var);
+    format!("\"command\": {}, \"args\": [{}]", json_str(&prog), args.iter().map(|a| json_str(a)).collect::<Vec<_>>().join(", "))
+}
+
+/// `command = ...` and `args = [...]` for a TOML host, from [`launch_argv`], each string serialized as TOML.
+fn toml_launch(command: &str, var: Option<&str>) -> String {
+    let (prog, args) = launch_argv(command, var);
+    format!("command = {}\nargs = [{}]\n", toml_str(&prog), args.iter().map(|a| toml_str(a)).collect::<Vec<_>>().join(", "))
 }
 
 /// [`config_snippet_with`] for an explicit variable (`None` is today's text): the writers share this one function.
 pub fn config_snippet_arg(host: &str, command: &str, var: Option<&str>) -> Result<String, String> {
     let launch = json_launch(command, var);
-    let claude_add = match var {
-        None => format!("{command} mcp"),
-        Some(v) => format!("/bin/sh -c '{}' sh {command}", project_script(v)),
+    let (prog, args) = launch_argv(command, var);
+    // The recipe is one comment line: a control character in the path would end it, so the recipe is withheld rather than altered.
+    let claude_add = if command.chars().any(char::is_control) {
+        "(not printed: the path holds a control character)".to_string()
+    } else {
+        std::iter::once(prog.as_str()).chain(args.iter().map(String::as_str)).map(sh_word).collect::<Vec<_>>().join(" ")
     };
     Ok(match host {
         "claude-code" => format!("# .mcp.json in the project, or: claude mcp add {SERVER} -- {claude_add}\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ {launch} }}\n  }}\n}}\n"),
         "copilot" => format!("# ~/.copilot/mcp-config.json\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ \"type\": \"local\", {launch}, \"tools\": [\"*\"] }}\n  }}\n}}\n"),
-        "codex" => match var {
-            None => format!("# ~/.codex/config.toml\n[mcp_servers.{SERVER}]\ncommand = \"{command}\"\nargs = [\"mcp\"]\n"),
-            Some(v) => format!("# ~/.codex/config.toml\n[mcp_servers.{SERVER}]\ncommand = \"/bin/sh\"\nargs = [\"-c\", {}, \"sh\", \"{command}\"]\n", serde_json::Value::String(project_script(v))),
-        },
+        "codex" => format!("# ~/.codex/config.toml\n[mcp_servers.{SERVER}]\n{}", toml_launch(command, var)),
         "agy" => format!("# Antigravity (agy): its MCP settings (not yet verified against a live host; spec 062 Q-5)\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ {launch} }}\n  }}\n}}\n"),
         "gemini" => format!("# Gemini CLI: ~/.gemini/settings.json, or `delphi connect gemini` (not verified against a live host; spec 110 §8)\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ {launch} }}\n  }}\n}}\n"),
         other => return Err(not_for(other)),
@@ -284,7 +316,12 @@ fn plugin_mcp_json() -> String {
 
 /// [`plugin_mcp_json`] for an explicit variable.
 pub fn plugin_mcp_json_arg(var: Option<&str>) -> String {
-    format!("{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ {} }}\n  }}\n}}\n", json_launch(PLUGIN_COMMAND, var))
+    plugin_mcp_json_with(PLUGIN_COMMAND, var)
+}
+
+/// [`plugin_mcp_json_arg`] for an explicit `<delphi>`.
+pub fn plugin_mcp_json_with(command: &str, var: Option<&str>) -> String {
+    format!("{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ {} }}\n  }}\n}}\n", json_launch(command, var))
 }
 
 /// The Antigravity (`agy`) native `plugin.json` manifest (`specs/147` §2.4).
@@ -3729,12 +3766,12 @@ mod tests {
         }
     }
 
-    /// The `command` and `args` of the config text a writer produced, for the stub to run as the host would.
+    /// The program and argv a writer's text delivers to the host, parsed back with the format's own parser.
     fn launch_of(host: &str, text: &str) -> (String, Vec<String>) {
         if host == "codex" {
-            let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).unwrap().to_string();
-            let command: String = serde_json::from_str(&get("command = ")).unwrap();
-            return (command, serde_json::from_str(&get("args = ")).unwrap());
+            let v: toml::Value = toml::from_str(text).unwrap();
+            let e = &v["mcp_servers"]["delphi"];
+            return (e["command"].as_str().unwrap().into(), e["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().into()).collect());
         }
         let body: String = text.lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>().join("\n");
         let v: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -3753,29 +3790,33 @@ mod tests {
         p
     }
 
-    /// Run a writer's launch as a host would, with the stub as `<delphi>` and `value` as the variable (`None`: unset). Returns the stub's argv.
-    fn run_launch(command: &str, args: &[String], stub_path: &Path, value: Option<&str>, out: &Path) -> Vec<String> {
-        let _ = std::fs::remove_file(out);
-        let mut cmd = std::process::Command::new(command);
-        // The host delivers the last argument (`<delphi>`) as data: the placeholder is swapped for the stub's real path.
-        let args: Vec<String> = args.iter().map(|a| if a == "STUB" { stub_path.to_str().unwrap().into() } else { a.clone() }).collect();
-        cmd.args(&args).env("A5_OUT", out).env_remove(A5_VAR);
-        if let Some(v) = value {
-            cmd.env(A5_VAR, v);
-        }
-        assert!(cmd.status().unwrap().success());
+    fn argv_of(out: &Path) -> Vec<String> {
         let raw = std::fs::read(out).unwrap();
         raw.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| String::from_utf8(p.to_vec()).unwrap()).collect()
     }
 
-    fn writers() -> Vec<(String, String)> {
-        let mut v: Vec<(String, String)> = HOSTS.iter().map(|h| (format!("config {h}"), config_snippet_arg(h, "STUB", Some(A5_VAR)).unwrap())).collect();
-        v.push(("plugin .mcp.json".into(), plugin_mcp_json_arg(Some(A5_VAR)).replace(PLUGIN_COMMAND, "STUB")));
+    /// Run a delivered launch as a host would (the program and its argv, as parsed back) with `value` as the variable (`None`: unset).
+    fn run_launch(command: &str, args: &[String], value: Option<&str>, out: &Path) -> Vec<String> {
+        let _ = std::fs::remove_file(out);
+        let mut cmd = std::process::Command::new(command);
+        cmd.args(args).env("A5_OUT", out).env_remove(A5_VAR);
+        if let Some(v) = value {
+            cmd.env(A5_VAR, v);
+        }
+        assert!(cmd.status().unwrap().success());
+        argv_of(out)
+    }
+
+    /// Every production writer given the stub's real path, as `(name, text)`, before any parsing.
+    fn writers(stub_path: &Path) -> Vec<(String, String)> {
+        let real = stub_path.to_str().unwrap();
+        let mut v: Vec<(String, String)> = HOSTS.iter().map(|h| (format!("config {h}"), config_snippet_arg(h, real, Some(A5_VAR)).unwrap())).collect();
+        v.push(("plugin .mcp.json".into(), plugin_mcp_json_with(real, Some(A5_VAR))));
         v
     }
 
-    fn launches() -> Vec<(String, String, Vec<String>)> {
-        writers().into_iter().map(|(name, text)| {
+    fn launches(stub_path: &Path) -> Vec<(String, String, Vec<String>)> {
+        writers(stub_path).into_iter().map(|(name, text)| {
             let host = name.strip_prefix("config ").unwrap_or("claude-code").to_string();
             let (c, a) = launch_of(&host, &text);
             (name, c, a)
@@ -3787,9 +3828,9 @@ mod tests {
     fn a5_wrapper_unset_var_launches_as_today() {
         let t = tempfile::tempdir().unwrap();
         let (stub_path, out) = (stub(t.path()), t.path().join("argv"));
-        for (name, c, a) in launches() {
+        for (name, c, a) in launches(&stub_path) {
             for v in [None, Some(""), Some("relative/dir"), Some("./x")] {
-                assert_eq!(run_launch(&c, &a, &stub_path, v, &out), ["mcp"], "{name} {v:?}");
+                assert_eq!(run_launch(&c, &a, v, &out), ["mcp"], "{name} {v:?}");
             }
         }
     }
@@ -3798,27 +3839,50 @@ mod tests {
     fn a5_wrapper_set_var_passes_cwd() {
         let t = tempfile::tempdir().unwrap();
         let (stub_path, out) = (stub(t.path()), t.path().join("argv"));
-        for (name, c, a) in launches() {
-            assert_eq!(run_launch(&c, &a, &stub_path, Some("/work/proj"), &out), ["mcp", "--cwd", "/work/proj"], "{name}");
+        for (name, c, a) in launches(&stub_path) {
+            assert_eq!(run_launch(&c, &a, Some("/work/proj"), &out), ["mcp", "--cwd", "/work/proj"], "{name}");
         }
     }
 
-    /// AC-A5-8: for every writer the delivered script is byte-equal to the constant, holds no `${V}` or `<delphi>`, and a hostile value is data.
+    /// AC-A5-8: the stub's real path (a space and a quote) goes through each production writer; parsed back, the script is byte-equal to the
+    /// constant and the argv is intact (the path is `$1`, never script text); a hostile value is data and nothing else runs.
     #[test]
     fn a5_wrapper_value_is_data_not_script() {
         let t = tempfile::tempdir().unwrap();
         let (stub_path, out) = (stub(t.path()), t.path().join("argv"));
+        let real = stub_path.to_str().unwrap().to_string();
+        assert!(real.contains(' ') && real.contains('\''));
         let marker = t.path().join("ran");
         let value = format!("/w o'rk $(touch {m}) ; touch {m} `touch {m}` \"x\"", m = marker.display());
         assert_eq!(project_script(A5_VAR), A5_COPILOT_SCRIPT);
-        for (name, c, a) in launches() {
+        for (name, c, a) in launches(&stub_path) {
             assert_eq!(c, "/bin/sh", "{name}");
-            assert_eq!((a[0].as_str(), a[1].as_str(), a[2].as_str(), a[3].as_str()), ("-c", A5_COPILOT_SCRIPT, "sh", "STUB"), "{name}: {a:?}");
-            assert!(!a[1].contains("${") && !a[1].contains("STUB") && !a[1].contains("<delphi>") && !a[1].contains('\''), "{name}");
-            assert_eq!(run_launch(&c, &a, &stub_path, Some(&value), &out), ["mcp".to_string(), "--cwd".into(), value.clone()], "{name}");
+            assert_eq!(a, ["-c", A5_COPILOT_SCRIPT, "sh", real.as_str()], "{name}: the whole argv survives the format");
+            assert!(!a[1].contains("${") && !a[1].contains(&real) && !a[1].contains("<delphi>") && !a[1].contains('\''), "{name}");
+            assert_eq!(run_launch(&c, &a, Some(&value), &out), ["mcp".to_string(), "--cwd".into(), value.clone()], "{name}");
             assert!(!marker.exists(), "{name}: the value ran as script");
         }
-        // The `claude mcp add` comment carries the same constant, single-quoted.
-        assert!(config_snippet_arg("claude-code", "delphi", Some(A5_VAR)).unwrap().contains(&format!("/bin/sh -c '{A5_COPILOT_SCRIPT}' sh delphi")));
+        // The `claude mcp add` recipe, run through a shell as an operator would paste it, delivers the same argv.
+        let recipe = config_snippet_arg("claude-code", &real, Some(A5_VAR)).unwrap();
+        let line = recipe.lines().next().unwrap().split_once(" -- ").unwrap().1;
+        assert!(line.contains(&format!("'{A5_COPILOT_SCRIPT}'")), "{line}");
+        let _ = std::fs::remove_file(&out);
+        assert!(std::process::Command::new("/bin/sh").args(["-c", line]).env("A5_OUT", &out).env(A5_VAR, &value).status().unwrap().success());
+        assert_eq!(argv_of(&out), ["mcp".to_string(), "--cwd".into(), value.clone()]);
+        assert!(!marker.exists());
+        // Without a variable the recipe keeps the path whole too.
+        let plain = config_snippet_arg("claude-code", &real, None).unwrap();
+        let line = plain.lines().next().unwrap().split_once(" -- ").unwrap().1;
+        let _ = std::fs::remove_file(&out);
+        assert!(std::process::Command::new("/bin/sh").args(["-c", line]).env("A5_OUT", &out).status().unwrap().success());
+        assert_eq!(argv_of(&out), ["mcp"]);
+        // A control character in the path withholds the recipe and cannot add a line.
+        let bad = config_snippet_arg("claude-code", "/x\ny", Some(A5_VAR)).unwrap();
+        assert_eq!(bad.lines().filter(|l| l.starts_with('#')).count(), 1, "{bad}");
+        // A path that needs escaping stays one argv element in JSON and TOML.
+        for host in ["copilot", "codex"] {
+            let (_, a) = launch_of(host, &config_snippet_arg(host, "/q\"u\\o\nte", Some(A5_VAR)).unwrap());
+            assert_eq!(a[3], "/q\"u\\o\nte", "{host}");
+        }
     }
 }

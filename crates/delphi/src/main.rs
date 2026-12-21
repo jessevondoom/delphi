@@ -1330,23 +1330,13 @@ fn cmd_mcp(args: &[String]) -> i32 {
             }
         };
     }
-    // `--cwd` supplied with no value is supplied-but-empty: invalid, never absent (`specs/062` §3.3.1 Rule 2).
-    let cwd_flag: Option<std::ffi::OsString> = if args.iter().any(|a| a == "--cwd") { Some(flag(args, "--cwd").unwrap_or_default().into()) } else { None };
-    // Read as the operating system gives it: a value that is not valid UTF-8 is refused by detection before any path lookup.
-    let env_dir = std::env::var_os("DELPHI_PROJECT_DIR");
-    // The named source is honoured first: the workspace is resolved from it when it names an existing absolute folder that a workspace
-    // registers; otherwise from the launch folder, and detection then refuses the named source (home layer, source-specific note).
-    // Startup refusals print no folder path.
-    let named = cwd_flag.as_ref().or(env_dir.as_ref()).and_then(|v| v.to_str()).map(PathBuf::from).filter(|p| p.is_absolute()).and_then(|p| std::fs::canonicalize(p).ok()).filter(|p| p.is_dir());
-    let resolved = match named.and_then(|folder| resolve_ws_msg(args, folder, true).ok()) {
-        Some(found) => Ok(found),
-        None => match cwd_for_resolution(args) {
-            Ok(d) => resolve_ws_at("mcp", args, d, true),
-            Err(e) => {
-                eprintln!("delphi mcp: {}", e);
-                Err(2)
-            }
-        },
+    let (cwd_flag, env_dir) = mcp_named_inputs(args);
+    let resolved = match mcp_workspace(args, cwd_flag.as_deref(), env_dir.as_deref()) {
+        Ok(found) => Ok(found),
+        Err(e) => {
+            eprintln!("delphi mcp: {e}");
+            Err(2)
+        }
     };
     match resolved {
         Ok((_, ws)) => delphi_engine::mcp_host::run_with(Some(&ws.dir), cwd_flag.as_deref(), env_dir.as_deref()),
@@ -1357,15 +1347,34 @@ fn cmd_mcp(args: &[String]) -> i32 {
     }
 }
 
-/// The `project:` block of `delphi mcp --check <host>` (spec 062 §3.3.3 Rule 3), from this terminal's folder, `--cwd` and `DELPHI_PROJECT_DIR`.
+/// The named sources of `delphi mcp`, shared by startup and `--check` (spec 062 §3.3.3 Rule 3: no second resolver). `--cwd` supplied with no
+/// value is supplied-but-empty: invalid, never absent (§3.3.1 Rule 2). Both are read as the operating system gives them: a value that is not
+/// valid UTF-8 is refused by detection before any path lookup.
+fn mcp_named_inputs(args: &[String]) -> (Option<std::ffi::OsString>, Option<std::ffi::OsString>) {
+    let cwd_flag = if args.iter().any(|a| a == "--cwd") { Some(flag(args, "--cwd").unwrap_or_default().into()) } else { None };
+    (cwd_flag, std::env::var_os("DELPHI_PROJECT_DIR"))
+}
+
+/// The workspace `delphi mcp` serves from, shared by startup and `--check`. The named source is honoured first: the workspace is resolved from
+/// it when it names an existing absolute folder that a workspace registers; otherwise from the launch folder, and detection then refuses the
+/// named source (home layer, source-specific note). The message carries no folder path.
+fn mcp_workspace(args: &[String], cwd_flag: Option<&std::ffi::OsStr>, env_dir: Option<&std::ffi::OsStr>) -> Result<(PathBuf, home::Workspace), String> {
+    let named = cwd_flag.or(env_dir).and_then(|v| v.to_str()).map(PathBuf::from).filter(|p| p.is_absolute()).and_then(|p| std::fs::canonicalize(p).ok()).filter(|p| p.is_dir());
+    match named.and_then(|folder| resolve_ws_msg(args, folder, true).ok()) {
+        Some(found) => Ok(found),
+        None => resolve_ws_msg(args, cwd_for_resolution(args)?, true),
+    }
+}
+
+/// The `project:` block of `delphi mcp --check <host>` (spec 062 §3.3.3 Rule 3), from this terminal's folder, `--cwd` and `DELPHI_PROJECT_DIR`,
+/// through the inputs and the workspace choice startup uses.
 fn mcp_check_project_lines(args: &[String], host: &str) -> Vec<String> {
-    let Some(ws) = resolve_ws_quiet(args) else { return vec!["project:".into(), "  server: unknown (no workspace found for this folder)".into()] };
+    let (cwd_flag, env_dir) = mcp_named_inputs(args);
+    let Ok((_, ws)) = mcp_workspace(args, cwd_flag.as_deref(), env_dir.as_deref()) else { return vec!["project:".into(), "  server: unknown (no workspace is found, so the server would serve the defaults)".into()] };
     let Ok(launch) = cwd_for_resolution(args) else { return vec!["project:".into(), "  server: unknown (this folder cannot be read)".into()] };
-    let flag_v = flag(args, "--cwd");
-    let env_v = std::env::var("DELPHI_PROJECT_DIR").ok();
     let var = delphi_engine::mcp_hosts::project_arg(host);
     let pass = delphi_engine::mcp_detect::HostPass { var, set_here: var.is_some_and(|v| std::env::var_os(v).is_some()) };
-    delphi_engine::mcp_detect::check_block(&ws, &launch, flag_v.as_deref(), env_v.as_deref(), Some(pass))
+    delphi_engine::mcp_detect::check_block_os(&ws.dir, &launch, cwd_flag.as_deref(), env_dir.as_deref(), Some(pass))
 }
 
 /// The operator's `[host.models.<host>]` from the workspace's config.toml, quietly: no workspace or no table means no mapping. A mapping

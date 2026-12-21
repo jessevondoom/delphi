@@ -103,3 +103,54 @@ fn a5_check_reports_hooks_mismatch() {
     assert!(both(&o).contains(MISMATCH), "{}", both(&o));
     assert_eq!(o.status.code(), plain.status.code());
 }
+
+/// The `server:` line of a `--check` run.
+fn server_line(o: &Output) -> String {
+    both(o).lines().find(|l| l.trim_start().starts_with("server:")).unwrap_or_else(|| panic!("no server line:\n{}", both(o))).trim().to_string()
+}
+
+/// Parity with startup (P1-1): the workspace is chosen from a valid named folder, as `delphi mcp` chooses it, not from the terminal folder.
+#[test]
+fn a5_check_parity_a_project_registered_only_in_workspace_b() {
+    let f = fixture();
+    let base = f.a.parent().unwrap().to_path_buf();
+    let c = base.join("proj-c");
+    std::fs::create_dir_all(&c).unwrap();
+    assert!(Command::new("git").args(["init", "-q"]).current_dir(&c).status().unwrap().success());
+    let o = run(&f, &base, &["init", "--non-interactive", "--workspace", "w2", "--project", c.to_str().unwrap()], &[], false);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let o = run(&f, &base, &["project", "register", c.to_str().unwrap(), "--workspace", "w2"], &[], false);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    // From the (non-git) user folder, with no --workspace: only the named folder can choose the workspace.
+    let by_env = run(&f, &f.user, &["mcp", "--check", "claude-code"], &[("DELPHI_PROJECT_DIR", c.to_str().unwrap())], false);
+    assert_eq!(server_line(&by_env), "server: source env; admission project", "{}", both(&by_env));
+    let by_flag = run(&f, &f.user, &["mcp", "--check", "claude-code", "--cwd", c.to_str().unwrap()], &[], false);
+    assert_eq!(server_line(&by_flag), "server: source flag; admission project", "{}", both(&by_flag));
+    // The launch folder in A (workspace w) with the named folder in w2: the named source still decides, as at startup.
+    let launch_a = run(&f, &f.a, &["mcp", "--check", "claude-code"], &[("DELPHI_PROJECT_DIR", c.to_str().unwrap())], false);
+    assert_eq!(server_line(&launch_a), "server: source env; admission project", "{}", both(&launch_a));
+}
+
+/// Parity with startup (P1-1): a non-UTF-8 `DELPHI_PROJECT_DIR` is a refused named source, never dropped.
+#[test]
+fn a5_check_parity_non_utf8_env_is_refused_not_dropped() {
+    use std::os::unix::ffi::OsStrExt;
+    let f = fixture();
+    let mut bytes = f.b.as_os_str().as_bytes().to_vec();
+    bytes.push(0xFF);
+    let bad = std::ffi::OsStr::from_bytes(&bytes);
+    let mut c = Command::new(DELPHI);
+    c.args(["mcp", "--check", "claude-code", "--workspace", "w", "--home"]).arg(&f.home).current_dir(&f.a).stdin(Stdio::null());
+    c.env("HOME", &f.user).env_remove("DELPHI_WORKSPACE").env_remove("DELPHI_HOME").env("DELPHI_PROJECT_DIR", bad);
+    let o = c.output().unwrap();
+    assert_eq!(server_line(&o), "server: source env; admission home (not_admitted)", "{}", both(&o));
+}
+
+/// Parity with startup (P1-1): a trailing `--cwd` is supplied-but-empty, which is refused, never absent.
+#[test]
+fn a5_check_parity_a_trailing_cwd_is_refused_not_absent() {
+    let f = fixture();
+    let o = run(&f, &f.a, &["mcp", "--check", "claude-code", "--workspace", "w", "--cwd"], &[], false);
+    let line = server_line(&o);
+    assert!(line.starts_with("server: source flag; admission home ("), "{line}\n{}", both(&o));
+}

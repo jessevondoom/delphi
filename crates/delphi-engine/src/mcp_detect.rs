@@ -108,14 +108,20 @@ fn admission_word(a: &Admission) -> String {
 /// The `project:` block of `delphi mcp --check` (spec 062 §3.3.3 Rule 3), as lines. Diagnostic only. It calls [`detect`] (there is no second
 /// resolver) and prints fixed labels and reason codes: never a project name, a project id or a path.
 pub fn check_block(ws_dir: &Path, launch: &Path, flag: Option<&str>, env: Option<&str>, host: Option<HostPass<'_>>) -> Vec<String> {
-    let d = detect(ws_dir, launch, flag, env);
+    check_block_os(ws_dir, launch, flag.map(std::ffi::OsStr::new), env.map(std::ffi::OsStr::new), host)
+}
+
+/// [`check_block`] over the values as the operating system gives them, as [`detect_os`] reads them at startup.
+pub fn check_block_os(ws_dir: &Path, launch: &Path, flag: Option<&std::ffi::OsStr>, env: Option<&std::ffi::OsStr>, host: Option<HostPass<'_>>) -> Vec<String> {
+    let d = detect_os(ws_dir, launch, flag, env);
     let mut out = vec!["project:".to_string()];
     out.push(format!("  server: source {}; admission {}", d.source.label(), admission_word(&d.admission)));
     // Each source ranked below the winner that was supplied, with the code it would get by itself.
     let mut shadowed = Vec::new();
     if flag.is_some() {
         if let Some(e) = env {
-            shadowed.push(format!("env ({})", admission_word(&scope::admit(ws_dir, launch, Candidate::Folder(Path::new(e))))));
+            let own = detect_os(ws_dir, launch, Some(e), None);
+            shadowed.push(format!("env ({})", admission_word(&own.admission)));
         }
     }
     if d.source != Source::Launch {
