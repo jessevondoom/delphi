@@ -1271,7 +1271,7 @@ mod tests {
         assert_eq!(seed.named_sources, vec![id], "read for its title only");
     }
 
-    /// `topic_seed::tests::a_private_record_is_never_a_span`; and AC-12: a record with `claims: []` gives a seed from its answer.
+    /// `topic_seed::tests::a_private_record_is_a_span_the_writer_may_be_denied`; and AC-12: a record with `claims: []` gives a seed from its answer.
     #[test]
     fn a_private_record_is_a_span_the_writer_may_be_denied() {
         let home = tempfile::tempdir().unwrap();
