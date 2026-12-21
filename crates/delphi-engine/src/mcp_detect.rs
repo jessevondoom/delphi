@@ -90,6 +90,63 @@ pub fn detect_os(ws_dir: &Path, launch: &Path, flag: Option<&std::ffi::OsStr>, e
     detect(ws_dir, launch, flag.and_then(|s| s.to_str()), env.and_then(|s| s.to_str()))
 }
 
+/// What `delphi mcp --check` knows about the host's own variable (spec 062 §3.3.3 Rule 3): the variable `project_arg` names, if any, and
+/// whether this terminal has it set. Only the name is ever printed, never a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostPass<'a> {
+    pub var: Option<&'a str>,
+    pub set_here: bool,
+}
+
+fn admission_word(a: &Admission) -> String {
+    match a {
+        Admission::Project(_) => "project".into(),
+        Admission::Home(r) => format!("home ({})", r.code()),
+    }
+}
+
+/// The `project:` block of `delphi mcp --check` (spec 062 §3.3.3 Rule 3), as lines. Diagnostic only. It calls [`detect`] (there is no second
+/// resolver) and prints fixed labels and reason codes: never a project name, a project id or a path.
+pub fn check_block(ws_dir: &Path, launch: &Path, flag: Option<&str>, env: Option<&str>, host: Option<HostPass<'_>>) -> Vec<String> {
+    let d = detect(ws_dir, launch, flag, env);
+    let mut out = vec!["project:".to_string()];
+    out.push(format!("  server: source {}; admission {}", d.source.label(), admission_word(&d.admission)));
+    // Each source ranked below the winner that was supplied, with the code it would get by itself.
+    let mut shadowed = Vec::new();
+    if flag.is_some() {
+        if let Some(e) = env {
+            shadowed.push(format!("env ({})", admission_word(&scope::admit(ws_dir, launch, Candidate::Folder(Path::new(e))))));
+        }
+    }
+    if d.source != Source::Launch {
+        shadowed.push(format!("launch-folder ({})", admission_word(&scope::admit(ws_dir, launch, Candidate::Folder(launch)))));
+    }
+    out.push(format!("  shadowed: {}", if shadowed.is_empty() { "none".to_string() } else { shadowed.join(", ") }));
+    out.push("  roots: decided by the host at start; not checked here".into());
+    out.push("  pointers: not built".into());
+    match host {
+        None => {}
+        Some(HostPass { var: None, .. }) => out.push("  host passes: nothing".into()),
+        Some(HostPass { var: Some(v), set_here }) => {
+            out.push(format!("  host passes: --cwd from ${v} ({} in this terminal)", if set_here { "set" } else { "unset" }));
+            if !set_here {
+                out.push("  host context: unknown here".into());
+            }
+        }
+    }
+    // The hooks resolve the project from their stdin `cwd`: here, this terminal's folder. The `default` project is the home layer's own.
+    let hooks = scope::resolve(ws_dir, launch).project.filter(|p| *p != scope::ProjectId::default_project());
+    let server = match &d.admission {
+        Admission::Project(p) => Some(p.clone()),
+        Admission::Home(_) => None,
+    };
+    out.push(format!("  hooks: {}", if hooks.is_some() { "project" } else { "home" }));
+    if hooks != server {
+        out.push("  mismatch: the hooks and the server would resolve different projects".into());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,5 +318,72 @@ mod tests {
         assert_eq!(d.folder, folder);
         // A refusal carries no folder.
         assert_eq!(scope::admit_checked(&ws, t.path(), Candidate::Folder(t.path())).1, None);
+    }
+
+    const PA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const PB: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    fn block(ws: &Path, launch: &Path, flag: Option<&str>, env: Option<&str>) -> Vec<String> {
+        check_block(ws, launch, flag, env, None)
+    }
+
+    /// AC-A5-3: the block's source and admission are `detect`'s for the same inputs.
+    #[test]
+    fn a5_check_equals_server_resolution() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b, out) = (t.path().join("a"), t.path().join("b"), t.path().join("out"));
+        std::fs::create_dir_all(&out).unwrap();
+        let (_h, ws) = fixture(&[(PA, &a), (PB, &b)]);
+        let (sa, sb, so) = (a.to_str().unwrap(), b.to_str().unwrap(), out.to_str().unwrap());
+        for (launch, flag, env) in [(&a, None, None), (&a, Some(sb), None), (&a, None, Some(sb)), (&a, Some(sa), Some(sb)), (&a, Some(so), None), (&a, None, Some(so)), (&out, None, None), (&a, Some("rel"), None), (&a, Some(so), Some(sa))] {
+            let d = detect(&ws, launch, flag, env);
+            let lines = block(&ws, launch, flag, env);
+            let want = format!("  server: source {}; admission {}", d.source.label(), admission_word(&d.admission));
+            assert!(lines.contains(&want), "{want} in {lines:?}");
+        }
+        // Launch folder in a project; flag beats env; a refused env value gives home with its code and no fall-through.
+        assert!(block(&ws, &a, None, None).contains(&"  server: source launch-folder; admission project".to_string()));
+        let l = block(&ws, &a, Some(sa), Some(sb));
+        assert!(l.contains(&"  server: source flag; admission project".to_string()) && l.contains(&"  shadowed: env (project), launch-folder (project)".to_string()), "{l:?}");
+        let l = block(&ws, &a, None, Some(so));
+        assert!(l.contains(&"  server: source env; admission home (unregistered)".to_string()) && l.contains(&"  shadowed: launch-folder (project)".to_string()), "{l:?}");
+    }
+
+    /// AC-A5-4 (engine part): sentinel names and paths never appear in the block.
+    #[test]
+    fn a5_check_project_block_prints_no_name_or_path() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("SENTINEL_PATH_A"), t.path().join("SENTINEL_PATH_B"));
+        let (_h, ws) = fixture(&[(PA, &a), (PB, &b)]);
+        for (flag, env) in [(None, None), (Some(b.to_str().unwrap()), None), (None, Some(b.to_str().unwrap())), (Some("/SENTINEL_PATH_X"), Some("/SENTINEL_PATH_Y"))] {
+            let text = check_block(&ws, &a, flag, env, Some(HostPass { var: Some("COPILOT_PROJECT_DIR"), set_here: true })).join("\n");
+            for bad in ["SENTINEL", PA, PB, t.path().to_str().unwrap()] {
+                assert!(!text.contains(bad), "{bad} in {text}");
+            }
+        }
+    }
+
+    /// AC-A5-6 (engine part): a hooks folder and a server resolution that differ print the mismatch line.
+    #[test]
+    fn a5_check_reports_hooks_mismatch() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        let (_h, ws) = fixture(&[(PA, &a), (PB, &b)]);
+        let line = "  mismatch: the hooks and the server would resolve different projects";
+        assert!(!block(&ws, &a, None, None).contains(&line.to_string()));
+        assert!(!block(&ws, &a, Some(a.to_str().unwrap()), None).contains(&line.to_string()));
+        assert!(block(&ws, &a, None, Some(b.to_str().unwrap())).contains(&line.to_string()));
+        assert!(block(&ws, &a, Some(b.to_str().unwrap()), None).contains(&line.to_string()));
+    }
+
+    #[test]
+    fn a5_check_host_lines() {
+        let t = tempfile::tempdir().unwrap();
+        let a = t.path().join("a");
+        let (_h, ws) = fixture(&[(PA, &a)]);
+        let l = check_block(&ws, &a, None, None, Some(HostPass { var: None, set_here: false }));
+        assert!(l.contains(&"  host passes: nothing".to_string()) && l.contains(&"  roots: decided by the host at start; not checked here".to_string()) && l.contains(&"  pointers: not built".to_string()));
+        let l = check_block(&ws, &a, None, None, Some(HostPass { var: Some("COPILOT_PROJECT_DIR"), set_here: false }));
+        assert!(l.contains(&"  host passes: --cwd from $COPILOT_PROJECT_DIR (unset in this terminal)".to_string()) && l.contains(&"  host context: unknown here".to_string()), "{l:?}");
     }
 }

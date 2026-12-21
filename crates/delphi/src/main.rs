@@ -1277,6 +1277,10 @@ fn cmd_mcp(args: &[String]) -> i32 {
                     // Spec 106 §12 G6 item 2: read, never written.
                     println!("{host}: status line: {}", connect_cmd::sanitize(&delphi_engine::mcp_check::check_statusline(std::path::Path::new(&home))));
                 }
+                // Spec 062 §3.3.3 Rule 3: the project the server would resolve. Diagnostic only: fixed labels and codes, no name or path; the exit code is unchanged.
+                for l in mcp_check_project_lines(args, host) {
+                    println!("{l}");
+                }
                 if let Some(fix) = c.fix {
                     // Spec 074 §11: a host connected to another source is told to add that one, not this build's own.
                     let source = connect_run::recorded_source(&home::delphi_home(None), host).unwrap_or_default();
@@ -1351,6 +1355,17 @@ fn cmd_mcp(args: &[String]) -> i32 {
             delphi_engine::mcp_host::run(None)
         }
     }
+}
+
+/// The `project:` block of `delphi mcp --check <host>` (spec 062 §3.3.3 Rule 3), from this terminal's folder, `--cwd` and `DELPHI_PROJECT_DIR`.
+fn mcp_check_project_lines(args: &[String], host: &str) -> Vec<String> {
+    let Some(ws) = resolve_ws_quiet(args) else { return vec!["project:".into(), "  server: unknown (no workspace found for this folder)".into()] };
+    let Ok(launch) = cwd_for_resolution(args) else { return vec!["project:".into(), "  server: unknown (this folder cannot be read)".into()] };
+    let flag_v = flag(args, "--cwd");
+    let env_v = std::env::var("DELPHI_PROJECT_DIR").ok();
+    let var = delphi_engine::mcp_hosts::project_arg(host);
+    let pass = delphi_engine::mcp_detect::HostPass { var, set_here: var.is_some_and(|v| std::env::var_os(v).is_some()) };
+    delphi_engine::mcp_detect::check_block(&ws, &launch, flag_v.as_deref(), env_v.as_deref(), Some(pass))
 }
 
 /// The operator's `[host.models.<host>]` from the workspace's config.toml, quietly: no workspace or no table means no mapping. A mapping

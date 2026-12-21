@@ -30,12 +30,50 @@ pub fn config_snippet(host: &str) -> Result<String, String> {
 
 /// As [`config_snippet`], with the command the host runs. `command` must come from [`absolute_command`] or be the bare `delphi`.
 pub fn config_snippet_with(host: &str, command: &str) -> Result<String, String> {
+    config_snippet_arg(host, command, project_arg(host))
+}
+
+/// The variable a host's configuration reads the project folder from (spec 062 §3.3.3 Rule 2), or `None` for today's text. A row is
+/// listed only when a probe under `dev/host-probe/062-a5/` shows it `verified`; every row is unverified, so every answer is `None`.
+pub fn project_arg(host: &str) -> Option<&'static str> {
+    VERIFIED_PROJECT_VARS.iter().find(|(h, _, _)| *h == host).map(|(_, v, _)| *v)
+}
+
+/// The verified rows of spec 062 §3.3.3 Rule 2: `(host, variable, the probe folder that shows it)`. Empty: Claude Code
+/// (`CLAUDE_PROJECT_DIR`) and Copilot CLI (`COPILOT_PROJECT_DIR`) are not verified, and agy has no known variable (OD-A5-3).
+pub const VERIFIED_PROJECT_VARS: &[(&str, &str, &str)] = &[];
+
+/// The wrapper script of spec 062 §3.3.3 Rule 1 for the host variable `var`: a constant. It holds the variable's name and nothing the host
+/// substitutes; `<delphi>` arrives as `$1`, and the variable's value is only ever data to the shell.
+pub fn project_script(var: &str) -> String {
+    debug_assert!(!var.is_empty() && var.bytes().all(|b| b.is_ascii_uppercase() || b == b'_'), "a variable name");
+    format!("case \"${var}\" in /*) exec \"$1\" mcp --cwd \"${var}\" ;; *) exec \"$1\" mcp ;; esac")
+}
+
+/// `"command": ..., "args": [...]` for a JSON host: today's text for `None`, else `/bin/sh -c '<script>' sh <command>`.
+fn json_launch(command: &str, var: Option<&str>) -> String {
+    match var {
+        None => format!("\"command\": \"{command}\", \"args\": [\"mcp\"]"),
+        Some(v) => format!("\"command\": \"/bin/sh\", \"args\": [\"-c\", {}, \"sh\", \"{command}\"]", serde_json::Value::String(project_script(v))),
+    }
+}
+
+/// [`config_snippet_with`] for an explicit variable (`None` is today's text): the writers share this one function.
+pub fn config_snippet_arg(host: &str, command: &str, var: Option<&str>) -> Result<String, String> {
+    let launch = json_launch(command, var);
+    let claude_add = match var {
+        None => format!("{command} mcp"),
+        Some(v) => format!("/bin/sh -c '{}' sh {command}", project_script(v)),
+    };
     Ok(match host {
-        "claude-code" => format!("# .mcp.json in the project, or: claude mcp add {SERVER} -- {command} mcp\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ \"command\": \"{command}\", \"args\": [\"mcp\"] }}\n  }}\n}}\n"),
-        "copilot" => format!("# ~/.copilot/mcp-config.json\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ \"type\": \"local\", \"command\": \"{command}\", \"args\": [\"mcp\"], \"tools\": [\"*\"] }}\n  }}\n}}\n"),
-        "codex" => format!("# ~/.codex/config.toml\n[mcp_servers.{SERVER}]\ncommand = \"{command}\"\nargs = [\"mcp\"]\n"),
-        "agy" => format!("# Antigravity (agy): its MCP settings (not yet verified against a live host; spec 062 Q-5)\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ \"command\": \"{command}\", \"args\": [\"mcp\"] }}\n  }}\n}}\n"),
-        "gemini" => format!("# Gemini CLI: ~/.gemini/settings.json, or `delphi connect gemini` (not verified against a live host; spec 110 §8)\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ \"command\": \"{command}\", \"args\": [\"mcp\"] }}\n  }}\n}}\n"),
+        "claude-code" => format!("# .mcp.json in the project, or: claude mcp add {SERVER} -- {claude_add}\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ {launch} }}\n  }}\n}}\n"),
+        "copilot" => format!("# ~/.copilot/mcp-config.json\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ \"type\": \"local\", {launch}, \"tools\": [\"*\"] }}\n  }}\n}}\n"),
+        "codex" => match var {
+            None => format!("# ~/.codex/config.toml\n[mcp_servers.{SERVER}]\ncommand = \"{command}\"\nargs = [\"mcp\"]\n"),
+            Some(v) => format!("# ~/.codex/config.toml\n[mcp_servers.{SERVER}]\ncommand = \"/bin/sh\"\nargs = [\"-c\", {}, \"sh\", \"{command}\"]\n", serde_json::Value::String(project_script(v))),
+        },
+        "agy" => format!("# Antigravity (agy): its MCP settings (not yet verified against a live host; spec 062 Q-5)\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ {launch} }}\n  }}\n}}\n"),
+        "gemini" => format!("# Gemini CLI: ~/.gemini/settings.json, or `delphi connect gemini` (not verified against a live host; spec 110 §8)\n{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ {launch} }}\n  }}\n}}\n"),
         other => return Err(not_for(other)),
     })
 }
@@ -239,7 +277,14 @@ fn plugin_json(version: &str) -> String {
 pub const PLUGIN_COMMAND: &str = "${HOME}/.local/bin/delphi";
 
 fn plugin_mcp_json() -> String {
-    format!("{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ \"command\": \"{PLUGIN_COMMAND}\", \"args\": [\"mcp\"] }}\n  }}\n}}\n")
+    // The plugin file is shared by Claude Code and Copilot CLI: it carries the wrapper only when both name the same variable (§3.3.3 Rule 2).
+    let var = project_arg("claude-code").filter(|v| project_arg("copilot") == Some(*v));
+    plugin_mcp_json_arg(var)
+}
+
+/// [`plugin_mcp_json`] for an explicit variable.
+pub fn plugin_mcp_json_arg(var: Option<&str>) -> String {
+    format!("{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ {} }}\n  }}\n}}\n", json_launch(PLUGIN_COMMAND, var))
 }
 
 /// The Antigravity (`agy`) native `plugin.json` manifest (`specs/147` §2.4).
@@ -3640,5 +3685,140 @@ mod tests {
         let table: Vec<&str> = card.lines().skip_while(|l| !l.starts_with("role | name")).skip(1).take_while(|l| *l != "</delphi-generated>").collect();
         assert_eq!(table.len(), ms.len(), "no extra row");
         assert!(table.iter().all(|l| decode_row(l).len() == 11), "every row has eleven cells");
+    }
+
+    // ---- Spec 062 §3.3.3 (amendment 062-A5): the project-folder wrapper ----
+
+    /// The constant of Rule 1 with `V` as the host's variable, written out in full so a change to `project_script` shows here.
+    const A5_COPILOT_SCRIPT: &str = "case \"$COPILOT_PROJECT_DIR\" in /*) exec \"$1\" mcp --cwd \"$COPILOT_PROJECT_DIR\" ;; *) exec \"$1\" mcp ;; esac";
+    const A5_VAR: &str = "COPILOT_PROJECT_DIR";
+
+    /// AC-A5-1: no host row is verified, so no writer passes a folder, holds a variable or a literal folder; every verified row cites its probe.
+    #[test]
+    fn a5_config_passes_folder_only_on_verified_hosts() {
+        for host in HOSTS {
+            assert_eq!(project_arg(host).is_some(), VERIFIED_PROJECT_VARS.iter().any(|(h, _, _)| h == host));
+            let text = config_snippet_with(host, "delphi").unwrap();
+            assert_eq!(text, config_snippet_arg(host, "delphi", None).unwrap());
+            assert!(!text.contains("/bin/sh") && !text.contains("--cwd") && !text.contains("PROJECT_DIR"), "{host}: {text}");
+        }
+        let shared = plugin_mcp_json();
+        assert!(!shared.contains("PROJECT_DIR") && !shared.contains("--cwd") && !shared.contains("/bin/sh"), "{shared}");
+        assert!(!agy_plugin_mcp_json().contains("PROJECT_DIR"));
+        for (_, f) in export_files("claude-code", "1.0.0").unwrap().into_iter().chain(export_files("copilot", "1.0.0").unwrap()).chain(export_files("agy", "1.0.0").unwrap()) {
+            assert!(!f.contains("--cwd \"$"), "no wrapper in an unverified host's file");
+        }
+        // With a verified variable the wrapper appears and nothing else carries the variable.
+        for host in ["claude-code", "copilot", "codex", "agy", "gemini"] {
+            let text = config_snippet_arg(host, "/usr/bin/delphi", Some(A5_VAR)).unwrap();
+            assert!(text.contains("/bin/sh"));
+            let json_script = serde_json::Value::String(A5_COPILOT_SCRIPT.into()).to_string();
+            let outside = text.replace(&json_script, "").replace(&format!("'{A5_COPILOT_SCRIPT}'"), "");
+            assert!(!outside.contains(A5_VAR) && !outside.contains("${"), "{host}: {outside}");
+        }
+        let shared = plugin_mcp_json_arg(Some(A5_VAR));
+        assert!(shared.contains("/bin/sh") && !shared.replace(&serde_json::Value::String(A5_COPILOT_SCRIPT.into()).to_string(), "").contains(A5_VAR));
+    }
+
+    /// AC-A5-7 (the rows): each verified row cites a probe folder that exists.
+    #[test]
+    fn a5_verified_rows_cite_probe() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for (host, var, probe) in VERIFIED_PROJECT_VARS {
+            assert!(probe.starts_with("dev/host-probe/062-a5/") && root.join(probe).is_dir(), "{host} {var}: {probe}");
+        }
+    }
+
+    /// The `command` and `args` of the config text a writer produced, for the stub to run as the host would.
+    fn launch_of(host: &str, text: &str) -> (String, Vec<String>) {
+        if host == "codex" {
+            let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).unwrap().to_string();
+            let command: String = serde_json::from_str(&get("command = ")).unwrap();
+            return (command, serde_json::from_str(&get("args = ")).unwrap());
+        }
+        let body: String = text.lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>().join("\n");
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let e = &v["mcpServers"]["delphi"];
+        (e["command"].as_str().unwrap().into(), e["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().into()).collect())
+    }
+
+    /// A stub at a path with a space and a quote that records its argv, NUL separated, to `$A5_OUT`.
+    fn stub(dir: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir.join("a b'c");
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("delphi");
+        std::fs::write(&p, "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done > \"$A5_OUT\"\n").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    /// Run a writer's launch as a host would, with the stub as `<delphi>` and `value` as the variable (`None`: unset). Returns the stub's argv.
+    fn run_launch(command: &str, args: &[String], stub_path: &Path, value: Option<&str>, out: &Path) -> Vec<String> {
+        let _ = std::fs::remove_file(out);
+        let mut cmd = std::process::Command::new(command);
+        // The host delivers the last argument (`<delphi>`) as data: the placeholder is swapped for the stub's real path.
+        let args: Vec<String> = args.iter().map(|a| if a == "STUB" { stub_path.to_str().unwrap().into() } else { a.clone() }).collect();
+        cmd.args(&args).env("A5_OUT", out).env_remove(A5_VAR);
+        if let Some(v) = value {
+            cmd.env(A5_VAR, v);
+        }
+        assert!(cmd.status().unwrap().success());
+        let raw = std::fs::read(out).unwrap();
+        raw.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| String::from_utf8(p.to_vec()).unwrap()).collect()
+    }
+
+    fn writers() -> Vec<(String, String)> {
+        let mut v: Vec<(String, String)> = HOSTS.iter().map(|h| (format!("config {h}"), config_snippet_arg(h, "STUB", Some(A5_VAR)).unwrap())).collect();
+        v.push(("plugin .mcp.json".into(), plugin_mcp_json_arg(Some(A5_VAR)).replace(PLUGIN_COMMAND, "STUB")));
+        v
+    }
+
+    fn launches() -> Vec<(String, String, Vec<String>)> {
+        writers().into_iter().map(|(name, text)| {
+            let host = name.strip_prefix("config ").unwrap_or("claude-code").to_string();
+            let (c, a) = launch_of(&host, &text);
+            (name, c, a)
+        }).collect()
+    }
+
+    /// AC-A5-2: unset, empty or relative runs `delphi mcp` as today; absolute passes `--cwd`.
+    #[test]
+    fn a5_wrapper_unset_var_launches_as_today() {
+        let t = tempfile::tempdir().unwrap();
+        let (stub_path, out) = (stub(t.path()), t.path().join("argv"));
+        for (name, c, a) in launches() {
+            for v in [None, Some(""), Some("relative/dir"), Some("./x")] {
+                assert_eq!(run_launch(&c, &a, &stub_path, v, &out), ["mcp"], "{name} {v:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a5_wrapper_set_var_passes_cwd() {
+        let t = tempfile::tempdir().unwrap();
+        let (stub_path, out) = (stub(t.path()), t.path().join("argv"));
+        for (name, c, a) in launches() {
+            assert_eq!(run_launch(&c, &a, &stub_path, Some("/work/proj"), &out), ["mcp", "--cwd", "/work/proj"], "{name}");
+        }
+    }
+
+    /// AC-A5-8: for every writer the delivered script is byte-equal to the constant, holds no `${V}` or `<delphi>`, and a hostile value is data.
+    #[test]
+    fn a5_wrapper_value_is_data_not_script() {
+        let t = tempfile::tempdir().unwrap();
+        let (stub_path, out) = (stub(t.path()), t.path().join("argv"));
+        let marker = t.path().join("ran");
+        let value = format!("/w o'rk $(touch {m}) ; touch {m} `touch {m}` \"x\"", m = marker.display());
+        assert_eq!(project_script(A5_VAR), A5_COPILOT_SCRIPT);
+        for (name, c, a) in launches() {
+            assert_eq!(c, "/bin/sh", "{name}");
+            assert_eq!((a[0].as_str(), a[1].as_str(), a[2].as_str(), a[3].as_str()), ("-c", A5_COPILOT_SCRIPT, "sh", "STUB"), "{name}: {a:?}");
+            assert!(!a[1].contains("${") && !a[1].contains("STUB") && !a[1].contains("<delphi>") && !a[1].contains('\''), "{name}");
+            assert_eq!(run_launch(&c, &a, &stub_path, Some(&value), &out), ["mcp".to_string(), "--cwd".into(), value.clone()], "{name}");
+            assert!(!marker.exists(), "{name}: the value ran as script");
+        }
+        // The `claude mcp add` comment carries the same constant, single-quoted.
+        assert!(config_snippet_arg("claude-code", "delphi", Some(A5_VAR)).unwrap().contains(&format!("/bin/sh -c '{A5_COPILOT_SCRIPT}' sh delphi")));
     }
 }
