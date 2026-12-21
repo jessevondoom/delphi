@@ -554,7 +554,9 @@ Test that an on-time usable reply serves a call already waiting, and that `list_
 - The shell expands the variable at launch, so the configuration needs no host substitution and holds no folder. An unset, empty or relative value passes nothing, so it can never become a refused named source (§3.3.2 R-9).
 - `<delphi>` is the existing command (`PLUGIN_COMMAND`, `absolute_command`, or agy's `cd && pwd` form).
 - One pure function, `mcp_hosts::project_arg(host) -> Option<&'static str>`, names the variable. Every writer (`--print-config`, `plugin export`, `delphi connect`, the shipped `ecosystem/` files) uses it, and `None` keeps today's text.
+- **The script is a constant.** The configuration text holds the script exactly as above. It never holds `${V}`, `$V` outside the script, or any other form the host itself substitutes before the shell parses it, so a value is only ever data to the shell, never script text. The `<delphi>` part is the same constant per writer as today.
 - A host with no wrapper (Windows) keeps today's configuration.
+- **Fallback is today's behavior.** When the wrapper passes nothing, `DELPHI_PROJECT_DIR` (if the host's environment carries one) and the launch folder are read exactly as today (§3.3.1 Rule 1). This amendment adds no new input on fallback.
 
 **Rule 2. A host is enabled only on a recorded probe.**
 
@@ -567,7 +569,10 @@ Test that an on-time usable reply serves a call already waiting, and that `list_
 A row turns `verified` only when a probe under `dev/host-probe/062-a5/` shows, on that host and version, with redacted fixtures:
 - (a) the variable is in the MCP server's own environment;
 - (b) it names the session's workspace when the host starts in a subfolder and when it starts in the plugin folder's case (§3.3.1 Problem);
-- (c) a host session started inside another one does not inherit the outer session's value (H0.5 11.7 shows that inheritance for a session id).
+- (c) a host session started inside another one does not inherit the outer session's value (H0.5 11.7 shows that inheritance for a session id);
+- (d) for every writer of that host's configuration (`--print-config`, `plugin export`, `delphi connect`, the shipped `ecosystem/` files), the server's final argv, recorded by a stub binary, with `V` set to a value that holds a space, a quote, `$(…)` and `;`. The argv is exactly `mcp --cwd <the value>` and nothing runs.
+
+The plugin artifact is shared across hosts, so the wrapper is written only into a host-specific configuration whose row is `verified`. A shared file keeps today's text until every host that reads it is verified.
 
 A probe that fails (c) leaves the row unverified: a stale `--cwd` outranks a correct launch folder (§3.3.1 Rule 1, source 3 over 5).
 
@@ -579,7 +584,8 @@ A probe that fails (c) leaves the row unverified: a stale `--cwd` outranks a cor
 - **Not knowable here.** Roots: `decided by the host at start; not checked here`. Pointers: `not built` until S13b, and after S13b the user pointer only, since a session pointer needs a session.
 - **What the host passes.** With a host named: `passes --cwd from $V (set|unset in this terminal)` or `passes nothing`, from `project_arg`.
 - **Hooks.** The project the hooks would resolve for this folder (their stdin `cwd`). If it differs from the server's, one line: `mismatch: the hooks and the server would resolve different projects`.
-- **R8.** The project's name is printed only when `inside_an_agent_seat()` is false. Otherwise the block carries only fixed labels and reason codes, and never a name or a path (§3.3.1 R8).
+- **No names or paths.** The `project:` block prints only fixed labels and reason codes, never a project name or a path, wherever it runs. It does not rely on `inside_an_agent_seat()`, which is a heuristic. An operator who wants the name reads it from `delphi projects` (§3.3.1 R8). The existing lines of `--check` are unchanged; any path they already print is outside this amendment.
+- **Host context.** `--check` runs in a terminal, not in the host session, so it cannot see the session's own variable. When `V` is unset in this terminal it prints `host context: unknown here`, not a guess.
 - **The exit code** keeps its meaning (the plugin's state). The `project:` block never changes it.
 - **`--check` enforces nothing.** 001-H2 enforces the run-time agreement (001 §6H.10 item 1).
 
@@ -596,7 +602,8 @@ A probe that fails (c) leaves the row unverified: a stale `--cwd` outranks a cor
 | AC-A5-1 | Every configuration writer passes a folder only for a `verified` row, never holds a literal folder, and never holds an unexpanded host variable outside the wrapper | `a5_config_passes_folder_only_on_verified_hosts` |
 | AC-A5-2 | The wrapper with `V` unset, empty or relative runs `delphi mcp` with today's argv; with `V` absolute it passes `--cwd V` (a stub binary records argv) | `a5_wrapper_unset_var_launches_as_today`, `a5_wrapper_set_var_passes_cwd` |
 | AC-A5-3 | `--check` reports the same source and admission as the server for the same inputs: launch folder in a project; flag beats env; a refused env value gives home with its code and no fall-through | `a5_check_equals_server_resolution` |
-| AC-A5-4 | Inside an agent seat, `--check` prints no project name or path (sentinel names and paths) | `a5_check_in_seat_prints_no_name_or_path` |
+| AC-A5-4 | The `project:` block prints no project name or path, inside a seat or not (sentinel names and paths, stdout and stderr) | `a5_check_project_block_prints_no_name_or_path` |
+| AC-A5-8 | For every writer, a stub binary records argv `mcp --cwd <value>` exactly for a `V` holding a space, a quote, `$(…)` and `;`, and nothing else runs; the configuration text holds no `${V}` | `a5_wrapper_value_is_data_not_script` |
 | AC-A5-5 | The `project:` block never changes the exit code | `a5_check_project_lines_do_not_change_exit_code` |
 | AC-A5-6 | A hooks folder and a server resolution that differ print the `mismatch` line, and the exit code is unchanged | `a5_check_reports_hooks_mismatch` |
 | AC-A5-7 | Every `verified` row cites a probe folder that exists; the golden `tools/list` is unchanged | `a5_verified_rows_cite_probe`, existing golden test |
@@ -609,7 +616,9 @@ A probe that fails (c) leaves the row unverified: a stale `--cwd` outranks a cor
 | OD-A5-2 | Copilot's hooks carry both `COPILOT_PROJECT_DIR` and `CLAUDE_PROJECT_DIR`. Which one? | `COPILOT_PROJECT_DIR`, since the other is Claude's name (H0.5 11.7) |
 | OD-A5-3 | agy has no known variable | Roots and the pointer, until a probe finds one |
 
-**Not verified.** Every host row of Rule 2. Whether `inside_an_agent_seat()` exists on `main` before S13b (§11 names it in S13b). Hours are the architect's estimates.
+**Residual (stated, red-team read 1).** An absolute path is not proof that the session owns that project. A verified host variable that is stale but still names a registered project selects that project. It is still the operator's own project and still passes `scope::admit`, so no authority widens, but a read may come from the wrong project. Probe items (b) and (c) are the guard. 001-H2's run-time agreement refuses messaging on a mismatch; general MCP reads have no such check until the S13b pointer.
+
+**Not verified.** Every host row of Rule 2. Hours are the architect's estimates.
 
 ### 3.4 The toggle
 
@@ -868,7 +877,7 @@ A host session is a server process lifetime (a random 16-hex session ID the MCP 
 
 - **S13a: 65–73 h** (was 16–22). This adds the pure `scope::admit` and its parity test, the held-launch check, the nesting tests, the old-result read path and `scope_revoked`, and `launch_cwd`, the selection rule, the two-stamp result provenance and the per-method table, and Rule 2a (the home-wide session record, the four-file `session_open`/`session_commit` acquisition, `flock` liveness, the fallback window, the ownership mode and generation, the `.hold` binding at Commit, the `ping` and `session_held` probe, the base generation at Commit and the `.open` file, the probe's snapshot and recheck, the owner connection, the reattach thread and `attach_seq`, and `owner_socket` in the attachment and the snapshot), Rule 2b (lazy open), the read-path and write-path split and the filled table. Tests 1–8, 15 (roots part), 16, 23, 24, 26–31, 34, 35, 38–40 and 42–44.
 - **S13b: 110.5–121.5 h** (was 24–32). This adds the counter and lock, the one-record audit, the atomic Undo, the `pin` pairing matrix, the terminal grant, the consent methods, the credential, the epochs and `Remove pin`, the `carrier_profile` field and the doctor warning, the D4 eligibility text, and the home-wide transaction in one v2 file with the `lock_capability` gate, the store move with the cutover directory built from the retired bytes and reconciled, its recovery, the offline `delphi app keys-restore` handoff with the re-upgrade import and their tests, and `pending_audit` with routing, `event_id`, the synchronous append, the id index and replay (about 39 h), the enrollment path with limits (about 5 h), the `commit_spec` action with its full-choice signature and gates (about 5 h) and their tests (about 9 h), moving the six readers (`app_requests.rs:355`, `app_update.rs:605`, `doctor.rs:1039`, `server.rs:1014`, `:1325`, `:1332`) to the v2 file or `transact` (about 3 h) and a test-only writer for the tests that call `save` directly (about 3 h) of spec 120's proposed amendment (PR #1270). Tests 9–14, 15 (pointer part), 17–22, 25, 32, 33, 36, 37 and 41.
-- **S14: 6–9 h** (wrapper and writers 2–3, `--check` block 2–3, tests 2–3). The probe of Rule 2 is about 1 h of operator time per host and is outside these hours.
+- **S14: 6–9 h** (wrapper and writers 2–3, `--check` block 2–3, tests 2–3; AC-A5-8 is included). The probe of Rule 2 is about 1 h of operator time per host and is outside these hours.
 - **Total: about 176–195 h.** The red-team reads of S13a and S13b (about 1 h each) are outside these hours. S13b still splits at the grant boundary. `app_grants.toml` and 138a are changed at the operator's terminal under 094.
 - **062's slice S13b depends on spec 120's proposed amendment (PR #1270) being approved.**
 
