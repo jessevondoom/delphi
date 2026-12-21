@@ -399,43 +399,61 @@ A **generic write tool** is every operation Delphi dispatches that can directly 
 
 **Slices.** None new. A2-S3 (#1325) builds this; its table and witness tests are the A3 mechanism.
 
-## 17. Amendment A3, erratum E1 (draft, 2026-12-21): how a shell-type route is denied
+## 17. Amendment A3, erratum E1 (draft, revision 2, 2026-12-21): Delphi obeys only ratified specs and manifests
 
-**Status: draft**, requested by the operator. The scribe adds the operator's words and the approval line. References #1325 (A2-S3).
+**Status: draft**, requested by the operator. The scribe adds the operator's words and the approval line. References #1325 (A2-S3) and red-team read t_0080.
 
-**Why.** The cross-family `red-team` read of #1325 found a P0: the governed-path guard classified routes at `Registry::run`, not at the production dispatcher. So `run_command`, `shell` and `dispatch_agent` went around it, and `ExecEnv::run` could run a command with no sandbox. A premise check then confirmed the goal: an agent must not rewrite the specs it obeys. It also found that a per-call card for every command that might write would add prompts the operator's tools do not show. This erratum says what "denied" in AC-A3-2 means for a route that runs a command.
+**Why.** Revision 1 restored a governed file after a command had changed it. Red-team read t_0080 found two P0s:
+- Restoring comes too late. The next agent turn or a dispatched child can act on the changed text before the restore, and refusing the result cannot undo that.
+- No fail-closed rule covered every launch path (SafeShell with no sandbox, dispatch children, direct `ExecEnv::run` callers).
 
-**Change.** Effective on approval, this applies only to shell-type routes: `run_command`, `shell`, the commands `dispatch_agent` runs, and anything that runs through `ExecEnv::run`.
+The risk is not a changed file. The risk is Delphi obeying a changed file. So this erratum guards what Delphi obeys.
 
-1. **Sandboxed.** The sandbox spec denies the governed globs (`specs/**`, `missions/**/specs/**`). The write fails with no prompt. The agent gets the error "governed path: use propose_spec".
-2. **No new card.** This erratum adds no card, prompt or approval step in any mode.
-3. **Unsandboxed runs keep their existing approval.** On `main`, an unsandboxed command already needs approval (`crates/delphi-engine/src/tools.rs`, `exec.rs`). No permission mode approves `UnsandboxedExec` on its own: only a ratified allow rule or "allow similar" for the task does. A plainly harmless `SafeShell` line (`specs/061` §4) runs without a card only in `shell-auto` and `mission-auto`. The home records an unsandboxed launch before it runs (`specs/058` §28).
-4. **After-run check.** An unsandboxed shell-type run hashes the governed files before it starts and checks them after it ends. If any governed file changed:
-   - (a) only the files whose contents changed during the run are restored;
-   - (b) a copy of each overwritten version is kept in the home, and the finding names where;
-   - (c) the run's result is refused;
-   - (d) a finding is recorded;
-   - (e) the agent is told why, with the same error as in rule 1.
-5. **Accepted residual.** In an unsandboxed run, another reader can see a changed governed file between the write and the restore. `accept: not-worth-it`. Closing the window needs a sandbox, or a card before every command that might write, and the operator ruled out that card as added hassle. The hosts' own shells have no such guard, so Delphi is not weaker than the host.
+**Change.** Effective on approval:
+
+1. **One ratified read.** Every consumer of Delphi's rules reads governed bytes through one function. The function byte-matches them against the A2 approval ledger (rule 8; the legacy pin for specs approved before it). If the bytes match, they are used as approved. If they do not match, or there is no record, they are shown as an unratified draft. The consumer then uses the approved copy, read by its hash from the ratified revision. If there is no approved copy, only the draft exists and nothing is approved. The consumers are listed below; the builder confirms the exact call sites by code search, and a consumer found later is added to this list in the same pull request:
+   - (a) `specs_show` and `delphi specs compile`;
+   - (b) `get_agent` and the engine's role-manifest loading, for every role (this extends AC-A2-7 from the architect to all roles);
+   - (c) the policy snapshot of §15 rule 3;
+   - (d) the "approved" checks in No Spec, No Build, `forge claim`, lint and preflight.
+
+   This protects which rules Delphi follows. It does not keep the working tree unchanged: agents may still write files.
+2. **Sandbox deny, for the message only.** A sandbox spec still denies the governed globs, so a sandboxed write fails with "governed path: use propose_spec". Safety does not depend on it, and a backend that cannot deny a glob still launches.
+3. **No restore.** A governed file changed by a command is detected after the run and recorded as a finding naming the run, the file and both hashes. It is never overwritten.
+4. **No new card** in any mode. Unsandboxed commands keep the approval they need on `main` (`UnsandboxedExec`; SafeShell rules in `specs/061` §4; the launch record in `specs/058` §28).
+5. **Residuals.**
+   - (i) An approved unsandboxed command runs as the operator and could edit the ledger, the daemon's records or git itself. That is the same power as the operator's own terminal. Proposed `accept: host-parity`; it needs the operator's explicit yes before it is recorded.
+   - (ii) Until A3-E1-S1 is built, a consumer can read a changed governed file before anyone notices. This interim window was accepted by the operator on 2026-12-21, verbatim: "yes, follow your recommendation", answering the orchestrator's proposal that #1325 ship the dispatcher fix and the sandbox deny now, with this window accepted as a recorded interim risk until (b) is built. #1325 records it.
+6. **Out of scope.** `memory/`, and files under `agents/` other than role manifests, are governed under AGENTS.md but are not covered here. They need their own amendment.
 
 ### 17.1 Verification plan (acceptance)
-- **AC-A3-E1-1** (`sandboxed_governed_write_denied_without_prompt`): through the production dispatcher, a sandboxed shell-type route that writes each governed glob fails with "governed path: use propose_spec". No card is raised, and the file is unchanged.
-- **AC-A3-E1-2** (`unsandboxed_governed_change_restored_and_refused`): an approved unsandboxed run that changes a governed file ends with the file restored, the result refused and a finding recorded.
-- **AC-A3-E1-3** (`concurrent_governed_edit_kept_as_copy`): a governed file changed by another writer during the run is restored, and the overwritten version is kept and named in the finding.
-- **AC-A3-E1-4** (`non_governed_shell_write_unaffected`): the same routes write a non-governed path with no denial, restore or finding.
-- **AC-A3-E1-5** (`no_new_card_in_any_mode`): in every permission mode, the cards raised for a shell-type run are the same as on `main` before A2-S3.
+
+Each test runs through the production path of the consumer it names, not a helper.
+
+- **AC-A3-E1-1** (`unratified_spec_edit_shown_as_draft`): a working-tree edit to an approved spec is shown by `specs_show` and compile as an unratified draft. The approved bytes stay what is served as approved. No "approved" check counts the edit.
+- **AC-A3-E1-2** (`unratified_manifest_edit_changes_no_role`): an edit to any role's `AGENT.md` changes neither what `get_agent` serves, nor what the engine loads for that role, nor the policy snapshot, until it is ratified.
+- **AC-A3-E1-3** (`command_governed_change_recorded_not_restored`): a command that changes a governed file leaves the file as written. A finding is recorded with both hashes.
+- **AC-A3-E1-4** (`no_new_card_in_any_mode`): in every permission mode, the cards raised for a shell-type run are the same as on `main` before this erratum.
+- **AC-A3-E1-5** (`ratified_read_witness_per_consumer`): every consumer in rule 1 has a witness. A changed governed file is placed under each launch path (sandboxed, unsandboxed, SafeShell, a dispatched child, a direct `ExecEnv::run` caller). The consumer still serves the ratified bytes. The signal checked is the consumer's served hash, not a command's exit code.
+- **AC-A3-E1-6** (`sandbox_governed_write_message`): a sandboxed governed write fails with the rule 2 message.
 
 ### 17.2 Simpler alternatives considered
 
-- **A card before every unsandboxed command that might write.** Rejected: it guesses which commands write, and it would prompt where the operator's own tools do not.
-- **Only a git backstop** (governed paths change through PRs and the merge gate). Rejected: the next agent turn reads the file from disk long before a PR or merge gate sees it.
-- **Dropping the guard on shell-type routes.** Rejected: an agent could then rewrite the specs it obeys, which is self-approval, and §16 already counts any route that can change these files as a writer to deny.
+- **Restore after the run (revision 1).** Rejected: too late, because a reader can act on the change first.
+- **A card before every command that might write.** Rejected: it adds prompts the operator's own tools do not show, and it guesses which commands write.
+- **Drop the guard on shell commands.** Rejected: an agent could change the rules it obeys, which is self-approval.
+- **A git backstop only.** Rejected: Delphi reads the working tree long before any merge gate.
+- **A verified write boundary on every backend (t_0080 option a).** Not chosen: it costs more, refuses launches on hosts without a sandbox, and leaves residual (i) anyway.
 
-**What this does not change.** AC-A3-1 and AC-A3-3, the overlap table and the three route classes all stand. So does the requirement that every route is classified at the production dispatcher. Generic write tools other than shell-type routes are still denied before the write. The governed globs are not widened. Unsandboxed approval rules are not changed.
+**What this does not change.** AC-A3-1 and AC-A3-3, the overlap table and the three route classes all stand. So does classification of every route at the production dispatcher. So do the A2 ledger, `propose_spec` and the approval flow.
+
+**Slices.**
+- **A2-S3 (#1325):** the dispatcher classification and the sandbox deny (rule 2) only.
+- **A3-E1-S1** (new, after A2-S4; 14 to 20 h): the ratified read, the consumers of rule 1, the finding of rule 3, and AC-A3-E1-1 to 5.
 
 **Not verified.**
-- That every sandbox backend Delphi uses can deny a glob such as `missions/**/specs/**`.
-- That hashing the governed files before and after a run is fast enough on a large mission tree.
-- That `dispatch_agent` commands run through `ExecEnv::run` on every path.
-
-**Slices.** None new. A2-S3 (#1325) builds rules 1 to 4 and AC-A3-E1-1 to 5 with its dispatcher fix, adding about 2 to 3 hours.
+- The exact call sites of each consumer; the list comes from the spec, not from a code search.
+- That every sandbox backend can deny `missions/**/specs/**`.
+- That the ratified revision can be read by hash fast enough for every `get_agent` call.
+- That the ledger designed in A2-S4 covers role manifests as well as specs. If it does not, A3-E1-S1 adds manifest rows.
+- The 14 to 20 hour estimate.

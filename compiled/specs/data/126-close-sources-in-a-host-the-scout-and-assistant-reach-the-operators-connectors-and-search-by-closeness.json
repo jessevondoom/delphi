@@ -174,17 +174,17 @@
       "level": 2,
       "line": 402,
       "number": "17",
-      "title": "Amendment A3, erratum E1 (draft, 2026-12-21): how a shell-type route is denied"
+      "title": "Amendment A3, erratum E1 (draft, revision 2, 2026-12-21): Delphi obeys only ratified specs and manifests"
     },
     {
       "level": 3,
-      "line": 421,
+      "line": 429,
       "number": "17.1",
       "title": "Verification plan (acceptance)"
     },
     {
       "level": 3,
-      "line": 428,
+      "line": 440,
       "number": "17.2",
       "title": "Simpler alternatives considered"
     }
@@ -192,7 +192,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "0cfbc6aab3a998ba05e4ca4303f462a3ccd27d34613dfb0fd3768d8aaecb4a34"
+    "sha256": "e1c7210f3d601be7ebc27e3967fe2a9135e3f9913cb8259e7beab000c71b1e11"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +205,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "0cfbc6aab3a998ba05e4ca4303f462a3ccd27d34613dfb0fd3768d8aaecb4a34",
+    "sha256": "e1c7210f3d601be7ebc27e3967fe2a9135e3f9913cb8259e7beab000c71b1e11",
     "word": "approved"
   },
   "spec": {
