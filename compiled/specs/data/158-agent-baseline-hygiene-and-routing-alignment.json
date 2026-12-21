@@ -6,104 +6,92 @@
       "level": 1,
       "line": 14,
       "number": null,
-      "title": "Spec 158: Agent Baseline Hygiene, Model Routing Alignment & Manifest Drift Cleanup (Wave 1)"
+      "title": "Spec 158: Agent baseline hygiene"
     },
     {
       "level": 2,
       "line": 18,
       "number": "1",
-      "title": "Scope & Objectives"
+      "title": "Scope"
     },
     {
       "level": 3,
-      "line": 22,
+      "line": 26,
       "number": null,
-      "title": "Non-Goals"
+      "title": "Non-goals"
     },
     {
       "level": 2,
-      "line": 25,
+      "line": 33,
       "number": "2",
+      "title": "Premises"
+    },
+    {
+      "level": 2,
+      "line": 50,
+      "number": "3",
       "title": "Requirements"
     },
     {
       "level": 3,
-      "line": 27,
-      "number": "2.1",
-      "title": "`model_classes.toml` Role Alignment"
+      "line": 52,
+      "number": "3.1",
+      "title": "W1-S1: routing matches manifests"
     },
     {
       "level": 3,
-      "line": 38,
-      "number": "2.2",
-      "title": "Manifest & Skill Drift Fixes"
+      "line": 75,
+      "number": "3.2",
+      "title": "W1-S2: manifest and catalog drift"
     },
     {
       "level": 3,
-      "line": 43,
-      "number": "2.3",
-      "title": "Context Docs & `$DELPHI_HOME` Orphan Cleanup"
-    },
-    {
-      "level": 3,
-      "line": 47,
-      "number": "2.4",
-      "title": "Pulled-Forward High-Leverage Improvements (Low-Risk, Existing Primitives)"
+      "line": 95,
+      "number": "3.3",
+      "title": "W1-S3: retired role detection"
     },
     {
       "level": 2,
-      "line": 55,
-      "number": "3",
+      "line": 105,
+      "number": "4",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 65,
-      "number": "4",
-      "title": "Acceptance Criteria & Verification"
+      "line": 115,
+      "number": "5",
+      "title": "Simpler alternatives considered"
     },
     {
       "level": 2,
-      "line": 76,
-      "number": "5",
-      "title": "Premise Check & Simpler Alternative Considered"
+      "line": 129,
+      "number": "6",
+      "title": "Verification plan"
     },
     {
-      "level": 3,
-      "line": 78,
-      "number": null,
-      "title": "Premise Check"
-    },
-    {
-      "level": 3,
-      "line": 83,
-      "number": null,
-      "title": "Simpler Alternative Considered"
-    },
-    {
-      "level": 3,
-      "line": 87,
-      "number": null,
-      "title": "Verification Plan"
+      "level": 2,
+      "line": 146,
+      "number": "7",
+      "title": "Deferred to a later spec"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/158-agent-baseline-hygiene-and-routing-alignment.md",
-    "sha256": "1c06c0ce63a7f802ac5ba41a5bccba7ef4b19a57aeff16fd6f4c0ef1c37f7678"
+    "sha256": "7636a9034441fc1bbde825834db9da2b1b2f95a3c4635589007cc6bf5825e9ab"
   },
   "source_status_at_hash": {
     "line": {
       "kind": "quote",
       "span": {
-        "end": 178,
+        "end": 193,
         "end_line": 6,
         "line": 6,
-        "start": 165
+        "start": 180
       },
       "text": "status: draft"
     },
-    "sha256": "1c06c0ce63a7f802ac5ba41a5bccba7ef4b19a57aeff16fd6f4c0ef1c37f7678",
+    "sha256": "7636a9034441fc1bbde825834db9da2b1b2f95a3c4635589007cc6bf5825e9ab",
     "word": "draft"
   },
   "spec": {
@@ -113,16 +101,16 @@
     "superseded_by": null,
     "supersedes": null,
     "tier": 0,
-    "title": "158: Agent Baseline Hygiene, Model Routing Alignment & Manifest Drift Cleanup (Wave 1)"
+    "title": "158: Agent baseline hygiene: routing matches manifests, one manifest narrowed, retired roles detected"
   },
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1016,
+      "end": 753,
       "end_line": 20,
       "line": 20,
-      "start": 608
+      "start": 584
     },
-    "text": "Close the verified baseline drift across `agents/*/AGENT.md`, `crates/delphi-engine/src/model_classes.toml`, `skills/CATALOG.md`, `context/model-capabilities.md`, `context/model-selection-evidence.md`, and `$DELPHI_HOME` ratified role manifests so every built-in role routes to its intended model class, holds an accurate write/skill scope, and has no orphaned roster entries before org bundles layer on top."
+    "text": "This spec fixes drift between files that should agree. It adds no capability, grants no new path or skill, and changes no validator or check output. It has three slices:"
   }
 }
