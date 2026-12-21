@@ -3,7 +3,8 @@ id: spec-158
 title: "158: Agent baseline hygiene: routing matches manifests, one manifest narrowed, retired roles detected"
 author: architect
 timestamp: "2026-12-21T03:18:00Z"
-status: draft
+status: approved
+approved_by: operator (2026-12-21)  # at 2bd754690 (plus a one-word table-header lint fix in the approval commit), PR #1396, with the Council waiver, "i approve erratum 126-A3-E2 at 70190aba2 and spec 158 at 2bd754690, both with the Council waiver, merge 1404 and 1396 when ready"
 release: "0.7.6"
 source_type: internal_generated
 confidence: medium
@@ -131,7 +132,7 @@ The slices are independent. Each branches from `origin/main` after this spec mer
 
 Every slice runs the three repository gates (`AGENTS.md`). In addition:
 
-| Slice | Criterion | Test |
+| For slice | Criterion | Test |
 | :-- | :-- | :-- |
 | S1 | Every registry role, read from `agents/*/AGENT.md`, satisfies the §3.1 rule | `cargo test -p delphi-engine model_classes` (fails naming the role) |
 | S1 | Actual selection: with a fixture candidate set holding one model per class, the selector picks each role's `preferred` class | same, calling the real selection function |
