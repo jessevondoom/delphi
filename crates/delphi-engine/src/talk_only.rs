@@ -26,7 +26,7 @@
 use crate::approval::{Resolution, Tier as ApprovalTier};
 use crate::engine::{Asker, Engine, Status};
 use crate::handoff::HandoffEnvelope;
-use crate::launch_payload::{DeliphiObjective, Display, DisplayNote, DisplayParts, OperatorWords, Payload, PayloadBuilder, PointerId, RoleName};
+use crate::launch_payload::{DeliphiObjective, Display, DisplayNote, DisplayParts, OperatorWords, Payload, PayloadBuilder, PointerId, RoleName, SourceName};
 use crate::mission::{EngineError, MissionState};
 use crate::turn_retrieval::{Held, ACTING_THRESHOLD};
 use crate::workspace::AgentManifest;
@@ -132,6 +132,17 @@ const READING_EXECUTE: [&str; 9] = ["ast-search", "daemon-fetch", "dependency-au
 /// Where a role may write and still count as reading (OD-4): taint-marked local notes and drafts under `missions/` and `context/`.
 /// Any other write (a worktree, `skills/`, `specs/` or a path not listed) acts.
 const NOTE_WRITES: [&str; 2] = ["missions/", "context/"];
+
+/// A readable name for a source the card lists (OD-5, display only; the caller makes it inert with `SourceName`): the heading it sits
+/// under and its file name, from the index's own record, never from the passage text.
+fn source_label(h: &crate::kb::Hit) -> String {
+    let file = h.rel_path.rsplit('/').next().unwrap_or(&h.rel_path);
+    if h.heading_path.trim().is_empty() {
+        file.to_string()
+    } else {
+        format!("{file} › {}", h.heading_path)
+    }
+}
 
 /// The scope of a role, from its manifest: it reads only when every write is a local note or draft ([`NOTE_WRITES`]) and every
 /// execute scope only reads ([`READING_EXECUTE`]); anything else acts.
@@ -382,8 +393,7 @@ impl Engine {
             let child_manifest = self.ws.load_manifest(&ask.role)?;
             let scope = scope_of(&child_manifest);
             // E3-1: the exact child plan, including the tier it starts at, is judged before any card, and the card names that plan's hash.
-            // The plan the operator's yes starts is the one at their trust (L5); with no card it is the one at the turn's own tier. It is
-            // built the way the child's own start builds it (`plan_of_child`), so the start refuses on any difference.
+            // The plan is built the way the child's own start builds it (`plan_of_child`), so the start refuses on any difference.
             let Some(payload) = child_payload(&ask.role, &handoff_objective, &ask.objective, &pointers, &read_below, below) else {
                 notes.push(format!("(The dispatch of `{}` was not valid: its role or a pointer is not Delphi's.)", ask.role));
                 continue;
@@ -403,13 +413,29 @@ impl Engine {
                 notes.push(format!("(The dispatch of `{}` was refused: the launch needs {} that this carrier or mode does not permit.)", ask.role, grants.join(", ")));
                 continue;
             }
-            let needs_card = matches!(decided, crate::plan::Decision::Card { .. }) || scope == Scope::Acts;
-            let carded = below && needs_card;
-            let plan = if carded { self.plan_of_child(m, task_id, 1, &child, &child_manifest, None, Tier::L5).await? } else { base };
-            // Where the child starts: the turn's own tier, unless the operator's yes raises it to their trust.
+            // §24.20.5 (E7, A12-S5 part 2): the card follows `decide(plan)` alone, decided on the plan's own start tier. R5's second trigger
+            // (`scope == Scope::Acts`) and its raise to `L5` on yes are removed: the child starts at `min(plan tier, turn ceiling)`, which is
+            // the plan's start tier, with or without a card (§24.20.2 items 1 and 3). `scope` is kept for display only.
+            let carded = base.start_tier() < ACTING_THRESHOLD && matches!(decided, crate::plan::Decision::Card { .. });
+            // §24.20.2 item 10: a plan that cannot launch at its start tier gets the refusal line, before any card. This is the one launch
+            // gate (`plan::launch_gate`), run before the card and the start, so a card is never shown for a launch that would then be refused.
+            if let Err(why) = crate::plan::launch_gate(&base) {
+                notes.push(format!("(The dispatch of `{}` was not started: {why}.)", ask.role));
+                continue;
+            }
+            let plan = base;
+            // Where the child starts: the plan's own tier, never raised by a yes.
             let start = if carded {
-                // The display block: the reader's note apart, labelled "shown to you, not sent to the child" (P0-2(b), (c)).
-                let display = Display::new(&payload, DisplayParts { scope: scope.as_str().into(), start_tier: plan.start_tier(), note: below.then_some(DisplayNote::new(&ask.objective)), sources: read_below.iter().map(|id| (id.clone(), None, span.ceiling())).collect(), grants: Vec::new() });
+                // The display block: the reader's note apart, labelled "shown to you, not sent to the child" (P0-2(b), (c)). It names the grants
+                // that caused the card and each below-threshold source in readable words (AC-E7-3; display only, never in a prompt).
+                let sources: Vec<(String, Option<SourceName>, Tier)> = read_below
+                    .iter()
+                    .map(|id| match held.iter().find(|h| &h.id == id) {
+                        Some(h) => (id.clone(), h.hit.as_ref().map(source_label).map(|l| SourceName::untrusted(&l)), h.tier),
+                        None => (id.clone(), (id == TURNS_ID).then(|| SourceName::untrusted("this conversation")), span.ceiling()),
+                    })
+                    .collect();
+                let display = Display::new(&payload, DisplayParts { scope: scope.as_str().into(), start_tier: plan.start_tier(), note: below.then_some(DisplayNote::new(&ask.objective)), sources, grants: plan.off_list() });
                 let payload = json!({"tool": "dispatch_agent", "role": ask.role, "objective": objective, "display": display.to_value(), "scope": scope.as_str(), "plan_hash": plan.hash(), "grant_set_hash": plan.grant_set_hash(), "start_tier": plan.start_tier().as_str(), "sources": read_below, "ceiling": span.ceiling().as_str()});
                 let summary = format!("dispatch `{}` ({}) from an orchestrator turn that read below the acting threshold", ask.role, scope.as_str());
                 let who = Asker { m, task_id, span_id: &span_id, role: ROLE };
@@ -432,7 +458,7 @@ impl Engine {
                     }
                 }
             } else {
-                span.ceiling()
+                plan.start_tier()
             };
             let parent = Span::with_ceiling(&span_id, start);
             m.append(ev("talk_only.dispatch", json!({"role": ask.role, "scope": scope.as_str(), "start": start.as_str(), "approved": carded, "plan_hash": plan.hash(), "pointers": pointers}))).await?;

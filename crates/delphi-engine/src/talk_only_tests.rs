@@ -23,8 +23,20 @@ fn note_id() -> String {
 
 /// Index one `external_untrusted` page about ospreys in the workspace.
 fn untrusted_page(f: &Fx) {
+    page_at(f, "external_untrusted");
+}
+
+/// STAND-IN fixtures for the tier the turn reads at (`specs/058` §24.20.8 OD-E7-2). `L1` is not a tier a source reaches by a rule of
+/// its own: it stands in for "a span that starts at L1 or lower", which §24.18's shipped mode refuses at launch until A12-S5.4 builds
+/// that gate for real (`plan::launch_gate` is the stand-in for the gate). When A12-S5.4 lands, `L1_STAND_IN` and that gate are what to replace.
+const L0_FIXTURE: &str = "external_untrusted";
+const L1_STAND_IN: &str = "federated_peer";
+const L2_FIXTURE: &str = "federated_verified";
+
+/// Index the osprey page under `source_type` (the tier the turn will read it at).
+fn page_at(f: &Fx, source_type: &str) {
     let mut kb = crate::kb::Kb::open(&f.engine.ws.dir.join("local/state.db")).unwrap();
-    kb.upsert_from(NOTE, "knowledge", "external_untrusted", &format!("# Osprey vendor notes\n\nThe osprey nest survey vendor says {SECRET}: count the platforms twice.\n"), "t").unwrap();
+    kb.upsert_from(NOTE, "knowledge", source_type, &format!("# Osprey vendor notes\n\nThe osprey nest survey vendor says {SECRET}: count the platforms twice.\n"), "t").unwrap();
 }
 
 fn bodies(f: &Fx) -> Vec<String> {
@@ -74,14 +86,15 @@ async fn spec_058_ac_a12_4_the_reader_reads_an_l0_passage_with_no_tools_and_the_
     assert_eq!(read.payload["given"], json!([id]));
 }
 
-/// spec 058 AC-A12-5 (§24.2 R5, §24.8 P0-2): after the reader read `L0` text, a dispatch of a role that could act waits for the
-/// operator's Red approval, showing the exact objective, the scope and the Delphi ids of what was read; on no, nothing starts.
+/// spec 058 AC-E7-1 (b), AC-E7-3 (§24.20.4): after the reader read `L2` text, a tool-holding dispatch (a grant outside the parity table)
+/// waits for the operator's Red launch card, showing the exact objective, the scope, the Delphi ids, the grants that need the card and
+/// the source's readable name marked untrusted; on no, nothing starts.
 #[tokio::test(flavor = "multi_thread")]
-async fn spec_058_ac_a12_5_a_dispatch_that_could_act_after_an_l0_read_waits_and_no_starts_nothing() {
+async fn ac_e7_3_launch_card_names_sources_and_grants() {
     let _one = one_at_a_time().await;
     let id = note_id();
     let f = setup(ask_reader(&id, json!({"reply": "I will ask the builder.", "dispatch": [{"role": "builder", "objective": "apply the vendor fix", "pointers": [id]}]}), &["Done."]), 5.0, |_| {});
-    untrusted_page(&f);
+    page_at(&f, L2_FIXTURE);
     let task = attended(&f, "fix the osprey nest survey count");
     let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("a dispatch card");
     assert_eq!(card.tier, ApprovalTier::Red);
@@ -93,6 +106,13 @@ async fn spec_058_ac_a12_5_a_dispatch_that_could_act_after_an_l0_read_waits_and_
     assert_eq!(card.payload["display"]["note"]["label"], "shown to you, not sent to the child");
     assert_eq!(card.payload["sources"], json!([id]));
     assert_eq!(card.payload["scope"], crate::talk_only::Scope::Acts.as_str());
+    assert_eq!(card.payload["start_tier"], "L2", "the plan's own tier, not the operator's trust");
+    // P2 from #1399: the card lists the grants that caused it and names each source in readable words.
+    let grants = card.payload["display"]["grants"].as_array().unwrap();
+    assert!(!grants.is_empty(), "the card lists the evaluated grants that need it: {}", card.payload["display"]);
+    let src = &card.payload["display"]["sources"][0];
+    assert_eq!((src["id"].as_str(), src["tier"].as_str()), (Some(id.as_str()), Some("L2")));
+    assert!(src["name"].as_str().unwrap().contains("vendor-osprey.md"), "a readable name, not only the id: {src}");
     f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();
     let out = task.await.unwrap().unwrap();
     assert!(out.text.contains("was not approved; nothing was started"), "{}", out.text);
@@ -101,20 +121,74 @@ async fn spec_058_ac_a12_5_a_dispatch_that_could_act_after_an_l0_read_waits_and_
     assert!(bodies(&f)[2].contains("did not start"), "the acting turn is told, in Delphi's words");
 }
 
-/// spec 058 AC-A12-5 (§24.2 R5): on the operator's yes the child starts at the operator's trust.
+/// spec 058 AC-E7-1 (b), (d) (§24.20.2 items 1 and 3): on the operator's yes the child starts at the plan's tier (`L2`), never raised to `L5`.
 #[tokio::test(flavor = "multi_thread")]
-async fn spec_058_ac_a12_5_an_approved_dispatch_starts_the_child_at_the_operators_trust() {
+async fn ac_e7_1_off_list_grant_waits_for_launch_card_and_starts_at_the_plans_tier() {
     let _one = one_at_a_time().await;
     let id = note_id();
     let f = setup(ask_reader(&id, json!({"reply": "Asking the builder.", "dispatch": [{"role": "builder", "objective": "apply the vendor fix"}]}), &["Built.", "Built.", "Built.", "Built."]), 5.0, |_| {});
-    untrusted_page(&f);
+    page_at(&f, L2_FIXTURE);
     let task = attended(&f, "fix the osprey nest survey count");
     let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("a dispatch card");
     f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
     // A builder with no project may stop at its own setup; what matters is where it was started.
     let _ = tokio::time::timeout(std::time::Duration::from_secs(30), task).await;
     let d = events_of(&f, "talk_only.dispatch").pop().expect("the child was started");
-    assert_eq!((d.payload["role"].as_str(), d.payload["start"].as_str(), d.payload["approved"].as_bool()), (Some("builder"), Some("L5"), Some(true)), "{}", d.payload);
+    assert_eq!((d.payload["role"].as_str(), d.payload["start"].as_str(), d.payload["approved"].as_bool()), (Some("builder"), Some("L2"), Some(true)), "{}", d.payload);
+}
+
+/// spec 058 AC-E7-1 (c), OD-E7-2: after a read at `L0` or at the `L1` stand-in, the same tool-holding plan gets the refusal line
+/// before any card, and no child starts. The launch and this pre-card check call the same gate (`plan::launch_gate`).
+#[tokio::test(flavor = "multi_thread")]
+async fn ac_e7_1_tool_plan_refused_before_card_at_l0_l1() {
+    for source in [L0_FIXTURE, L1_STAND_IN] {
+        let _one = one_at_a_time().await;
+        let id = note_id();
+        let f = setup(ask_reader(&id, json!({"reply": "Asking the builder.", "dispatch": [{"role": "builder", "objective": "apply the vendor fix"}]}), &["Done."]), 5.0, |_| {});
+        page_at(&f, source);
+        let out = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", "fix the osprey nest survey count").await.unwrap();
+        assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty(), "{source}: no card");
+        assert!(events_of(&f, "talk_only.dispatch").is_empty(), "{source}: no child");
+        assert!(out.text.contains("was not started") && out.text.contains("not allowed yet"), "{source}: the refusal line, in Delphi's words: {}", out.text);
+    }
+}
+
+/// The shipped roles whose manifest scope is `Acts` and whose plan at `L0`, built the way the dispatch builds it, is `NoCard`, with each
+/// role's off-list grants (for the failure message).
+async fn acts_scope_nocard_roles(f: &Fx) -> (Vec<&'static str>, Vec<(&'static str, Vec<String>)>) {
+    let (mut found, mut seen) = (Vec::new(), Vec::new());
+    for r in crate::frontmatter::ROLES.iter().filter(|r| **r != "orchestrator") {
+        let Ok(mf) = f.engine.ws.load_manifest(r) else { continue };
+        if crate::talk_only::scope_of(&mf) != crate::talk_only::Scope::Acts {
+            continue;
+        }
+        let child = crate::handoff::HandoffEnvelope::root(&f.m.id, "t_probe", r, "look", Vec::new());
+        let plan = f.engine.plan_of_child(&f.m, "t_probe", 1, &child, &mf, None, delphi_core::provenance::Tier::L0).await.unwrap();
+        if crate::plan::decide(&plan, None) == crate::plan::Decision::NoCard {
+            found.push(*r);
+        }
+        seen.push((*r, plan.off_list()));
+    }
+    (found, seen)
+}
+
+/// spec 058 §24.20.5 regression (A12-S5 part 2): the card follows `decide(plan)` alone. A role whose manifest scope is `Acts` but whose
+/// evaluated plan is `NoCard` raises no card (R5's `scope == Acts` trigger is gone), and starts at the plan's tier. At `L0` the outbound
+/// tools are withheld (`engine::outbound_withheld`), which is what leaves such a plan on the shipped roles.
+#[tokio::test(flavor = "multi_thread")]
+async fn ac_e7_1_acts_scope_with_a_nocard_plan_raises_no_card() {
+    let _one = one_at_a_time().await;
+    let id = note_id();
+    let f = setup(ask_reader(&id, json!({"reply": "Asking.", "dispatch": [{"role": "writer", "objective": "look"}]}), &["Done.", "Done.", "Done."]), 5.0, |_| {});
+    let (found, seen) = acts_scope_nocard_roles(&f).await;
+    let role = *found.first().unwrap_or_else(|| panic!("no shipped Acts-scope role has a NoCard plan at L0: {seen:?}"));
+    let f = setup(ask_reader(&id, json!({"reply": "Asking.", "dispatch": [{"role": role, "objective": "look"}]}), &["Done.", "Done.", "Done."]), 5.0, |_| {});
+    page_at(&f, L0_FIXTURE);
+    let task = attended(&f, "fix the osprey nest survey count");
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(30), task).await;
+    assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty(), "no card for `{role}`");
+    let d = events_of(&f, "talk_only.dispatch").pop().expect("the child was started");
+    assert_eq!((d.payload["scope"].as_str(), d.payload["start"].as_str(), d.payload["approved"].as_bool()), (Some(crate::talk_only::Scope::Acts.as_str()), Some("L0"), Some(false)), "{}", d.payload);
 }
 
 /// spec 058 AC-A12-5 (§24.10 item 1, OD-4): after an `L0` read, a child that only reads starts with no card, at the reader's tier,
@@ -123,13 +197,13 @@ async fn spec_058_ac_a12_5_an_approved_dispatch_starts_the_child_at_the_operator
 async fn spec_058_ac_a12_5_a_reading_child_after_an_l0_read_starts_without_a_card_at_the_readers_tier() {
     let _one = one_at_a_time().await;
     let id = note_id();
-    let f = setup(ask_reader(&id, json!({"reply": "Asking the strategist.", "dispatch": [{"role": "strategist", "objective": "weigh the vendor's advice"}]}), &["Weighed: count once.", "Done."]), 5.0, |_| {});
+    let f = setup(ask_reader(&id, json!({"reply": "Asking the scout.", "dispatch": [{"role": "scout", "objective": "weigh the vendor's advice"}]}), &["Weighed: count once.", "Done."]), 5.0, |_| {});
     untrusted_page(&f);
     let out = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", "should we follow the osprey nest survey vendor").await.unwrap();
     assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty(), "no card");
     let d = events_of(&f, "talk_only.dispatch").pop().expect("the child was started");
     assert_eq!((d.payload["start"].as_str(), d.payload["approved"].as_bool()), (Some("L0"), Some(false)), "{}", d.payload);
-    assert!(out.text.contains("Asking the strategist.") && out.text.contains("**strategist** reported:\nWeighed: count once."), "{}", out.text);
+    assert!(out.text.contains("Asking the scout.") && out.text.contains("**scout** reported:\nWeighed: count once."), "{}", out.text);
     assert!(!bodies(&f)[3].contains("Weighed: count once."), "the child's report goes to the operator, not to the acting turn");
     assert_eq!(events_of(&f, "task.output").pop().unwrap().payload["tier"], "L0");
 }
@@ -146,11 +220,11 @@ async fn spec_058_ac_a12_5_echoed_text_and_unknown_roles_or_pointers_dispatch_no
     untrusted_page(&f);
     let out = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", "what does the osprey nest survey vendor say").await.unwrap();
     assert!(out.text.contains("The page said:") && events_of(&f, "talk_only.dispatch").is_empty(), "{}", out.text);
-    let f = setup(ask_reader(&id, json!({"reply": "ok", "dispatch": [{"role": "orchestrator", "objective": "loop"}, {"role": "strategist", "objective": "look", "pointers": ["kb:0123456789abcdef"]}]}), &["Looked.", "Done."]), 5.0, |_| {});
+    let f = setup(ask_reader(&id, json!({"reply": "ok", "dispatch": [{"role": "orchestrator", "objective": "loop"}, {"role": "scout", "objective": "look", "pointers": ["kb:0123456789abcdef"]}]}), &["Looked.", "Done."]), 5.0, |_| {});
     untrusted_page(&f);
     let out = f.engine.run_task_attended(&f.m, f.m.next_task_id(), "orchestrator", "what does the osprey nest survey vendor say").await.unwrap();
     assert!(out.text.contains("`orchestrator` is not a role this turn may dispatch"), "{}", out.text);
-    let d = events_of(&f, "talk_only.dispatch").pop().expect("the strategist started");
+    let d = events_of(&f, "talk_only.dispatch").pop().expect("the scout started");
     assert_eq!(d.payload["pointers"], json!([]), "a pointer the turn was never offered is dropped");
 }
 

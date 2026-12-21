@@ -1426,6 +1426,22 @@ pub fn fallback_plan(api: Option<Plan>, again: Plan, card_approved: bool) -> Opt
     }
 }
 
+/// STAND-IN for §24.18's shipped-mode launch refusal ("a span that starts at L1 or lower is refused at launch"), which A12-S5.4 builds.
+/// Until then this is the one place the rule lives, and it is deliberately the narrow case OD-E7-2 names: a plan that holds a grant
+/// outside the parity table (a tool) and starts at or below this tier. A read-only or notes-only plan (`closed_list`) still starts.
+pub const SHIPPED_MODE_REFUSES_TOOLS_AT_OR_BELOW: Tier = Tier::L1;
+
+/// The launch gate for a plan at its start tier. The talk-only dispatch calls it once, before any card and before the child starts, so
+/// the pre-card check and the launch are the same call and a card is never shown for a plan the launch would refuse. (The ordinary
+/// `dispatch_agent` path does not call it yet: the stand-in is not mode-aware and would refuse the L0 tool launches 145 AC-10 expects.) (`specs/058` §24.20.2 item 10, §24.20.5, OD-E7-2).
+/// `Err` carries the reason in Delphi's words.
+pub fn launch_gate(plan: &Plan) -> Result<(), String> {
+    if plan.start_tier() <= SHIPPED_MODE_REFUSES_TOOLS_AT_OR_BELOW && !closed_list(plan) {
+        return Err(format!("it would start at {} and needs {}; a tool-holding launch at {} or lower is not allowed yet", plan.start_tier(), plan.off_list().join(", "), SHIPPED_MODE_REFUSES_TOOLS_AT_OR_BELOW));
+    }
+    Ok(())
+}
+
 /// What a refusal at a child's start begins with, so the dispatching caller can tell it from a failure of the engine.
 pub const CHANGED_PREFIX: &str = "the child's plan changed after it was evaluated; nothing was started";
 
