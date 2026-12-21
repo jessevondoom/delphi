@@ -418,12 +418,18 @@ A **generic write tool** is every operation Delphi dispatches that can directly 
    - (e) the agent is told why, with the same error as in rule 1.
 5. **Accepted residual.** In an unsandboxed run, another reader can see a changed governed file between the write and the restore. `accept: not-worth-it`. Closing the window needs a sandbox, or a card before every command that might write, and the operator ruled out that card as added hassle. The hosts' own shells have no such guard, so Delphi is not weaker than the host.
 
-**Acceptance.**
+### 17.1 Verification plan (acceptance)
 - **AC-A3-E1-1** (`sandboxed_governed_write_denied_without_prompt`): through the production dispatcher, a sandboxed shell-type route that writes each governed glob fails with "governed path: use propose_spec". No card is raised, and the file is unchanged.
 - **AC-A3-E1-2** (`unsandboxed_governed_change_restored_and_refused`): an approved unsandboxed run that changes a governed file ends with the file restored, the result refused and a finding recorded.
 - **AC-A3-E1-3** (`concurrent_governed_edit_kept_as_copy`): a governed file changed by another writer during the run is restored, and the overwritten version is kept and named in the finding.
 - **AC-A3-E1-4** (`non_governed_shell_write_unaffected`): the same routes write a non-governed path with no denial, restore or finding.
 - **AC-A3-E1-5** (`no_new_card_in_any_mode`): in every permission mode, the cards raised for a shell-type run are the same as on `main` before A2-S3.
+
+### 17.2 Simpler alternatives considered
+
+- **A card before every unsandboxed command that might write.** Rejected: it guesses which commands write, and it would prompt where the operator's own tools do not.
+- **Only a git backstop** (governed paths change through PRs and the merge gate). Rejected: the next agent turn reads the file from disk long before a PR or merge gate sees it.
+- **Dropping the guard on shell-type routes.** Rejected: an agent could then rewrite the specs it obeys, which is self-approval, and §16 already counts any route that can change these files as a writer to deny.
 
 **What this does not change.** AC-A3-1 and AC-A3-3, the overlap table and the three route classes all stand. So does the requirement that every route is classified at the production dispatcher. Generic write tools other than shell-type routes are still denied before the write. The governed globs are not widened. Unsandboxed approval rules are not changed.
 
