@@ -35,7 +35,7 @@ fn reply_text(text: &str) -> String {
 
 /// The architect drafts a spec: an Amber card (`write specs/…`).
 fn draft_spec() -> String {
-    let args = json!({"path": "specs/009-line.md", "content": "# Line spec\nbody"});
+    let args = json!({"path": "missions/m1/research/009-line.json", "content": "# Line spec\nbody"});
     reply(json!({"type": "tool_use", "id": "w1", "name": "write_file", "input": {}}), json!({"type": "input_json_delta", "partial_json": args.to_string()}), "tool_use")
 }
 
@@ -288,7 +288,7 @@ fn spec_146_ac_1_chat_writes_lines_only_and_never_moves_the_cursor() {
     assert_eq!(c.wait_exit(), 0);
     let raw = c.out();
     assert_lines_only(&raw);
-    assert!(!e.ws.join("team/specs/009-line.md").exists());
+    assert!(!e.ws.join("local/sessions/m1/research/009-line.json").exists());
 }
 
 #[test]
@@ -314,7 +314,7 @@ fn spec_146_ac_2_chat_runs_line_mode_whatever_ui_is_installed() {
 
 #[test]
 fn spec_146_ac_3_a_card_is_answered_inline_bound_to_its_payload() {
-    let e = setup(vec![draft_spec(), reply_text("Drafted specs/009-line.md.")], 60);
+    let e = setup(vec![draft_spec(), reply_text("Drafted missions/m1/research/009-line.json.")], 60);
     let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
     c.ratify();
     c.keys("@architect Draft a spec called 009-line\r");
@@ -329,14 +329,14 @@ fn spec_146_ac_3_a_card_is_answered_inline_bound_to_its_payload() {
     c.keys("d\r");
     c.wait_for("\"preview\"");
     c.wait_n(AMBER_PROMPT, 3);
-    assert!(!e.ws.join("team/specs/009-line.md").exists());
+    assert!(!e.ws.join("local/sessions/m1/research/009-line.json").exists());
     // `y` allows once, as `tty_confirm` (spec 146 §19.1 item 3, 058 §27).
     c.keys("y\r");
     c.wait_for(": approved");
-    c.wait_for("Drafted specs/009-line.md.");
+    c.wait_for("Drafted missions/m1/research/009-line.json.");
     c.keys("/quit\r");
     assert_eq!(c.wait_exit(), 0);
-    assert!(e.ws.join("team/specs/009-line.md").exists(), "an allowed card writes the spec");
+    assert!(e.ws.join("local/sessions/m1/research/009-line.json").exists(), "an allowed card writes the spec");
     let out = c.out();
     let after = out.rsplit(": approved").next().unwrap_or("");
     assert!(!after.contains(AMBER_PROMPT), "no prompt after the answer:\n{out}");
@@ -355,7 +355,7 @@ fn card_and_type(envs: &[(&str, &str)], typed: &[&str]) -> (Env, String, bool) {
         c.keys(t);
         std::thread::sleep(Duration::from_millis(900));
     }
-    let written = e.ws.join("team/specs/009-line.md").exists();
+    let written = e.ws.join("local/sessions/m1/research/009-line.json").exists();
     let out = c.out();
     c.keys("/stop\r");
     c.keys("/quit\r");
@@ -385,7 +385,7 @@ fn spec_146_a8_a_card_is_allowed_with_y() {
     c.wait_n(AMBER_PROMPT, 2);
     c.keys("ok\r");
     c.wait_n(AMBER_PROMPT, 3);
-    assert!(!e.ws.join("team/specs/009-line.md").exists() && !c.out().contains(": approved"), "{}", c.out());
+    assert!(!e.ws.join("local/sessions/m1/research/009-line.json").exists() && !c.out().contains(": approved"), "{}", c.out());
     c.keys("n\r");
     c.wait_for(": denied");
     c.keys("/quit\r");
@@ -401,7 +401,7 @@ fn spec_146_a8_early_input_is_never_an_answer() {
     c.keys("@architect Draft a spec called 009-line\ry\r");
     c.wait_for(AMBER_PROMPT);
     std::thread::sleep(Duration::from_millis(900));
-    assert!(!e.ws.join("team/specs/009-line.md").exists(), "a `y` queued before the prompt answers nothing:\n{}", c.out());
+    assert!(!e.ws.join("local/sessions/m1/research/009-line.json").exists(), "a `y` queued before the prompt answers nothing:\n{}", c.out());
     c.keys("y\r");
     c.wait_for(": approved");
     c.keys("/quit\r");
@@ -416,7 +416,7 @@ fn spec_146_a8_early_input_is_never_an_answer() {
         c.keys("y\r");
         c.wait_for("too soon: type y again");
         std::thread::sleep(Duration::from_millis(1200));
-        assert!(!e.ws.join("team/specs/009-line.md").exists() && !c.out().contains(": approved"), "{envs:?}:\n{}", c.out());
+        assert!(!e.ws.join("local/sessions/m1/research/009-line.json").exists() && !c.out().contains(": approved"), "{envs:?}:\n{}", c.out());
         c.keys("/stop\r");
         c.keys("/quit\r");
         let _ = c.wait_exit();
@@ -430,7 +430,7 @@ fn spec_146_a8_early_input_is_never_an_answer() {
     std::thread::sleep(Duration::from_millis(900));
     c.keys("\r");
     c.wait_for(": denied");
-    assert!(!e.ws.join("team/specs/009-line.md").exists() && !c.out().contains(": approved"), "{}", c.out());
+    assert!(!e.ws.join("local/sessions/m1/research/009-line.json").exists() && !c.out().contains(": approved"), "{}", c.out());
     c.keys("/quit\r");
     let _ = c.wait_exit();
     // a failing discard, at either end: no terminal yes
@@ -537,7 +537,7 @@ fn spec_146_ac_4_no_card_is_answered_from_a_pipe() {
     // `/approve y` is no answer at all, not even a refused one (the exact matcher is the only way a line answers a card)
     assert_eq!(all.matches("no card is answered from a pipe").count(), 3, "{all}");
     assert_eq!(all.matches("a card is answered by exactly y, a, s, n or d").count(), 1, "{all}");
-    assert!(!e.ws.join("team/specs/009-line.md").exists());
+    assert!(!e.ws.join("local/sessions/m1/research/009-line.json").exists());
 }
 
 #[test]
@@ -552,7 +552,7 @@ fn spec_146_ac_5_stop_cancels_a_task_waiting_on_a_card_and_nothing_runs() {
     c.keys("/quit\r");
     assert_eq!(c.wait_exit(), 0);
     assert!(!c.out().contains(": approved"));
-    assert!(!e.ws.join("team/specs/009-line.md").exists(), "the stopped task's action never ran");
+    assert!(!e.ws.join("local/sessions/m1/research/009-line.json").exists(), "the stopped task's action never ran");
 }
 
 #[test]
@@ -565,7 +565,7 @@ fn spec_146_ac_5_ctrl_c_at_idle_leaves_and_the_daemon_stays() {
     c.wait_for(AMBER_PROMPT);
     c.keys("\x03");
     c.wait_for("■ stopped");
-    assert!(!e.ws.join("team/specs/009-line.md").exists());
+    assert!(!e.ws.join("local/sessions/m1/research/009-line.json").exists());
     // At idle, the first press says how to leave and the second leaves.
     c.keys("\x03");
     c.wait_for("press Ctrl+C again within 2 seconds to leave");

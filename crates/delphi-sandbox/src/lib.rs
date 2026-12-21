@@ -57,6 +57,18 @@ pub struct SandboxSpec {
     /// directories stay readable but are no longer executable. `None`: the toolchain directories are executable as ever.
     /// Needs `worktree` unset. macOS only; bubblewrap cannot restrict exec to a file, so it is refused there.
     pub exec_only: Option<Vec<PathBuf>>,
+    /// Places the process may never write, even where a writable area would otherwise cover them (`specs/126` §16: the governed
+    /// globs). Checked last, so it wins over every allow. The error the process sees is the OS's; the caller words the refusal.
+    pub deny_write: Vec<DenyWrite>,
+}
+
+/// A place no write may reach: the path itself and everything below it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DenyWrite {
+    /// This directory (or file) and everything below it.
+    Subpath(PathBuf),
+    /// Any directory named `name`, at any depth below `root`, and everything below it (`missions/**/specs/**`).
+    NamedDirUnder { root: PathBuf, name: String },
 }
 
 /// Resource limits applied with `setrlimit` before the program starts. They bound what a runaway or
@@ -90,7 +102,7 @@ impl Default for Limits {
 
 impl SandboxSpec {
     pub fn new() -> SandboxSpec {
-        SandboxSpec { worktree: None, scratch: vec![], read_only: system_read_only(), network: Network::Off, mach_services: vec![], env: BTreeMap::new(), limits: Limits::default(), snapshot_ro: None, scratch_noexec: false, exec_only: None }
+        SandboxSpec { worktree: None, scratch: vec![], read_only: system_read_only(), network: Network::Off, mach_services: vec![], env: BTreeMap::new(), limits: Limits::default(), snapshot_ro: None, scratch_noexec: false, exec_only: None, deny_write: vec![] }
     }
 }
 
@@ -346,6 +358,40 @@ struct Resolved {
     snapshot: Option<PathBuf>,
     scratch_noexec: bool,
     exec_only: Option<Vec<PathBuf>>,
+    deny_write: Vec<DenyWrite>,
+}
+
+/// A path that may not exist yet (a zone's `specs/` before the first spec): the deepest existing ancestor made canonical, the rest appended.
+fn canonical_lenient(p: &Path) -> Result<PathBuf, SandboxError> {
+    if !p.is_absolute() {
+        return Err(SandboxError::BadPath(format!("{} (not absolute)", p.display())));
+    }
+    let mut rest = vec![];
+    let mut cur = p;
+    loop {
+        if let Ok(c) = canonical(cur) {
+            return Ok(rest.iter().rev().fold(c, |acc, seg| acc.join(seg)));
+        }
+        match (cur.file_name(), cur.parent()) {
+            (Some(name), Some(parent)) => {
+                rest.push(name.to_os_string());
+                cur = parent;
+            }
+            _ => return Err(SandboxError::BadPath(format!("{} (no existing ancestor)", p.display()))),
+        }
+    }
+}
+
+/// A path as an SBPL regex literal: every regex metacharacter escaped.
+fn regex_escape(p: &Path) -> String {
+    let mut out = String::new();
+    for c in p.to_string_lossy().chars() {
+        if "\\.^$|?*+()[]{}".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 fn canonical(p: &Path) -> Result<PathBuf, SandboxError> {
@@ -380,7 +426,22 @@ impl Resolved {
                 return Err(SandboxError::BadPath("exec allowlist: each entry must be an existing regular file".into()));
             }
         }
-        Ok(Resolved { worktree, scratch, read_only, network: spec.network.clone(), mach_services: spec.mach_services.clone(), snapshot, scratch_noexec: spec.scratch_noexec, exec_only })
+        let mut deny_write = Vec::with_capacity(spec.deny_write.len());
+        for d in &spec.deny_write {
+            let (root, name) = match d {
+                DenyWrite::Subpath(p) => (p, None),
+                DenyWrite::NamedDirUnder { root, name } => (root, Some(name)),
+            };
+            if root.to_string_lossy().contains(['"', '\0', '\n', '\r']) || name.is_some_and(|n| n.is_empty() || n.contains(['/', '"', '\0', '\n', '\r'])) {
+                return Err(SandboxError::BadPath(format!("write denial `{}`", root.display())));
+            }
+            let root = canonical_lenient(root)?;
+            deny_write.push(match d {
+                DenyWrite::Subpath(_) => DenyWrite::Subpath(root),
+                DenyWrite::NamedDirUnder { name, .. } => DenyWrite::NamedDirUnder { root, name: name.clone() },
+            });
+        }
+        Ok(Resolved { worktree, scratch, read_only, network: spec.network.clone(), mach_services: spec.mach_services.clone(), snapshot, scratch_noexec: spec.scratch_noexec, exec_only, deny_write })
     }
 
     fn writable(&self) -> impl Iterator<Item = &PathBuf> {
@@ -477,6 +538,17 @@ fn sbpl(r: &Resolved) -> String {
     for p in no_map {
         let _ = writeln!(s, "(deny file-map-executable (subpath {}))", sbpl_str(p));
     }
+    // Before the `.git` line, after every allow: the governed paths are never writable (`specs/126` §16).
+    for d in &r.deny_write {
+        match d {
+            DenyWrite::Subpath(p) => {
+                let _ = writeln!(s, "(deny file-write* (subpath {}))", sbpl_str(p));
+            }
+            DenyWrite::NamedDirUnder { root, name } => {
+                let _ = writeln!(s, "(deny file-write* (regex #\"^{}/(.*/)?{}(/|$)\"))", regex_escape(root), regex_escape(Path::new(name)));
+            }
+        }
+    }
     // Last, so it wins: no `.git` segment is ever writable, file or directory, at any depth.
     s.push_str("(deny file-write* (regex #\"(^|/)\\.git(/|$)\"))\n");
     s
@@ -523,7 +595,47 @@ fn bwrap_args(r: &Resolved) -> Result<Vec<String>, SandboxError> {
             a.extend(["--ro-bind".to_string(), s(&git), s(&git)]);
         }
     }
+    // Governed places that exist are re-bound read-only over the writable binds (one that does not exist yet cannot be bound). Only a
+    // place under a writable root is bound: a bind of anything else would mount it, turning a write denial into a read grant.
+    let writable: Vec<&PathBuf> = r.writable().collect();
+    let under_writable = |p: &Path| writable.iter().any(|w| p.starts_with(w));
+    for d in &r.deny_write {
+        match d {
+            DenyWrite::Subpath(p) => {
+                if p.exists() && under_writable(p) {
+                    a.extend(["--ro-bind".to_string(), s(p), s(p)]);
+                }
+            }
+            DenyWrite::NamedDirUnder { root, name } => {
+                for p in find_named_dirs(root, name) {
+                    if under_writable(&p) {
+                        a.extend(["--ro-bind".to_string(), s(&p), s(&p)]);
+                    }
+                }
+            }
+        }
+    }
     Ok(a)
+}
+
+/// Every existing directory called `name` under `root`, without descending into one.
+fn find_named_dirs(root: &Path, name: &str) -> Vec<PathBuf> {
+    let mut out = vec![];
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            if e.file_name() == name {
+                out.push(e.path());
+            } else {
+                stack.push(e.path());
+            }
+        }
+    }
+    out
 }
 
 /// Every existing path segment named `.git` under `root` (file or directory), without descending into one.
@@ -660,6 +772,46 @@ mod tests {
         // Not even existence is visible outside the granted paths (macOS; bwrap simply does not mount them).
         let probe = sh(&sb, &s, &format!("test -e {}", f.outside.join("secret.txt").display()));
         assert!(!probe.status.success(), "an unlisted path must look absent or be denied");
+    }
+
+    #[test]
+    fn a_governed_place_under_a_writable_area_is_never_writable() {
+        let Some(sb) = sandbox() else { return };
+        let f = fx();
+        for d in ["specs", "missions/m1/specs", "missions/m1/notes"] {
+            fs::create_dir_all(f.work.join(d)).unwrap();
+        }
+        fs::write(f.work.join("specs/a.md"), "KEEP").unwrap();
+        let mut s = spec(&f);
+        s.deny_write = vec![DenyWrite::Subpath(f.work.join("specs")), DenyWrite::NamedDirUnder { root: f.work.join("missions"), name: "specs".into() }];
+        let w = |p: &str| sh(&sb, &s, &format!("echo x > {}", f.work.join(p).display())).status.success();
+        assert!(!w("specs/a.md") && !w("specs/new.md") && !w("missions/m1/specs/new.md"), "governed paths are denied");
+        assert_eq!(fs::read_to_string(f.work.join("specs/a.md")).unwrap(), "KEEP");
+        assert!(!f.work.join("specs/new.md").exists() && !f.work.join("missions/m1/specs/new.md").exists());
+        assert!(w("missions/m1/notes/ok.md") && w("plain.txt"), "everything else stays writable");
+    }
+
+    #[test]
+    fn bwrap_binds_a_denied_path_only_under_a_writable_root() {
+        let f = fx();
+        for d in ["specs", "missions/m1/specs"] {
+            fs::create_dir_all(f.work.join(d)).unwrap();
+            fs::create_dir_all(f.outside.join(d)).unwrap();
+        }
+        let mut s = spec(&f);
+        s.deny_write = vec![
+            DenyWrite::Subpath(f.work.join("specs")),
+            DenyWrite::NamedDirUnder { root: f.work.join("missions"), name: "specs".into() },
+            DenyWrite::Subpath(f.outside.join("specs")),
+            DenyWrite::NamedDirUnder { root: f.outside.join("missions"), name: "specs".into() },
+        ];
+        let args = bwrap_args(&Resolved::new(&s).unwrap()).unwrap();
+        let bound = |p: PathBuf| {
+            let p = p.to_string_lossy().into_owned();
+            args.windows(3).any(|w| w[0] == "--ro-bind" && w[1] == p && w[2] == p)
+        };
+        assert!(bound(f.work.join("specs")) && bound(f.work.join("missions/m1/specs")), "inside the writable root: re-bound read-only");
+        assert!(!args.iter().any(|a| a.starts_with(&*f.outside.to_string_lossy())), "outside every writable root: not mounted at all");
     }
 
     #[test]

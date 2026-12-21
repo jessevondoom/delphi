@@ -828,6 +828,14 @@ impl ExecEnv {
         }
         spec.env.entry("CARGO_TARGET_DIR".into()).or_insert_with(|| scratch.join("target").display().to_string());
         spec.env.insert(delphi_core::registry_lock::SEAT_MARKER.into(), "1".into());
+        // The governed globs (`specs/126` §16) are never writable from a command, whatever else the spec allows. No card, no prompt:
+        // the OS refuses, and `render` says the route is `propose_spec`. The zones sit beside `scratch` in the workspace directory.
+        if let Some(ws) = self.scratch_root.parent() {
+            for zone in [ws.join("team"), ws.join("local")] {
+                spec.deny_write.push(delphi_sandbox::DenyWrite::Subpath(zone.join("specs")));
+                spec.deny_write.push(delphi_sandbox::DenyWrite::NamedDirUnder { root: zone.join("missions"), name: "specs".into() });
+            }
+        }
         Ok(spec)
     }
 
@@ -939,6 +947,10 @@ pub fn render(report: &CommandReport, argv: &[String]) -> (String, bool) {
     let mut text = format!("$ {}\n[{}, {:.1}s, {}]\n", argv.join(" "), status, report.elapsed.as_secs_f64(), if report.sandboxed { "sandboxed, no network" } else { "not sandboxed" });
     if !report.tampered.is_empty() {
         text.push_str(&format!("[WARNING: the command changed git hooks or config, which would run on the operator's machine; {} file(s) were restored. Do not do that.]\n", report.tampered.len()));
+    }
+    // A sandboxed command that tried a governed path was refused by the OS (`DenyWrite`): say whose route that is (`specs/126` §16).
+    if report.sandboxed && (o.stderr.contains("specs") || o.stdout.contains("specs")) && ["Operation not permitted", "Read-only file system", "Permission denied"].iter().any(|m| o.stderr.contains(m)) {
+        text.push_str("[governed path: use propose_spec]\n");
     }
     if !o.stdout.is_empty() {
         text.push_str(&format!("--- stdout ---\n{}\n", tail(&o.stdout, 12_000)));

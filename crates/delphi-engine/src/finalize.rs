@@ -1087,7 +1087,7 @@ mod tests {
     #[tokio::test]
     async fn an_optimistic_task_still_asks_about_anything_that_is_not_a_worktree_edit() {
         // A spec draft outside the worktree is not eligible, so the operator is asked as always.
-        let f = crate::testkit::setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-opt.md", "content": "# Opt\nbody"})), Step::text("Done.")], 5.0, |_| {});
+        let f = crate::testkit::setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-opt.json", "content": "# Opt\nbody"})), Step::text("Done.")], 5.0, |_| {});
         if f.engine.exec.sandbox.is_none() {
             return;
         }
