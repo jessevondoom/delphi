@@ -2077,7 +2077,7 @@ Rule 5 is unchanged (OD-E6-5).
 
 ### 24.20 Erratum 058-A12-E7 (draft, 2026-12-21): no separate dispatch approval; the plan is shown, and the launch card covers the one case that asks
 
-**Status: draft.** Requested by the operator on 2026-12-21, verbatim: "yes please follow youe recommendations", answering the architect's recommendation to drop the dispatch approval (after the operator asked: "i don't particularly care how [the orchestrator] dispatches the agents and care far more about quality outcomes and ease of use. why would you say we want dispatch approval?"). Nothing here may be built until the operator approves it. E7 removes one prompt and one way of raising trust, and adds no authority. It still needs the cross-family `red-team` read before approval (AGENTS.md, required reviews). Revision 1a answers read t_0067 (changes; 0 P0, 5 P1, 1 P2): all six fixed. Revision 1b answers read t_0070 (read 3; changes; 0 P0): five fixed; the spend finding is proposed as `accept: host-parity` (§24.20.6). Revision 1c answers read t_0071 (read 4; changes; 0 P0): four fixed.
+**Status: draft.** Requested by the operator on 2026-12-21, verbatim: "yes please follow youe recommendations", answering the architect's recommendation to drop the dispatch approval (after the operator asked: "i don't particularly care how [the orchestrator] dispatches the agents and care far more about quality outcomes and ease of use. why would you say we want dispatch approval?"). Nothing here may be built until the operator approves it. E7 removes one prompt and one way of raising trust, and adds no authority. It still needs the cross-family `red-team` read before approval (AGENTS.md, required reviews). Revision 1a answers read t_0067 (changes; 0 P0, 5 P1, 1 P2): all six fixed. Revision 1b answers read t_0070 (read 3; changes; 0 P0): five fixed; the spend finding is proposed as `accept: host-parity` (§24.20.6). Revision 1c answers read t_0071 (read 4; changes; 0 P0): four fixed. Revision 1d answers read t_0072 (read 5; changes; 0 P0, 1 P1): the gate to keep and the code to remove are named from `main` (§24.20.5).
 
 **The operator's standing principles (verbatim, as relayed):** "if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only"; and "only ask if the tool would have been blocked i do not want additional operator hassle".
 
@@ -2168,6 +2168,11 @@ Rule 5 is unchanged (OD-E6-5).
 
 #### 24.20.5 What changes in the build plan
 
+- **What part 2 keeps and what it removes (checked against `main` at 53caf5850 by the scribe, read-only; read t_0072).** There is one card kind, the Red `dispatch_agent` card, raised at two sites:
+  - **Kept: the ordinary dispatch path** (`crates/delphi-engine/src/engine.rs`, the `dispatch_agent` tool, near line 4301). It cards only when `decide(plan)` returns `Card` in a span below the acting threshold, or when the legacy gate is Red, and it starts the child at the span's ceiling. This is E3-1's launch card. It already matches E7 and is not changed.
+  - **Removed: two parts of the talk-only path's R5 code** (`crates/delphi-engine/src/talk_only.rs`, near lines 400 to 425). Its card fires on `decide(plan)` returning `Card` *or* on `scope == Scope::Acts`. The second trigger is R5's own, so part 2 removes it, and the card follows `decide(plan)` alone. On yes, the path re-plans the child at `Tier::L5` and starts it there. That is R5's raise, so part 2 removes it, and the child starts at `min(plan tier, turn ceiling)` with or without a card (§24.20.2 items 1 and 3). E6-S1 (#1384) did not change this code.
+  - **Not removed:** the card itself, its plan-hash re-check when the yes is acted on, the refusals of `Decision::Refuse`, and the `talk_only.dispatch` record.
+  - The build's tests are AC-E7-1 (b) and (c): one Red card at `L2` with no raise, and a refusal before any card at `L0` and `L1`.
 - **A12-S5 part 2 becomes:** the dispatch line, the readable names on the launch card, and the waiting line with timeout and retry for that card, unless part 1's card already shows them. Also the refusal line of §24.20.2 item 10, AC-E7-1 to AC-E7-4, inert name rendering, and the AC-A12-5b change. **About 2 to 3 h**, after E3-S2 (card answers) and E3-S3 (the display type the line uses).
 - **#1259 is closed, not reworked.** The 1 to 2 h added in §24.14's E3 total for reworking it is dropped.
 - **E3-S3 drops bound adoption**, about 0.5 h less.
@@ -2198,8 +2203,6 @@ Rule 5 is unchanged (OD-E6-5).
 
 #### 24.20.9 Not verified
 
-- Whether E6-S1 (#1384) changed part 1's start at `L5` on yes.
-- Whether part 1's Red `dispatch_agent` card is E3-1's launch card or a separate card.
 - Whether part 1's card already shows waiting and timeout.
 - That no other text still assumes the dispatch approval. The scribe's full-text search of `specs/` (for `Proceed? [Y/n]`, editable objective, adoption and dispatch approval) found two more places: §25 (A13), now marked, and §24.15 E4's `tty_key` line, left as history because §26 already withdrew `tty_key`. 058 §24 to §28 and the tracker were also read by eye. §24.17, specs 146, 020 and 145, and the code were not checked.
 - That Claude Code asks nothing about combined spend when it starts parallel subagents: the architect's knowledge, not tested in this session.
