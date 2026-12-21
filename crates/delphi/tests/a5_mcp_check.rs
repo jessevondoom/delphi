@@ -422,3 +422,64 @@ fn non_utf8_home_is_rejected_not_rewritten() {
     );
     assert!(!work.join("bad-home-\u{FFFD}").exists());
 }
+
+fn bad_bytes(base: &Path) -> std::ffi::OsString {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let mut v = base.as_os_str().as_bytes().to_vec();
+    v.push(0xFF);
+    std::ffi::OsString::from_vec(v)
+}
+
+/// Only the effective (first) `--cwd` value is read raw. A later `--cwd` with a non-UTF-8 value would be ignored, so it is rejected.
+#[test]
+fn a_duplicate_cwd_with_a_non_utf8_value_is_rejected() {
+    let f = fixture();
+    let mut args: Vec<std::ffi::OsString> =
+        ["mcp", "--check", "claude-code", "--workspace", "w", "--cwd"]
+            .iter()
+            .map(Into::into)
+            .collect();
+    args.push(f.b.as_os_str().to_owned());
+    args.push("--cwd".into());
+    args.push(bad_bytes(&f.b));
+    let o = check_raw(&f, &f.a, &args);
+    assert_eq!(o.status.code(), Some(2), "{}", both(&o));
+    assert!(both(&o).contains("not valid UTF-8"), "{}", both(&o));
+    // The first one, the effective one, is still read raw (and refused by detection) as before.
+    let mut args: Vec<std::ffi::OsString> =
+        ["mcp", "--check", "claude-code", "--workspace", "w", "--cwd"]
+            .iter()
+            .map(Into::into)
+            .collect();
+    args.push(bad_bytes(&f.b));
+    args.push("--cwd".into());
+    args.push(f.b.as_os_str().to_owned());
+    let o = check_raw(&f, &f.a, &args);
+    assert_eq!(
+        server_line(&o),
+        "server: source flag; admission home (not_admitted)",
+        "{}",
+        both(&o)
+    );
+}
+
+/// A mode that never reads `--cwd` rejects a non-UTF-8 value after it, rather than ignoring it.
+#[test]
+fn a_mode_that_does_not_read_cwd_rejects_a_non_utf8_value() {
+    let f = fixture();
+    for mode in [
+        vec!["mcp", "--print-claude-md"],
+        vec!["mcp", "--print-config", "claude-code"],
+    ] {
+        let mut args: Vec<std::ffi::OsString> = mode.iter().map(Into::into).collect();
+        args.push("--cwd".into());
+        args.push(bad_bytes(&f.b));
+        let o = check_raw(&f, &f.a, &args);
+        assert_eq!(o.status.code(), Some(2), "{mode:?}: {}", both(&o));
+        assert!(
+            both(&o).contains("not valid UTF-8"),
+            "{mode:?}: {}",
+            both(&o)
+        );
+    }
+}

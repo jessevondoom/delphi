@@ -365,12 +365,15 @@ fn main() {
     // Flags may come before the command; the command's own handler reads them from anywhere.
     let ci = command_index(&args);
     let cmd = ci.map(|i| args[i].clone());
-    // A non-UTF-8 argument is never rewritten (a lossy `\u{FFFD}` path would name a different folder). The one place that reads it raw is the
-    // value of `delphi mcp --cwd`, which detection refuses; any other is rejected here, before a command runs.
+    // A non-UTF-8 argument is never rewritten (a lossy `\u{FFFD}` path would name a different folder). The one place that reads one raw is the
+    // value of the effective `--cwd` (the first) of `delphi mcp` in a mode that reads it (startup and `--check`), which detection refuses; any
+    // other non-UTF-8 argument, a later `--cwd` included, is rejected here, before a command runs.
     {
         let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-        let is_mcp = cmd.as_deref() == Some("mcp");
-        if let Some(i) = raw.iter().enumerate().position(|(i, a)| a.to_str().is_none() && !(is_mcp && i > 0 && raw[i - 1] == "--cwd")) {
+        let has = |f: &str| args.iter().any(|a| a == f);
+        let reads_cwd = cmd.as_deref() == Some("mcp") && !has("--install") && (has("--check") || !(has("--print-claude-md") || has("--print-config")));
+        let exempt = if reads_cwd { effective_cwd_slot(&raw) } else { None };
+        if let Some(i) = raw.iter().enumerate().position(|(i, a)| a.to_str().is_none() && Some(i) != exempt) {
             eprintln!("delphi: argument {} is not valid UTF-8, and a path is never rewritten; give a UTF-8 path", i + 1);
             exit(2);
         }
@@ -1360,6 +1363,11 @@ fn cmd_mcp(args: &[String]) -> i32 {
 /// The named sources of `delphi mcp`, shared by startup and `--check` (spec 062 §3.3.3 Rule 3: no second resolver). `--cwd` supplied with no
 /// value is supplied-but-empty: invalid, never absent (§3.3.1 Rule 2). Both are read as the operating system gives them: a value that is not
 /// valid UTF-8 is refused by detection before any path lookup.
+/// The index of the value of the effective `--cwd` (the first one), if it has one: the only argument slot `delphi mcp` reads raw.
+fn effective_cwd_slot(raw: &[std::ffi::OsString]) -> Option<usize> {
+    raw.iter().position(|a| a == "--cwd").map(|i| i + 1).filter(|i| *i < raw.len())
+}
+
 fn mcp_named_inputs(_args: &[String]) -> (Option<std::ffi::OsString>, Option<std::ffi::OsString>) {
     // Read from the raw OS arguments: a non-UTF-8 `--cwd` value is kept as given (and refused by detection), never lossily rewritten.
     let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
