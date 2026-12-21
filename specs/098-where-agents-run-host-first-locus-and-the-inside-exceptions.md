@@ -1049,13 +1049,13 @@ Nothing asks: a broken file adds no operator step. Only the rare both-lost case 
 
 **Scope:** tracker states and notes for unbuilt slices of specs 045, 046, 049 and 031. No code and no rule changes. The text of those specs is unchanged.
 
-**Why.** Under §2 item 1 and §3.1, roles run in the host, which handles its own context, tool loading and stop checks. Several October slices improve Delphi's own loop, and their value is now low. A slice is retired only when its producers and consumers are shown to be gone. That was not shown for any slice below, so each is deferred: kept, not claimable, and not started. Compaction (045 H3 with 049 CX2, and 049 CX6) is kept and deferred for app chat (operator, 2026-12-21).
+**Why.** Under §2 item 1 and §3.1, roles run in the host, which handles its own context, tool loading and stop checks. Several October slices improve Delphi's own loop, and their value is now low. A slice is retired only when its producers and consumers are shown to be gone. That was not shown for any slice below, so each is deferred: kept and not started. Compaction (045 H3 with 049 CX2, and 049 CX6) is kept and deferred for app chat (operator, 2026-12-21).
 
 ### 23.1 Paths Delphi still runs itself
 
 | Path | Carrier | Writes? |
 | :-- | :-- | :-- |
-| Council seats (§5) | CLI or API seat in the daemon | no: T3 skips Council seats (045 §3) |
+| Council seats (§5) | CLI or API seat in the daemon | not by role; the write restriction is not verified in code (T3 skips Council seats, 045 §3) |
 | Panel and red-team seats of other families (§6.2) | `claude`, `agy` or API seat | read-only by role; not checked in code |
 | API-key and gateway seats (046 §5) | API dialects | depends on the role; not traced |
 | `delphi run`, including `/build` cases (031 §7.1 L6b) | the operator's CLI by default (009 §7B) | yes |
@@ -1072,7 +1072,7 @@ So T7 (API spans only) and T3 for CLI seats each have at least one possible cons
 | 045 H6 stop hook for CLI seats | deferred | `delphi run` builds on the operator's CLI and writes (23.1). |
 | 045 H7 family overlays | deferred | Foreign seats remain (§6.2, §6.3). |
 | 045 H8 trace review | deferred | Delphi-owned traces (Council, `delphi run`, app chat) remain. |
-| 045 H9 measure and set defaults | deferred | Scope: the 045 slices merged when H9 starts. Today that is H1 and H2 (H2 built 2026-10-29). H3, H4, H5 and H7 join only if built first. |
+| 045 H9 measure and set defaults | deferred | Scope unchanged: measure H1 to H5, as 045 says. Changing it needs an amendment to 045. |
 | 046 S1 Claude flags | **open** | Rows ordered in 23.3; none dropped. |
 | 046 S3 agy flags | deferred | agy is still a foreign seat (§6.2). |
 | 046 S4 `--plugin-dir` | deferred | That the engine does not load skills by name (031 §7.1 L0, L5) is October text, not shown on `main`; `delphi run` seats could use bundle skills. |
@@ -1102,7 +1102,7 @@ A later retirement of one of these slices is an amendment to its own spec. It ca
 ### 23.5 Simpler alternatives considered
 
 - **Retire the six that looked moot.** Rejected: no consumer search was shown, and a wrong retirement costs more than a deferral.
-- **Leave the tracker as it is.** Rejected: `not-built` slices read as backlog and draw claims (`specs/135`).
+- **Leave the tracker as it is.** Rejected: `not-built` slices read as backlog and draw builders to them.
 - **An erratum in each of the four specs.** Rejected: four pull requests for one review whose cause is this spec.
 
 ### 23.6 Verification plan
@@ -1110,5 +1110,6 @@ A later retirement of one of these slices is an amendment to its own spec. It ca
 1. `delphi forge tracker` shows `deferred`, with a note citing 098 §23, for exactly these: 045 H3, H4, H5, H6, H7, H8, H9; 046 S3, S4, S5, S6, S7; 049 CX3, CX4, CX5, CX6; 031 L3, L7, L8, L9, L10, L11.
 2. 045 H3 and 049 CX6 carry the note "kept for app chat (operator, 2026-12-21)".
 3. 046 S1 stays `not-built`, and its note lists 23.3's two groups. The rows marked `planned | S1` in `crates/delphi-engine/coverage/claude.cov` are exactly the 13 rows of 23.3 (checked on `main` 2026-12-21). The pull request lists any mismatch and does not merge until it is resolved.
-4. No tracker file in this change has `state: superseded`. The diff touches only this spec, `compiled/` and the tracker files named in items 1 to 3.
-5. `delphi specs compile` is run and committed; `delphi lint --repo .` passes.
+4. `deferred` is a signal to builders and to the orchestrator's slice queue, not a refusal: `delphi forge claim` does not read tracker state (`crates/delphi/src/tracker.rs` `state_unfinished` is used only by the finisher). No check here asserts a claim is refused.
+5. No tracker file in this change has `state: superseded`. The diff touches only this spec, `compiled/` and the tracker files named in items 1 to 3.
+6. `delphi specs compile` is run and committed; `delphi lint --repo .` passes.
