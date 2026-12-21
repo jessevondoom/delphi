@@ -41,6 +41,8 @@ pub enum Kind {
     HelpAnswer,
     Handoff,
     CoordinationNote,
+    /// A message from one host session to another, through the store of `specs/001` §6H.4 (001-A9; added to the closed list by §6H.3 item 3, OD-6).
+    Message,
 }
 
 /// Whether the receiving side directly controls the sender (closed; set by [`classify`]).
@@ -591,6 +593,42 @@ mod tests {
             assert!(!v.is_valid(doc), "the schema accepted {what}");
             assert!(MessengerEnvelope::parse(doc).is_err(), "parse accepted {what}");
         }
+    }
+
+    /// AC-H1 (`specs/001` §6H.13): `kind: message` round-trips through the schema and `check`; an unknown kind is still refused.
+    #[test]
+    fn message_kind_round_trip() {
+        let v = validator();
+        let mut doc = sample();
+        doc["kind"] = json!("message");
+        assert!(v.is_valid(&doc), "{:?}", v.iter_errors(&doc).map(|e| e.to_string()).collect::<Vec<_>>());
+        let back = MessengerEnvelope::parse(&doc).unwrap();
+        assert_eq!(back.kind, Kind::Message);
+        assert_eq!(serde_json::to_value(&back).unwrap(), doc);
+        // Built by `wrap` with the new kind, the route and tier are still set by code.
+        let anc: Vec<String> = Vec::new();
+        let facts = RouteFacts::upward(place("s1", None), place("s2", None), &anc, None);
+        let payload = json!({"subject": "s", "body": "b"});
+        let env = wrap(&Wrap {
+            kind: Kind::Message,
+            from_role: HOST_ROLE,
+            from_agent_id: None,
+            to_role: None,
+            facts,
+            origin: Origin::Agent,
+            payload_ref: "messages:0123456789abcdef/me_x",
+            payload: &payload,
+            project: None,
+            private: false,
+            sent_ms: 1_764_950_400_000,
+        })
+        .unwrap();
+        assert_eq!((env.kind, env.route, env.xenia_tier, env.provenance.source), (Kind::Message, Route::CrossSession, XeniaTier::Local, Source::Agent));
+        assert!(v.is_valid(&serde_json::to_value(&env).unwrap()));
+        // An unknown kind is still refused by both.
+        let mut bad = sample();
+        bad["kind"] = json!("approval");
+        assert!(!v.is_valid(&bad) && MessengerEnvelope::parse(&bad).is_err());
     }
 
     /// AC-E2: role IDs only; nothing theme-dependent is stored.

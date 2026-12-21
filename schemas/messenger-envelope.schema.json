@@ -8,7 +8,7 @@
   "properties": {
     "schema": { "const": 1 },
     "envelope_id": { "type": "string", "pattern": "^me_[0-7][0-9A-HJKMNP-TV-Z]{25}$", "description": "`me_` and a ULID." },
-    "kind": { "enum": ["delegation", "report", "help_request", "help_answer", "handoff", "coordination_note"] },
+    "kind": { "enum": ["delegation", "report", "help_request", "help_answer", "handoff", "coordination_note", "message"] },
     "route": { "enum": ["internal", "cross_session"], "description": "Set by code from session ids, mission ids and span ancestry, never from what a sender writes (§6E.2)." },
     "xenia_tier": { "const": "local", "description": "The Xenia tier (specs/011 §13), set by the daemon on every envelope; not a provenance or trust tier (§6F.1)." },
     "from": {

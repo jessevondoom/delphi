@@ -161,6 +161,31 @@ pub fn with_lock_until<T>(lock_path: &Path, deadline: std::time::Instant, f: imp
     Ok(out)
 }
 
+/// The same `flock` as [`with_lock_until`], on a file the caller already opened (for a lock file opened with `openat` and
+/// `O_NOFOLLOW`, which a path-taking function would open again by name, `specs/001` §6H.4 item 2). `wait` is how long to try:
+/// zero is one attempt with no wait. `ErrorKind::TimedOut` when it is still held. The lock is released when `f` returns.
+pub fn with_locked_file<T>(file: &File, wait: std::time::Duration, f: impl FnOnce() -> T) -> io::Result<T> {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        // SAFETY: flock on a descriptor the caller owns for the whole call.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            break;
+        }
+        let e = io::Error::last_os_error();
+        if e.raw_os_error() != Some(libc::EWOULDBLOCK) {
+            return Err(e);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the lock is held by another process"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let out = f();
+    // SAFETY: as above; the descriptor stays open, so the unlock is explicit.
+    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
