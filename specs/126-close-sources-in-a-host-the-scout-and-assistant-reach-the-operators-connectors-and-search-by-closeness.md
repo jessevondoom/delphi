@@ -468,3 +468,29 @@ Each test runs through the consumer's production path and checks its actual outp
 - That spec 061's SafeShell classes exclude writes.
 - The cost of reading verified copies on each `get_agent` call.
 - The hours.
+
+## 18. Amendment A3, erratum E2 (draft, 2026-12-21): the merge or the update is the ratification; no other step
+
+**Status: draft.** Asked for by the operator on 2026-12-21: "i don't want core skills and core delphi functionality to need ratification on updates", then "yes please" to adding this line. It clarifies §17 and changes no rule's force. Authored by the `architect`; recorded by the `orchestrator`.
+
+**Scope.** What counts as ratification for §17's governed files (specs and role manifests), so that no build adds an approval step the operator does not already take.
+
+**Change.**
+1. **In the core repository,** the ratification of a spec or role manifest is its merge to `main` through `delphi merge` on the operator's words. That merge writes the record (§17 rule 1 (c)). Nothing else is asked.
+2. **In an installed home,** a Delphi release installed by `delphi update` (or the installer) ratifies the specs, role manifests and skills it ships. Its trust is the release itself, as the host's own updates are trusted (host parity). The update writes the records for what it ships. Nothing else is asked.
+3. **No added step.** No build of §17, of spec 158 or of any later slice may add a card, a prompt or a separate approval for a governed file beyond the merge or the update. A seat's unmerged edit is shown as a draft and the approved copy is used (§17 rule 2). It reaches the operator as a diff in a pull request they review anyway.
+4. **Skills** are not governed files under §17. A core skill changes with the merge or the update and needs nothing more.
+
+### 18.1 Verification plan
+
+- **AC-A3-E2-1** (`update_ratifies_shipped_manifests`): after `delphi update` installs a release whose role manifest differs from the home's, the new manifest is loaded and served as approved, with no card, prompt or extra command.
+- **AC-A3-E2-2** (`merge_ratifies_without_extra_step`): a merge through `delphi merge` that changes a role manifest leaves it served as approved with no further operator action.
+- **AC-A3-E2-3** (`seat_edit_still_draft`): a seat's unmerged edit to the same manifest is still shown as a draft, and the approved copy is used (unchanged from §17).
+
+These belong to slice A3-E1-S1.
+
+### 18.2 Simpler alternatives considered
+
+- **Leave §17 as written.** Rejected: it implies the merge ratifies in the repository and says nothing of installed homes, so a builder could add a card on update.
+- **Exempt "core" files from §17 altogether.** Rejected: an agent seat edits the same files in the working tree, so the exemption would let an agent rewrite the rules that check it.
+
