@@ -365,6 +365,16 @@ fn main() {
     // Flags may come before the command; the command's own handler reads them from anywhere.
     let ci = command_index(&args);
     let cmd = ci.map(|i| args[i].clone());
+    // A non-UTF-8 argument is never rewritten (a lossy `\u{FFFD}` path would name a different folder). The one place that reads it raw is the
+    // value of `delphi mcp --cwd`, which detection refuses; any other is rejected here, before a command runs.
+    {
+        let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        let is_mcp = cmd.as_deref() == Some("mcp");
+        if let Some(i) = raw.iter().enumerate().position(|(i, a)| a.to_str().is_none() && !(is_mcp && i > 0 && raw[i - 1] == "--cwd")) {
+            eprintln!("delphi: argument {} is not valid UTF-8, and a path is never rewritten; give a UTF-8 path", i + 1);
+            exit(2);
+        }
+    }
     let rest: Vec<String> = match ci {
         Some(i) => args.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, a)| a.clone()).collect(),
         None => args.clone(),
