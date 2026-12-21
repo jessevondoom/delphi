@@ -1,0 +1,23 @@
+{
+  "artifactDirectoryPath": "<redacted-path>",
+  "conversationId": "<root_conv_id>",
+  "cwd": "<redacted-path>",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "<redacted-prompt>",
+  "modelName": "gemini-4-hydrogen-medium",
+  "rootConversationId": "<root_conv_id>",
+  "stepIdx": 5,
+  "toolCall": {
+    "args": {
+      "Arguments": {},
+      "ServerName": "delphi_delphi",
+      "ToolName": "list_roles"
+    },
+    "id": "<tool_call_id>",
+    "name": "call_mcp_tool"
+  },
+  "transcriptPath": "<redacted-path>",
+  "workspacePaths": [
+    "<redacted-path>"
+  ]
+}

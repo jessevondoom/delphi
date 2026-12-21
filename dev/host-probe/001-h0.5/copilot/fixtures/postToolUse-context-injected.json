@@ -1,0 +1,15 @@
+{
+  "cwd": "<HOME>/projects/work/<worktree>",
+  "sessionId": "<PARENT_SESSION>",
+  "timestamp": 0,
+  "toolArgs": {
+    "command": "echo H05-C3-PROBE",
+    "description": "Echo probe marker"
+  },
+  "toolCallId": "<TOOL_CALL_ID>",
+  "toolName": "bash",
+  "toolResult": {
+    "resultType": "success",
+    "textResultForLlm": "H05-C3-PROBE\n<shellId: 0 completed with exit code 0>"
+  }
+}

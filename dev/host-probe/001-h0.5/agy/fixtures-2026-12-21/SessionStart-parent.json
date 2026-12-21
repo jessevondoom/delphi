@@ -1,0 +1,13 @@
+{
+  "artifactDirectoryPath": "<redacted-path>",
+  "conversationId": "<root_conv_id>",
+  "cwd": "<redacted-path>",
+  "hookEventName": "SessionStart",
+  "lastUserInput": "<redacted-prompt>",
+  "modelName": "gemini-4-hydrogen-medium",
+  "rootConversationId": "<root_conv_id>",
+  "transcriptPath": "<redacted-path>",
+  "workspacePaths": [
+    "<redacted-path>"
+  ]
+}

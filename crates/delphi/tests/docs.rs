@@ -1068,3 +1068,99 @@ fn ac_a11_5_the_skill_names_the_register_as_the_only_record() {
     assert!(read("skills/CATALOG.md").contains("| `load-aware-scheduling` |"));
     assert!(read("docs/reference/catalog.md").contains("load-aware-scheduling"), "regenerate docs/reference/catalog.md");
 }
+
+/// `specs/001` §6H.13 AC-H20: the H0.5 probe report answers, for each host, each item of §6H.15 that H1, H3 or H4 relies on; the
+/// p95 values parse as numbers with a run count (or say `unverified`); the multi-session cases are all there; every fixture named exists.
+#[test]
+fn probe_report_complete() {
+    let dir = root().join("dev/host-probe/001-h0.5");
+    let text = std::fs::read_to_string(dir.join("README.md")).unwrap_or_else(|e| panic!("the probe index: {e}"));
+    let rows = |heading: &str| -> Vec<Vec<String>> {
+        let body = text.split(&format!("\n## {heading}")).nth(1).unwrap_or_else(|| panic!("section {heading}")).split("\n## ").next().unwrap();
+        body.lines()
+            .filter(|l| l.starts_with("| ") && !l.starts_with("| :--"))
+            .skip(1) // the header row
+            .map(|l| l.trim().trim_matches('|').split(" | ").map(|c| c.trim().to_string()).collect())
+            .collect()
+    };
+    let fixture_exists = |host: &str, cell: &str| -> Vec<String> {
+        let mut named = vec![];
+        for (i, part) in cell.split('`').enumerate() {
+            if i % 2 == 1 && part.ends_with(".json") {
+                let found = walkdir::WalkDir::new(dir.join(host)).into_iter().filter_map(Result::ok).any(|e| e.file_name().to_string_lossy() == part);
+                assert!(found, "fixture {part} named for {host} does not exist");
+                named.push(part.to_string());
+            }
+        }
+        named
+    };
+    let status_ok = |s: &str| matches!(s, "verified" | "partial" | "unverified");
+
+    // Items.
+    let items = rows("Items");
+    let common = ["5.1", "5.2", "5.3", "8.1", "8.2", "8.3", "11.1", "11.2", "11.3", "11.4", "11.5", "11.6", "12.1", "12.2"];
+    let extra: [(&str, &[&str]); 3] = [
+        ("claude-code", &["4.1", "4.2", "4.3", "4.4"]),
+        ("copilot", &["2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "11.7", "12.3"]),
+        ("agy", &["3.1", "3.2", "3.3", "3.4", "3.5"]),
+    ];
+    for (host, more) in extra {
+        for id in common.iter().chain(more.iter()) {
+            let row = items.iter().find(|r| r[0] == *id && r[1] == host).unwrap_or_else(|| panic!("no answer for item {id} on {host}"));
+            assert_eq!(row.len(), 6, "item {id} on {host} has the six fields");
+            assert!(status_ok(&row[3]), "item {id} on {host}: status {:?}", row[3]);
+            assert!(!row[2].is_empty() && row[4].len() >= 6, "item {id} on {host}: an empty answer");
+            let named = fixture_exists(host, &row[5]);
+            if row[3] == "verified" && row[5] != "none" {
+                assert!(!named.is_empty(), "item {id} on {host} is verified but names no fixture");
+            }
+        }
+    }
+    // The two the operator asked to see unverified stay so until a run answers them.
+    let status_of = |id: &str, host: &str| items.iter().find(|r| r[0] == id && r[1] == host).map(|r| r[3].clone()).unwrap();
+    assert_eq!(status_of("11.6", "agy"), "unverified");
+    assert_eq!(status_of("11.5", "claude-code"), "unverified");
+
+    // p95: a number with its run count, or `unverified` with none.
+    let p95 = rows("`--hook messages` and hook latency (p95)");
+    assert!(p95.iter().any(|r| r[0].contains("messages") && r[2] == "empty") && p95.iter().any(|r| r[0].contains("messages") && r[2] == "200 rows"), "the messages rows");
+    for r in &p95 {
+        assert_eq!(r.len(), 6, "p95 row {r:?}");
+        match r[4].parse::<f64>() {
+            Ok(v) => assert!(v > 0.0 && r[3].parse::<u32>().unwrap_or(0) > 0, "a measured p95 needs a positive run count: {r:?}"),
+            Err(_) => assert!(r[4] == "n/a" && r[3] == "0" && r[5].starts_with("unverified"), "an unmeasured p95 says so: {r:?}"),
+        }
+    }
+    assert!(p95.iter().any(|r| r[4].parse::<f64>().is_ok()), "at least the baseline hooks have a measured p95");
+
+    // Multi-session cases: every case on every host.
+    let cases = rows("Multi-session cases");
+    for case in ["M1", "M2", "M3", "M4"] {
+        for host in ["claude-code", "copilot", "agy"] {
+            let row = cases.iter().find(|r| r[0].starts_with(case) && r[1] == host).unwrap_or_else(|| panic!("no {case} outcome for {host}"));
+            assert!(status_ok(&row[2]) && row[3].len() >= 6, "{case} on {host}: {row:?}");
+            let named = fixture_exists(host, &row[4]);
+            if row[2] != "unverified" {
+                assert!(!named.is_empty(), "{case} on {host} is {} but names no fixture", row[2]);
+            }
+        }
+    }
+
+    // Privacy (105 §4 item 4): no fixture keeps a prompt, a home path or a real id.
+    for e in walkdir::WalkDir::new(&dir).into_iter().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "json")) {
+        let s = std::fs::read_to_string(e.path()).unwrap();
+        assert!(!s.contains("/Users/") && !s.contains("jessevondoom"), "{} keeps a home path", e.path().display());
+        let b = s.as_bytes();
+        let has_uuid = (0..b.len().saturating_sub(36)).any(|i| {
+            let w = &b[i..i + 36];
+            [8, 13, 18, 23].iter().all(|&k| w[k] == b'-') && w.iter().enumerate().all(|(k, c)| [8, 13, 18, 23].contains(&k) || c.is_ascii_hexdigit())
+        });
+        assert!(!has_uuid, "{} keeps a real id", e.path().display());
+        let v: Value = serde_json::from_str(&s).unwrap_or_else(|x| panic!("{}: {x}", e.path().display()));
+        for key in ["prompt", "initialPrompt", "response", "last_assistant_message", "customInstructions", "custom_instructions"] {
+            if let Some(t) = v.get(key).and_then(Value::as_str) {
+                assert!(t.is_empty() || t == "<redacted>", "{} keeps {key} text", e.path().display());
+            }
+        }
+    }
+}

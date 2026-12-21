@@ -1,0 +1,9 @@
+{
+  "custom_instructions": "<redacted>",
+  "cwd": "~/projects/work/delphi/.claude/worktrees/<worktree>",
+  "hook_event_name": "PreCompact",
+  "prompt_id": "<prompt-id-1>",
+  "session_id": "<session-1>",
+  "transcript_path": "~/.claude/projects/-<HOME>-projects-work-delphi--claude-worktrees-<worktree>/<session-1>.jsonl",
+  "trigger": "manual"
+}

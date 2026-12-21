@@ -1,0 +1,15 @@
+{
+  "cwd": "<HOME>/projects/work/<worktree>",
+  "sessionId": "<PARENT_SESSION>",
+  "timestamp": 0,
+  "toolArgs": {
+    "limit": 1,
+    "pattern": "list_roles"
+  },
+  "toolCallId": "<TOOL_CALL_ID>",
+  "toolName": "tool_search_tool",
+  "toolResult": {
+    "resultType": "success",
+    "textResultForLlm": "Found 1 matching tool(s): delphi-list_roles"
+  }
+}
