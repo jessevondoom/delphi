@@ -1097,6 +1097,7 @@ fn probe_report_complete() {
                 let meta = std::fs::symlink_metadata(&full).unwrap_or_else(|e| panic!("fixture {part} named for {host}: {e}"));
                 assert!(meta.file_type().is_file() && !meta.file_type().is_symlink(), "fixture {part} named for {host} is not a regular file (a symlink is refused)");
                 let mut walk = dir.join(host);
+                assert!(!std::fs::symlink_metadata(&walk).unwrap().file_type().is_symlink(), "the host directory {host} is a symlink");
                 for c in rel.parent().into_iter().flat_map(|p| p.components()) {
                     walk.push(c);
                     assert!(!std::fs::symlink_metadata(&walk).unwrap().file_type().is_symlink(), "fixture {part} for {host} passes through a symlink");
@@ -1234,7 +1235,7 @@ fn probe_sanitizer_redacts_prompts_and_fails_closed() {
     let sample = format!(
         r#"{{"tool_name":"bash","prompt":"{canary}","toolArgs":{{"prompt":"{canary}","n":1}},"a":[{{"lastUserInput":"{canary}"}}],
         "initialPrompt":{{"parts":["{canary}"]}},"Prompt":["{canary}"],"user_prompt":42,"response":"","keep":"fine",
-        "toolCall":{{"args":{{"Arguments":"{{\"prompt\":\"{canary}\",\"ok\":1}}","Broken":"{{\"prompt\":\"{canary}","Plain":"{{}}"}}}}}}"#
+        "toolCall":{{"args":{{"Arguments":"{{\"prompt\":\"{canary}\",\"ok\":1}}","Broken":"{{\"prompt\":\"{canary}","Plain":"{{}}","arguments":"{canary} not json","toolArgs":"{{\"a\":NaN}}"}}}}}}"#
     );
     let (ok, out) = run(&sample);
     assert!(ok, "a JSON object is sanitized");
@@ -1245,6 +1246,8 @@ fn probe_sanitizer_redacts_prompts_and_fails_closed() {
     assert_eq!((nested["prompt"].as_str(), nested["ok"].as_i64()), (Some("<redacted>"), Some(1)));
     assert_eq!(v["toolCall"]["args"]["Broken"], "<redacted>");
     assert_eq!(v["toolCall"]["args"]["Plain"], "{}");
+    assert_eq!(v["toolCall"]["args"]["arguments"], "<redacted>", "an argument string that is not JSON is dropped whatever its prefix");
+    assert_eq!(v["toolCall"]["args"]["toolArgs"], "<redacted>", "a non-finite constant inside an argument string is dropped");
     assert_eq!(v["prompt"], "<redacted>");
     assert_eq!(v["toolArgs"]["prompt"], "<redacted>");
     assert_eq!(v["a"][0]["lastUserInput"], "<redacted>");
@@ -1253,7 +1256,7 @@ fn probe_sanitizer_redacts_prompts_and_fails_closed() {
     assert_eq!(v["user_prompt"], "<redacted>", "a non-string prompt value is redacted whole");
     assert_eq!(v["response"], "", "an empty value stays empty");
     assert_eq!((v["tool_name"].as_str(), v["keep"].as_str(), v["toolArgs"]["n"].as_i64()), (Some("bash"), Some("fine"), Some(1)));
-    for bad in ["not json", "", "[1,2]", "\"a string\"", "42"] {
+    for bad in ["not json", "", "[1,2]", "\"a string\"", "42", r#"{"a":NaN}"#, r#"{"a":Infinity}"#, r#"{"a":-Infinity}"#] {
         let (ok, out) = run(bad);
         assert!(!ok && out.is_empty(), "{bad:?} must fail closed with no output");
     }
