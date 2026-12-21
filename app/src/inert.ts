@@ -11,7 +11,7 @@
  * the line and paragraph separators, the Hangul fillers, the combining grapheme joiner, the blank Braille pattern and the
  * variation selectors other than the two that choose text or emoji (U+FE0E, U+FE0F).
  */
-const HIDDEN_ANYWHERE = /(?![\u200C\u200D])\p{Cf}|[\u2028\u2029\u115F\u1160\u3164\uFFA0\u034F\u2800\uFE00-\uFE0D\u{E0100}-\u{E01EF}]|(?![\n\t])\p{Cc}/gu;
+const HIDDEN_ANYWHERE = /(?![\u200C\u200D])\p{Cf}|[\u2028\u2029\u115F\u1160\u3164\uFFA0\u034F\u2800\u2065\u17B4\u17B5\u180B-\u180F\uFFF0-\uFFF8\uFE00-\uFE0D\u{E0000}-\u{E0FFF}]|(?![\n\t])\p{Cc}/gu;
 /** Whether one character is shown escaped in every view (the set above); the launch card's source labels use it too. */
 export const isHidden = (c: string): boolean => new RegExp(HIDDEN_ANYWHERE.source, 'u').test(c);
 const MARK = /[\p{Mn}\p{Me}]/u;
@@ -132,7 +132,7 @@ export const TAB_MARK = '⇥';
 /** On a card, anything that is not plainly visible: every format, control, private-use or unpaired character, every space
  * that is not the plain one, the marks themselves, the variation selectors, the combining grapheme joiner and the blank
  * Braille pattern. Enclosing marks (`\p{Me}`) and runs of more than [`MARKS_MAX`] combining marks are escaped as well (`visible`). */
-const CARD_HIDDEN = /[\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}␠⏎⇥\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\u180E\u115F\u1160\u3164\uFFA0\uFE00-\uFE0F\u{E0100}-\u{E01EF}\u034F\u2800]|(?![\n\t])\p{Cc}/u;
+const CARD_HIDDEN = /[\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}␠⏎⇥\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\u180E\u115F\u1160\u3164\uFFA0\uFE00-\uFE0F\u{E0000}-\u{E0FFF}\u034F\u2800\u2065\u17B4\u17B5\u180B-\u180F\uFFF0-\uFFF8]|(?![\n\t])\p{Cc}/u;
 const COMBINING = /[\p{Mn}\p{Me}]/u;
 const ENCLOSING = /\p{Me}/u;
 /** How many combining marks one character may carry before they are escaped: enough for any written language, not for text

@@ -176,11 +176,18 @@ pub(crate) fn launch_grants(plan: &crate::plan::Plan, role: &str) -> Vec<(String
         .collect()
 }
 
-/// The display block of the API-fallback replacement card (§24.20.3): the objective the Claude seat would run, the grants with their
-/// reasons, and the (unknown, so empty) sources, built with the same `Display` as the first card.
-pub(crate) fn fallback_display(role: &str, objective: &str, plan: &crate::plan::Plan) -> Option<Value> {
+/// The display block of the API-fallback replacement card (§24.20.3). When the launch was carded, the first card's display is kept as it
+/// was shown (objective, source names, tiers, pointer ids) and only the grants, with the start tier, are recomputed from the replacement
+/// plan; otherwise it is built with the same `Display` from the handoff's exact objective.
+pub(crate) fn fallback_display(role: &str, objective: &str, plan: &crate::plan::Plan, shown: Option<&Value>) -> Option<Value> {
+    let grants = launch_grants(plan, role);
+    if let Some(mut v) = shown.cloned() {
+        v["grants"] = grants.iter().map(|(g, why)| json!({"grant": g, "why": why})).collect();
+        v["start_tier"] = json!(plan.start_tier().as_str());
+        return Some(v);
+    }
     let payload = child_payload(role, objective, objective, &[], &[], false)?;
-    let parts = DisplayParts { scope: "api-fallback".into(), start_tier: plan.start_tier(), note: None, sources: Vec::new(), grants: launch_grants(plan, role) };
+    let parts = DisplayParts { scope: "api-fallback".into(), start_tier: plan.start_tier(), note: None, sources: Vec::new(), grants };
     Some(Display::new(&payload, parts).to_value())
 }
 
@@ -456,6 +463,7 @@ impl Engine {
                     })
                     .collect();
                 let display = Display::new(&payload, DisplayParts { scope: scope.as_str().into(), start_tier: plan.start_tier(), note: below.then_some(DisplayNote::new(&ask.objective)), sources, grants: launch_grants(&plan, &ask.role) });
+                self.launch_displays.lock().unwrap().insert(crate::engine::readonly_key(&m.id, &child.handoff_id), display.to_value());
                 let payload = json!({"tool": "dispatch_agent", "role": ask.role, "objective": objective, "display": display.to_value(), "scope": scope.as_str(), "plan_hash": plan.hash(), "grant_set_hash": plan.grant_set_hash(), "start_tier": plan.start_tier().as_str(), "sources": read_below, "ceiling": span.ceiling().as_str()});
                 let summary = format!("dispatch `{}` ({}) from an orchestrator turn that read below the acting threshold", ask.role, scope.as_str());
                 let who = Asker { m, task_id, span_id: &span_id, role: ROLE };

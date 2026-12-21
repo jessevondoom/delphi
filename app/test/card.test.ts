@@ -50,6 +50,11 @@ test('spec 058 AC-E7-3 a launch card draws its grants with reasons and its sourc
   assert.ok(shown.includes('‹<span>vendor.md \\u{203A} &lt;img') && shown.includes('\\u{2060}\\u{2039}x</span>›'), shown);
   assert.ok(!shown.includes('\u2060') && !shown.includes('‹x'), 'the word joiner and the inner delimiter are escaped in the source list');
   // The same hidden set as the page's `inert.ts` (and the CLI's `hidden_char`): a combining grapheme joiner and a blank Braille cell too.
+  // The rendered card, not only `sourceLabel`: U+034F, U+2800 and the unassigned default-ignorable U+2065 are drawn as visible escapes.
+  const hostile = draw(card({ tier: 'red', tool: 'dispatch_agent', pattern: '', payload: { objective: 'x', role: 'builder', display: { grants: [], sources: [{ id: 'kb:1', name: 'a\u034Fb\u2800c\u2065d', tier: 'L2' }] } } }));
+  const hostileShown = hostile.slice(hostile.indexOf('launch-shown'), hostile.indexOf('agent-said'));
+  assert.ok(hostileShown.includes('‹<span>a\\u{34F}b\\u{2800}c\\u{2065}d</span>›'), hostileShown);
+  assert.ok(!/[\u034F\u2800\u2065]/.test(hostile), 'the raw characters are absent from the rendered card: ' + JSON.stringify(hostile.match(/.{0,60}[\u034F\u2800\u2065].{0,20}/u)?.[0]));
   assert.equal(sourceLabel('a\u034Fb\u2800c'), 'a\\u{34F}b\\u{2800}c');
   assert.equal(sourceLabel('a\u2060b‹c›d\\e'), 'a\\u{2060}b\\u{2039}c\\u{203A}d\\u{5C}e');
   assert.ok(html.indexOf('Grants that need this card') < html.indexOf('>Allow<'), 'shown before the answer buttons');

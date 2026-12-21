@@ -445,10 +445,13 @@ pub fn hidden_char(c: char) -> bool {
     }
     c.is_control()
         || matches!(c,
-            '\u{00ad}' | '\u{0600}'..='\u{0605}' | '\u{061c}' | '\u{06dd}' | '\u{070f}' | '\u{0890}'..='\u{0891}' | '\u{08e2}' | '\u{180e}'
-            | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
-            | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0001}' | '\u{e0020}'..='\u{e007f}'
-            | '\u{2028}' | '\u{2029}' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}' | '\u{034f}' | '\u{2800}' | '\u{fe00}'..='\u{fe0d}' | '\u{e0100}'..='\u{e01ef}')
+            // Every default-ignorable range the policy ever escaped (the unassigned code points among them, such as U+2065 and
+            // U+FFF0..U+FFF8, are not category Cf but render as nothing), then the app's extras.
+            '\u{00ad}' | '\u{034f}' | '\u{0600}'..='\u{0605}' | '\u{061c}' | '\u{06dd}' | '\u{070f}' | '\u{0890}'..='\u{0891}' | '\u{08e2}'
+            | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}'
+            | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0d}' | '\u{feff}' | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fffb}' | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// Card text from the daemon (summaries carry a model's arguments) on one line: line breaks and tabs are shown escaped,
@@ -3629,10 +3632,10 @@ mod tests {
         assert!(!shown.contains('\u{2060}'), "the word joiner is drawn, not passed through: {shown}");
         assert!(shown.find("grants that need").unwrap() < shown.find("/y approve once").unwrap(), "shown before the answers: {shown}");
         // #1403 round 3: one hidden-character policy with the app's (`inert.ts`): a combining grapheme joiner and a blank Braille cell are drawn too.
-        let hostile = json!({"approval_id": "ap_8", "tier": "red", "tool": "dispatch_agent", "summary": "s", "timeout_secs": 60, "payload": {"display": {"sources": [{"id": "kb:1", "name": "a\u{034f}b\u{2800}c\u{e0041}d", "tier": "L2"}]}}});
+        let hostile = json!({"approval_id": "ap_8", "tier": "red", "tool": "dispatch_agent", "summary": "s", "timeout_secs": 60, "payload": {"display": {"sources": [{"id": "kb:1", "name": "a\u{034f}b\u{2800}c\u{2065}d\u{e0041}e", "tier": "L2"}]}}});
         let shown = render_card(&hostile, "Athena");
-        assert!(shown.contains("\u{2039}a\\u{034f}b\\u{2800}c\\u{e0041}d\u{203a}"), "{shown}");
-        assert!(!shown.contains(['\u{034f}', '\u{2800}', '\u{e0041}']), "{shown}");
+        assert!(shown.contains("\u{2039}a\\u{034f}b\\u{2800}c\\u{2065}d\\u{e0041}e\u{203a}"), "{shown}");
+        assert!(!shown.contains(['\u{034f}', '\u{2800}', '\u{2065}', '\u{e0041}']), "{shown}");
         assert_eq!(launch_card_lines(&json!({})), "", "another card gets nothing");
     }
 
