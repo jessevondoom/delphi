@@ -1,6 +1,6 @@
 ---
-state: not-built
-date: 2026-11-03
+state: superseded
+date: 2026-12-21
 title: "Antigravity"
 ---
 
@@ -11,3 +11,5 @@ The row (line 617, under `Host plugin marketplace and Claude plugin distribution
 | Slice | Content | State |
 | :-- | :-- | :-- |
 | E4d | Antigravity | blocked on official documentation |
+
+**2026-12-21, tracker audit:** superseded: spec 110 extends 071 E4a to E4d; `delphi connect` accepts `agy`. Evidence read on `main` at ee8b93185 (investigator audit, spot-checked by the orchestrator).

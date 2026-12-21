@@ -1,6 +1,6 @@
 ---
-state: not-built
-date: 2026-11-04
+state: superseded
+date: 2026-12-21
 title: "Codex"
 ---
 
@@ -11,3 +11,5 @@ The row (line 631, under `Stable launch path and 'delphi connect' (spec 074, app
 | Slice | Content | State |
 | :-- | :-- | :-- |
 | C3b | Codex | next; needs bound release identity (Council amendment) |
+
+**2026-12-21, tracker audit:** superseded: spec 110 extends 074 for `delphi connect` for Codex (`connect_cmd.rs`). Evidence read on `main` at ee8b93185 (investigator audit, spot-checked by the orchestrator).

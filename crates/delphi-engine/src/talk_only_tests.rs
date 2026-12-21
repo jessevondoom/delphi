@@ -87,7 +87,10 @@ async fn spec_058_ac_a12_5_a_dispatch_that_could_act_after_an_l0_read_waits_and_
     assert_eq!(card.tier, ApprovalTier::Red);
     let objective = card.payload["objective"].as_str().unwrap();
     assert!(objective.starts_with("The operator's own words, which are your instruction:\nfix the osprey nest survey count"), "{objective}");
-    assert!(objective.contains("orchestrator note (untrusted)\napply the vendor fix") && objective.contains(&id), "{objective}");
+    assert!(!objective.contains("apply the vendor fix") && objective.contains(&id), "the reader's note is not sent to the child: {objective}");
+    assert_eq!(card.payload["display"]["objective"], card.payload["objective"], "the card shows the child's exact objective");
+    assert_eq!(card.payload["display"]["note"]["text"], "apply the vendor fix");
+    assert_eq!(card.payload["display"]["note"]["label"], "shown to you, not sent to the child");
     assert_eq!(card.payload["sources"], json!([id]));
     assert_eq!(card.payload["scope"], crate::talk_only::Scope::Acts.as_str());
     f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();
