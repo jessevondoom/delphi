@@ -13,3 +13,5 @@ The row (line 285, under `Benchmarking, context and memory (specs 048, 049, 050;
 | 049 | CX6 | compaction threshold arms; default decisions | not started |
 
 **2026-12-21:** deferred, not dropped, on the operator's words: "keep compaction in the daemon context for the sake of app chat... mark it deferred for now so we don't start it but don't delete". Compaction stays in the daemon for app chat; not started until the operator lifts the deferral.
+
+**2026-12-21, erratum 098-E1 (`specs/098` §23):** kept for app chat (operator, 2026-12-21); deferred (098 §23.2).
