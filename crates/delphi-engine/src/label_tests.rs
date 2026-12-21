@@ -652,18 +652,31 @@ fn a_public_page_names_no_private_topic_in_its_prompt_or_its_exported_bytes() {
     let private_title = l.topic_side(&private_slug).unwrap()["title"].as_str().unwrap().to_string();
     assert!(!private_title.is_empty());
     let g = public_material(&l, &home);
-    let slug = l.topic_create("Harbour gauges", Origin::Operator, 1_000).unwrap().slug;
+    // Titles that overlap: a shared content word with the private topic's title (a "See also" link), and one that begins with this
+    // page's (a hatnote), the second named by a writer from private evidence (its stored label carries `library_private`).
+    let words: Vec<&str> = private_title.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).filter(|w| w.len() > 4).collect();
+    let shared = words.first().copied().unwrap_or("lantern").to_string();
+    let slug = l.topic_create(&format!("{shared} gauges"), Origin::Operator, 1_000).unwrap().slug;
+    let named = l.topic_create(&format!("{shared} gauges survey"), Origin::Operator, 1_000).unwrap().slug;
+    let mut nside = l.topic_side(&named).unwrap();
+    nside["label"] = serde_json::json!({"marks": ["library_private"], "from": {}, "fingerprint": "x"});
+    l.write_topic_side(&named, &nside).unwrap();
+    let named_title = nside["title"].as_str().unwrap().to_string();
+    let (hat, also) = crate::library::topics::navigation(&slug, l.topic_side(&slug).unwrap()["title"].as_str().unwrap(), &l.navigation_topics(&slug, &l.topic_side(&slug).unwrap(), false));
+    assert!(hat.is_none() && also.iter().all(|(s, _)| s != &private_slug && s != &named), "navigation names a private topic: {hat:?} {also:?}");
+    let probe = crate::library::topics::navigation(&slug, l.topic_side(&slug).unwrap()["title"].as_str().unwrap(), &l.topic_sides().into_iter().map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect::<Vec<_>>());
+    assert!(probe.0.is_some() && !probe.1.is_empty(), "the fixture titles must overlap, or no link could render: {probe:?}");
     let w = Keeps(Default::default());
     let cfg = PagesConfig::default();
     let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
     rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 1_000, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps: vec![], held: &crate::topic_seed::NoHeldText, cancel: None }, &w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(()))).unwrap();
     let brief = w.0.lock().unwrap().join("\n");
     assert!(brief.contains("Tidal gauges at the public quay"), "the writer was called with the public claim: {brief}");
-    assert!(!brief.contains(&private_title) && !brief.contains(&private_slug), "a private neighbour reached the writer's TOPICS: {brief}");
+    assert!(!brief.contains(&private_title) && !brief.contains(&private_slug) && !brief.contains(&named_title) && !brief.contains(&named), "a private neighbour reached the writer's TOPICS: {brief}");
     let page = l.pages_dir().join(format!("{slug}.md"));
     crate::egress::check_path(&home, Some(&ws), &page, Sink::PageExport, crate::egress::Confirm::Nobody).expect("the public page may be exported");
     let bytes = std::fs::read_to_string(&page).unwrap();
-    assert!(!bytes.contains(&private_title) && !bytes.contains(&private_slug), "the exported bytes name a private topic:\n{bytes}");
+    assert!(!bytes.contains(&private_title) && !bytes.contains(&private_slug) && !bytes.contains(&named_title) && !bytes.contains(&named), "the exported bytes name a private topic:\n{bytes}");
     let side = l.topic_side(&slug).unwrap();
     assert!(!side.to_string().contains(&private_slug) && !side["see_also"].to_string().contains(&private_title), "the stored navigation names a private topic: {side}");
 }
@@ -694,5 +707,58 @@ fn an_all_to_deny_switch_gives_a_validator_none_of_a_private_pages_units() {
         let r = rt.block_on(lib.mark_units(&slug, &v, &TokenLedger::new(1_000_000), &t, 10, None));
         assert!(r.as_ref().is_err_and(|e| e.contains("private")), "{mode:?}: {r:?}");
         assert_eq!(v.0.load(std::sync::atomic::Ordering::SeqCst), 0, "{mode:?}: the validator was called");
+    }
+}
+
+/// The red-team review of #1405, round 3, P1: under `deny` an earlier private page does not keep a later public page from being judged;
+/// the private page is passed over and left as it was.
+#[test]
+fn a_private_page_does_not_starve_the_idle_validator_of_a_public_one() {
+    use delphi_adapter::config::PrivateToModels::{All, Deny};
+    let (_t, home, ws, l, private_slug) = private_topic(All);
+    let w = Keeps(Default::default());
+    rebuild_topic(&l, &home, &ws, &private_slug, &w).unwrap();
+    let public = l.topic_create("Zebra gauges", Origin::Operator, 1_000).unwrap().slug;
+    let marks = || serde_json::json!({"page_version": 1, "revision": crate::library::page_validate::revision_of("b"), "body": "b", "units": [{"n": 1, "kind": "sentence", "text": "t", "cites": ["c-1"], "mark": "unchecked", "judged": false, "contested": false}]});
+    let cid = public_material(&l, &home).claims[0]["id"].as_str().unwrap().to_string();
+    for slug in [&private_slug, &public] {
+        let mut side = l.topic_side(slug).unwrap();
+        if slug == &public {
+            side["material"] = serde_json::json!([{"id": cid}]);
+        }
+        side["version"] = serde_json::json!(1);
+        side["validator"] = serde_json::json!({"marks": marks()});
+        l.write_topic_side(slug, &side).unwrap();
+    }
+    let all = Library::in_home(&home).with_workspace(&ws).with_private_to_models(All);
+    assert_eq!(all.next_page_to_judge().as_deref(), all.pages_with_unchecked_units().first().map(String::as_str));
+    let deny = Library::in_home(&home).with_workspace(&ws).with_private_to_models(Deny);
+    assert!(deny.pages_with_unchecked_units().contains(&private_slug), "the private page waits");
+    assert_eq!(deny.next_page_to_judge().as_deref(), Some(public.as_str()), "the idle pass must reach the public page");
+}
+
+/// The red-team review of #1405, round 3, P0: a draft replayed after an `all` -> `deny` switch is judged against the evidence as fully
+/// assembled; when that holds private text no validator request is made.
+#[test]
+fn a_replayed_draft_with_private_evidence_reaches_no_validator_under_deny() {
+    use delphi_adapter::config::PrivateToModels::{All, Deny};
+    struct Counts(std::sync::atomic::AtomicUsize);
+    impl PageValidator for Counts {
+        fn validate<'a>(&'a self, q: &'a PageQuery) -> ValidatorFuture<'a> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Pass.validate(q)
+        }
+    }
+    let (_t, home, ws, _l, _slug) = private_topic(All);
+    let g = Gathered { sources: vec![("x".into(), json!({"private": true}), String::new())], ..Default::default() };
+    for (mode, refused) in [(Deny, true), (All, false)] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode).quiet();
+        let v = Counts(Default::default());
+        let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let r = rt.block_on(lib.replay_topic_draft("Harbour", "Text [c-1].", &v, &TokenLedger::new(1_000_000), &t));
+        if refused {
+            assert_eq!((r.outcome, v.0.load(std::sync::atomic::Ordering::SeqCst)), (crate::library::page_validate::REPLAY_NOT_JUDGED, 0), "{mode:?}: {r:?}");
+        }
     }
 }

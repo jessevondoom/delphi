@@ -1327,6 +1327,8 @@ impl Library {
         // The writer's records: the seed's spans first, then what the search found that the seed does not hold, the seed's claims and
         // the topic's evidence packs, merged (`specs/144` §2.7 item 1). Nothing of the page it replaces is among them.
         let mut g = self.topic_writer_material(&seed_w, r.gathered, &side, &title);
+        // Which records of the brief were private, kept past the stripping: a title the writer proposes is not taken from such a brief.
+        g.private_labels = private_labels.clone();
         if strip {
             self.strip_private(&mut g, &private_labels);
         }
@@ -1415,14 +1417,21 @@ impl Library {
     /// §2.6 item 6, the red-team review of #1405). A private page, which no sink takes, may name them under `all`.
     pub fn navigation_topics(&self, slug: &str, side: &Value, strip: bool) -> Vec<(String, String)> {
         let hide = strip || !self.topic_is_private(side);
-        self.topic_sides().into_iter().filter(|(s, v)| s != slug && !(hide && self.topic_is_private(v))).map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect()
+        self.topic_sides().into_iter().filter(|(s, v)| s != slug && !(hide && self.title_is_private(v))).map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect()
+    }
+
+    /// Whether the title and slug of the topic `side` may repeat private text: it follows private research, or its page's stored label
+    /// carries `library_private` (the page was written from a brief that held private material, so a title it took may repeat it).
+    /// A page with no label has no title from a writer.
+    pub fn title_is_private(&self, side: &Value) -> bool {
+        self.topic_is_private(side) || side["label"]["marks"].as_array().is_some_and(|m| m.iter().any(|x| x == crate::label::Mark::LibraryPrivate.as_str()))
     }
 
     /// Whether the stored page of `side` may hold private text: its label, computed now from everything in its material, carries
     /// `library_private` (a label that cannot be computed carries every mark), or its topic follows private research. A page that
     /// does is not given to a validator when the models are not given private text.
     pub fn page_holds_private(&self, side: &Value) -> bool {
-        self.topic_is_private(side) || crate::label::Labeller::new(Some(self), self.workspace()).page(side).0.has(crate::label::Mark::LibraryPrivate)
+        self.title_is_private(side) || crate::label::Labeller::new(Some(self), self.workspace()).page(side).0.has(crate::label::Mark::LibraryPrivate)
     }
 
     /// Take from `g` what `[library] private_to_models` keeps from a written page's writer when it is not `all` (`specs/141` §2.6 item 6):
@@ -1758,7 +1767,13 @@ impl Library {
         // The writer's title, at the topic's first written page and only when code accepts it against the question and the seed's
         // headings (`specs/139` §2.4 items 2 and 3). The page keeps its slug: it now has one.
         let written = seed.is_none() && c.verdict.outcome != Outcome::ClaimsOnly;
-        let writer_title = match proposal.and_then(|p| p.title.as_deref()).filter(|_| written && may_take_title(&old)) {
+        // `specs/141` §2.6 item 6 (the red-team review of #1405): a title the writer proposes is refused when its brief held anything
+        // private, because it could repeat that text and would then reach other pages' `TOPICS`, hatnote and "See also".
+        let private_brief = !g.private_labels.is_empty() || g.claims.iter().any(|c| self.rests_on_private(c)) || g.sources.iter().any(|(_, m, _)| is_private(m)) || self.topic_is_private(&old);
+        if private_brief && proposal.is_some_and(|p| p.title.is_some()) {
+            self.log("topic_title_refused", json!({"slug": slug, "reason": "the brief held private material"}));
+        }
+        let writer_title = match proposal.and_then(|p| p.title.as_deref()).filter(|_| written && may_take_title(&old) && !private_brief) {
             Some(t) => match accept_title(t, old["query"].as_str().unwrap_or(slug), &headings_of(old_body.as_deref().unwrap_or(""))) {
                 Ok(t) => Some(t),
                 Err(why) => {

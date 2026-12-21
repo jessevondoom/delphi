@@ -1366,7 +1366,7 @@ impl Library {
                     // Every verdict, not only the failing ones, and the model that gave them: a failed draft can be read in full and each
                     // rejection classified (the architect's review of the live proof, 2026-11-27). The log is local and never leaves.
                     let verdicts: Vec<Value> = r.iter().map(|a| json!({"text": a.text, "judgement": a.judgement.as_str(), "record": a.record, "result": a.result})).collect();
-                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone())}));
+                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone()), "private_brief": topic_page.map(|t| self.gathered_holds_private(t.gathered))}));
                     if reply.is_some() {
                         last_reply = reply;
                     }
@@ -1415,6 +1415,10 @@ impl Library {
     /// the draft as logged; no writer is asked and no rewrite is made. Its figure blocks are left out (a replay renders and stores no
     /// figure). Nothing is written: no page, no record, and nothing in the log when this library is [`Library::quiet`].
     pub async fn replay_topic_draft(&self, topic: &str, draft: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> Replayed {
+        // `specs/141` §2.6 item 6: the evidence as fully assembled is checked here, at the validator boundary, against the policy as it is now.
+        if self.private_to_models() != delphi_adapter::config::PrivateToModels::All && self.gathered_holds_private(t.gathered) {
+            return Replayed { outcome: REPLAY_NOT_JUDGED, reasons: vec![format!("the evidence holds private text and [library] private_to_models is `{}`", self.private_to_models().as_str())], dropped_uncited: 0, figures_left_out: 0 };
+        }
         let (body, figures_left_out) = super::figures::without_figure_blocks(&super::page_meta::extract(draft.trim()).0);
         let resolved = super::figures::ResolvedFigures { body, failures: Vec::new(), assets: Vec::new() };
         let (attempt, dropped_uncited) = self.attempt_topic_on(&norm_ws(topic), resolved, super::topics::SCOPE, validator, ledger, t).await;
@@ -1501,7 +1505,25 @@ pub struct IdleMarked {
 impl Library {
     /// The first topic page, by slug, whose marks are current and hold a unit with a marker that the validator has not judged yet.
     pub fn page_with_unchecked_units(&self) -> Option<String> {
-        self.topic_sides().into_iter().find(|(_, side)| stored_marks(side).iter().any(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty()) && marks_current(side)).map(|(slug, _)| slug)
+        self.pages_with_unchecked_units().into_iter().next()
+    }
+
+    /// Every such page, by slug.
+    pub fn pages_with_unchecked_units(&self) -> Vec<String> {
+        self.topic_sides().into_iter().filter(|(_, side)| stored_marks(side).iter().any(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty()) && marks_current(side)).map(|(slug, _)| slug).collect()
+    }
+
+    /// The first such page the validator may be given under `[library] private_to_models` as it is now: a page that may hold private text
+    /// is passed over when the setting is not `all`, left untouched, so it never keeps an eligible page behind it (`specs/141` §2.6 item 6).
+    pub fn next_page_to_judge(&self) -> Option<String> {
+        let strip = self.private_to_models() != delphi_adapter::config::PrivateToModels::All;
+        self.pages_with_unchecked_units().into_iter().find(|slug| !strip || self.topic_side(slug).is_some_and(|side| !self.page_holds_private(&side)))
+    }
+
+    /// Whether `g`, the evidence a validator would be given, holds private text: a record of a private label, a claim that rests on a
+    /// private source, or a private source.
+    pub fn gathered_holds_private(&self, g: &super::page_search::Gathered) -> bool {
+        g.records.iter().any(|r| g.private_labels.contains(&r.label)) || g.claims.iter().any(|c| self.rests_on_private(c)) || g.sources.iter().any(|(_, m, _)| is_private(m))
     }
 
     /// One idle pass over a published topic page (`specs/144` §13 item 4): the validator judges up to `max` of its units with a marker
@@ -1522,6 +1544,9 @@ impl Library {
         // validator once the setting is not `all`, if it may hold private text: its units are not judged at all.
         if self.private_to_models() != delphi_adapter::config::PrivateToModels::All && self.page_holds_private(&side) {
             return Err(format!("the page may hold private text and [library] private_to_models is `{}`: its units are not given to a validator", self.private_to_models().as_str()));
+        }
+        if self.private_to_models() != delphi_adapter::config::PrivateToModels::All && self.gathered_holds_private(t.gathered) {
+            return Err(format!("the evidence holds private text and [library] private_to_models is `{}`: the page's units are not given to a validator", self.private_to_models().as_str()));
         }
         if !marks_current(&side) {
             return Err("the page's marks are not of its current version".into());

@@ -35,6 +35,13 @@ Built 2026-12-17 on branch `build/141-f` (from `origin/main`). Draft PR; not mer
 - P1 AC-13: `dev/lift-proofs.sh` runs every registered proof (and the app's) requiring exactly one passing test; the guard rejects `cfg`/`ignore` and checks the script's list. The script is not yet part of `gate.sh`.
 - P2 AC-18: `crates/delphi/tests/private_to_models_lines.rs` asserts stdout.
 
+## Red-team rounds 2 and 3 (2026-12-17)
+
+- Round 2: public pages carry no private neighbour in `TOPICS`, hatnote or "See also" (`Library::navigation_topics`); an `all` -> `deny` switch keeps a private page's units and stored drafts from a validator; `dev/lift-proofs.sh` runs each proof `--exact`.
+- Round 3 title provenance: a title a writer proposes is refused when its brief held private material; a topic whose stored label carries `library_private` counts as privately titled (`title_is_private`), and is left out of other pages' navigation. The export test now uses overlapping titles that would render a link.
+- Round 3 replay provenance: `page_draft_failed` saves `private_brief`; under `deny`/`allow` a draft that is private or has no classification (legacy) is skipped; the assembled evidence is checked again at the validator boundary (`replay_topic_draft`, `mark_units`). The replay test is at `Library` level, not through the daemon.
+- Round 3 idle starvation: `Library::next_page_to_judge` passes a private page over under a restrictive mode, untouched.
+
 ## Follow-ups
 
 - `crates/delphi/tests/must_run.rs` covers env-switched test families (`DELPHI_REQUIRE_*`, required by a CI job), not sink proofs by name or pattern, and it is a merge-gate path (`merge-gates.toml`), so it is not touched here. `dev/lift-proofs.sh` stays as the runner. **Follow-up gate-path PR:** add the registered sink proofs (and the app's `export_refuses_a_private_page`) to `must_run`/CI; `gate.sh` and CI are untouched in this PR.

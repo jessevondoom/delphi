@@ -614,6 +614,12 @@ impl Engine {
                 skipped.push(row);
                 continue;
             }
+            // The log saves whether the draft's brief held private text; a draft logged before it did (no classification) cannot be told.
+            if strip && d["private_brief"].as_bool() != Some(false) {
+                row["skipped"] = json!(format!("the draft's brief held private text, or the log does not say, and [library] private_to_models is `{}`: it is not given to a validator", policy.as_str()));
+                skipped.push(row);
+                continue;
+            }
             if let Err(why) = self.page_admission(&key, Depth::Long) {
                 stopped = Some(why);
                 break;
@@ -659,7 +665,9 @@ impl Engine {
         // and a class of mark that repeats across pages becomes one staged note for the writer, never applied by itself.
         lib.refresh_unit_marks((self.clock_unix)().max(0) as u64);
         lib.stage_repeated_classes(&self.ws.dir, &delphi_core::time::now_rfc3339());
-        let slug = lib.page_with_unchecked_units()?;
+        let lib = lib.with_private_to_models(self.private_policy());
+        // A page the policy keeps from a validator is passed over, untouched, so it never holds an eligible page back.
+        let slug = lib.next_page_to_judge()?;
         let judge = self.judge_key(None)?;
         if !self.idle_job_may_start(crate::daemon_notice::Job::Validation, &judge) {
             return None;
