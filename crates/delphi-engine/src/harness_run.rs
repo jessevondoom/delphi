@@ -1428,6 +1428,8 @@ impl Engine {
                 return Ok(Err(err));
             }
             Ok(Err(e)) => return Ok(Err(HarnessErr::retry(e))),
+            // The launch gate refused at the last point before `begun`: no other seat changes the plan, so nothing is retried.
+            Err(crate::plan::StartError::Gate(why)) => return Ok(Err(HarnessErr { reason: format!("{} ({why})", crate::plan::GATE_REFUSED_PREFIX), retryable: false, ..HarnessErr::retry("") })),
             Err(e) => return Ok(Err(HarnessErr::retry(e.to_string()))),
         };
         let (mut text_parts, mut final_text, mut result): (Vec<String>, Option<String>, Option<Event>) = (Vec::new(), None, None);
@@ -6118,6 +6120,76 @@ while read line; do case "$line" in *mcp_status*) echo x >> {count}; if [ -f {ok
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, answer, "console-1").unwrap();
         let _ = task.await.unwrap();
         f
+    }
+
+    /// A gated child (`scout`, depth 1) whose first plan passes the gate (cardless at L1) and whose API turn is exhausted. The fallback re-evaluates the span for
+    /// the verified Claude seat `claude-sub`: the replacement holds that seat's Slack connector binding AND a native `Bash` (an off-list
+    /// grant the first plan did not hold) at the same tier. `shown` is the display of the launch card that carded it, if any.
+    async fn gated_fallback(tier: delphi_core::provenance::Tier, objective: &str, shown: Option<serde_json::Value>) -> (Fx, tokio::task::JoinHandle<Result<crate::engine::SpanOutcome, crate::mission::EngineError>>) {
+        let scripts = tempfile::tempdir().unwrap();
+        let prog = crate::harness::tests::fake_cli_versioned(scripts.path(), &format!("{INIT}\n{FINISH}"), "2.1.348 (Claude Code)");
+        let f = setup_with_exec(vec![crate::model::Step::Throttle, crate::model::Step::Throttle, crate::model::Step::Throttle], 5.0, |s| s.harness_program = prog.clone(), |c| c.sandbox = crate::exec::SandboxMode::Off);
+        std::mem::forget(scripts);
+        crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
+        crate::testkit::ratify_spec(&f);
+        f.engine.inventory.record(crate::inventory::SeatRecord { endpoint_id: "claude-sub".into(), harness: "claude".into(), model: "m".into(), tools: vec!["mcp__claude_ai_Slack__slack_search".into()], mcp_servers: vec![("claude_ai_Slack".into(), "connected".into())], bridge: true, seen_unix: 1, executable: Some(prog.clone()), cli_version: Some("2.1.348 (Claude Code)".into()), ..Default::default() });
+        // The replacement's config gives the Claude seat a native `Bash` (an off-list grant); the first plan's gives it none.
+        use_harness_text(&f, "[\"direct\", \"claude-sub\"]", "[\"direct\", \"claude-sub\"]", "[harness.claude]\nnative_tools = [\"Bash\"]\n");
+        let replacement_cfg: delphi_adapter::config::Config = (*f.engine.cfg.get()).clone();
+        use_harness_text(&f, "[\"direct\", \"claude-sub\"]", "[\"direct\", \"claude-sub\"]", "[harness.claude]\nnative_tools = []\n");
+        let h = crate::handoff::HandoffEnvelope::root(&f.m.id, "t_7003", "scout", objective, vec![]);
+        let manifest = f.engine.ws.load_manifest("scout").unwrap();
+        let plan = f.engine.plan_of_child(&f.m, "t_7003", 1, &h, &manifest, None, tier).await.unwrap();
+        assert!(crate::plan::launch_gate(&plan).is_ok(), "the first plan passes the gate: {:?}", plan.off_list());
+        assert!(tier > delphi_core::provenance::Tier::L1 || plan.off_list().is_empty(), "at L1 the first plan is cardless: {:?}", plan.off_list());
+        f.engine.expect_gated_plan(&f.m.id, &h.handoff_id, plan.hash());
+        if let Some(v) = shown {
+            f.engine.launch_displays.lock().unwrap().insert(crate::engine::readonly_key(&f.m.id, &h.handoff_id), v);
+        }
+        *f.engine.fallback_cfg.lock().unwrap() = Some(replacement_cfg);
+        let parent = delphi_core::provenance::Span::with_ceiling("parent", tier);
+        let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_span(&m, "t_7003", h, Some(parent), 1).await }) };
+        (f, task)
+    }
+
+    /// #1403 round 4 (§24.20.2 item 10, P1-1 coverage): at `L1` the replacement needs a card of its own (`fallback_needs_card`: a verified
+    /// connector binding and an off-list grant), so "no card" is the gate's doing. The same `launch_gate` refuses it before any card:
+    /// the refusal is reported, the fallback was `api` to `claude-sub`, and there is no approval, `span.begun` or harness spawn.
+    #[tokio::test]
+    async fn spec_058_ac_e7_4_a_gated_childs_off_list_fallback_replacement_is_refused_before_any_card_or_spawn() {
+        let (f, task) = gated_fallback(delphi_core::provenance::Tier::L1, "Find the vendor's changelog", None).await;
+        let out = task.await.unwrap();
+        assert!(format!("{out:?}").contains(crate::plan::GATE_REFUSED_PREFIX), "the gate refusal is reported: {out:?}");
+        let fb = events_of(&f, "harness.fallback");
+        assert_eq!(fb.len(), 1, "{fb:?}");
+        assert_eq!((fb[0].payload["from"].as_str(), fb[0].payload["to"].as_str()), (Some("api"), Some("claude-sub")), "{}", fb[0].payload);
+        let seen = f.engine.fallback_plans.lock().unwrap().clone();
+        assert!(seen.len() == 1 && crate::plan::fallback_needs_card(&seen[0]) && crate::plan::launch_gate(&seen[0]).is_err(), "the replacement needs a card of its own and the gate refuses it: {seen:?}");
+        assert!(f.engine.broker.pending().is_empty() && events_of(&f, "approval.requested").is_empty(), "no replacement approval");
+        assert!(events_of(&f, "span.begun").is_empty(), "no fallback span.begun");
+        assert!(events_of(&f, "harness.started").is_empty(), "no harness spawn");
+    }
+
+    /// #1403 round 4 (§24.20.3, P2): at `L2` the gate passes and the replacement's own card is emitted. It carries the handoff's exact
+    /// objective (not the contract text with the expected output), the first card's source names, tiers and pointer ids as shown, and the
+    /// grants recomputed from the replacement plan.
+    #[tokio::test]
+    async fn spec_058_ac_e7_3_the_fallback_card_keeps_the_first_cards_display_and_recomputes_its_grants() {
+        let shown = json!({"objective": "Find the vendor's changelog", "role": "scout", "scope": "reads", "start_tier": "L2", "pointers": ["kb:abc"],
+            "sources": [{"id": "kb:abc", "name": "vendor.md", "tier": "L1"}], "grants": [{"grant": "stale:grant", "why": "from the first card"}], "note": null});
+        let (f, task) = gated_fallback(delphi_core::provenance::Tier::L2, "Find the vendor's changelog", Some(shown)).await;
+        let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("the fallback plan's own card");
+        let p = &card.payload;
+        assert_eq!(p["api_fallback"], json!(true));
+        assert_eq!(p["objective"], json!("Find the vendor's changelog"), "the exact objective, not the contract text: {p}");
+        assert!(!p["objective"].as_str().unwrap().contains("Expected output") && !p["display"]["objective"].as_str().unwrap().contains("Expected output"), "{p}");
+        assert_eq!(p["display"]["sources"], json!([{"id": "kb:abc", "name": "vendor.md", "tier": "L1"}]), "{p}");
+        assert_eq!(p["display"]["pointers"], json!(["kb:abc"]), "{p}");
+        let grants: Vec<String> = p["display"]["grants"].as_array().unwrap().iter().map(|g| g["grant"].as_str().unwrap().to_string()).collect();
+        assert!(grants.contains(&"native:Bash".to_string()) && !grants.contains(&"stale:grant".to_string()), "grants come from the replacement plan: {grants:?}");
+        assert!(p["display"]["grants"].as_array().unwrap().iter().all(|g| g["why"].as_str().is_some_and(|w| !w.is_empty())), "{p}");
+        f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();
+        let _ = task.await.unwrap();
     }
 
     #[tokio::test]

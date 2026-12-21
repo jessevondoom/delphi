@@ -795,6 +795,9 @@ pub struct Plan {
     bindings: BTreeMap<String, Binding>,
     /// The executable the connector bindings were evaluated against; `None` when the plan holds no binding.
     exe: Option<ExeIdentity>,
+    /// Set for a launch the talk-only dispatch card judged (`specs/058` §24.20.2 item 10): the final start runs [`launch_gate`] again.
+    /// Not part of the hash: it is how the launch is judged, not what it holds.
+    gated: bool,
 }
 
 /// The launch mode an eligibility rule reads (§24.16: "the carrier, span mode, ceiling or another governing rule").
@@ -890,6 +893,7 @@ impl Plan {
             grants: BTreeMap::new(),
             bindings: BTreeMap::new(),
             exe: None,
+            gated: false,
         };
         let mode = want.mode;
         // E4's restricted paths (a source ceiling or pointer handoffs) hold no grant that acts: they are judged before the parity table,
@@ -1252,6 +1256,17 @@ fn closed_list(plan: &Plan) -> bool {
 }
 
 impl Plan {
+    /// This plan, to be judged by [`launch_gate`] again at its final start (before `span.begun`, before any child effect).
+    pub fn with_launch_gate(mut self) -> Plan {
+        self.gated = true;
+        self
+    }
+
+    /// Whether the final start runs [`launch_gate`].
+    pub fn launch_gated(&self) -> bool {
+        self.gated
+    }
+
     /// The grants that are not an exact row of the parity table (`parity::rows`), for this role. `propose_spec` is the one other
     /// cardless grant, under item 4's unchanged prerequisites. Any other, an account connector included, needs a card.
     pub fn off_list(&self) -> Vec<String> {
@@ -1426,6 +1441,37 @@ pub fn fallback_plan(api: Option<Plan>, again: Plan, card_approved: bool) -> Opt
     }
 }
 
+/// A plan that replaces a gated one (the API-to-Claude fallback re-evaluates the span for the Claude seat) keeps the daemon-owned gate:
+/// when `previous` was gated, `replacement` is checked by [`launch_gate`] before its card is offered and carries the gate to the start
+/// (`StartLocks::begin` runs it again). An ungated `previous` (the ordinary dispatch path) leaves `replacement` as it is.
+pub fn carry_launch_gate(previous: Option<&Plan>, replacement: Plan) -> Result<Plan, String> {
+    if previous.is_some_and(Plan::launch_gated) {
+        launch_gate(&replacement)?;
+        return Ok(replacement.with_launch_gate());
+    }
+    Ok(replacement)
+}
+
+/// STAND-IN for §24.18's shipped-mode launch refusal ("a span that starts at L1 or lower is refused at launch"), which A12-S5.4 builds.
+/// Until then this is the one place the rule lives, and it is deliberately the narrow case OD-E7-2 names: a plan that holds a grant
+/// outside the parity table (a tool) and starts at or below this tier. A read-only or notes-only plan (`closed_list`) still starts.
+pub const SHIPPED_MODE_REFUSES_TOOLS_AT_OR_BELOW: Tier = Tier::L1;
+
+/// The launch gate for a plan at its start tier. One function, called before any card (`talk_only`), when the start is settled
+/// (`Engine::settle_plan`) and at the final start (`StartLocks::begin`, before `span.begun`), so a card is never shown for a plan the
+/// launch would refuse. It applies to a launch the talk-only dispatch judged (`Plan::with_launch_gate`): the stand-in is not mode-aware
+/// across the ordinary `dispatch_agent` path, whose L0 tool launches `spec_145_ac10` expects. (`specs/058` §24.20.2 item 10, §24.20.5, OD-E7-2).
+/// `Err` carries the reason in Delphi's words.
+pub fn launch_gate(plan: &Plan) -> Result<(), String> {
+    if plan.start_tier() <= SHIPPED_MODE_REFUSES_TOOLS_AT_OR_BELOW && !closed_list(plan) {
+        return Err(format!("it would start at {} and needs {}; a tool-holding launch at {} or lower is not allowed yet", plan.start_tier(), plan.off_list().join(", "), SHIPPED_MODE_REFUSES_TOOLS_AT_OR_BELOW));
+    }
+    Ok(())
+}
+
+/// What a [`launch_gate`] refusal at a child's start begins with, so the dispatching caller can tell it from a failure of the engine.
+pub const GATE_REFUSED_PREFIX: &str = "the child cannot launch; nothing was started";
+
 /// What a refusal at a child's start begins with, so the dispatching caller can tell it from a failure of the engine.
 pub const CHANGED_PREFIX: &str = "the child's plan changed after it was evaluated; nothing was started";
 
@@ -1434,6 +1480,8 @@ pub const CHANGED_PREFIX: &str = "the child's plan changed after it was evaluate
 pub enum StartError {
     Launch(LaunchError),
     TrustDeps(String),
+    /// [`launch_gate`] refused the plan at the final start; nothing was recorded and nothing started.
+    Gate(String),
     Record(String),
 }
 
@@ -1442,6 +1490,7 @@ impl std::fmt::Display for StartError {
         match self {
             StartError::Launch(e) => write!(f, "{e}"),
             StartError::TrustDeps(e) => write!(f, "the start's trust dependencies were not valid: {e}"),
+            StartError::Gate(e) => write!(f, "{GATE_REFUSED_PREFIX} ({e})"),
             StartError::Record(e) => write!(f, "the start was not recorded, so nothing started: {e}"),
         }
     }
@@ -1483,6 +1532,10 @@ impl StartLocks {
         Fut: std::future::Future<Output = Result<(), String>>,
         SFut: std::future::Future<Output = R>,
     {
+        // The same gate the pre-card check ran, again at the last point before `begun`: a refusal here records nothing and starts nothing.
+        if plan.gated {
+            launch_gate(plan).map_err(StartError::Gate)?;
+        }
         plan.trust_deps.validate().map_err(StartError::TrustDeps)?;
         let launch = plan.launch(evaluated).map_err(StartError::Launch)?;
         begun(launch.plan_hash.clone()).await.map_err(StartError::Record)?;
@@ -1759,6 +1812,36 @@ mod tests {
         assert_eq!(i.version(), inv().version());
         assert_ne!(i.version(), inv().with_connector("x").version());
         assert!(!i.is_empty() && i.len() > 40);
+    }
+
+    /// #1403 round 2: the gate survives plan replacement. A replacement for a gated plan is gated, and is refused by the same gate before
+    /// its card; an ungated predecessor leaves the replacement ungated.
+    #[test]
+    fn spec_058_ac_e7_4_a_replacement_for_a_gated_plan_stays_gated_and_is_checked() {
+        let gated = read_plan().with_launch_gate();
+        let ok = carry_launch_gate(Some(&gated), read_plan()).unwrap();
+        assert!(ok.launch_gated() && ok.hash() == read_plan().hash(), "the gate is carried and the hash is unchanged");
+        assert!(carry_launch_gate(Some(&gated), role_plan("builder")).is_err(), "a tool plan at L0 is refused before its card");
+        assert!(!carry_launch_gate(Some(&read_plan()), role_plan("builder")).unwrap().launch_gated(), "ordinary dispatch stays ungated");
+        assert!(!carry_launch_gate(None, role_plan("builder")).unwrap().launch_gated());
+    }
+
+    /// spec 058 AC-E7-4 (§24.20.4): a gated plan that the launch gate refuses at the final start writes no `begun` and spawns nothing,
+    /// even though the same plan passed its hash check (a valid allow followed by a tier-gate refusal).
+    #[tokio::test]
+    async fn spec_058_ac_e7_4_a_gated_plan_refused_at_the_start_records_no_begun_and_spawns_nothing() {
+        let locks = StartLocks::default();
+        let p = role_plan("builder");
+        assert!(launch_gate(&p).is_err(), "the fixture is refused at L0");
+        let touched = std::sync::atomic::AtomicBool::new(false);
+        let mark = || touched.store(true, std::sync::atomic::Ordering::SeqCst);
+        let gated = p.clone().with_launch_gate();
+        let r = locks.begin("sp_g", &gated, &gated.hash(), |_| async { mark(); Ok(()) }, |_| async { mark() }).await;
+        assert!(matches!(r, Err(StartError::Gate(_))), "{r:?}");
+        assert!(!touched.load(std::sync::atomic::Ordering::SeqCst), "neither `begun` nor the child ran");
+        // The ungated plan (the ordinary dispatch path) is untouched by the gate.
+        let r = locks.begin("sp_g", &p, &p.hash(), |_| async { Ok(()) }, |_| async { 1 }).await;
+        assert_eq!(r, Ok(1));
     }
 
     #[tokio::test]
