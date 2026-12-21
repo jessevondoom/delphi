@@ -202,7 +202,7 @@
     },
     {
       "level": 3,
-      "line": 502,
+      "line": 503,
       "number": "18.2",
       "title": "Simpler alternatives considered"
     }
@@ -210,7 +210,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "9488d117646ccb045fd40df3f61e960f2527205cd2c114974afc8d9382d927d6"
+    "sha256": "b458e0e8b51eab442332ea73e39f88556745cf36df8de04528520158e0b5caae"
   },
   "source_status_at_hash": {
     "line": {
@@ -223,7 +223,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "9488d117646ccb045fd40df3f61e960f2527205cd2c114974afc8d9382d927d6",
+    "sha256": "b458e0e8b51eab442332ea73e39f88556745cf36df8de04528520158e0b5caae",
     "word": "approved"
   },
   "spec": {
