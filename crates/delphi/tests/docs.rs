@@ -1083,12 +1083,18 @@ fn probe_report_complete() {
             .map(|l| l.trim().trim_matches('|').split(" | ").map(|c| c.trim().to_string()).collect())
             .collect()
     };
+    // A fixture reference is an exact host-relative path (`fixtures/X.json`) to a regular file inside that host's folder.
     let fixture_exists = |host: &str, cell: &str| -> Vec<String> {
         let mut named = vec![];
         for (i, part) in cell.split('`').enumerate() {
             if i % 2 == 1 && part.ends_with(".json") {
-                let found = walkdir::WalkDir::new(dir.join(host)).into_iter().filter_map(Result::ok).any(|e| e.file_name().to_string_lossy() == part);
-                assert!(found, "fixture {part} named for {host} does not exist");
+                let rel = std::path::Path::new(part);
+                assert!(
+                    rel.components().all(|c| matches!(c, std::path::Component::Normal(_))) && rel.components().count() >= 2,
+                    "fixture {part} for {host} must be an exact host-relative path like fixtures/X.json"
+                );
+                let full = dir.join(host).join(rel);
+                assert!(full.is_file(), "fixture {part} named for {host} is not a regular file");
                 named.push(part.to_string());
             }
         }
@@ -1165,10 +1171,10 @@ fn probe_report_complete() {
         match v {
             Value::Object(m) => {
                 for (k, x) in m {
-                    if let Some(t) = x.as_str() {
-                        if KEYS.contains(&k.to_lowercase().as_str()) {
-                            assert!(t.is_empty() || t.starts_with('<'), "{file} keeps text at {path}.{k}");
-                        }
+                    if KEYS.contains(&k.to_lowercase().as_str()) {
+                        // Only an empty value, null, or one of the documented placeholders; a structure is refused whole.
+                        let ok = x.is_null() || x.as_str().is_some_and(|t| ["", "<redacted>", "<prompt>", "<redacted-prompt>"].contains(&t));
+                        assert!(ok, "{file} keeps a prompt value at {path}.{k}");
                     }
                     scan(x, &format!("{path}.{k}"), file);
                 }
@@ -1194,11 +1200,49 @@ fn probe_report_complete() {
     // The reports quote no operator prompt: a probe's own task text is fine, an operator's words are not.
     for e in walkdir::WalkDir::new(&dir).into_iter().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "md")) {
         let s = std::fs::read_to_string(e.path()).unwrap();
-        for bad in ["say hi", "say ok"] {
+        for bad in ["H05-CANARY-OPERATOR-PROMPT-A", "H05-CANARY-OPERATOR-PROMPT-B"] {
             assert!(!s.contains(bad), "{} quotes an operator prompt ({bad})", e.path().display());
         }
     }
-    // The capture hook redacts stdin before it writes.
-    let hook = std::fs::read_to_string(dir.join("capture-hook.sh")).unwrap();
-    assert!(hook.contains("<redacted>") && !hook.contains("echo \"## stdin\"; cat"), "capture-hook.sh must redact prompt text before writing");
+}
+
+/// `specs/001` §6H.13 AC-H20 and 105 §4 item 4: the probe's sanitizer is run on samples. It redacts a prompt-bearing value at any depth,
+/// whole when the value is a structure, and fails closed (no output, exit 1) on a non-JSON input or a non-object root.
+#[test]
+fn probe_sanitizer_redacts_prompts_and_fails_closed() {
+    use std::io::Write;
+    let script = root().join("dev/host-probe/001-h0.5/sanitize.py");
+    let run = |input: &str| -> (bool, String) {
+        let mut child = std::process::Command::new("python3")
+            .arg(&script)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("python3 runs the sanitizer");
+        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.success(), String::from_utf8(out.stdout).unwrap())
+    };
+    let canary = "H05-CANARY-OPERATOR-PROMPT-C";
+    let sample = format!(
+        r#"{{"tool_name":"bash","prompt":"{canary}","toolArgs":{{"prompt":"{canary}","n":1}},"a":[{{"lastUserInput":"{canary}"}}],
+        "initialPrompt":{{"parts":["{canary}"]}},"Prompt":["{canary}"],"user_prompt":42,"response":"","keep":"fine"}}"#
+    );
+    let (ok, out) = run(&sample);
+    assert!(ok, "a JSON object is sanitized");
+    assert!(!out.contains(canary), "a prompt canary survived: {out}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["prompt"], "<redacted>");
+    assert_eq!(v["toolArgs"]["prompt"], "<redacted>");
+    assert_eq!(v["a"][0]["lastUserInput"], "<redacted>");
+    assert_eq!(v["initialPrompt"], "<redacted>", "a structured prompt value is redacted whole");
+    assert_eq!(v["Prompt"], "<redacted>");
+    assert_eq!(v["user_prompt"], "<redacted>", "a non-string prompt value is redacted whole");
+    assert_eq!(v["response"], "", "an empty value stays empty");
+    assert_eq!((v["tool_name"].as_str(), v["keep"].as_str(), v["toolArgs"]["n"].as_i64()), (Some("bash"), Some("fine"), Some(1)));
+    for bad in ["not json", "", "[1,2]", "\"a string\"", "42"] {
+        let (ok, out) = run(bad);
+        assert!(!ok && out.is_empty(), "{bad:?} must fail closed with no output");
+    }
 }
