@@ -409,7 +409,7 @@ impl Engine {
             // Where the child starts: the turn's own tier, unless the operator's yes raises it to their trust.
             let start = if carded {
                 // The display block: the reader's note apart, labelled "shown to you, not sent to the child" (P0-2(b), (c)).
-                let display = Display::new(&payload, DisplayParts { scope: scope.as_str().into(), start_tier: plan.start_tier(), note: Some(DisplayNote::new(&ask.objective)).filter(|_| below), sources: read_below.iter().map(|id| (id.clone(), None, span.ceiling())).collect(), grants: Vec::new() });
+                let display = Display::new(&payload, DisplayParts { scope: scope.as_str().into(), start_tier: plan.start_tier(), note: below.then_some(DisplayNote::new(&ask.objective)), sources: read_below.iter().map(|id| (id.clone(), None, span.ceiling())).collect(), grants: Vec::new() });
                 let payload = json!({"tool": "dispatch_agent", "role": ask.role, "objective": objective, "display": display.to_value(), "scope": scope.as_str(), "plan_hash": plan.hash(), "grant_set_hash": plan.grant_set_hash(), "start_tier": plan.start_tier().as_str(), "sources": read_below, "ceiling": span.ceiling().as_str()});
                 let summary = format!("dispatch `{}` ({}) from an orchestrator turn that read below the acting threshold", ask.role, scope.as_str());
                 let who = Asker { m, task_id, span_id: &span_id, role: ROLE };
