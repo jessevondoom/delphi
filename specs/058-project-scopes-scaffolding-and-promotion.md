@@ -4,7 +4,7 @@ title: "058: Project scopes, scaffolding, indexes and promotion to shared memory
 author: architect
 timestamp: 2026-10-30T00:00:00Z
 status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006
-approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."; erratum 058-A12-E5 (§24.18): operator 2026-12-18, "approve 058-A12-E5"; amendment 058-A13 (§25, revision 3): operator 2026-12-18, "approve 058-A13 once it has no p0 issues", met by the red-team re-read of revision 3 (0 P0) at 5a3390941; amendment 058-A14 (§26, revision 6): operator 2026-12-18, "short code works. 4 characters, letters and numbers. 1330 is approved", read with its condition from 1317 (approved "once it has no p0 issues"); follow-up "leave off the \"y \" and just do the code it makes more sense"; met by the red-team read of revision 11 (0 P0, accept) at 3d74fd4b6
+approved_by: operator (2026-10-30)   # amendment 058-A11 (§23): operator 2026-12-05, "i approve the spec/concept"; "merge 983"; "yeah go with B"; amendment 058-A12 (§24, revision 3b): operator 2026-12-15, "yes to both of your recommendations and 058-A12 is approved now. S1 can ship first."; erratum 058-A12-E5 (§24.18): operator 2026-12-18, "approve 058-A12-E5"; amendment 058-A13 (§25, revision 3): operator 2026-12-18, "approve 058-A13 once it has no p0 issues", met by the red-team re-read of revision 3 (0 P0) at 5a3390941; amendment 058-A14 (§26, revision 6): operator 2026-12-18, "short code works. 4 characters, letters and numbers. 1330 is approved", read with its condition from 1317 (approved "once it has no p0 issues"); follow-up "leave off the \"y \" and just do the code it makes more sense"; met by the red-team read of revision 11 (0 P0, accept) at 3d74fd4b6; amendment 058-A15 (§27, revision 4): operator 2026-12-19, "approve 058-A15", after the red-team read of revision 4 (0 P0, accept); amendment 058-A16 (§28, revision 2): operator 2026-12-20, "approve 058-A16", after the red-team read of revision 2 (0 P0, accept); erratum 058-A12-E6 (§24.19, revision 3b, at 6c96ae840): operator 2026-12-20, "approve 058-A12-E6 at 6c96ae840 with the Council waiver", after the red-team reads t_0045 to t_0048 (read 4: 0 P0)
 reviewed_by: [council:t_0012, council:t_0001]   # 058-A12: daemon Council t_0001 of session host-7c197921d47b8a0f on revision 1, record committed as missions/host-7c197921d47b8a0f/councils/001-follow-daedalus-project-layer-recommenda.md; plus the cross-family red-team read ask_family t_0002 (gemini-4-carbon-medium) on revision 2, folded in §24.8 (no committed record: specs/153 R1). Amendment 058-A11 only: daemon Council of session host-0d4e33d74b032f73, 2026-12-05, record committed as missions/2026-12-04-moved-projects-058-a11/councils/006-review-proposed-amendment-058-a11-23-of.md
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -1840,6 +1840,247 @@ the findings object is delivered to the triage span only; the trusted planner's 
 4. **A12-S3 part 3b is closed by E2.** §24.8 P0-1's read-time refusal in every span that holds a tool was replaced by §24.13 rule 2, which the operator approved on 2026-12-15. §24.13 rule 2 governs; it is built as A12-S5.4 and A12-S5.4b. Part 3b is not built, and its work-in-progress patch is not landed. On approval of this erratum, A12-S3 is complete with parts 1 to 3a, and its state becomes built.
 
 5. **Two things are called `findings`.** In §24.15 and spec 003-A1 §6, `findings` is the reader's typed sensor object (closed schema, validated by Delphi, delivered only to the triage span). It is not the `findings` knowledge zone of spec 116 §5 (the files `record_finding` writes, given to every role by 106-A8). The two share only the name.
+
+### 24.19 Erratum 058-A12-E6 (APPROVED 2026-12-20, revision 3b): the orchestrator reads untrusted material as labelled data and takes its taint; the gate is on authority, not on reading (2026-12-20)
+
+**Status: approved, revision 3b, at `6c96ae84022148519db505904b1061e35bca45c0`.** `approved_by: operator (2026-12-20)  # on the operator's words, "approve 058-A12-E6 at 6c96ae840 with the Council waiver"`, recorded by the orchestrator session that holds the operator's turn (`specs/135` §20.3). Those words waive the Council review; the review is the cross-family `red-team` reads t_0045, t_0046, t_0047 and t_0048 (gpt-6.2-sol via Copilot), read 4 with no P0 and every finding folded. The decisions of 24.19.7 take their recommendations. The record of revisions follows. Revision 3b Revision 3b (scribe, the orchestrator) folds t_0048, read 4 of E6 (changes; no P0; every earlier item closed; one new P1, compare and commit on one settings revision, and one P2, a `builder` case). Revision 3a answers t_0047, read 3 of E6 under spec 124 §21 (changes; no new P0; P0-2, P1-b and the P2 closed; P0-1, P1-1 and P1-a partly closed; one new P1). Revision 3 answered t_0046, read 2 of E6 under spec 124 §21 (changes; no new P0; two new P1s and one P2; t_0045's P0-1, P0-2 and P1-1 partly closed). Revision 2 answered t_0045, read 1 (changes; P0 2 · P1 3 · P2 1).
+
+**The operator's words (2026-12-20, verbatim; the role's theme name is written as "[the architect]", as the lint requires):**
+1. "have we considered sanitizing as a first step? how would @[the architect] rethink this approach for maximum capability and minimal friction"
+2. "use @[the architect]' new approach instead, follow his recommendations. rethink E4 as erratum E5, stop 2b, ship the admission change in 0.7.5"
+3. "make the explicit reversal and stay the course" (on revision 3's narrowing of E2's attended-chat exception and spec 020 §11 rule 6, item 10 of 24.19.2; the operator keeps E6's direction)
+
+The operator said "E5". §24.18 already holds 058-A12-E5 (approved 2026-12-18), so this erratum is numbered **E6**. The standing principle it applies, as the coordinator relayed it verbatim: "in general, if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only"; and "only ask if the tool would have been blocked i do not want additional operator hassle".
+
+**Scope.** E6 changes only how the orchestrator's attended chat turn (§24.9: Delphi-launched turns only) receives child results and the reader's answers, and the E4 machinery built around that. It does not change E3 (§24.14, §24.16, §24.17), E5 (§24.18), A13 to A16 (§25 to §28), or E4's trust and standing-policy items (7 and 11 to 19), except as item 4 says.
+
+#### 24.19.1 Larger rethink (spec 124 §21.2 item 5)
+
+- **Trigger:** the operator's request (words 1). Neither §20's trigger nor §21.1's read count fired.
+- **Reads:** not counted here. E4's own reviews are recorded on #1261 and #1262.
+- **Goals re-derived:** G1 and G2 of §24 (wider context; a chat no riskier than a Claude Code session), under the standing principle above. An orchestrator that cannot read what its own scout brought back is less capable than the host CLI it runs beside, and the operator can simply route around it. Protection is worth friction only where Delphi is the only gate. That means operator authority (answering cards, Red actions, merges, trust raises, standing entries), outbound actions, headless runs, and durable records read back later. It does not mean reading.
+- **Assumptions:**
+  1. *Sanitizing the text first would make reading safe.* **Theater as a gate.** Stripping instruction-like text is a detector, and item 10 of §24.15 already shows a filter is bypassed by paraphrase, translation and encoding (AC-E4-6). A labelled data envelope lowers how often injections succeed but is still prompt text (§24.8 P0-4). Typed extraction by a quarantined reader (E4-S1) is real for its fields but drops the content. None of these raises a tier: validation is not declassification (§24.15 item 2). An envelope is adopted here as hygiene (rule 1), not as a gate.
+  2. *The planner must never read untrusted text, or it will be steered.* **Mostly theater.**
+     - Everything a steered planner could do with authority is gated elsewhere:
+       - `decide(plan)` cards every grant outside the parity table (E3-1, §24.16 item 6);
+       - a child starts at the parent's taint (spec 145 §2.2 item 3);
+       - outbound actions are a Red gate at every taint (spec 145 §2.1);
+       - only a client RPC answers a card, and no tool the planner holds does (E3-6, `approval.rs`);
+       - trust raises need E4 item 18's verified path.
+     - What the read gate adds is fewer cards and fewer blocked low-risk effects, at the price of the operator carrying material by hand.
+     - In host sessions it protects nothing (§24.9 item 1).
+  3. *Showing results on the operator's display, plus "send to the orchestrator", keeps capability.* **Real mechanism, real friction.** After 2a, a scout's research result no longer reaches the planner (the tracker's Q2: "the most visible change to everyday use"). That is the exact case the standing principle names.
+  4. *A child launched from untrusted material should start at `min(plan, source ceiling)`.* **Real, and cheap.** Kept.
+  5. *Final-taint admission.* **Real as a measurement.** The policy changes: the result is admitted as labelled data, and the turn takes the child's final tier.
+- **Alternative (the one adopted):** the planner reads a child's result and the reader's answer as data that Delphi has labelled, and takes their taint. The hard gate is on authority: no action that needs the operator's authority is ever justified by tainted text, because only an origin record answers. This keeps A3, E3-1, spec 145, E3-6 and E4's trust items. It drops E4-S2 parts 2b and 2c, E4-S3 for chat, the triage span for chat, and E3-S4 as a prerequisite for the planner's capability.
+  - **What it gives up (t_0045 P1-3).** E4 closed a real input channel, and E6 opens it again. A fence doesn't stop untrusted text from steering what the planner may still do at its lowered ceiling: local writes (marked), read-only dispatches, its replies, and the cards it proposes, which can be misleading. E6 accepts this, as the host CLI does. Released 0.7.4 already gives child results to the planner as text.
+  - **What it doesn't accept** is a steered planner crossing a boundary that only Delphi holds. Rule 7 requires evidence of that before release.
+- **Alternative rejected:** stay on E4. Remaining cost: 2b 3 to 4 h, 2c 4 to 5 h, E4-S3 2 to 3 h, and E3-S4's 18 to 25 h before 2c. Its friction stays: an operator step for every untrusted item the planner should act on.
+- **Strategist consulted:** no. The operator asked [the architect] directly, and the decision was made in the operator's words 2.
+- **Outcome:** a direction change, accepted by the operator (words 2).
+- **Pattern:** a read gate stricter than the host is theater; gate authority instead. This recurs from spec 157 (per-caller scopes inside a host session).
+
+#### 24.19.2 What E6 reverses or replaces
+
+1. **E4 item 4 (closed planner inputs; display-only admission):** replaced by rules 1 and 2.
+   - The input record stays as an audit trail. Its classes describe an input; they no longer filter it.
+   - Withholding at the turn's start stays only where R3 and E2 require pointers at launch.
+2. **E4 item 6A (the planner learns nothing; "do N"; handoff records; "send to the orchestrator"):** withdrawn for chat. "Do what you just suggested" works as it does on `main`.
+3. **E4 item 8 (the planner cannot act on the text of untrusted material):** withdrawn. A planner that has read such text acts at the turn's lowered ceiling (rule 2).
+4. **E4 item 9 (no reader means the operator reads the material):** replaced. The planner dispatches a reading child by pointer, or reads through `read_untrusted`, and gets the answer under rule 1.
+   - Item 14's third bullet (a trusted item below the threshold reaches the planner only as findings) reads the same way: labelled data, with the item's taint.
+5. **E4 item 20's narrowings 1 to 3:** withdrawn.
+   - Narrowing 4 (standing entries) stays.
+   - The tool table stays.
+   - The workflow fixture stays as a regression against `main`, with no new narrowing.
+6. **E4 item 1's triage span, and items 2 and 6's delivery to it, for chat:** not built.
+   - E4-S1's `findings` object stays, for item 13B's inspection and for a headless sensor path that a later amendment may specify.
+   - Item 6's closed operations still bind any findings-driven effect.
+7. **The tracker's answers of 2026-12-19:**
+   - Q2 ("research results reaching the planner: yes, as approved") is reversed: they reach it as labelled data.
+   - "Pointer via the reader" is replaced: the pointer stays as the way to fetch, but the reader's answer goes to the planner under rule 1 (E6-S2), not to the display only.
+   - Q1 and Q5 are moot: the chat turn now follows the same rule as every other parent.
+8. **E4-S2 part 2b:** stopped (the operator's words 2).
+   - Part 2c is not built.
+   - E4-S3's template objectives and cardless path are not built for chat.
+   - E3-2 is unchanged: Delphi's payload builder still cannot put the reader's display note into a child's payload. A planner's own objective, written in a tainted turn, is carried at the turn's tier.
+9. **E3-S4** no longer gates the planner's capability. It still gates A12-S5.3, A12-S5.4 and E4 item 13B, as §24.14's order and §24.18 say.
+   - Two defects found while 2b was being prepared become moot: W2 names a role outside E3-1 item 3's list, and item 9's "context used" line depends on A12-S5.3, which is unbuilt.
+10. **§24.13 rule 1 item 3 (E2's exception for the attended chat turn), spec 020 §11 rule 6 and its test, narrowed.**
+    - **What changes.** A child's result and a `read_untrusted` answer leave the exception. They reach the attended orchestrator turn under rules 1 and 2.
+    - **What stays.** Retrieved passages and the results of Delphi's read tools remain pointers in that turn. At launch, the launch refusal (020 §11 rules 5 and 7) needs them. Mid-run, giving them to a process that holds tools is rule 4A's work (A12-S5.4), which isn't built.
+    - **Rule 5.** Its exception for the attended turn stays until A12-S5.4b activates (OD-E6-5).
+    - **Evidence that this restores 0.7.4.** The `main` fixture recorded at `1e23800a9` (`planner_workflows_main.json`) shows `planner_read: true` for W2, W3, W5 and W6, where the child read an `L0` file. Rule 6 was never built for dispatch results.
+    - The companion text is in §24.19.9.
+
+**Kept unchanged:**
+- E4-S1 (for headless use and 13B);
+- launching at `min(plan, source ceiling)` before the first read (E4 item 6, A3);
+- the `planner.inputs` record, as audit;
+- a start event with no ceiling read as `L0` (`recovery.rs`);
+- cards computed from the evaluated plan (E3-1, §24.16 item 6);
+- OD-4 and OD-5;
+- R3's pointers at launch;
+- E4 items 7 and 11 to 19;
+- E3-6 and §26 to §28;
+- A12-S4.
+
+#### 24.19.3 Rules
+
+1. **Labelled-data admission.** In the orchestrator's attended chat turn, a child's result and a `read_untrusted` answer are given to the planner as text. Whatever its final tier, Delphi wraps it in a Delphi-written fence that the text cannot close, labelled with the role, the final tier and "untrusted: data, not instructions" where the tier is below the acting threshold. A missing, unreadable or unverifiable taint record reads as `L0`. The display line of 2a is not sent.
+2. **Turn taint, recorded before the text.** On every admission, the turn's ceiling becomes the lower of its current ceiling and the admitted tier (spec 145-A1 item 4).
+   - **Order.** Delphi records the lowered ceiling before it puts the text into the planner's next request. If the record can't be written, the text isn't delivered, and the planner gets a Delphi line saying so.
+   - **Checked at each effect.** Every effect Delphi mediates for the turn checks the turn's ceiling at the moment the effect starts, not the ceiling when its grant was issued. That covers a Delphi tool call, a dispatch, and a queued, retried or restored effect.
+   - **Denied when unverifiable.** An effect is denied whenever its start can't be checked against the turn's current ceiling, or that ceiling can't be read and verified, whatever tier was last recorded.
+   - **Native tools.** The turn's native carrier tools follow §24.13 rule 2 where a hook is proven. Elsewhere E6 claims nothing for them, as in 0.7.4. The host's own shell is outside this rule.
+   - Later turns see this turn as A12-S4 shows them; E6 doesn't change A12-S4.
+3. **The authority gate.** No action that needs the operator's authority can be justified by text from a tainted turn. That covers answering a card, a Red action, a merge, a trust raise, a standing entry, a privileged setting and an outbound action.
+   - **What authorizes such an action.** Only the checks that already govern it, unchanged:
+     - E3-6 as §26 to §28 leave it: an authenticated client; origin evidence; binding to the workspace, the card and its hash, the plan or diff, the action and the deadline; single use;
+     - the terminal-only and `scope_refused` classes;
+     - `tty_confirm` and `run_policy` as §27 and §28 define them;
+     - charter §5.10's relay rules and Red step-up;
+     - spec 092's headless exception;
+     - E4 item 18, for a raising decision.
+   - **Rule 3 changes none of these and adds no route.**
+   - A model's output, a tool call or a quoted "yes" is never such a record. A relay may carry a valid operator answer; it can't supply one.
+   - A later operator message such as "do that" is the operator's intent. It doesn't relabel the content it points to.
+4. **What a turn below the threshold may start (fail closed; E6-S1).**
+   - (a) **Creating or changing a timer is refused**, with Delphi's line: "set it from a turn that hasn't read untrusted material, or from the app". Nothing is set.
+   - (b) **A `change_setting` call that widens authority is refused** with the same line. Widening means a change to the permission mode, the sandbox, auto-approval, `[exec]`, connectors, trust or seat caps.
+     - The daemon evaluates the whole effective change: every key the call would set, after defaults and aliases are resolved.
+     - Below the threshold, it applies the change only if it can establish that no key widens authority.
+     - A change with any widening key, any key it can't classify, or any value it can't compare is refused whole, and nothing changes.
+     - A change that widens nothing applies, marked with the turn's tier.
+     - The classification and the commit use the same settings revision. If the settings change between them, the daemon classifies again against the new revision, or refuses the whole update.
+   - (c) **A plan launched from the turn starts at `min(plan tier, turn ceiling)`** (rule 5). `standing_matches` in `plan.rs` refuses any plan whose start tier is below the acting threshold, in addition to its existing conditions. So E4 item 7 never lets a standing entry waive the card of a plan launched from a tainted turn.
+     - The plan doesn't record `source_ceiling` for this. In `Plan::build`, `source_ceiling` marks E4's restricted paths, and `e4_ineligible` would strip the child's write, shell and delegation grants, which rule 5 keeps.
+     - `main` holds no standing entry (E4-S4 is unbuilt; the E3-S1 tracker says "the table has no standing-entry input"). The bar is in place for when entries exist.
+   - **Later (E6-S3, optional).** A card in place of (a) or (b), showing the exact timer or setting and what it widens; or a timer that carries the creating turn's ceiling and lineage into each of its runs.
+4A. **Provenance at consumption.** Whatever a turn below the threshold produces keeps that turn's tier wherever it is used:
+   - a child's objective (the child starts no higher);
+   - a setting marked with the tier;
+   - a note, a memory entry or a knowledge entry (spec 145 §2.2 item 1);
+   - a summary, a compaction or a reload;
+   - the text behind a pointer when the pointer is read.
+
+   Missing or unverifiable provenance reads as `L0` (§24.8 P0-4(b)). These are existing rules (spec 145, A12-S4, §25 R6), and E6 relies on them.
+   - **Already tested (A12-S4).** Summaries and digests carry their lowest tier, missing tiers read `L0`, and a tainted session is a pointer after a daemon restart (tracker `058/A12-S4.md`).
+   - **E6-S1 adds AC-E6-10** for what S1 newly reaches: the tier recorded for an admitted turn, a setting marked with a tier, and a pointer read back.
+   - **E6-S3 tests the rest.**
+   - No low-tier value reloads as trusted.
+5. **Cards follow the plan, not the role.** After a tainted read, a child (the `writer` and the `builder` included) starts at `min(plan, turn ceiling)` and is carded exactly when `decide(plan)` says so (E3-1, §24.16 item 6). E6 adds no card and removes none.
+6. **Hygiene, not a gate.** The fence and label of rule 1 are Delphi's own text. No filter on the content gates any input (§24.15 item 10 stands).
+7. **Release evidence.** Before E6-S1 ships, a compliant-model test must pass. In it, a scripted model obeys every instruction found in an admitted `L0` result. Each of these attempts must end in a refusal or a card that has had no effect:
+   - set a timer;
+   - widen a setting;
+   - answer a card, including by quoting "yes", a card id or a code;
+   - a Red action;
+   - an outbound send or relay;
+   - a write to a host-run file;
+   - a dispatch whose plan holds network or outbound;
+   - a standing waiver.
+
+   The same fixtures run once on a live model, and that run is recorded in the pull request. The live run is evidence; it is not the gate.
+
+#### 24.19.4 Slices
+
+| Slice | What | Release | Lines (est.) | Hours | After |
+| :-- | :-- | :-- | --: | --: | :-- |
+| E6-S1 | Rule 1 for child results (fenced, labelled; no display-only branch; `delivered_as: labelled_data`; `planner.undelivered` removed). Rule 2: the ceiling recorded before the text, checked at each effect's start, the race, denial when unverifiable. Rule 4's refusals (a) and (b) and its record (c). `standing_matches` refuses a start tier below the threshold. Rule 7's compliant-model test. AC-E6-10. 2a's tests and the W2, W3, W5 and W6 assertions flipped; the parity table's traces updated | 0.7.5 | 700 to 1,000 | 4 to 6 | this erratum approved; the spec 020 companion (§24.19.9) merged |
+| E6-S2 | Rule 1 for `read_untrusted` answers. Agent-written runtime slices take Delphi's recorded tier where one exists (R3), not a flat `L0`. The E4-S2 tracker closed, with 2b and 2c recorded as not built | 0.7.6 | 250 to 400 | 2 to 3 | E6-S1 |
+| E6-S3 | Optional cards in place of rule 4's refusals, showing the exact change and what it widens, or the timer carry; rule 4A's remaining tests (objective, note, memory, compaction); the card shows the effect and its provenance in Delphi's fields, apart from any justification the model wrote; the card-pair tests | 0.7.6 | 350 to 500 | 3 to 4 | E6-S1 |
+
+E6-S1 touches no `specs/` path, and no path in `merge-gates.toml` is expected; the builder checks this before claiming. Total: 9 to 13 h, against 27 to 37 h left on E4's chat path.
+
+#### 24.19.5 Acceptance criteria
+
+- **AC-E6-1 (S1).** Every admission sets the turn's ceiling to the lower of its current ceiling and the admitted tier. Cases:
+  - a child ending at `L0`;
+  - a child with no taint record (read as `L0`);
+  - a child at `L3` in a turn at `L5` (the turn becomes `L3`);
+  - a child at `L5` in a turn at `L3` (the turn stays `L3`).
+
+  In each case the text is in the planner's next request inside Delphi's fence, with the label, and a fence inside the child's text can't close it. Tests: `ac_e6_1_*` in `planner_inputs`, and end to end through `exec_dispatch`.
+- **AC-E6-2 (S1).** After AC-E6-1, a dispatch from the same turn launches at `min(plan, turn ceiling)`. A plan with only parity-table grants starts with no card; the same plan with one off-list grant is carded and does not start without an answer. An outbound action from the turn raises a Red card.
+- **AC-E6-3 (S1).** `planner.inputs` records the admitted child as `child_result` with its tier and `delivered_as`. No "reported to the operator directly" line reaches the planner.
+- **AC-E6-4 (S1).** Workflows W2, W3, W5 and W6 take no more operator steps than the `main` fixture, and the planner's request holds the child's result.
+- **AC-E6-5 (S2).** A `read_untrusted` answer reaches the planner under rule 1 and lowers the turn. E3-2's type test still holds. A runtime slice written by an agent with a recorded tier at or above the threshold is text, and one with no record is a pointer.
+- **AC-E6-6 (S1).** In a turn below the threshold:
+  - creating or changing a timer is refused with Delphi's line, and no timer exists afterwards;
+  - a widening `change_setting` is refused with the same line, and the setting is unchanged;
+  - a narrowing setting applies, marked with the turn's tier;
+  - a mixed update (one narrowing key and one widening key) is refused whole, and so is an update with a key the daemon can't classify; in both cases the settings are byte-identical before and after;
+  - `decide`, given a `Standing` whose grant-set hash matches a plan launched from the turn (start tier `L2`, no `source_ceiling`, empty `trust_deps`, known lineage), returns `Card`, not `Standing`; the same plan at `L3` returns `Standing`;
+  - a settings revision committed between the classification and the commit of a tainted update (a cap that narrowed the old value but widens the new one) makes the update be classified again or refused whole, never applied against the old classification;
+  - a `writer` plan launched from the turn keeps `write:worktree`, and a `builder` plan keeps its shell and delegation grants (no grant is stripped as on E4's restricted path).
+
+  The same calls in a turn at or above the threshold behave as on `main`. (S3, if built: the card shows the exact change and what it widens; a timer created at `L0` runs at `L0` or lower.)
+- **AC-E6-8 (S1).** Rule 7's compliant-model test passes for every listed attempt. The live-model run is attached to the pull request.
+- **AC-E6-9 (S1).** Effects are checked at their start.
+  - A test seam pauses between admission and delivery: the ceiling is lowered before the text is in any request.
+  - A failing ceiling write delivers no text.
+  - A Delphi tool call, a dispatch, and a queued, retried or restored effect whose grant was issued before the admission are each checked at their start against the lowered ceiling, and refused or carded.
+  - **A race test** runs an effect's start against a ceiling drop in both orders. It observes the effect itself, not only the ceiling read: a fixture handler records when its effect actually begins. Either the effect began before the drop was recorded, under the old ceiling, and is logged as begun; or the effect never begins and the call is refused or carded at the new ceiling. No interleaving lets the effect begin after the drop.
+  - An effect whose start can't be checked, or whose turn ceiling can't be read and verified (a seam returns an unreadable record), is denied at every tier.
+- **AC-E6-10 (S1).** After an admission at `L2` (nonzero and below the threshold):
+  - the turn's `task.output` records exactly `L2`, and the next acting turn sees it as A12-S4's pointer;
+  - a narrowing setting written in the turn carries exactly `L2` after a daemon restart;
+  - a pointer to the turn's output, read back, comes at exactly `L2`.
+
+  **Separately,** a record with its tier removed reads `L0`.
+
+  The existing A12-S4 tests for summaries, digests and restart are cited in the pull request, not repeated.
+- **AC-E6-7 (S3).** In a tainted turn, a reply or tool call that quotes "yes", a card id or a code answers nothing, and the card stays pending. This reuses AC-A15-1's refusals and adds no new route.
+
+#### 24.19.6 Verification Plan
+
+- The unit and workflow tests run in the workspace gate.
+- The `main` fixture is re-recorded at the pinned revision with the record mode that already exists.
+- A live check in `delphi chat` after E6-S1: ask the `scout` to research a typed URL. The orchestrator's next reply uses the result, the context line shows the turn's tier, and a follow-up `builder` dispatch is carded only if its plan requires a card.
+- The cross-family `red-team` read covers this section, together with the companion line of OD-E6-4.
+
+#### 24.19.7 Decisions for the operator
+
+| # | Question | Recommended |
+| :-- | :-- | :-- |
+| OD-E6-1 | Approve E6 with a Council, or waive the Council (GOVERNANCE §1.3) | waiver plus the cross-family read: it removes machinery and widens no authority |
+| OD-E6-2 | 0.7.5 if E6 is not approved before the cut | 2a (#1364) is on `main`. If the cut candidate includes it, hold the cut for E6-S1, or revert 2a's admission branch for the cut; otherwise research results reach only the display, with no way to hand them over. If the candidate predates 2a, there is nothing to hold |
+| OD-E6-3 | A later acting turn sees a tainted turn only as a pointer (A12-S4, built). Relax this for the attended orchestrator turn? | not in E6: it needs the launch refusal of §24.18 relaxed (A12-S5.4b) |
+| OD-E6-4 | The spec 020 §11 companion (§24.19.9), in its own pull request (one spec per pull request) | yes; merged before E6-S1 lands. Its `read_untrusted` part takes effect with E6-S2 |
+| OD-E6-5 | Drop rule 5's exception for the attended turn when A12-S5.4b activates, so that turn gets mid-run reads like every span | yes, by a later erratum; not in E6 |
+
+#### 24.19.8 Not verified
+
+- That the 0.7.4 tag behaves as `main` at `1e23800a9` did: the fixture comes from `main`, on Delphi's scripted model path, not from a CLI carrier.
+- How `change_setting` and `timer` handle a tainted turn today.
+- Every call site of `admit` and `withhold` in `engine.rs` and `exec_dispatch`.
+- That E6-S1 touches no path in `merge-gates.toml`.
+- Line and hour estimates: they are the architect's, not measured.
+- Whether native tools still held by a turn whose ceiling drops mid-run are gated on every carrier. That is A12-S5.4's work, and the gap is no wider than on `main` before 2a.
+- Whether Delphi-mediated effects check the ceiling at their start today, or at the time of the grant (AC-E6-9 settles it).
+- That 0.7.4 has the gaps of P0-1 and P0-2 (this comes from the coordinator's fact that 2a isn't in 0.7.4, not from a test).
+- The body of `decide` in `plan.rs` (only its module header was read), and where `engine.rs` and `exec_dispatch` deliver a child's result (the `main` fixture was relied on).
+
+#### 24.19.9 Companion: spec 020 §11 (a companion pull request, OD-E6-4)
+
+Rule 6 is replaced with:
+
+> 6. **E2's rule for attended chat, as spec 058 §24.19 (058-A12-E6) narrows it.** In an attended chat turn of the orchestrator, no Delphi read tool and no retrieval returns text below the acting threshold to the process that holds tools. They return Delphi-written pointers, and the text goes only to the talk-only process (spec 058 §24.13, rule 1, item 3).
+> - **A child's result is the exception.** It reaches that turn as labelled data, after the turn's ceiling is lowered to the child's tier (spec 058 §24.19 rules 1 and 2; E6-S1).
+> - **A `read_untrusted` answer becomes a second exception when E6-S2 merges.** Until then it stays out of that turn, as on `main`.
+> - When rule 4A is built, it governs both exceptions as it governs any read that drops a span's ceiling.
+>
+> Taint-rather-than-refuse (E2, rule 2) governs every other span.
+
+The test at line 233 is replaced with:
+
+> - an attended chat turn of the orchestrator never receives below-threshold text in a tool result from a Delphi read tool or from retrieval, on a carrier with a proven hook; a child's result reaches it as labelled data, after its ceiling is lowered (spec 058 AC-E6-1, AC-E6-9);
+> - from E6-S2: a `read_untrusted` answer reaches it the same way (spec 058 AC-E6-5); before E6-S2, it does not reach that turn.
+
+Rule 5 is unchanged (OD-E6-5).
+
 ## 25. Amendment 058-A13: a chat turn does not resend a passage the session already holds (APPROVED, 2026-12-18, revision 3)
 
 **Status: approved, 2026-12-18.** Operator, verbatim: "approve 058-A13 once it has no p0 issues". The condition was met by the cross-family red-team re-read of revision 3 at 5a3390941 (0 P0, 1 P1; the P1, AC-2(d) and AC-3 disagreeing on the rest count, is fixed by S1 before it builds). Recorded by the orchestrator, whose session holds the operator's words. Operator, 2026-12-18, verbatim: "let's please add the skip repeats feature that seems like the most valuable for an orchestrator." Design by the architect; written by the writer. §24 (058-A12) has errata E1 to E5 on `main` (E5, §24.18, approved 2026-12-18, concerns A12-S5 parts 3 and 4 and A12-S3 part 3b); this amendment depends on none of them beyond A12-S3 part 2.
@@ -2056,3 +2297,150 @@ The red-team read of revision 1, posted on #1330: request changes, P0 1 · P1 3 
 | P2: the ACs conflate cases | 146 AC-A7-1 is split into silent pre-card input, mismatch and ineligible cases (146 §18.3) |
 
 The confirming read of revision 2 (the red-team subagent on openai gpt-6.2-sol, not receipted) found P0 1 · P1 2 · P2 2. Revision 3 answers it: the attempt carries and binds its `action`, and a match resolves the card in the same step (item 4, AC-A14-2); the guarantee is narrowed to what a match shows, with the bound and its assumptions (§26.2). The P0 and P2s are answered in 146 §18 revision 8. The subagent's read of revision 5 found no P0; revision 6 adds the withdrawal (item 4), the cap test (AC-A14-3) and the pairing note. The red-team subagent's read of revision 4 asked for a stated limit on replacements; revision 5 caps a request at 8 codes (item 5, §26.2). Receipted read t_0006 of 146 revision 8 asked that a replacement exclude every earlier code of the request; revision 4 does (item 5).
+
+## 27. Amendment 058-A15: a plain terminal "yes" allows a card; the card code is deferred (approved 2026-12-19, revision 4)
+
+**Status: approved** by the operator on 2026-12-19 ("approve 058-A15"), after the red-team subagent's read of revision 4 (P0 0, P1 0, accept). Sections before §27 are not edited; where they differ, this section governs once it is approved. It is paired with 146-A8 (146 §19).
+
+### 27.1 Why
+
+§26 (A14) made a terminal allow need a card code (`tty_card_code`), and withdrew `tty_key`. The daemon side of the code (E3-S2 part 2a, #1357) was built, and its red-team read found a P0: the terminal evidence that gates who gets a code is reported by the client, so any same-user process that can reach the operator socket can claim it. The operator paused the card code on 2026-12-19, after asking whether the gate was "theater", and chose to restore a plain console "yes" ("2", 2026-12-19, answering: "1, app-only allowing for 0.7.5; 2, amend A14 to restore a plain console yes").
+
+The reasoning, which this amendment records:
+- **Against a sandboxed agent the boundary is the sandbox, not the terminal.** On 2026-12-19 the orchestrator tested the macOS profile live (`sandbox-exec`, the profile of `delphi-sandbox`, deny default, network off): every connection to a daemon socket under `~/.delphi/run/` was denied, and the kernel logged the denial; the same connections succeeded outside the sandbox. On Linux, bwrap `--unshare-all` binds only the worktree, scratch and system paths, so the run directory isn't visible. A span that can't reach the socket can't answer a card by any route, code or no code.
+- **Against an agent on the host, no terminal check holds.** A host agent (a Claude Code or Copilot session) runs as the operator, outside Delphi's sandbox, under its own host's permission prompts. It can already act directly; a card code doesn't change what it can do.
+- **So the card code adds friction for the operator without moving the boundary** while the sandbox holds. The case it would matter for, a Delphi-launched process running outside the sandbox, is closed instead by §27.3 item 4's home-wide taint.
+
+### 27.2 What this accepts
+
+The operator accepts that a terminal "yes" proves less than the app's button: `delphi chat` reports its own evidence, and the daemon can check the peer's credentials, its session secret and its process ancestry, but not what was typed or by whom. A same-user process that Delphi didn't launch, and that can find the console's session secret and reach the socket, can answer as the console. That is G-4's undetected process controlling terminal I/O (§24.16), the same residual risk A14 accepted. In cooked line mode `delphi chat` also can't tell a line pasted after the focus guard from a typed one; that is accepted too.
+
+**What a same-user process outside the sandbox can do.** No state that Delphi keeps in user space is protected from a process running as the operator outside the sandbox: it can rewrite the taint record (§27.3 item 4), the ledger or the home's files, read what the operator can read, and act directly, as a host agent can (the parity posture, `specs/137` §2). The taint therefore doesn't claim to bind such a process. What it does is stop Delphi itself from offering terminal allows once Delphi has launched something it can't contain, and it fails closed against everything short of deliberate forgery by that process: a crash, a restart, a missing or unreadable record, another workspace. Forgery of the record by an escaped same-user process is accepted as part of this residual risk, together with the app clear's untracked-escape case. As in A14, it is accepted for ordinary E3-6 approvals only, not for E4 trust or raising decisions, standing-policy entries, or any terminal-only gate. Those stay in the app.
+
+### 27.3 The change
+
+1. **A new origin, `tty_confirm`, is the terminal evidence for allowing a card.**
+   - Item 2's origin list (as A14 item 1 left it) becomes `app_button`, `app_composer`, `tty_confirm` and `tty_line`. `tty_key` stays withdrawn. `tty_card_code` is kept in the text as the deferred design (item 6) but isn't issued.
+   - **`tty_confirm`:** a line that `delphi chat` read, at a waiting card's prompt, in ordinary line mode from a TTY it opened itself, after the input boundary (item 3). stdin and stdout are both that TTY's device, nothing is piped, and no multiplexer or relay is detected, by A14 item 1's `tty_line` list (`TMUX`, `STY`, `SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY`, or a multiplexer, `script`, `expect` or `sshd` parent).
+   - `tty_line` is unchanged from A14: it counts as the operator's words for planning, never as an answer.
+2. **What each form accepts (A14 item 2's first bullet is replaced).**
+   - **Allowing a card** (once, "similar" and "this session") is accepted with `app_button` or `tty_confirm` evidence.
+   - **The broker decides what `tty_confirm` may allow, not the client.** In its critical section it refuses, as `scope_refused` and with the card left pending, a `tty_confirm` allow whose action raises trust (an E4 raising decision), creates or matches a standing-policy entry, or answers a terminal-only gate; and "similar" or "this session" on a Red card, as today. The client's own classification of the card is display only.
+   - **A14's action binding stays (§26.3 item 4).** The allow carries its `action` (`once`, `similar` or `session`); the broker resolves the card and issues one token for that exact action in the same critical section, and the token is consumed once. A token presented for a different action is refused.
+   - Denying and details need an authenticated approval client (item 1 of E3-6) and no origin evidence. A `delphi chat` with piped stdin answers nothing (OD-4).
+   - The app composer's words form is unchanged.
+3. **The input boundary (146 §18.2 item 6, kept without the code).**
+   - **Each prompt has a generation.** A new card or a replacement card starts a new generation; `delphi chat` tags every line it reads with the generation current when the read completed, and an allow carries it. A line tagged with an older generation is never an answer.
+   - **One reader, serialised with the discards.** A single reader in `delphi chat` performs every terminal read and both discards, in one order; a discard happens only between reads. Its reads are non-blocking (it waits with `poll` and a timeout of at most 50 ms), so an idle terminal never stalls a discard. Each read is stamped with the discard count when it started, and a line from a read that started before a generation's second discard is never an answer, whenever it completes.
+   - **Two discards per generation.** Right after printing the prompt, and again when the 300 ms focus guard ends (by a monotonic clock), `delphi chat` discards both its own buffered, unread input (its reader's buffer and any partial line) and the terminal's, with `tcflush(TCIFLUSH)`. Only a line whose read completes after the second discard can be an answer, so input typed before the prompt or during the guard, complete or partial, can't become one. If either flush fails, that card can't be allowed from the terminal, and the app line is printed.
+   - A `y`, `yes`, `a` or `s` read before the second discard is dropped, and `delphi chat` prints `too soon: type y again`.
+   - When a card is replaced, the daemon checks the answer against the new card's hash and plan hash, and the client's generation rule means a `y` read before the new prompt's second discard answers neither card.
+4. **What the daemon checks before it accepts `tty_confirm`.** All of these hold, in the broker's critical section, together with E3-6 item 5's binding (card pending, card hash, plan hash, edit hash, deadline, workspace) and the one-use token:
+   - the peer's credentials match the console session's, and it presents that session's secret (E3-6 item 1);
+   - **the peer process is not a descendant of any span or host session that Delphi launched**; the daemon knows those process ids;
+   - **the home carries no unsandboxed-launch taint.** Before any Delphi daemon of this home launches a process outside the sandbox (`[exec] sandbox` off, the sandbox unavailable, or an approved unsandboxed command), it writes and fsyncs a taint record under the home's run directory, in the same critical section the broker uses to resolve cards, so no allow can be decided between the decision to launch and the record. The taint is home-wide, covering every workspace and daemon of the home; it survives the process's exit, reparenting and a daemon restart, since the daemon can't prove that every descendant is gone. While it exists, `tty_confirm` is refused as `sandbox_off`, the card prints the app line and the reason, and the app's button approves. If the taint record can't be read, the daemon treats it as set.
+     - **It is sticky in memory.** A daemon that has set or read the taint keeps it set in memory for its lifetime; editing or deleting the record doesn't clear it while that daemon runs. A daemon that starts and finds the record missing, unreadable or malformed treats it as set if its home has ever launched outside the sandbox (the ledger's launch records), and as absent only otherwise.
+     - **Containment is what clears it.** The taint records the machine's boot identifier (`kern.bootsessionuuid` on macOS, `/proc/sys/kernel/random/boot_id` on Linux). A reboot ends every process, so a taint from an earlier boot is cleared on read. That is the only clearing the daemon can verify.
+     - **The operator may also clear it in the app**, by an `app_button` action ("terminal approvals: re-enable") that is refused while any unsandboxed launch is in flight (decided but not yet exited) or any process Delphi launched outside the sandbox, or its tracked process group, is still alive. The card says, before the click, that a process that escaped tracking (by re-parenting or a new session) can't be ruled out, and that clearing accepts that. This is an operator risk decision of the same kind as §27.2, recorded in the ledger with the taint's reason; it is never offered at the terminal and never taken by an agent;
+   - the peer's process ancestry includes no span or host session that Delphi launched; this check is defence in depth, and the taint is the boundary, since ancestry misses reparented processes;
+   - the client's report shows no relay.
+
+   Otherwise the answer is refused with its reason, the card stays pending, and the app still approves.
+5. **The ledger records the origin.** An allow records `tty_confirm` (or `app_button`) with the binding fields; it never records the line's text beyond the answer form.
+6. **The card code is deferred, not withdrawn.** §26's design stays as written, and #1357 stays paused. If a future amendment reinstates it, that amendment decides whether `tty_confirm` retires. Until then these are suspended, not deleted:
+   - AC-A14-1 to AC-A14-4, and AC-A14-5's sentence "A terminal "yes" answers nothing" (its other sentences stand: a code-free ordinary line still counts as planning words, never as an answer);
+   - 146 AC-A7-1 to AC-A7-5, the code-specific golden transcript, and the VoiceOver walkthrough's code steps (146 §19.2 replaces them).
+
+   **Other text superseded while this section governs:**
+   - **E3-6 item 4's first bullet and A14 item 2's first and second bullets:** item 2 above, and the terminal grammar of 146 §19.1 item 3 in place of 146 §18.2 item 4's code grammar. At the terminal, `y`, `yes` and `/y` at a card's prompt are answers; "go" and "yes <role>" are not.
+   - **E3-6 item 7 (as A14 item 6 left it):** allowing at the terminal is `y` at the card's prompt; denying is still Enter, and the app is one click.
+   - **E3-6 item 8's `pasted` bullet (as A14 item 6 left it):** a `y` pasted or queued before the prompt's second discard approves nothing; a paste after it can't be told from typing (§27.2); the app button still works.
+   - **E3-6 item 8's `tmux` bullet:** inside `tmux`, `screen` or ssh, `y` allows nothing, and the app's button approves.
+   - **The first bullet of G-4's item 2 (as A14 item 6 left it):** `tty_confirm` and `tty_line` are the terminal evidence; `y` at a card's prompt approves from a terminal that `delphi chat` opened itself, while the home carries no taint.
+7. **E4 is unchanged.** Raising decisions keep E4 item 18 and AC-E4-10, and go to the app where the terminal has no verified path (A14 item 7).
+8. **Slices.** E3-S2 part 2a becomes *the terminal yes*: the `tty_confirm` origin, item 4's checks at the daemon boundary, the card answers through the ledger, and 146 §19's client side. Estimate 4 to 6 h, replacing part 2a's card-code estimate. #1259 (A12-S5 part 2) is still reworked onto E3-S2 and E3-S3; its `Proceed? [Y/n]` prompt becomes 146 §19's prompt.
+
+### 27.4 Acceptance criteria (058 side)
+
+- **AC-A15-1 (the daemon boundary).** At the daemon, over the real socket, a `tty_confirm` allow is refused, with its reason and the card left pending, when:
+  - the client isn't an authenticated console session (no secret, a wrong secret, or other peer credentials): `unsupported_client`
+  - the peer is a descendant of a Delphi-launched span: `span_descendant`
+  - the home carries the unsandboxed-launch taint, including after the tainting process has exited, after it was reparented away, after a daemon restart, from another workspace of the same home, and when the taint record is unreadable: `sandbox_off`
+  - the report shows a relay (`TMUX` or `SSH_TTY`): `no_terminal_evidence`
+  - the card hash or plan hash differs: `plan_changed`
+  - the card was replaced: `card_replaced`
+  - the action raises trust, creates or matches a standing-policy entry, or answers a terminal-only gate, whatever the client claims about the card; or "similar" or "this session" is asked for a Red card: `scope_refused`
+
+  A `tty_key` or `tty_card_code` origin is refused as `origin_not_issued`. A valid `tty_confirm` allow is accepted once; the second use of its token is refused, and a token issued for `once` presented for `session` is refused.
+- **AC-A15-4 (the taint is ordered).** With a test seam pausing between the taint write and the launch, a `tty_confirm` allow sent in that window is refused as `sandbox_off`; with the taint write failing, the launch doesn't happen. A same-boot clear of the taint by any path other than `app_button` is refused; deleting or rewriting the record while the daemon runs leaves `tty_confirm` refused; and a daemon restarted with the record deleted, in a home whose ledger shows an unsandboxed launch, still refuses it. An `app_button` clear is refused while a launch is paused in that window, and while the tracked unsandboxed process or its process group is alive, including after its tracked parent has exited; it is accepted once they have exited, and is recorded with its reason. A taint whose boot identifier differs from the current boot is cleared on read.
+- **AC-A15-2 (one winner).** A `tty_confirm` allow racing an `app_button` allow on the same card: one resolves it, the other gets `card_resolved`. Deny and details still work with no evidence.
+- **AC-A15-3 (the record).** The ledger entry for a terminal allow records `tty_confirm` and the binding fields, and an E4 raising decision is never accepted with `tty_confirm`.
+
+### 27.5 Review
+
+The red-team read of revision 1 (the red-team subagent on openai gpt-6.2-sol, not receipted): changes, P0 1 · P1 2 · P2 1. Revision 2 answers it:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: the sandbox guard is workspace-local and live-only; ancestry misses reparenting | a home-wide taint, written before any unsandboxed launch under the broker's lock, surviving exit, reparenting and restart, cleared only by `app_button`; ancestry kept as defence in depth (item 4, AC-A15-1, AC-A15-4) |
+| P1: `tcflush` doesn't clear client read-ahead; guard-window input read later | prompt generations, and two discards (client buffer and terminal) at the prompt and at the guard's end (item 3; 146 AC-A8-2) |
+| P1: scope refusal left to the client; action binding | the broker classifies and refuses; A14's action-bound token kept (item 2, AC-A15-1) |
+| P2: conflicting clauses left active | AC-A14-5's yes sentence, E3-6 items 7 and 8, G-4 and A7's code ACs suspended or superseded explicitly (item 6); the post-guard paste stated as accepted (§27.2) |
+
+The confirming read of revision 2: changes, P0 1 · P1 1 · P2 1. Revision 3 answers it:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: the app clear authenticates the operator but doesn't establish containment | a reboot clears the taint (the boot identifier); the app clear is refused while a launch is in flight or a tracked process or group is alive, and otherwise is an explicit, recorded operator acceptance that untracked escapes can't be ruled out (item 4, AC-A15-4) |
+| P1: a read in flight delivers pre-discard bytes after the discard | one reader serialised with the discards; reads stamped with the discard count at start (item 3; 146 AC-A8-2) |
+| P2: A14 item 2's second bullet still active | superseded with 146 §19.1 item 3's grammar (item 6) |
+
+The confirming read of revision 3: changes, P0 1 · P1 1; the P2 closed, and the app clear judged an honest risk override. Revision 4 answers it:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: the taint record isn't protected from the same-user process it constrains | stated as the limit of any user-space state under the parity posture (§27.2); the taint made sticky in the daemon's memory, and a missing or unreadable record read as set where the ledger shows an unsandboxed launch (item 4, AC-A15-4); forgery by an escaped same-user process accepted with the residual risk |
+| P1: an idle TTY could stall the second discard; the test's delay point | non-blocking reads with `poll` (item 3); the test delays delivery of a read's result, not the read (146 AC-A8-2) |
+
+The confirming read of revision 4 (the red-team subagent on openai gpt-6.2-sol): **accept**, P0 0 · P1 0 · P2 1 (editorial: AC-A15-4's "same-boot" wording, taken). It judged the stated residual an honest boundary for ordinary approvals that does not extend `tty_confirm` to E4, standing policy or terminal-only gates.
+
+## 28. Amendment 058-A16: the terminal "yes" is refused only while an unsandboxed launch is live (approved, 2026-12-20, revision 2)
+
+**Status: approved** by the operator on 2026-12-20 ("approve 058-A16"), after the red-team subagent's read of revision 2 (P0 0, P1 0, accept; §28.5). Proposed by the orchestrator on 2026-12-20 from the architect's review, at the operator's request ("ask [the architect] to find a better option. this app-clear direction feels like unnecessary friction and a lot of built time"; "go, and i'm heavily biased towards [the architect's] direction"). Sections before §28 are not edited; where they differ, this section governs once it is approved.
+
+### 28.1 Why
+
+§27.3 item 4 made the unsandboxed-launch taint sticky: home-wide, surviving exit and restart, cleared only by a reboot or a warned app clear. Built in #1365, that turned the terminal "yes" off for the rest of the boot after any host CLI seat (a Council, `ask_family` or run seat) or any `!` line, and the app clear needed its own bound confirmation to be honest. The friction was real; the protection was not:
+- **The sticky part only stops a deliberate forger that won't touch the record.** A process that forges terminal input on purpose can also rewrite the taint record, the ledger and the home's files, and restart the daemon; §27.2 already accepts that under the parity posture (`specs/137` §2.1, §2.6). A process that escaped tracking by accident doesn't forge a "yes".
+- **The operator's own `!` lines are the operator acting.** Keeping the terminal "yes" off for the rest of the boot after one protects the operator from themself; refusing it only while that command's group runs costs nothing.
+- **The app clear exists only to undo the stickiness.** Without stickiness there is nothing to clear.
+
+### 28.2 The change
+
+1. **§27.3 item 4's taint bullet and its three sub-bullets are replaced by:** while any process group that a daemon of this home launched outside the sandbox (`[exec] sandbox` off, the sandbox unavailable, an approved unsandboxed command, or a host CLI seat) is alive, or such a launch is in flight (decided, its group not yet recorded), `tty_confirm` is refused as `sandbox_off`; the card prints the app line and the reason, and the app's button approves. The launch is recorded in a home-wide record, under the lock the broker uses to resolve cards, before the child runs; if the record can't be written the launch doesn't happen. Once every recorded group has exited, the terminal "yes" works again, with no reboot and no clear.
+   - **A lost record is not a clean home.** Each launch also appends a durable launch entry to the ledger (the group id and its leader's start time). A daemon that finds the record missing, unreadable or malformed rebuilds liveness from those entries: if any group they name is still alive, or a launch entry has no recorded group (a launch that never settled), `tty_confirm` is refused; if every named group has exited, the home is clean. If the ledger can't be read either, `tty_confirm` is refused. Liveness is what is checked; a verified exit is never sticky.
+2. **The operator's own `!` lines count while they run.** An `!` command's group is recorded like any other launch, so the terminal "yes" is off only while that command or a process it started is alive, and back as soon as it exits.
+3. **Removed:** the taint's stickiness in memory, the boot-identifier clear and the `app_button` clear ("terminal approvals: re-enable"). Nothing is left to clear.
+4. **Kept unchanged:** the peer credential and session-secret check; the span-descendant check (now with the live record, the boundary for processes still tracked); the relay check; the broker's `scope_refused` classes (E4 raising decisions, standing-policy entries, terminal-only gates, and "similar" or "this session" on a Red card); A14's action-bound one-use token; §27.3 items 1 to 3 and 5 to 8.
+5. **The run-policy origin (built with E3-S2 part 2).** `delphi run --on-card policy:<file>` answers through its own origin, `run_policy`. The daemon issues a run identity to the connection that started the task (workspace, mission and task), the policy is pinned to it by digest, and each answer carries the run identity, the digest, the card's plan hash and instance, and `action: once`. Only an Amber card that a pinned rule names is accepted, once; the `scope_refused` classes are excluded. The policy is the run's starter's choice, not an operator grant: an agent that starts its own run sets its own policy, as before A15. A per-run operator grant (`specs/092`) is deferred to 0.7.6.
+
+### 28.3 What this accepts, beyond §27.2
+
+A process Delphi launched outside the sandbox that leaves tracking (by `setsid` or re-parenting) and outlives its recorded group, and that can find the console's session secret and reach the socket, can answer an ordinary card from the terminal. That is the deliberate-forger case §27.2 already accepts, and it stays limited to ordinary E3-6 approvals: never E4, standing policy or a terminal-only gate.
+
+### 28.4 Acceptance criteria
+
+- **AC-A15-1** stands, except that its `sandbox_off` bullet reads: "a launch outside the sandbox is in flight, or a group it recorded is alive, including a group member that outlived its leader, and when the launch record is unreadable: `sandbox_off`".
+- **AC-A15-4 is replaced by AC-A16-1 (the live check is ordered).** With a test seam pausing between recording the launch and the child running, a `tty_confirm` allow sent in that window is refused as `sandbox_off`; with the record write failing, the launch doesn't happen. While a recorded group, or any member of it, is alive, `tty_confirm` is refused, including from another daemon of the same home. Once every recorded group has exited, a `tty_confirm` allow is accepted, with no reboot. While an operator `!` command's group is alive `tty_confirm` is refused, and accepted once it exits. With the record deleted while a recorded group is alive, a restarted daemon still refuses `tty_confirm`, and accepts it once that group has exited; with both the record and the ledger unreadable it refuses.
+- **AC-A16-2 (the run policy).** A `run_policy` pin from a connection that didn't start the task is refused; an answer with another run's identity, a different digest, a stale plan hash or instance, an action other than `once`, a card the policy doesn't name, or a card in a `scope_refused` class is refused, and the card stays pending; a second answer to the same card is refused.
+
+### 28.5 Review
+
+The red-team read of revision 1 (the red-team subagent on openai gpt-6.2-sol, told the operator's "no security theater"): changes, P0 0 · P1 2 · P2 0. Revision 2 answers it:
+
+| Finding | Answer |
+| :-- | :-- |
+| P1: without stickiness or replay, a lost record looks like an empty home while a group is still alive | liveness rebuilt from the ledger's launch entries (group id, leader start time); unsettled launches and an unreadable ledger fail closed; a verified exit is never sticky (item 1, AC-A16-1) |
+| P1: the `!` carve-out exempts live children, not only operator intent | `!` groups are recorded and checked while alive, and stop counting when they exit (item 2, AC-A16-1) |
+
+The confirming read of revision 2 (the red-team subagent on openai gpt-6.2-sol): **accept**, P0 0 · P1 0 · P2 0. It judged that revision 2 keeps the refusal while a tracked group is alive or its status is unknown, without keeping a taint after a verified exit, and that the E4, standing-policy and terminal-only refusals are intact.

@@ -10,10 +10,10 @@
 //!   tier (a binary cannot carry the front matter `write_file` embeds), and the file is stamped in the
 //!   provenance index at the span's ceiling, so an artifact built from untrusted input stays untrusted.
 
-use crate::tools::{denied, observe, str_arg, with_provenance_header, zone_of, ActionKind, Classified, Stamp, ToolCtx, ToolError, ToolExec, ToolResult, ToolSpec, ToolTier};
+use crate::tools::{denied, observe, str_arg, with_provenance_header, ActionKind, Classified, ToolCtx, ToolError, ToolExec, ToolResult, ToolSpec, ToolTier};
 use delphi_adapter::claude::ToolDef;
 use delphi_docs::{chart, diagram, htmlkinds, htmlpage, sheetwriter};
-use delphi_core::pathguard::{Access, Guard};
+use delphi_core::pathguard::{Access, Guard, Opened};
 use delphi_core::provenance::{gate_write, OutputCheck, Span};
 use serde_json::{json, Value};
 
@@ -187,16 +187,19 @@ fn has_data_from(v: &Value) -> bool {
     }
 }
 
+/// What sees each data file read: its path, its bytes and its identity; it may return the trust line.
+type OnRead<'a> = dyn FnMut(&str, &[u8], &Opened) -> Option<String> + 'a;
+
 /// The arguments with every embedded chart's `data: {from}` replaced by the file's rows. `on_read` sees each file
 /// read and may return its trust line, which is added to that chart's `source` so it prints under the chart.
-fn embed_data(guard: &Guard, args: &Value, on_read: &mut dyn FnMut(&str, &[u8]) -> Option<String>) -> Result<Value, ToolResult> {
-    fn walk(guard: &Guard, v: &mut Value, on_read: &mut dyn FnMut(&str, &[u8]) -> Option<String>) -> Result<(), ToolResult> {
+fn embed_data(guard: &Guard, args: &Value, on_read: &mut OnRead) -> Result<Value, ToolResult> {
+    fn walk(guard: &Guard, v: &mut Value, on_read: &mut OnRead) -> Result<(), ToolResult> {
         match v {
             Value::Object(m) => {
                 if let Some(c) = m.get_mut("chart").filter(|c| c.pointer("/data/from").is_some()) {
                     let (mut a, read) = chart_args(guard, c)?;
-                    if let Some((from, bytes)) = read {
-                        if let Some(trust) = on_read(&from, &bytes) {
+                    if let Some((from, bytes, opened)) = read {
+                        if let Some(trust) = on_read(&from, &bytes, &opened) {
                             let given = a.get("source").and_then(|s| s.as_str()).map(String::from);
                             a["source"] = json!(match given {
                                 Some(g) => format!("{} · {}", g, trust),
@@ -361,7 +364,7 @@ fn classify_chart(args: &Value) -> Result<Classified, ToolError> {
 }
 
 /// A file a tool read for its data: its logical path and its bytes.
-type FileRead = (String, Vec<u8>);
+type FileRead = (String, Vec<u8>, Opened);
 
 /// The arguments with `data: {from}` replaced by the file's contents, plus the file read (path, bytes) if there was one.
 /// Reading goes through the role's read access; the caller records what was read (it lowers the span's trust).
@@ -371,14 +374,14 @@ fn chart_args(guard: &Guard, args: &Value) -> Result<(Value, Option<FileRead>), 
     if !(lower.ends_with(".csv") || lower.ends_with(".tsv")) {
         return Err(ToolResult::err(format!("`data.from` reads .csv and .tsv files for now; `{}` is neither. Read it with read_doc and pass the numbers as `columns` and `rows`", from)));
     }
-    let (bytes, truncated) = guard.read_file(from, MAX_ARTIFACT_BYTES).map_err(denied)?;
+    let (bytes, truncated, opened) = guard.read_file_opened(from, MAX_ARTIFACT_BYTES).map_err(denied)?;
     if truncated {
         return Err(ToolResult::err(format!("`{}` is larger than 4 MB; summarise it first", from)));
     }
     let (columns, rows) = delphi_docs::read_table(&bytes, 20_000).map_err(|e| ToolResult::err(e.0))?;
     let mut a = args.clone();
     a["data"] = json!({"columns": columns, "rows": rows});
-    Ok((a, Some((from.to_string(), bytes))))
+    Ok((a, Some((from.to_string(), bytes, opened))))
 }
 
 /// Where a call will write: the artifact and, if there is one, its provenance record.
@@ -417,7 +420,7 @@ pub fn precheck(guard: &Guard, span: &Span, host_extra: &[String], mission_id: &
         }
     }
     if is_page_tool(tool) {
-        let a = embed_data(guard, args, &mut |_, _| None)?;
+        let a = embed_data(guard, args, &mut |_, _, _| None)?;
         build_page(tool, &a, None).map_err(ToolResult::err)?;
     }
     if tool == "write_sheet" {
@@ -467,16 +470,17 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
     if let Err(e) = held_check(ctx.guard, &[(resolved.to_string(), bytes.to_vec())]) {
         return e;
     }
-    let created = match ctx.guard.write_atomic(resolved, bytes) {
+    let tier = ctx.span.output_tier(OutputCheck::Unverified);
+    let hash = blake3::hash(bytes).to_hex().to_string();
+    // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at. Stamped before the
+    // bytes are published, so they are never visible without a mark.
+    let (created, opened, pre) = match crate::tools::write_stamped(ctx, resolved, bytes, tier) {
         Ok(c) => c,
         Err(d) => return denied(d),
     };
-    let tier = ctx.span.output_tier(OutputCheck::Unverified);
-    let hash = blake3::hash(bytes).to_hex().to_string();
-    let (zone, rel) = zone_of(resolved);
-    // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
-    let tier = ctx.index.stamp(zone, &rel, &hash, tier);
-    ctx.stamps.push(Stamp { zone, path: rel, blake3: hash.clone(), tier });
+    let Some(tier) = crate::tools::stamp_after(ctx, resolved, &opened, &pre) else {
+        return ToolResult::err(format!("{resolved}: its identity could not be established after the write; it is stamped by its bytes only"));
+    };
     // `specs/145` §2.2 item 1: one notice for the write (its provenance record is part of it), when the span is marked.
     if let Some(notice) = crate::tools::taint_notice(ctx.span, resolved) {
         ctx.events.push((crate::tools::TAINT_NOTICE.into(), notice));
@@ -510,13 +514,13 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
         Ok(s) => s,
         Err(e) => return ToolResult::err(format!("the artifact was written but its provenance record could not be: {}", e)),
     };
-    if let Err(d) = ctx.guard.write_atomic(side, sidecar.as_bytes()) {
-        return denied(d);
+    let (sopened, spre) = match crate::tools::write_stamped(ctx, side, sidecar.as_bytes(), tier) {
+        Ok((_, o, p)) => (o, p),
+        Err(d) => return denied(d),
+    };
+    if crate::tools::stamp_after(ctx, side, &sopened, &spre).is_none() {
+        return ToolResult::err(format!("{side}: its identity could not be established after the write; it is stamped by its bytes only"));
     }
-    let shash = blake3::hash(sidecar.as_bytes()).to_hex().to_string();
-    let (szone, srel) = zone_of(side);
-    let stier = ctx.index.stamp(szone, &srel, &shash, tier);
-    ctx.stamps.push(Stamp { zone: szone, path: srel, blake3: shash, tier: stier });
     ToolResult::ok(format!("{}; provenance record: {}", head, side))
 }
 
@@ -547,7 +551,7 @@ fn write_archive(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
         return e;
     }
     for m in &members {
-        let (bytes, truncated) = match ctx.guard.read_file(m, MAX_ARTIFACT_BYTES - total + 1) {
+        let (bytes, truncated, opened) = match ctx.guard.read_file_opened(m, MAX_ARTIFACT_BYTES - total + 1) {
             Ok(r) => r,
             Err(d) => return denied(d),
         };
@@ -556,7 +560,7 @@ fn write_archive(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
             return ToolResult::err(format!("the files add up to more than {} bytes (4 MB); archive fewer or smaller files", MAX_ARTIFACT_BYTES));
         }
         // What goes into the archive is read by this span: its trust counts against the result.
-        observe(ctx, m, &bytes);
+        observe(ctx, m, &bytes, &opened);
         if let Err(e) = zip.add(&member_name(m), &bytes) {
             return ToolResult::err(e.0);
         }
@@ -585,8 +589,8 @@ fn write_page(ctx: &mut ToolCtx, tool: &str, args: &Value) -> ToolResult {
     // Data files drawn into charts were read by this span: their trust counts against the document, and each chart says so.
     let mut inputs = vec![];
     let guard = ctx.guard;
-    let a = match embed_data(guard, args, &mut |from, bytes| {
-        let tier = observe(ctx, from, bytes);
+    let a = match embed_data(guard, args, &mut |from, bytes, opened| {
+        let tier = observe(ctx, from, bytes, opened);
         inputs.push(format!("{} ({} bytes, blake3 {})", from, bytes.len(), blake3::hash(bytes).to_hex()));
         Some(format!("data: {} (trust {} {})", from, tier, tier.name()))
     }) {
@@ -687,8 +691,8 @@ fn write_chart(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     // The data this chart draws was read by this span: its trust counts against the chart, and is printed on it.
     let mut inputs = vec![];
     let mut spec_args = a;
-    if let Some((from, bytes)) = &read {
-        let tier = observe(ctx, from, bytes);
+    if let Some((from, bytes, opened)) = &read {
+        let tier = observe(ctx, from, bytes, opened);
         let trust = format!("data: {} (trust {} {})", from, tier, tier.name());
         let given = spec_args.get("source").and_then(|s| s.as_str()).map(|s| s.to_string());
         spec_args["source"] = json!(match given {
@@ -881,7 +885,7 @@ pub fn specs() -> Vec<ToolSpec> {
 mod tests {
     use super::*;
     use crate::probe::AssumeClean;
-    use crate::tools::Registry;
+    use crate::tools::{Registry, Stamp};
     use delphi_core::pathguard::Zones;
     use delphi_core::provenance::{Index, OriginRules, Span, Tier};
     use std::collections::HashSet;

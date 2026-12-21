@@ -11,6 +11,7 @@
 
 pub mod authorized;
 pub mod egress;
+pub mod launched;
 pub mod run;
 
 pub use run::{run_bounded, RunOptions, RunOutcome};

@@ -178,13 +178,14 @@ The first three need a tool the role does not hold in this build: each says so, 
 | `accessibility-audit` | Audit a screen or a command's output for reduce motion, color as the only carrier of meaning, contrast, keyboard reach, narrow widths and plain text. | instructions |
 
 ### Any role (loaded on demand; in no role's manifest)
-These three are the `ON_DEMAND_SKILLS` of `crates/delphi/src/lint.rs`: `delphi lint` fails when a manifest lists one, and fails any other skill that authorizes a role whose manifest does not list it (`specs/124` O-8).
+These four are the `ON_DEMAND_SKILLS` of `crates/delphi/src/lint.rs`: `delphi lint` fails when a manifest lists one, and fails any other skill that authorizes a role whose manifest does not list it (`specs/124` O-8).
 
 | Skill | Purpose | Backing |
 | :--- | :--- | :--- |
 | `work-breakdown-structures` | Decompose complex, ambiguous epics into Mutually Exclusive, Collectively Exhaustive (MECE) task hierarchies. Its frontmatter authorizes the orchestrator. | instructions |
 | `critical-path-sequencing` | Sequence task dependency DAGs, calculate float and critical path bottlenecks, and balance Little's Law WIP limits. Its frontmatter authorizes the strategist. | instructions |
 | `reading-labels` | How far to rely on a search result from its label (who wrote it, whether it was checked), by task; leads with the claim rule (`specs/109` §12). | instructions |
+| `load-aware-scheduling` | Runs cargo only under a build slot of the session (`delphi forge slot take`), works an API queue while no slot is free or the band is not `build`; the register is the only record, and a hand-kept `BUILD-SLOTS.md` is never written (`specs/135` §23, §25). Its frontmatter authorizes the orchestrator, builder and investigator; their manifests list it with A9-L3. | `delphi forge slot` |
 
 ---
 

@@ -12,6 +12,7 @@ Start with the README, then the guides. The specs are the design and say, in a `
 - [Model access](docs/guides/model-access.md): endpoints, subscriptions, failover, local fallback
 - [Builds and Councils](docs/guides/builds-and-councils.md): the build ladder, gates, optimistic builds, Councils
 - [Headless runs and CI](docs/guides/headless-and-ci.md): `delphi run`, card policies, exit codes
+- [What approval cards cover](docs/guides/what-approvals-cover.md): which work the cards govern (work Delphi runs, with the sandbox as the boundary), which a host's own permission prompts govern, and what no card can bind
 - [Away mode](docs/guides/away-mode.md): the email/Telegram relay, timers, hooks
 - [Using Delphi from other tools](docs/guides/using-delphi-from-other-tools.md): `delphi connect` and `delphi mcp` for Claude Code, Copilot, Codex, agy, Gemini CLI
 - [Ecosystem files](ecosystem/README.md): the generated Claude Code plugin and marketplace (`.claude-plugin/marketplace.json`); `delphi docs ecosystem --check`

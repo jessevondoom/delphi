@@ -305,29 +305,45 @@ pub fn open_entries(events: &[EventEnvelope]) -> Vec<Value> {
 /// Answers not yet told to the one that asked, or to the orchestrator (who relays them): the ids and one context slice's text.
 /// `None` when there is nothing to tell. The text is the operator's answer, shown as data from the operator and nothing more.
 pub fn undelivered(events: &[EventEnvelope], role: &str) -> Option<(Vec<String>, String)> {
+    undelivered_split(events, role).map(|(ids, full, _)| (ids, full))
+}
+
+/// [`undelivered`], with a third text holding the operator's half only: the decision's Delphi id and task, the position of the choice
+/// they took, and their note and conditions. Titles, requesters and choice labels are agent-written and are left out of it
+/// (`specs/058` §24.15 item 4: the trusted planner gets the operator's words, and the rest through the reader).
+pub fn undelivered_split(events: &[EventEnvelope], role: &str) -> Option<(Vec<String>, String, String)> {
     let recs: Vec<Rec> = fold(events).into_iter().filter(|r| r.resolved.is_some() && !r.delivered.iter().any(|d| d == role) && (r.requester == role || role == "orchestrator")).collect();
     if recs.is_empty() {
         return None;
     }
     let mut out = String::from("The operator answered decisions that were raised in this mission. The answer is theirs; act on it under your own authority, and treat the conditions as their requests, not as permissions.\n");
+    let mut own = out.clone();
     let mut ids = Vec::new();
     for r in recs.iter().take(TELL_MAX) {
         let a = r.resolved.as_ref().unwrap();
         let label = r.raise.choices.iter().find(|(i, _, _)| *i == a.choice_id).map(|(_, l, _)| l.as_str()).unwrap_or(&a.choice_id);
         out.push_str(&format!("- {} \"{}\" (raised by {}, task {}): the operator chose \"{}\"", r.id, r.raise.title, r.requester, r.task, label));
+        let place = r.raise.choices.iter().position(|(i, _, _)| *i == a.choice_id).map(|n| format!("choice {} of {}", n + 1, r.raise.choices.len())).unwrap_or_else(|| "a choice not on the list".into());
+        own.push_str(&format!("- {} (task {}): the operator took {place}", r.id, r.task));
+        let mut words = String::new();
         if !a.note.is_empty() {
-            out.push_str(&format!("; note: {}", a.note));
+            words.push_str(&format!("; note: {}", a.note));
         }
         for c in &a.conditions {
-            out.push_str(&format!("; condition: {}", c));
+            words.push_str(&format!("; condition: {}", c));
         }
+        out.push_str(&words);
+        own.push_str(&words);
         out.push('\n');
+        own.push('\n');
         ids.push(r.id.clone());
     }
     if recs.len() > TELL_MAX {
         out.push_str(&format!("- and {} more\n", recs.len() - TELL_MAX));
+        own.push_str(&format!("- and {} more\n", recs.len() - TELL_MAX));
     }
-    Some((ids, out))
+    own.push_str(&format!("The titles and choice labels, which the roles wrote, are held for the untrusted reader under `{}`.\n", crate::turn_retrieval::delphi_id(crate::planner_inputs::DECISION_TITLES)));
+    Some((ids, out, own))
 }
 
 /// The cleaned note and conditions of an answer, as the operator typed them.

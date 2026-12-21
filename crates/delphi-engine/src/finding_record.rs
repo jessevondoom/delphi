@@ -1,7 +1,7 @@
 //! Findings: what an investigation concluded (`specs/116` §5). (Not `findings.rs`, which groups a red-team review's findings.)
 //!
-//! `record_finding` is the one way a finding is written. The investigator and the scout call it inside the daemon; a host session
-//! acting in one of those roles calls the MCP tool of the same name, which reaches `host.record_finding`. Either way the caller sends
+//! `record_finding` is the one way a finding is written. Every role calls it inside the daemon (`specs/116` §5 as amended); a host
+//! session acting in any role calls the MCP tool of the same name, which reaches `host.record_finding`. Either way the caller sends
 //! words and pointers and the daemon does the rest: it checks that every evidence pointer into a file resolves (one that does not is
 //! refused by name and nothing is written), renders the file, and writes `missions/<id>/findings/<slug>.md` itself. No agent's file
 //! tools can write that folder (`delphi_core::pathguard`), so a file there is always one this module made.
@@ -30,8 +30,9 @@ pub const ZONE: &str = "findings";
 pub const LABEL: &str = "agent finding, not validated";
 /// The label of a finding stored below `internal_generated`: a span that had read untrusted content wrote it, or a host did.
 pub const LABEL_UNTRUSTED: &str = "agent finding, not validated, from untrusted content";
-/// The roles that record findings.
-pub const ROLES: [&str; 2] = ["investigator", "scout"];
+/// The roles that recorded findings before `specs/116` §5 was amended to give every role the tool, and the hosts acting in them: the
+/// only callers whose `supersedes` is honoured (§5 item 4). Every other role records a finding and retires none.
+pub const SUPERSEDING_ROLES: [&str; 2] = ["investigator", "scout"];
 /// What an investigation may conclude.
 pub const STATUSES: [&str; 4] = ["confirmed", "likely", "ruled_out", "open"];
 
@@ -48,13 +49,20 @@ pub const MAX_PER_MISSION: usize = 50;
 pub const HOST_PREVIEW: usize = 800;
 /// Most bytes of a file read to check a pointer's lines.
 const MAX_CHECK_BYTES: usize = 4 * 1024 * 1024;
-const KEYS: [&str; 7] = ["question", "conclusion", "status", "evidence", "ruled_out", "how_verified", "supersedes"];
+const KEYS: [&str; 8] = ["question", "conclusion", "status", "evidence", "ruled_out", "how_verified", "supersedes", "role_note"];
 
 /// Whether a logical path is a finding's: exactly `missions/<id>/findings/<name>.md`. The index files such a path under [`ZONE`];
 /// the path guard refuses every agent write to it.
 pub fn is_finding_path(rel: &str) -> bool {
     let seg: Vec<&str> = rel.split('/').collect();
     seg.len() == 4 && seg[0] == "missions" && !seg[1].is_empty() && seg[2] == "findings" && seg[3].ends_with(".md")
+}
+
+/// Whether a context pointer (`path` or `path#Lstart-Lend`) names a finding, by the logical path the guard would open: normalised
+/// (`./`, doubled slashes and case folded, a `..` refused) before it is classified, so an equivalent spelling is still a finding's.
+pub fn is_finding_pointer(uri: &str) -> bool {
+    let path = uri.split('#').next().unwrap_or("").trim();
+    delphi_core::pathguard::canonical(path).map(|c| is_finding_path(&c.to_lowercase())).unwrap_or(false)
 }
 
 /// What an evidence pointer points at (`specs/116` §5.1).
@@ -114,6 +122,8 @@ pub struct Finding {
     pub how_verified: String,
     /// An earlier finding's id (`<mission>/<slug>`), its path or its pointer.
     pub supersedes: Option<String>,
+    /// One line saying what the finding is for (`specs/116` §5 item 1). It is the writer's words, never evidence.
+    pub role_note: Option<String>,
 }
 
 fn one_line(s: &str) -> String {
@@ -210,7 +220,21 @@ impl Finding {
             Value::Null => None,
             v => Some(text(v, "supersedes", MAX_POINTER, false)?),
         };
-        Ok(Finding { question, conclusion, status, evidence, ruled_out, how_verified, supersedes })
+        let role_note = match &args["role_note"] {
+            Value::Null => None,
+            v => Some(text(v, "role_note", MAX_LINE, false)?),
+        };
+        Ok(Finding { question, conclusion, status, evidence, ruled_out, how_verified, supersedes, role_note })
+    }
+
+    /// `specs/116` §5 item 4: `supersedes` is honoured for the investigator, the scout and hosts acting in them, and refused, with the
+    /// field named and nothing written, for every other role (the read-only architect and red-team among them). The check names no
+    /// target, so a cross-mission target and a path escape are never reached by a role that may not supersede.
+    pub fn check_role(&self, role: &str) -> Result<(), String> {
+        if self.supersedes.is_some() && !SUPERSEDING_ROLES.contains(&role) {
+            return Err(format!("refused: `supersedes` is not available to the {role} role, which records findings and retires none. Leave it out; nothing was recorded"));
+        }
+        Ok(())
     }
 
     /// Check every evidence pointer into a file with `resolve` (the path, and the lines when the pointer names them). The first
@@ -305,6 +329,44 @@ pub struct Stored {
     pub text: String,
     /// The id of the finding this one retired, if it named one.
     pub superseded: Option<String>,
+    /// The earlier finding as rewritten (its logical path, its new text and the tier it keeps), so the caller stamps those bytes too: a
+    /// rewrite changes the hash, and a file with no stamp for its bytes reads at the lowest tier.
+    pub retired: Option<Retired>,
+}
+
+/// An earlier finding after it was marked superseded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Retired {
+    pub rel_path: String,
+    pub text: String,
+    /// The hash of the bytes the file held before the rewrite. The tier the rewrite is stamped at is the verified stamp of exactly
+    /// these bytes (never the file's frontmatter), at most `L3`, and `L0` when there is none: see [`carried`].
+    pub preimage_blake3: String,
+}
+
+/// The tier a rewrite keeps: the effective tier of the bytes it replaced, as a read of them would report it (their exact-hash stamp, or
+/// the origin default, held at or below the workspace record's cap), at most `L3`. A rewrite never raises a tier, and a file's own
+/// `source_type` is its writer's word, not a stamp.
+pub fn carried(index: &delphi_core::provenance::Index, rules: &delphi_core::provenance::OriginRules, old: &Retired) -> Tier {
+    index.tier_of(delphi_core::provenance::Zone::Local, &old.rel_path, &old.preimage_blake3, rules, true).min(Tier::L3)
+}
+
+/// Whether `path` and every directory between the sessions folder and it is a plain entry: no symlink anywhere on the way. A
+/// finding's folder and its mission's folder are the daemon's; a link in either could carry a read or a rewrite outside it.
+fn plain_chain(ws_dir: &Path, mission: &str, path: &Path) -> bool {
+    let mdir = delphi_core::sessions::dir(ws_dir, mission);
+    let Ok(rest) = path.strip_prefix(&mdir) else { return false };
+    let mut cur = mdir;
+    if !std::fs::symlink_metadata(&cur).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
+        return false;
+    }
+    for part in rest.components() {
+        cur.push(part);
+        if !std::fs::symlink_metadata(&cur).is_ok_and(|m| !m.file_type().is_symlink()) {
+            return false;
+        }
+    }
+    true
 }
 
 fn slug(question: &str) -> String {
@@ -442,6 +504,9 @@ pub fn render(f: &Finding, meta: &Meta, id: &str, supersedes: Option<&str>) -> R
     }
     map.insert(serde_yaml::Value::String("tags".into()), serde_yaml::Value::Sequence(vec![serde_yaml::Value::String("finding".into())]));
     let mut body = format!("# {}\n\nConclusion ({}): {}\n", f.question, f.status.replace('_', " "), f.conclusion);
+    if let Some(n) = &f.role_note {
+        body.push_str(&format!("\nWhat this is for (the writer's note, not evidence): {n}\n"));
+    }
     if !f.evidence.is_empty() {
         body.push_str("\n## Evidence\n\n");
         for e in &f.evidence {
@@ -479,6 +544,9 @@ pub fn store(ws_dir: &Path, f: &Finding, meta: &Meta) -> Result<Stored, String> 
             let refused = |why: &str| format!("refused: `supersedes` names `{reference}`, {why}. Nothing was recorded");
             let (mission, slug) = named(reference).ok_or_else(|| refused("which is not a finding's id (`<mission>/<slug>`) or path"))?;
             let path = delphi_core::sessions::dir(ws_dir, &mission).join("findings").join(format!("{slug}.md"));
+            if !plain_chain(ws_dir, &mission, &path) {
+                return Err(refused("and there is no such finding"));
+            }
             let text = std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file()).and_then(|_| std::fs::read_to_string(&path).ok()).ok_or_else(|| refused("and there is no such finding"))?;
             let (map, body) = split(&text).ok_or_else(|| refused("which is not a finding"))?;
             let get = |k: &str| map.get(serde_yaml::Value::String(k.into())).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -494,7 +562,7 @@ pub fn store(ws_dir: &Path, f: &Finding, meta: &Meta) -> Result<Stored, String> 
             if tier_of(&get("source_type")) > meta.tier.min(Tier::L3) {
                 return Err(refused("which is stored at a higher tier than this finding would be: a finding cannot retire one more trusted than itself"));
             }
-            Some((format!("{mission}/{slug}"), path, map, body.to_string()))
+            Some((format!("{mission}/{slug}"), path, map, body.to_string(), blake3::hash(text.as_bytes()).to_hex().to_string()))
         }
     };
     let base = slug(&f.question);
@@ -502,29 +570,36 @@ pub fn store(ws_dir: &Path, f: &Finding, meta: &Meta) -> Result<Stored, String> 
     let id = format!("{}/{}", meta.mission, name);
     let text = render(f, meta, &id, earlier.as_ref().map(|e| e.0.as_str()))?;
     write_atomic(&dir.join(format!("{name}.md")), &text)?;
-    let mut superseded = None;
-    if let Some((old_id, path, mut map, body)) = earlier {
+    let (mut superseded, mut retired) = (None, None);
+    if let Some((old_id, path, mut map, body, old_hash)) = earlier {
+        let preimage_blake3 = old_hash;
         map.insert(serde_yaml::Value::String("status".into()), serde_yaml::Value::String("superseded".into()));
         map.insert(serde_yaml::Value::String("superseded_by".into()), serde_yaml::Value::String(id.clone()));
-        write_atomic(&path, &join(map, &body)?)?;
+        let rewritten = join(map, &body)?;
+        write_atomic(&path, &rewritten)?;
+        retired = Some(Retired { rel_path: format!("missions/{}.md", old_id.replacen('/', "/findings/", 1)), text: rewritten, preimage_blake3 });
         superseded = Some(old_id);
     }
-    Ok(Stored { rel_path: format!("missions/{}/findings/{}.md", meta.mission, name), id, text, superseded })
+    Ok(Stored { rel_path: format!("missions/{}/findings/{}.md", meta.mission, name), id, text, superseded, retired })
 }
 
 /// The operator accepted a consolidation proposal (`specs/116` §6 item 2): the finding at `earlier` (an id or a path) is superseded by
 /// the one at `later`, as `supersedes` would have done: both must be active findings of the same project, and the later must not be
 /// stored at a lower tier than the earlier. The earlier file stays and links forward.
-pub fn retire(ws_dir: &Path, earlier: &str, later: &str) -> Result<(), String> {
-    let read = |reference: &str| -> Result<(String, PathBuf, serde_yaml::Mapping, String), String> {
+pub fn retire(ws_dir: &Path, earlier: &str, later: &str) -> Result<Retired, String> {
+    let read = |reference: &str| -> Result<(String, PathBuf, serde_yaml::Mapping, String, String), String> {
         let (mission, slug) = named(reference).ok_or_else(|| format!("`{reference}` is not a finding"))?;
         let path = delphi_core::sessions::dir(ws_dir, &mission).join("findings").join(format!("{slug}.md"));
+        if !plain_chain(ws_dir, &mission, &path) {
+            return Err(format!("there is no finding `{reference}`"));
+        }
         let text = std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file()).and_then(|_| std::fs::read_to_string(&path).ok()).ok_or_else(|| format!("there is no finding `{reference}`"))?;
         let (map, body) = split(&text).ok_or_else(|| format!("`{reference}` is not a finding"))?;
-        Ok((format!("{mission}/{slug}"), path, map, body.to_string()))
+        let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+        Ok((format!("{mission}/{slug}"), path, map, body.to_string(), hash))
     };
-    let (old_id, old_path, mut old, body) = read(earlier)?;
-    let (new_id, _, new, _) = read(later)?;
+    let (old_id, old_path, mut old, body, preimage_blake3) = read(earlier)?;
+    let (new_id, _, new, _, _) = read(later)?;
     let get = |m: &serde_yaml::Mapping, k: &str| m.get(serde_yaml::Value::String(k.into())).and_then(|v| v.as_str()).unwrap_or("").to_string();
     if get(&old, "kind") != "finding" || get(&new, "kind") != "finding" || get(&old, "status") != "active" || get(&new, "status") != "active" {
         return Err("both must be active findings".into());
@@ -538,7 +613,10 @@ pub fn retire(ws_dir: &Path, earlier: &str, later: &str) -> Result<(), String> {
     }
     old.insert(serde_yaml::Value::String("status".into()), serde_yaml::Value::String("superseded".into()));
     old.insert(serde_yaml::Value::String("superseded_by".into()), serde_yaml::Value::String(new_id));
-    write_atomic(&old_path, &join(old, &body)?)
+    let rewritten = join(old, &body)?;
+    write_atomic(&old_path, &rewritten)?;
+    // The hash of the bytes this call consumed and the bytes it wrote, so the caller stamps exactly those and takes no second read.
+    Ok(Retired { rel_path: format!("missions/{}.md", old_id.replacen('/', "/findings/", 1)), text: rewritten, preimage_blake3 })
 }
 
 /// `specs/121` §4: a stored finding takes the handling traits of what it names and of its source evidence, and notes what its span
@@ -579,7 +657,7 @@ pub const HOST_KEYS: [&str; 5] = ["session", "tool", "cwd", "role", "model"];
 /// The host tool's input: the finding, and the role the host is acting in.
 pub fn host_input_schema() -> Value {
     let mut s = input_schema();
-    s["properties"]["role"] = json!({"type": "string", "enum": ROLES, "description": "The Delphi role you are acting in."});
+    s["properties"]["role"] = json!({"type": "string", "maxLength": 64, "description": "The Delphi role you are acting in (any role from list_roles). `supersedes` is honoured only when the role is investigator or scout."});
     s["properties"]["model"] = json!({"type": "string", "maxLength": 40, "description": "Your model's name, as a label."});
     if let Some(required) = s["required"].as_array_mut() {
         required.push(json!("role"));
@@ -589,7 +667,7 @@ pub fn host_input_schema() -> Value {
 
 /// The host tool's description: the inside tool's words, and what differs for a host.
 pub fn host_description() -> String {
-    format!("{DESCRIPTION} As a host, say which `role` you are acting in (`investigator` or `scout`). Write a file pointer as a path relative to this project's root: it is checked there, and in a folder that is not a registered project a file pointer cannot be checked and is refused. What a host records is host-supplied text: it is stored as untrusted and labelled `{LABEL_UNTRUSTED}`; search_kb shows it with that label, and Delphi's own agents are not handed it. Changes no file in your project.")
+    format!("{DESCRIPTION} As a host, say which `role` you are acting in (any role). `supersedes` is honoured only for the investigator and the scout roles, and a host's finding is untrusted, so it can retire only a finding stored at the same untrusted tier. Write a file pointer as a path relative to this project's root: it is checked there, and in a folder that is not a registered project a file pointer cannot be checked and is refused. What a host records is host-supplied text: it is stored as untrusted and labelled `{LABEL_UNTRUSTED}`; search_kb shows it with that label, and Delphi's own agents are not handed it. Changes no file in your project.")
 }
 
 /// The input schema, shared by the inside tool and the host tool.
@@ -613,13 +691,14 @@ pub fn input_schema() -> Value {
                 "evidence": {"type": "string", "maxLength": MAX_LINE, "description": "One line: the evidence against it."}
             }}},
             "how_verified": {"type": "string", "maxLength": MAX_HOW, "description": "How the conclusion was checked, or that it was not."},
-            "supersedes": {"type": "string", "maxLength": MAX_POINTER, "description": "The id (`<mission>/<slug>`) or path of an earlier finding this one replaces."}
+            "supersedes": {"type": "string", "maxLength": MAX_POINTER, "description": "The id (`<mission>/<slug>`) or path of an earlier finding this one replaces. Investigator and scout only; refused for any other role."},
+            "role_note": {"type": "string", "maxLength": MAX_LINE, "description": "Optional, one line: what this finding is for. It is not evidence."}
         }
     })
 }
 
 /// What the tool is for, in the words both the inside agent and a host read.
-pub const DESCRIPTION: &str = "Record what an investigation concluded, so a later investigation finds it instead of starting again. Investigator and scout only. Give the `question`, the `conclusion`, a `status` (`confirmed`, `likely`, `ruled_out` or `open`), the `evidence` (each a pointer with one line of what it shows: a file as `path#L10-L20`, a commit, a command with the hash of its output, or a source id), the hypotheses you `ruled_out` with the evidence against each, and `how_verified`. End every investigation with it, including when the answer was not found: record that as `open` with what was ruled out. Delphi checks that every file pointer exists and refuses the finding, naming the pointer, when one does not. It writes the file itself, labelled `agent finding, not validated`; you cannot set its author, tier or label, and recording a finding validates nothing. `supersedes` names an earlier finding this one replaces: the earlier one leaves the default search and links to this one.";
+pub const DESCRIPTION: &str = "Record what an investigation concluded, so a later investigation finds it instead of starting again. Every role may call it. Give the `question`, the `conclusion`, a `status` (`confirmed`, `likely`, `ruled_out` or `open`), the `evidence` (each a pointer with one line of what it shows: a file as `path#L10-L20`, a commit, a command with the hash of its output, or a source id), the hypotheses you `ruled_out` with the evidence against each, and `how_verified`. The investigator and the scout end every investigation with it, including when the answer was not found (`open`, with what was ruled out); every other role ends a task with one, saying what it did or concluded with pointers to what it changed or read. Optional `role_note` is one line saying what the finding is for; it is not evidence. Delphi checks that every file pointer exists and refuses the finding, naming the pointer, when one does not. It writes the file itself, labelled `agent finding, not validated`; you cannot set its author, tier or label, and recording a finding validates nothing. `supersedes` names an earlier finding this one replaces: the earlier one leaves the default search and links to this one. Only the investigator and the scout may use it; any other role is refused with `supersedes` named.";
 
 /// Recording writes one file in the mission's own folder, which only the daemon writes: it never asks.
 fn classify(tool: &str, args: &Value) -> Result<Classified, ToolError> {
@@ -631,10 +710,7 @@ fn classify(tool: &str, args: &Value) -> Result<Classified, ToolError> {
 
 /// The inside tool: the role comes from the daemon's tool context, the tier from the span, the path from the mission.
 fn record_finding(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
-    if !ROLES.contains(&ctx.role) {
-        return ToolResult::err("only the investigator and the scout record findings; use `note` to leave something for the operator");
-    }
-    let f = match Finding::parse(args, &[], &|s| s.to_string()) {
+    let f = match Finding::parse(args, &[], &|s| s.to_string()).and_then(|f| f.check_role(ctx.role).map(|()| f)) {
         Ok(f) => f,
         Err(e) => return ToolResult::err(e),
     };
@@ -663,7 +739,15 @@ fn record_finding(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     }
     let hash = blake3::hash(stored.text.as_bytes()).to_hex().to_string();
     let stamped = ctx.index.stamp(delphi_core::provenance::Zone::Local, &stored.rel_path, &hash, tier);
-    ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: stored.rel_path.clone(), blake3: hash, tier: stamped });
+    ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: stored.rel_path.clone(), blake3: hash, tier: stamped, logged: false });
+    // The earlier finding was rewritten to say it is superseded: its new bytes keep the tier the bytes it replaced were verified at
+    // (an exact-hash stamp), at most `L3`, and `L0` when those had none. A rewrite never raises a tier.
+    if let Some(old) = &stored.retired {
+        let h = blake3::hash(old.text.as_bytes()).to_hex().to_string();
+        let keep = carried(ctx.index, ctx.rules, old);
+        let t = ctx.index.stamp(delphi_core::provenance::Zone::Local, &old.rel_path, &h, keep);
+        ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: old.rel_path.clone(), blake3: h, tier: t, logged: false });
+    }
     ctx.events.push(("finding.recorded".into(), json!({"finding": stored.id, "path": stored.rel_path, "status": f.status, "by": ctx.role, "tier": tier.as_str(), "superseded": stored.superseded})));
     ToolResult::ok(receipt(&stored, tier).to_string())
 }
@@ -781,6 +865,30 @@ mod tests {
         assert_eq!((scope_word(Some("0123456789abcdef0123456789abcdef\n")), scope_word(Some("default")), scope_word(Some("../x")), scope_word(None)), ("0123456789abcdef0123456789abcdef".to_string(), String::new(), String::new(), String::new()));
         assert!(r["note"].as_str().unwrap().contains("does not return it") && r.get("conclusion").is_none());
         assert!(store(&ws, &f, &meta("nope", Tier::L5)).is_err() && store(&ws, &f, &meta("../m1", Tier::L5)).is_err());
+    }
+
+    /// `specs/116` §5 (review of #1322): the operator's retirement rewrites the older file, and what it stamps is those bytes at the tier
+    /// the replaced bytes were verified at (never the file's own `source_type`), and `L0` when they had no stamp.
+    #[test]
+    fn an_operator_retirement_names_the_rewritten_bytes_and_keeps_only_a_verified_tier() {
+        let (_t, ws) = ws();
+        let first = store(&ws, &finding(sample()).unwrap(), &meta("m1", Tier::L5)).unwrap();
+        let mut again = sample();
+        again["question"] = json!("Is the reset in the pool?");
+        let second = store(&ws, &finding(again).unwrap(), &meta("m1", Tier::L5)).unwrap();
+        let target = retire(&ws, &first.id, &second.id).unwrap();
+        assert_eq!(target.preimage_blake3, blake3::hash(first.text.as_bytes()).to_hex().to_string(), "the hash of the bytes it consumed");
+        assert_eq!(target.rel_path, first.rel_path);
+        let on_disk = std::fs::read_to_string(ws.join("local/sessions/m1/findings/why-does-the-retry-ladder-stall-at-rung-three.md")).unwrap();
+        assert!(target.text == on_disk && on_disk.contains("status: superseded"), "{on_disk}");
+        assert!(retire(&ws, "m1/no-such-finding", &second.id).is_err() && retire(&ws, "../m1/x", &second.id).is_err());
+        // What a rewrite keeps is the verified stamp of the bytes it replaced, never the file's own word: none, and `L0`; and never above `L3`.
+        let rules = delphi_core::provenance::OriginRules::with_defaults();
+        let mut idx = delphi_core::provenance::Index::new();
+        let pre = Retired { rel_path: first.rel_path.clone(), text: String::new(), preimage_blake3: "ab".repeat(32) };
+        assert_eq!(carried(&idx, &rules, &pre), Tier::L0, "no stamp: the findings glob reads at L0");
+        idx.stamp(delphi_core::provenance::Zone::Local, &pre.rel_path, &pre.preimage_blake3, Tier::L2);
+        assert_eq!(carried(&idx, &rules, &pre), Tier::L2);
     }
 
     #[test]

@@ -132,7 +132,9 @@ pub fn rebuild_with(events: &[EventEnvelope], payload: &dyn Fn(&str) -> Option<S
             }
             "dag.node.added" => {
                 let id = p["node_id"].as_str().unwrap_or("").to_string();
-                let mut st = SpanState::new(&id, e.task_id.as_deref().unwrap_or(""), p["role"].as_str().unwrap_or(""), p["depth"].as_u64().unwrap_or(0) as u32, p["parent"].as_str().unwrap_or(""), tier(&p["ceiling"]).unwrap_or(Tier::L5));
+                // A start event with no ceiling (a log from before it was recorded) is read as the lowest tier, never as trusted
+                // (`specs/058` §24.15 item 4: a missing taint record counts as the lowest tier).
+                let mut st = SpanState::new(&id, e.task_id.as_deref().unwrap_or(""), p["role"].as_str().unwrap_or(""), p["depth"].as_u64().unwrap_or(0) as u32, p["parent"].as_str().unwrap_or(""), tier(&p["ceiling"]).unwrap_or(Tier::L0));
                 st.nonce = p["nonce"].as_str().map(String::from);
                 st.pool_slot = e.pool_slot.clone();
                 if st.depth == 0 {
@@ -166,8 +168,10 @@ pub fn rebuild_with(events: &[EventEnvelope], payload: &dyn Fn(&str) -> Option<S
                 }
             }
             "span.taint" => {
-                if let (Some(s), Some(t)) = (rec.spans.get_mut(&span), tier(&p["ceiling"])) {
-                    s.ceiling = s.ceiling.min(t);
+                // A taint record whose ceiling is missing or unreadable reads as the lowest tier (`specs/058` §24.8 P0-4(b), §24.19
+                // rule 2): skipping it would keep an older, higher ceiling.
+                if let Some(s) = rec.spans.get_mut(&span) {
+                    s.ceiling = s.ceiling.min(tier(&p["ceiling"]).unwrap_or(Tier::L0));
                 }
             }
             "agent.block.complete" => {
@@ -390,6 +394,18 @@ mod tests {
         l.ev("span.taint", "sp1", json!({"ceiling": "L0"}));
         l.ev("span.taint", "sp1", json!({"ceiling": "L3"}));
         assert_eq!(rebuild(&l.events).spans["sp1"].ceiling, Tier::L0);
+    }
+
+    /// specs/058 §24.19 rule 2 (fail closed): a taint record with an unreadable ceiling lowers the span to `L0`, never keeps the older one.
+    #[test]
+    fn an_unreadable_taint_record_reads_as_the_lowest_tier() {
+        for bad in [json!({"ceiling": "L9"}), json!({"ceiling": 3}), json!({})] {
+            let mut l = Log::new();
+            l.start("sp1", 0, "operator", "ho_t_0001");
+            l.ev("span.taint", "sp1", json!({"ceiling": "L3"}));
+            l.ev("span.taint", "sp1", bad.clone());
+            assert_eq!(rebuild(&l.events).spans["sp1"].ceiling, Tier::L0, "{bad}");
+        }
     }
 
     #[test]

@@ -36,17 +36,24 @@ fn both_charters_end_with_a_capture_step_that_only_stages() {
         let at = charter.find("Capture (`specs/124` §5)").unwrap_or_else(|| panic!("{role}: the charter has no capture step"));
         let step = &charter[at..];
         assert!(!step.contains("\n## "), "{role}: the capture step is the charter's last section");
-        // The tool is the one a seat inside Delphi holds, within its real limits (`tools.rs`: 280 characters, a fixed list of kinds,
-        // three notes a task).
-        for must in ["When the operator corrects you or a Council overrules you, stage one note that says what was wrong", "the `note` tool", "at most 280 characters", "`kind: pitfall`", "three a task are kept", "Note to stage:"] {
+        // The tool is the one a seat inside Delphi holds, within its real limits (`tools.rs`: 280 characters, a fixed list of kinds).
+        // `specs/106 AC-106-A9-2` (X2): the three-a-task count is the daemon's to enforce and left the charter; "one note for one
+        // correction" stays.
+        for must in ["When the operator corrects you or a Council overrules you, stage one note that says what was wrong", "the `note` tool", "at most 280 characters", "`kind: pitfall`", "one note for one correction", "Note to stage:"] {
             assert!(step.contains(must), "{role}: the capture step lacks {must:?}");
         }
         // Staging only, and what staging does and does not do (`specs/124` §5 item 3, `specs/116` §2).
-        for must in ["You hold no path to `lessons.md`, `context/heuristics.md` or any ratified file", "never an instruction and never part of a system prompt", "nothing ratifies a note automatically", "only as a passage of data labelled unreviewed"] {
+        // X2 dropped "nothing ratifies a note automatically" (a repetition) and the unreviewed-passage display rule (the daemon's);
+        // the untrusted-content sentence now also tells a host worker to say when it read any.
+        for must in ["You hold no path to `lessons.md`, `context/heuristics.md` or any ratified file", "never an instruction and never part of a system prompt", "The operator decides what becomes a lesson.", "A note written after reading untrusted content is not shown at all: say in your answer when you read any."] {
             assert!(step.contains(must), "{role}: the capture step lacks {must:?}");
         }
+        for gone in ["three a task are kept", "nothing ratifies a note automatically", "labelled unreviewed"] {
+            assert!(!step.contains(gone), "{role}: the capture step still has {gone:?} (spec 106 §18.2 X2)");
+        }
         // The host tools that stage are not on these roles' worker lists (`specs/113` §4), so the charter must not promise them.
-        for tool in ["propose_note", "suggest_rule", "record_finding", "record_session_summary"] {
+        // (`record_finding` is not on the list: every role's worker holds it, `specs/116` §5 item 10.)
+        for tool in ["propose_note", "suggest_rule", "record_session_summary"] {
             assert!(!charter.contains(&format!("`{tool}`")), "{role}: names `{tool}`, which the role does not hold");
         }
         // No write scope reaches a ratified file or a role's memory.

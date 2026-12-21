@@ -167,6 +167,8 @@ struct HubInner {
     deltas: BTreeMap<String, SpanBuf>,
     /// The relay filter, when the engine set one. A hub without one (a test, a bare daemon) sends a relay the event as written.
     relay_filter: Option<RelayFilter>,
+    /// What the socket's credentials said of each client: its process id (when known) and user id (`specs/058` §27.3 item 4).
+    peers: BTreeMap<u64, (Option<i32>, u32)>,
 }
 
 #[derive(Clone, Default)]
@@ -187,7 +189,18 @@ impl Hub {
         id
     }
 
+    /// Remember a client's peer credentials from its socket. Forgotten when it detaches.
+    pub fn note_peer(&self, id: u64, pid: Option<i32>, uid: u32) {
+        self.inner.lock().unwrap().peers.insert(id, (pid, uid));
+    }
+
+    /// A connected client's process id and user id, or `None` once it is gone.
+    pub fn peer_of(&self, id: u64) -> Option<(Option<i32>, u32)> {
+        self.inner.lock().unwrap().peers.get(&id).copied()
+    }
+
     pub fn detach(&self, id: u64) {
+        self.inner.lock().unwrap().peers.remove(&id);
         if let Some(c) = self.inner.lock().unwrap().clients.remove(&id) {
             c.queue.close();
         }

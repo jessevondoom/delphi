@@ -4,6 +4,7 @@
 
 pub mod agent_pool;
 pub mod ask_inputs;
+pub mod ask_seat;
 pub mod app_audit;
 pub mod app_cache;
 pub mod app_connect;
@@ -141,6 +142,7 @@ pub mod exec;
 pub mod finalize;
 pub mod merge_class;
 pub mod checks;
+pub mod spec_check;
 pub mod frontmatter;
 pub mod gate_evidence;
 pub mod gates;
@@ -157,6 +159,19 @@ pub mod coverage;
 pub mod harness_opts;
 pub mod native_sandbox;
 pub mod note_record;
+#[cfg(test)]
+mod planner_e6_tests;
+pub mod planner_inputs;
+#[cfg(test)]
+mod planner_inputs_tests;
+pub mod planner_parity;
+#[cfg(test)]
+mod planner_parity_tests;
+#[cfg(test)]
+mod planner_workflows_tests;
+pub mod reader_findings;
+#[cfg(test)]
+mod reader_findings_tests;
 pub mod parity;
 pub mod plan;
 pub mod approval_input;
@@ -290,6 +305,7 @@ pub mod status;
 pub mod tier_audit;
 pub mod accept_all;
 pub mod timers;
+pub mod taint;
 pub mod tools;
 pub mod use_signals;
 pub mod workspace;

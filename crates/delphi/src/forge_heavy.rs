@@ -190,6 +190,44 @@ fn load(dir: &Path) -> Result<File, String> {
     }
 }
 
+thread_local! {
+    /// How deep this thread is inside [`with_register`]'s lock, and how many times it has asked for that lock (a spy for the
+    /// tests of spec 135 §25.4 AC-A11-3).
+    static REGISTER_LOCK: std::cell::Cell<(u32, u64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// True while this thread holds (or waits for) the register lock: the legacy report asserts it is false (§25.2 item 4).
+pub(crate) fn register_lock_held() -> bool {
+    REGISTER_LOCK.with(|c| c.get().0 > 0)
+}
+
+/// How many times this thread has asked for the register lock.
+#[cfg(test)]
+pub(crate) fn register_lock_asks() -> u64 {
+    REGISTER_LOCK.with(|c| c.get().1)
+}
+
+struct LockDepth;
+
+impl LockDepth {
+    fn enter() -> LockDepth {
+        REGISTER_LOCK.with(|c| {
+            let (d, n) = c.get();
+            c.set((d + 1, n + 1));
+        });
+        LockDepth
+    }
+}
+
+impl Drop for LockDepth {
+    fn drop(&mut self) {
+        REGISTER_LOCK.with(|c| {
+            let (d, n) = c.get();
+            c.set((d.saturating_sub(1), n));
+        });
+    }
+}
+
 /// Run `f` on the register under the lock, saving it when anything changed. Each run takes one process snapshot and attributes
 /// build processes to roots (§23.2.3 item 4); housekeeping (stale entries, `seen`) runs before `f`, or after it when `clear_after`
 /// (so `done` can still name its own finished entry), and is saved even when `f` refuses. Returns `f`'s value and the notes, the
@@ -197,6 +235,7 @@ fn load(dir: &Path) -> Result<File, String> {
 pub(crate) fn with_register<T>(dir: &Path, now: i64, m: &dyn Machine, clear_after: bool, f: impl FnOnce(&mut File, &crate::forge_slots::Acct, &machine::Snapshot, &mut Vec<String>) -> Result<(T, bool), String>) -> Result<(T, Vec<String>), String> {
     use crate::forge_slots as slots;
     machine::ensure_dir(dir)?;
+    let _depth = LockDepth::enter();
     machine::with_lock(&lock_path(dir), || {
         let mut file = load(dir)?;
         let snap = m.snapshot().map_err(|e| format!("the process table could not be read, so nothing was changed: {}", e))?;

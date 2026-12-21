@@ -47,7 +47,7 @@ fn ct_eq(a: &str, b: &str) -> bool {
 }
 
 /// `n` random bytes as hex, from the operating system. `None` when it cannot be had (then nothing is issued).
-fn random_hex(n: usize) -> Option<String> {
+pub(crate) fn random_hex(n: usize) -> Option<String> {
     let mut buf = vec![0u8; n.min(256)];
     #[cfg(unix)]
     {
@@ -194,6 +194,11 @@ pub enum OriginKind {
     AppComposer,
     TtyKey,
     TtyLine,
+    /// `[y/N]` at the terminal: a bound action typed in `delphi chat`, vouched by the daemon's own checks (`specs/058` §27).
+    TtyConfirm,
+    /// `delphi run --on-card policy:<file>`: the headless run's own policy answered an Amber card of its own throwaway daemon. It is not
+    /// a human's keystroke and never claims to be; it is accepted only for a plain `allow` of a non-Red card (`specs/058` §27, 092).
+    RunPolicy,
 }
 
 impl OriginKind {
@@ -203,6 +208,8 @@ impl OriginKind {
             OriginKind::AppComposer => "app_composer",
             OriginKind::TtyKey => "tty_key",
             OriginKind::TtyLine => "tty_line",
+            OriginKind::TtyConfirm => "tty_confirm",
+            OriginKind::RunPolicy => "run_policy",
         }
     }
 }
@@ -274,8 +281,8 @@ pub struct TtyProbe {
     pub tolerate_cooked_line: bool,
 }
 
-const RELAY_ENV: [&str; 2] = ["TMUX", "STY"];
-const RELAY_PARENTS: [&str; 6] = ["tmux", "screen", "script", "expect", "byobu", "zellij"];
+const RELAY_ENV: [&str; 6] = ["TMUX", "STY", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "ZELLIJ"];
+const RELAY_PARENTS: [&str; 7] = ["tmux", "screen", "script", "expect", "byobu", "zellij", "sshd"];
 
 impl TtyProbe {
     /// A detected multiplexer or relay: `TMUX`, `STY`, a terminal-multiplexer parent, a `script` or `expect` parent.
@@ -301,6 +308,24 @@ pub enum NoEvidence {
     UnknownAncestry,
     /// The reader cannot tell a paste from typing, so a line it read is not evidence of typing.
     PasteUnobservable,
+}
+
+/// `tty_confirm` evidence (`specs/058` §27): an own terminal, a known ancestry, no relay, read after the card and its guard. A cooked
+/// read cannot see a paste, which §27.2 accepts for a bound action; the record says `paste_observed: false`.
+pub fn tty_confirm_evidence(p: &TtyProbe) -> Result<Evidence, NoEvidence> {
+    if !p.own_tty {
+        return Err(NoEvidence::NotOwnTty);
+    }
+    if !p.ancestry_known {
+        return Err(NoEvidence::UnknownAncestry);
+    }
+    if p.relayed() {
+        return Err(NoEvidence::Relayed);
+    }
+    if !p.after_card_and_guard {
+        return Err(NoEvidence::TooSoon);
+    }
+    Ok(Evidence { kind: OriginKind::TtyConfirm, pasted: false, inserted: false, paste_observed: p.paste_observable })
 }
 
 /// Terminal evidence (`tty_key` for a bound key, `tty_line` for a typed line), or why there is none.
@@ -359,14 +384,14 @@ pub enum Form {
 impl OriginKind {
     /// A terminal origin (`tty_key` or `tty_line`).
     pub fn is_tty(self) -> bool {
-        matches!(self, OriginKind::TtyKey | OriginKind::TtyLine)
+        matches!(self, OriginKind::TtyKey | OriginKind::TtyLine | OriginKind::TtyConfirm)
     }
     /// Evidence belongs to one client: the app reports `app_*`, `delphi chat` reports `tty_*`. Anything else under that client's
     /// authentication is a claim it cannot make.
     pub fn fits(self, client: ClientKind) -> bool {
         match client {
             ClientKind::App => matches!(self, OriginKind::AppButton | OriginKind::AppComposer),
-            ClientKind::Chat => matches!(self, OriginKind::TtyKey | OriginKind::TtyLine),
+            ClientKind::Chat => matches!(self, OriginKind::TtyKey | OriginKind::TtyLine | OriginKind::TtyConfirm | OriginKind::RunPolicy),
             ClientKind::Unsupported => false,
         }
     }
@@ -380,12 +405,12 @@ pub fn admit(form: Form, who: &Authenticated, ev: Option<Evidence>) -> Result<()
         return Err(Refusal::WrongClient);
     }
     // strict sink: a terminal answer whose paste could not be observed is no evidence (the cooked-line tolerance is chat's alone)
-    if e.kind.is_tty() && !e.paste_observed {
+    if e.kind.is_tty() && e.kind != OriginKind::TtyConfirm && !e.paste_observed {
         return Err(Refusal::PasteUnobserved);
     }
     let clean = !e.pasted && !e.inserted;
     let ok = match form {
-        Form::BoundAction => clean && matches!(e.kind, OriginKind::AppButton | OriginKind::TtyKey),
+        Form::BoundAction => clean && matches!(e.kind, OriginKind::AppButton | OriginKind::TtyKey | OriginKind::TtyConfirm | OriginKind::RunPolicy),
         Form::Words => clean && matches!(e.kind, OriginKind::AppComposer | OriginKind::TtyLine),
     };
     if ok {
@@ -421,9 +446,35 @@ pub enum Refusal {
     WrongClient,
     /// A terminal answer whose reader could not observe a paste: refused at the ledger.
     PasteUnobserved,
+    /// The peer descends from a process Delphi launched (§27.3 item 4).
+    SpanDescendant,
+    /// Delphi launched something outside the sandbox in this home, or cannot say it did not.
+    SandboxOff,
+    /// A terminal yes may not raise trust or authority; the request is not one it may answer.
+    ScopeRefused,
+    /// The origin is not one a terminal can issue (`tty_key`, `tty_card_code`, anything unknown).
+    OriginNotIssued,
+    /// The token binds another action than the one being taken.
+    ActionMismatch,
 }
 
 impl Refusal {
+    /// The stable reason code of `specs/058` §27.3 item 6.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Refusal::UnsupportedClient | Refusal::NotAuthenticated | Refusal::WrongClient => "unsupported_client",
+            Refusal::NoEvidence | Refusal::PastedOrInserted | Refusal::WrongForm | Refusal::PasteUnobserved => "no_terminal_evidence",
+            Refusal::HashMismatch | Refusal::PlanMismatch | Refusal::PlanChanged | Refusal::EditMismatch => "plan_changed",
+            Refusal::Stale | Refusal::Expired | Refusal::WrongWorkspace => "card_replaced",
+            Refusal::Consumed => "card_resolved",
+            Refusal::NoRandomness => "unsupported_client",
+            Refusal::SpanDescendant => "span_descendant",
+            Refusal::SandboxOff => "sandbox_off",
+            Refusal::ScopeRefused | Refusal::ActionMismatch => "scope_refused",
+            Refusal::OriginNotIssued => "origin_not_issued",
+        }
+    }
+
     pub fn say(&self) -> &'static str {
         match self {
             Refusal::UnsupportedClient => "this client cannot answer a card; it stays pending for the app or `delphi chat`",
@@ -442,6 +493,11 @@ impl Refusal {
             Refusal::NoRandomness => "no randomness for an approval token; nothing was approved",
             Refusal::PasteUnobserved => "this terminal could not show whether the answer was pasted; approve in the Delphi app",
             Refusal::WrongClient => "this input's evidence does not belong to the client that sent it; approve in the Delphi app",
+            Refusal::SpanDescendant => "this client runs inside a span Delphi launched; approve in the Delphi app",
+            Refusal::SandboxOff => "something Delphi launched outside the sandbox is still running, so a terminal yes is off until it exits; approve in the Delphi app",
+            Refusal::ScopeRefused => "a terminal yes does not cover this; approve in the Delphi app",
+            Refusal::OriginNotIssued => "that origin is not one a terminal issues; approve in the Delphi app",
+            Refusal::ActionMismatch => "the approval was for another action; nothing starts",
         }
     }
 }
@@ -480,6 +536,14 @@ pub struct Submission {
     pub evidence: Option<Evidence>,
 }
 
+/// What one approval allows: this action once, similar ones, or the rest of the session. A token binds one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Once,
+    Similar,
+    Session,
+}
+
 /// What an answer produces (E3-6 item 5). It is consumed once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
@@ -496,6 +560,7 @@ pub struct Token {
     pub instance: String,
     pub edit_hash: Option<String>,
     pub nonce: String,
+    pub action: Action,
     pub deadline: Instant,
     /// The edited objective: stored with the answer that commits and nowhere else (E3-5).
     pub edit: Option<String>,
@@ -554,6 +619,11 @@ impl Ledger {
     /// Check every condition of E3-6 item 5, and issue the token. `who` is the proof from [`ClientAuth::authenticate`]; the operator
     /// and the client kind in the token come from it.
     pub fn answer(&self, who: &Authenticated, s: &Submission, now: Instant) -> Result<Token, Refusal> {
+        self.answer_for(who, s, Action::Once, now)
+    }
+
+    /// [`Ledger::answer`], binding the token to one action.
+    pub fn answer_for(&self, who: &Authenticated, s: &Submission, action: Action, now: Instant) -> Result<Token, Refusal> {
         admit(s.form, who, s.evidence)?;
         let ev = s.evidence.expect("admit refused a missing evidence");
         let (origin, paste_observed) = (ev.kind, ev.paste_observed);
@@ -595,6 +665,7 @@ impl Ledger {
             instance: card.instance,
             edit_hash,
             nonce: nonce.clone(),
+            action,
             deadline: card.deadline,
             edit,
         };
@@ -605,12 +676,22 @@ impl Ledger {
     /// Spend a token, once, at the launch's start; the plan hash is validated again there (E3-1 item 5). A losing or repeated
     /// use stores nothing and starts nothing.
     pub fn consume(&self, token: &Token, plan_hash_at_start: &str, now: Instant) -> Result<Token, Refusal> {
+        self.consume_action(token, plan_hash_at_start, Action::Once, now)
+    }
+
+    /// [`Ledger::consume`] for the action being taken. A token of another action is refused and spent: it cannot be tried again.
+    pub fn consume_action(&self, token: &Token, plan_hash_at_start: &str, action: Action, now: Instant) -> Result<Token, Refusal> {
         let mut st = self.state.lock().unwrap();
         let Some(live) = st.live.get(&token.nonce) else {
             return Err(Refusal::Consumed);
         };
         if live != token {
             return Err(Refusal::Consumed);
+        }
+        if live.action != action {
+            st.live.remove(&token.nonce);
+            st.spent.insert(token.nonce.clone());
+            return Err(Refusal::ActionMismatch);
         }
         if now >= live.deadline {
             st.live.remove(&token.nonce);
@@ -635,7 +716,7 @@ impl Ledger {
             ClientKind::Chat => "chat",
             ClientKind::Unsupported => "unsupported",
         };
-        json!({"operator": t.operator, "client": client, "origin": t.origin.as_str(), "paste_observed": t.paste_observed, "card_id": t.card_id, "card_hash": t.card_hash, "plan_hash": t.plan_hash, "instance": t.instance, "edit_hash": t.edit_hash, "workspace": t.workspace, "mission": t.mission, "nonce": t.nonce})
+        json!({"operator": t.operator, "client": client, "origin": t.origin.as_str(), "paste_observed": t.paste_observed, "card_id": t.card_id, "card_hash": t.card_hash, "plan_hash": t.plan_hash, "instance": t.instance, "edit_hash": t.edit_hash, "workspace": t.workspace, "mission": t.mission, "nonce": t.nonce, "action": match t.action { Action::Once => "once", Action::Similar => "similar", Action::Session => "session" }})
     }
 }
 
@@ -866,6 +947,27 @@ mod tests {
         assert_eq!(admit(Form::BoundAction, &chat, cooked(TtyKey)), Err(Refusal::PasteUnobserved));
         assert_eq!(classify_line(&Ok(chat.clone()), cooked(TtyLine)), LineOrigin::Unverified, "an unobserved paste is no words");
         assert!(Refusal::PasteUnobserved.say().contains(APPROVE_IN_APP));
+    }
+
+    /// AC-A15-1: a token binds one action, and is used once.
+    #[test]
+    fn a_token_is_for_one_action_and_a_tty_confirm_is_recorded_as_one() {
+        let (a, _, chat) = auth();
+        let (l, now) = (Ledger::new(), Instant::now());
+        let ev = Some(Evidence { kind: OriginKind::TtyConfirm, pasted: false, inserted: false, paste_observed: false });
+        let who = chat_ok(&a, &chat);
+        let c = raised(&l, &card("c1", "plan-a", now));
+        let t = l.answer_for(&who, &sub(&c, ev, Form::BoundAction), Action::Once, now).unwrap();
+        assert_eq!(l.consume_action(&t, "plan-a", Action::Session, now), Err(Refusal::ActionMismatch), "a token for once presented for session");
+        assert_eq!(l.consume_action(&t, "plan-a", Action::Once, now), Err(Refusal::Consumed), "and it is spent by the refusal");
+        let c = raised(&l, &card("c2", "plan-a", now));
+        let t = l.answer_for(&who, &sub(&c, ev, Form::BoundAction), Action::Session, now).unwrap();
+        let rec = Ledger::record(&t);
+        assert_eq!((rec["origin"].as_str(), rec["action"].as_str(), rec["paste_observed"].as_bool()), (Some("tty_confirm"), Some("session"), Some(false)));
+        assert!(l.consume_action(&t, "plan-a", Action::Session, now).is_ok());
+        assert_eq!(l.consume_action(&t, "plan-a", Action::Session, now), Err(Refusal::Consumed), "the second use");
+        assert_eq!(Refusal::SandboxOff.code(), "sandbox_off");
+        assert_eq!(admit(Form::Words, &who, ev), Err(Refusal::WrongForm), "tty_confirm is a bound action, never words");
     }
 
     #[test]

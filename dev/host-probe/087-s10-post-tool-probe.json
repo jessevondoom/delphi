@@ -1,0 +1,40 @@
+{
+  "spec": "specs/087-agent-identity-badges-and-name-pool.md §14.5 item 1 (S10 enabling gate)",
+  "date": "2026-12-20",
+  "host": "Claude Code 2.1.353, claude -p --model haiku, temporary --settings PostToolUse hook (matcher Agent|Task) logging stdin",
+  "model_calls": 3,
+  "hook_input": {
+    "keys": [
+      "context_window",
+      "cwd",
+      "duration_ms",
+      "effort",
+      "hook_event_name",
+      "model",
+      "permission_mode",
+      "prompt_id",
+      "session_id",
+      "tool_input",
+      "tool_name",
+      "tool_response",
+      "tool_use_id",
+      "transcript_path"
+    ],
+    "hook_event_name": "PostToolUse",
+    "tool_name": "Agent",
+    "tool_input_keys": [
+      "description",
+      "prompt",
+      "run_in_background",
+      "subagent_type"
+    ],
+    "tool_input.subagent_type": "delphi:scout",
+    "tool_response_type": "object"
+  },
+  "delivery": {
+    "hook_output": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"Probe canary: <canary>. This line came from a PostToolUse hook.\"}}",
+    "canary_in_main_model_reply": true,
+    "main_model_quoted": "PostToolUse:Agent hook additional context: Probe canary: <canary>. This line came from a PostToolUse hook."
+  },
+  "redacted": "session ids, paths, the canary value, the prompt and the subagent's result text are left out"
+}

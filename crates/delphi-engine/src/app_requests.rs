@@ -442,7 +442,7 @@ impl EngineService {
             // The answer and its card's ids; never a pattern: `allow_similar` uses the one the daemon built and the card showed (AC-4).
             // A raised `source` card (`specs/098` §20.10) names its mission and, with `trust`, the kind; a broker card takes neither.
             // A `fetch_request` card (`specs/098` §20.10 D1b) takes `selected`, the ticked items' indices, with `approve`.
-            "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason", "mission_id", "kind", "selected", "instance", "plan_hash", "trusted", "on_button", "past_guard"],
+            "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason", "mission_id", "kind", "selected", "instance", "plan_hash", "trusted", "on_button", "past_guard", "action"],
             // `specs/138a` §2.3: one task by its id, or every running task of the attached workspace; §13.2 item 5: a mission's tasks.
             "app.task_cancel" => &["task_id", "all", "mission"],
             // `specs/138a` §13.2 item 2: the mission, the operator's typed text, the order and the turn's id, and a role; nothing else (AC-11).

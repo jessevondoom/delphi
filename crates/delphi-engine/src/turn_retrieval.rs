@@ -2,7 +2,7 @@
 //!
 //! Each operator chat message (a root span handed over by the operator, `HandoffEnvelope::root`) is searched for, across every store
 //! the index holds for the role: the knowledge base and library, ratified home and project memory, project notes (staged and
-//! provisional, at most [`crate::provisional_notes::START_CAP`] provisional ones a turn), research and findings. What a passage may
+//! provisional, at most [`crate::provisional_notes::START_CAP`] provisional ones a turn) and research; findings are left out (`specs/116` AC-16). What a passage may
 //! carry into the turn depends on the tier Delphi holds for it (R3; for a note, `note_record`):
 //!
 //! - at or above the acting threshold, `L3` (§24.8 P1-2(c)), it goes in as labelled text;
@@ -53,7 +53,7 @@ const TURN_RESULTS: usize = 10;
 
 /// The zones a turn retrieves from: a span's start zones, ratified memory (`memory/agents/<role>/`, promoted summaries; the index
 /// shows a role only its own), and staged notes.
-pub const TURN_ZONES: [&str; 11] = [START_ZONES[0], START_ZONES[1], START_ZONES[2], START_ZONES[3], START_ZONES[4], START_ZONES[5], START_ZONES[6], START_ZONES[7], START_ZONES[8], "memory", "staged"];
+pub const TURN_ZONES: [&str; 10] = [START_ZONES[0], START_ZONES[1], START_ZONES[2], START_ZONES[3], START_ZONES[4], START_ZONES[5], START_ZONES[6], START_ZONES[7], "memory", "staged"];
 
 static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 
@@ -146,8 +146,9 @@ pub struct Held {
     pub id: String,
     pub tier: Tier,
     pub text: String,
-    /// The indexed hit, for what giving its text marks (`handling`, `shared_research`).
-    pub hit: Hit,
+    /// The indexed hit, for what giving its text marks (`handling`, `shared_research`); `None` for a slice the planner's turn
+    /// withheld (`planner_inputs::withhold`), which marks nothing.
+    pub hit: Option<Hit>,
 }
 
 /// Why a turn was given nothing when every permit is taken.
@@ -298,7 +299,7 @@ pub fn turn(home: &Path, db: &Path, mission: &str, prompt: &str, role: &str, bud
             pointed += 1;
             let private = h.zone == "staged" && ws.is_none_or(|ws| staged_private(ws, &h.rel_path));
             if let Some((_, t)) = reader.as_ref().and_then(|k| k.chunk_content(&h.rel_path, h.start_line)).filter(|_| !private) {
-                held.push(Held { id: delphi_id(&h.rel_path), tier: tier_of(&h.source_type), text: t.split_whitespace().collect::<Vec<_>>().join(" "), hit: h.clone() });
+                held.push(Held { id: delphi_id(&h.rel_path), tier: tier_of(&h.source_type), text: t.split_whitespace().collect::<Vec<_>>().join(" "), hit: Some(h.clone()) });
             }
         }
     }

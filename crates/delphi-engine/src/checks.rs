@@ -66,6 +66,16 @@ pub fn check_text(kind: &str, text: &str, spec_exists: &dyn Fn(&str) -> bool) ->
     Ok(o)
 }
 
+/// [`check_text`] for a file at `path`: the same verdict, plus what only the path can tell. For `spec`, the premise-check warning
+/// of specs/124 §20.2, which needs the spec's number ([`crate::spec_check`]); it is a warning and never fails the check.
+pub fn check_text_at(kind: &str, path: &str, text: &str, spec_exists: &dyn Fn(&str) -> bool) -> Result<Outcome, String> {
+    let mut o = check_text(kind, text, spec_exists)?;
+    if kind == "spec" {
+        o.warns.extend(crate::spec_check::premise_check_warning(path, text));
+    }
+    Ok(o)
+}
+
 pub fn provenance(text: &str) -> Vec<String> {
     match frontmatter::parse(text) {
         Err(e) => vec![e],

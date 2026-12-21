@@ -401,16 +401,17 @@ pub fn hash(p: &Proposal) -> String {
 
 /// Close a proposal with the operator's answer. `Ok` with what was done; nothing is written for an answer that is not one of the
 /// proposal's choices, or when an item it names has changed since (it is closed as `stale`).
-pub fn act(ws: &Path, p: &Proposal, choice: &str, now: &str) -> Result<String, String> {
+pub fn act(ws: &Path, p: &Proposal, choice: &str, now: &str) -> Result<Acted, String> {
     if !choices(p).iter().any(|(c, _)| c == choice) {
         return Err(format!("`{choice}` is not a choice of this proposal"));
     }
     let close = |status: &str| append(ws, PROPOSALS, &json!({"id": p.id, "status": status, "at": now}));
     if choice == "dismiss" {
         close("dismissed")?;
-        return Ok("dismissed; it is not proposed again".into());
+        return Ok(Acted { said: "dismissed; it is not proposed again".into(), retired: None });
     }
     let note = |r: &str| pn::list(ws).into_iter().find(|n| n.reference() == r && n.role == p.role && n.project == p.layer);
+    let mut retired = None;
     let done = match (p.kind, choice) {
         (Kind::Merge, _) => {
             let parts: Option<Vec<Note>> = p.items.iter().map(|r| note(r)).collect();
@@ -439,12 +440,19 @@ pub fn act(ws: &Path, p: &Proposal, choice: &str, now: &str) -> Result<String, S
             format!("retired {} (covered by {})", p.items[0], p.items.get(1).map(String::as_str).unwrap_or(""))
         }
         (Kind::Superseded, _) => {
-            crate::finding_record::retire(ws, &p.items[0], &p.items[1])?;
+            retired = Some(crate::finding_record::retire(ws, &p.items[0], &p.items[1])?);
             format!("retired the finding {} in favour of {}", p.items[0], p.items[1])
         }
     };
     close("accepted")?;
-    Ok(done)
+    Ok(Acted { said: done, retired })
+}
+
+/// What an accepted or dismissed proposal did: the line to show, and, for a retired finding, the bytes consumed (by hash) and written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Acted {
+    pub said: String,
+    pub retired: Option<crate::finding_record::Retired>,
 }
 
 /// A proposal as an entry of `decision.list`: kind `learn`, tier `open`, from the digest.
@@ -657,7 +665,7 @@ mod tests {
         assert_eq!(pending(&ws)[0].kind, Kind::Contradict, "the more used item first");
         let merge = pending(&ws).into_iter().find(|p| p.kind == Kind::Merge).unwrap();
         assert!(act(&ws, &merge, "wrong:m1/n1", NOW).is_err(), "not a choice of a merge");
-        let said = act(&ws, &merge, "accept", NOW).unwrap();
+        let said = act(&ws, &merge, "accept", NOW).unwrap().said;
         assert!(said.starts_with("merged 2 notes into consolidated/"), "{said}");
         let new = pn::list(&ws).into_iter().find(|n| n.mission == "consolidated").unwrap();
         assert_eq!((new.text.as_str(), new.kind.as_str(), new.tier, new.role.as_str()), ("Warm the cache before the build.", "pitfall", Tier::L3, "builder"));

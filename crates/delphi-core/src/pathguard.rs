@@ -74,6 +74,38 @@ pub struct Resolved {
     pub dir: OwnedFd,
     pub name: String,
     pub file: Option<OwnedFd>,
+    /// The zone root this resolution walked from (as the guard mapped it).
+    pub root: PathBuf,
+}
+
+/// Which file a guarded open reached, by the descriptor the guard opened (never by a second walk of the path): its path relative to the
+/// zone root, as the volume spells it. `rel` is `None` when it cannot be established (no descriptor, no path for it, a path outside the
+/// root, a name that is not UTF-8): the caller treats that file's identity as unresolved and reads it at the lowest tier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    pub rel: Option<String>,
+}
+
+/// The path of an open descriptor, from the kernel: `fcntl(F_GETPATH)` on macOS, `/proc/self/fd/N` on Linux.
+fn fd_path(fd: RawFd) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut buf = vec![0u8; libc::PATH_MAX as usize + 1];
+        if unsafe { libc::fcntl(fd, libc::F_GETPATH, buf.as_mut_ptr()) } != 0 {
+            return None;
+        }
+        let n = buf.iter().position(|b| *b == 0)?;
+        Some(PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..n])))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_link(format!("/proc/self/fd/{fd}")).ok()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = fd;
+        None
+    }
 }
 
 fn segments(key: &str) -> impl Iterator<Item = &str> {
@@ -443,10 +475,46 @@ impl Guard {
         r.read(max).map_err(|e| Denied::Io(e.to_string()))
     }
 
+    /// As [`Guard::read_file`], with the identity of the very descriptor it read. A partial read (`truncated`) has no identity: the bytes
+    /// returned are not the file, so nothing keyed by them is certain.
+    pub fn read_file_opened(&self, logical: &str, max: usize) -> Result<(Vec<u8>, bool, Opened), Denied> {
+        let r = self.check(logical, Access::Read)?;
+        let (bytes, cut) = r.read(max).map_err(|e| Denied::Io(e.to_string()))?;
+        let opened = if cut { Opened { rel: None } } else { r.opened() };
+        Ok((bytes, cut, opened))
+    }
+
+    /// As [`Guard::write_atomic`], with the identity of the file written: the descriptor that was written is kept through the rename, and
+    /// the target must still be that very file (same device and inode) when the rename is done. When it is not (something replaced the
+    /// target after the rename), the write is refused, so no stamp is ever keyed by a guess.
+    pub fn write_atomic_opened(&self, logical: &str, bytes: &[u8]) -> Result<(bool, Opened), Denied> {
+        self.write_atomic_opened_with(logical, bytes, &|| {})
+    }
+
+    /// [`Guard::write_atomic_opened`], running `after_rename` once the bytes are published and before they are verified (a seam for
+    /// tests that replace the target at that moment).
+    #[doc(hidden)]
+    pub fn write_atomic_opened_with(&self, logical: &str, bytes: &[u8], after_rename: &dyn Fn()) -> Result<(bool, Opened), Denied> {
+        use std::os::fd::AsRawFd;
+        let (created, file, dir, name, root) = self.write_atomic_keep(logical, bytes)?;
+        after_rename();
+        let rel = rel_of_fd(file.as_raw_fd(), &root);
+        let same = fd_ino(file.as_raw_fd()).is_some() && fd_ino(file.as_raw_fd()) == path_ino(dir.as_raw_fd(), &name);
+        if !same || rel.is_none() {
+            return Err(Denied::Io("the file was replaced while it was being written; it is not stamped".into()));
+        }
+        Ok((created, Opened { rel }))
+    }
+
     /// Create or replace a file atomically: write a temp file in the target directory (creating missing
     /// parents), fsync it, rename it over the target, fsync the directory. Every guard check applies.
     /// Returns whether the file was newly created.
     pub fn write_atomic(&self, logical: &str, bytes: &[u8]) -> Result<bool, Denied> {
+        self.write_atomic_keep(logical, bytes).map(|k| k.0)
+    }
+
+    /// [`Guard::write_atomic`], keeping the written file's descriptor, its directory, its name and the zone root.
+    fn write_atomic_keep(&self, logical: &str, bytes: &[u8]) -> Result<(bool, std::fs::File, OwnedFd, String, PathBuf), Denied> {
         use std::os::fd::AsRawFd;
         let (root, inner) = self.plan(logical, Access::Write, false)?;
         let r = resolve_nofollow_opts(&root, &inner, Access::Write, &self.protected, true)?;
@@ -470,7 +538,6 @@ impl Guard {
             cleanup(r.dir.as_raw_fd());
             return Err(Denied::Io(e.to_string()));
         }
-        drop(f);
         let namec = CString::new(r.name.as_bytes()).map_err(|_| Denied::NotLogical("nul".into()))?;
         if unsafe { libc::renameat(r.dir.as_raw_fd(), tmpc.as_ptr(), r.dir.as_raw_fd(), namec.as_ptr()) } != 0 {
             let e = std::io::Error::last_os_error();
@@ -478,7 +545,8 @@ impl Guard {
             return Err(Denied::Io(e.to_string()));
         }
         unsafe { libc::fsync(r.dir.as_raw_fd()) };
-        Ok(created)
+        let Resolved { dir, name, .. } = r;
+        Ok((created, f, dir, name, root))
     }
 
     /// Full check; on success returns open descriptors for the target.
@@ -551,7 +619,51 @@ fn list_fd(fd: RawFd) -> Result<Vec<DirEntry>, Denied> {
     Ok(out)
 }
 
+/// (device, inode) of an open descriptor.
+fn fd_ino(fd: RawFd) -> Option<(u64, u64)> {
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    (unsafe { libc::fstat(fd, &mut st) } == 0).then_some((st.st_dev as u64, st.st_ino as u64))
+}
+
+/// (device, inode) of `name` in `dir`, not following a link.
+fn path_ino(dir: RawFd, name: &str) -> Option<(u64, u64)> {
+    let c = CString::new(name.as_bytes()).ok()?;
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    (unsafe { libc::fstatat(dir, c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0).then_some((st.st_dev as u64, st.st_ino as u64))
+}
+
+/// The path of the file an open descriptor holds, relative to the canonical zone `root`, from the kernel. `None` when there is none, when
+/// the kernel says the file is deleted, when it is not under the root, when a name is not UTF-8, or when the path it names is not that
+/// same file (device and inode), so a path that has moved or been replaced is never taken for the descriptor's.
+fn rel_of_fd(fd: RawFd, root: &std::path::Path) -> Option<String> {
+    let real = fd_path(fd)?;
+    if real.to_str().is_some_and(|p| p.ends_with(" (deleted)")) {
+        return None;
+    }
+    let root = std::fs::canonicalize(root).ok()?;
+    let rel = real.strip_prefix(&root).ok()?;
+    let parts: Vec<&str> = rel
+        .components()
+        .map(|c| match c {
+            std::path::Component::Normal(n) => n.to_str(),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    if parts.is_empty() {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(&real).ok()?;
+    use std::os::unix::fs::MetadataExt;
+    (fd_ino(fd)? == (meta.dev(), meta.ino())).then(|| parts.join("/"))
+}
+
 impl Resolved {
+    /// The identity of the file this resolution opened: its descriptor's path, relative to the canonical zone root.
+    pub fn opened(&self) -> Opened {
+        use std::os::fd::AsRawFd;
+        Opened { rel: self.file.as_ref().and_then(|f| rel_of_fd(f.as_raw_fd(), &self.root)) }
+    }
+
     /// Read the opened file (at most `max` bytes; `truncated` reports whether more existed).
     pub fn read(&self, max: usize) -> std::io::Result<(Vec<u8>, bool)> {
         use std::io::Read;
@@ -640,7 +752,7 @@ pub fn resolve_nofollow_opts(root: &Path, inner: &str, access: Access, protected
         Err(Denied::NotFound) if access == Access::Write => None,
         Err(e) => return Err(e),
     };
-    Ok(Resolved { dir, name: last.to_string(), file })
+    Ok(Resolved { dir, name: last.to_string(), file, root: root.to_path_buf() })
 }
 
 #[cfg(test)]

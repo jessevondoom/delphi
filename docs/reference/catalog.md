@@ -71,6 +71,7 @@ What a bundle can attach to. A bundle names a **host role** by its id (never a t
 | `knowledge-compaction` | Compact mission logs and scratchpads into a short summary with provenance frontmatter. Use at mission close to keep context lean. | either | `orchestrator` |
 | `lesson-promotion` | Add, correct or retire a rule in a role's lessons.md or context/heuristics.md under the Rule of 25, merging to make room. Use after a retrospective, or when a rule file is full or wrong. | either | `orchestrator` |
 | `literature-survey` | Survey prior art across papers, standards, docs and open-source projects, and report what exists, what it claims, and how reliable it is. Use before designing. | either | `scout` |
+| `load-aware-scheduling` | Run cargo only under a build slot of your own session, and work an API queue while no slot is free or the machine is loaded. Use at the start of a session that builds and before every cargo run. | either | `orchestrator`, `builder`, `investigator` |
 | `mcp-server-integration` | Not available in this build. Discover, configure and health-check an external MCP tool server in a sandbox, listing the tools it exposes. Use before relying on a new MCP server. | inside | `messenger` |
 | `multi-source-synthesis` | Combine notes and sources into one compact landscape map where every claim points to its source. Use when several inputs must become one picture. | either | `scout` |
 | `narrative-briefing` | Write release notes, announcements, plans and creative pieces: specific, honest, no filler. | either | `writer` |

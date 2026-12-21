@@ -12,6 +12,11 @@ use std::sync::Mutex;
 pub trait ProjectProbe: Send + Sync {
     /// True if `rel` (relative to `root`) is tracked and unmodified relative to HEAD.
     fn clean_at_base(&self, root: &Path, rel: &str) -> bool;
+    /// The commit `root`'s `HEAD` names now, if the probe can say. None (the default) never matches a pinned
+    /// revision, so a pinned pointer read through such a probe is never counted clean.
+    fn live_head(&self, _root: &Path) -> Option<String> {
+        None
+    }
 }
 
 /// Every file counts as clean (tests, or projects that aren't git repositories).
@@ -64,6 +69,12 @@ impl ProjectProbe for GitProbe {
         self.cache.lock().unwrap().insert(key, clean);
         clean
     }
+
+    fn live_head(&self, root: &Path) -> Option<String> {
+        // Not cached: HEAD moves, and the answer decides whether a pinned pointer still names the live tree.
+        let (ok, out) = GitProbe::git(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?;
+        Some(out.trim().to_string()).filter(|h| ok && !h.is_empty())
+    }
 }
 
 #[cfg(test)]
@@ -115,5 +126,23 @@ mod tests {
     fn a_directory_that_is_not_a_repo_is_never_clean() {
         let t = tempfile::tempdir().unwrap();
         assert!(!GitProbe::new().clean_at_base(t.path(), "x"));
+        assert_eq!(GitProbe::new().live_head(t.path()), None);
+    }
+
+    #[test]
+    fn live_head_follows_the_checkout_and_a_stand_in_probe_names_none() {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path();
+        git(r, &["init", "-q"]);
+        fs::write(r.join("a.rs"), "a").unwrap();
+        git(r, &["add", "."]);
+        git(r, &["commit", "-qm", "base"]);
+        let p = GitProbe::new();
+        let first = p.live_head(r).expect("a commit");
+        assert_eq!(first.len(), 40);
+        fs::write(r.join("a.rs"), "b").unwrap();
+        git(r, &["commit", "-qam", "next"]);
+        assert_ne!(p.live_head(r).as_deref(), Some(first.as_str()), "HEAD moved, so the answer moves");
+        assert_eq!(AssumeClean.live_head(r), None, "a stand-in probe never matches a pinned revision");
     }
 }

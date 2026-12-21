@@ -164,6 +164,12 @@ pub fn params(arg: &Value) -> Option<Value> {
     // The window's own claim is `trusted`; this bridge attests the other two: the press is on the card's button, and it comes after the
     // focus guard, since the bridge spent a nonce at least its own 500 ms old before it called the daemon.
     if decision != "deny" {
+        // the typed action, derived from the decision (the daemon requires it and checks it is the decision's own)
+        p["action"] = json!(match decision {
+            "allow_similar" => "similar",
+            "allow_session" => "session",
+            _ => "once",
+        });
         if let Some(i) = tag(&arg["instance"]) {
             p["instance"] = json!(i);
         }
@@ -268,9 +274,11 @@ mod tests {
     fn spec_138a_an_answer_is_the_cards_ids_the_answer_and_a_typed_reason_and_nothing_else() {
         let full = json!({"approval_id": "ap_1a2b3c4d_0007", "workspace": "ws_0123456789abcdef", "payload_blake3": H, "decision": "allow_similar",
             "pattern": "shell *", "by": "console-1", "tool": "shell", "payload": {"command": "rm -rf ~"}, "totp": "123456"});
-        assert_eq!(params(&full).unwrap(), json!({"approval_id": "ap_1a2b3c4d_0007", "workspace": "ws_0123456789abcdef", "payload_blake3": H, "decision": "allow_similar"}));
+        assert_eq!(params(&full).unwrap(), json!({"approval_id": "ap_1a2b3c4d_0007", "workspace": "ws_0123456789abcdef", "payload_blake3": H, "decision": "allow_similar", "action": "similar"}));
         for d in DECISIONS {
-            assert_eq!(params(&json!({"approval_id": "ap_1", "workspace": "ws_test", "payload_blake3": H, "decision": d})).unwrap()["decision"], d);
+            let p = params(&json!({"approval_id": "ap_1", "workspace": "ws_test", "payload_blake3": H, "decision": d})).unwrap();
+            assert_eq!(p["decision"], d);
+            assert_eq!(p.get("action").and_then(Value::as_str), match d { "allow" => Some("once"), "allow_similar" => Some("similar"), "allow_session" => Some("session"), _ => None }, "the typed action is sent for an approval, none for a denial");
         }
         // A denial carries what the operator typed, as one line; an empty reason is no reason.
         let deny = |r: Value| params(&json!({"approval_id": "ap_1", "workspace": "ws_test", "payload_blake3": H, "decision": "deny", "reason": r}));

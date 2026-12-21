@@ -1618,6 +1618,17 @@ impl Engine {
             .collect()
     }
 
+    /// The endpoint an `ask_family` seat of `family` would start on now (`specs/135` §21, decision 3b): the family's first allowed,
+    /// usable endpoint, with its harness (`None` for an API endpoint). A prediction: the span's own route decides, and `run_harness`
+    /// checks again at launch. Reads configuration and the pool's state; starts nothing.
+    pub fn ask_first_endpoint(&self, family: &str) -> Option<(String, Option<String>)> {
+        let cfg = self.cfg.get();
+        cfg.endpoints
+            .iter()
+            .find(|e| e.family == family && cfg.is_allowed(&e.id) && self.endpoint_usable(&e.id))
+            .map(|e| (e.id.clone(), (e.path == delphi_adapter::config::AccessPath::Harness).then(|| e.harness.clone().unwrap_or_else(|| "claude".into()))))
+    }
+
     /// Whether `family` is configured and usable right now, for a foreign seat that names its family.
     pub fn panel_family_usable(&self, family: &str) -> bool {
         self.available_families().iter().any(|f| f == family)
@@ -1715,6 +1726,20 @@ impl Engine {
     pub async fn panel_foreign_run_seat_slices(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, panel_brief: String, proposition: &str, role: &str, family: &str, slices: Vec<ContextSlice>) -> Stance {
         let plan = SeatPlan { role: role.to_string(), family: family.to_string(), avoid: vec![], tier: Some(self.role_default_tier(role)) };
         let h = self.council_handoff(m, task_id, role, "r1", &plan, panel_brief, pointers_from_prompt(proposition));
+        let from = m.replay().map(|e| e.len()).unwrap_or(0);
+        let st = self.run_seat_toolless(m, task_id, h, slices, None, self.settings.council_seat_timeout).await;
+        with_checkout_advisory(m, task_id, role, from, st)
+    }
+
+    /// One `ask_family` seat (`specs/135` §21, A8-S1b): tool-less for Delphi's tools and for peer text, with `slices` (a diff batch and
+    /// the rubric) besides its pointers, and its ask context `seat` registered under its handoff for the whole run: the staged copy its
+    /// first launch may read, the ask's budget ledger and the pinned IDs its receipts record. Retries and failover follow 089 §17 in the
+    /// engine; only the first launch can take the copy.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn panel_foreign_run_ask(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, panel_brief: String, proposition: &str, role: &str, family: &str, slices: Vec<ContextSlice>, seat: Arc<crate::ask_seat::AskSeat>) -> Stance {
+        let plan = SeatPlan { role: role.to_string(), family: family.to_string(), avoid: vec![], tier: Some(self.role_default_tier(role)) };
+        let h = self.council_handoff(m, task_id, role, "r1", &plan, panel_brief, pointers_from_prompt(proposition));
+        let _ask = crate::ask_seat::AskMark::new(&self.ask_seats, h.handoff_id.clone(), seat);
         let from = m.replay().map(|e| e.len()).unwrap_or(0);
         let st = self.run_seat_toolless(m, task_id, h, slices, None, self.settings.council_seat_timeout).await;
         with_checkout_advisory(m, task_id, role, from, st)
