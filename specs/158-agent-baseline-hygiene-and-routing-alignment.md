@@ -166,15 +166,15 @@ These carry open findings from t_0094 and are recorded in the wave 2 brief. A la
 
 **Status: draft.** This section adds the record `specs/124` §7 requires of a spec numbered above 124. Spec 158 merged without it, and the repository lint test (`lint::tests::the_options_rule_starts_as_a_warning_and_the_repo_has_no_finding`) fails on `main` because of that. It changes no requirement, slice or test of §3 to §7.
 
-The question is how routing data is kept in line with each role's manifest (§3.1). The same three designs also bound §3.2 and §3.3.
+The question is how routing data is kept in line with each role's manifest (§3.1). §3.2 and §3.3 are not design choices of this kind; their alternatives are in §5 (items 3 to 5).
 
 1. **Conventional: fix the drifted rows by hand, and pin them with a fixed-table test.**
    - Edit the four rows of §3.1 item 2, and add a unit test that lists every role's expected class.
    - **Test:** the table test passes on the edited data.
    - **Why not chosen:** the expected classes live in a second hand-written list. The next manifest change drifts from it exactly as the routing data did, so it repeats the defect with a test attached (§5 alternative 1).
 2. **Removes a named constraint ("routing data is a separate file from the manifests"): derive each role's class from its manifest `default_tier` at load, and delete the routing rows.**
-   - **Test:** a selection test that reads only `agents/*/AGENT.md` and checks each role's chosen class, plus the `specs/056` fallback and floor tests.
+   - **Test:** a selection test that reads only `agents/*/AGENT.md` and checks each role's chosen class, plus the `specs/056` fallback and floor tests. As written, this design drops two behaviours that key on the routing rows: a workspace `model-classes.toml` override would no longer replace a role's class, and a `plan_making` role's plan flag would have no row to sit on. Keeping them needs a new override format, which is why it is a redesign.
    - **Why not chosen for 0.7.6:** the selector's input contract changes. Workspace `model-classes.toml` overrides, floors and plan flags (`specs/056`, `specs/098`) all key on the routing rows, so removing them is a selector redesign with its own migration of homes. That belongs to a later spec if the invariant test of option 3 keeps finding drift.
 3. **By a named method, invariant-based testing (a property checked over the whole registry, not over examples): keep the routing data, and assert the §3.1 rule for every role read from the registry, with actual selection and fallback.**
-   - **Test:** §6, the three S1 rows. They fail naming the role, and they cover roles added later with no test edit.
-   - **Chosen.** It catches the drift at its source (any role, any later manifest change), it leaves the selector contract and homes unchanged, and it is the smallest change that stops the defect recurring.
+   - **Test:** §6, the three S1 rows. The rule test fails naming the role, and it covers roles added later with no test edit.
+   - **Chosen.** It catches the drift this spec fixes: a role whose routing `preferred` class no longer matches the class its manifest `default_tier` maps to, for any role, after any later edit to either side. A manifest edit that keeps the §3.1 rule true is, by that rule, not drift. it leaves the selector contract and homes unchanged, and it is the smallest change that stops the defect recurring.
