@@ -342,31 +342,49 @@
       "level": 2,
       "line": 1046,
       "number": "23",
-      "title": "Erratum 098-E1: slices made moot by host-first (DRAFT)"
+      "title": "Erratum 098-E1: in-daemon harness slices after host-first: deferred, none retired (DRAFT)"
     },
     {
       "level": 3,
       "line": 1054,
       "number": "23.1",
-      "title": "Dispositions"
+      "title": "Paths Delphi still runs itself"
     },
     {
       "level": 3,
-      "line": 1082,
+      "line": 1066,
       "number": "23.2",
-      "title": "Simpler alternatives considered"
+      "title": "Dispositions"
     },
     {
       "level": 3,
       "line": 1088,
       "number": "23.3",
+      "title": "046 S1 rows (the 13 rows `crates/delphi-engine/coverage/claude.cov` marks `planned | S1`)"
+    },
+    {
+      "level": 3,
+      "line": 1098,
+      "number": "23.4",
+      "title": "Any later retirement"
+    },
+    {
+      "level": 3,
+      "line": 1102,
+      "number": "23.5",
+      "title": "Simpler alternatives considered"
+    },
+    {
+      "level": 3,
+      "line": 1108,
+      "number": "23.6",
       "title": "Verification plan"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "5b7a79c50c1c00de2c9aefb2836b8b3545031f1f3388e285e85b29685a0f8ecb"
+    "sha256": "020bef797c0131c8f455ef48f31fd9d642cb0649f42bd75e6c78c606111a8e22"
   },
   "source_status_at_hash": {
     "line": {
@@ -379,7 +397,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "5b7a79c50c1c00de2c9aefb2836b8b3545031f1f3388e285e85b29685a0f8ecb",
+    "sha256": "020bef797c0131c8f455ef48f31fd9d642cb0649f42bd75e6c78c606111a8e22",
     "word": "approved"
   },
   "spec": {

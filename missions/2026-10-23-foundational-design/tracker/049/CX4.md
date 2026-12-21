@@ -1,5 +1,5 @@
 ---
-state: superseded
+state: deferred
 date: 2026-12-21
 title: "result summary plus handles between seats"
 ---
@@ -12,4 +12,4 @@ The row (line 283, under `Benchmarking, context and memory (specs 048, 049, 050;
 | :-- | :-- | :-- | :-- |
 | 049 | CX4 | result summary plus handles between seats | not started |
 
-**2026-12-21, erratum 098-E1 (`specs/098` §23):** moot under host-first; retired by 098 §23.1. It can return only through a new amendment to its own spec.
+**2026-12-21, erratum 098-E1 (`specs/098` §23):** deferred under host-first: kept, not claimable, not started (098 §23.2). Retiring it later needs an amendment to its own spec with a consumer table (098 §23.4).
