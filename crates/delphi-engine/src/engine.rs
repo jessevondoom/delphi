@@ -1128,6 +1128,44 @@ pub(crate) fn dispatch_class(name: &str, is_connector: bool) -> Option<tools::Ro
     }
 }
 
+/// The reason a command is refused before it runs, when its text names a governed path (`specs/**` of the team zone,
+/// `missions/**/specs/**` of the local zone) or its worktree lies inside one; `None` when it names none. Only what the text shows is
+/// seen: a relative walk (`cd ..`), a glob or a program that builds the path is left to `exec::GovernedGuard` after the run.
+pub(crate) fn names_governed_path(argv: &[String], cwd: &std::path::Path, team: &std::path::Path, local: &std::path::Path) -> Option<String> {
+    let norm = |p: &std::path::Path| p.to_string_lossy().to_lowercase().trim_end_matches('/').to_string();
+    let roots = |p: &std::path::Path| {
+        let mut v = vec![norm(p)];
+        if let Ok(c) = p.canonicalize() {
+            v.push(norm(&c));
+        }
+        v.dedup();
+        v
+    };
+    let (teams, locals) = (roots(team), roots(local));
+    let governed_after = |tail: &str, missions: bool| -> bool {
+        // `tail` is what follows the zone root: governed when it is `specs` (or under it) for the team zone, `missions/…/specs` for the local.
+        let t = tail.trim_start_matches('/');
+        if missions {
+            t.strip_prefix("missions").is_some_and(|r| r.starts_with('/') && (r.contains("/specs/") || r.ends_with("/specs")))
+        } else {
+            t == "specs" || t.starts_with("specs/")
+        }
+    };
+    let hit = |text: &str| -> bool {
+        let lower = text.to_lowercase();
+        let scan = |roots: &[String], missions: bool| {
+            roots.iter().any(|r| lower.match_indices(r.as_str()).any(|(i, _)| governed_after(&lower[i + r.len()..].split(|c: char| c.is_whitespace() || "\"';|&<>()`".contains(c)).next().unwrap_or(""), missions)))
+        };
+        scan(&teams, false) || scan(&locals, true)
+    };
+    let cwd_s = norm(cwd);
+    let cwd_in = teams.iter().any(|r| cwd_s.strip_prefix(r.as_str()).is_some_and(|t| governed_after(t, false))) || locals.iter().any(|r| cwd_s.strip_prefix(r.as_str()).is_some_and(|t| governed_after(&format!("{t}/"), true)));
+    if cwd_in {
+        return Some("the command would run inside a governed tree".to_string());
+    }
+    argv.iter().find(|a| hit(a)).map(|a| format!("the command names a governed path (`{}`)", a.chars().take(120).collect::<String>()))
+}
+
 /// Where a command runs.
 pub(crate) enum Place {
     Build(crate::worktree::Worktree),
@@ -3848,6 +3886,15 @@ impl Engine {
     async fn finish_command(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, tool: &str, place: &Place, argv: &[String], shown: &str, args: &Value) -> Result<tools::ToolResult, EngineError> {
         // Write-ahead: a crash between these two events leaves a command whose outcome is unknown.
         sc.m.append(sc.ev("action.intent", json!({"action_id": call_id, "tool": tool, "argv": argv}))).await?;
+        // Refuse before anything runs where the write can be predicted (`specs/126` §16, AC-A3-2): an argument or shell line that names a
+        // governed path of the team or local zone, or a worktree inside one. What cannot be seen in the text (a `cd ..`, a glob, a program
+        // that builds the path itself) is caught only afterwards, by the snapshot below.
+        if let Place::Build(wt) = place {
+            if let Some(why) = names_governed_path(argv, &wt.path, &sc.guard.zones.team, &sc.guard.zones.local) {
+                sc.m.append(sc.ev("action.result", json!({"action_id": call_id, "ok": false, "error": why, "governed_refused": true}))).await?;
+                return Ok(tool_result_error(format!("[DENIED: {why}. Governed files change only through the spec route.]")));
+            }
+        }
         let (exec, argv2) = (self.exec.clone(), argv.to_vec());
         let timeout = args["timeout_secs"].as_u64().filter(|n| *n > 0).map(Duration::from_secs);
         // A command is a generic write tool (`specs/126` §16, AC-A3-2): the governed files of the team and local zones are held as they
@@ -4872,19 +4919,27 @@ mod tests {
         std::fs::create_dir_all(&mission).unwrap();
         std::fs::write(team.join("existing.md"), "ORIGINAL").unwrap();
         std::fs::write(mission.join("gone.md"), "KEEP").unwrap();
+        // c1 names a governed path: refused before it runs. c2 builds the same paths from pieces, which the text does not show: it runs,
+        // and the snapshot undoes it. c3 writes a file that is not governed.
+        let named = format!("echo NEW > {t}/x.md; echo CHANGED > {t}/existing.md", t = team.display());
+        let split = |p: &std::path::Path| {
+            let s = p.display().to_string();
+            let (a, b) = s.split_at(s.len() - 3);
+            (a.to_string(), b.to_string())
+        };
+        let ((ta, tb), (ma, mb)) = (split(&team), split(&mission));
         let sh = format!(
-            "echo NEW > {t}/x.md; echo CHANGED > {t}/existing.md; echo NEW > {m}/y.md; rm {m}/gone.md; ln -s /etc/hosts {t}/link.md; echo ok > ok.txt",
-            t = team.display(),
-            m = mission.display()
+            "ta='{ta}'; tb='{tb}'; ma='{ma}'; mb='{mb}'; echo NEW > \"$ta$tb/x.md\"; echo CHANGED > \"$ta$tb/existing.md\"; echo NEW > \"$ma$mb/y.md\"; rm \"$ma$mb/gone.md\"; ln -s /etc/hosts \"$ta$tb/link.md\"; echo ok > ok.txt"
         );
         let script = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(vec![
-            Step::tool("c1", "run_command", json!({"argv": ["/bin/sh", "-c", sh]})),
-            Step::tool("c2", "run_command", json!({"argv": ["/bin/sh", "-c", "echo fine > control.txt"]})),
+            Step::tool("c1", "run_command", json!({"argv": ["/bin/sh", "-c", named]})),
+            Step::tool("c2", "run_command", json!({"argv": ["/bin/sh", "-c", sh]})),
+            Step::tool("c3", "run_command", json!({"argv": ["/bin/sh", "-c", "echo fine > control.txt"]})),
             Step::text("done"),
         ])));
         f.model.respond_with(move |_| script.lock().unwrap().pop_front().unwrap_or_else(|| Step::text("done")));
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "builder", BUILD_PROMPT).await }) };
-        for _ in 0..2 {
+        for _ in 0..3 {
             let card = wait_for_card(&f).await;
             f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
         }
@@ -4893,10 +4948,23 @@ mod tests {
         assert_eq!(std::fs::read_to_string(team.join("existing.md")).unwrap(), "ORIGINAL");
         assert_eq!(std::fs::read_to_string(mission.join("gone.md")).unwrap(), "KEEP", "a removed governed file is back");
         let results = events_of(&f, "action.result");
-        assert_eq!((results[0].payload["governed_reverted"].as_u64(), results[1].payload["governed_reverted"].as_u64()), (Some(5), Some(0)));
+        assert_eq!(results[0].payload["governed_refused"], json!(true), "a named governed path is refused before the run");
+        assert_eq!((results[1].payload["governed_reverted"].as_u64(), results[2].payload["governed_reverted"].as_u64()), (Some(5), Some(0)));
         let all: Vec<String> = f.model.requests().iter().map(|r| r.body["messages"].to_string()).collect();
-        assert!(all.iter().any(|s| s.contains("DENIED") && s.contains("governed")), "the model is told the change was undone");
+        assert!(all.iter().any(|s| s.contains("DENIED") && s.contains("governed")), "the model is told the change was refused or undone");
         assert!(all.last().unwrap().contains("exit 0"), "the control command succeeded");
+    }
+
+    /// The pre-run refusal reads the text: an absolute governed path, or a worktree inside one, but not a worktree file named `specs`.
+    #[test]
+    fn ac_a3_2_a_command_naming_a_governed_path_is_refused_before_it_runs() {
+        let (team, local, wt) = (std::path::Path::new("/w/team"), std::path::Path::new("/w/local"), std::path::Path::new("/w/wt"));
+        let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(names_governed_path(&v(&["tee", "/w/team/specs/a.md"]), wt, team, local).is_some());
+        assert!(names_governed_path(&v(&["sh", "-c", "echo x >/w/local/missions/m1/specs/a.md;true"]), wt, team, local).is_some());
+        assert!(names_governed_path(&v(&["ls"]), std::path::Path::new("/w/team/specs/x"), team, local).is_some(), "cwd inside a governed tree");
+        assert!(names_governed_path(&v(&["tee", "specs/a.md"]), wt, team, local).is_none(), "the worktree's own specs/ is not governed");
+        assert!(names_governed_path(&v(&["tee", "/w/team/notes/a.md", "/w/local/missions/m1/notes.md"]), wt, team, local).is_none());
     }
 
     /// AC-A3-3 at the engine's boundary: every route the engine dispatches itself is in exactly one class, and a new `name ==` branch
