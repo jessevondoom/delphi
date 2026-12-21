@@ -153,6 +153,8 @@ fn check_owner_mode(fd: RawFd, what: &str, dir: bool, mode: u32) -> Result<(), E
     if st.st_uid != unsafe { libc::geteuid() } {
         return Err(Error::Refused(format!("{what} is owned by another user")));
     }
+    // `mode_t` is u16 on macOS and u32 on Linux.
+    #[allow(clippy::useless_conversion)]
     let have = u32::from(st.st_mode) & 0o7777;
     if have != mode {
         return Err(Error::Refused(format!("{what} has mode {have:04o}, not {mode:04o}")));
