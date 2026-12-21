@@ -471,17 +471,19 @@ Each test runs through the consumer's production path and checks its actual outp
 
 ## 18. Amendment A3, erratum E2 (draft, 2026-12-21): the merge or the update is the ratification; no other step
 
-**Status: draft, revision 2** (answers red-team read t_0095: update authority, binding to shipped bytes, native merges, skills wording). Asked for by the operator on 2026-12-21: "i don't want core skills and core delphi functionality to need ratification on updates", then "yes please" to adding this line. It clarifies §17 and changes no rule's force. Authored by the `architect`; recorded by the `orchestrator`.
+**Status: draft, revision 2** (answers red-team reads t_0095 and t_0096: update authority, binding to shipped bytes, merges outside `delphi merge`, skills wording, `--review`, interrupted updates). Asked for by the operator on 2026-12-21: "i don't want core skills and core delphi functionality to need ratification on updates", then "yes please" to adding this line. It clarifies §17 and changes no rule's force. Authored by the `architect`; recorded by the `orchestrator`.
 
 **Scope.** What counts as ratification for §17's governed files (specs and role manifests), so that no build adds an approval step the operator does not already take.
 
 **Change.**
-1. **In the core repository,** the ratification of a spec or role manifest is its merge to `main` on the operator's authority: through `delphi merge` on the operator's words, which writes the record (§17 rule 1 (c)), or a merge the operator makes natively at a terminal (`GOVERNANCE.md` §1.1). A native merge is recognized from the merge program's ledger, read from the base branch, when it names the exact merged bytes; without that evidence the change on `main` is not treated as approved, and the previous approved copy keeps being served. Nothing else is asked.
+1. **In the core repository,** the ratification of a spec or role manifest is its merge to `main` on the operator's authority: through `delphi merge` on the operator's words, which writes the record (§17 rule 1 (c)), in chat or at a terminal. `delphi merge` is the only writer of the record. A merge made outside it (for example `gh pr merge` by hand) writes no record: its governed change is not treated as approved, and the previous approved copy keeps being served until the operator's next `delphi merge` or `delphi update` records it. No new prompt is added; this only declines to guess.
 2. **In an installed home,** a Delphi release installed by `delphi update` (or the installer), run by the operator, ratifies the specs and role manifests it ships, as `delphi update` already does for the constitution today (`ratified_by: release` in `local/ratified.lock`). Its trust is the release, verified against the existing release trust policy (the download and checks `delphi update` already performs), as the host's own updates are trusted (host parity). Bounds:
    - A record is written only for a path the release ships, bound to the exact verified release bytes installed there. A home's current contents never become approved by this route: a path the release omits, a local customization the update preserves, a byte mismatch or an interrupted install gets no new record.
    - A seat that invokes an updater through a Delphi-mediated tool gains no ratification: Delphi's tools do not run `delphi update`, and a local, forged or seat-built artifact is not a release. An updater run with the operator's own reach is the operator's act (host parity, §17 residual (i)).
-   - Nothing else is asked of the operator, and `--review` and the update's existing gates are unchanged.
-3. **No added step.** No build of §17, of spec 158 or of any later slice may add a card, a prompt or a separate approval for a governed file beyond the merge or the update. A seat's unmerged edit is shown as a draft and the approved copy is used (§17 rule 2). It reaches the operator as a diff in a pull request they review anyway.
+   - The update's existing gates take precedence over item 3. With `--review`, or any existing gate pending, the previous approved copy keeps being served until that gate is answered.
+   - The previous approved copy stays available to readers until the new bytes and their record are both durably written. An update interrupted between the two leaves the previous approved copy served.
+   - Nothing else is asked of the operator.
+3. **No added step.** Subject to the existing gates of item 2, no build of §17, of spec 158 or of any later slice may add a card, a prompt or a separate approval for a governed file beyond the merge or the update. A seat's unmerged edit is shown as a draft and the approved copy is used (§17 rule 2). It reaches the operator as a diff in a pull request they review anyway.
 4. **Skills** are not governed files under §17, so a core skill shipped by a trusted release needs no separate §17 approval. This adds no exception to the existing controls on skills (`GOVERNANCE.md` §1.3 and §4.3; the ratified-hash pin of `specs/001` §2.3): a seat-edited or local skill gains no authority through this section.
 
 ### 18.1 Verification plan
@@ -490,7 +492,9 @@ Each test runs through the consumer's production path and checks its actual outp
 - **AC-A3-E2-2** (`merge_ratifies_without_extra_step`): a merge through `delphi merge` that changes a role manifest leaves it served as approved with no further operator action.
 - **AC-A3-E2-3** (`seat_edit_still_draft`): a seat's unmerged edit to the same manifest is still shown as a draft, and the approved copy is used (unchanged from §17).
 - **AC-A3-E2-4** (`update_binds_records_to_shipped_bytes`): after an update, a path the release omits, a preserved local customization, a byte mismatch and an interrupted install each get no new approval record.
-- **AC-A3-E2-5** (`native_merge_needs_ledger_evidence`): a native operator merge whose ledger entry names the merged bytes is served as approved; a change on `main` with no such entry keeps the previous approved copy served.
+- **AC-A3-E2-5** (`merge_outside_delphi_merge_writes_no_record`): starting from an ordinary merge made outside `delphi merge`, the changed manifest is not served as approved and the previous approved copy is; after the next `delphi merge` or `delphi update` records it, it is served.
+- **AC-A3-E2-7** (`review_gate_keeps_previous_copy`): with `delphi update --review` pending, the production reader serves the previous approved copy.
+- **AC-A3-E2-8** (`interrupted_update_keeps_previous_copy`): an update stopped after writing the new bytes and before writing their record leaves the production reader serving the previous approved copy.
 - **AC-A3-E2-6** (`seat_skill_edit_gains_nothing`): a seat-edited skill is not loaded as approved through this section; the `specs/001` §2.3 pin still applies.
 
 These belong to slice A3-E1-S1.

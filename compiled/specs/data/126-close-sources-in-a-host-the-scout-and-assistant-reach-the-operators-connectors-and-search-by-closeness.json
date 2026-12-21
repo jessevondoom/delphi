@@ -196,13 +196,13 @@
     },
     {
       "level": 3,
-      "line": 487,
+      "line": 489,
       "number": "18.1",
       "title": "Verification plan"
     },
     {
       "level": 3,
-      "line": 498,
+      "line": 502,
       "number": "18.2",
       "title": "Simpler alternatives considered"
     }
@@ -210,7 +210,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "52779dd62403f020c74fe259195f907aee0357007ec02d0d12cb46f6af8f5853"
+    "sha256": "4567b970e3aaa0178276fbca25550806adbb337a2e2dcd2451bdf57a1703eba0"
   },
   "source_status_at_hash": {
     "line": {
@@ -223,7 +223,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "52779dd62403f020c74fe259195f907aee0357007ec02d0d12cb46f6af8f5853",
+    "sha256": "4567b970e3aaa0178276fbca25550806adbb337a2e2dcd2451bdf57a1703eba0",
     "word": "approved"
   },
   "spec": {
