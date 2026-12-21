@@ -1,0 +1,11 @@
+{
+  "context_tokens": 57452,
+  "cwd": "~/projects/work/delphi/.claude/worktrees/<worktree>",
+  "estimated_cache_write_usd": 0.0115,
+  "hook_event_name": "SessionStart",
+  "prompt_cache_likely_expired": false,
+  "seconds_since_last_response": 8,
+  "session_id": "<session-1>",
+  "source": "resume",
+  "transcript_path": "~/.claude/projects/-<HOME>-projects-work-delphi--claude-worktrees-<worktree>/<session-1>.jsonl"
+}

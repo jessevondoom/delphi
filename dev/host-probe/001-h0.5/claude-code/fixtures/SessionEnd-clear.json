@@ -1,0 +1,8 @@
+{
+  "cwd": "~/projects/work/delphi/.claude/worktrees/<worktree>",
+  "hook_event_name": "SessionEnd",
+  "prompt_id": "<prompt-id-3>",
+  "reason": "clear",
+  "session_id": "<session-1>",
+  "transcript_path": "~/.claude/projects/-<HOME>-projects-work-delphi--claude-worktrees-<worktree>/<session-1>.jsonl"
+}

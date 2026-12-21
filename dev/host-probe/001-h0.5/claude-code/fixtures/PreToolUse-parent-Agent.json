@@ -1,0 +1,20 @@
+{
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "cwd": "~/projects/work/delphi/.claude/worktrees/<worktree>",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PreToolUse",
+  "model": "claude-haiku-5-5",
+  "permission_mode": "auto",
+  "prompt_id": "<prompt-id-2>",
+  "session_id": "<session-1>",
+  "tool_input": {
+    "<redacted>": true
+  },
+  "tool_name": "Agent",
+  "tool_use_id": "<tool-use-id-1>",
+  "transcript_path": "~/.claude/projects/-<HOME>-projects-work-delphi--claude-worktrees-<worktree>/<session-1>.jsonl"
+}

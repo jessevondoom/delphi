@@ -1,0 +1,18 @@
+{
+  "artifactDirectoryPath": "~/.gemini/antigravity-cli/brain/<session-1>",
+  "continuationActive": false,
+  "conversationId": "<session-1>",
+  "cwd": "~/projects/work/delphi",
+  "error": "",
+  "executionNum": 0,
+  "fullyIdle": true,
+  "hookEventName": "Stop",
+  "lastUserInput": "<prompt>",
+  "modelName": "gemini-4-hydrogen-medium",
+  "rootConversationId": "<session-1>",
+  "terminationReason": "NO_TOOL_CALL",
+  "transcriptPath": "~/.gemini/antigravity-cli/brain/<session-1>/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "~/projects/work/delphi"
+  ]
+}

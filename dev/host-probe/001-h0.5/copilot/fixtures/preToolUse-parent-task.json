@@ -1,0 +1,14 @@
+{
+  "cwd": "<HOME>/projects/work/<worktree>",
+  "sessionId": "<PARENT_SESSION>",
+  "timestamp": 0,
+  "toolArgs": {
+    "agent_type": "explore",
+    "description": "Call list_roles, count roles",
+    "mode": "background",
+    "name": "Probe Explore 2",
+    "prompt": "<redacted>"
+  },
+  "toolCallId": "<TOOL_CALL_ID>",
+  "toolName": "task"
+}

@@ -1,0 +1,8 @@
+{
+  "customInstructions": "",
+  "cwd": "<HOME>/projects/work/<worktree>",
+  "sessionId": "<PARENT_SESSION>",
+  "timestamp": 0,
+  "transcriptPath": "<HOME>/.copilot/session-state/<PARENT_SESSION>/events.jsonl",
+  "trigger": "manual"
+}
