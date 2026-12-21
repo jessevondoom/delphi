@@ -1,0 +1,116 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 15,
+      "number": null,
+      "title": "Spec 158: Agent baseline hygiene"
+    },
+    {
+      "level": 2,
+      "line": 19,
+      "number": "1",
+      "title": "Scope"
+    },
+    {
+      "level": 3,
+      "line": 27,
+      "number": null,
+      "title": "Non-goals"
+    },
+    {
+      "level": 2,
+      "line": 34,
+      "number": "2",
+      "title": "Premises"
+    },
+    {
+      "level": 2,
+      "line": 51,
+      "number": "3",
+      "title": "Requirements"
+    },
+    {
+      "level": 3,
+      "line": 53,
+      "number": "3.1",
+      "title": "W1-S1: routing matches manifests"
+    },
+    {
+      "level": 3,
+      "line": 76,
+      "number": "3.2",
+      "title": "W1-S2: manifest and catalog drift"
+    },
+    {
+      "level": 3,
+      "line": 97,
+      "number": "3.3",
+      "title": "W1-S3: retired role detection"
+    },
+    {
+      "level": 2,
+      "line": 107,
+      "number": "4",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 117,
+      "number": "5",
+      "title": "Simpler alternatives considered"
+    },
+    {
+      "level": 2,
+      "line": 131,
+      "number": "6",
+      "title": "Verification plan"
+    },
+    {
+      "level": 2,
+      "line": 150,
+      "number": "7",
+      "title": "Deferred to a later spec"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/158-agent-baseline-hygiene-and-routing-alignment.md",
+    "sha256": "7a31cbdcebc611e917c9d2cc62b6e7b27696717f959a04855003af5e017cdb25"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 196,
+        "end_line": 6,
+        "line": 6,
+        "start": 180
+      },
+      "text": "status: approved"
+    },
+    "sha256": "7a31cbdcebc611e917c9d2cc62b6e7b27696717f959a04855003af5e017cdb25",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "orchestration-and-council",
+    "number": "158",
+    "stem": "158-agent-baseline-hygiene-and-routing-alignment",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "158: Agent baseline hygiene: routing matches manifests, one manifest narrowed, retired roles detected"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 1037,
+      "end_line": 21,
+      "line": 21,
+      "start": 868
+    },
+    "text": "This spec fixes drift between files that should agree. It adds no capability, grants no new path or skill, and changes no validator or check output. It has three slices:"
+  }
+}
