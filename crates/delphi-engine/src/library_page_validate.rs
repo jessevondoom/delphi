@@ -1366,7 +1366,7 @@ impl Library {
                     // Every verdict, not only the failing ones, and the model that gave them: a failed draft can be read in full and each
                     // rejection classified (the architect's review of the live proof, 2026-11-27). The log is local and never leaves.
                     let verdicts: Vec<Value> = r.iter().map(|a| json!({"text": a.text, "judgement": a.judgement.as_str(), "record": a.record, "result": a.result})).collect();
-                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone()), "private_brief": topic_page.map(|t| self.gathered_holds_private(t.gathered))}));
+                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone()), "private_brief": topic_page.map(|t| t.gathered.brief_private || self.gathered_holds_private(t.gathered)), "topic_slug": topic_page.map(|t| t.gathered.brief_slug.clone()).filter(|s| !s.is_empty())}));
                     if reply.is_some() {
                         last_reply = reply;
                     }
@@ -1492,6 +1492,11 @@ impl Library {
 /// How many units one idle pass asks the validator about, at most (`specs/144` §13 item 4).
 pub const IDLE_UNITS: usize = 12;
 
+/// Is `why`, an error of the page marks, a refusal on privacy grounds (`[library] private_to_models`)? The page is then left as it is.
+pub fn is_privacy_refusal(why: &str) -> bool {
+    why.contains("units are not given to a validator")
+}
+
 /// What one idle pass did to a page's marks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdleMarked {
@@ -1516,14 +1521,45 @@ impl Library {
     /// The first such page the validator may be given under `[library] private_to_models` as it is now: a page that may hold private text
     /// is passed over when the setting is not `all`, left untouched, so it never keeps an eligible page behind it (`specs/141` §2.6 item 6).
     pub fn next_page_to_judge(&self) -> Option<String> {
+        self.pages_to_judge().into_iter().next()
+    }
+
+    /// Every page [`next_page_to_judge`](Self::next_page_to_judge) may name, in order: the idle pass tries each, and goes on to the next
+    /// when one is refused only after fresh gathering.
+    pub fn pages_to_judge(&self) -> Vec<String> {
         let strip = self.private_to_models() != delphi_adapter::config::PrivateToModels::All;
-        self.pages_with_unchecked_units().into_iter().find(|slug| !strip || self.topic_side(slug).is_some_and(|side| !self.page_holds_private(&side)))
+        self.pages_with_unchecked_units().into_iter().filter(|slug| !strip || self.topic_side(slug).is_some_and(|side| !self.page_holds_private(&side))).collect()
+    }
+
+    /// The topic and stored page a failed draft of the log (`d`, a `page_draft_failed` entry's data) is replayed against, or why it is
+    /// not replayed. Under a setting that is not `all` a draft is replayed only when the log classified its whole brief as not private,
+    /// with the topic's stable slug (a legacy entry has neither and is refused), and the stored page may hold no private text. The topic
+    /// is found by that slug, never by its title, which can change.
+    pub fn replay_target(&self, d: &Value, strip: bool) -> Result<(String, Value), String> {
+        let mode = self.private_to_models();
+        if strip {
+            let slug = d["topic_slug"].as_str().filter(|s| !s.is_empty());
+            if d["private_brief"].as_bool() != Some(false) || slug.is_none() {
+                return Err(format!("the draft's brief held private text, or the log does not say, and [library] private_to_models is `{}`: it is not given to a validator", mode.as_str()));
+            }
+        }
+        let found = match d["topic_slug"].as_str().filter(|s| !s.is_empty()) {
+            Some(slug) => self.topic_side(slug).map(|side| (slug.to_string(), side)),
+            None => self.topic_by_title(d["topic"].as_str().unwrap_or("")),
+        };
+        let Some((slug, side)) = found else {
+            return Err("no topic has this id or title now: a topic renamed or removed since, or a draft logged before the log named the topic".into());
+        };
+        if strip && self.page_holds_private(&side) {
+            return Err(format!("the draft may hold private text and [library] private_to_models is `{}`: it is not given to a validator", mode.as_str()));
+        }
+        Ok((slug, side))
     }
 
     /// Whether `g`, the evidence a validator would be given, holds private text: a record of a private label, a claim that rests on a
     /// private source, or a private source.
     pub fn gathered_holds_private(&self, g: &super::page_search::Gathered) -> bool {
-        g.records.iter().any(|r| g.private_labels.contains(&r.label)) || g.claims.iter().any(|c| self.rests_on_private(c)) || g.sources.iter().any(|(_, m, _)| is_private(m))
+        g.brief_private || g.records.iter().any(|r| g.private_labels.contains(&r.label)) || g.claims.iter().any(|c| self.rests_on_private(c)) || g.sources.iter().any(|(_, m, _)| is_private(m))
     }
 
     /// One idle pass over a published topic page (`specs/144` §13 item 4): the validator judges up to `max` of its units with a marker

@@ -1319,7 +1319,7 @@ impl Library {
         // writer's brief, the validator and the page's links. Under a setting that is not `all` every model is given `PRIVATE_TOPIC_TITLE`
         // instead; the page is stored under the topic's own title, which only the local view shows. A topic whose privacy cannot be
         // read is private.
-        let hidden = strip && self.topic_is_private(&side);
+        let hidden = strip && self.title_is_private(&side);
         let title_w = if hidden { PRIVATE_TOPIC_TITLE.to_string() } else { title.clone() };
         let Ok(draft) = crate::topic_seed::seed_page(&title_w, &seed_w, r.held) else {
             return self.topic_seed_build(seed_req);
@@ -1329,6 +1329,10 @@ impl Library {
         let mut g = self.topic_writer_material(&seed_w, r.gathered, &side, &title);
         // Which records of the brief were private, kept past the stripping: a title the writer proposes is not taken from such a brief.
         g.private_labels = private_labels.clone();
+        // The complete brief's privacy, classified here before anything is stripped: its title, its outline (the seed's spans), its
+        // evidence. Saved with a failed draft, with the topic's stable slug.
+        g.brief_private = !private_labels.is_empty() || self.title_is_private(&side) || g.claims.iter().any(|c| self.rests_on_private(c)) || g.sources.iter().any(|(_, m, _)| is_private(m));
+        g.brief_slug = r.slug.to_string();
         if strip {
             self.strip_private(&mut g, &private_labels);
         }

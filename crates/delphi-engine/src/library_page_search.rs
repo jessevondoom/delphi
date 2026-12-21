@@ -72,6 +72,11 @@ pub struct Gathered {
     /// The labels of the records that came from a private or `internal`-flagged document (`specs/141` §2.6 item 2): with `[library]
     /// private_to_models` not `all`, a written page's writer is given none of them ([`Library::without_private`]).
     pub private_labels: std::collections::BTreeSet<String>,
+    /// A topic page's writer brief, as a whole, held or may hold private text (its title, its outline, its evidence), classified when the
+    /// brief was assembled and saved with a failed draft. `false` when unclassified.
+    pub brief_private: bool,
+    /// The stable id (slug) of the topic the brief is for, saved with a failed draft; empty when not a topic brief.
+    pub brief_slug: String,
 }
 
 /// The heading the writer's brief lists sources without citable text under (`specs/144` §2.1 item 2).

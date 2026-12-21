@@ -602,24 +602,14 @@ impl Engine {
                 skipped.push(row);
                 continue;
             }
-            let Some((slug, side)) = lib.topic_by_title(title) else {
-                row["skipped"] = json!("no topic has this title now: a search page's draft logged before the log named the kind, or a topic renamed since");
-                skipped.push(row);
-                continue;
+            let (slug, side) = match lib.replay_target(d, strip) {
+                Ok(t) => t,
+                Err(why) => {
+                    row["skipped"] = json!(why);
+                    skipped.push(row);
+                    continue;
+                }
             };
-            // `specs/141` §2.6 item 6: a draft of a topic that follows or holds private text is not shown to a validator when the models
-            // are not given private text, and neither is one whose material changes when that text is taken out.
-            if strip && lib.page_holds_private(&side) {
-                row["skipped"] = json!(format!("the draft may hold private text and [library] private_to_models is `{}`: it is not given to a validator", policy.as_str()));
-                skipped.push(row);
-                continue;
-            }
-            // The log saves whether the draft's brief held private text; a draft logged before it did (no classification) cannot be told.
-            if strip && d["private_brief"].as_bool() != Some(false) {
-                row["skipped"] = json!(format!("the draft's brief held private text, or the log does not say, and [library] private_to_models is `{}`: it is not given to a validator", policy.as_str()));
-                skipped.push(row);
-                continue;
-            }
             if let Err(why) = self.page_admission(&key, Depth::Long) {
                 stopped = Some(why);
                 break;
@@ -667,12 +657,23 @@ impl Engine {
         lib.stage_repeated_classes(&self.ws.dir, &delphi_core::time::now_rfc3339());
         let lib = lib.with_private_to_models(self.private_policy());
         // A page the policy keeps from a validator is passed over, untouched, so it never holds an eligible page back.
-        let slug = lib.next_page_to_judge()?;
+        let candidates = lib.pages_to_judge();
+        if candidates.is_empty() {
+            return None;
+        }
         let judge = self.judge_key(None)?;
         if !self.idle_job_may_start(crate::daemon_notice::Job::Validation, &judge) {
             return None;
         }
-        self.page_marks_judge(&slug, None).await.ok()
+        for slug in candidates {
+            match self.page_marks_judge(&slug, None).await {
+                Ok(m) => return Some(m),
+                // A page refused for privacy (also after fresh gathering) is left as it is; the next candidate is tried.
+                Err(why) if crate::library::page_validate::is_privacy_refusal(&why) => continue,
+                Err(_) => return None,
+            }
+        }
+        None
     }
 
     /// The operator's answer to a disputed unit (`specs/139` §11 item 3): recorded, and that unit alone judged again now, as the job

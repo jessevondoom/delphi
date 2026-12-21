@@ -762,3 +762,93 @@ fn a_replayed_draft_with_private_evidence_reaches_no_validator_under_deny() {
         }
     }
 }
+
+/// Round 4, P0: a topic with a stored private label that follows only public research is not sent to a writer under its own title.
+#[test]
+fn a_rebuild_under_deny_masks_the_title_of_a_topic_with_a_stored_private_label() {
+    use delphi_adapter::config::PrivateToModels::Deny;
+    let (_t, home, ws) = home();
+    let l = Library::in_home(&home).with_workspace(&ws).with_private_to_models(Deny);
+    let g = public_material(&l, &home);
+    let slug = l.topic_create("Zephyr quartz survey", Origin::Operator, 1_000).unwrap().slug;
+    let mut side = l.topic_side(&slug).unwrap();
+    side["label"] = serde_json::json!({"marks": ["library_private"], "from": {}, "fingerprint": "x"});
+    l.write_topic_side(&slug, &side).unwrap();
+    let w = Keeps(Default::default());
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 1_000, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps: vec![], held: &crate::topic_seed::NoHeldText, cancel: None }, &w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(()))).unwrap();
+    let brief = w.0.lock().unwrap().join("\n");
+    assert!(brief.contains("Tidal gauges at the public quay"), "the writer was called: {brief}");
+    assert!(!brief.contains("Zephyr") && !brief.contains("quartz"), "the stored private title reached the writer: {brief}");
+}
+
+/// Round 4, P0: the replay decision under `deny` and `allow` refuses a draft the log classed private and a legacy draft (no class, no
+/// stable id), finds an eligible one by its slug whatever its title now is, and an eligible draft reaches the validator.
+#[test]
+fn the_replay_decision_refuses_private_and_legacy_drafts_and_admits_an_eligible_one() {
+    use delphi_adapter::config::PrivateToModels::{All, Allow, Deny};
+    struct Counts(std::sync::atomic::AtomicUsize);
+    impl PageValidator for Counts {
+        fn validate<'a>(&'a self, q: &'a PageQuery) -> ValidatorFuture<'a> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Pass.validate(q)
+        }
+    }
+    let (_t, home, ws) = home();
+    let l = Library::in_home(&home).with_workspace(&ws).with_private_to_models(All);
+    let g = public_material(&l, &home);
+    let slug = l.topic_create("Harbour gauges", Origin::Operator, 1_000).unwrap().slug;
+    let mut side = l.topic_side(&slug).unwrap();
+    side["material"] = serde_json::json!([{"id": g.claims[0]["id"]}]);
+    l.write_topic_side(&slug, &side).unwrap();
+    let private = serde_json::json!({"topic": "Harbour gauges", "topic_slug": slug, "private_brief": true, "draft": "x"});
+    let legacy = serde_json::json!({"topic": "Harbour gauges", "draft": "x"});
+    let eligible = serde_json::json!({"topic": "An old title", "topic_slug": slug, "private_brief": false, "draft": "x"});
+    for mode in [Deny, Allow] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
+        assert!(lib.replay_target(&private, true).is_err() && lib.replay_target(&legacy, true).is_err(), "{mode:?}");
+        let (found, _) = lib.replay_target(&eligible, true).expect("an eligible draft is found by its slug");
+        assert_eq!(found, slug);
+        let v = Counts(Default::default());
+        let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let _ = rt.block_on(lib.replay_topic_draft("Harbour gauges", "Tidal gauges at the public quay are read every morning.", &v, &TokenLedger::new(1_000_000), &t));
+        assert!(v.0.load(std::sync::atomic::Ordering::SeqCst) > 0, "{mode:?}: the eligible control reaches the validator");
+    }
+    assert!(Library::in_home(&home).with_workspace(&ws).with_private_to_models(All).replay_target(&legacy, false).is_ok(), "under all a legacy draft is found by title");
+}
+
+/// Round 4, P0: the log saves the brief's class and the topic's stable id with a failed draft.
+#[test]
+fn a_failed_draft_is_logged_with_its_briefs_class_and_the_topics_slug() {
+    use delphi_adapter::config::PrivateToModels::All;
+    struct Uncited;
+    impl PageWriter for Uncited {
+        fn write<'a>(&'a self, _: &'a str) -> WriterFuture<'a> {
+            Box::pin(async move { Ok("---\nhandling: []\n---\n# Tides\n\nOther studies are less optimistic [c-ffffffffffffffff].\n\n<!-- page: kind=article; handling=none -->\n".to_string()) })
+        }
+        fn rewrite<'a>(&'a self, d: &'a str, _: &'a [String]) -> WriterFuture<'a> {
+            Box::pin(async move { Ok(d.to_string()) })
+        }
+    }
+    let (_t, home, ws, l, slug) = private_topic(All);
+    let side = l.topic_side(&slug).unwrap();
+    let mut seed = crate::topic_seed::assemble_linked(&l, &ws, &side);
+    let gathered = public_material(&l, &home);
+    seed.spans.extend(crate::topic_seed::of_material(&gathered).spans);
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let res = rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 10, settings: &cfg, style: bib::Format::Plain, gathered, gaps: vec![], seed, held: &crate::topic_seed::NoHeldText, cancel: None }, &Uncited, &Pass, &TokenLedger::new(1_000_000), &|| Ok(())));
+    let failed = l.failed_drafts(None);
+    assert!(!failed.is_empty(), "the rejected draft is logged: {:?} {}", res.map(|e| e.slug), std::fs::read_to_string(home.join("library/log.jsonl")).unwrap_or_default().lines().last().unwrap_or(""));
+    assert!(failed.iter().all(|f| f["data"]["private_brief"] == true && f["data"]["topic_slug"] == slug.as_str()), "{failed:?}");
+}
+
+/// Round 4, P1: a page refused only after fresh gathering (stored public, evidence private now) leaves the idle pass free to try the next.
+#[test]
+fn a_page_refused_after_gathering_is_followed_by_the_next_candidate() {
+    assert!(crate::library::page_validate::is_privacy_refusal("the evidence holds private text and [library] private_to_models is `deny`: the page's units are not given to a validator"));
+    assert!(crate::library::page_validate::is_privacy_refusal("the page's material holds private text and [library] private_to_models is `deny`: its units are not given to a validator"));
+    assert!(!crate::library::page_validate::is_privacy_refusal("no model may judge now"));
+}

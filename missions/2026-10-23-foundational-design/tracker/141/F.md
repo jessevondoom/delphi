@@ -41,6 +41,7 @@ Built 2026-12-17 on branch `build/141-f` (from `origin/main`). Draft PR; not mer
 - Round 3 title provenance: a title a writer proposes is refused when its brief held private material; a topic whose stored label carries `library_private` counts as privately titled (`title_is_private`), and is left out of other pages' navigation. The export test now uses overlapping titles that would render a link.
 - Round 3 replay provenance: `page_draft_failed` saves `private_brief`; under `deny`/`allow` a draft that is private or has no classification (legacy) is skipped; the assembled evidence is checked again at the validator boundary (`replay_topic_draft`, `mark_units`). The replay test is at `Library` level, not through the daemon.
 - Round 3 idle starvation: `Library::next_page_to_judge` passes a private page over under a restrictive mode, untouched.
+- Round 4: own-title masking uses `title_is_private`; the brief's class (`Gathered::brief_private`, over title, outline and evidence, before stripping) and the topic slug are saved with each failed draft; `Library::replay_target` finds the topic by slug and refuses private and legacy drafts under `deny`/`allow`; the idle tick tries each candidate and goes on after any privacy refusal (`is_privacy_refusal`). The post-gathering skip is tested only as the predicate, not through an `Engine`.
 
 ## Follow-ups
 
