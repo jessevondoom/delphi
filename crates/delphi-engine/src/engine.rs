@@ -2183,7 +2183,14 @@ impl Engine {
                                 let claude = hep.harness.as_deref() == Some("claude");
                                 if claude {
                                     *sc.connector_seat.lock().unwrap() = Some(hep.id.clone());
+                                    // Round 2 (#1403): a launch the talk-only dispatch gated stays gated across this replacement. The re-evaluated
+                                    // plan is checked by the same `launch_gate` before its card is offered, and carries the gate to the start.
+                                    let previous = sc.plan.clone();
                                     if let Ok(again_plan) = Box::pin(self.span_plan(&sc)).await {
+                                        let again_plan = match crate::plan::carry_launch_gate(previous.as_ref(), again_plan) {
+                                            Ok(p) => p,
+                                            Err(why) => break Err(Escalate(format!("{}; {} {} ({why})", esc.0, crate::plan::GATE_REFUSED_PREFIX, hep.id))),
+                                        };
                                         // A task root launches its fallback plan directly, as main does (every per-call approval is kept); the
                                         // fresh-plan card applies only to a dispatched child (round 8 P2).
                                         let mut approved = sc.depth == 0;

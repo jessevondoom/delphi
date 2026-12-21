@@ -10,7 +10,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Agent } from '../Badge.tsx';
 import type { Bridge } from '../bridge.ts';
 import {
-  ClickGuard, DECISION_LABEL, GUARD_MS, REASON_MAX, ability, abilityWords, answerArg, answeredElsewhere, cardFields, cardsOf, coversWords, deadlineOf, launchShown,
+  ClickGuard, DECISION_LABEL, GUARD_MS, REASON_MAX, ability, abilityWords, answerArg, answeredElsewhere, cardFields, cardsOf, coversWords, deadlineOf, launchShown, sourceLabel,
   deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, sessionStill, stillMotion, watchMotion, watchMoves, type Ability, type Card, type Decision, type Outcome,
   SOURCE_CHOICES, SOURCE_COUNTS, SOURCE_LABEL, SOURCE_SCOPE, sourceAnswerArg, sourceCardsOf, sourceConfirm, sourceNonceItem, sourceOutcomeOf, sourceRefusedOf,
   type SourceCard, type SourceChoice, type SourceKind, type SourceOutcome,
@@ -141,7 +141,7 @@ export function CardBody(p: BodyProps) {
                 <h2 className="caps">Read below the acting threshold (untrusted: the source's own words, shown to you only)</h2>
                 <ul className="launch-sources">
                   {shown.sources.map((s, i) => (
-                    <li key={i}>{s.name === null ? <span className="muted">(no readable name)</span> : <>“<Inert s={s.name} />”</>} <span className="chip">untrusted · <Inert s={s.tier} /></span> <span className="mono"><Inert s={s.id} letters /></span></li>
+                    <li key={i}>{s.name === null ? <span className="muted">(no readable name)</span> : <>‹<Inert s={sourceLabel(s.name)} />›</>} <span className="chip">untrusted · <Inert s={s.tier} /></span> <span className="mono"><Inert s={s.id} letters /></span></li>
                   ))}
                 </ul>
               </div>

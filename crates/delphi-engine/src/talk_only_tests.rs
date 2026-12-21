@@ -130,6 +130,12 @@ async fn finished(task: tokio::task::JoinHandle<Result<crate::engine::TaskOutcom
     out
 }
 
+/// Model calls made by a dispatched child itself, apart from the acting turn (whose retrieved slice is "for this turn") and the reader
+/// (whose slice is "the turn asked you to read"): a child's context is retrieved "for this task", at the tier it runs at.
+fn child_model_calls(f: &Fx, tier: &str) -> usize {
+    f.model.requests().iter().filter(|r| { let b = r.body.to_string(); b.contains("may bear on this task") && b.contains(&format!("label=\\\"runtime/retrieved\\\" tier=\\\"{tier}\\\"")) }).count()
+}
+
 /// The tier the dispatched child's span actually ran at (`dag.node.added`'s ceiling), not only the tier the dispatch record claims.
 fn child_ceiling(f: &Fx, role: &str) -> Option<String> {
     events_of(f, "dag.node.added").into_iter().find(|e| e.payload["role"] == role).and_then(|e| e.payload["ceiling"].as_str().map(String::from))
@@ -142,13 +148,21 @@ async fn ac_e7_1_off_list_grant_waits_for_launch_card_and_starts_at_the_plans_ti
     let id = note_id();
     let f = setup(ask_reader(&id, json!({"reply": "Asking the builder.", "dispatch": [{"role": "builder", "objective": "apply the vendor fix"}]}), &["Built.", "Built.", "Built.", "Built."]), 5.0, |_| {});
     page_at(&f, L2_FIXTURE);
+    // A valid build setup: the registered project is a git repository, so the builder child can open its worktree once the
+    // build-without-spec card is answered.
+    crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
     let task = attended(&f, "fix the osprey nest survey count");
     let card = crate::testkit::pending_card_where(&f, |c| c.tool == "dispatch_agent").await.expect("a dispatch card");
     f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+    let spec_card = crate::testkit::pending_card_where(&f, |c| c.tool == "build_without_spec").await.expect("the child's build-without-spec card");
+    assert_eq!(spec_card.role, "builder", "the card is the child's own, not the parent's");
+    f.engine.broker.resolve(&spec_card.approval_id, &spec_card.payload_blake3, Answer::Allow, "console-1").unwrap();
     let out = finished(task).await;
     let d = events_of(&f, "talk_only.dispatch").pop().expect("the child was started");
     assert_eq!((d.payload["role"].as_str(), d.payload["start"].as_str(), d.payload["approved"].as_bool()), (Some("builder"), Some("L2"), Some(true)), "{}", d.payload);
     assert_eq!(child_ceiling(&f, "builder").as_deref(), Some("L2"), "the child's span ran at the plan's tier, not the operator's: {}", out.text);
+    assert!(events_of(&f, "worktree.created").iter().any(|e| e.payload["project"] == "app"), "the child's own worktree was opened");
+    assert!(child_model_calls(&f, "L2") >= 1, "the builder child made its own model call at the plan's tier: {} requests", f.model.requests().len());
 }
 
 /// spec 058 AC-E7-1 (c), OD-E7-2: after a read at `L0` or at the `L1` stand-in, the same tool-holding plan gets the refusal line

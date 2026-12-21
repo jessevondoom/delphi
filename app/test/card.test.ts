@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureInfo, inertBridge } from '../src/bridge.ts';
 import {
-  ClickGuard, GUARD_MS, ability, answerArg, cardsOf, daemonLacks, deadlineWords, fieldsOf, launchShown, NonceQueue, nonceItem, offered, outcomeOf, refusedOf, type Card, type Decision,
+  ClickGuard, GUARD_MS, ability, answerArg, cardsOf, daemonLacks, deadlineWords, fieldsOf, launchShown, sourceLabel, NonceQueue, nonceItem, offered, outcomeOf, refusedOf, type Card, type Decision,
   SOURCE_CHOICES, SOURCE_KINDS, SOURCE_SCOPE, sourceAnswerArg, sourceCardsOf, sourceNonceItem, sourceOutcomeOf, sourceRefusedOf, type SourceCard,
   FETCH_LABEL, FETCH_MAX, FETCH_MARK_WORDS, FETCH_SUMMARY, fetchAnswerArg, fetchConfirm, fetchNonceItem, fetchOutcomeOf, fetchRefusedOf, fetchRequestListed, fetchRequestsOf,
   type FetchCard, watchMoves,
@@ -40,11 +40,16 @@ const answerButtons = (html: string): string[] => buttons(html).filter((b) => /^
 test('spec 058 AC-E7-3 a launch card draws its grants with reasons and its sources, marked untrusted and inert', () => {
   const c = card({ tier: 'red', tool: 'dispatch_agent', pattern: '', payload: { objective: 'fix it', role: 'builder', display: {
     grants: [{ grant: 'delphi:run_command', why: 'shell grant: no cardless row of the parity table covers it for `builder`' }],
-    sources: [{ id: 'kb:0123456789abcdef', name: 'vendor.md › <img src=x onerror=1>\n\u202Efake', tier: 'L2' }, { id: 'turns', name: null, tier: 'L1' }] } } });
+    sources: [{ id: 'kb:0123456789abcdef', name: 'vendor.md › <img src=x onerror=1>\n\u202Efake\u2060‹x', tier: 'L2' }, { id: 'turns', name: null, tier: 'L1' }] } } });
   const html = draw(c);
   assert.ok(html.includes('Grants that need this card') && html.includes('delphi:run_command') && html.includes('no cardless row of the parity table'), html);
   assert.ok(html.includes('untrusted: the source') && html.includes('untrusted · ') && html.includes('(no readable name)'), html);
   assert.ok(!/<img/i.test(html) && html.includes('&lt;img src=x onerror=1&gt;') && !html.includes('\u202E'), 'the hostile name is inert');
+  // §24.20.3: ‹ › delimit the name; an embedded delimiter and an invisible mark are drawn escaped, not passed through.
+  const shown = html.slice(html.indexOf('launch-shown'), html.indexOf('agent-said'));
+  assert.ok(shown.includes('‹<span>vendor.md \\u{203A} &lt;img') && shown.includes('\\u{2060}\\u{2039}x</span>›'), shown);
+  assert.ok(!shown.includes('\u2060') && !shown.includes('‹x'), 'the word joiner and the inner delimiter are escaped in the source list');
+  assert.equal(sourceLabel('a\u2060b‹c›d\\e'), 'a\\u{2060}b\\u{2039}c\\u{203A}d\\u{5C}e');
   assert.ok(html.indexOf('Grants that need this card') < html.indexOf('>Allow<'), 'shown before the answer buttons');
   assert.equal(launchShown(card()), null, 'another card shows nothing');
 });

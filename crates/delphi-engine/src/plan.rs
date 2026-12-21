@@ -1441,6 +1441,17 @@ pub fn fallback_plan(api: Option<Plan>, again: Plan, card_approved: bool) -> Opt
     }
 }
 
+/// A plan that replaces a gated one (the API-to-Claude fallback re-evaluates the span for the Claude seat) keeps the daemon-owned gate:
+/// when `previous` was gated, `replacement` is checked by [`launch_gate`] before its card is offered and carries the gate to the start
+/// (`StartLocks::begin` runs it again). An ungated `previous` (the ordinary dispatch path) leaves `replacement` as it is.
+pub fn carry_launch_gate(previous: Option<&Plan>, replacement: Plan) -> Result<Plan, String> {
+    if previous.is_some_and(Plan::launch_gated) {
+        launch_gate(&replacement)?;
+        return Ok(replacement.with_launch_gate());
+    }
+    Ok(replacement)
+}
+
 /// STAND-IN for §24.18's shipped-mode launch refusal ("a span that starts at L1 or lower is refused at launch"), which A12-S5.4 builds.
 /// Until then this is the one place the rule lives, and it is deliberately the narrow case OD-E7-2 names: a plan that holds a grant
 /// outside the parity table (a tool) and starts at or below this tier. A read-only or notes-only plan (`closed_list`) still starts.
@@ -1801,6 +1812,18 @@ mod tests {
         assert_eq!(i.version(), inv().version());
         assert_ne!(i.version(), inv().with_connector("x").version());
         assert!(!i.is_empty() && i.len() > 40);
+    }
+
+    /// #1403 round 2: the gate survives plan replacement. A replacement for a gated plan is gated, and is refused by the same gate before
+    /// its card; an ungated predecessor leaves the replacement ungated.
+    #[test]
+    fn spec_058_ac_e7_4_a_replacement_for_a_gated_plan_stays_gated_and_is_checked() {
+        let gated = read_plan().with_launch_gate();
+        let ok = carry_launch_gate(Some(&gated), read_plan()).unwrap();
+        assert!(ok.launch_gated() && ok.hash() == read_plan().hash(), "the gate is carried and the hash is unchanged");
+        assert!(carry_launch_gate(Some(&gated), role_plan("builder")).is_err(), "a tool plan at L0 is refused before its card");
+        assert!(!carry_launch_gate(Some(&read_plan()), role_plan("builder")).unwrap().launch_gated(), "ordinary dispatch stays ungated");
+        assert!(!carry_launch_gate(None, role_plan("builder")).unwrap().launch_gated());
     }
 
     /// spec 058 AC-E7-4 (§24.20.4): a gated plan that the launch gate refuses at the final start writes no `begun` and spawns nothing,

@@ -303,7 +303,9 @@ impl Broker {
     /// merge, withheld details, Red without step-up) must pass. A non-Red tier alone does not make a card relay-eligible.
     pub fn resolve_relay_allow(&self, a: &Asked<'_>, by: &str, refuse: &dyn Fn(&Request) -> bool) -> Result<Resolution, GateError> {
         let mut step = |card: &Request| -> Result<Value, Refusal> {
-            if terminal_refused(card) || refuse(card) {
+            // §24.20.2 item 5: a launch card is the operator's own, answered at the console or the app with the card's evidence; a relay
+            // reply (a mailbox or chat account) never allows one. Checked here, under the broker's lock, on the card as it is then.
+            if card.tool == "dispatch_agent" || terminal_refused(card) || refuse(card) {
                 return Err(Refusal::ScopeRefused);
             }
             Ok(json!({"origin": "relay", "by": by}))

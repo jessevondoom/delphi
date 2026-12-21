@@ -6200,6 +6200,8 @@ impl EngineService {
         if ctx.scope != Scope::Relay {
             return Err(err(code::FORBIDDEN, "this method is for the relay scope; the console uses approval.resolve"));
         }
+        // An edit-bearing answer to a launch card is refused before anything is consumed (`specs/058` §24.20.2 items 4 and 5).
+        self.refuse_edit_on_launch_card(&p)?;
         // Bound like a console answer: card, workspace and exact action (`specs/137` section 2 item 4).
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
@@ -20776,6 +20778,34 @@ mod tests {
             }
         }
         assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { similar: false }));
+    }
+
+    /// spec 058 §24.20.2 items 4 and 5 (#1403 round 2), through `approval.relay_resolve`: a relay never allows a launch card
+    /// (`scope_refused`, checked under the broker's lock) and an edit-bearing relay answer is refused first; in both the card stays
+    /// pending (not consumed), and a plain relay deny still works.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_e7_a_relay_cannot_allow_or_edit_a_launch_card_but_can_deny_it() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let relay = CallContext { scope: Scope::Relay, client_id: 9 };
+        let (w, card) = tty_card(&f, T::Amber, "dispatch_agent", json!({"tool": "dispatch_agent", "plan_hash": "ph1"}));
+        let id = card["approval_id"].as_str().unwrap().to_string();
+        let ans = |decision: &str| json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": decision, "channel": "email", "sender": "me@example.com"});
+        let e = svc.approval_relay_resolve(ans("allow"), relay).unwrap_err();
+        assert!(format!("{e:?}").contains("scope_refused") || format!("{e:?}").to_lowercase().contains("scope"), "allow: {e:?}");
+        assert!(f.engine.broker.get(&id).is_some(), "the card is still pending after a relay allow");
+        for decision in ["allow", "deny"] {
+            let mut p = ans(decision);
+            p["edit_hash"] = json!("ab".repeat(16));
+            let e = svc.approval_relay_resolve(p, relay).unwrap_err();
+            assert!(format!("{e:?}").to_lowercase().contains("edit"), "{decision}: {e:?}");
+            assert!(f.engine.broker.get(&id).is_some(), "the card is still pending after an edit-bearing {decision}");
+        }
+        assert!(events_of(&f, "talk_only.dispatch").is_empty() && events_of(&f, "dag.node.added").is_empty());
+        svc.approval_relay_resolve(ans("deny"), relay).expect("a plain relay deny still works");
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Denied { .. }));
     }
 
     /// Red-team round 5: starter ownership through the real start RPCs (no seeded map): only the console connection that called
