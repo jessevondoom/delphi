@@ -1068,3 +1068,207 @@ fn ac_a11_5_the_skill_names_the_register_as_the_only_record() {
     assert!(read("skills/CATALOG.md").contains("| `load-aware-scheduling` |"));
     assert!(read("docs/reference/catalog.md").contains("load-aware-scheduling"), "regenerate docs/reference/catalog.md");
 }
+
+/// `specs/001` §6H.13 AC-H20: the H0.5 probe report answers, for each host, each item of §6H.15 that H1, H3 or H4 relies on; the
+/// p95 values parse as numbers with a run count (or say `unverified`); the multi-session cases are all there; every fixture named exists.
+#[test]
+fn probe_report_complete() {
+    let dir = root().join("dev/host-probe/001-h0.5");
+    let text = std::fs::read_to_string(dir.join("README.md")).unwrap_or_else(|e| panic!("the probe index: {e}"));
+    let rows = |heading: &str| -> Vec<Vec<String>> {
+        let body = text.split(&format!("\n## {heading}")).nth(1).unwrap_or_else(|| panic!("section {heading}")).split("\n## ").next().unwrap();
+        body.lines()
+            .filter(|l| l.starts_with("| ") && !l.starts_with("| :--"))
+            .skip(1) // the header row
+            .map(|l| l.trim().trim_matches('|').split(" | ").map(|c| c.trim().to_string()).collect())
+            .collect()
+    };
+    // A fixture reference is an exact host-relative path (`fixtures/X.json`) to a regular file inside that host's folder.
+    let fixture_exists = |host: &str, cell: &str| -> Vec<String> {
+        let mut named = vec![];
+        for (i, part) in cell.split('`').enumerate() {
+            if i % 2 == 1 && part.ends_with(".json") {
+                let rel = std::path::Path::new(part);
+                assert!(
+                    rel.components().all(|c| matches!(c, std::path::Component::Normal(_))) && rel.components().count() >= 2,
+                    "fixture {part} for {host} must be an exact host-relative path like fixtures/X.json"
+                );
+                let full = dir.join(host).join(rel);
+                let meta = std::fs::symlink_metadata(&full).unwrap_or_else(|e| panic!("fixture {part} named for {host}: {e}"));
+                assert!(meta.file_type().is_file() && !meta.file_type().is_symlink(), "fixture {part} named for {host} is not a regular file (a symlink is refused)");
+                let mut walk = dir.join(host);
+                assert!(!std::fs::symlink_metadata(&walk).unwrap().file_type().is_symlink(), "the host directory {host} is a symlink");
+                for c in rel.parent().into_iter().flat_map(|p| p.components()) {
+                    walk.push(c);
+                    assert!(!std::fs::symlink_metadata(&walk).unwrap().file_type().is_symlink(), "fixture {part} for {host} passes through a symlink");
+                }
+                named.push(part.to_string());
+            }
+        }
+        named
+    };
+    let status_ok = |s: &str| matches!(s, "verified" | "partial" | "unverified");
+
+    // Items.
+    let items = rows("Items");
+    let common = ["5.1", "5.2", "5.3", "8.1", "8.2", "8.3", "11.1", "11.2", "11.3", "11.4", "11.5", "11.6", "12.1", "12.2"];
+    let extra: [(&str, &[&str]); 3] = [
+        ("claude-code", &["4.1", "4.2", "4.3", "4.4"]),
+        ("copilot", &["2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "11.7", "12.3"]),
+        ("agy", &["3.1", "3.2", "3.3", "3.4", "3.5"]),
+    ];
+    for (host, more) in extra {
+        for id in common.iter().chain(more.iter()) {
+            let row = items.iter().find(|r| r[0] == *id && r[1] == host).unwrap_or_else(|| panic!("no answer for item {id} on {host}"));
+            assert_eq!(row.len(), 6, "item {id} on {host} has the six fields");
+            assert!(status_ok(&row[3]), "item {id} on {host}: status {:?}", row[3]);
+            assert!(!row[2].is_empty() && row[4].len() >= 6, "item {id} on {host}: an empty answer");
+            let named = fixture_exists(host, &row[5]);
+            if row[3] == "verified" {
+                let types = ["measurement", "process listing", "environment listing", "live model reply", "screenshot"];
+                let explicit = types.iter().any(|t| row[5] == format!("none (evidence: {t})"));
+                assert!(!named.is_empty() || explicit, "item {id} on {host} is verified but cites no existing fixture and names no evidence type: {:?}", row[5]);
+            }
+        }
+    }
+    // The two the operator asked to see unverified stay so until a run answers them.
+    let status_of = |id: &str, host: &str| items.iter().find(|r| r[0] == id && r[1] == host).map(|r| r[3].clone()).unwrap();
+    assert_eq!(status_of("11.6", "agy"), "unverified");
+    assert_eq!(status_of("11.5", "claude-code"), "unverified");
+
+    // p95: a number with its run count, or `unverified` with none.
+    let p95 = rows("`--hook messages` and hook latency (p95)");
+    assert!(p95.iter().any(|r| r[0].contains("messages") && r[2] == "empty") && p95.iter().any(|r| r[0].contains("messages") && r[2] == "200 rows"), "the messages rows");
+    for r in &p95 {
+        assert_eq!(r.len(), 6, "p95 row {r:?}");
+        match r[4].parse::<f64>() {
+            Ok(v) => assert!(v.is_finite() && v > 0.0 && r[3].parse::<u32>().unwrap_or(0) > 0, "a measured p95 needs a positive run count: {r:?}"),
+            Err(_) => assert!(r[4] == "n/a" && r[3] == "0" && r[5].starts_with("unverified"), "an unmeasured p95 says so: {r:?}"),
+        }
+    }
+    for hook in ["`pre-tool`", "`prompt`"] {
+        let row = p95.iter().find(|r| r[0] == hook && r[1] == "claude-code").unwrap_or_else(|| panic!("the baseline {hook} timing row"));
+        assert!(row[4].parse::<f64>().is_ok_and(|v| v.is_finite() && v > 0.0) && row[3].parse::<u32>().unwrap_or(0) > 0, "baseline {hook} needs a finite positive p95 and a run count: {row:?}");
+    }
+
+    // Multi-session cases: every case on every host.
+    let cases = rows("Multi-session cases");
+    for case in ["M1", "M2", "M3", "M4"] {
+        for host in ["claude-code", "copilot", "agy"] {
+            let row = cases.iter().find(|r| r[0].starts_with(case) && r[1] == host).unwrap_or_else(|| panic!("no {case} outcome for {host}"));
+            assert!(status_ok(&row[2]) && row[3].len() >= 6, "{case} on {host}: {row:?}");
+            let named = fixture_exists(host, &row[4]);
+            if row[2] != "unverified" {
+                assert!(!named.is_empty(), "{case} on {host} is {} but names no fixture", row[2]);
+            }
+        }
+    }
+
+    // Privacy (105 §4 item 4): no fixture, report or script keeps a prompt, a home path or a real id.
+    let has_uuid = |s: &str| {
+        let b = s.as_bytes();
+        (0..b.len().saturating_sub(36)).any(|i| {
+            let w = &b[i..i + 36];
+            [8, 13, 18, 23].iter().all(|&k| w[k] == b'-') && w.iter().enumerate().all(|(k, c)| [8, 13, 18, 23].contains(&k) || c.is_ascii_hexdigit())
+        })
+    };
+    // A prompt-bearing key may hold only nothing or a placeholder, at any depth (`toolArgs.prompt`, agy `lastUserInput`).
+    fn scan(v: &Value, path: &str, file: &str) {
+        const KEYS: [&str; 9] = ["prompt", "initialprompt", "lastuserinput", "user_prompt", "response", "last_assistant_message", "custominstructions", "custom_instructions", "user_markdown"];
+        match v {
+            Value::Object(m) => {
+                for (k, x) in m {
+                    if KEYS.contains(&k.to_lowercase().as_str()) {
+                        // Only an empty value, null, or one of the documented placeholders; a structure is refused whole.
+                        let ok = x.is_null() || x.as_str().is_some_and(|t| ["", "<redacted>", "<prompt>", "<redacted-prompt>"].contains(&t));
+                        assert!(ok, "{file} keeps a prompt value at {path}.{k}");
+                    }
+                    scan(x, &format!("{path}.{k}"), file);
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| scan(x, path, file)),
+            _ => {}
+        }
+    }
+    for e in walkdir::WalkDir::new(&dir).into_iter().filter_map(Result::ok).filter(|e| e.file_type().is_file()) {
+        let ext = e.path().extension().and_then(|x| x.to_str()).unwrap_or("");
+        if !matches!(ext, "json" | "md" | "sh") {
+            continue;
+        }
+        let s = std::fs::read_to_string(e.path()).unwrap();
+        let name = e.path().display().to_string();
+        assert!(!s.contains("/Users/") && !s.contains("jessevondoom"), "{name} keeps a home path");
+        assert!(!has_uuid(&s), "{name} keeps a real id");
+        if ext == "json" {
+            let v: Value = serde_json::from_str(&s).unwrap_or_else(|x| panic!("{name}: {x}"));
+            scan(&v, "", &name);
+        }
+    }
+    // The reports quote no operator prompt: a probe's own task text is fine, an operator's words are not.
+    for e in walkdir::WalkDir::new(&dir).into_iter().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "md")) {
+        let s = std::fs::read_to_string(e.path()).unwrap();
+        for bad in ["H05-CANARY-OPERATOR-PROMPT-A", "H05-CANARY-OPERATOR-PROMPT-B"] {
+            assert!(!s.contains(bad), "{} quotes an operator prompt ({bad})", e.path().display());
+        }
+    }
+}
+
+/// `specs/001` §6H.13 AC-H20 and 105 §4 item 4: the probe's sanitizer is run on samples. It redacts a prompt-bearing value at any depth,
+/// whole when the value is a structure, and fails closed (no output, exit 1) on a non-JSON input or a non-object root.
+#[test]
+fn probe_sanitizer_redacts_prompts_and_fails_closed() {
+    use std::io::Write;
+    let script = root().join("dev/host-probe/001-h0.5/sanitize.py");
+    let run = |input: &str| -> (bool, String) {
+        let mut child = std::process::Command::new("python3")
+            .arg(&script)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("python3 runs the sanitizer");
+        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.success(), String::from_utf8(out.stdout).unwrap())
+    };
+    let canary = "H05-CANARY-OPERATOR-PROMPT-C";
+    let sample = format!(
+        r#"{{"tool_name":"bash","prompt":"{canary}","toolArgs":{{"prompt":"{canary}","n":1}},"a":[{{"lastUserInput":"{canary}"}}],
+        "initialPrompt":{{"parts":["{canary}"]}},"Prompt":["{canary}"],"user_prompt":42,"response":"","keep":"fine",
+        "toolCall":{{"args":{{"Arguments":"{{\"prompt\":\"{canary}\",\"ok\":1}}","Broken":"{{\"prompt\":\"{canary}","Plain":"{{}}","arguments":"{canary} not json","toolArgs":"{{\"a\":NaN}}","Arguments2":"x","args":"\"{canary}\"","arguments3":1}}}}}}"#
+    );
+    let (ok, out) = run(&sample);
+    assert!(ok, "a JSON object is sanitized");
+    assert!(!out.contains(canary), "a prompt canary survived: {out}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    // A string field that holds JSON is parsed and sanitized; one that does not parse is dropped whole.
+    let nested: Value = serde_json::from_str(v["toolCall"]["args"]["Arguments"].as_str().unwrap()).unwrap();
+    assert_eq!((nested["prompt"].as_str(), nested["ok"].as_i64()), (Some("<redacted>"), Some(1)));
+    assert_eq!(v["toolCall"]["args"]["Broken"], "<redacted>");
+    assert_eq!(v["toolCall"]["args"]["Plain"], "{}");
+    assert_eq!(v["toolCall"]["args"]["arguments"], "<redacted>", "an argument string that is not JSON is dropped whatever its prefix");
+    assert_eq!(v["toolCall"]["args"]["args"], "<redacted>", "an argument string that decodes to a JSON string is dropped, not written back");
+    assert_eq!(v["toolCall"]["args"]["toolArgs"], "<redacted>", "a non-finite constant inside an argument string is dropped");
+    assert_eq!(v["prompt"], "<redacted>");
+    assert_eq!(v["toolArgs"]["prompt"], "<redacted>");
+    assert_eq!(v["a"][0]["lastUserInput"], "<redacted>");
+    assert_eq!(v["initialPrompt"], "<redacted>", "a structured prompt value is redacted whole");
+    assert_eq!(v["Prompt"], "<redacted>");
+    assert_eq!(v["user_prompt"], "<redacted>", "a non-string prompt value is redacted whole");
+    assert_eq!(v["response"], "", "an empty value stays empty");
+    assert_eq!((v["tool_name"].as_str(), v["keep"].as_str(), v["toolArgs"]["n"].as_i64()), (Some("bash"), Some("fine"), Some(1)));
+    // An argument string that decodes to an array is dropped whole, also when it sits inside an encoded argument object.
+    let arr = format!("[\"{canary}\"]");
+    let nested_obj = serde_json::json!({"args": arr.clone(), "ok": 1}).to_string();
+    let sample2 = serde_json::json!({"toolCall": {"args": {"Arguments": arr, "toolArgs": nested_obj}}}).to_string();
+    let (ok, out) = run(&sample2);
+    assert!(ok && !out.contains(canary), "an encoded array under an argument key must not keep its elements: {out}");
+    let v2: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v2["toolCall"]["args"]["Arguments"], "<redacted>");
+    let inner: Value = serde_json::from_str(v2["toolCall"]["args"]["toolArgs"].as_str().unwrap()).unwrap();
+    assert_eq!((inner["args"].as_str(), inner["ok"].as_i64()), (Some("<redacted>"), Some(1)), "argument keys inside a decoded object are handled the same way");
+    for bad in ["not json", "", "[1,2]", "\"a string\"", "42", r#"{"a":NaN}"#, r#"{"a":Infinity}"#, r#"{"a":-Infinity}"#] {
+        let (ok, out) = run(bad);
+        assert!(!ok && out.is_empty(), "{bad:?} must fail closed with no output");
+    }
+}

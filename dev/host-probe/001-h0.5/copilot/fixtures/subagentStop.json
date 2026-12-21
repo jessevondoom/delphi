@@ -1,0 +1,13 @@
+{
+  "agentId": "<SUBAGENT_1>",
+  "agentName": "explore",
+  "agentType": "explore",
+  "cwd": "<HOME>/projects/work/<worktree>",
+  "parentAgentId": "<PARENT_SESSION>",
+  "response": "<redacted>",
+  "sessionId": "<PARENT_SESSION>",
+  "stopReason": "end_turn",
+  "stop_hook_active": false,
+  "timestamp": 0,
+  "transcriptPath": "<HOME>/.copilot/session-state/<PARENT_SESSION>/events.jsonl"
+}

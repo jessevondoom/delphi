@@ -1,0 +1,9 @@
+{
+  "agentId": "<SUBAGENT_1>",
+  "agentType": "explore",
+  "cwd": "<HOME>/projects/work/<worktree>",
+  "parentAgentId": "<PARENT_SESSION>",
+  "prompt": "<redacted>",
+  "sessionId": "<SUBAGENT_1>",
+  "timestamp": 0
+}

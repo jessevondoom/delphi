@@ -1,0 +1,4 @@
+{
+  "decision": "deny",
+  "reason": "H0.5 probe: a subagent may not call list_roles"
+}

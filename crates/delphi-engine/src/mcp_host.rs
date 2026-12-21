@@ -7,7 +7,11 @@
 //! `record_session_summary`, `handoff_put`, `handoff_get`; S6 adds `request_help` and `help_result`; S7 adds `request_council`, `council_status` and `council_result`.
 //!
 //! Secure by construction, like `delphi bundle serve`:
-//! * **One small file, no network, no process.** This module opens no network socket and writes one file only: `get_agent` records the adopted role ID and a time in the workspace's `local/host-sessions` for the status line (`specs/106` §12 G6); it reads `config.toml` and speaks
+//! * **No network, no process, three writes.** This module opens no network socket and starts no process. It writes in three
+//!   places only: `get_agent` records the adopted role ID and a time in the workspace's `local/host-sessions` for the status line
+//!   (`specs/106` §12 G6); `propose_council_record` writes the council agenda file; and the message store
+//!   (`session_messages`, `$DELPHI_HOME/messages/<project key>/`, `specs/001` §6H.4) holds messages between sessions, which the
+//!   MCP tools of §6H.3 will use (the library is built; no tool is wired yet). It reads `config.toml` and speaks
 //!   on its two streams. Anything that writes, dispatches or spends goes through the daemon's same-user host socket
 //!   (`mcp_daemon.rs`), which this module never starts; the daemon applies the rules.
 //! * **The operator's switch.** `[mcp] enabled` is read before every tool call, so turning the feature off takes effect at once.

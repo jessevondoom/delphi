@@ -1,0 +1,14 @@
+{
+  "_meta": {
+    "com.github.copilot/toolCallId": "<tool-use-id-2>"
+  },
+  "arguments": {
+    "word": "pelican"
+  },
+  "cwd": "<HOME>/projects/work/<worktree>",
+  "serverName": "h05echo",
+  "sessionId": "<session-1>",
+  "timestamp": 0,
+  "toolCallId": "<tool-use-id-2>",
+  "toolName": "echo"
+}

@@ -173,6 +173,7 @@ pub mod reader_findings;
 #[cfg(test)]
 mod reader_findings_tests;
 pub mod parity;
+pub mod launch_payload;
 pub mod plan;
 pub mod approval_input;
 pub mod approval_gate;
@@ -214,6 +215,7 @@ pub mod vecext;
 pub mod verify_source;
 pub mod mission;
 pub mod messenger_route;
+pub mod session_messages;
 pub mod grades;
 pub mod models;
 pub mod calibration;

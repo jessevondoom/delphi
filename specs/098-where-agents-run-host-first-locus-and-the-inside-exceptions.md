@@ -4,7 +4,7 @@ title: "098: Where agents run: host first, the inside exceptions (Council, panel
 author: architect
 timestamp: 2026-11-10T00:00:00Z
 status: approved   # by the operator, 2026-11-10 ("approve spec 098"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day ("7a yes, 7b off"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges.
-approved_by: operator (2026-11-10; 098-A3 approved 2026-12-18, PR #1302, at 7c5845930157, "approve […] and 098-A3 (#1302)")
+approved_by: operator (2026-11-10; 098-A3 approved 2026-12-18, PR #1302, at 7c5845930157, "approve […] and 098-A3 (#1302)"; 098-E1 approved 2026-12-21, PR #1401, at 0ad0da31d, with the Council waiver, "approve 098-E1 with the council waiver, merge 1401 when green")
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -1042,3 +1042,74 @@ Nothing asks: a broken file adds no operator step. Only the rare both-lost case 
 | A3-T1 | Part T: source triage as a list | 5-7 |
 
 **Not verified.** Whether the app already shows a pending list; the digest's current format; how R8 holds a `not_now` answer per host today; that every source fetch goes through `fact_fetch` (the module note and its boundary test say so; item 5's inventory checks it before the release); whether `[research] triage` is read only when the daemon starts; that `verify_source::host_of` drops a `user@` part (`source_triage::host_of` drops a numeric port; its user-part handling was not read); which grant today's app card answer checks.
+
+## 23. Erratum 098-E1: in-daemon harness slices after host-first: deferred, none retired (approved 2026-12-21)
+
+**Status:** approved, revision 2a, at `0ad0da31d`. `approved_by: operator (2026-12-21)  # on the operator's words, "approve 098-E1 with the council waiver, merge 1401 when green"`. Recorded by the orchestrator session that holds the operator's turn. Reviewed by cross-family `red-team` reads t_0091, t_0092 and t_0093 (accept); no Council (waived). It approves no build.
+
+**Scope:** tracker states and notes for unbuilt slices of specs 045, 046, 049 and 031. No code and no rule changes. The text of those specs is unchanged.
+
+**Why.** Under §2 item 1 and §3.1, roles run in the host, which handles its own context, tool loading and stop checks. Several October slices improve Delphi's own loop, and their value is now low. A slice is retired only when its producers and consumers are shown to be gone. That was not shown for any slice below, so each is deferred: kept and not started. Compaction (045 H3 with 049 CX2, and 049 CX6) is kept and deferred for app chat (operator, 2026-12-21).
+
+### 23.1 Paths Delphi still runs itself
+
+| Path | Carrier | Writes? |
+| :-- | :-- | :-- |
+| Council seats (§5) | CLI or API seat in the daemon | not by role; the write restriction is not verified in code (T3 skips Council seats, 045 §3) |
+| Panel and red-team seats of other families (§6.2) | `claude`, `agy` or API seat | read-only by role; not checked in code |
+| API-key and gateway seats (046 §5) | API dialects | depends on the role; not traced |
+| `delphi run`, including `/build` cases (031 §7.1 L6b) | the operator's CLI by default (009 §7B) | yes |
+| App chat (`specs/138a`) | daemon; carrier not traced | not traced |
+
+So T7 (API spans only) and T3 for CLI seats each have at least one possible consumer: a `delphi run` build, an API-key seat, or app chat.
+
+### 23.2 Dispositions
+
+| Slice | Disposition | Reason |
+| :-- | :-- | :-- |
+| 045 H4 phase reasoning | deferred | T7 may apply to API-key seats and app chat (23.1). |
+| 045 H5 progressive tools | deferred | App chat and API-key seats carry Delphi's tool list. |
+| 045 H6 stop hook for CLI seats | deferred | `delphi run` builds on the operator's CLI and writes (23.1). |
+| 045 H7 family overlays | deferred | Foreign seats remain (§6.2, §6.3). |
+| 045 H8 trace review | deferred | Delphi-owned traces (Council, `delphi run`, app chat) remain. |
+| 045 H9 measure and set defaults | deferred | Scope unchanged: measure H1 to H5, as 045 says. Changing it needs an amendment to 045. |
+| 046 S1 Claude flags | **open** | Rows ordered in 23.3; none dropped. |
+| 046 S3 agy flags | deferred | agy is still a foreign seat (§6.2). |
+| 046 S4 `--plugin-dir` | deferred | That the engine does not load skills by name (031 §7.1 L0, L5) is October text, not shown on `main`; `delphi run` seats could use bundle skills. |
+| 046 S5, S6 | deferred | Gateway, Ollama and OpenAI-key seats; no live endpoint to prove them. |
+| 046 S7 | deferred | 046 OD-5. |
+| 049 CX3 composition | deferred | App chat window; goes with compaction. |
+| 049 CX4 handles between seats | deferred | Daemon dispatch and child handoffs (`specs/001` §4, 058 work) were not traced. |
+| 049 CX5 session digest | deferred | App chat sessions run in the daemon. |
+| 031 L3 skill candidates and patches | deferred | Candidate generation and patch proposals: likely successor is 129 §12's deferred "teaching a skill", not yet specified. Trigger-test check: no replacement shown. |
+| 031 L7, L8, L9, L10, L11 | deferred | L6 is built and `delphi run` is live; L9 and L10 cover pack changes served to hosts; L11 is unaffected. |
+| 045 H3, 049 CX6 | deferred | Compaction, kept for app chat (operator, 2026-12-21). 049 CX2 stays `superseded`, folded into 045 H3 (049 §7). |
+
+### 23.3 046 S1 rows (the 13 rows `crates/delphi-engine/coverage/claude.cov` marks `planned | S1`)
+
+Already in use, not S1 work: `--disallowedTools` (spec 092 S2d1) and `--permission-prompts` (spec 143 §2.2).
+
+Build first (safety): (1) `--allowedTools`/`--disallowed-tools`, narrowing only; (2) `--restricted`; (3) `--no-chrome`.
+
+Build after those: (4) `--exclude-dynamic-system-prompt-sections`; (5) `--session-id`; (6) `--name`; (7) `--debug`/`--debug-file`; (8) `--include-hook-events`; (9) `--forward-subagent-text`; (10) `--autocompact`, with compaction; (11) `--betas`; (12) `--agent`; (13) `--system-prompt-snapshot`.
+
+No row is dropped. Rows 6, 9 and 12 were proposed for dropping, but no evidence shows them unused by the app or `delphi run`.
+
+### 23.4 Any later retirement
+
+A later retirement of one of these slices is an amendment to its own spec. It carries a consumer table: every reference in code, tests, CI, approved specs and trackers, each with a disposition (removed, replaced by a named section, or cancelled with the operator's words). A slice with no table stays deferred.
+
+### 23.5 Simpler alternatives considered
+
+- **Retire the six that looked moot.** Rejected: no consumer search was shown, and a wrong retirement costs more than a deferral.
+- **Leave the tracker as it is.** Rejected: `not-built` slices read as backlog and draw builders to them.
+- **An erratum in each of the four specs.** Rejected: four pull requests for one review whose cause is this spec.
+
+### 23.6 Verification plan
+
+1. `delphi forge tracker` shows `deferred`, with a note citing 098 §23, for exactly these: 045 H3, H4, H5, H6, H7, H8, H9; 046 S3, S4, S5, S6, S7; 049 CX3, CX4, CX5, CX6; 031 L3, L7, L8, L9, L10, L11.
+2. 045 H3 and 049 CX6 carry the note "kept for app chat (operator, 2026-12-21)".
+3. 046 S1 stays `not-built`, and its note lists 23.3's two groups. The rows marked `planned | S1` in `crates/delphi-engine/coverage/claude.cov` are exactly the 13 rows of 23.3 (checked on `main` 2026-12-21). The pull request lists any mismatch and does not merge until it is resolved.
+4. `deferred` is a signal to builders and to the orchestrator's slice queue, not a refusal: `delphi forge claim` does not read tracker state (`crates/delphi/src/tracker.rs` `state_unfinished` is used only by the finisher). No check here asserts a claim is refused.
+5. No tracker file in this change has `state: superseded`. The diff touches only this spec, `compiled/` and the tracker files named in items 1 to 3.
+6. `delphi specs compile` is run and committed; `delphi lint --repo .` passes.

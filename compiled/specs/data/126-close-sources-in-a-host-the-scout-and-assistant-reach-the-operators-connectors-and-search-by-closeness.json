@@ -169,12 +169,48 @@
       "line": 374,
       "number": "16",
       "title": "Amendment A3 (APPROVED, 2026-12-19): reviewed grant overlaps (rule 7, AC-A2-8)"
+    },
+    {
+      "level": 2,
+      "line": 402,
+      "number": "17",
+      "title": "Amendment A3, erratum E1 (approved 2026-12-21, revision 3d): Delphi obeys only ratified specs and manifests"
+    },
+    {
+      "level": 3,
+      "line": 433,
+      "number": "17.1",
+      "title": "Verification plan (acceptance)"
+    },
+    {
+      "level": 3,
+      "line": 449,
+      "number": "17.2",
+      "title": "Simpler alternatives considered"
+    },
+    {
+      "level": 2,
+      "line": 472,
+      "number": "18",
+      "title": "Amendment A3, erratum E2 (approved 2026-12-21, revision 2k): the merge or the update is the ratification; no other step"
+    },
+    {
+      "level": 3,
+      "line": 489,
+      "number": "18.1",
+      "title": "Verification plan"
+    },
+    {
+      "level": 3,
+      "line": 503,
+      "number": "18.2",
+      "title": "Simpler alternatives considered"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "d80ebe73be44fbf6eaa925f655ab540cf12be3ae856a7ae6bcdf82b099cf4ef2"
+    "sha256": "6669d05285fa800a966ba01f36b0735f2682f5b6f7a16e2f326b7e603e5f8742"
   },
   "source_status_at_hash": {
     "line": {
@@ -187,7 +223,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "d80ebe73be44fbf6eaa925f655ab540cf12be3ae856a7ae6bcdf82b099cf4ef2",
+    "sha256": "6669d05285fa800a966ba01f36b0735f2682f5b6f7a16e2f326b7e603e5f8742",
     "word": "approved"
   },
   "spec": {
@@ -202,10 +238,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2664,
+      "end": 3021,
       "end_line": 25,
       "line": 25,
-      "start": 2420
+      "start": 2777
     },
     "text": "The operator's goal: **the scout must be able to use the operator's storage, communication and social tools whenever its host has them**, because they are vital research tools. The assistant needs the same reach for email, chat and transcripts."
   }

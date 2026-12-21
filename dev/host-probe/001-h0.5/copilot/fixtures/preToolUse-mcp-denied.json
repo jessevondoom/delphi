@@ -1,0 +1,10 @@
+{
+  "cwd": "<HOME>/projects/work/<worktree>",
+  "sessionId": "<PARENT_SESSION>",
+  "timestamp": 0,
+  "toolArgs": {
+    "query": "probe"
+  },
+  "toolCallId": "<TOOL_CALL_ID>",
+  "toolName": "delphi-search_kb"
+}
