@@ -192,7 +192,7 @@
       "level": 2,
       "line": 472,
       "number": "18",
-      "title": "Amendment A3, erratum E2 (draft, 2026-12-21): the merge or the update is the ratification; no other step"
+      "title": "Amendment A3, erratum E2 (approved 2026-12-21, revision 2k): the merge or the update is the ratification; no other step"
     },
     {
       "level": 3,
@@ -210,7 +210,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "ab6fe52bf71103070faa332c6265c1af0df00a4748da3c51e866e602cb2019e5"
+    "sha256": "6669d05285fa800a966ba01f36b0735f2682f5b6f7a16e2f326b7e603e5f8742"
   },
   "source_status_at_hash": {
     "line": {
@@ -223,7 +223,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "ab6fe52bf71103070faa332c6265c1af0df00a4748da3c51e866e602cb2019e5",
+    "sha256": "6669d05285fa800a966ba01f36b0735f2682f5b6f7a16e2f326b7e603e5f8742",
     "word": "approved"
   },
   "spec": {
@@ -238,10 +238,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2809,
+      "end": 3021,
       "end_line": 25,
       "line": 25,
-      "start": 2565
+      "start": 2777
     },
     "text": "The operator's goal: **the scout must be able to use the operator's storage, communication and social tools whenever its host has them**, because they are vital research tools. The assistant needs the same reach for email, chat and transcripts."
   }
