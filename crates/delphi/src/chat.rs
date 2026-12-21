@@ -1842,18 +1842,36 @@ fn say_checked(s: &str) -> bool {
     }
     // Rust's stdout swallows EBADF, so the write goes to descriptor 1 itself; what it buffered earlier goes out first, in order.
     let mut out = std::io::stdout().lock();
-    out.flush().is_ok() && write_all_fd(1, clean.as_bytes())
+    out.flush().is_ok() && write_all_fd(1, clean.as_bytes(), WRITE_WAIT)
 }
 
-/// Every byte of `bytes` written to `fd`, or `false` on the first error (an unwritable descriptor is an error, not a success).
-fn write_all_fd(fd: i32, mut bytes: &[u8]) -> bool {
+/// The longest a write to a terminal that is not draining may wait in all.
+const WRITE_WAIT: Duration = Duration::from_secs(2);
+
+/// Every byte of `bytes` written to `fd`, or `false` on the first error (an unwritable descriptor is an error, not a success). A
+/// descriptor that would block is waited for with `poll(POLLOUT)` for `wait` in all, then it is an error too: a card that was not
+/// fully written stays unarmed, and the caller is never held for longer.
+fn write_all_fd(fd: i32, mut bytes: &[u8], wait: Duration) -> bool {
+    let deadline = Instant::now() + wait;
     while !bytes.is_empty() {
         // SAFETY: the pointer and length are those of a live slice.
         let n = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
         if n < 0 {
             match std::io::Error::last_os_error().kind() {
-                std::io::ErrorKind::Interrupted => continue,
-                std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(1)),
+                // every retry answers to the one deadline, an interrupted write included
+                std::io::ErrorKind::Interrupted if Instant::now() < deadline => continue,
+                std::io::ErrorKind::WouldBlock => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return false;
+                    }
+                    let mut p = libc::pollfd { fd, events: libc::POLLOUT, revents: 0 };
+                    // SAFETY: `p` is one live pollfd.
+                    unsafe { libc::poll(&mut p, 1, left.as_millis().min(i32::MAX as u128) as i32) };
+                    if p.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+                        return false;
+                    }
+                }
                 _ => return false,
             }
         } else if n == 0 {
@@ -3643,13 +3661,81 @@ mod tests {
     }
 
     #[test]
+    fn a_write_that_would_block_fails_instead_of_waiting() {
+        let mut p = [0; 2];
+        // SAFETY: plain libc calls on a pipe this test opens and closes.
+        unsafe {
+            assert_eq!(libc::pipe(p.as_mut_ptr()), 0);
+            libc::fcntl(p[1], libc::F_SETFL, libc::O_NONBLOCK);
+        }
+        let t = Instant::now();
+        assert!(!write_all_fd(p[1], &vec![b'x'; 4 << 20], Duration::ZERO), "a full non-blocking pipe is not a flushed prompt");
+        assert!(t.elapsed() < Duration::from_secs(5), "and it does not wait");
+        let t = Instant::now();
+        assert!(!write_all_fd(p[1], b"x", Duration::from_millis(150)), "a pipe nobody drains fails after its bounded wait");
+        assert!(t.elapsed() >= Duration::from_millis(100) && t.elapsed() < Duration::from_secs(5));
+        // SAFETY: closing the two ends opened above.
+        unsafe {
+            libc::close(p[0]);
+            libc::close(p[1]);
+        }
+    }
+
+    #[test]
+    fn ordinary_output_under_backpressure_is_delivered_once_the_reader_drains() {
+        use std::io::Read;
+        use std::os::fd::FromRawFd;
+        let mut p = [0; 2];
+        // SAFETY: a pipe this test opens; each end is closed once, by its File or by `close`.
+        let (mut r, w) = unsafe {
+            assert_eq!(libc::pipe(p.as_mut_ptr()), 0);
+            libc::fcntl(p[1], libc::F_SETFL, libc::O_NONBLOCK);
+            (std::fs::File::from_raw_fd(p[0]), p[1])
+        };
+        let text = vec![b'x'; 1 << 20];
+        let want = text.len();
+        let drain = std::thread::spawn(move || {
+            // nothing is read until the writer has filled the pipe and is waiting
+            std::thread::sleep(Duration::from_millis(300));
+            let (mut got, mut buf) = (0, [0u8; 8192]);
+            while got < want {
+                match r.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => got += n,
+                }
+            }
+            got
+        });
+        assert!(write_all_fd(w, &text, WRITE_WAIT), "the writer waits for the pipe to drain and keeps writing");
+        assert_eq!(drain.join().unwrap(), want, "every byte arrived");
+        // SAFETY: closing the write end opened above.
+        unsafe { libc::close(w) };
+    }
+
+    #[test]
+    fn a_pipe_whose_reader_is_gone_fails_at_once() {
+        let mut p = [0; 2];
+        // SAFETY: a pipe this test opens and closes.
+        unsafe {
+            assert_eq!(libc::pipe(p.as_mut_ptr()), 0);
+            libc::fcntl(p[1], libc::F_SETFL, libc::O_NONBLOCK);
+            libc::close(p[0]);
+        }
+        let t = Instant::now();
+        assert!(!write_all_fd(p[1], b"x", WRITE_WAIT));
+        assert!(t.elapsed() < Duration::from_millis(500), "a hung-up descriptor does not wait out the budget");
+        // SAFETY: the write end opened above.
+        unsafe { libc::close(p[1]) };
+    }
+
+    #[test]
     fn a_write_to_an_unwritable_descriptor_is_an_error() {
         use std::os::fd::AsRawFd;
         let ro = std::fs::File::open("/dev/null").unwrap();
-        assert!(!write_all_fd(ro.as_raw_fd(), b"allow? y = allow\n"), "a read-only descriptor takes no write");
-        assert!(!write_all_fd(-1, b"x"), "a closed descriptor takes no write");
+        assert!(!write_all_fd(ro.as_raw_fd(), b"allow? y = allow\n", WRITE_WAIT), "a read-only descriptor takes no write");
+        assert!(!write_all_fd(-1, b"x", WRITE_WAIT), "a closed descriptor takes no write");
         let rw = std::fs::OpenOptions::new().write(true).open("/dev/null").unwrap();
-        assert!(write_all_fd(rw.as_raw_fd(), b"x"));
+        assert!(write_all_fd(rw.as_raw_fd(), b"x", WRITE_WAIT));
     }
 
     #[test]
