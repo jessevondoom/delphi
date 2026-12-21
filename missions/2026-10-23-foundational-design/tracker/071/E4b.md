@@ -1,6 +1,6 @@
 ---
-state: not-built
-date: 2026-11-04
+state: superseded
+date: 2026-12-21
 title: "Gemini CLI: rejects the Claude directory (needs `gemini-extension.json`)"
 ---
 
@@ -11,3 +11,5 @@ The row (line 615, under `Host plugin marketplace and Claude plugin distribution
 | Slice | Content | State |
 | :-- | :-- | :-- |
 | E4b | Gemini CLI: rejects the Claude directory (needs `gemini-extension.json`) | not started |
+
+**2026-12-21, tracker audit:** superseded: spec 110 extends 071 E4a to E4d; `delphi connect gemini` is built. Evidence read on `main` at ee8b93185 (investigator audit, spot-checked by the orchestrator).
