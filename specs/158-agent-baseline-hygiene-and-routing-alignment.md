@@ -161,3 +161,20 @@ These carry open findings from t_0094 and are recorded in the wave 2 brief. A la
    - An optional field, so old readers keep working.
    - Tested on every text kind.
 3. **Other deferred items.** The `writer` `spec-driven-build` grant, the `red-team` and `strategist` turn budgets, `architect` skill trimming, the `tui-design` and `accessibility-audit` coverage of `app/`, orchestrator `plan_making`, the writer floor, and `prefer_wide`. Each is a capability or policy change, not drift.
+
+## 8. Options considered (erratum 158-E1, 2026-12-21; `specs/124` §7)
+
+**Status: draft.** This section adds the record `specs/124` §7 requires of a spec numbered above 124. Spec 158 merged without it, and the repository lint test (`lint::tests::the_options_rule_starts_as_a_warning_and_the_repo_has_no_finding`) fails on `main` because of that. It changes no requirement, slice or test of §3 to §7.
+
+The question is how routing data is kept in line with each role's manifest (§3.1). The same three designs also bound §3.2 and §3.3.
+
+1. **Conventional: fix the drifted rows by hand, and pin them with a fixed-table test.**
+   - Edit the four rows of §3.1 item 2, and add a unit test that lists every role's expected class.
+   - **Test:** the table test passes on the edited data.
+   - **Why not chosen:** the expected classes live in a second hand-written list. The next manifest change drifts from it exactly as the routing data did, so it repeats the defect with a test attached (§5 alternative 1).
+2. **Removes a named constraint ("routing data is a separate file from the manifests"): derive each role's class from its manifest `default_tier` at load, and delete the routing rows.**
+   - **Test:** a selection test that reads only `agents/*/AGENT.md` and checks each role's chosen class, plus the `specs/056` fallback and floor tests.
+   - **Why not chosen for 0.7.6:** the selector's input contract changes. Workspace `model-classes.toml` overrides, floors and plan flags (`specs/056`, `specs/098`) all key on the routing rows, so removing them is a selector redesign with its own migration of homes. That belongs to a later spec if the invariant test of option 3 keeps finding drift.
+3. **By a named method, invariant-based testing (a property checked over the whole registry, not over examples): keep the routing data, and assert the §3.1 rule for every role read from the registry, with actual selection and fallback.**
+   - **Test:** §6, the three S1 rows. They fail naming the role, and they cover roles added later with no test edit.
+   - **Chosen.** It catches the drift at its source (any role, any later manifest change), it leaves the selector contract and homes unchanged, and it is the smallest change that stops the defect recurring.
