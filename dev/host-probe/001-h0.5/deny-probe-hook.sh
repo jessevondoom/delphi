@@ -20,11 +20,15 @@ tool = tool if isinstance(tool, str) else ""
 sub = bool(d.get("agent_id")) and tool.endswith("__list_roles")
 proof = {"hook_event_name": "PreToolUse", "tool_name": tool, "agent_id": "<agent>" if d.get("agent_id") else None,
          "decision": "deny" if sub else "allow"}
-os.makedirs(os.path.dirname(os.environ["OUT"]), exist_ok=True)
-open(os.environ["OUT"], "w").write(json.dumps(proof, indent=1) + "\n")
 if sub:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-          "permissionDecisionReason": "H0.5 probe: a subagent may not call list_roles"}}))
+          "permissionDecisionReason": "H0.5 probe: a subagent may not call list_roles"}}), flush=True)
+# Best effort, and after the deny is out: a failed write never loses the deny.
+try:
+    os.makedirs(os.path.dirname(os.environ["OUT"]), exist_ok=True)
+    open(os.environ["OUT"], "w").write(json.dumps(proof, indent=1) + "\n")
+except Exception:
+    pass
 ')
 unset raw
 [ -n "$dec" ] && printf '%s\n' "$dec"

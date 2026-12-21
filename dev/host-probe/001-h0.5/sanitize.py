@@ -7,6 +7,7 @@ it prints nothing and exits 1, and the caller must drop the capture.
 
 A prompt-bearing key (any depth, any case) keeps only `""` or null. Anything else
 under it, including an object or an array, is replaced whole by "<redacted>".
+A string that looks like JSON (starts with { or [) is parsed and sanitized the same way, or replaced by "<redacted>" if it does not parse.
 """
 import json
 import sys
@@ -29,6 +30,13 @@ def scrub(o):
         return out
     if isinstance(o, list):
         return [scrub(v) for v in o]
+    if isinstance(o, str) and o.lstrip()[:1] in ("{", "["):
+        # A string field that holds JSON (agy's toolCall.args.Arguments) can carry a nested prompt:
+        # parse it and sanitize it recursively, or drop it whole if it does not parse.
+        try:
+            return json.dumps(scrub(json.loads(o)))
+        except Exception:
+            return "<redacted>"
     return o
 
 

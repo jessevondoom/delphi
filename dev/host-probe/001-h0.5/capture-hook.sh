@@ -7,11 +7,9 @@ host="${1:-unknown}"; event="${2:-unknown}"
 # Only Delphi project sessions; everything else is left alone.
 case "$PWD" in */projects/work/delphi*) ;; *) cat >/dev/null; exit 0;; esac
 here=$(cd "$(dirname "$0")" && pwd)
-raw=$(cat)
 # Sanitize BEFORE anything is opened or written. On any failure (not JSON, root not an
 # object) the capture is dropped whole: no stdin, no environment ids are logged.
-clean=$(printf '%s' "$raw" | /usr/bin/python3 "$here/sanitize.py") || exit 0
-unset raw
+clean=$(/usr/bin/python3 "$here/sanitize.py") || exit 0
 out="$HOME/projects/work/delphi-review/2026-12-17/H0.5/$host/raw"
 mkdir -p "$out" 2>/dev/null
 ts=$(/usr/bin/python3 -c 'import time;print(int(time.time()*1000))' 2>/dev/null || date +%s000)

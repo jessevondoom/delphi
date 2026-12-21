@@ -1094,7 +1094,13 @@ fn probe_report_complete() {
                     "fixture {part} for {host} must be an exact host-relative path like fixtures/X.json"
                 );
                 let full = dir.join(host).join(rel);
-                assert!(full.is_file(), "fixture {part} named for {host} is not a regular file");
+                let meta = std::fs::symlink_metadata(&full).unwrap_or_else(|e| panic!("fixture {part} named for {host}: {e}"));
+                assert!(meta.file_type().is_file() && !meta.file_type().is_symlink(), "fixture {part} named for {host} is not a regular file (a symlink is refused)");
+                let mut walk = dir.join(host);
+                for c in rel.parent().into_iter().flat_map(|p| p.components()) {
+                    walk.push(c);
+                    assert!(!std::fs::symlink_metadata(&walk).unwrap().file_type().is_symlink(), "fixture {part} for {host} passes through a symlink");
+                }
                 named.push(part.to_string());
             }
         }
@@ -1227,12 +1233,18 @@ fn probe_sanitizer_redacts_prompts_and_fails_closed() {
     let canary = "H05-CANARY-OPERATOR-PROMPT-C";
     let sample = format!(
         r#"{{"tool_name":"bash","prompt":"{canary}","toolArgs":{{"prompt":"{canary}","n":1}},"a":[{{"lastUserInput":"{canary}"}}],
-        "initialPrompt":{{"parts":["{canary}"]}},"Prompt":["{canary}"],"user_prompt":42,"response":"","keep":"fine"}}"#
+        "initialPrompt":{{"parts":["{canary}"]}},"Prompt":["{canary}"],"user_prompt":42,"response":"","keep":"fine",
+        "toolCall":{{"args":{{"Arguments":"{{\"prompt\":\"{canary}\",\"ok\":1}}","Broken":"{{\"prompt\":\"{canary}","Plain":"{{}}"}}}}}}"#
     );
     let (ok, out) = run(&sample);
     assert!(ok, "a JSON object is sanitized");
     assert!(!out.contains(canary), "a prompt canary survived: {out}");
     let v: Value = serde_json::from_str(&out).unwrap();
+    // A string field that holds JSON is parsed and sanitized; one that does not parse is dropped whole.
+    let nested: Value = serde_json::from_str(v["toolCall"]["args"]["Arguments"].as_str().unwrap()).unwrap();
+    assert_eq!((nested["prompt"].as_str(), nested["ok"].as_i64()), (Some("<redacted>"), Some(1)));
+    assert_eq!(v["toolCall"]["args"]["Broken"], "<redacted>");
+    assert_eq!(v["toolCall"]["args"]["Plain"], "{}");
     assert_eq!(v["prompt"], "<redacted>");
     assert_eq!(v["toolArgs"]["prompt"], "<redacted>");
     assert_eq!(v["a"][0]["lastUserInput"], "<redacted>");
