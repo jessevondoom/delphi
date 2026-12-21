@@ -12,4 +12,4 @@ The row (line 281, under `Benchmarking, context and memory (specs 048, 049, 050;
 | :-- | :-- | :-- | :-- |
 | 049 | CX2 | recoverable compaction (folded into 045 H3) | not started |
 
-**2026-12-21, tracker audit:** superseded: folded into 045 H3 (049 §7: "CX-3 recoverable compaction, folded into 045 H3"). Evidence read on `main` at ee8b93185 (investigator audit, spot-checked by the orchestrator).
+**2026-12-21, tracker audit:** superseded: folded into 045 H3 (049 §7: "CX-3 recoverable compaction, folded into 045 H3"). Evidence read on `main` at ee8b93185 (investigator audit, spot-checked by the orchestrator). 045 H3 is deferred, not dropped (operator, 2026-12-21), so this work is kept there.
