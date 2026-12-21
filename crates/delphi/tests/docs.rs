@@ -1235,7 +1235,7 @@ fn probe_sanitizer_redacts_prompts_and_fails_closed() {
     let sample = format!(
         r#"{{"tool_name":"bash","prompt":"{canary}","toolArgs":{{"prompt":"{canary}","n":1}},"a":[{{"lastUserInput":"{canary}"}}],
         "initialPrompt":{{"parts":["{canary}"]}},"Prompt":["{canary}"],"user_prompt":42,"response":"","keep":"fine",
-        "toolCall":{{"args":{{"Arguments":"{{\"prompt\":\"{canary}\",\"ok\":1}}","Broken":"{{\"prompt\":\"{canary}","Plain":"{{}}","arguments":"{canary} not json","toolArgs":"{{\"a\":NaN}}"}}}}}}"#
+        "toolCall":{{"args":{{"Arguments":"{{\"prompt\":\"{canary}\",\"ok\":1}}","Broken":"{{\"prompt\":\"{canary}","Plain":"{{}}","arguments":"{canary} not json","toolArgs":"{{\"a\":NaN}}","Arguments2":"x","args":"\"{canary}\"","arguments3":1}}}}}}"#
     );
     let (ok, out) = run(&sample);
     assert!(ok, "a JSON object is sanitized");
@@ -1247,6 +1247,7 @@ fn probe_sanitizer_redacts_prompts_and_fails_closed() {
     assert_eq!(v["toolCall"]["args"]["Broken"], "<redacted>");
     assert_eq!(v["toolCall"]["args"]["Plain"], "{}");
     assert_eq!(v["toolCall"]["args"]["arguments"], "<redacted>", "an argument string that is not JSON is dropped whatever its prefix");
+    assert_eq!(v["toolCall"]["args"]["args"], "<redacted>", "an argument string that decodes to a JSON string is dropped, not written back");
     assert_eq!(v["toolCall"]["args"]["toolArgs"], "<redacted>", "a non-finite constant inside an argument string is dropped");
     assert_eq!(v["prompt"], "<redacted>");
     assert_eq!(v["toolArgs"]["prompt"], "<redacted>");
