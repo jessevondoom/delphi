@@ -762,9 +762,9 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
   - This narrows the refusal of specs 009 and 020 and spec 062 §6.3 from "a span at L1 or lower that is not read-only" to "a span at L1 or lower that is offered any tool or auto-approval". **It changes authority:** this rule needs its amendments to those specs and the red-team read before approval.
 - **R5. The crossing from orchestrator to an acting role.** *(The separate dispatch approval is superseded by E7, §24.20.)*
   - A dispatch carries: the role, Delphi-written pointers, the operator's own words, and an objective written by the orchestrator.
-  - If the orchestrator's turn read nothing below the acting threshold, the child starts at the operator's trust, as today.
+  - If the orchestrator's turn read nothing below the acting threshold, the child starts at `min(plan tier, turn ceiling)`, which is the operator's trust, as today, when neither is lower.
   - If it did, the child starts at `min(plan tier, turn ceiling)` (§24.19 rule 4(c)) and is carded exactly when its evaluated plan requires a card (E3-1 as §24.16 item 6 fits it; §24.19 rule 5). Every dispatch is shown to the operator as a line that asks nothing (§24.20.3).
-  - A launch card is answered as any card is (E3-6 as §26 to §28 leave it), and a terminal answer counts as the card does (the operator's words 7). Text the operator did not type, such as a pasted block, a relayed message or a model's output, is never an answer. An answer authorizes the plan's grants and raises no tier.
+  - A launch card is answered as any card is (E3-6 as §26 to §28 leave it), and a terminal answer counts as the card does (the operator's words 7). Text the operator did not type, such as a pasted block, raw relayed text or a model's output, is never an answer. A relay answer counts only where E3-6 accepts one (today none: E3-6 item 1 makes a relay an unsupported client), and then only bound to the card, with charter §5.10's Red step-up. An answer authorizes the plan's grants and raises no tier.
   - The child reads for itself what it needs; its reads are tainted when they happen.
 - **R6. Trust is recorded per turn, not carried for the whole session.**
   - Each turn in a session's history carries its own tier.
@@ -786,7 +786,7 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 - **AC-3.** Retrieval that times out or fails yields a turn with no passages and a notice, never a refusal or a delay past the deadline.
 - **AC-4.** The orchestrator's talk-only turn receives an `L0` passage as labelled data, runs with no tools, and is not refused. A harness offered any tool is still refused at `L1` or lower.
 - **AC-5.** *(Replaced by AC-E7-1, §24.20.4.)* A dispatch from an orchestrator turn that read below the acting threshold starts with no prompt when its evaluated plan needs no card, and otherwise waits for the launch card. The child never starts above `min(plan tier, turn ceiling)`. A dispatch from a turn that read nothing below the threshold starts as today.
-- **AC-A12-5b.** A child launched from a below-threshold turn receives exactly the approved objective and the pointer ids, and nothing else from the turn.
+- **AC-A12-5b.** A child launched from a below-threshold turn receives exactly the objective in its evaluated plan and the pointer ids, and nothing else from the turn.
   - A marker string in the reader's note, or in a source's text, appears in the card's display block under "shown to you, not sent to the child", and in no part of the launch (prompt, objective, pointers, environment, files).
   - *(Adoption and editing withdrawn by E7, §24.20.2 item 4.)* An answer to a launch card that carries a non-empty `edit_hash` is refused, and nothing starts.
 - **AC-A12-5c.** E3-6 item 8's cases pass in the app and in `delphi chat`.
@@ -834,7 +834,7 @@ S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
 
 **P0-2. The dispatch objective carries taint, and there is a gap at `L1`.**
 - (a) Every trigger in R5, AC-4 and AC-5 that says "read `L0`" now reads "read anything below the acting threshold".
-- (b) A dispatch from a turn below the threshold carries, **in its payload**, only the operator's own verbatim words, the Delphi-built objective, and the Delphi-written ids of the below-threshold sources the turn read (E3-2). The orchestrator's or reader's note is **display only**. The card shows it separately, labelled "shown to you, not sent to the child", and it enters the payload only when the operator adopts it in an edit bound by E3-6.
+- (b) A dispatch from a turn below the threshold carries, **in its payload**, only the operator's own verbatim words, the Delphi-built objective, and the Delphi-written ids of the below-threshold sources the turn read (E3-2). The orchestrator's or reader's note is **display only**. The card shows it separately, labelled "shown to you, not sent to the child". It never enters the payload *(adoption withdrawn by E7, §24.20.2 item 4)*.
 - (c) The launch card, and the dispatch line of §24.20.3, show the exact objective the child will receive (the payload, character for character), the child's capability scope from the evaluated plan (E3-1), and the pointer ids. *(The editable objective is withdrawn by E7, §24.20.2 item 4.)*
 - (d) The child's durable writes carry the computed tier of what it read, as today (charter §4.3). *(Superseded by E7, §24.20.2 item 3: no card answer raises the trust of a dispatch.)*
 
@@ -850,8 +850,8 @@ S1 ships alone first. S3 depends on S2. S5 depends on S3 and S4.
 - (c) Session and handoff digests carry the lowest tier of any turn they summarise, and R2 retrieves them at that tier.
 
 **P1-1. Habituation to the card, and Red-tier rules.**
-- (a) Retrieval gives the orchestrator below-threshold matches as pointers. The orchestrator pulls their text only when it decides it needs it, so a turn that used nothing below the threshold dispatches without a card.
-- (b) A launch card for a plan from a turn below the threshold is Red: never eligible for provisional (optimistic) approval (charter §5.9), and an answer by relay needs its step-up (charter §5.10) (E7, §24.20.2 item 5).
+- (a) Retrieval gives the orchestrator below-threshold matches as pointers. The orchestrator pulls their text only when it decides it needs it, so a turn that used nothing below the threshold stays a clean turn. *(Whether a launch is carded is decided only by `decide(plan)`, E3-1; E7, §24.20.2 item 1.)*
+- (b) A launch card for a plan from a turn below the threshold is Red: never eligible for provisional (optimistic) approval (charter §5.9). A relay answer counts only as §24.20.2 item 5 says (E7).
 - (c) The forecast (strategist, `forecast` 2026-12-31) still stands: fewer than 1 in 5 dispatches from a below-threshold turn show a launch card. The tripwire: more than that.
 
 **P1-2. Records must bind the bytes; and the threshold.**
@@ -885,7 +885,7 @@ The operator asked (2026-12-15, verbatim): "last request on 058-A12 — @[advoca
 
 The `advocate` walked through §24.2 to §24.9 as the operator. Every finding below is **simulated, not observed**: it was read from this section, not from a running build. Items 1 and 2 touch authority, so they are **OD-4** and **OD-5**; the rest are presentation only.
 
-1. **(OD-4) Approval only where the child could do what a tainted span may not.** As written, Delphi's core workflow, research followed by a draft, asks for approval every time: scout output is `external_untrusted`, so the orchestrator reads it, then dispatches the `writer`. Proposed: a dispatch from a below-threshold turn needs approval only when the child's scope reaches past what a tainted span may already do, that is, shell, a worktree write, a host-run file or an outbound action (charter §4.3; spec 145). A read-only child, or one whose only writes are taint-marked local notes and drafts, starts without approval, at the tier the orchestrator's turn read, never higher. This keeps P0-2 (the child does not gain trust) and removes the approval from research, review and drafting.
+1. **(OD-4) Approval only where the child could do what a tainted span may not.** *(The list below is the motive, not the test: a launch is carded only when `decide(plan)` says so, E3-1 as §24.16 item 6 fits it; E7, §24.20.2 item 1.)* As written, Delphi's core workflow, research followed by a draft, asks for approval every time: scout output is `external_untrusted`, so the orchestrator reads it, then dispatches the `writer`. Proposed: a dispatch from a below-threshold turn needs approval only when the child's scope reaches past what a tainted span may already do, that is, shell, a worktree write, a host-run file or an outbound action (charter §4.3; spec 145). A read-only child, or one whose only writes are taint-marked local notes and drafts, starts without approval, at the tier the orchestrator's turn read, never higher. This keeps P0-2 (the child does not gain trust) and removes the approval from research, review and drafting.
 2. **(OD-5) The launch card and the dispatch line name sources in words the operator can read** (as E7, §24.20.2 item 7, narrows it). Delphi ids alone ("note 7f3a") cannot be judged. The card and the line show the operator each below-threshold source's title, host or file name, marked untrusted. These labels are shown only to the operator, never put into a model's prompt (R3 is about prompts).
 3. **One key.** The launch card's default action is to allow as shown: `y` at 146 §19's prompt, a single button in the app. *(Editing the objective is withdrawn by E7, §24.20.2 item 4; words answers follow E3-6 item 4 as §27 leaves it.)*
 4. **Waiting is visible, never a silent denial.** A dispatch that waits for approval shows in Chat as a line in the stream ("waiting for your OK to dispatch <role>") and in the Work view. If it times out, the line says so, with a one-click retry. Chat never goes quiet.
@@ -1042,12 +1042,12 @@ E4-S11 builds on E3-S2's verified input path and does not build a second one.
 
 1. **Two types.**
    - **Display:** the reader's note, the readable source names (OD-5), the tiers and the grant set.
-   - **Payload:** the operator's verbatim words, the Delphi-built objective template (E4 item 6), the objective as approved, Delphi-written pointer ids, and the role.
+   - **Payload:** the operator's verbatim words, the Delphi-built objective template (E4 item 6), the objective in the evaluated plan, Delphi-written pointer ids, and the role.
    - Only the payload is put into a launch. The payload builder cannot take a display field (a type-level test).
 2. **What the reader returns.** A note, pointer ids, and one constrained `role` from Delphi's closed list. The role is a suggestion. Delphi computes the plan (E3-1).
 3. *(Withdrawn by E7, §24.20.2 item 4: a launch card offers no adoption and no edit. The note stays display only.)*
 4. The child reads the pointed sources itself (R5). Its reads taint it when they happen.
-5. **This changes `main`.** `talk_only.rs` today fences the note into the child's objective. That stops here. The child keeps every pointer and reads the sources itself, and the operator can adopt the note in one action on the card. This is no capability loss, and on the card path it adds no step.
+5. **This changes `main`.** `talk_only.rs` today fences the note into the child's objective. That stops here. The child keeps every pointer and reads the sources itself. *(Adoption withdrawn by E7, §24.20.2 item 4: the planner writes the objective itself, at the turn's tier.)*
 6. **Tests:** see AC-A12-5b.
 
 ---
@@ -2077,7 +2077,7 @@ Rule 5 is unchanged (OD-E6-5).
 
 ### 24.20 Erratum 058-A12-E7 (draft, 2026-12-21): no separate dispatch approval; the plan is shown, and the launch card covers the one case that asks
 
-**Status: draft.** Requested by the operator on 2026-12-21, verbatim: "yes please follow youe recommendations", answering the architect's recommendation to drop the dispatch approval (after the operator asked: "i don't particularly care how [the orchestrator] dispatches the agents and care far more about quality outcomes and ease of use. why would you say we want dispatch approval?"). Nothing here may be built until the operator approves it. E7 removes one prompt and one way of raising trust, and adds no authority. It still needs the cross-family `red-team` read before approval (AGENTS.md, required reviews).
+**Status: draft.** Requested by the operator on 2026-12-21, verbatim: "yes please follow youe recommendations", answering the architect's recommendation to drop the dispatch approval (after the operator asked: "i don't particularly care how [the orchestrator] dispatches the agents and care far more about quality outcomes and ease of use. why would you say we want dispatch approval?"). Nothing here may be built until the operator approves it. E7 removes one prompt and one way of raising trust, and adds no authority. It still needs the cross-family `red-team` read before approval (AGENTS.md, required reviews). Revision 1a answers read t_0067 (changes; 0 P0, 5 P1, 1 P2): all six fixed.
 
 **The operator's standing principles (verbatim, as relayed):** "if delphi security is more rigid than the CLI tooling we're running in it risks losing the operator entirely and defeating the point of the system since the tools they work in can simply work around us. there's no point in lowering our capabilities if the security is theater only"; and "only ask if the tool would have been blocked i do not want additional operator hassle".
 
@@ -2099,7 +2099,7 @@ Rule 5 is unchanged (OD-E6-5).
 
 #### 24.20.2 Rule changes
 
-1. **R5's approval is replaced** (§24.2, R5, third to fifth bullets). A dispatch from a turn that read below the acting threshold starts at `min(plan tier, turn ceiling)` (§24.19 rule 4(c)). It is carded exactly when `decide(plan)` returns a card (E3-1 as §24.16 item 6 fits it; §24.19 rule 5). There is no separate dispatch approval.
+1. **R5's approval is replaced** (§24.2, R5, second to fifth bullets). Every dispatch starts at `min(plan tier, turn ceiling)` (§24.19 rule 4(c)). For a clean turn that is the operator's trust, as today, when neither is lower. The launcher sets the start tier from the plan (E3-1 item 5), whether or not a card was answered. A dispatch from a turn that read below the acting threshold is carded exactly when `decide(plan)` returns a card (E3-1 as §24.16 item 6 fits it; §24.19 rule 5). No other rule, OD-4 and P1-1(a) included, triggers a card or waives one. There is no separate dispatch approval.
 2. **The three forms of R5 are withdrawn as a dispatch feature.** A launch card is answered as any Red card is, under E3-6 as §26 to §28 leave it: the app's button, the app composer's words, and `tty_confirm` at 146 §19's prompt. There is no separate `Proceed? [Y/n]` prompt, and no words form for a dispatch beyond E3-6 item 4. The intent of the operator's words 7 holds: a terminal answer counts as the card does.
 3. **No card answer raises a tier.** The answer authorizes the exact evaluated plan (E3-6 item 5), and the child starts at the tier of item 1. This replaces:
    - R5's "the operator's yes starts the child at the operator's trust";
@@ -2109,12 +2109,17 @@ Rule 5 is unchanged (OD-E6-5).
    - The editing sentence of P0-2(c) and E3-2 item 3 (adoption) are withdrawn.
    - The card still shows the exact objective the child receives, the scope from the evaluated plan, and the pointer ids. The first sentence of P0-2(c) stands.
    - E3-5 and the token's `edit_hash` field stay, carried as none for a launch card, so E3-S2's token format is unchanged.
-   - E3-2 item 1 stands: the reader's note is never in the payload.
-5. **The launch card stays Red** when its plan comes from a turn below the threshold (P1-1(b), reworded). It is never provisionally approved, takes no "similar" or "this session" answer, and an answer by relay needs its step-up (charter §5.9, §5.10).
+   - E3-2 item 1 stands, with "the objective as approved" read as "the objective in the evaluated plan": the reader's note is never in the payload. P0-2(b) and E3-2 item 5 lose their adoption sentences, and AC-A12-5b's first line reads the same way.
+5. **The launch card stays Red** when its plan comes from a turn below the threshold (P1-1(b), reworded). It is never provisionally approved (charter §5.9) and takes no "similar" or "this session" answer. Raw relayed text is inert. A relay answer counts only where E3-6 accepts one (today none: E3-6 item 1), and then only bound to the card, with charter §5.10's Red step-up.
 6. **P1-1(c)'s forecast now counts launch cards:** fewer than 1 in 5 dispatches from a below-threshold turn shows one. The tripwire is unchanged.
 7. **OD-5 (§24.10 item 2) is narrowed to display.** Readable source names appear on the launch card and on the dispatch line (§24.20.3), marked untrusted, and never in a model's prompt.
 8. **§24.10 items 3 and 4 apply to the launch card:** one key or one click, waiting shown in the stream, and a timeout shown with a retry. Item 3's "editing the objective" is withdrawn. Its "yes" and "go" follow E3-6 item 4 as §27 leaves it.
 9. **E2 rule 1 item 2 (§24.13)** now reads "becomes a dispatch under R5 as E7 (§24.20) leaves it".
+10. **A launch that doesn't happen fails closed, and says so.**
+    - These cases each end the same way: a deny; a timeout; an invalid, stale or unsupported answer; and a valid allow whose plan then can't launch (the tier gate of §24.18's shipped mode, OD-E7-2, or a changed plan hash).
+    - That way is: a line in the stream giving the reason in Delphi's words, no child, and no effect.
+    - There is no fallback to `L5` or to any other tier, and no automatic retry that changes the plan or its ceiling. An explicit retry evaluates a new plan from the current turn.
+    - Before showing a card, Delphi checks that the plan can launch at its start tier. If it can't, Delphi shows the refusal line instead of a card that can't work.
 
 #### 24.20.3 What the operator sees
 
@@ -2125,28 +2130,39 @@ Rule 5 is unchanged (OD-E6-5).
 
   The row expands to the full objective and the pointer ids. It waits for nothing.
   - **Display only.** The client renders the row from Delphi's records. It is not a conversation turn. It enters no model's request, digest, summary or compaction.
-  - **Names are shown as data.** A readable name comes from the material itself. It is shown inside Delphi's fixed layout as quoted data, so a name that imitates Delphi's text can't change the layout (as with E4 item 12).
+  - **Names are inert text.** A readable name comes from the material itself, so it is rendered as plain text and never as markup, in the app and in `delphi chat`:
+    - on one line, cut at 120 characters with an ellipsis;
+    - inside Delphi's fixed layout, after Delphi's own "untrusted" mark;
+    - with newlines, control characters, terminal escape sequences, bidirectional overrides and zero-width characters shown as visible escapes (`\n`, `\u202e`), never interpreted.
+
+    A name can't add a line, change the layout, recolour text or look like Delphi's own text (as with E4 item 12).
 - **The launch card, only when the plan needs one.** It shows the same fields, plus the grants that need the card and why (for example "shell: asked after untrusted reads, as the tool would ask"). It takes one `y` at 146 §19's prompt, or one click in the app.
 - **Nothing else.** There is no separate prompt and no editing step.
 
 #### 24.20.4 Acceptance criteria
 
 - **AC-5 is replaced by AC-E7-1.**
-- **AC-E7-1 (one ask, from the plan).** After a turn admits `L0` material, in the app and in `delphi chat`:
-  - a dispatch whose evaluated plan returns `NoCard` starts with no prompt and no card, at the turn's ceiling;
-  - the same dispatch with one grant added from outside the parity table shows a Red launch card, and does not start without an E3-6 answer;
-  - after a yes, the child's recorded start tier equals `min(plan tier, turn ceiling)`, not `L5`;
-  - `delphi chat` prints no `Proceed? [Y/n]` line for either dispatch.
+- **AC-E7-1 (one ask, from the plan).** After a turn admits material at `L0`, at `L1` and at `L2`, in the app and in `delphi chat`:
+  - a dispatch whose evaluated plan returns `NoCard` starts with no prompt and no card, at `min(plan tier, turn ceiling)`;
+  - the same dispatch with one grant added from outside the parity table shows a Red launch card, and does not start without a valid allow;
+  - after a valid allow, the child's recorded start tier equals `min(plan tier, turn ceiling)`, not `L5`;
+  - a plan whose tier is below the turn's ceiling starts at the plan's tier, with and without a card;
+  - on a clean turn, the child starts at `min(plan tier, turn ceiling)`, which is `L5` when both are `L5`;
+  - `delphi chat` prints no `Proceed? [Y/n]` line for any dispatch.
 
-  Tests: `ac_e7_1_nocard_plan_starts_without_prompt`, `ac_e7_1_off_list_grant_waits_for_launch_card`, `ac_e7_1_yes_does_not_raise_start_tier`, and the chat-line test `ac_e7_1_delphi_chat_prints_no_proceed_prompt`.
-- **AC-E7-2 (the line is display only).** A dispatch from a turn that read a source titled with a marker string shows the line, with the marker inside the quoted name and the "untrusted" mark. The marker is absent from the planner's next request, the child's payload, the session digest and a compaction. Test: `ac_e7_2_dispatch_line_is_display_only`.
+  Tests: `ac_e7_1_nocard_plan_starts_without_prompt`, `ac_e7_1_off_list_grant_waits_for_launch_card`, `ac_e7_1_yes_does_not_raise_start_tier`, `ac_e7_1_start_tier_is_min_on_both_branches`, and the chat-line test `ac_e7_1_delphi_chat_prints_no_proceed_prompt`.
+- **AC-E7-2 (the line is display only).** A dispatch from a turn that read a source titled with a marker string shows the line, with the marker inside the quoted name and the "untrusted" mark. The marker is absent from the planner's next request, the child's payload, the session digest and a compaction, before and after a daemon restart and a session reload.
+  - Hostile names render as one inert line in both clients, with every case shown as visible escapes: a newline followed by a Delphi-looking line, a terminal colour or OSC escape, a bidirectional override and a zero-width character. A 500-character name is cut at 120.
+
+  Tests: `ac_e7_2_dispatch_line_is_display_only`, `ac_e7_2_adversarial_names_render_inert`.
+- **AC-E7-4 (no launch fails closed).** Each of these ends with a line giving the reason, no child, no `begun` record and no effect: a deny; a timeout; an answer with a stale plan hash; a pasted or raw relayed "yes"; and a valid allow followed by a tier-gate refusal (a fixture). None falls back to another tier or retries by itself. An explicit retry evaluates a new plan with a new plan hash. A plan that can't launch at its start tier shows the refusal line and no card. Tests: `ac_e7_4_no_launch_fails_closed`, `ac_e7_4_unlaunchable_plan_shows_no_card`.
 - **AC-E7-3 (the card names its sources).** A launch card shows each below-threshold source's readable name, marked untrusted, plus the grants that caused the card. It offers no edit and no adoption. Test: `ac_e7_3_launch_card_names_sources_and_grants`.
 - **AC-A12-5b, narrowed.** Its first bullet stands, with "the card's display block" read as the card's or the line's display. Its second to fourth bullets (adoption, edit removal, edit-hash mismatch) are replaced by one: an answer to a launch card that carries a non-empty `edit_hash` is refused, and nothing starts. Test: `ac_a12_5b_launch_card_refuses_edit`.
 - **AC-A12-8 (iii)** stands unchanged. It already asks for approval only "when its evaluated plan requires approval".
 
 #### 24.20.5 What changes in the build plan
 
-- **A12-S5 part 2 becomes:** the dispatch line, the readable names on the launch card, and the waiting line with timeout and retry for that card, unless part 1's card already shows them. Also AC-E7-1 to AC-E7-3 and the AC-A12-5b change. **About 1 to 2 h**, after E3-S2 (card answers) and E3-S3 (the display type the line uses).
+- **A12-S5 part 2 becomes:** the dispatch line, the readable names on the launch card, and the waiting line with timeout and retry for that card, unless part 1's card already shows them. Also the refusal line of §24.20.2 item 10, AC-E7-1 to AC-E7-4, inert name rendering, and the AC-A12-5b change. **About 2 to 3 h**, after E3-S2 (card answers) and E3-S3 (the display type the line uses).
 - **#1259 is closed, not reworked.** The 1 to 2 h added in §24.14's E3 total for reworking it is dropped.
 - **E3-S3 drops bound adoption**, about 0.5 h less.
 - **Saved against part 2 as written:** about 3 to 5 h. This is the architect's estimate, not measured.
@@ -2154,8 +2170,9 @@ Rule 5 is unchanged (OD-E6-5).
 #### 24.20.6 Not changed
 
 - E3-1, including `decide(plan)`, the parity table, plan binding and the launcher.
-- E3-2 item 1 and E3-2 items 4 to 6.
-- E3-5, and E3-6 as §26 to §28 leave it, with every refusal of a pasted, relayed, piped or model-written answer.
+- E3-2 items 4 and 6 (items 1 and 5 as §24.20.2 item 4 corrects them).
+- E3-5, and E3-6 as §26 to §28 leave it, with every refusal of a pasted, raw relayed, piped or model-written answer.
+- **Spend.** E7 changes no spend limit. R5's approval was never a spend control: since OD-4, a child whose plan needs no card already started without asking. The host has no combined-spend prompt either: Claude Code starts parallel subagents without asking and without a combined-cost question, and its limits are the account's usage limits. Delphi's existing limits stay: at most 3 dispatches per reader answer (A12-S5 part 1) and the mission budget. A Delphi-wide spend cap is spec 104-A1's work (not built), not E7's.
 - E4, including items 7 and 18; E5; E6, all rules; A13 to A16.
 - R3, R4 as E2 changes it, R6, R7.
 - §24.10 items 1 and 5 to 8.
@@ -2171,7 +2188,7 @@ Rule 5 is unchanged (OD-E6-5).
 | # | Question | Recommended |
 | :-- | :-- | :-- |
 | OD-E7-1 | Approve E7 with a Council, or waive the Council (GOVERNANCE §1.3) | waive, with the cross-family `red-team` read: E7 removes a prompt and a trust raise and widens nothing |
-| OD-E7-2 | Under E6 rule 4(c), a tool-holding child launched from a turn at L1 or lower (a `builder` after a `scout` read at `L0`) starts at L1 or lower. §24.18's shipped mode refuses it at launch until A12-S5.4b. Part 1 as built started a carded child at `L5` on yes (tracker). This follows from E6, not from E7 | not decided in E7. Check `main` after #1384; if research followed by a build is refused, a separate erratum decides it |
+| OD-E7-2 | Under E6 rule 4(c), a tool-holding child launched from a turn at L1 or lower (a `builder` after a `scout` read at `L0`) starts at L1 or lower. §24.18's shipped mode refuses it at launch until A12-S5.4b. Part 1 as built started a carded child at `L5` on yes (tracker). This follows from E6, not from E7 | not decided in E7. **What ships:** E6's rule as written. Such a child gets §24.20.2 item 10's refusal line, before any card, and does not start; a read-only or notes-only child still starts. Check `main` after #1384; if research followed by a build should start sooner than A12-S5.4b, a separate erratum decides it |
 
 #### 24.20.9 Not verified
 
@@ -2179,6 +2196,8 @@ Rule 5 is unchanged (OD-E6-5).
 - Whether part 1's Red `dispatch_agent` card is E3-1's launch card or a separate card.
 - Whether part 1's card already shows waiting and timeout.
 - That no other text still assumes the dispatch approval. The scribe's full-text search of `specs/` (for `Proceed? [Y/n]`, editable objective, adoption and dispatch approval) found two more places: §25 (A13), now marked, and §24.15 E4's `tty_key` line, left as history because §26 already withdrew `tty_key`. 058 §24 to §28 and the tracker were also read by eye. §24.17, specs 146, 020 and 145, and the code were not checked.
+- That Claude Code asks nothing about combined spend when it starts parallel subagents: the architect's knowledge, not tested in this session.
+- The cap of 3 dispatches per reader answer and the mission-budget reservation: read from the A12-S5 tracker, not the code.
 - Hours: the architect's estimates.
 - The forecast of item 6: untested, as §24.14 E3-1 item 6 says.
 
