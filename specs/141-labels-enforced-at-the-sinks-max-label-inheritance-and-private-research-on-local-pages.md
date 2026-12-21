@@ -326,3 +326,33 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 | live and manual criteria need dated tracker entries | P2 | §4 |
 
 **Not adopted:** nothing on this spec was rejected.
+
+## 10. Erratum 141-E1 (draft, 2026-12-21): a topic's title and slug keep their origin's label
+
+**Status: draft.** This erratum was found while building slice F (#1405). Five red-team rounds there reopened the same leaks under `private_to_models = "deny"`; the findings are in Copilot's read of #1405 at `fefe77e81` (agent `3d8e5cae-64c8-4c27-b317-f1804b00cfea`). The cause is a gap in this spec. §2.2 recomputes a page's label from its *current* material at each build, and §2.1 item 5 says the label covers the title and slug. Nothing keeps a topic's *origin* attached to the title and slug it gave the topic. So a rebuild whose material no longer holds the private record (under `deny`, or after the record is dropped) gives a title that still states the private question an unmarked label. That title then reaches a writer's brief, an export or a replay log as if it were public. This erratum adds one rule, and the places that must read it.
+
+1. **Origin label.** When a topic is made (§2.6 item 1, `library_topics.rs:449`), the daemon records its **origin label**: the label of what the topic's title, slug and question were derived from (a research record, a seed span or a claim). It is kept in the daemon's own topic record, never read from a page's frontmatter (§2.1 item 3), and carries the same fingerprint as any label (§2.1 item 4).
+2. **Sticky.** The origin label is never lowered by a rebuild, a new body of evidence or a change of `private_to_models`. It changes only when the operator lowers a mark of the origin item itself (§2.1 item 3: `delphi handling relabel` after the operator's own source or handling command), and then it is recomputed from that item alone. A topic whose origin cannot be read has every mark (§2.1 item 4).
+3. **Joined everywhere the title or slug goes.** The label of a page, and of anything that carries its title, slug or question, is the join of its material's label (§2.2) **and** its topic's origin label. That covers:
+   - the page's sidecar `label`, and the sink check of §2.2 ("read at the sink"), which recomputes both parts;
+   - the classification of a **model-facing brief** (a writer's brief, a fallback outline's lead, a seat's evidence), where under `deny` or `allow` a title, slug, question or lead that carries a mark those values exclude is replaced by a neutral placeholder in what the model receives and kept unchanged in the local seed and page;
+   - the **replay log** of failed drafts: an entry is logged `private_brief: false` only when the brief's full classification, origin label included, is established unmarked; otherwise it is logged private, and the replay gate rejects it under `deny`.
+4. **What does not change.** Under the default `all`, nothing new is withheld from a model (§2.4 item 2). The origin label only adds marks to labels that §2.4's sinks already read; it removes no mark and adds no prompt to the operator.
+
+### 10.1 Acceptance criteria (slice F carries them)
+
+- **AC-141-E1-1** (`title_origin_survives_rebuild`): a topic made from a private research record keeps `library_private` on its page label after a rebuild whose material no longer holds that record, and the page-export sink refuses it.
+- **AC-141-E1-2** (`deny_masks_title_on_every_rebuild`): under `deny`, the writer's brief receives a neutral placeholder for that title and slug on the first and on the second rebuild; the local page keeps the original.
+- **AC-141-E1-3** (`fallback_lead_carries_origin`): with a private-question canary and only public source material, the fallback outline's lead in the model-facing outline does not contain the canary; the local seed does.
+- **AC-141-E1-4** (`replay_reads_origin`): a real failed-draft log entry, passed through the production replay decision under `deny`, is rejected when the brief's title has a private origin, with a validator spy showing no validator call; an eligible control with a public origin is accepted.
+- **AC-141-E1-5** (`origin_lowered_only_by_operator`): changing `private_to_models` or rebuilding never lowers an origin label; the operator's lowering of the origin item's own mark, followed by `delphi handling relabel`, does.
+
+### 10.2 Options considered
+
+1. **Conventional: patch each place that recomputes the title's privacy.** That is what rounds 1 to 5 did. Each patch was tested where it was made, and the next read found another path. Rejected: it does not converge, because the derived places can keep growing.
+2. **Removes a named constraint ("a page's label comes only from its current material"): a durable origin label on the topic, joined wherever its title goes.** Tested by AC-141-E1-1 to 5. **Chosen.** One stored fact, read at every place that carries the title, closes the class.
+3. **By a named method (taint tracking: mark each string with its source as it flows): a tainted-string type for titles, slugs and questions, checked at each sink.** Tested by a type-level test that a sink cannot accept an untainted title. Not chosen for 0.7.6: it changes the type of every function that carries a title. Option 2 gives the same guarantee at the points the spec already names.
+
+### 10.3 Verification plan
+
+AC-141-E1-1 to 5 run in slice F's tests (`cargo test -p delphi-engine library_topics`, the replay tests in `library_page_validate`, and `topic_seed`). The red-team read of #1405 is re-run against this rule, and it must name the three P0s of its round 5 as closed.
