@@ -447,7 +447,7 @@ pub fn cli(home: &Path, ws_dir: &Path, args: &[String]) -> i32 {
     let net = transport.as_ref().map(|t| Net { transport: t, resolve: &resolve });
     let outcome = run(&mut crate::setup::TerminalUi { auto: !tty }, &crate::setup::RealEnv, net.as_ref(), &o);
     if outcome.is_ok() {
-        println!("  models: {}", crate::handling_cmd::private_to_models_line(crate::handling_cmd::private_to_models_in(ws_dir)));
+        println!("  models: {}", crate::handling_cmd::private_to_models_notice(ws_dir));
     }
     match outcome {
         Ok(out) if out.engine.is_some() && out.search_ok != Some(false) && out.fetch_ok != Some(false) => 0,

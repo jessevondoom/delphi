@@ -667,6 +667,9 @@ pub fn navigation(slug: &str, title: &str, topics: &[(String, String)]) -> (Opti
     (hatnote, see_also)
 }
 
+/// The title every model is given in place of a private topic's own (`specs/141` §2.6 item 6) when `[library] private_to_models` is not `all`.
+pub const PRIVATE_TOPIC_TITLE: &str = "A private research topic";
+
 /// What a topic brief says of the draft's research prose (`specs/144` §2.1 item 3).
 pub const OUTLINE_NOTE: &str = "The DRAFT TO EXPAND is an outline: use its structure and its order. Its markers name the RECORDS above each block rests on. A block with no marker rests on no record: it supports nothing; leave it out, or cite the records that say the same.";
 
@@ -1312,7 +1315,13 @@ impl Library {
         let strip = self.private_to_models != delphi_adapter::config::PrivateToModels::All;
         let seed_w = if strip { r.seed.without_private() } else { r.seed.clone() };
         let private_labels: BTreeSet<String> = r.seed.private_labels.iter().chain(r.gathered.private_labels.iter()).cloned().collect();
-        let Ok(draft) = crate::topic_seed::seed_page(&title, &seed_w, r.held) else {
+        // `specs/141` §2.6 item 6: a topic made from private research has a private title, slug and query, and the title reaches the
+        // writer's brief, the validator and the page's links. Under a setting that is not `all` every model is given `PRIVATE_TOPIC_TITLE`
+        // instead; the page is stored under the topic's own title, which only the local view shows. A topic whose privacy cannot be
+        // read is private.
+        let hidden = strip && self.topic_is_private(&side);
+        let title_w = if hidden { PRIVATE_TOPIC_TITLE.to_string() } else { title.clone() };
+        let Ok(draft) = crate::topic_seed::seed_page(&title_w, &seed_w, r.held) else {
             return self.topic_seed_build(seed_req);
         };
         // The writer's records: the seed's spans first, then what the search found that the seed does not hold, the seed's claims and
@@ -1345,8 +1354,10 @@ impl Library {
             return self.topic_keep_seed(&seed_req, &side, &format!("{NOT_ADMITTED}: {e}"));
         }
         self.count_page(r.now);
-        let topics: Vec<(String, String)> = self.topic_sides().into_iter().filter(|(s, _)| s != r.slug).map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect();
-        let mut brief = topic_brief(&title, &g, r.settings.long_max_tokens, &topics, &outline);
+        // Another topic's title and slug reach the writer as `TOPICS` and the validator as a hatnote: a private topic's never do under a
+        // setting that is not `all`.
+        let topics: Vec<(String, String)> = self.topic_sides().into_iter().filter(|(s, v)| s != r.slug && !(strip && self.topic_is_private(v))).map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect();
+        let mut brief = topic_brief(&title_w, &g, r.settings.long_max_tokens, &topics, &outline);
         if may_take_title(&side) {
             brief.push_str(TITLE_HINT);
         }
@@ -1355,10 +1366,17 @@ impl Library {
                 // The closing comment is read from this first draft only (§2.3 item 7): a rewrite's is taken off and ignored.
                 let (body, proposal) = page_meta::extract(&d);
                 // `specs/144` §2.2, §2.3: the closed marker rule, every unit judged, pinpoints; code writes the hatnote and navigation.
-                let (hatnote, see_also) = navigation(r.slug, &title, &topics);
+                let (hatnote, see_also) = navigation(r.slug, &title_w, &topics);
                 let t = super::page_validate::TopicPage { gathered: &g, hatnote, see_also };
-                match lib.build_topic_page_checked(&title, &clean_draft(&body, r.settings.long_max_tokens), r.style, if strip { Scope::External } else { SCOPE }, validator, writer, ledger, &t).await {
-                    Ok(c) if c.verdict.outcome != Outcome::ClaimsOnly => (c, proposal),
+                match lib.build_topic_page_checked(&title_w, &clean_draft(&body, r.settings.long_max_tokens), r.style, if strip { Scope::External } else { SCOPE }, validator, writer, ledger, &t).await {
+                    Ok(mut c) if c.verdict.outcome != Outcome::ClaimsOnly => {
+                        if hidden {
+                            // The page is the operator's, read locally: its heading is the topic's own title.
+                            c.page.markdown = c.page.markdown.replacen(&format!("# {PRIVATE_TOPIC_TITLE}"), &format!("# {title}"), 1);
+                            c.page.topic = title.clone();
+                        }
+                        (c, proposal)
+                    }
                     Ok(c) => return self.topic_keep_seed(&seed_req, &side, &format!("the writer's page did not pass its check: {}", c.verdict.reason.as_deref().unwrap_or("no reason given"))),
                     Err(e) => return self.topic_keep_seed(&seed_req, &side, &format!("the writer's page could not be checked: {e}")),
                 }
@@ -1377,6 +1395,18 @@ impl Library {
             "validator_model": (!checked.verdict.model.is_empty()).then(|| checked.verdict.model.clone()),
         });
         lib.topic_store(r.slug, side, &g, checked, proposal.as_ref(), r.now, r.settings, &r.gaps, None, Some(built_with))
+    }
+
+    /// Whether the topic `side` follows research that is not public, so that its title, slug and query come from a private question.
+    /// A topic made by the operator follows none and is public. A followed record that cannot be read, or a library with no workspace
+    /// to read it in, makes the topic private (fail closed).
+    pub fn topic_is_private(&self, side: &Value) -> bool {
+        let followed: Vec<&str> = side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if followed.is_empty() {
+            return false;
+        }
+        let Some(ws) = self.workspace() else { return true };
+        followed.iter().any(|tid| crate::research_record::find(ws, tid).and_then(|t| t.read().ok()).is_none_or(|rec| rec["private"] != false))
     }
 
     /// Take from `g` what `[library] private_to_models` keeps from a written page's writer when it is not `all` (`specs/141` §2.6 item 6):

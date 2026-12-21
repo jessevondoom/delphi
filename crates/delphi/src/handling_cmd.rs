@@ -75,9 +75,31 @@ pub fn private_to_models_line(mode: delphi_adapter::config::PrivateToModels) -> 
     }
 }
 
-/// The value in effect for the workspace whose directory is `ws_dir`: its `config.toml`, else the shipped default (`all`).
+/// The value in effect for the workspace whose directory is `ws_dir`, for a caller that must act on it: its `config.toml`, else the
+/// shipped default (`all`) only when the key is validly absent. A config that is unreadable, does not parse, or holds a bad value is
+/// read as `deny` (a stricter setting is never a wider send); [`private_to_models_state`] says which of these it was.
+#[cfg(test)]
 pub fn private_to_models_in(ws_dir: &Path) -> delphi_adapter::config::PrivateToModels {
-    delphi_adapter::config::PrivateToModels::read(&std::fs::read_to_string(ws_dir.join("config.toml")).unwrap_or_default())
+    private_to_models_state(ws_dir).unwrap_or(delphi_adapter::config::PrivateToModels::Deny)
+}
+
+/// The value in effect, or why it cannot be verified: a missing `config.toml` is the shipped default; one that cannot be read (any other
+/// I/O error), does not parse, has a `[library]` that is not a table or holds a bad value is an `Err` naming the problem.
+pub fn private_to_models_state(ws_dir: &Path) -> Result<delphi_adapter::config::PrivateToModels, String> {
+    match std::fs::read_to_string(ws_dir.join("config.toml")) {
+        Ok(text) => delphi_adapter::config::PrivateToModels::read_checked(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(delphi_adapter::config::PrivateToModels::default()),
+        Err(e) => Err(format!("config.toml could not be read ({})", e.kind())),
+    }
+}
+
+/// The plain line the three commands print for the workspace at `ws_dir`: the value in effect, or, when it cannot be verified, that
+/// fact (never a mode), what is done meanwhile, and how to fix it.
+pub fn private_to_models_notice(ws_dir: &Path) -> String {
+    match private_to_models_state(ws_dir) {
+        Ok(mode) => private_to_models_line(mode),
+        Err(why) => format!("private_to_models: not verified ({why}); until it is fixed no private entry enters a model prompt, as under `deny`; set `[library] private_to_models` to \"all\", \"deny\" or \"allow\" in the workspace's config.toml"),
+    }
 }
 
 /// The one line `delphi kb health` adds when written topic pages leave private material out (`specs/141` §2.6 item 6); `None` under `all`.
@@ -101,7 +123,10 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path) -> i32 {
                 if json {
                     let mut v = r.to_json();
                     v["planned_with"] = serde_json::json!({"queries": planned_with, "runs": runs});
-                    v["private_to_models"] = serde_json::json!(private_to_models_in(ws_dir).as_str());
+                    v["private_to_models"] = match private_to_models_state(ws_dir) {
+                        Ok(m) => serde_json::json!({"state": "effective", "mode": m.as_str()}),
+                        Err(why) => serde_json::json!({"state": "unverified", "mode": null, "reason": why}),
+                    };
                     println!("{v}");
                 } else {
                     println!("handling (what would be labelled if the rules ran now; nothing was changed):");
@@ -112,7 +137,7 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path) -> i32 {
                         println!("  the record {} cannot be read", bad.display());
                     }
                     println!("  {}", planned_with_line(planned_with, runs));
-                    println!("  {}", private_to_models_line(private_to_models_in(ws_dir)));
+                    println!("  {}", private_to_models_notice(ws_dir));
                 }
                 0
             }
@@ -576,10 +601,19 @@ mod tests {
         // the kb health line only appears when pages leave private material out
         assert!(private_pages_line(M::All).is_none());
         assert!(private_pages_line(M::Deny).unwrap().contains("[library] private_to_models"));
-        // all three commands print the line
+        // all three commands print the notice (their stdout is asserted in `tests/private_to_models_lines.rs`)
         for src in [include_str!("main.rs"), include_str!("research_setup_cmd.rs")] {
-            assert!(src.contains("private_to_models_line("));
+            assert!(src.contains("private_to_models_notice("));
         }
         assert!(include_str!("handling_cmd.rs").contains("\"private_to_models\""));
+        // a policy that cannot be verified is not a mode
+        std::fs::write(ws.join("config.toml"), "library = \"deny\"\n").unwrap();
+        assert!(private_to_models_state(&ws).is_err());
+        assert_eq!(private_to_models_in(&ws), M::Deny);
+        let n = private_to_models_notice(&ws);
+        assert!(n.contains("not verified") && !n.contains("private_to_models = all"), "{n}");
+        std::fs::remove_file(ws.join("config.toml")).unwrap();
+        std::fs::create_dir(ws.join("config.toml")).unwrap();
+        assert!(private_to_models_state(&ws).is_err(), "a config that cannot be read is not a missing one");
     }
 }

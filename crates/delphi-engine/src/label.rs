@@ -626,6 +626,23 @@ impl<'a> Labeller<'a> {
         if let Some(topic) = crate::evidence_pack::topic_of_path(p) {
             return crate::evidence_pack::label_of(self, topic);
         }
+        // The index's private research (`specs/141` §2.6 item 3): the path names the record or claim it stands for, and the label is that
+        // item's own, computed now. A path under the prefix that names neither, or no id, reads as every mark.
+        if let Some(rest) = p.strip_prefix(crate::research_index::PRIVATE_PREFIX) {
+            let mut parts = rest.split('/');
+            let (kind, id) = (parts.next().unwrap_or(""), parts.next().unwrap_or("").trim_end_matches(".json"));
+            return match kind {
+                "topics" if !id.is_empty() => {
+                    let f = self.research_record(id);
+                    // The index lists a private record apart: it is at least private, whatever its record now says.
+                    let mut label = f.label;
+                    label.add(Mark::LibraryPrivate, &format!("research/topics/{id}"));
+                    Facts { label, line: f.line }
+                }
+                "claims" if !id.is_empty() => self.claim(id),
+                _ => Facts { label: Label::every(p), line: format!("{p}=unknown") },
+            };
+        }
         if let Some(rest) = p.strip_prefix("research/topics/") {
             return self.research_record(rest.split('/').next().unwrap_or(""));
         }

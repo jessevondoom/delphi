@@ -1656,15 +1656,23 @@ impl PrivateToModels {
         }
     }
 
-    /// The setting as `config.toml` says it, for a reader that has only the file. A file that cannot be parsed or has no
-    /// `[library] private_to_models` gives the default, `all`; a value that is not one of the three is read as `deny`, so a typo never
-    /// widens what a model is sent (the config parser refuses it on load).
-    pub fn read(config_toml: &str) -> PrivateToModels {
-        let Ok(v) = toml::from_str::<toml::Value>(config_toml) else { return PrivateToModels::default() };
-        match v.get("library").and_then(|l| l.get("private_to_models")) {
-            None => PrivateToModels::default(),
-            Some(x) => x.as_str().and_then(PrivateToModels::parse).unwrap_or(PrivateToModels::Deny),
+    /// The setting as `config.toml` says it, for a reader that has only the file: `Ok(all)` only when `[library] private_to_models` is
+    /// validly absent (an empty file, no `[library]`, or `[library]` without the key). A file that cannot be parsed, a `[library]` that is
+    /// not a table, and a value that is not one of the three are `Err`, saying why; the config parser refuses them on load.
+    pub fn read_checked(config_toml: &str) -> Result<PrivateToModels, String> {
+        let v = toml::from_str::<toml::Value>(config_toml).map_err(|_| "config.toml does not parse".to_string())?;
+        let Some(lib) = v.get("library") else { return Ok(PrivateToModels::default()) };
+        let Some(lib) = lib.as_table() else { return Err("`[library]` in config.toml is not a table".into()) };
+        match lib.get("private_to_models") {
+            None => Ok(PrivateToModels::default()),
+            Some(x) => x.as_str().and_then(PrivateToModels::parse).ok_or_else(|| "`[library] private_to_models` is not one of all, deny, allow".to_string()),
         }
+    }
+
+    /// [`PrivateToModels::read_checked`] for a reader that must act: what cannot be read is read as `deny`, so a typo, a broken file or a
+    /// wrong type never widens what a model is sent.
+    pub fn read(config_toml: &str) -> PrivateToModels {
+        PrivateToModels::read_checked(config_toml).unwrap_or(PrivateToModels::Deny)
     }
 
     /// The one plain line `delphi init`, `delphi research setup` and `delphi handling status` print (`specs/141` §2.4 item 2).
@@ -3357,6 +3365,12 @@ tools = { search = "read", note = "draft", send = "write" }
         assert_eq!(PrivateToModels::read("[library]\nprivate_to_models = \"allow\"\n"), PrivateToModels::Allow);
         assert_eq!(PrivateToModels::read("[library]\nprivate_to_models = \"all\"\n"), PrivateToModels::All);
         assert_eq!(PrivateToModels::read("[library]\nprivate_to_models = \"maybe\"\n"), PrivateToModels::Deny, "a typo never widens");
+        // `read_checked`: `all` only when the key is validly absent; a broken file, a non-table `[library]` or a bad value is an error
+        assert_eq!(PrivateToModels::read_checked("[library]\nlicence = \"x\"\n"), Ok(PrivateToModels::All));
+        for bad in ["[library\nprivate_to_models = \"deny\"\n", "library = \"deny\"\n", "[library]\nprivate_to_models = 3\n", "[library]\nprivate_to_models = \"maybe\"\n"] {
+            assert!(PrivateToModels::read_checked(bad).is_err(), "{bad}");
+            assert_eq!(PrivateToModels::read(bad), PrivateToModels::Deny, "{bad}: an actor reads what it cannot verify as deny");
+        }
         assert_eq!(Config::parse(&format!("{}\n[library]\nprivate_to_models = \"all\"\n", SAMPLE)).unwrap().library.private_to_models, "all");
         for (word, want) in [("pointer", UnknownLicence::Pointer), ("excerpts", UnknownLicence::Excerpts), ("private_text", UnknownLicence::PrivateText), ("local_text", UnknownLicence::LocalText)] {
             let c = Config::parse(&format!("{}\n[library]\nunknown_licence = \"{}\"\nprivate_to_models = \"allow\"\nprivate_text_max_mib = 20\n", SAMPLE, word)).unwrap().library;

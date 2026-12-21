@@ -25,3 +25,17 @@ Built 2026-12-17 on branch `build/141-f` (from `origin/main`). Draft PR; not mer
 5. No council-seat caller of `check_for_seat` exists on main; AC-11's seat part is tested at `check_for_seat`.
 6. `personal` claims are still not listed in the index.
 7. `doctor` still warns on `allow` only.
+
+## Red-team fixes (2026-12-17, uncompiled until a slot)
+
+- P0 titles: under `deny`/`allow` a topic that follows private research is written with the neutral title `A private research topic`; the stored page keeps the topic's own title for the local view; other private topics are left out of `TOPICS` and the hatnote.
+- P0 index labels: `Labeller::path` resolves `research/internal/` paths to their records (fail closed otherwise); test on a refreshed, embedded index and `kb::seed_export`.
+- P1 policy reader: `PrivateToModels::read_checked`; status reports `unverified` for a malformed, non-table or unreadable config.
+- P1 AC-11: `retrieval::span_start` includes private research under `all` only; rebuild result is no longer discarded. No real two-family model-request path exists on main.
+- P1 AC-13: `dev/lift-proofs.sh` runs every registered proof (and the app's) requiring exactly one passing test; the guard rejects `cfg`/`ignore` and checks the script's list. The script is not yet part of `gate.sh`.
+- P2 AC-18: `crates/delphi/tests/private_to_models_lines.rs` asserts stdout.
+
+## Follow-ups
+
+- `crates/delphi/tests/must_run.rs` covers env-switched test families (`DELPHI_REQUIRE_*`, required by a CI job), not sink proofs by name or pattern, and it is a merge-gate path (`merge-gates.toml`), so it is not touched here. `dev/lift-proofs.sh` stays as the runner. **Follow-up gate-path PR:** add the registered sink proofs (and the app's `export_refuses_a_private_page`) to `must_run`/CI; `gate.sh` and CI are untouched in this PR.
+- No family-routed model-request path exists on main, so a real two-family Council test is not possible yet (AC-11 is tested at `check_for_seat` and `span_start`).

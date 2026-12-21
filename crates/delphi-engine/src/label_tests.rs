@@ -483,12 +483,23 @@ fn private_topic(mode: delphi_adapter::config::PrivateToModels) -> (tempfile::Te
     (t, home, ws, l, slug)
 }
 
-fn rebuild_topic(l: &Library, ws: &Path, slug: &str, w: &Keeps) -> Result<crate::library::topics::TopicEntry, String> {
+const HARBOUR: &str = "Tidal gauges at the public quay are read every morning.";
+
+/// A public claim gathered for the page: what a writer may still see under `deny`.
+fn public_material(l: &Library, home: &Path) -> Gathered {
+    let sid = source(l, home, "pub.md", "# Gauges\n\nTidal gauges at the public quay are read every morning.\n", cc0());
+    let cid = claim(l, HARBOUR, &sid, "read every morning");
+    Gathered { claims: vec![l.claim(&cid).unwrap()], ..Default::default() }
+}
+
+fn rebuild_topic(l: &Library, home: &Path, ws: &Path, slug: &str, w: &Keeps) -> Result<crate::library::topics::TopicEntry, String> {
     let side = l.topic_side(slug).unwrap();
-    let seed = crate::topic_seed::assemble_linked(l, ws, &side);
+    let mut seed = crate::topic_seed::assemble_linked(l, ws, &side);
+    let gathered = public_material(l, home);
+    seed.spans.extend(crate::topic_seed::of_material(&gathered).spans);
     let cfg = PagesConfig::default();
     let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-    rt.block_on(l.topic_rebuild(TopicRequest { slug, now: 10, settings: &cfg, style: bib::Format::Plain, gathered: Gathered::default(), gaps: vec![], seed, held: &crate::topic_seed::NoHeldText, cancel: None }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(())))
+    rt.block_on(l.topic_rebuild(TopicRequest { slug, now: 10, settings: &cfg, style: bib::Format::Plain, gathered, gaps: vec![], seed, held: &crate::topic_seed::NoHeldText, cancel: None }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(())))
 }
 
 /// AC-11: after the lift a private research record has a topic and a seed page labelled `library_private`; with `all` a foreign-family
@@ -515,9 +526,15 @@ fn ac11_a_private_record_has_a_topic_and_a_seed_page_and_reaches_a_writer_by_the
     for (mode, reaches) in [(All, true), (Deny, false), (Allow, false)] {
         let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
         let w = Keeps(Default::default());
-        let _ = rebuild_topic(&lib, &ws, &slug, &w);
+        rebuild_topic(&lib, &home, &ws, &slug, &w).unwrap_or_else(|e| panic!("{mode:?}: the rebuild failed: {e}"));
         let briefs = w.0.lock().unwrap().join("\n");
         assert_eq!(briefs.contains("vermilion lantern"), reaches, "{mode:?}: the writer's brief");
+        // the writer was called and was given the public claim under every setting
+        assert!(!w.0.lock().unwrap().is_empty() && briefs.contains("Tidal gauges at the public quay"), "{mode:?}: the writer must be called with the public claim: {briefs}");
+        // a model that is given the brief is given no private title or slug under `deny` and `allow`
+        if !reaches {
+            assert!(!briefs.contains("lantern ledger") && !briefs.contains(&slug), "{mode:?}: a private title or slug reached the writer: {briefs}");
+        }
     }
     // a Council seat's evidence: the check no longer refuses under `all`, either family; `deny` still keeps a private entry out
     let private = json!({"private": true});
@@ -578,8 +595,8 @@ fn the_lift_requires_every_sink_test() {
         let at = text.find(&format!("fn {name}(")).ok_or_else(|| format!("{}: no `fn {name}(`", file.display()))?;
         // the attribute and comment lines right above the function, and nothing past them
         let attrs: Vec<&str> = text[..at].lines().rev().skip(usize::from(!text[..at].ends_with('\n'))).take_while(|l| l.trim_start().starts_with("#[") || l.trim_start().starts_with("//")).collect();
-        if attrs.iter().any(|l| l.contains("#[ignore")) {
-            return Err(format!("{name} is ignored"));
+        if attrs.iter().any(|l| l.contains("#[ignore") || l.contains("#[cfg")) {
+            return Err(format!("{name} is ignored or cfg-disabled"));
         }
         if !attrs.iter().any(|l| l.trim() == "#[test]" || l.contains("#[tokio::test")) {
             return Err(format!("{name} is not a test"));
@@ -601,6 +618,16 @@ fn the_lift_requires_every_sink_test() {
         bad.push(format!("the app's page export: {e}"));
     }
     assert!(bad.is_empty(), "the lift needs every sink's test: {bad:?}");
+    // the runner that makes them RUN (dev/lift-proofs.sh) names exactly the registered proofs and the app's
+    let script = std::fs::read_to_string(crates.join("../dev/lift-proofs.sh")).expect("dev/lift-proofs.sh");
+    let mut want: Vec<&str> = SINKS.iter().filter_map(|(_, w)| if let SinkWired::Yes { proof, .. } = w { Some(proof.1) } else { None }).collect();
+    want.sort_unstable();
+    want.dedup();
+    let listed: Vec<&str> = script.lines().filter_map(|l| l.trim().strip_suffix(" \\")).filter(|l| l.starts_with("sink_")).collect();
+    let mut have = listed.clone();
+    have.sort_unstable();
+    assert_eq!(have, want, "dev/lift-proofs.sh must run exactly the registered proofs");
+    assert!(script.contains("export_refuses_a_private_page"), "the app's export proof must run");
     // and the check itself fails on an ignored test and on a missing one
     let t = tempfile::tempdir().unwrap();
     let f = t.path().join("x.rs");

@@ -125,6 +125,16 @@ pub fn view_at(ws_dir: &Path, cwd: &Path) -> Option<(ProjectId, SharedResearch)>
 /// The private-read entry a session is marked with when it is given a shared claim that rests on an internal source: the claim's
 /// id, never its text. `None` for any other path.
 pub fn mark_entry(rel_path: &str) -> Option<String> {
+    // `specs/141` §2.6 item 3: private research filed apart (`research_index::PRIVATE_PREFIX`) marks a session on the claim's id, or on
+    // the topic's, as an internal source's claim does.
+    if let Some(rest) = rel_path.strip_prefix(crate::research_index::PRIVATE_PREFIX) {
+        let mut parts = rest.split('/');
+        return match (parts.next(), parts.next()) {
+            (Some("claims"), Some(f)) => f.strip_suffix(".json").filter(|id| !id.is_empty()).map(|id| format!("shared-claim/{id}")),
+            (Some("topics"), Some(id)) if !id.is_empty() => Some(format!("shared-claim/topic-{id}")),
+            _ => None,
+        };
+    }
     let id = rel_path.strip_prefix("research/projects/")?.split('/').nth(2)?.strip_suffix(".json")?;
     (rel_path.split('/').nth(3) == Some(crate::research_index::INTERNAL_DIR) && !id.is_empty()).then(|| format!("shared-claim/{id}"))
 }
