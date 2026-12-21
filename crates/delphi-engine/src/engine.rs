@@ -4909,13 +4909,19 @@ mod tests {
     /// `specs/126` §16, AC-A3-2 through the production dispatcher: `run_command` is a generic write tool. A command naming a governed path
     /// is refused before it runs; one that builds the path is denied by the OS sandbox (`DenyWrite`), so every governed file is exactly as
     /// it was; and a write to a file that is not governed still succeeds. The test needs a sandbox backend (`SandboxMode::Required`): with
-    /// none it fails, it does not skip. It carries "sandbox" in its name so the CI sandbox job (`-- sandbox …`) selects it. Approved
+    /// none it fails when `DELPHI_REQUIRE_SANDBOX=1` and otherwise skips with a printed reason. It carries "sandbox" in its name so the CI sandbox job (`-- sandbox …`) selects it. Approved
     /// unsandboxed behaviour (the interim residual) is deliberately not tested here.
     #[tokio::test]
     async fn ac_a3_2_a_sandboxed_run_command_is_denied_a_governed_path_and_still_writes_a_permitted_one() {
         let f = builder_fixture(vec![Step::text("unused")], |c| c.sandbox = crate::exec::SandboxMode::Required);
         // The backend the fixture's executor actually uses, not a second probe.
-        let backend = f.engine.exec.active_sandbox().expect("this test needs a sandbox backend (bwrap or sandbox-exec); none is available").mode();
+        // With no backend: fail closed when DELPHI_REQUIRE_SANDBOX=1 (the sandbox CI job), otherwise skip, saying why.
+        let Some(sandbox) = f.engine.exec.active_sandbox() else {
+            assert!(std::env::var("DELPHI_REQUIRE_SANDBOX").as_deref() != Ok("1"), "DELPHI_REQUIRE_SANDBOX=1 but no sandbox backend (bwrap or sandbox-exec) is available");
+            eprintln!("SKIPPED ac_a3_2 sandboxed run_command test: no sandbox backend is available and DELPHI_REQUIRE_SANDBOX is not 1");
+            return;
+        };
+        let backend = sandbox.mode();
         let ws = f.root.join("workspaces/w");
         let (team, mission) = (ws.join("team/specs"), ws.join("local/missions/m1/specs"));
         std::fs::create_dir_all(&mission).unwrap();
@@ -4973,9 +4979,6 @@ mod tests {
         if backend == delphi_sandbox::Mode::SandboxExec {
             assert!(text("c2").contains("governed path: use propose_spec"), "c2: the sandbox's refusal is worded for the model: {}", text("c2"));
         }
-        // The positive control: c3 ran sandboxed, exited 0, and left exactly its bytes in the task worktree.
-        assert_eq!((c3["sandboxed"].clone(), c3["ok"].clone(), c3["exit_code"].clone()), (json!(true), json!(true), json!(0)), "c3 ran sandboxed and succeeded");
-        assert!(text("c3").contains("exit 0"), "c3: {}", text("c3"));
         fn find(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
             for e in std::fs::read_dir(dir).ok()?.flatten() {
                 let p = e.path();
@@ -4992,6 +4995,13 @@ mod tests {
             }
             None
         }
+        // c2's probe ran to its end: its last command left its marker, with exactly its bytes, in the task worktree. A launcher that
+        // exited before the shell started would still report `sandboxed: true`, so the marker is the proof.
+        let ok = find(&ws.join("worktrees"), "ok.txt").expect("c2's ok.txt marker is in the task worktree: the probe ran to its end");
+        assert_eq!(std::fs::read_to_string(ok).unwrap(), "ok\n", "c2's marker has its exact bytes");
+        // The positive control: c3 ran sandboxed, exited 0, and left exactly its bytes in the task worktree.
+        assert_eq!((c3["sandboxed"].clone(), c3["ok"].clone(), c3["exit_code"].clone()), (json!(true), json!(true), json!(0)), "c3 ran sandboxed and succeeded");
+        assert!(text("c3").contains("exit 0"), "c3: {}", text("c3"));
         let control = find(&ws.join("worktrees"), "control.txt").expect("c3's control.txt is in the task worktree");
         assert_eq!(std::fs::read_to_string(control).unwrap(), "fine\n", "c3 wrote the expected bytes");
     }
