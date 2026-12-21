@@ -64,7 +64,7 @@ Each slice starts by confirming its premises at its own base. A premise that fai
    | `assistant` | default: steady/steady | `floor = "quick"`, `preferred = "quick"`, `plan_following = true` |
    | `investigator` | `floor = "quick"`, `preferred = "quick"`, `plan_following = true` | `preferred = "steady"`; the rest unchanged |
 
-   Any other role the rule flags at the slice's base is fixed the same way and listed in the pull request body.
+   Any other role the rule flags at the slice's base gets only its `preferred` raised to the mapped class; its floor and plan flags are kept as they are, and it is listed in the pull request body. A fix that needs a floor or flag change comes back as an amendment to this spec.
 3. **Precedence.** Highest first. The slice writes this order into the file's header comment and adds no new step to it.
    1. **Host-first (`specs/098`).** A role adopted in a host session runs on the host's model, and this file selects nothing there. It governs only work that Delphi dispatches itself (seats and daemon workers).
    2. **Operator overrides.** A workspace `<workspace>/model-classes.toml` replaces this file as a whole. A per-role model pin in `config.toml` wins over class rules, where `specs/056` defines one. A workspace that replaced the file sees none of these changes.
@@ -94,11 +94,11 @@ Each slice starts by confirming its premises at its own base. A premise that fai
 
 ### 3.3 W1-S3: retired role detection
 
-1. **Explicit retirement data.** The built-in registry (`specs/041`) gains a list of retired role IDs. Each entry has the replacement and the release that retired it. The first entry is `integrator`, replaced by `messenger`.
+1. **Explicit retirement data.** The built-in registry (`specs/041`) gains a list of retired role IDs. Each entry has the replacement and the release that retired it. A retired ID is reserved: a custom, team or bundle role may not take it, and `doctor` reports such a collision as a reserved-ID conflict, not as a retirement. The first entry is `integrator`, replaced by `messenger`.
    - A role that is only "not bundled" is never treated as retired. Custom, team, core and bundle-supplied roles are not bundled either.
 2. **`delphi doctor` reports, read-only.** For each role manifest the home holds or has ratified whose ID is on the retired list, it reports the ID, the replacement, and where the file or lock entry is. It writes, moves and deletes nothing.
    - A home role that is neither bundled nor retired gets no warning.
-3. **No repair in 0.7.6.** There is no `--fix`, and `delphi update` does not touch role manifests.
+3. **No repair in 0.7.6.** There is no `--fix`, and `delphi update` removes no retired manifest. (It still installs and ratifies the release's own manifests as usual, which W1-S2 relies on.)
    - The operator removes a retired manifest by hand. The administrator may propose it on an operator-approved card (`propose_admin_action`).
    - `delphi_roster` keeps showing what the home holds until then.
 
@@ -109,7 +109,7 @@ The slices are independent. Each branches from `origin/main` after this spec mer
 | Slice | Delivers | Depends on | Est. lines |
 | :-- | :-- | :-- | :-- |
 | `W1-S1` | the routing rule, the §3.1 changes, the precedence comment, selection tests | this spec | 80-140 |
-| `W1-S2` | the administrator diff, the catalog fix, the context docs, regenerated worker files, effective-scope and pack tests | this spec | 60-120 |
+| `W1-S2` | the administrator diff, the catalog fix, the context docs, regenerated worker files, effective-scope and pack tests | this spec, and `specs/126` §18 approved on `main`; its update test relies on §18's updater behaviour (AC-A3-E2-1) | 60-120 |
 | `W1-S3` | the retired list, the read-only doctor check, tests | this spec | 90-150 |
 
 ## 5. Simpler alternatives considered
