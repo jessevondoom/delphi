@@ -452,3 +452,158 @@ fn a_revisit_a_new_version_and_a_citation_edit_leave_the_label_fresh_and_a_label
     };
     check("changing its rights", &set_rights, &|| std::fs::write(&rec_path, serde_json::to_vec(&was).unwrap()).unwrap());
 }
+
+// ---- AC-11, AC-12, AC-13: the lift (`specs/141` §2.6, slice F) ---------------------------------------------------------------------
+
+/// A writer that keeps its brief and answers as [`Declares`] does.
+struct Keeps(std::sync::Mutex<Vec<String>>);
+impl PageWriter for Keeps {
+    fn write<'a>(&'a self, b: &'a str) -> WriterFuture<'a> {
+        self.0.lock().unwrap().push(b.to_string());
+        Declares.write(b)
+    }
+    fn rewrite<'a>(&'a self, d: &'a str, f: &'a [String]) -> WriterFuture<'a> {
+        Declares.rewrite(d, f)
+    }
+}
+
+const LANTERN: &str = "The vermilion lantern ledger is kept in the vault.";
+
+/// A private research topic (its run read a private source) with a topic made from it, and the library at `mode`.
+fn private_topic(mode: delphi_adapter::config::PrivateToModels) -> (tempfile::TempDir, PathBuf, PathBuf, Library, String) {
+    let (t, home, ws) = home();
+    std::fs::create_dir_all(ws.join("local")).unwrap();
+    let l = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
+    let secret = source(&l, &home, "p.md", "# Plans\n\nThe harbour plan moves the quay.\n", private());
+    let topic = crate::research_record::Topic::begin(&ws, &crate::research_record::Begin { question: "Where is the lantern ledger kept?", asked_by: crate::research_record::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+    topic.page("r-1", "file:p", &secret, None).unwrap();
+    topic.finish("r-1", "done", Some(&json!({"answer": LANTERN, "claims": []})), &[], None, 0).unwrap();
+    topic.amend(|r| r["private"] = json!(true)).unwrap();
+    let slug = l.topics_from_research(&ws, 1).into_iter().next().expect("a private research record makes a topic");
+    (t, home, ws, l, slug)
+}
+
+fn rebuild_topic(l: &Library, ws: &Path, slug: &str, w: &Keeps) -> Result<crate::library::topics::TopicEntry, String> {
+    let side = l.topic_side(slug).unwrap();
+    let seed = crate::topic_seed::assemble_linked(l, ws, &side);
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    rt.block_on(l.topic_rebuild(TopicRequest { slug, now: 10, settings: &cfg, style: bib::Format::Plain, gathered: Gathered::default(), gaps: vec![], seed, held: &crate::topic_seed::NoHeldText, cancel: None }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(())))
+}
+
+/// AC-11: after the lift a private research record has a topic and a seed page labelled `library_private`; with `all` a foreign-family
+/// writer's prompt and a foreign-family seat's evidence hold its text; with `deny` the writer's prompt holds none of it and the seed page
+/// still does. Pools of one and two families: the seat check is asked for the host's own family and a foreign one.
+#[test]
+fn ac11_a_private_record_has_a_topic_and_a_seed_page_and_reaches_a_writer_by_the_setting() {
+    use delphi_adapter::config::PrivateToModels::{All, Allow, Deny};
+    let (_t, home, ws, l, slug) = private_topic(All);
+    // the seed page: labelled, and it holds the private text whatever the setting
+    let side = l.topic_side(&slug).unwrap();
+    let seed = crate::topic_seed::assemble_linked(&l, &ws, &side);
+    assert!(seed.spans.iter().any(|s| s.text.contains("vermilion lantern")) && !seed.private_labels.is_empty(), "{:?}", seed.spans);
+    let cfg = PagesConfig::default();
+    for mode in [All, Deny, Allow] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
+        let kept = lib.topic_seed_build(crate::library::topics::SeedRequest { slug: &slug, now: 5, settings: &cfg, style: bib::Format::Plain, seed: &seed, held: &crate::topic_seed::NoHeldText, gaps: &[], cancel: None }).unwrap();
+        let _ = kept;
+        let side = lib.topic_side(&slug).unwrap();
+        assert!(side["label"]["marks"].as_array().unwrap().iter().any(|m| m == "library_private"), "{mode:?}: {}", side["label"]);
+        assert!(page_md(&lib, &slug).contains("vermilion lantern"), "{mode:?}: the seed page carries the private record");
+    }
+    // the writer's prompt
+    for (mode, reaches) in [(All, true), (Deny, false), (Allow, false)] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
+        let w = Keeps(Default::default());
+        let _ = rebuild_topic(&lib, &ws, &slug, &w);
+        let briefs = w.0.lock().unwrap().join("\n");
+        assert_eq!(briefs.contains("vermilion lantern"), reaches, "{mode:?}: the writer's brief");
+    }
+    // a Council seat's evidence: the check no longer refuses under `all`, either family; `deny` still keeps a private entry out
+    let private = json!({"private": true});
+    for foreign in [false, true] {
+        assert!(crate::egress::check_for_seat(&private, foreign, All).is_ok(), "all, foreign={foreign}");
+        assert!(crate::egress::check_for_seat(&private, foreign, Deny).is_err(), "deny, foreign={foreign}");
+    }
+    assert!(crate::egress::check_for_seat(&private, false, Allow).is_ok() && crate::egress::check_for_seat(&private, true, Allow).is_err());
+}
+
+/// AC-12: a `confidential` item gathered for a page is in the writer's prompt and on the page, the page's headline is
+/// `CONFIDENTIAL (internal)`, and every sink of §2.4 refuses it (an outbound send is held for a person, and with none is refused).
+#[test]
+fn ac12_a_confidential_item_is_in_the_prompt_and_on_the_page_and_no_sink_sends_it() {
+    let (_t, home, ws) = home();
+    let l = Library::in_home(&home).with_workspace(&ws);
+    let sid = source(&l, &home, "t.md", "# Tides\n\nThe tide comes in twice a day.\n", cc0());
+    let cid = claim(&l, "Ocean tides come twice a day.", &sid, "twice a day");
+    let h = Handling::of(&ws, &home);
+    let item = handling::claim_item(&cid);
+    h.operator_set(&item, Trait::Confidential).unwrap();
+    h.operator_set(&item, Trait::Internal).unwrap();
+    let slug = l.topic_create("Ocean tides", Origin::Operator, 1_000).unwrap().slug;
+    let g = Gathered { claims: vec![l.claim(&cid).unwrap()], ..Default::default() };
+    let w = Keeps(Default::default());
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 1_000, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps: vec![], held: &crate::topic_seed::NoHeldText, cancel: None }, &w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(()))).unwrap();
+    assert!(w.0.lock().unwrap().join("\n").contains("Ocean tides come twice a day"), "the confidential claim is in the writer's prompt");
+    let md = page_md(&l, &slug);
+    assert!(md.contains("Ocean tides come twice a day"), "{md}");
+    assert!(split_page(&md).1.starts_with("> Handling: CONFIDENTIAL (internal)\n"), "{md}");
+    let label = at_sink(&l, Some(&ws), &l.topic_side(&slug).unwrap());
+    assert_eq!(label.headline(), "CONFIDENTIAL (internal)");
+    for sink in Sink::ALL {
+        let d = decide(&label, sink);
+        if sink == Sink::Outbound {
+            assert_eq!(d.kind, Kind::SendLabelled, "{}", sink.name());
+        } else {
+            assert!(d.refused(), "{} must refuse a confidential page: {:?}", sink.name(), d.kind);
+        }
+    }
+    let page = l.pages_dir().join(format!("{slug}.md"));
+    for s in [Sink::PageExport, Sink::Bundle, Sink::Xenia, Sink::Repository { internal_remote: false }] {
+        let err = crate::egress::check_path(&home, Some(&ws), &page, s, crate::egress::Confirm::Nobody).unwrap_err();
+        assert!(err.contains("refused"), "{}: {err}", s.name());
+    }
+}
+
+/// AC-13: the lift's guard. Every sink of §2.4 is wired and names a proof test that is in its file, is a test and is not ignored; the
+/// app's export test is too. The lift is built last, so a sink with no passing test fails this.
+#[test]
+fn the_lift_requires_every_sink_test() {
+    use crate::egress::{SinkWired, SINKS};
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let proves = |file: &Path, name: &str| -> Result<(), String> {
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let at = text.find(&format!("fn {name}(")).ok_or_else(|| format!("{}: no `fn {name}(`", file.display()))?;
+        // the attribute and comment lines right above the function, and nothing past them
+        let attrs: Vec<&str> = text[..at].lines().rev().skip(usize::from(!text[..at].ends_with('\n'))).take_while(|l| l.trim_start().starts_with("#[") || l.trim_start().starts_with("//")).collect();
+        if attrs.iter().any(|l| l.contains("#[ignore")) {
+            return Err(format!("{name} is ignored"));
+        }
+        if !attrs.iter().any(|l| l.trim() == "#[test]" || l.contains("#[tokio::test")) {
+            return Err(format!("{name} is not a test"));
+        }
+        Ok(())
+    };
+    let mut bad: Vec<String> = Vec::new();
+    for (sink, wired) in SINKS {
+        match wired {
+            SinkWired::Later { slice } => bad.push(format!("{} is wired by slice {slice}, not yet", sink.name())),
+            SinkWired::Yes { proof, .. } => {
+                if let Err(e) = proves(&crates.join(proof.0), proof.1) {
+                    bad.push(format!("{}: {e}", sink.name()));
+                }
+            }
+        }
+    }
+    if let Err(e) = proves(&crates.join("../app/src-tauri/src/sink.rs"), "export_refuses_a_private_page") {
+        bad.push(format!("the app's page export: {e}"));
+    }
+    assert!(bad.is_empty(), "the lift needs every sink's test: {bad:?}");
+    // and the check itself fails on an ignored test and on a missing one
+    let t = tempfile::tempdir().unwrap();
+    let f = t.path().join("x.rs");
+    std::fs::write(&f, "#[test]\n#[ignore]\nfn sink_a() {}\n\n#[test]\nfn sink_b() {}\n\nfn sink_c() {}\n").unwrap();
+    assert!(proves(&f, "sink_a").is_err() && proves(&f, "sink_b").is_ok() && proves(&f, "sink_c").is_err() && proves(&f, "sink_d").is_err());
+}

@@ -69,6 +69,9 @@ pub struct Gathered {
     /// A topic page only: the claims the validator was shown besides these records, as the records a statement may contradict
     /// (`specs/144` §2.7 item 3), by id.
     pub contradicting: Vec<String>,
+    /// The labels of the records that came from a private or `internal`-flagged document (`specs/141` §2.6 item 2): with `[library]
+    /// private_to_models` not `all`, a written page's writer is given none of them ([`Library::without_private`]).
+    pub private_labels: std::collections::BTreeSet<String>,
 }
 
 /// The heading the writer's brief lists sources without citable text under (`specs/144` §2.1 item 2).

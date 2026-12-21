@@ -63,6 +63,28 @@ fn refused_unless_operator(cmd: &str) -> Option<i32> {
     None
 }
 
+/// The one plain line `delphi init`, `delphi research setup` and `delphi handling status` say about `[library] private_to_models`
+/// (`specs/141` §2.4 item 2, AC-18). It always names `deny`: the value that keeps private research from every model, or, when it is
+/// the value in effect, the one to leave.
+pub fn private_to_models_line(mode: delphi_adapter::config::PrivateToModels) -> String {
+    use delphi_adapter::config::PrivateToModels as M;
+    match mode {
+        M::All => format!("private_to_models = all: {}", M::NOTICE),
+        M::Deny => "private_to_models = deny: no library-private entry enters any model prompt; set `[library] private_to_models = \"all\"` to send private and internal research to every model you have configured".to_string(),
+        M::Allow => "private_to_models = allow: a model of the host's own family reads private entries, a foreign family never does; set `[library] private_to_models = \"deny\"` to keep them from every model, or \"all\" to send them to every model you have configured".to_string(),
+    }
+}
+
+/// The value in effect for the workspace whose directory is `ws_dir`: its `config.toml`, else the shipped default (`all`).
+pub fn private_to_models_in(ws_dir: &Path) -> delphi_adapter::config::PrivateToModels {
+    delphi_adapter::config::PrivateToModels::read(&std::fs::read_to_string(ws_dir.join("config.toml")).unwrap_or_default())
+}
+
+/// The one line `delphi kb health` adds when written topic pages leave private material out (`specs/141` §2.6 item 6); `None` under `all`.
+pub fn private_pages_line(mode: delphi_adapter::config::PrivateToModels) -> Option<String> {
+    (mode != delphi_adapter::config::PrivateToModels::All).then(|| format!("written topic pages leave private and internal material out (`[library] private_to_models = \"{}\"`); set it to `all` to put that material in their sources. The seed page keeps it.", mode.as_str()))
+}
+
 /// The status line of the query notice (`specs/141` §2.5).
 fn planned_with_line(queries: usize, runs: usize) -> String {
     format!("{queries} web search quer{} planned with labelled items in view (`planned_with`, in {runs} research run{}); each was sent as cleaned and guarded, and none was withheld for a mark", if queries == 1 { "y was" } else { "ies were" }, if runs == 1 { "" } else { "s" })
@@ -79,6 +101,7 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path) -> i32 {
                 if json {
                     let mut v = r.to_json();
                     v["planned_with"] = serde_json::json!({"queries": planned_with, "runs": runs});
+                    v["private_to_models"] = serde_json::json!(private_to_models_in(ws_dir).as_str());
                     println!("{v}");
                 } else {
                     println!("handling (what would be labelled if the rules ran now; nothing was changed):");
@@ -89,6 +112,7 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path) -> i32 {
                         println!("  the record {} cannot be read", bad.display());
                     }
                     println!("  {}", planned_with_line(planned_with, runs));
+                    println!("  {}", private_to_models_line(private_to_models_in(ws_dir)));
                 }
                 0
             }
@@ -528,5 +552,34 @@ mod tests {
         topic.finish("r-1", "done", Some(&result), &[], None, 1).unwrap();
         assert_eq!(delphi_engine::research_record::planned_with_count(&ws), (2, 1));
         assert_eq!(run(&["status".into(), "--json".into()], &home, &ws), 0);
+    }
+
+    /// AC-18: `init`, `research setup` and `handling status` each say, in plain words, what `private_to_models` is, naming `deny`;
+    /// `status` shows the value in effect; no config means `all`.
+    #[test]
+    fn setup_and_status_say_what_private_to_models_is() {
+        use delphi_adapter::config::PrivateToModels as M;
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path().join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        // no config: the shipped default
+        assert_eq!(private_to_models_in(&ws), M::All);
+        assert_eq!(run(&["status".into()], t.path(), &ws), 0);
+        for m in [M::All, M::Deny, M::Allow] {
+            let l = private_to_models_line(m);
+            assert!(l.contains(&format!("private_to_models = {}", m.as_str())), "{l}");
+            assert!(l.contains("deny"), "{l}");
+        }
+        // a configured value is the one in effect
+        std::fs::write(ws.join("config.toml"), "[library]\nprivate_to_models = \"deny\"\n").unwrap();
+        assert_eq!(private_to_models_in(&ws), M::Deny);
+        // the kb health line only appears when pages leave private material out
+        assert!(private_pages_line(M::All).is_none());
+        assert!(private_pages_line(M::Deny).unwrap().contains("[library] private_to_models"));
+        // all three commands print the line
+        for src in [include_str!("main.rs"), include_str!("research_setup_cmd.rs")] {
+            assert!(src.contains("private_to_models_line("));
+        }
+        assert!(include_str!("handling_cmd.rs").contains("\"private_to_models\""));
     }
 }

@@ -1557,15 +1557,15 @@ pub struct LibraryConfig {
     /// the summaries' row of the admission table (`specs/143` §2.3), counted from its ledger; past it a source reads `summary: pending`
     /// and is summarised when the week's spend falls back under it.
     pub summary_week_tokens: u64,
-    /// `deny` (the default) or `allow` (`specs/098` §7.2). Read by the doctor and the seat check from the file itself; named here so
-    /// that `[library]` with it parses.
+    /// `all` (the shipped default, `specs/141` §2.4 item 2), `deny` or `allow` (`specs/098` §7.2). Read by the doctor and the seat check
+    /// from the file itself ([`PrivateToModels::read`]); named here so that `[library]` with it parses.
     #[serde(deserialize_with = "de_private_to_models")]
     pub private_to_models: String,
 }
 
 impl Default for LibraryConfig {
     fn default() -> Self {
-        LibraryConfig { pages: PagesConfig::default(), acquire: AcquireConfig::default(), unknown_licence: UnknownLicence::default(), private_text_max_mib: 500, text_cache_max_mib: 1024, handover_session_mib: 16, handover_hour_mib: 64, summary_week_tokens: 300_000, private_to_models: "deny".into() }
+        LibraryConfig { pages: PagesConfig::default(), acquire: AcquireConfig::default(), unknown_licence: UnknownLicence::default(), private_text_max_mib: 500, text_cache_max_mib: 1024, handover_session_mib: 16, handover_hour_mib: 64, summary_week_tokens: 300_000, private_to_models: "all".into() }
     }
 }
 
@@ -1619,10 +1619,56 @@ fn de_unknown_licence<'de, D: serde::Deserializer<'de>>(d: D) -> Result<UnknownL
 
 fn de_private_to_models<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let s = <String as serde::Deserialize>::deserialize(d)?;
-    match s.as_str() {
-        "deny" | "allow" => Ok(s),
-        _ => Err(serde::de::Error::custom(format!("private_to_models `{}` is not one of deny, allow", s))),
+    match PrivateToModels::parse(&s) {
+        Some(m) => Ok(m.as_str().to_string()),
+        None => Err(serde::de::Error::custom(format!("private_to_models `{}` is not one of all, deny, allow", s))),
     }
+}
+
+/// `[library] private_to_models` (`specs/141` §2.4 item 2): what labelled research may enter the prompt of a model route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PrivateToModels {
+    /// The shipped default, on every install (OD-1): private and internal research goes to every model route that is configured,
+    /// other model families included.
+    #[default]
+    All,
+    /// No library-private entry enters any model prompt.
+    Deny,
+    /// The older value (`specs/098` §7.2): a model of the host's own family reads private entries; a foreign family never does.
+    Allow,
+}
+
+impl PrivateToModels {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PrivateToModels::All => "all",
+            PrivateToModels::Deny => "deny",
+            PrivateToModels::Allow => "allow",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<PrivateToModels> {
+        match s {
+            "all" => Some(PrivateToModels::All),
+            "deny" => Some(PrivateToModels::Deny),
+            "allow" => Some(PrivateToModels::Allow),
+            _ => None,
+        }
+    }
+
+    /// The setting as `config.toml` says it, for a reader that has only the file. A file that cannot be parsed or has no
+    /// `[library] private_to_models` gives the default, `all`; a value that is not one of the three is read as `deny`, so a typo never
+    /// widens what a model is sent (the config parser refuses it on load).
+    pub fn read(config_toml: &str) -> PrivateToModels {
+        let Ok(v) = toml::from_str::<toml::Value>(config_toml) else { return PrivateToModels::default() };
+        match v.get("library").and_then(|l| l.get("private_to_models")) {
+            None => PrivateToModels::default(),
+            Some(x) => x.as_str().and_then(PrivateToModels::parse).unwrap_or(PrivateToModels::Deny),
+        }
+    }
+
+    /// The one plain line `delphi init`, `delphi research setup` and `delphi handling status` print (`specs/141` §2.4 item 2).
+    pub const NOTICE: &'static str = "private and internal research is sent to every model you have configured, other model families included; set `[library] private_to_models = \"deny\"` to keep it from them";
 }
 
 /// Whether a page may use external search: `ask` (the default) needs `--external` or the console's key each time.
@@ -3305,7 +3351,13 @@ tools = { search = "read", note = "draft", send = "write" }
     #[test]
     fn unknown_licence_defaults_to_local_text_and_its_neighbours_parse() {
         let def = Config::parse(SAMPLE).unwrap().library;
-        assert_eq!((def.unknown_licence, def.private_text_max_mib, def.private_to_models.as_str()), (UnknownLicence::LocalText, 500, "deny"));
+        assert_eq!((def.unknown_licence, def.private_text_max_mib, def.private_to_models.as_str()), (UnknownLicence::LocalText, 500, "all"));
+        assert_eq!(PrivateToModels::read(""), PrivateToModels::All, "a fresh install with no [library] table behaves as `all` (AC-18)");
+        assert_eq!(PrivateToModels::read("[library]\nprivate_to_models = \"deny\"\n"), PrivateToModels::Deny);
+        assert_eq!(PrivateToModels::read("[library]\nprivate_to_models = \"allow\"\n"), PrivateToModels::Allow);
+        assert_eq!(PrivateToModels::read("[library]\nprivate_to_models = \"all\"\n"), PrivateToModels::All);
+        assert_eq!(PrivateToModels::read("[library]\nprivate_to_models = \"maybe\"\n"), PrivateToModels::Deny, "a typo never widens");
+        assert_eq!(Config::parse(&format!("{}\n[library]\nprivate_to_models = \"all\"\n", SAMPLE)).unwrap().library.private_to_models, "all");
         for (word, want) in [("pointer", UnknownLicence::Pointer), ("excerpts", UnknownLicence::Excerpts), ("private_text", UnknownLicence::PrivateText), ("local_text", UnknownLicence::LocalText)] {
             let c = Config::parse(&format!("{}\n[library]\nunknown_licence = \"{}\"\nprivate_to_models = \"allow\"\nprivate_text_max_mib = 20\n", SAMPLE, word)).unwrap().library;
             assert_eq!((c.unknown_licence, c.private_text_max_mib, c.private_to_models.as_str()), (want, 20, "allow"));

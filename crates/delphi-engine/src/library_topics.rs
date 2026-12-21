@@ -32,10 +32,14 @@
 //! due pages while it is idle, within `[library.pages] per_day`, only when `auto_rebuild = true` (off by default, `specs/144` §2.7
 //! item 5; a bridged build also needs `[bridge.jobs] pages = "auto"`); the operator can always ask (`delphi pages rebuild <slug>`).
 //!
-//! **What a topic page may carry.** It is written by the writer from the material the daemon gathered and checked by the same
-//! mechanical check and validator as a search page, so it is never a source and never trusted text. No private record is put on
-//! it or in the writer's prompt (the page is built at `Scope::External`, as `[library] private_to_models = deny` asks), whatever
-//! the reader: the operator reads private sources through the library's own views, not through a page a model wrote.
+//! **What a topic page may carry** (`specs/141` §2.6, the lift). It is written by the writer from the material the daemon gathered and
+//! checked by the same mechanical check and validator as a search page, so it is never a source and never trusted text. A private
+//! research record makes a topic and its claims join the page's material; the page is built at the internal scope; nothing is left out
+//! for a mark (a `confidential` item may be in the material, and the page then carries `CONFIDENTIAL` and no sink sends it); a
+//! `personal` item appears on a local page, labelled, with no ask (ruling 7). Whatever the writer's model family, `[library]
+//! private_to_models = "all"` (the shipped default) gives the writer all of it. With `deny` or `allow` a written page gets the older
+//! material: nothing private is put in the writer's prompt, while the seed page, which no model writes, still carries it, and
+//! `delphi kb health` says so in one line. The label of the page joins the marks of everything in it.
 //!
 //! Reading a topic, its versions or its links writes nothing ([`Library::topic_pages`], [`Library::topic_get`],
 //! [`Library::topic_versions`], [`Library::topic_links`]).
@@ -60,8 +64,9 @@ const TITLE_MAX: usize = 200;
 const RESERVED: [&str; 4] = ["budget", "history", "versions", "links"];
 /// The link table: which topic pages link to which (`specs/117` §2 item 6).
 pub const LINKS_FILE: &str = "links.json";
-/// The page every topic is built at: never a private record (see the module's comment).
-pub const SCOPE: Scope = Scope::External;
+/// The page every topic is built at: the internal scope (`specs/141` §2.6 item 2), so private and internal records may be in a page's
+/// material; what a model that writes the page is given is [`Library::private_to_models`]'s to say (see the module's comment).
+pub const SCOPE: Scope = Scope::Internal;
 /// The sidecar's keys for what a written page's writer and validator were given besides its material (`specs/144` §2.7 item 4): the
 /// evidence packs merged (logical paths), the seed's spans given as its outline, and the claims shown as contradicting records.
 pub const EVIDENCE_PACKS: &str = "evidence_packs";
@@ -872,13 +877,13 @@ impl Library {
         Ok(self.topic_entry(&slug, &side, None))
     }
 
-    /// One topic made for each research topic of the workspace and its projects that is not private and has none yet (§2 item 1).
-    /// Returns the slugs it made.
+    /// One topic made for each research topic of the workspace and its projects that has none yet (§2 item 1), a private one included
+    /// (`specs/141` §2.6 item 1). Returns the slugs it made.
     pub fn topics_from_research(&self, ws: &Path, now: u64) -> Vec<String> {
         let followed: BTreeSet<String> = self.topic_sides().iter().flat_map(|(_, s)| s["research_topics"].as_array().cloned().unwrap_or_default()).filter_map(|x| x.as_str().map(String::from)).collect();
         let mut made = Vec::new();
         for (t, rec) in crate::research_record::list(ws) {
-            if rec["private"] != false || followed.contains(&t.id) {
+            if followed.contains(&t.id) {
                 continue;
             }
             let Some(q) = rec["question"].as_str() else { continue };
@@ -1254,16 +1259,14 @@ impl Library {
     }
 
     /// The claims of the research topics `side` follows that are still live: a rebuild's material always holds them, so a claim a
-    /// research run added to the topic reaches the page whatever its words.
+    /// research run added to the topic reaches the page whatever its words. A private record's claims are among them, and a claim that
+    /// rests on a private source (`specs/141` §2.6 item 1); what a writer is given of them is [`Library::private_to_models`]'s to say.
     pub fn topic_research_claims(&self, side: &Value, ws: &Path) -> Vec<Value> {
         let mut out: Vec<Value> = Vec::new();
         for tid in side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str) {
             let Some(rec) = crate::research_record::find(ws, tid).and_then(|t| t.read().ok()) else { continue };
-            if rec["private"] != false {
-                continue;
-            }
             for id in rec["claims"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                if let Some(c) = self.claim(id).filter(|c| live(c) && !self.rests_on_private(c)) {
+                if let Some(c) = self.claim(id).filter(live) {
                     if !out.iter().any(|x| x["id"] == c["id"]) {
                         out.push(c);
                     }
@@ -1304,20 +1307,27 @@ impl Library {
         let seed_req = SeedRequest { slug: r.slug, now: r.now, settings: r.settings, style: r.style, seed: &r.seed, held: r.held, gaps: &r.gaps, cancel: r.cancel };
         // The rebuild starts from the seed, assembled again from the stored documents (`specs/139` §2.3 item 6). No span, or no block that
         // passes the seed check: no page, and no writer is asked (§2.2 items 3 and 4).
-        let Ok(draft) = crate::topic_seed::seed_page(&title, &r.seed, r.held) else {
+        // `specs/141` §2.6 item 6: with `private_to_models` not `all`, what the writer is given leaves private material out, and the seed
+        // page (`seed_req`), which no model writes, keeps it.
+        let strip = self.private_to_models != delphi_adapter::config::PrivateToModels::All;
+        let seed_w = if strip { r.seed.without_private() } else { r.seed.clone() };
+        let private_labels: BTreeSet<String> = r.seed.private_labels.iter().chain(r.gathered.private_labels.iter()).cloned().collect();
+        let Ok(draft) = crate::topic_seed::seed_page(&title, &seed_w, r.held) else {
             return self.topic_seed_build(seed_req);
         };
         // The writer's records: the seed's spans first, then what the search found that the seed does not hold, the seed's claims and
         // the topic's evidence packs, merged (`specs/144` §2.7 item 1). Nothing of the page it replaces is among them.
-        let g = self.topic_writer_material(&r.seed, r.gathered, &side, &title);
+        let mut g = self.topic_writer_material(&seed_w, r.gathered, &side, &title);
+        if strip {
+            self.strip_private(&mut g, &private_labels);
+        }
         // The seed reaches the writer as an outline only, its markers re-pointed to the records it rests on (§2.7 item 2).
         let outline = {
             let given = writer_evidence(&g);
-            crate::topic_seed::outline(&draft, &r.seed, &|label| given.contains(label))
+            crate::topic_seed::outline(&draft, &seed_w, &|label| given.contains(label))
         };
         // A4-cost: the writer's evidence is capped; what goes is the lowest-ranked, never a record the outline's markers point to. A record
         // dropped here is not given, so the writer cannot cite it and the validator is never asked about it.
-        let mut g = g;
         let keep: BTreeSet<String> = markers(&outline).iter().map(|c| c.label()).collect();
         let dropped = cap_writer_evidence(&mut g, &keep, WRITER_EVIDENCE_MAX);
         if !dropped.is_empty() {
@@ -1347,7 +1357,7 @@ impl Library {
                 // `specs/144` §2.2, §2.3: the closed marker rule, every unit judged, pinpoints; code writes the hatnote and navigation.
                 let (hatnote, see_also) = navigation(r.slug, &title, &topics);
                 let t = super::page_validate::TopicPage { gathered: &g, hatnote, see_also };
-                match lib.build_topic_page_checked(&title, &clean_draft(&body, r.settings.long_max_tokens), r.style, SCOPE, validator, writer, ledger, &t).await {
+                match lib.build_topic_page_checked(&title, &clean_draft(&body, r.settings.long_max_tokens), r.style, if strip { Scope::External } else { SCOPE }, validator, writer, ledger, &t).await {
                     Ok(c) if c.verdict.outcome != Outcome::ClaimsOnly => (c, proposal),
                     Ok(c) => return self.topic_keep_seed(&seed_req, &side, &format!("the writer's page did not pass its check: {}", c.verdict.reason.as_deref().unwrap_or("no reason given"))),
                     Err(e) => return self.topic_keep_seed(&seed_req, &side, &format!("the writer's page could not be checked: {e}")),
@@ -1369,6 +1379,16 @@ impl Library {
         lib.topic_store(r.slug, side, &g, checked, proposal.as_ref(), r.now, r.settings, &r.gaps, None, Some(built_with))
     }
 
+    /// Take from `g` what `[library] private_to_models` keeps from a written page's writer when it is not `all` (`specs/141` §2.6 item 6):
+    /// a claim resting on a private source, a private source, and the records whose labels are `labels`.
+    pub fn strip_private(&self, g: &mut Gathered, labels: &BTreeSet<String>) {
+        g.claims.retain(|c| !self.rests_on_private(c));
+        g.sources.retain(|(_, m, _)| !is_private(m));
+        g.records.retain(|r| !labels.contains(&r.label));
+        let ids: BTreeSet<&str> = g.claims.iter().filter_map(|c| c["id"].as_str()).collect();
+        g.contradicting.retain(|id| ids.contains(id.as_str()) || self.claim(id).is_some_and(|c| !self.rests_on_private(&c)));
+    }
+
     /// The writer's material for a topic page (`specs/139` §2.3 item 3): the seed's spans as records, in seed order, then the records of
     /// `gathered` the seed does not hold (one label is one passage), and the live claims among the seed's spans beside `gathered`'s.
     pub fn expansion_material(&self, seed: &crate::topic_seed::Seed, gathered: Gathered) -> Gathered {
@@ -1377,7 +1397,7 @@ impl Library {
         let mut records = seed.citable_records();
         for id in seed.answer_claims() {
             if !g.claims.iter().any(|c| c["id"] == id.as_str()) {
-                g.claims.extend(self.claim(&id).filter(|c| live(c) && !self.rests_on_private(c)));
+                g.claims.extend(self.claim(&id).filter(live));
             }
         }
         // `specs/139` §10 item 2: an outline seed's sources are the writer's passages. Each that the gather did not bring is given as
@@ -1515,7 +1535,7 @@ impl Library {
                 all.push(r.clone());
             }
         }
-        Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: all, topic_slugs: self.topic_slugs.clone(), text_cache: self.text_cache, preview: self.preview.clone(), fixed_now: self.fixed_now.clone(), workspace: self.workspace.clone(), quiet: self.quiet, writer_pack: Default::default() }
+        Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: all, topic_slugs: self.topic_slugs.clone(), text_cache: self.text_cache, preview: self.preview.clone(), fixed_now: self.fixed_now.clone(), workspace: self.workspace.clone(), quiet: self.quiet, writer_pack: Default::default(), private_to_models: self.private_to_models }
     }
 
     /// A failure keeps the seed (`specs/139` §2.3 item 5): the writer errored, its page failed the check, or `per_day`, the share or a gate
@@ -1570,7 +1590,7 @@ impl Library {
             return Err(CANCELLED.into());
         }
         // The bibliography resolves the seed's spans as records, and names the sources read that gave no span.
-        let lib = Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: r.seed.records(), topic_slugs: None, text_cache: self.text_cache, preview: None, fixed_now: None, workspace: self.workspace.clone(), quiet: self.quiet, writer_pack: Default::default() };
+        let lib = Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: r.seed.records(), topic_slugs: None, text_cache: self.text_cache, preview: None, fixed_now: None, workspace: self.workspace.clone(), quiet: self.quiet, writer_pack: Default::default(), private_to_models: self.private_to_models };
         let mut cited: Vec<Cite> = Vec::new();
         for c in markers(&page.body).into_iter().chain(r.seed.named_sources.iter().map(|id| Cite { id: id.clone(), source: true, shown: None })) {
             if !cited.iter().any(|x| x.label() == c.label()) {

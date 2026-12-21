@@ -18,8 +18,9 @@
 //! registered project's file outside its `research/` folder) is never gathered. A topic the operator made keeps them.
 //!
 //! **Left out:** a topic record's own JSON, staged notes, episodes and provisional notes (the search does not ask for them), a hit of
-//! another project, and a hit the index flags `internal` (a claim resting on a private or internal source, which a session must be
-//! marked for: the writer is not a session, so it is not given one). The index lists no private library source. Untrusted documents
+//! another project. Since the lift (`specs/141` §2.6 item 2) a hit the index flags `internal` and a claim resting on a private source
+//! are gathered (the page is built at the internal scope); the labels of the records that came so are [`Gathered::private_labels`], and a
+//! written page's writer is given them only under `[library] private_to_models = "all"`. Untrusted documents
 //! are gathered and shown with their status (`○ not validated`), as the spec says; the status comes from the index, never from the
 //! passage's words. A generated page is never in the index, so pages are not gathered into pages.
 
@@ -119,7 +120,7 @@ pub fn claim_ids_in(text: &str) -> Vec<String> {
 /// research (`research_topic`), a repository file is left out (`specs/144` §2.1 item 4).
 pub fn sort_hits(lib: &Library, g: &mut Gathered, hits: &[Hit], texts: &[String], research_topic: bool) {
     for (h, text) in hits.iter().zip(texts) {
-        if h.internal || h.project.is_some() || h.shared {
+        if h.project.is_some() || h.shared {
             continue;
         }
         let rel = h.rel_path.as_str();
@@ -146,7 +147,7 @@ pub fn sort_hits(lib: &Library, g: &mut Gathered, hits: &[Hit], texts: &[String]
             if let Some(cid) = claim_of(rel) {
                 let live = |c: &Value| !matches!(crate::library::claims::status(c), delphi_core::knowledge_status::Status::Disproved | delphi_core::knowledge_status::Status::Retired) && c["superseded_by"].is_null();
                 if g.claims.len() < 2 * MAX_CLAIMS && !g.claims.iter().any(|c| c["id"] == cid) {
-                    if let Some(c) = lib.claim(cid).filter(|c| live(c) && !lib.rests_on_private(c)) {
+                    if let Some(c) = lib.claim(cid).filter(live) {
                         g.claims.push(c);
                     }
                 }
@@ -167,6 +168,9 @@ pub fn sort_hits(lib: &Library, g: &mut Gathered, hits: &[Hit], texts: &[String]
         let label = label_of(finding, rel, h.start_line);
         if g.records.iter().any(|r| r.label == label) || text.trim().is_empty() {
             continue;
+        }
+        if h.internal {
+            g.private_labels.insert(label.clone());
         }
         let kind = if finding { "finding" } else { "passage" };
         let title = if h.heading_path.trim().is_empty() { rel.to_string() } else { h.heading_path.clone() };
@@ -194,7 +198,7 @@ pub fn gather(lib: &Library, home: &Path, ws: &Path, side: &Value) -> Gathered {
     if !db.is_file() || query.is_empty() {
         return g;
     }
-    let opts = SearchOpts { limit: SEARCH_LIMIT, include_untrusted: true, ..Default::default() };
+    let opts = SearchOpts { limit: SEARCH_LIMIT, include_untrusted: true, include_internal: true, ..Default::default() };
     let Ok(found) = crate::retrieval::search(home, &db, &query, opts) else { return g };
     let texts = crate::retrieval::passages(&db, &found.hits);
     sort_hits(lib, &mut g, &found.hits, &texts, research_origin(side));
@@ -208,7 +212,7 @@ pub fn follow_claims(lib: &Library, g: &mut Gathered, answer: &str) {
         if g.claims.len() >= 2 * MAX_CLAIMS || g.claims.iter().any(|c| c["id"] == id.as_str()) {
             continue;
         }
-        if let Some(c) = lib.claim(&id).filter(|c| live(c) && !lib.rests_on_private(c)) {
+        if let Some(c) = lib.claim(&id).filter(live) {
             g.claims.push(c);
         }
     }

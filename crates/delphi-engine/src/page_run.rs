@@ -517,7 +517,7 @@ impl Engine {
         if !settings.enabled {
             return Err("generated pages are off ([library.pages] enabled = false)".into());
         }
-        let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir);
+        let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir).with_private_to_models(delphi_adapter::config::PrivateToModels::parse(&self.cfg.get().library.private_to_models).unwrap_or(delphi_adapter::config::PrivateToModels::Deny));
         let side = lib.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
         let now = (self.clock_unix)();
         let gathered = self.topic_material(&side).await;

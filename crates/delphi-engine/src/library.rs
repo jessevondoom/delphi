@@ -282,6 +282,10 @@ pub struct Library {
     /// The writer's pack as a long page's call would carry it now, read once per library value by the due check (`specs/139` §2.6
     /// item 4, [`Library::writer_pack_now`]).
     writer_pack: std::sync::OnceLock<Option<String>>,
+    /// `[library] private_to_models` (`specs/141` §2.4 item 2, §2.6 item 6): what a model that writes a topic page is given. `all`, the
+    /// shipped default, gives the writer every labelled item of the page's material; `deny` and `allow` keep a written page to the
+    /// older material (the seed page, which no model writes, carries the private material either way).
+    private_to_models: delphi_adapter::config::PrivateToModels,
 }
 
 /// The id of a private pointer (`Library::add_private_pointer`): a hash of the kind and the locator, each as one cleaned line, so the
@@ -421,7 +425,7 @@ struct Prepared {
 
 impl Library {
     pub fn in_home(home: &Path) -> Library {
-        Library { root: home.join("library"), support: crate::corroboration::Params::default(), retractions: crate::retractions::Policy::off(), records: Vec::new(), topic_slugs: None, text_cache: None, preview: None, fixed_now: None, workspace: None, quiet: false, writer_pack: Default::default() }
+        Library { root: home.join("library"), support: crate::corroboration::Params::default(), retractions: crate::retractions::Policy::off(), records: Vec::new(), topic_slugs: None, text_cache: None, preview: None, fixed_now: None, workspace: None, quiet: false, writer_pack: Default::default(), private_to_models: Default::default() }
     }
 
     /// The same library, appending nothing to its log: what a replay of failed drafts reads with (`specs/144` §11 item 2), so it
@@ -470,6 +474,17 @@ impl Library {
     /// The workspace a page's label reads, if one was given.
     pub fn workspace(&self) -> Option<&Path> {
         self.workspace.as_deref()
+    }
+
+    /// The same library with the operator's `[library] private_to_models`: the default is `all` (`specs/141` §2.4 item 2).
+    pub fn with_private_to_models(mut self, mode: delphi_adapter::config::PrivateToModels) -> Library {
+        self.private_to_models = mode;
+        self
+    }
+
+    /// What `[library] private_to_models` says for this library.
+    pub fn private_to_models(&self) -> delphi_adapter::config::PrivateToModels {
+        self.private_to_models
     }
 
     /// The same library counting corroboration with the operator's numbers.

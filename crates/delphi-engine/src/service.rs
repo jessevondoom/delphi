@@ -9937,8 +9937,8 @@ mod tests {
         let asked = host_search_as(&s, "abcdef0123456789", &f.root, "numbatfish vault code").await.to_string();
         assert!(!asked.contains(&hidden) && !asked.contains("4417") && !asked.contains("vault code is"), "a claim that rests on a private source reached a host: {asked}");
         let conn = rusqlite::Connection::open(ws_dir.join("local/state.db")).unwrap();
-        let indexed: i64 = conn.query_row("SELECT COUNT(*) FROM kb_documents WHERE rel_path LIKE ?1", [format!("%{hidden}%")], |r| r.get(0)).unwrap();
-        assert_eq!(indexed, 0, "the private claim is not in the index at all");
+        let indexed: i64 = conn.query_row("SELECT COUNT(*) FROM kb_documents WHERE rel_path LIKE ?1 AND rel_path NOT LIKE 'research/internal/%'", [format!("%{hidden}%")], |r| r.get(0)).unwrap();
+        assert_eq!(indexed, 0, "the private claim is in the index only under research/internal/ (specs/141 §2.6 item 3)");
         let kept_rows: i64 = conn.query_row("SELECT COUNT(*) FROM kb_documents WHERE zone = 'research' AND rel_path LIKE ?1", [format!("%{kept}%")], |r| r.get(0)).unwrap();
         assert_eq!(kept_rows, 1, "the kept claim is");
         // `use: verify` serves only checked text of a ratified or empirical tier: nothing of the zone.

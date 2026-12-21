@@ -10,6 +10,8 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use delphi_adapter::config::PrivateToModels;
+
 use crate::label::{self, Kind, Label};
 use crate::library::{is_private, Channel};
 
@@ -203,16 +205,27 @@ pub fn reply_to_client(label: Option<&Label>, on_this_machine: bool) -> Result<(
     Ok(())
 }
 
-/// May this entry be placed in a seat's prompt? A private entry never goes to a foreign-family seat, whatever
-/// `[library] private_to_models` says. On a seat of the host's own family the setting decides (`allow` or the default `deny`).
-pub fn check_for_seat(meta: &Value, foreign_family: bool, private_to_models_allow: bool) -> Result<(), String> {
+/// May this entry be placed in a seat's prompt? It no longer refuses by itself (`specs/141` §2.4 item 2, rulings 5 and 6): with the
+/// shipped default `[library] private_to_models = "all"` a labelled entry may enter the prompt of any configured route, a
+/// foreign-family seat included. The older values are still read: `deny` keeps a private entry out of every prompt, and `allow` lets
+/// a seat of the host's own family have it and never a foreign one (`specs/098` §7.2). A record that cannot be read is private.
+pub fn check_for_seat(meta: &Value, foreign_family: bool, mode: PrivateToModels) -> Result<(), String> {
+    if mode == PrivateToModels::All {
+        return Ok(());
+    }
     if !meta.is_object() {
         return Err("an entry whose record cannot be read is treated as private".into());
     }
-    if is_private(meta) && (foreign_family || !private_to_models_allow) {
-        return Err(if foreign_family { "a private entry is never placed in the prompt of a foreign-family seat".into() } else { "a private entry is not placed in a model prompt ([library] private_to_models is not `allow`)".into() });
+    let allow = mode == PrivateToModels::Allow;
+    if is_private(meta) && (foreign_family || !allow) {
+        return Err(if foreign_family && allow { "a private entry is not placed in the prompt of a foreign-family seat ([library] private_to_models = `allow` reaches the host's own family only)".into() } else { "a private entry is not placed in a model prompt ([library] private_to_models is not `all`)".into() });
     }
     Ok(())
+}
+
+/// The seat check for a setting that has only the two older values (`[history] to_models`, `specs/141` OD-8): `allow` or `deny`, never `all`.
+pub fn check_for_seat_two_valued(meta: &Value, foreign_family: bool, allow: bool) -> Result<(), String> {
+    check_for_seat(meta, foreign_family, if allow { PrivateToModels::Allow } else { PrivateToModels::Deny })
 }
 
 /// The record a file named for a Xenia publish is checked against (`specs/098` §12 item 16, `specs/055` §10.1, channel `Xenia`).
@@ -509,10 +522,18 @@ mod tests {
     #[test]
     fn a_private_entry_never_reaches_a_foreign_seat() {
         let private = json!({"private": true});
-        assert!(check_for_seat(&private, true, true).is_err(), "allow does not reach across families");
-        assert!(check_for_seat(&private, false, false).is_err());
-        assert!(check_for_seat(&private, false, true).is_ok());
-        assert!(check_for_seat(&json!({"private": false}), true, false).is_ok());
+        // `all`, the shipped default, no longer refuses (`specs/141` §2.4 item 2): any family, a record that cannot be read too.
+        for foreign in [false, true] {
+            assert!(check_for_seat(&private, foreign, PrivateToModels::All).is_ok());
+        }
+        assert!(check_for_seat(&json!("unreadable"), true, PrivateToModels::All).is_ok());
+        // the older values keep their behaviour
+        assert!(check_for_seat(&private, true, PrivateToModels::Allow).is_err(), "allow does not reach across families");
+        assert!(check_for_seat(&private, false, PrivateToModels::Deny).is_err());
+        assert!(check_for_seat(&private, true, PrivateToModels::Deny).is_err());
+        assert!(check_for_seat(&private, false, PrivateToModels::Allow).is_ok());
+        assert!(check_for_seat(&json!("unreadable"), false, PrivateToModels::Deny).is_err());
+        assert!(check_for_seat(&json!({"private": false}), true, PrivateToModels::Deny).is_ok());
     }
 
     /// §12 item 16: the registered paths are enumerated, and a wired one must call the check.

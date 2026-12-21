@@ -10,9 +10,10 @@
 //! library's one fixed tier (`research::TIER`), whatever its text or frontmatter says, exactly as `library/sources/<id>/source.md`
 //! is, and reads *not validated* unless the claim's own derived status says more. Being in the index lifts nothing.
 //!
-//! **What stays out.** Nothing private is listed, so no search, serve or export path can carry it: a claim that rests on a private
-//! source (`Library::rests_on_private`), and a topic whose record is private (one of its claims rests on a private source), with
-//! its answer. A claim scoped to a project is listed under that project (`research/projects/<id>/claims/`), and one of those that
+//! **Private research** (`specs/141` §2.6 item 3) is listed, filed apart under `research/internal/` with its mark: a claim that rests
+//! on a private source (`Library::rests_on_private`), and a topic whose record is private, with its answer. No ordinary search returns
+//! these rows (`kb::allowed_sql` leaves the prefix out unless `SearchOpts::include_internal`); a topic page's gather asks for them.
+//! **What stays out.** A claim scoped to a project is listed under that project (`research/projects/<id>/claims/`), and one of those that
 //! rests on a private or internal source apart (`research/projects/<id>/internal/`): the index's filter shows them to their own
 //! project and, where the operator shares research (`specs/115`), to the workspace's other projects, the second kind only to a
 //! reader that marks its session. A claim scoped `personal` (a host's claim Delphi could not check, `specs/113`) is not listed
@@ -68,7 +69,16 @@ pub fn files(ws: &Path, out: &mut Vec<SourceFile>) {
             let Some(topic) = crate::research_record::Topic::at(ws, &e.file_name().to_string_lossy()) else { continue };
             // A record that cannot be read, or that is private, lists nothing: neither itself nor its answer.
             let Ok(rec) = topic.read() else { continue };
-            if rec["private"] != false || !small(&topic.record_path()) {
+            if !small(&topic.record_path()) {
+                continue;
+            }
+            // A private record and its answer are listed, filed apart under [`PRIVATE_PREFIX`] with the mark the path carries
+            // (`specs/141` §2.6 item 3); no pack is, and no session search returns them (`SearchOpts::include_internal`).
+            if rec["private"] != false {
+                out.push(doc(format!("{PRIVATE_PREFIX}topics/{}/record.json", topic.id), topic.record_path()));
+                if small(&topic.answer_path()) {
+                    out.push(doc(format!("{PRIVATE_PREFIX}topics/{}/answer.md", topic.id), topic.answer_path()));
+                }
                 continue;
             }
             out.push(doc(format!("research/topics/{}/record.json", topic.id), topic.record_path()));
@@ -107,6 +117,7 @@ pub fn files(ws: &Path, out: &mut Vec<SourceFile>) {
             continue;
         }
         if lib.rests_on_private(&c) {
+            out.push(doc(format!("{PRIVATE_PREFIX}claims/{id}.json"), path));
             continue;
         }
         out.push(doc(format!("research/claims/{id}.json"), path));
@@ -117,6 +128,10 @@ pub fn files(ws: &Path, out: &mut Vec<SourceFile>) {
 /// (`Library::rests_on_internal`). The directory is the index's record of which is which: it is chosen here, by code, from the
 /// library's own source records, and a reader that is given a row of [`INTERNAL_DIR`] marks its session (`specs/115` §2 item 3).
 pub const CLAIMS_DIR: &str = "claims";
+/// Where the workspace's private research is listed (`specs/141` §2.6 item 3): a private topic's record and answer
+/// (`research/internal/topics/<id>/…`) and a claim that rests on a private source (`research/internal/claims/<id>.json`). The prefix is
+/// the index's mark; the search filter shows it only to a topic page's gather.
+pub const PRIVATE_PREFIX: &str = "research/internal/";
 pub const INTERNAL_DIR: &str = "internal";
 
 /// The project of THIS workspace a project-scoped claim belongs to, or `None`. The library is one per install and a claim names
@@ -666,10 +681,12 @@ mod tests {
         for id in [&seen, &operator] {
             assert!(paths.contains(&format!("research/claims/{id}.json").as_str()), "{id}: {paths:?}");
         }
-        for id in [&hidden, &mixed, &scoped] {
-            assert!(!paths.iter().any(|p| p.contains(id.as_str())), "{id} must not be listed: {paths:?}");
+        for id in [&hidden, &mixed] {
+            assert!(paths.contains(&format!("{PRIVATE_PREFIX}claims/{id}.json").as_str()) && !paths.contains(&format!("research/claims/{id}.json").as_str()), "{id} is listed apart: {paths:?}");
         }
-        assert!(paths.iter().any(|p| p.contains(&open.id)) && !paths.iter().any(|p| p.contains(&closed.id)), "{paths:?}");
+        assert!(!paths.iter().any(|p| p.contains(scoped.as_str())), "{scoped} must not be listed: {paths:?}");
+        assert!(paths.iter().any(|p| p.contains(&open.id)), "{paths:?}");
+        assert!(paths.contains(&format!("{PRIVATE_PREFIX}topics/{}/record.json", closed.id).as_str()) && !paths.contains(&format!("research/topics/{}/record.json", closed.id).as_str()), "{paths:?}");
         assert!(listed.iter().all(|s| s.zone == ZONE && s.default_source == crate::research::TIER && s.vouched_by.is_none()));
         // And by search, with every door open that a caller can open.
         let wide = SearchOpts { limit: 50, include_untrusted: true, include_staged: true, include_attributed: true, ..Default::default() };

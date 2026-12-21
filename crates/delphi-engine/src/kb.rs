@@ -744,7 +744,7 @@ impl Kb {
             // A provisional note (`specs/116` §2): its kind decides who may retrieve it, and its date when it stops being retrieved. A
             // note with no readable date is indexed as already expired, so a damaged file is never retrieved.
             (frontmatter_field(text, "kind").filter(|k| crate::provisional_notes::KINDS.contains(&k.as_str())), Some(frontmatter_field(text, "valid_until").filter(|d| crate::frontmatter::entry_date_ok(d)).map(|d| d[..10].to_string()).unwrap_or_else(|| "0000-00-00".to_string())))
-        } else if zone == crate::research_index::ZONE && (rel_path.starts_with("research/claims/") || rel_path.starts_with("research/projects/")) {
+        } else if zone == crate::research_index::ZONE && (rel_path.starts_with("research/claims/") || rel_path.starts_with("research/projects/") || rel_path.starts_with("research/internal/claims/")) {
             // Zone `research` (`specs/112` §3.5): a library claim's derived status, as `research_index::claim_text` computed it from the
             // claim's own record. Kept for the label a hit shows; only a word of the fixed list, and only for a claim's document.
             (frontmatter_field(text, "claim_status").filter(|s| crate::research_index::STATUSES.contains(&s.as_str())), None)
@@ -1529,7 +1529,8 @@ fn allowed_sql(opts: &SearchOpts) -> String {
         allowed.push_str(&format!(" AND ((d.zone = 'project' AND ({}){}) OR (d.zone = 'research' AND ({})) OR d.zone = '{}')", none(&project_rows), own_files, none(&research_rows), crate::finding_record::ZONE));
     } else {
         allowed.push_str(&format!(" AND (d.zone != 'project' OR {})", none(&project_rows)));
-        research_rows.insert(0, "d.rel_path NOT LIKE 'research/projects/%'".to_string());
+        let internal = if opts.include_internal { "" } else { " AND d.rel_path NOT LIKE 'research/internal/%'" };
+        research_rows.insert(0, format!("(d.rel_path NOT LIKE 'research/projects/%'{internal})"));
         allowed.push_str(&format!(" AND (d.zone != 'research' OR {})", research_rows.join(" OR ")));
     }
     if let Some(tiers) = &opts.source_types {
@@ -1868,6 +1869,9 @@ pub struct SearchOpts {
     /// rulings of 2026-11-27). The engine sets it by `retrieval::held_for`: under the table in force (`specs/145` slice B) for every
     /// role, since a span that reads it keeps its local writes, marked, and asks before anything leaves (GOVERNANCE §4.3).
     pub include_held: bool,
+    /// Include the workspace's private research (`research/internal/…`, `specs/141` §2.6 item 3). Only a topic page's gather asks: a
+    /// session's search never lists them.
+    pub include_internal: bool,
     /// Include the session's own project layer (`projects/<id>/layer/…`, untrusted by its folder) where nothing else untrusted is
     /// asked for (`specs/058` §24.12 item 3: findable by pointer). The project is `project`'s, so no other project's layer comes.
     pub include_layer: bool,
@@ -2100,7 +2104,7 @@ pub enum Legs {
 
 impl Default for SearchOpts {
     fn default() -> Self {
-        SearchOpts { role: None, limit: 10, cap: SEARCH_CAP, include_untrusted: false, include_held: false, include_research: false, include_layer: false, exclude_held: false, include_attributed: false, legs: Legs::Hybrid, vec_weight: VEC_WEIGHT, natural_lex_weight: NATURAL_LEX_WEIGHT, loose_weight: LOOSE_WEIGHT, rerank_weight: RERANK_WEIGHT, rerank_top: RERANK_TOP, rerank_windows: RERANK_WINDOWS, rerank_chars: RERANK_CHARS, rerank_floor: None, bundle: None, no_bundles: false, include_staged: false, include_episodes: false, about: false, kinds: None, max_episodes: None, today: None, xenia: XeniaView::Off, zones: None, summary_target: SummaryTarget::Bibliography, paths: None, project: None, source_types: None, exclude_paths: None, findings: FindingsView::All, shared: None, provisional: ProvisionalView::Off, automatic: false, ranking: Ranking::default() }
+        SearchOpts { role: None, limit: 10, cap: SEARCH_CAP, include_untrusted: false, include_held: false, include_internal: false, include_research: false, include_layer: false, exclude_held: false, include_attributed: false, legs: Legs::Hybrid, vec_weight: VEC_WEIGHT, natural_lex_weight: NATURAL_LEX_WEIGHT, loose_weight: LOOSE_WEIGHT, rerank_weight: RERANK_WEIGHT, rerank_top: RERANK_TOP, rerank_windows: RERANK_WINDOWS, rerank_chars: RERANK_CHARS, rerank_floor: None, bundle: None, no_bundles: false, include_staged: false, include_episodes: false, about: false, kinds: None, max_episodes: None, today: None, xenia: XeniaView::Off, zones: None, summary_target: SummaryTarget::Bibliography, paths: None, project: None, source_types: None, exclude_paths: None, findings: FindingsView::All, shared: None, provisional: ProvisionalView::Off, automatic: false, ranking: Ranking::default() }
     }
 }
 
@@ -2525,7 +2529,7 @@ impl Kb {
                 }
             }
             let shared_from: Option<String> = shared_from.map(String::from);
-            let internal = zone == crate::research_index::ZONE && rel_path.strip_prefix("research/projects/").is_some_and(|r| r.split('/').nth(1) == Some(crate::research_index::INTERNAL_DIR));
+            let internal = zone == crate::research_index::ZONE && (rel_path.starts_with(crate::research_index::PRIVATE_PREFIX) || rel_path.strip_prefix("research/projects/").is_some_and(|r| r.split('/').nth(1) == Some(crate::research_index::INTERNAL_DIR)));
             // For imported summary pages, presentation depends on `opts.summary_target` (`specs/068` §6.7, `specs/075`):
             // - `Bibliography` (default): hits on an imported page's body are answered with its .bib.md sidecar metadata.
             // - `SummaryPage`: hits answer with the summary .md page and prose, suppressing .bib.md.
