@@ -1518,6 +1518,11 @@ impl Library {
     pub async fn mark_units(&self, slug: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>, max: usize, only: Option<&[usize]>) -> Result<IdleMarked, String> {
         use super::page_units::{edit_units, parse, UnitEdit};
         let mut side = self.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+        // `specs/141` §2.6 item 6: a page written when private text was allowed in a prompt (`private_to_models = "all"`) is not shown to a
+        // validator once the setting is not `all`, if it may hold private text: its units are not judged at all.
+        if self.private_to_models() != delphi_adapter::config::PrivateToModels::All && self.page_holds_private(&side) {
+            return Err(format!("the page may hold private text and [library] private_to_models is `{}`: its units are not given to a validator", self.private_to_models().as_str()));
+        }
         if !marks_current(&side) {
             return Err("the page's marks are not of its current version".into());
         }

@@ -620,17 +620,79 @@ fn the_lift_requires_every_sink_test() {
     assert!(bad.is_empty(), "the lift needs every sink's test: {bad:?}");
     // the runner that makes them RUN (dev/lift-proofs.sh) names exactly the registered proofs and the app's
     let script = std::fs::read_to_string(crates.join("../dev/lift-proofs.sh")).expect("dev/lift-proofs.sh");
-    let mut want: Vec<&str> = SINKS.iter().filter_map(|(_, w)| if let SinkWired::Yes { proof, .. } = w { Some(proof.1) } else { None }).collect();
+    // each registered proof, as the module path it is run under: `egress_sink_tests.rs` is `egress::sink_tests`, `artifacts.rs` is `artifacts::tests`
+    let qualified = |file: &str, name: &str| -> String {
+        let stem = Path::new(file).file_stem().unwrap().to_string_lossy().to_string();
+        match stem.strip_prefix("egress_") {
+            Some(rest) => format!("egress::{rest}::{name}"),
+            None => format!("{stem}::tests::{name}"),
+        }
+    };
+    let mut want: Vec<String> = SINKS.iter().filter_map(|(_, w)| if let SinkWired::Yes { proof, .. } = w { Some(qualified(proof.0, proof.1)) } else { None }).collect();
     want.sort_unstable();
     want.dedup();
-    let listed: Vec<&str> = script.lines().filter_map(|l| l.trim().strip_suffix(" \\")).filter(|l| l.starts_with("sink_")).collect();
-    let mut have = listed.clone();
+    let mut have: Vec<String> = script.lines().filter_map(|l| l.trim().strip_suffix(" \\")).filter(|l| l.contains("::sink_")).map(String::from).collect();
     have.sort_unstable();
-    assert_eq!(have, want, "dev/lift-proofs.sh must run exactly the registered proofs");
-    assert!(script.contains("export_refuses_a_private_page"), "the app's export proof must run");
+    assert_eq!(have, want, "dev/lift-proofs.sh must run exactly the registered proofs, by their qualified names");
+    assert!(script.contains("--exact") && script.contains("\"$status\" -eq 0") && script.contains("sink::tests::export_refuses_a_private_page"), "each proof is run with --exact, needs a zero exit, and the app's export proof runs");
     // and the check itself fails on an ignored test and on a missing one
     let t = tempfile::tempdir().unwrap();
     let f = t.path().join("x.rs");
     std::fs::write(&f, "#[test]\n#[ignore]\nfn sink_a() {}\n\n#[test]\nfn sink_b() {}\n\nfn sink_c() {}\n").unwrap();
     assert!(proves(&f, "sink_a").is_err() && proves(&f, "sink_b").is_ok() && proves(&f, "sink_c").is_err() && proves(&f, "sink_d").is_err());
+}
+
+/// The red-team review of #1405, P0: under `all` a public page's writer is given no private neighbour in `TOPICS`, and the stored page,
+/// which is what an export sends, holds no private topic's title or slug in its hatnote or "See also"; the label is not the only guard
+/// because it does not read that navigation. Checked on the bytes the page export would send.
+#[test]
+fn a_public_page_names_no_private_topic_in_its_prompt_or_its_exported_bytes() {
+    use delphi_adapter::config::PrivateToModels::All;
+    let (_t, home, ws, l, private_slug) = private_topic(All);
+    let private_title = l.topic_side(&private_slug).unwrap()["title"].as_str().unwrap().to_string();
+    assert!(!private_title.is_empty());
+    let g = public_material(&l, &home);
+    let slug = l.topic_create("Harbour gauges", Origin::Operator, 1_000).unwrap().slug;
+    let w = Keeps(Default::default());
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 1_000, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps: vec![], held: &crate::topic_seed::NoHeldText, cancel: None }, &w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(()))).unwrap();
+    let brief = w.0.lock().unwrap().join("\n");
+    assert!(brief.contains("Tidal gauges at the public quay"), "the writer was called with the public claim: {brief}");
+    assert!(!brief.contains(&private_title) && !brief.contains(&private_slug), "a private neighbour reached the writer's TOPICS: {brief}");
+    let page = l.pages_dir().join(format!("{slug}.md"));
+    crate::egress::check_path(&home, Some(&ws), &page, Sink::PageExport, crate::egress::Confirm::Nobody).expect("the public page may be exported");
+    let bytes = std::fs::read_to_string(&page).unwrap();
+    assert!(!bytes.contains(&private_title) && !bytes.contains(&private_slug), "the exported bytes name a private topic:\n{bytes}");
+    let side = l.topic_side(&slug).unwrap();
+    assert!(!side.to_string().contains(&private_slug) && !side["see_also"].to_string().contains(&private_title), "the stored navigation names a private topic: {side}");
+}
+
+/// The red-team review of #1405, P0: a page written under `all` that may hold private text is not given to a validator once the setting
+/// is `deny` (or `allow`): its units are not judged, and the validator is never called.
+#[test]
+fn an_all_to_deny_switch_gives_a_validator_none_of_a_private_pages_units() {
+    use delphi_adapter::config::PrivateToModels::{All, Allow, Deny};
+    struct Counts(std::sync::atomic::AtomicUsize);
+    impl PageValidator for Counts {
+        fn validate<'a>(&'a self, q: &'a PageQuery) -> ValidatorFuture<'a> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Pass.validate(q)
+        }
+    }
+    let (_t, home, ws, l, slug) = private_topic(All);
+    let w = Keeps(Default::default());
+    rebuild_topic(&l, &home, &ws, &slug, &w).unwrap();
+    let side = l.topic_side(&slug).unwrap();
+    assert!(l.page_holds_private(&side), "the page written under all may hold private text");
+    let g = Gathered::default();
+    for mode in [Deny, Allow] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
+        let v = Counts(Default::default());
+        let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let r = rt.block_on(lib.mark_units(&slug, &v, &TokenLedger::new(1_000_000), &t, 10, None));
+        assert!(r.as_ref().is_err_and(|e| e.contains("private")), "{mode:?}: {r:?}");
+        assert_eq!(v.0.load(std::sync::atomic::Ordering::SeqCst), 0, "{mode:?}: the validator was called");
+    }
 }

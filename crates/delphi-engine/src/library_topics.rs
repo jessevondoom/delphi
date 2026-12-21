@@ -1356,7 +1356,7 @@ impl Library {
         self.count_page(r.now);
         // Another topic's title and slug reach the writer as `TOPICS` and the validator as a hatnote: a private topic's never do under a
         // setting that is not `all`.
-        let topics: Vec<(String, String)> = self.topic_sides().into_iter().filter(|(s, v)| s != r.slug && !(strip && self.topic_is_private(v))).map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect();
+        let topics = self.navigation_topics(r.slug, &side, strip);
         let mut brief = topic_brief(&title_w, &g, r.settings.long_max_tokens, &topics, &outline);
         if may_take_title(&side) {
             brief.push_str(TITLE_HINT);
@@ -1407,6 +1407,22 @@ impl Library {
         }
         let Some(ws) = self.workspace() else { return true };
         followed.iter().any(|tid| crate::research_record::find(ws, tid).and_then(|t| t.read().ok()).is_none_or(|rec| rec["private"] != false))
+    }
+
+    /// The other topics a page's writer is shown (`TOPICS`) and its hatnote and "See also" name, as `(slug, title)`. A private topic's
+    /// title and slug come from a private question: they are left out when the models are not given private text, and also whenever
+    /// the page itself is not private, because that page can be exported and its stored navigation would carry them (`specs/141`
+    /// §2.6 item 6, the red-team review of #1405). A private page, which no sink takes, may name them under `all`.
+    pub fn navigation_topics(&self, slug: &str, side: &Value, strip: bool) -> Vec<(String, String)> {
+        let hide = strip || !self.topic_is_private(side);
+        self.topic_sides().into_iter().filter(|(s, v)| s != slug && !(hide && self.topic_is_private(v))).map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect()
+    }
+
+    /// Whether the stored page of `side` may hold private text: its label, computed now from everything in its material, carries
+    /// `library_private` (a label that cannot be computed carries every mark), or its topic follows private research. A page that
+    /// does is not given to a validator when the models are not given private text.
+    pub fn page_holds_private(&self, side: &Value) -> bool {
+        self.topic_is_private(side) || crate::label::Labeller::new(Some(self), self.workspace()).page(side).0.has(crate::label::Mark::LibraryPrivate)
     }
 
     /// Take from `g` what `[library] private_to_models` keeps from a written page's writer when it is not `all` (`specs/141` §2.6 item 6):
