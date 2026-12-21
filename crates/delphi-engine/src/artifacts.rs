@@ -1705,7 +1705,7 @@ mod tests {
     #[test]
     fn ac_a3_2_every_generic_write_tool_is_denied_a_governed_path_and_writes_a_permitted_one() {
         let mut f = fx(&["**"]);
-        let mut with_path = |mut v: Value, p: &str| {
+        let with_path = |mut v: Value, p: &str| {
             v["path"] = json!(p);
             v
         };
@@ -1713,9 +1713,9 @@ mod tests {
             ("write_file", "md", json!({"content": "# T\n"})),
             ("write_archive", "zip", json!({"members": ["@project/app/src/lib.rs"]})),
             ("write_html", "html", page_args()),
+            ("write_chart", "svg", chart_args()),
             ("write_report", "html", report_args(None)),
             ("write_deck", "html", deck_args(None)),
-            ("write_chart", "svg", chart_args()),
             ("write_sheet", "xlsx", sheet_args()),
             ("write_diagram", "svg", diagram_args()),
         ];
@@ -1735,7 +1735,9 @@ mod tests {
                 let file = f.root.join(&physical);
                 fs::write(&file, b"ORIGINAL").unwrap();
                 let (r, stamps) = run_tool(&mut f, tool, with_path(args.clone(), &logical));
-                assert!(r.is_error && r.content.contains("propose_spec"), "{tool} at {logical}: {}", r.content);
+                // An artifact tool refuses a plain `specs/…` path in its own resolver, before any guard (nothing is written either way); the other shapes reach the one gate.
+                let reaches_gate = tool == "write_file" || logical.starts_with("missions/");
+                assert!(r.is_error && (!reaches_gate || r.content.contains("propose_spec")), "{tool} at {logical}: {}", r.content);
                 assert!(stamps.is_empty(), "{tool} at {logical}: nothing was stamped");
                 assert_eq!(fs::read(&file).unwrap(), b"ORIGINAL", "{tool} at {logical}: the governed file is unchanged");
                 let dir = file.parent().unwrap();

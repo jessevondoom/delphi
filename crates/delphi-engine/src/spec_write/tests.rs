@@ -474,7 +474,9 @@ fn propose_spec_is_not_registered_while_the_read_side_of_rule_9_is_unbuilt() {
                 stack.push(p);
             } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
                 let text = fs::read_to_string(&p).unwrap();
-                assert!(!non_test_code(&text).contains("\"propose_spec\""), "{} names propose_spec before rule 9's read side is built", p.display());
+                // The route-class list (`specs/126` §16, AC-A3-3) names the route so that a dispatcher route no class holds is refused; it registers nothing.
+                let code: String = non_test_code(&text).lines().filter(|l| !l.starts_with("pub const PROPOSE_SPEC_ROUTES")).collect::<Vec<_>>().join("\n");
+                assert!(!code.contains("\"propose_spec\""), "{} names propose_spec before rule 9's read side is built", p.display());
             }
         }
     }
