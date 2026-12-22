@@ -781,19 +781,24 @@ impl<'a> Labeller<'a> {
                     }
                     // Every title the page may copy has its binding: the topics it links to (read from its text) and the topics its writer
                     // was shown (recorded apart from the bindings). A page with bindings and no record of what was shown is every mark.
+                    // An entry of either list that is not a slug, or a list that is not one, is every mark: never skipped (the red-team read
+                    // t_0169).
                     let own = side["slug"].as_str();
                     let shown = side[crate::topic_origin::SHOWN_KEY].as_array();
-                    if shown.is_none() {
+                    if shown.is_none() || !(side["links"].is_null() || side["links"].is_array()) {
                         bad = true;
                     }
-                    let copied = side["links"].as_array().into_iter().flatten().chain(shown.into_iter().flatten()).filter_map(Value::as_str);
-                    if copied.filter(|l| Some(*l) != own).any(|l| !bound.contains(l)) {
-                        bad = true;
+                    for l in side["links"].as_array().into_iter().flatten().chain(shown.into_iter().flatten()) {
+                        match l.as_str() {
+                            Some(l) if Some(l) == own => {}
+                            Some(l) if bound.contains(l) => {}
+                            _ => bad = true,
+                        }
                     }
                 }
                 _ => bad = true,
             }
-            if side[crate::topic_origin::LINKS_KEY].is_null() && side["links"].as_array().is_some_and(|a| a.iter().filter_map(Value::as_str).any(|l| Some(l) != side["slug"].as_str())) {
+            if side[crate::topic_origin::LINKS_KEY].is_null() && (!(side["links"].is_null() || side["links"].is_array()) || side["links"].as_array().is_some_and(|a| a.iter().any(|l| l.as_str().is_none_or(|l| Some(l) != side["slug"].as_str())))) {
                 bad = true;
             }
             if bad {

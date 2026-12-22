@@ -807,15 +807,16 @@ fn a_replayed_draft_with_private_evidence_reaches_no_validator_under_deny() {
     // an eligible logged entry (a public topic, a whole manifest with no labels), the same in both arms: only the gathered evidence
     // differs, so the refusal tested is the evidence's (the red-team read t_0168)
     let slug = l.topic_create("Harbour gauges", Origin::Operator, 1).unwrap().slug;
-    let cid = public_material(&l, &home).claims[0]["id"].as_str().unwrap().to_string();
+    let public = public_material(&l, &home);
+    let cid = public.claims[0]["id"].as_str().unwrap().to_string();
     let mut side = l.topic_side(&slug).unwrap();
     side["material"] = json!([{"id": cid}]);
     l.write_topic_side(&slug, &side).unwrap();
     let origin = side[crate::topic_origin::SIDE_KEY].clone();
     let manifest = crate::topic_origin::manifest_digest::<Value>(&[], std::slice::from_ref(&origin), &json!({"marks": []}));
-    let entry = json!({"topic": "Harbour gauges", "topic_slug": slug, "draft": "Tidal gauges at the public quay are read every morning.", "origin_record": origin, "brief_items": [], "brief_label": {"marks": []}, "origin_records": [origin], "brief_manifest": manifest});
-    let public = Gathered::default();
-    let private = Gathered { sources: vec![("x".into(), json!({"private": true}), String::new())], ..Default::default() };
+    let entry = json!({"topic": "Harbour gauges", "topic_slug": slug, "draft": format!("Tidal gauges at the public quay are read every morning [{cid}]."), "origin_record": origin, "brief_items": [], "brief_label": {"marks": []}, "origin_records": [origin], "brief_manifest": manifest});
+    let mut private = public.clone();
+    private.sources.push(("x".into(), json!({"private": true}), String::new()));
     for (mode, g, refused) in [(Deny, &private, true), (Deny, &public, false), (All, &private, false)] {
         let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode).quiet();
         assert!(mode == All || lib.replay_target(&entry, true).is_ok(), "{mode:?}: the entry itself is eligible: {:?}", lib.replay_target(&entry, true));
@@ -829,6 +830,7 @@ fn a_replayed_draft_with_private_evidence_reaches_no_validator_under_deny() {
             assert!(r.reasons.iter().any(|x| x.contains("the evidence holds private text")), "{mode:?}: refused for the evidence: {:?}", r.reasons);
         } else {
             assert!(!r.reasons.iter().any(|x| x.contains("private")), "{mode:?}: not refused for privacy: {:?}", r.reasons);
+            assert!(calls > 0, "{mode:?}: the allowed control reaches the validator: {r:?}");
         }
     }
 }

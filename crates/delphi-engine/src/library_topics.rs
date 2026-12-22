@@ -246,6 +246,33 @@ pub(crate) struct Publish {
     pub page_origin: Option<String>,
 }
 
+/// The `n`th temporary name beside `path` for this process and thread.
+fn temp_name(path: &Path, tag: &str, n: u32) -> PathBuf {
+    path.with_extension(format!("{tag}-{}-{:?}-{n}", std::process::id(), std::thread::current().id()).replace(['(', ')', ' '], ""))
+}
+
+/// Write `bytes` to a new temporary file, made with `create_new` (the red-team read t_0169): a name already taken, such as one left by
+/// a process that stopped between linking it into place and removing it, is never written through (it may be the live file's other
+/// name); the next name `name(n + 1)` is tried. Returns the file's path.
+pub(crate) fn write_exclusive_temp(bytes: &[u8], name: &dyn Fn(u32) -> PathBuf) -> Result<PathBuf, String> {
+    use std::io::Write;
+    for n in 0..64 {
+        let p = name(n);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+            Ok(mut f) => {
+                if let Err(e) = f.write_all(bytes) {
+                    let _ = std::fs::remove_file(&p);
+                    return Err(format!("{}: {}", p.display(), e));
+                }
+                return Ok(p);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("{}: {}", p.display(), e)),
+        }
+    }
+    Err("no free temporary name".into())
+}
+
 /// What [`Library::write_topic_side_new`] says when the slug already has a record.
 pub(crate) const TAKEN: &str = "the topic's slug was taken meanwhile";
 
@@ -872,8 +899,7 @@ impl Library {
         // and a creator that took the slug's lock meanwhile finds the reservation, not a vacant slug (the red-team read t_0162).
         self.reserve_slug(slug, &crate::topic_origin::key_of(v))?;
         let path = self.topic_side_path(slug);
-        let tmp = path.with_extension(format!("json.new-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')', ' '], ""));
-        std::fs::write(&tmp, serde_json::to_vec_pretty(v).unwrap_or_default()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        let tmp = write_exclusive_temp(&serde_json::to_vec_pretty(v).unwrap_or_default(), &|n| temp_name(&path, "json.new", n))?;
         let linked = std::fs::hard_link(&tmp, &path);
         let _ = std::fs::remove_file(&tmp);
         match linked {
@@ -896,8 +922,7 @@ impl Library {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
         // Written whole to a temporary file and hard-linked into place, so a reservation is never seen empty or part written.
-        let tmp = p.with_extension(format!("new-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')', ' '], ""));
-        std::fs::write(&tmp, key.as_bytes()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        let tmp = write_exclusive_temp(key.as_bytes(), &|n| temp_name(&p, "new", n))?;
         let linked = std::fs::hard_link(&tmp, &p);
         let _ = std::fs::remove_file(&tmp);
         match linked {

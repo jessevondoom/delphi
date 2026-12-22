@@ -865,6 +865,13 @@ fn link_bindings_match_each_title() {
     let mut unshown = side.clone();
     unshown.as_object_mut().unwrap().remove(topic_origin::SHOWN_KEY);
     assert!(every(&page(&unshown)), "bindings with no record of the titles shown");
+    // a malformed entry in either list is every mark, never skipped (the red-team read t_0169)
+    let mut null_shown = side.clone();
+    null_shown[topic_origin::SHOWN_KEY] = json!([c, null]);
+    assert!(every(&page(&null_shown)), "a shown-only title whose slug is null");
+    let mut odd_link = side.clone();
+    odd_link["links"] = json!([b, 7]);
+    assert!(every(&page(&odd_link)), "a linked title that is not a slug");
     let mut gone = side.clone();
     gone[topic_origin::LINKS_KEY] = json!([{"slug": b, "origin": ob}, {"slug": c, "origin": oc}, {"slug": "no-such-topic", "origin": ob}]);
     assert!(every(&page(&gone)), "a binding whose slug names no topic now");
@@ -914,6 +921,22 @@ fn a_slug_moved_through_is_not_taken_by_a_creator() {
     assert_ne!(e.slug, "quay-ledger", "the reserved slug is not taken: {}", e.slug);
     // the moving topic may come back to it
     assert!(l.write_topic_side_new("quay-ledger", &side).is_ok(), "its own reservation lets it back");
+}
+
+/// The red-team read t_0169: a temporary name left by a process that stopped between linking it into place and removing it is the
+/// live file's other name; a new write never goes through it, and takes the next name.
+#[test]
+fn a_left_temporary_name_never_writes_through_the_live_file() {
+    let t = tempfile::tempdir().unwrap();
+    let live = t.path().join("quay-ledger");
+    std::fs::write(&live, "the-live-owner").unwrap();
+    let left = t.path().join("left-0");
+    std::fs::hard_link(&live, &left).unwrap();
+    let name = |n: u32| t.path().join(format!("left-{n}"));
+    let p = super::write_exclusive_temp(b"another-key", &name).unwrap();
+    assert_eq!(p, name(1), "the taken name is passed over");
+    assert_eq!(std::fs::read_to_string(&live).unwrap(), "the-live-owner", "the live file is untouched");
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "another-key");
 }
 
 #[test]
