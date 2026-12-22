@@ -666,14 +666,15 @@ This is the same model as `read_file`. A writer who renames untrusted content to
 
 ## 21. Amendment A3, erratum E5 (draft, 2026-12-22): without a qualifying sandbox, a shell line asks
 
-**Status: draft.** Asked for by the operator on 2026-12-22, verbatim: "draft erratum 126-A3-E5 to drop the no-card direct path".
+**Status: draft, revision 1a** (answers red-team read t_0167: confinement before the payload with no fallback; approval and grants never raise trust; AC-A3-E1-10's scope stated). Asked for by the operator on 2026-12-22, verbatim: "draft erratum 126-A3-E5 to drop the no-card direct path".
 
 **Why.** The build of §20 on #1408 (head `cb54ab304`, red-team reads t_0143, t_0149 and t_0160/t_0161) showed where the risk sits. Nearly all the open findings, and most of the new code, serve one route: 6b's **direct** path, where Delphi runs a read-and-print tool with no sandbox and no card. That code covers the loader chain, per-tool option parsing and taint by path. Since §20.1, that route exists only on Linux with no sandbox tool installed. Each round of review found another tool option or race on it. The benefit is skipping a card for `cat` or `ls` on an uncommon setup. This erratum removes the route.
 
 1. **Rule 6b becomes: no SafeShell without a qualifying sandbox.**
    - Where a shell line does not run under 6a, it is **not SafeShell**, whatever its class. That covers Linux with or without bubblewrap, macOS with no sandbox, and any route whose sandbox setup failed or was skipped.
    - Delphi still classifies the line and shows the result on the existing `UnsandboxedExec` card ("caution", or the Red card for a Hard line), and the line asks before anything launches.
-   - After approval it runs as it does on `main`, through the shell, with `main`'s path-based taint.
+   - After approval it runs as it does on `main`, through the shell, with `main`'s path-based taint. **Approval, or a matching grant, authorizes running the line. It never raises the trust of what the line reads.** The taint check runs for a granted line exactly as for a freshly approved one.
+   - A read the path rule cannot attribute (the shell resolves a source the rule did not see) is the same exposure as on `main`, and it is unchanged by this erratum.
    - A grant may cover the pattern, as for any `UnsandboxedExec` card (`specs/061` §4).
 2. **Removed.**
    - These parts of §19 6b no longer apply: Delphi's own expansion, running the classified argument list with no shell, and pinning the program.
@@ -682,7 +683,10 @@ This is the same model as `read_file`. A writer who renames untrusted content to
 3. **Kept unchanged:** 6a (§19), §20.3 (ownership from `/`, links send a line out of 6a, and 6a only where AC-A3-E4-3 passes), AC-A3-E3-1, AC-A3-E3-5 and AC-A3-E4-3.
    - §20.3's sticky-directory exception stays as written: a root-owned directory with the sticky bit passes. The sticky bit stops other users from renaming or removing entries they do not own, so an ancestor cannot be replaced.
 4. **"Setup skipped" is read from the setup's own result.** Whether 6a applies to a launch is decided from the recorded result of building and applying that launch's sandbox profile, not from a list of tool paths on disk. A launch whose result is missing is treated as not under 6a.
-5. **Cards.** Compared with `main` before §19, this adds cards on routes that are not 6a. A SafeShell line in `shell-auto` or `mission-auto` there used to run without one, under residual (iii). Now it asks once, and a grant can cover the pattern. Approving this erratum approves those cards. On macOS with seatbelt, nothing changes from §19: SafeShell lines run with no card under 6a.
+   - **Confinement comes before the payload.** A 6a line runs only through the sandbox launcher, which applies the profile and then executes the line. If the profile cannot be applied, the launcher exits without running anything.
+   - **No fallback after a failure.** A launch that fails, is denied or times out at any point is not retried outside the sandbox. It ends with an error, or, if it is decided again off 6a, it asks first.
+5. **AC-A3-E1-10's scope.** "Every SafeShell class excludes governed writes" applies to the lines **admitted as SafeShell**, which after this erratum means lines run under 6a, where the sandbox refuses the write. A line of the same class off 6a is only eligible for a card.
+6. **Cards.** Compared with `main` before §19, this adds cards on routes that are not 6a. A SafeShell line in `shell-auto` or `mission-auto` there used to run without one, under residual (iii). Now it asks once, and a grant can cover the pattern. Approving this erratum approves those cards. On macOS with seatbelt, nothing changes from §19: SafeShell lines run with no card under 6a.
 
 ### 21.1 Acceptance criteria (slice A2-S3b carries them)
 
@@ -693,8 +697,8 @@ This is the same model as `read_file`. A writer who renames untrusted content to
   - a forced failure of the sandbox setup;
   - a skipped setup.
 
-  An inert fixture does not launch before approval. A Hard line on those routes gets the Red card.
-- **AC-A3-E5-2** (`setup_result_decides_6a`): a launch whose setup result records a failure, or has no record at all, is not 6a. This holds even when the sandbox tool exists on disk.
+  An inert fixture does not launch before approval. A Hard line on those routes gets the Red card. A line run under an existing grant still has the taint check applied to its output.
+- **AC-A3-E5-2** (`setup_result_decides_6a`): a launch whose setup result records a failure, or has no record at all, is not 6a. This holds even when the sandbox tool exists on disk. A profile that fails to apply at launch runs nothing (an inert fixture is not touched), and so does a launch denied or timed out after setup. None of these falls back to running outside the sandbox.
 
 ### 21.2 Options considered
 
