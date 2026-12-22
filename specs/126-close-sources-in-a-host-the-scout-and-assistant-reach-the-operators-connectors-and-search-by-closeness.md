@@ -552,7 +552,7 @@ AC-A3-E3-1 runs in the sandbox CI job on each 6a backend (macOS on the macOS run
 
 ## 20. Amendment A3, erratum E4 (draft, 2026-12-22): what 6b's launch and program identity mean, and the 6a alias window
 
-**Status: draft, revision 1d** (adds §20.4, taint by the trust rules, for #1408's read t_0135; answers red-team reads t_0131, t_0132 and t_0134: the executable is root-owned; only the standard glibc and musl loaders; the ownership check runs through `/`; no `RPATH`, `RUNPATH`, audit or filter tags in the chain, and every searched directory fixed, misses included; 6a requires governed directories owned by the operator's user, with no group or other write; the full loader chain, resolved by Delphi; 6a conditional on the profile refusing aliases; the no-sandbox route separated from a failed setup). This erratum answers the three gaps the build of A2-S3b (#1408, head `007e39326`) found in §19, and the red-team read `t_0130` on it. §19's rules stand. This section says what three of its phrases mean.
+**Status: draft, revision 1e** (§20.4: a path through a symbolic link taints, and walks never follow links, for t_0136; adds §20.4, taint by the trust rules, for #1408's read t_0135; answers red-team reads t_0131, t_0132 and t_0134: the executable is root-owned; only the standard glibc and musl loaders; the ownership check runs through `/`; no `RPATH`, `RUNPATH`, audit or filter tags in the chain, and every searched directory fixed, misses included; 6a requires governed directories owned by the operator's user, with no group or other write; the full loader chain, resolved by Delphi; 6a conditional on the profile refusing aliases; the no-sandbox route separated from a failed setup). This erratum answers the three gaps the build of A2-S3b (#1408, head `007e39326`) found in §19, and the red-team read `t_0130` on it. §19's rules stand. This section says what three of its phrases mean.
 
 ### 20.1 Rule 6b: "launches the opened file"
 
@@ -607,10 +607,13 @@ What a 6b line reads taints its output by the same path rule that `read_file` an
 The output is tainted when any of these holds:
 - an operand, after Delphi's expansion and with links followed, names a path the untrusted rules match, or a path outside the worktree;
 - the line walks a directory (a directory operand, `-r`, or the implicit `.` of `ls`, `find` or `grep -r`), and the untrusted rules could match some path under it. This is decided from the rules themselves, as `main` decides for a directory operand, whatever files exist at the time;
+- **any operand's path crosses a symbolic link**, at any component. A link can change what it points to between the check and the child's open, so trust is never decided through one;
 - an operand's links cannot be resolved for a reason other than not-found;
 - the file has more than one name.
 
 A missing operand reads nothing.
+
+**A walk stays under its root.** A walking line is SafeShell under 6b only when it uses its tool's default traversal, which does not follow links met inside the tree: `find` without `-L`, `-H` or `-follow`; `grep -r`, not `-R` or `--dereference-recursive`; `ls -R` without `-L`. An option that makes a walk follow links takes the line out of SafeShell, and it asks. So a walk reaches only paths under its root, and the rule that decides that subtree covers everything it reads.
 
 This is the same model as `read_file`. A writer who renames untrusted content to a trusted path during a run is the same case as one who writes it there before a `read_file`. That is outside this erratum, and unchanged from `main`. The taint is applied before the output reaches the model.
 
@@ -635,6 +638,9 @@ This is the same model as `read_file`. A writer who renames untrusted content to
   - An untrusted file reached through a link in a trusted path taints.
   - A directory whose subtree the rules could match taints, even when it holds no untrusted file at the time.
   - A trusted single file does not taint.
+  - An operand path that crosses a symbolic link taints, even when the link points to a trusted file.
+  - `grep -r` over a tree with a link inside it pointing to an untrusted file does not return the untrusted bytes.
+  - `grep -R` and `find -L` ask.
 - **AC-A3-E4-3** (`sandbox_refuses_governed_links`): a governed directory with group write, or owned by another user, sends the launch to 6b, and so does a worktree ancestor owned by another user. Under the exact profile the dispatcher applies for 6a, for each writable root kind and each protected-inventory entry, `link()` from a governed file into that root is refused, and so is `rename()` of a governed file out of its place. The governed file's link count is unchanged. A launch with a governed file that already has a second link goes to 6b, and so does a launch on a backend or profile this test has not passed on.
 
 ### 20.6 Options considered
@@ -655,4 +661,5 @@ This is the same model as `read_file`. A writer who renames untrusted content to
   - AC-A3-E4-1 runs in two places. The macOS half runs in the dispatcher tests on the macOS runner. The Linux half runs in the Linux CI job with no sandbox tool installed for that test, and also covers the bubblewrap route, a forced sandbox-setup failure and a skipped setup. Each asserts that nothing launches before approval.
   - AC-A3-E4-2 runs on Linux, with ELF fixtures built in the test.
   - AC-A3-E4-3 runs on macOS seatbelt, in the sandbox CI job.
+  - AC-A3-E4-4 runs on the Linux route with no sandbox tool.
 - **Red-team:** a read of #1408 against §19 and §20 records, for each of `t_0130` findings 2 and 4, whether it is closed and on what evidence.
