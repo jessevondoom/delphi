@@ -869,7 +869,8 @@ impl Library {
         }
         if let Some(side) = self.topic_side(&slug) {
             let _g = crate::topic_origin::lock(self, &crate::topic_origin::key_of(&side))?;
-            let mut side = self.topic_side(&slug).unwrap_or(side);
+            // Read again under the lock: a record renamed or removed since the first read is not restored from that stale copy.
+            let mut side = self.topic_side(&slug).ok_or_else(|| format!("the topic `{slug}` changed while it was being followed; try again"))?;
             if let Origin::Research(id) = &origin {
                 let mut ids: Vec<String> = side["research_topics"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
                 if !ids.contains(id) {
@@ -1400,7 +1401,9 @@ impl Library {
         self.count_page(r.now);
         // Another topic's title and slug reach the writer as `TOPICS` and the validator as a hatnote: a private topic's never do under a
         // setting that is not `all`.
-        let topics = self.navigation_topics(r.slug, &side, strip);
+        let nav = self.navigation_topics_bound(r.slug, &side, strip);
+        g.nav_origins = nav.iter().map(|(s, _, o)| (s.clone(), o.clone())).collect();
+        let topics: Vec<(String, String)> = nav.into_iter().map(|(s, t, _)| (s, t)).collect();
         let mut brief = topic_brief(&title_w, &g, r.settings.long_max_tokens, &topics, &outline);
         if may_take_title(&side) {
             brief.push_str(TITLE_HINT);
@@ -1458,8 +1461,18 @@ impl Library {
     /// the page itself is not private, because that page can be exported and its stored navigation would carry them (`specs/141`
     /// §2.6 item 6, the red-team review of #1405). A private page, which no sink takes, may name them under `all`.
     pub fn navigation_topics(&self, slug: &str, side: &Value, strip: bool) -> Vec<(String, String)> {
+        self.navigation_topics_bound(slug, side, strip).into_iter().map(|(s, t, _)| (s, t)).collect()
+    }
+
+    /// [`Library::navigation_topics`] with the origin record id each title and slug were read with, from the same read of its record
+    /// (`specs/141` §10 item 3): a page that copies them is bound to that origin, not to one read again later.
+    pub fn navigation_topics_bound(&self, slug: &str, side: &Value, strip: bool) -> Vec<(String, String, Option<String>)> {
         let hide = strip || !self.topic_is_private(side);
-        self.topic_sides().into_iter().filter(|(s, v)| s != slug && !(hide && self.title_is_private(v))).map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect()
+        self.topic_sides()
+            .into_iter()
+            .filter(|(s, v)| s != slug && !(hide && self.title_is_private(v)))
+            .map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string(), v[crate::topic_origin::SIDE_KEY].as_str().map(String::from)))
+            .collect()
     }
 
     /// Whether the title and slug of the topic `side` may repeat private text: its origin label (`specs/141` §10) carries a mark, it
@@ -1578,7 +1591,10 @@ impl Library {
         } else {
             (side["title"].as_str().unwrap_or(slug).to_string(), side["query"].as_str().unwrap_or("").to_string(), TitleSource::Writer, Some(old.as_str()))
         };
-        // The rename first, still under the old origin; then the new origin, on the record at its final slug.
+        // The old origin is replaced: it is raised to every mark first, for good, so the new title published by the rename below is
+        // every mark until the new origin is in place, even if the record goes back to its old version meanwhile. Then the rename, then
+        // the new origin, on the record at its final slug.
+        crate::topic_origin::raise(self, &old, &Label::every(crate::topic_origin::REPLACED))?;
         let final_slug = if from_research && slug_from.is_none() { self.topic_set_title(slug, &title, source)?.slug } else { slug.to_string() };
         let mut side = self.topic_side(&final_slug).ok_or_else(|| format!("no topic `{final_slug}`"))?;
         let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &title, slug: &final_slug, query: &query, items: &items, base: &Label::none(), floor: &Label::none(), slug_from, now, ws: Some(ws), snapshot: &snapshot })?;
@@ -1998,14 +2014,17 @@ impl Library {
             // `specs/141` §10 items 1 and 3: the writer's title is derived from the topic's origin and from the brief's material, so its
             // origin is a new record holding both, the old one kept. Its label starts at the old origin's, resolved now.
             let old_id = old[crate::topic_origin::SIDE_KEY].as_str().map(String::from);
-            let base = crate::topic_origin::resolve(self, self.workspace(), old_id.as_deref());
-            let mut items: Vec<String> = old_id.as_deref().and_then(|o| crate::topic_origin::read(self, o)).map(|r| r.items.into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
-            items.extend(g.claims.iter().filter_map(|c| c["id"].as_str()).map(|id| format!("claim/{id}")));
-            items.extend(g.sources.iter().map(|(id, _, _)| format!("source/{id}")));
-            items.extend(g.records.iter().map(|r| format!("record/{}", r.rel_path)));
+            // Every input the writer saw is an item: the brief's claims, sources, passages, outline spans and packs. The old origin is
+            // kept by reference (`slug_from`), so its marks stay its own and are lowered only by a relabel of it; the other topics' titles
+            // the writer was shown join from the origins they were read with.
+            let mut base = crate::topic_origin::resolve(self, self.workspace(), old_id.as_deref());
+            for (_, o) in &g.nav_origins {
+                base = base.join(&crate::topic_origin::resolve(self, self.workspace(), o.as_deref()));
+            }
+            let items = crate::topic_origin::brief_items(g);
             let key = crate::topic_origin::key_of(&old);
             let q = old["query"].as_str().unwrap_or("").to_string();
-            let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: t, slug, query: &q, items: &items, base: &base, floor: &Label::none(), slug_from: None, now, ws: self.workspace(), snapshot: &[] })?;
+            let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: t, slug, query: &q, items: &items, base: &base, floor: &Label::none(), slug_from: old_id.as_deref(), now, ws: self.workspace(), snapshot: &[] })?;
             side[crate::topic_origin::SIDE_KEY] = json!(id);
             side[crate::topic_origin::TOPIC_KEY] = json!(key);
             side["title"] = json!(t);
@@ -2063,8 +2082,17 @@ impl Library {
             if l == slug {
                 continue;
             }
-            let id = self.topic_resolve(l).and_then(|s| self.topic_side(&s)).and_then(|v| v[crate::topic_origin::SIDE_KEY].as_str().map(String::from));
+            // The origin the writer was shown the topic's title under, when it was; else the topic's origin now.
+            let shown = g.nav_origins.iter().find(|(s, _)| s == l).map(|(_, o)| o.clone());
+            let id = match shown {
+                Some(o) => o,
+                None => self.topic_resolve(l).and_then(|s| self.topic_side(&s)).and_then(|v| v[crate::topic_origin::SIDE_KEY].as_str().map(String::from)),
+            };
             linked.push(id.map(Value::from).unwrap_or(Value::Null));
+        }
+        // Every title the hatnote and "See also" may copy, linked or not.
+        for (_, o) in &g.nav_origins {
+            linked.push(o.clone().map(Value::from).unwrap_or(Value::Null));
         }
         side[crate::topic_origin::LINKS_KEY] = json!(linked);
         let parts = sections_json(page_meta::strip(&md));

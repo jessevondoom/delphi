@@ -297,11 +297,15 @@ pub fn create(lib: &Library, n: &NewOrigin<'_>) -> Result<String, String> {
         let fp = match read_item(lib, ws, item, None) {
             ItemRead::Read(l, fp) => {
                 label = label.join(&l);
-                // The text came from the snapshot: a record that is not that version now is not the item the text came from.
-                if snap.as_ref().is_some_and(|(sfp, _)| *sfp != fp) {
-                    label = label.join(&Label::every(REPLACED));
+                // The text came from the snapshot: the record keeps the snapshot's fingerprint, so a record that is not that version now
+                // is replaced at every later use, and no relabel lowers it (no live fingerprint is ever stored in its place).
+                match snap.as_ref() {
+                    Some((sfp, _)) if *sfp != fp => {
+                        label = label.join(&Label::every(REPLACED));
+                        sfp.clone()
+                    }
+                    _ => fp,
                 }
-                fp
             }
             // A record no workspace can be read for: every mark, and no later read adopts a version for this text.
             ItemRead::NoWorkspace => {
@@ -393,12 +397,57 @@ fn resolve_depth(lib: &Library, ws: Option<&Path>, id: Option<&str>, during: Opt
                 }
             }
         }
-        // The use's last check: every item still at the version it was read at; else it starts again.
-        if seen.iter().all(|(item, fp)| item_fingerprint(lib, ws, item).as_deref() == Some(fp.as_str())) {
+        // The use's last check: every item read again, still at the version it was read at and carrying no mark the total lacks (a
+        // change of label alone, with the same identity, is caught here too); else it starts again.
+        let still = seen.iter().all(|(item, fp)| match read_item(lib, ws, item, None) {
+            ItemRead::Read(l, f) => &f == fp && total.clone().join(&l) == total,
+            _ => false,
+        });
+        if still {
             return if unknown { total.join(&Label::every(REPLACED)) } else { total };
         }
     }
     Label::every(REPLACED)
+}
+
+/// Join `marks` into the stored label of the record `id`, under its topic's lock (an atomic union; nothing is lowered). A record that
+/// cannot be read or written is an error.
+pub fn raise(lib: &Library, id: &str, marks: &Label) -> Result<(), String> {
+    let first = read(lib, id).ok_or_else(|| format!("no origin record `{id}`"))?;
+    let _g = lock(lib, &first.topic_key)?;
+    let rec = read(lib, id).ok_or_else(|| format!("no origin record `{id}`"))?;
+    let total = rec.label.clone().join(marks);
+    if total == rec.label {
+        return Ok(());
+    }
+    let mut v = rec.raw.clone();
+    v["label"] = total.to_stored("origin");
+    write_atomic(&record_path(lib, id).ok_or("no origin record path")?, &v)
+}
+
+/// The fingerprint of each of `items` now, as `{item: fingerprint}`; an item that cannot be read has none. Saved with a failed draft so
+/// that a replay knows each item is still the version the draft was written from.
+pub fn prints(lib: &Library, ws: Option<&Path>, items: &[String]) -> Value {
+    let mut m = serde_json::Map::new();
+    for item in items {
+        if let ItemRead::Read(_, fp) = read_item(lib, ws, item, None) {
+            m.insert(item.clone(), json!(fp));
+        }
+    }
+    Value::Object(m)
+}
+
+/// The label of `items` read now, each bound to the fingerprint `prints` holds for it: an item with no saved fingerprint, one that is
+/// not that version now, or one that cannot be read is every mark.
+pub fn items_label_at(lib: &Library, ws: Option<&Path>, items: &[String], prints: &Value) -> Label {
+    let mut label = Label::none();
+    for item in items {
+        match (read_item(lib, ws, item, None), prints[item.as_str()].as_str()) {
+            (ItemRead::Read(l, fp), Some(saved)) if fp == saved => label = label.join(&l),
+            _ => label = label.join(&Label::every(REPLACED)),
+        }
+    }
+    label
 }
 
 /// Is any item of the record `id` replaced (its fingerprint not the stored one) or unreadable? Such an origin can be left only by a

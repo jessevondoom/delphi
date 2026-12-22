@@ -84,3 +84,13 @@ Built against `specs/141` §10 (approved, revision 1e), which replaces the per-p
 - P1 relabel race: a topic page is re-read, relabelled and written under its topic lock; `topic_store` refuses a vanished sidecar; a legacy research topic with no follow history gets every mark as its floor; the origin's own `topic_id` is an item.
 - P1 navigation and replay: a stored page's `page:` links are bound by the linked topics' origin records (`link_origin_records`), joined into its label; replay refuses a non-string `brief_items` entry and a cite that cannot be read.
 - P2: the validator guards use `strips()` like the rebuild.
+
+### Erratum red-team read 2 (`t_0133`, gpt-6.2-sol, verdict: changes) and the fixes
+
+- P0 title provenance: an origin made from a snapshot whose version differs now stores the snapshot's fingerprint, never the live one, so it reads as replaced at every use and no relabel lowers it. A writer's title is bound to every item of its brief (`brief_items`: claims, sources, passages, outline spans, packs), keeps the old origin by reference (`slug_from`) and joins the origins of the topic titles the writer was shown.
+- P0 reorigin rename: the old origin's stored label is raised to every mark (`topic_origin::raise`) before the rename publishes the new title.
+- P0 replay provenance: a failed draft logs each brief item's fingerprint (`brief_prints`) and the origins of the topic titles the writer was shown (`nav_origins`); replay refuses an item not at its logged version, an entry without them, and a labelled navigation origin.
+- P1 navigation: the writer's `TOPICS`, hatnote and "See also" titles are read together with their origin ids (`navigation_topics_bound`); the stored page binds those ids, not ones read again at publication.
+- P1 stale sidecar: following a record re-reads the topic under its lock and refuses, rather than restoring a pre-lock copy, when it is gone.
+- P1 privacy-only change: a use's last check reads each item again and starts over when its label carries a mark the use's total lacks, as well as when its fingerprint changed.
+- Still open: a `record/` item's fingerprint is its path (same-path replacement is not caught); a writer's title's items are read after the model returns, bound by their identity fingerprints, not by a version captured when the brief was assembled.

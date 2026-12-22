@@ -805,7 +805,7 @@ fn the_replay_decision_refuses_private_and_legacy_drafts_and_admits_an_eligible_
     let private = serde_json::json!({"topic": "Harbour gauges", "topic_slug": slug, "private_brief": true, "draft": "x"});
     let legacy = serde_json::json!({"topic": "Harbour gauges", "draft": "x"});
     let origin = l.topic_side(&slug).unwrap()[crate::topic_origin::SIDE_KEY].clone();
-    let eligible = serde_json::json!({"topic": "An old title", "topic_slug": slug, "private_brief": false, "draft": "x", "origin_record": origin, "brief_items": []});
+    let eligible = serde_json::json!({"topic": "An old title", "topic_slug": slug, "private_brief": false, "draft": "x", "origin_record": origin, "brief_items": [], "brief_prints": {}, "nav_origins": []});
     for mode in [Deny, Allow] {
         let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
         assert!(lib.replay_target(&private, true).is_err() && lib.replay_target(&legacy, true).is_err(), "{mode:?}");

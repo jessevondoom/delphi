@@ -334,6 +334,18 @@ fn replay_reads_origin() {
     let mut held = control.clone();
     held["brief_items"] = json!([format!("research/topics/{}", f.topic.id)]);
     assert_eq!(decide_and_replay(&l, &held, &g), (false, 0), "the brief's own items are read again");
+    // an item not at the version the draft was written from (here: no saved fingerprint) is every mark
+    let mut stale = control.clone();
+    stale["brief_items"] = json!([format!("claim/{}", bad.0)]);
+    stale["brief_prints"] = json!({});
+    assert_eq!(decide_and_replay(&l, &stale, &g), (false, 0), "an unbound brief item is refused");
+    // a topic title the writer was shown, from a labelled origin, and an entry that does not name them
+    let mut shown = control.clone();
+    shown["nav_origins"] = json!([f.origin()]);
+    assert!(l.replay_target(&shown, true).unwrap_err().contains("topic title"), "a labelled navigation origin is refused");
+    let mut unnamed = control.clone();
+    unnamed.as_object_mut().unwrap().remove("nav_origins");
+    assert_eq!(decide_and_replay(&l, &unnamed, &g), (false, 0), "an entry with no navigation origins is refused");
     // under `all` the private entry is admitted
     assert!(f.lib(All).replay_target(&entry, false).is_ok());
 }
@@ -387,7 +399,8 @@ fn origin_lowered_only_by_operator() {
 
     // 4. Two concurrent uses that observe different new marks both keep theirs. The origin holds a research record and a claim; use 1
     //    reads the record private and the claim plain, then, while it is paused inside the use, the record turns public and the claim
-    //    `personal`; use 2 waits on the lock and observes only the claim's mark.
+    //    `personal`; use 2 waits on the lock and observes only the claim's mark. Use 1's last check reads the claim again and finds a
+    //    mark its total lacks (a change of label with the same identity), so it starts again and returns that mark too.
     let f = fx(false);
     let l = f.lib(All);
     let cid = public_material(&l, &f.home).claims[0]["id"].as_str().unwrap().to_string();
@@ -400,8 +413,9 @@ fn origin_lowered_only_by_operator() {
     let (p1, g1, id1, h1, w1) = (paused.clone(), go.clone(), id.clone(), home.clone(), ws.clone());
     let first = std::thread::spawn(move || {
         let l = Library::in_home(&h1).with_workspace(&w1);
+        let once = std::sync::atomic::AtomicBool::new(false);
         let hook = |item: &str| {
-            if item.starts_with("claim/") {
+            if item.starts_with("claim/") && !once.swap(true, std::sync::atomic::Ordering::SeqCst) {
                 p1.wait();
                 g1.wait();
             }
@@ -421,7 +435,7 @@ fn origin_lowered_only_by_operator() {
     go.wait();
     let one = first.join().unwrap();
     let two = second.join().unwrap();
-    assert!(one.has(Mark::LibraryPrivate) && !one.has(Mark::Personal), "use 1 observed the record's mark only: {:?}", one.names());
+    assert!(one.has(Mark::LibraryPrivate) && one.has(Mark::Personal), "use 1 kept the record's mark and its last check caught the claim's: {:?}", one.names());
     assert!(two.has(Mark::Personal), "use 2 observed the claim's mark: {:?}", two.names());
     let stored = topic_origin::read(&l, &id).unwrap().label;
     assert!(stored.has(Mark::LibraryPrivate) && stored.has(Mark::Personal), "both marks are stored: {:?}", stored.names());
@@ -490,6 +504,8 @@ fn detached_copy_resolves_origin() {
     assert_ne!(new_side["title"].as_str().unwrap(), old_title);
     assert_ne!(new_side[topic_origin::SIDE_KEY].as_str().unwrap(), old_id, "a new origin record");
     assert!(topic_origin::read(&gl, &old_id).is_some(), "the old one is kept");
+    // raised for good before the rename published the new title: its stored label, not only a resolution, is every mark
+    assert!(every(&topic_origin::read(&gl, &old_id).unwrap().label), "the old origin's stored label is every mark");
     assert!(gl.origin_label(&new_side).is_empty(), "the new origin is public: {:?}", gl.origin_label(&new_side).names());
     assert!(!gl.title_is_private(&new_side), "only the rebuild from the new origin gives a public title");
     // the page as rendered stays bound to the old origin until it is rendered again
@@ -584,6 +600,10 @@ fn detached_copy_resolves_origin_at_creation() {
     let item = format!("research/topics/{}", f.topic.id);
     let id = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "snap", title: "t", slug: "snap", query: "q", items: std::slice::from_ref(&item), base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws), snapshot: &[(item.clone(), private)] }).unwrap();
     assert!(every(&topic_origin::resolve(&l, Some(&f.ws), Some(&id))), "a replaced snapshot is every mark");
+    // the record holds the snapshot's version, not the live one, so a relabel never lowers it (the red-team read t_0133)
+    assert_eq!(topic_origin::relabel(&l, Some(&f.ws)).1, 0, "nothing lowered");
+    assert!(every(&topic_origin::resolve(&l, Some(&f.ws), Some(&id))), "still every mark after a relabel");
+    assert!(topic_origin::replaced(&l, Some(&f.ws), &id), "and it reads as replaced, so a rebuild makes a new origin");
     let ok = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "snap2", title: "t", slug: "snap2", query: "q", items: std::slice::from_ref(&item), base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws), snapshot: &[(item.clone(), rec)] }).unwrap();
     assert!(topic_origin::resolve(&l, Some(&f.ws), Some(&ok)).is_empty(), "the same version is its own label");
 }
