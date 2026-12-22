@@ -283,12 +283,36 @@
       "line": 658,
       "number": "20.7",
       "title": "Verification plan"
+    },
+    {
+      "level": 2,
+      "line": 667,
+      "number": "21",
+      "title": "Amendment A3, erratum E5 (approved 2026-12-22, revision 1a): without a qualifying sandbox, a shell line asks"
+    },
+    {
+      "level": 3,
+      "line": 691,
+      "number": "21.1",
+      "title": "Acceptance criteria (slice A2-S3b carries them)"
+    },
+    {
+      "level": 3,
+      "line": 703,
+      "number": "21.2",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 715,
+      "number": "21.3",
+      "title": "Verification plan"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "a1782d774eaa21300986f97005c55511ea44f5a60253369784e0fd45fc792585"
+    "sha256": "89bfcc8c76a60f3a13db804ee0de12b6eee22fb1e5e9b11f95576f426bb3c0f3"
   },
   "source_status_at_hash": {
     "line": {
@@ -301,7 +325,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "a1782d774eaa21300986f97005c55511ea44f5a60253369784e0fd45fc792585",
+    "sha256": "89bfcc8c76a60f3a13db804ee0de12b6eee22fb1e5e9b11f95576f426bb3c0f3",
     "word": "approved"
   },
   "spec": {
@@ -316,10 +340,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3371,
+      "end": 3585,
       "end_line": 25,
       "line": 25,
-      "start": 3127
+      "start": 3341
     },
     "text": "The operator's goal: **the scout must be able to use the operator's storage, communication and social tools whenever its host has them**, because they are vital research tools. The assistant needs the same reach for email, chat and transcripts."
   }
