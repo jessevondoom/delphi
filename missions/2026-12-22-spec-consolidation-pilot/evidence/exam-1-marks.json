@@ -1,0 +1,347 @@
+[
+ {
+  "id": "Q01",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q02",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q03",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q04",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q05",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q06",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q07",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q08",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q09",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q10",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q11",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q12",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q13",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q14",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q15",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 1,
+   "D": 1
+  },
+  "why": {
+   "C": "missing: the daemon's own restart overwrites the file (says only that the workspace-lock holder removes stale ones)",
+   "D": "missing: the daemon's own restart overwrites the file (says only that the workspace-lock holder removes stale ones)"
+  },
+  "key_issue": ""
+ },
+ {
+  "id": "Q16",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q17",
+  "marks": {
+   "A": 2,
+   "B": 0,
+   "C": 0,
+   "D": 2
+  },
+  "why": {
+   "B": "missed: says not specified, but spec 154 §2.1-2.2 says the install stops and DELPHI_SKIP_ATTESTATION=1 cannot bypass a found record",
+   "C": "missed: says not specified, but spec 154 §2.1-2.2 says the install stops and DELPHI_SKIP_ATTESTATION=1 cannot bypass a found record"
+  },
+  "key_issue": ""
+ },
+ {
+  "id": "Q18",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q19",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": "Key is right on the current rule (154 §5.1, AC-A1a: slow wait) but omits that 104 §2 item 6 as amended by §12 A1 still says quick wait (20 s) and is not marked superseded. Graded by the key: slow wait gets 2, and reporting the conflict while identifying 154 as the newer fix also gets 2. If treated as an unresolved conflict, A and D would be at most 1."
+ },
+ {
+  "id": "Q20",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q21",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q22",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q23",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q24",
+  "marks": {
+   "A": 1,
+   "B": 1,
+   "C": 2,
+   "D": 2
+  },
+  "why": {
+   "A": "missing: Apple signing/notarization is ruled out permanently (operator: never); only says the app is not signed",
+   "B": "missing: Apple signing/notarization is ruled out permanently (operator: never); only says the app is not signed"
+  },
+  "key_issue": ""
+ },
+ {
+  "id": "Q25",
+  "marks": {
+   "A": 2,
+   "B": 1,
+   "C": 2,
+   "D": 1
+  },
+  "why": {
+   "B": "incomplete: names the paired app as an example but not the console as a place to accept",
+   "D": "incomplete: names the paired app as an example but not the console as a place to accept"
+  },
+  "key_issue": ""
+ },
+ {
+  "id": "Q26",
+  "marks": {
+   "A": 1,
+   "B": 1,
+   "C": 2,
+   "D": 2
+  },
+  "why": {
+   "A": "missing the reason: the log holds echoed tool/store/CLI text, so it is a prompt-injection and leak channel",
+   "B": "missing the reason: the log holds echoed tool/store/CLI text, so it is a prompt-injection and leak channel"
+  },
+  "key_issue": ""
+ },
+ {
+  "id": "Q27",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q28",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q29",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "Q30",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ }
+]

@@ -1,0 +1,251 @@
+{
+ "edits": [
+  {
+   "units": [
+    "005/2.1#6"
+   ],
+   "old": "A stale presence file is never taken as ready. [137/4.2#8,",
+   "new": "A stale presence file is never taken as ready. A daemon becomes ready only after its sockets are bound, migrations have run and the manifest is loaded. [005/2.1#6, 137/4.2#8,"
+  },
+  {
+   "units": [
+    "005/2.3#9"
+   ],
+   "old": "and is replayed only as an unsigned `<prior_reasoning_note>`.",
+   "new": "and is replayed only as an unsigned `<prior_reasoning_note>`. Recovery restarts an open tool loop whose persisted signed blocks are not replayable from the user turn that opened it; this is an exception to D-117's mid-call row."
+  },
+  {
+   "units": [
+    "005/2.5#25"
+   ],
+   "old": "| Council Round 1, no release event |",
+   "new": "| Council Round 1, no `council.round {round: 1, state: released}` event yet |"
+  },
+  {
+   "units": [
+    "039/2#6"
+   ],
+   "old": "Any failure drops the record and counts it,",
+   "new": "Any failure, including a panic inside the logger, which is caught, drops the record and counts it,"
+  },
+  {
+   "units": [
+    "039/3#7"
+   ],
+   "old": "| tool call returned an error |",
+   "new": "| tool call returned an error (tool, role, span, why it failed and the names of its arguments; never the text and never a value) |"
+  },
+  {
+   "units": [
+    "039/3#12"
+   ],
+   "old": "| daemon failed to start; launch lock timed out |",
+   "new": "| daemon failed to start (logged in the daemon, and in the launcher with the tail of the per-daemon log); launch lock timed out |"
+  },
+  {
+   "units": [
+    "039/3#13"
+   ],
+   "old": "| panic (backtrace at debug), then the previous hook runs |",
+   "new": "| panic in the CLI, the daemon or a worker thread (message, location, thread; backtrace at debug), then the previous hook runs |"
+  },
+  {
+   "units": [
+    "039/3#14"
+   ],
+   "old": "(command, exit code, argument shape)",
+   "new": "(command, exit code, and the shape of its arguments: flag names and word count)"
+  },
+  {
+   "units": [
+    "039/4#3"
+   ],
+   "old": "and key paths with each string value replaced by its length",
+   "new": "and the key paths of the operator and workspace config with each string value replaced by its length"
+  },
+  {
+   "units": [
+    "104/4#5"
+   ],
+   "old": "Reply order is completion order.",
+   "new": "Reply order is completion order. The session's state (the pack ledger, the agent-name pool, the client name, the project) is shared under locks."
+  },
+  {
+   "units": [
+    "104/12#10"
+   ],
+   "old": "else `independence: not witnessed`.",
+   "new": "else `independence: not witnessed`. Single submissions are as before and need no witness."
+  },
+  {
+   "units": [
+    "104/12#11"
+   ],
+   "old": "at least two known model families gave stances.",
+   "new": "at least two known model families gave stances. Families are counted as the Panel's `families` line counts them, and a Panel with fewer than two is labelled `homogeneous` (`[H-008]`)."
+  },
+  {
+   "units": [
+    "130/1.1#4",
+    "136/1#9",
+    "136/1.1#6",
+    "136/1.1#7",
+    "136/3.8#2",
+    "136/9#6",
+    "136/9#7"
+   ],
+   "old": "Starting a daemon from the app belongs to `specs/138a`. [130/1.1#2, 136/2#17, 136/3.8#2, 136/4#11, 136/4#12, 136/1.1#2]",
+   "new": "`spawn_sites.rs` and `spawn_sites.toml` are gate paths: the operator merges a change to either at a terminal (`specs/094`). Starting a daemon from the app belongs to `specs/138a`. [130/1.1#2, 136/2#17, 136/3.8#2, 136/4#11, 136/4#12, 136/1.1#2]\n\n**D-65a.** The app has no notification, Dock badge or menu-bar item. Each needs a Tauri plugin, which the dependency gate refuses (`app/dev/check-deps.mjs`: at most 10 production packages, an allowlist), and is a later amendment. See C-10. [130/1.1#4, 136/1.1#7]\n\n**D-65b.** The workspace list has no Stop. `delphi daemon stop` stays at the terminal, and a Stop is a power for the action table of `specs/138a`. The console has no `/workspace <name>` command; `delphi --workspace <name>` from the shell is enough. [136/1.1#6, 136/9#6, 136/9#7]\n\n**D-65c.** These are also not included, and each is its own amendment: needs-you across workspaces in the dot, \"open a console here\", restart when idle, and the seat holder shown on a card. [136/1.1#7]\n\n**D-65d.** The workspace list and switcher move no power to the app: nothing in them answers, approves, edits governed files, merges or changes settings. The console keeps everything it does. What else the app may do is decided in its own specs, such as `specs/138a`. [136/1#9]"
+  },
+  {
+   "units": [
+    "130/3.2#2"
+   ],
+   "old": "`attach` takes a hash from the last list only.",
+   "new": "`attach` re-points the bridge at that daemon's narrator and app sockets and re-attaches both connections, as after a lost connection. It takes a hash from the last list only."
+  },
+  {
+   "units": [
+    "130/4#3"
+   ],
+   "old": "`needs you` sorts first, then `not checked`,",
+   "new": "`needs you` means that an approval waits or an agent is `waiting on you`. It sorts first, then `not checked`,"
+  },
+  {
+   "units": [
+    "130/4#6"
+   ],
+   "old": "it says how to install. See C-6.",
+   "new": "it says how to install (the one-liner of `specs/122` §3). See C-6."
+  },
+  {
+   "units": [
+    "130/7#4"
+   ],
+   "old": "None: the empty state with the command | D-60 | 130/6#7 |",
+   "new": "None: the empty state with the command | D-60 | 130/6#7 |\n| By hand, once, where a display is available: two scratch homes' worth of workspaces (`delphi init --home <tmp>`, never the real `~/.delphi`), both daemons up, the built app started with `DELPHI_HOME` set, the screen read, one card clicked, the title row's switcher used | D-58, D-60, D-61, D-63 | 130/7#4 |"
+  },
+  {
+   "units": [
+    "136/1#2",
+    "136/1#8"
+   ],
+   "old": "The title row shows the workspace name as a button that opens the list, even with one workspace. [136/1#8,",
+   "new": "The title row shows the workspace name as a button next to the connection dot. It opens the list, even with one workspace. [136/1#2, 136/1#8,"
+  },
+  {
+   "units": [
+    "136/3.3#9"
+   ],
+   "old": "The app's copy is kept equal by a fixture of hostile names.",
+   "new": "The app's copy is kept equal by a fixture of shell-hostile names: spaces, quotes, `$` and a leading `-`."
+  },
+  {
+   "units": [
+    "136/6#41"
+   ],
+   "old": "| For hostile names and a non-default home,",
+   "new": "| For shell-hostile names (spaces, quotes, `$`, a leading `-`) and a non-default home,"
+  },
+  {
+   "units": [
+    "136/6#5",
+    "136/10.1#14"
+   ],
+   "old": "| Either connection may die without losing the seat; SIGKILL of the console frees it | D-74 | 136/6#6 to 136/6#8 |",
+   "new": "| For both the full-screen and the plain console: its two connections share one seat and it does not refuse itself; either connection may die without losing the seat, and the console binds it again; SIGKILL of the console frees it, and the next console gets it | D-74 | 136/6#5 to 136/6#8, 136/10.1#14 |"
+  },
+  {
+   "units": [
+    "136/10.1#14"
+   ],
+   "old": "| The take, reconnect, self-lockout and version-skew cases behave as stated | D-75 to D-77, D-80 | 136/6#9,",
+   "new": "| The take, reconnect, daemon-restart, lost-reply, self-lockout and version-skew cases behave as stated, tested with both real consoles | D-75 to D-77, D-80 | 136/10.1#14, 136/6#9,"
+  },
+  {
+   "units": [
+    "136/10.1#14"
+   ],
+   "old": "| Queued answer after a take, late close, two concurrent takes, two concurrent claims. A request stalled across a take, run 100 times | D-78 | 136/6#34 to 136/6#36,",
+   "new": "| With both real consoles: queued answer after a take, late close, two concurrent takes, two concurrent claims, a concurrent claim and take. A request stalled across a take, run 100 times | D-78 | 136/10.1#14, 136/6#34 to 136/6#36,"
+  },
+  {
+   "units": [
+    "136/6#39"
+   ],
+   "old": "An old console that sends no `driver` is admitted without driving.",
+   "new": "An old console that sends no `driver` is admitted without driving, and a new console beside it is not refused."
+  },
+  {
+   "units": [
+    "136/8#6"
+   ],
+   "old": "[136/6#34, 136/6#35, 136/6#36, 136/6#47, 136/10.3#7]",
+   "new": "The methods that count as state-changing are an explicit list, by the kinds of `specs/136` §3.2 item 6 and §12.2 item 1, and each is tested. [136/6#34, 136/6#35, 136/6#36, 136/6#47, 136/8#6, 136/10.3#7]"
+  },
+  {
+   "units": [
+    "136/10.1#13"
+   ],
+   "old": "without drawing a screen and without falling back to the inline console. `--take` takes the seat over. Every other client attaches as before. The app does not hold the seat. [136/1#5,",
+   "new": "without drawing a screen and without falling back to the inline console. This refusal is distinct from the lock refusal, by D-10's words, and from the UI's version fallback, which is exit code 3 (`specs/136` §3.2 item 10). `--take` takes the seat over. Every other client attaches as before. The app does not hold the seat. [136/10.1#13, 136/1#5,"
+  },
+  {
+   "units": [
+    "136/11#5"
+   ],
+   "old": "The seat frees when the console dies. [136/6#6,",
+   "new": "The seat frees at once, with no hold timer, when the last connection bound to its current generation closes; a crash closes it. The last holder can reclaim a freed seat by its instance and generation. [136/11#5, 136/6#6,"
+  },
+  {
+   "units": [
+    "137/3#3"
+   ],
+   "old": "If no such client answers before the timeout, the action is denied.",
+   "new": "If no such client answers before the timeout, the action is denied, never approved. An authorization under §5.12 is an answer given in advance, never an answer to a timeout."
+  },
+  {
+   "units": [
+    "137/5.1#2"
+   ],
+   "old": "or input that is not the operator (a boundary). [137/5.1#2,",
+   "new": "or input that is not the operator (a boundary). A check that faces both of the first two is named as both: a boundary for Delphi-mediated agents and a confirmation against the operator's own reach. The note is short, in place, and cites `specs/137` §2. It is never a rewrite of the design and never a blanket note. [137/5.1#2,"
+  },
+  {
+   "units": [
+    "137/8#3"
+   ],
+   "old": "Each listed spec carries its note.",
+   "new": "Each listed spec carries its note, citing `specs/137` §2, and `delphi lint` passes. The four corrected facts of 137 §5.1 item 4 match the code they describe."
+  },
+  {
+   "units": [
+    "155/9#7"
+   ],
+   "old": "Nothing else about how a daemon starts or stops changes. [155/1#2,",
+   "new": "Nothing else about how a daemon starts or stops changes. The work includes the `CMDS` entry, the generated reference, `docs/reference/config.md` and a doctor hint. [155/9#7, 155/1#2,"
+  },
+  {
+   "units": [
+    "130/9#2"
+   ],
+   "old": "Recommendation: find the approving text for each, or correct the code.",
+   "new": "Recommendation: find the approving text for each, or correct the code.\n\n**C-10. Open question: a Dock badge and a notification for \"needs you\".** They need a Tauri plugin and an amendment to `specs/111` §2 and the dependency gate. 130 asks whether this is worth a spec of its own. [130/9#2, 130/1.1#4, 136/1.1#7] No answer is recorded in the units. The gate's allowlist (`app/dev/check-deps.mjs:7`) names no notification plugin. Recommendation: the operator answers, or leaves it closed. D-65a states the current rule."
+  },
+  {
+   "units": [
+    "154/9#31"
+   ],
+   "old": "**D-40.** Reserved names never pass,",
+   "new": "**D-39a.** The bridge keys are pinned: `[bridge.claude] credential`, `[bridge.copilot] credential`, `[bridge.copilot] probed`, and each `[bridge.limits]` and `[bridge.jobs]` value. Editing any one alone makes a pending proposal, and the daemon keeps serving the ratified value. A ratified copy from before this rule, with a live bridge, leaves both CLIs unserved, and doctor's line names `/ratify`. A copilot probe recorded only live is not trusted. Doctor's first bridge line names the cure. A `from_flags` run leaves the reference unserved until `/ratify`. Each case is tested. [154/9#31]\n\n**D-40.** Reserved names never pass,"
+  },
+  {
+   "units": [
+    "154/9#31"
+   ],
+   "old": "| 154/9#10 to 154/9#36, 154/10#13,",
+   "new": "| 154/9#10 to 154/9#30, 154/9#32 to 154/9#36, 154/10#13,"
+  }
+ ],
+ "disputed": []
+}

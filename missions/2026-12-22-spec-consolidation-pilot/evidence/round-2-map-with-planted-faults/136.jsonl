@@ -1,0 +1,222 @@
+{"unit": "136/1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1#2", "verdict": "kept", "rules": ["D-3", "D-10", "D-53", "D-58", "D-63", "D-73"], "note": ""}
+{"unit": "136/1#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1#4", "verdict": "kept", "rules": ["D-3", "D-10"], "note": ""}
+{"unit": "136/1#5", "verdict": "kept", "rules": ["D-73", "D-75"], "note": ""}
+{"unit": "136/1#6", "verdict": "kept", "rules": ["D-69"], "note": ""}
+{"unit": "136/1#7", "verdict": "kept", "rules": ["D-53"], "note": ""}
+{"unit": "136/1#8", "verdict": "kept", "rules": ["D-63"], "note": ""}
+{"unit": "136/1#9", "verdict": "kept", "rules": ["D-65d"], "note": ""}
+{"unit": "136/1.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.1#2", "verdict": "kept", "rules": ["D-61", "D-52", "D-65"], "note": ""}
+{"unit": "136/1.1#3", "verdict": "record", "rules": [], "note": "pointer to spec 137; its rules are in D-3 to D-30"}
+{"unit": "136/1.1#4", "verdict": "kept", "rules": ["D-73"], "note": ""}
+{"unit": "136/1.1#5", "verdict": "kept", "rules": ["D-9"], "note": ""}
+{"unit": "136/1.1#6", "verdict": "kept", "rules": ["D-65b", "D-51"], "note": ""}
+{"unit": "136/1.1#7", "verdict": "kept", "rules": ["D-65c", "D-65a"], "note": ""}
+{"unit": "136/1.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.2#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.2#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#6", "verdict": "kept", "rules": ["D-75"], "note": ""}
+{"unit": "136/1.3#7", "verdict": "kept", "rules": ["D-74", "D-75"], "note": ""}
+{"unit": "136/2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#3", "verdict": "kept", "rules": ["D-1", "D-2", "D-12"], "note": ""}
+{"unit": "136/2#4", "verdict": "retired", "rules": ["D-3", "D-5"], "note": "overridden by 136/3.1#2 and 137/4.2#8"}
+{"unit": "136/2#5", "verdict": "retired", "rules": ["D-3", "D-4"], "note": "overridden by 136/3.1#2 and 137/4.2#8"}
+{"unit": "136/2#6", "verdict": "kept", "rules": ["D-9"], "note": ""}
+{"unit": "136/2#7", "verdict": "kept", "rules": ["D-15", "D-17", "D-73"], "note": "'several consoles, no cap' is overridden by 136/1#5; the socket and terminal-token rules are kept"}
+{"unit": "136/2#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#9", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#11", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#12", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#13", "verdict": "kept", "rules": ["D-82"], "note": ""}
+{"unit": "136/2#14", "verdict": "kept", "rules": ["D-69"], "note": "one-time keychain read for older app keys is a code fact, not restated"}
+{"unit": "136/2#15", "verdict": "retired", "rules": ["D-63"], "note": "button only when several workspaces: overridden by 136/1#8 and 136/6#29; the rest is code fact"}
+{"unit": "136/2#16", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#17", "verdict": "kept", "rules": ["D-65"], "note": ""}
+{"unit": "136/2#18", "verdict": "retired", "rules": ["D-24"], "note": "overridden by 137/4.2#7; refusal without a terminal is D-10"}
+{"unit": "136/2#19", "verdict": "kept", "rules": ["D-33", "D-53"], "note": ""}
+{"unit": "136/2#20", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.1#2", "verdict": "changed", "rules": ["D-4"], "note": "137/4.2#8, 137/8#10 and 137/12#10 also say 4; no later unit says 3", "severity": "high", "clause": "exits with code 4 if another process holds it", "fix": "A second daemon for the same workspace exits with status 4 (D-4 and the section 16 row), not 3."}
+{"unit": "136/3.1#3", "verdict": "kept", "rules": ["D-4", "D-8"], "note": ""}
+{"unit": "136/3.1#4", "verdict": "kept", "rules": ["D-9"], "note": ""}
+{"unit": "136/3.1#5", "verdict": "kept", "rules": ["D-10"], "note": ""}
+{"unit": "136/3.1#6", "verdict": "kept", "rules": ["D-10"], "note": ""}
+{"unit": "136/3.1#7", "verdict": "kept", "rules": ["D-10"], "note": ""}
+{"unit": "136/3.1#8", "verdict": "kept", "rules": ["D-10"], "note": ""}
+{"unit": "136/3.1#9", "verdict": "kept", "rules": ["D-11"], "note": ""}
+{"unit": "136/3.1#10", "verdict": "kept", "rules": ["D-10", "D-52"], "note": ""}
+{"unit": "136/3.1#11", "verdict": "kept", "rules": ["D-50", "D-30", "D-47"], "note": ""}
+{"unit": "136/3.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.3#2", "verdict": "kept", "rules": ["D-51"], "note": ""}
+{"unit": "136/3.3#3", "verdict": "kept", "rules": ["D-51"], "note": ""}
+{"unit": "136/3.3#4", "verdict": "kept", "rules": ["D-51"], "note": ""}
+{"unit": "136/3.3#5", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/3.3#6", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/3.3#7", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/3.3#8", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/3.3#9", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/3.4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.4#2", "verdict": "kept", "rules": ["D-53"], "note": ""}
+{"unit": "136/3.4#3", "verdict": "kept", "rules": ["D-55"], "note": ""}
+{"unit": "136/3.4#4", "verdict": "kept", "rules": ["D-53", "D-50"], "note": ""}
+{"unit": "136/3.4#5", "verdict": "kept", "rules": ["D-66", "D-53"], "note": ""}
+{"unit": "136/3.4#6", "verdict": "kept", "rules": ["D-58"], "note": ""}
+{"unit": "136/3.4#7", "verdict": "changed", "rules": ["D-56", "D-57"], "note": "130/3.3#7 also says 8; no later unit says 16", "severity": "high", "clause": "summarizes at most 8 daemons (`SUMMARIES_MAX`, `:168`)", "fix": "The app summarizes at most 8 daemons, not 16."}
+{"unit": "136/3.4#8", "verdict": "kept", "rules": ["D-55", "D-57"], "note": ""}
+{"unit": "136/3.4#9", "verdict": "kept", "rules": ["D-57"], "note": ""}
+{"unit": "136/3.4#10", "verdict": "kept", "rules": ["D-57"], "note": ""}
+{"unit": "136/3.4#11", "verdict": "kept", "rules": ["D-59"], "note": ""}
+{"unit": "136/3.5#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.5#2", "verdict": "lost", "rules": ["D-69", "D-71"], "note": "D-71 says it would widen authority and section 16 says work stops for review, but not who must accept", "severity": "high", "clause": "is not built until the operator accepts it", "fix": "If one key does not work across daemons, the change is a named spec 130 amendment and authority change, built only after the operator accepts it."}
+{"unit": "136/3.5#3", "verdict": "kept", "rules": ["D-69", "D-70"], "note": ""}
+{"unit": "136/3.5#4", "verdict": "kept", "rules": ["D-70"], "note": ""}
+{"unit": "136/3.5#5", "verdict": "kept", "rules": ["D-70"], "note": ""}
+{"unit": "136/3.5#6", "verdict": "kept", "rules": ["D-70"], "note": ""}
+{"unit": "136/3.5#7", "verdict": "kept", "rules": ["D-70"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/3.5#8", "verdict": "kept", "rules": ["D-69"], "note": ""}
+{"unit": "136/3.5#9", "verdict": "kept", "rules": ["D-72"], "note": ""}
+{"unit": "136/3.5#10", "verdict": "kept", "rules": ["D-72"], "note": ""}
+{"unit": "136/3.5#11", "verdict": "kept", "rules": ["D-72"], "note": ""}
+{"unit": "136/3.5#12", "verdict": "kept", "rules": ["D-72"], "note": ""}
+{"unit": "136/3.8#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.8#2", "verdict": "kept", "rules": ["D-65"], "note": "'each with what it starts' not restated for spawn_sites.toml"}
+{"unit": "136/4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/4#2", "verdict": "kept", "rules": ["D-137", "D-8", "D-81", "D-72"], "note": ""}
+{"unit": "136/4#3", "verdict": "kept", "rules": ["D-50", "D-8"], "note": ""}
+{"unit": "136/4#4", "verdict": "kept", "rules": ["D-81", "D-75", "D-78"], "note": ""}
+{"unit": "136/4#5", "verdict": "kept", "rules": ["D-70", "D-71"], "note": ""}
+{"unit": "136/4#6", "verdict": "kept", "rules": ["D-69"], "note": ""}
+{"unit": "136/4#7", "verdict": "lost", "rules": ["D-71"], "note": "same gap as 136/3.5#2", "severity": "high", "clause": "the change is built only after the operator accepts it, as an amendment to this spec that names it", "fix": "If one key does not work across daemons, the change is a named spec 130 amendment and authority change, built only after the operator accepts it."}
+{"unit": "136/4#8", "verdict": "kept", "rules": ["D-71", "D-66"], "note": ""}
+{"unit": "136/4#9", "verdict": "kept", "rules": ["D-53"], "note": ""}
+{"unit": "136/4#10", "verdict": "kept", "rules": ["D-61", "D-62", "D-65d", "D-66"], "note": ""}
+{"unit": "136/4#11", "verdict": "kept", "rules": ["D-65"], "note": ""}
+{"unit": "136/4#12", "verdict": "kept", "rules": ["D-65", "D-65d", "D-73", "D-140"], "note": ""}
+{"unit": "136/6#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#2", "verdict": "changed", "rules": ["D-4"], "note": "137/4.2#8, 137/8#10 and 137/12#10 also say 4; no later unit says 3", "severity": "high", "clause": "exits with code 4 before binding any socket", "fix": "A second daemon for the same workspace exits with status 4 (D-4 and the section 16 row), not 3."}
+{"unit": "136/6#3", "verdict": "kept", "rules": ["D-10", "D-11"], "note": ""}
+{"unit": "136/6#4", "verdict": "kept", "rules": ["D-73"], "note": ""}
+{"unit": "136/6#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#6", "verdict": "kept", "rules": ["D-74"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#7", "verdict": "kept", "rules": ["D-74"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#8", "verdict": "kept", "rules": ["D-74"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#9", "verdict": "kept", "rules": ["D-75"], "note": ""}
+{"unit": "136/6#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#11", "verdict": "kept", "rules": ["D-69"], "note": ""}
+{"unit": "136/6#12", "verdict": "kept", "rules": ["D-69"], "note": ""}
+{"unit": "136/6#13", "verdict": "kept", "rules": ["D-70"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#14", "verdict": "kept", "rules": ["D-71"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#15", "verdict": "kept", "rules": ["D-53", "D-66"], "note": ""}
+{"unit": "136/6#16", "verdict": "kept", "rules": ["D-79"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#17", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#18", "verdict": "kept", "rules": ["D-76", "D-74"], "note": ""}
+{"unit": "136/6#19", "verdict": "kept", "rules": ["D-76"], "note": ""}
+{"unit": "136/6#20", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "136/6#21", "verdict": "kept", "rules": ["D-75"], "note": ""}
+{"unit": "136/6#22", "verdict": "kept", "rules": ["D-76", "D-73"], "note": ""}
+{"unit": "136/6#23", "verdict": "kept", "rules": ["D-76"], "note": ""}
+{"unit": "136/6#24", "verdict": "kept", "rules": ["D-50"], "note": ""}
+{"unit": "136/6#25", "verdict": "kept", "rules": ["D-64"], "note": ""}
+{"unit": "136/6#26", "verdict": "kept", "rules": ["D-65"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#27", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#28", "verdict": "kept", "rules": ["D-55", "D-62"], "note": ""}
+{"unit": "136/6#29", "verdict": "kept", "rules": ["D-63"], "note": ""}
+{"unit": "136/6#30", "verdict": "kept", "rules": ["D-51"], "note": ""}
+{"unit": "136/6#31", "verdict": "kept", "rules": ["D-61"], "note": ""}
+{"unit": "136/6#32", "verdict": "kept", "rules": ["D-66"], "note": ""}
+{"unit": "136/6#33", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#34", "verdict": "kept", "rules": ["D-78"], "note": ""}
+{"unit": "136/6#35", "verdict": "kept", "rules": ["D-78"], "note": ""}
+{"unit": "136/6#36", "verdict": "kept", "rules": ["D-78"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#37", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#38", "verdict": "kept", "rules": ["D-80"], "note": ""}
+{"unit": "136/6#39", "verdict": "kept", "rules": ["D-80"], "note": ""}
+{"unit": "136/6#40", "verdict": "kept", "rules": ["D-80"], "note": ""}
+{"unit": "136/6#41", "verdict": "kept", "rules": ["D-52"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#42", "verdict": "kept", "rules": ["D-57", "D-59"], "note": "AC row keeps 'more than 8 daemons'; D-56's cap of 16 contradicts it, see 136/3.4#7"}
+{"unit": "136/6#43", "verdict": "kept", "rules": ["D-77"], "note": ""}
+{"unit": "136/6#44", "verdict": "kept", "rules": ["D-77"], "note": ""}
+{"unit": "136/6#45", "verdict": "kept", "rules": ["D-77", "D-75"], "note": "refusal of the displaced console comes from D-75"}
+{"unit": "136/6#46", "verdict": "kept", "rules": ["D-76"], "note": ""}
+{"unit": "136/6#47", "verdict": "lost", "rules": ["D-78"], "note": "rule kept in D-78; the test's stall point is not, so a test stalled before the check would pass a check-then-write race", "severity": "low", "clause": "is stalled between its generation check and its write while a `--take` runs", "fix": "The 100-run test stalls the request between its generation check and its write while a take runs."}
+{"unit": "136/6#48", "verdict": "kept", "rules": ["D-79"], "note": ""}
+{"unit": "136/6#49", "verdict": "kept", "rules": ["D-79"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#50", "verdict": "kept", "rules": ["D-79"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#51", "verdict": "kept", "rules": ["D-79"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#52", "verdict": "kept", "rules": ["D-79"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/6#53", "verdict": "kept", "rules": ["D-79"], "note": ""}
+{"unit": "136/8#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/8#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/8#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/8#4", "verdict": "kept", "rules": ["D-73"], "note": "refusal text naming --take and the app is carried only by D-73's reference to specs/136 3.2 item 9; the unmeasured note is in section 18"}
+{"unit": "136/8#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/8#6", "verdict": "kept", "rules": ["D-78"], "note": ""}
+{"unit": "136/8#7", "verdict": "changed", "rules": ["D-4"], "note": "137/4.2#8, 137/8#10 and 137/12#10 also say 4; no later unit says 3", "severity": "high", "clause": "\"the lock loser exits 4\"", "fix": "A second daemon for the same workspace exits with status 4 (D-4 and the section 16 row), not 3."}
+{"unit": "136/9#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/9#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/9#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/9#4", "verdict": "record", "rules": [], "note": "build sequencing for 137 S2a only"}
+{"unit": "136/9#5", "verdict": "kept", "rules": ["D-66", "D-65"], "note": ""}
+{"unit": "136/9#6", "verdict": "kept", "rules": ["D-65b"], "note": ""}
+{"unit": "136/9#7", "verdict": "kept", "rules": ["D-65b"], "note": ""}
+{"unit": "136/9#8", "verdict": "kept", "rules": ["D-60"], "note": "carried as open conflict C-6; D-60 states 130's default, no operator answer in the units"}
+{"unit": "136/9#9", "verdict": "kept", "rules": ["D-79"], "note": "field name used; shape left to specs/136 3.2"}
+{"unit": "136/9#10", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "136/10#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#7", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "136/10.1#8", "verdict": "kept", "rules": ["D-75", "D-78"], "note": ""}
+{"unit": "136/10.1#9", "verdict": "kept", "rules": ["D-76", "D-75"], "note": ""}
+{"unit": "136/10.1#10", "verdict": "record", "rules": [], "note": "build sequencing only"}
+{"unit": "136/10.1#11", "verdict": "kept", "rules": ["D-50", "D-10", "D-11"], "note": ""}
+{"unit": "136/10.1#12", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#13", "verdict": "kept", "rules": ["D-73", "D-75"], "note": "D-73 distinguishes the lock refusal by words only, which fits the old code 4 for both, not D-4's 3"}
+{"unit": "136/10.1#14", "verdict": "kept", "rules": ["D-75", "D-76", "D-77", "D-78", "D-80"], "note": "test detail carried by the section 16 acceptance table"}
+{"unit": "136/10.1#15", "verdict": "kept", "rules": ["D-80"], "note": ""}
+{"unit": "136/10.1#16", "verdict": "kept", "rules": ["D-52", "D-51"], "note": ""}
+{"unit": "136/10.1#17", "verdict": "kept", "rules": ["D-71", "D-70"], "note": "stop for review is in the section 16 row; the missing operator-acceptance clause is logged at 136/3.5#2 and 136/4#7"}
+{"unit": "136/10.1#18", "verdict": "changed", "rules": ["D-56", "D-57"], "note": "130/3.3#7 also says 8; no later unit says 16", "severity": "high", "clause": "`:168` (8 summaries)", "fix": "The app summarizes at most 8 daemons, not 16."}
+{"unit": "136/10.1#19", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#20", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.2#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.2#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.3#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.3#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.3#4", "verdict": "kept", "rules": ["D-76"], "note": ""}
+{"unit": "136/10.3#5", "verdict": "kept", "rules": ["D-75", "D-76", "D-74"], "note": ""}
+{"unit": "136/10.3#6", "verdict": "changed", "rules": ["D-4"], "note": "137/4.2#8, 137/8#10 and 137/12#10 also say 4; no later unit says 3", "severity": "high", "clause": "the lock loser's exit 4 is cited from 137 §4.2 item 3 and AC-9", "fix": "A second daemon for the same workspace exits with status 4 (D-4 and the section 16 row), not 3."}
+{"unit": "136/10.3#7", "verdict": "kept", "rules": ["D-78", "D-140"], "note": ""}
+{"unit": "136/10.3#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.3#9", "verdict": "kept", "rules": ["D-72"], "note": ""}
+{"unit": "136/10.3#10", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "136/10.4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.4#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/11#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/11#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/11#3", "verdict": "kept", "rules": ["D-9"], "note": ""}
+{"unit": "136/11#4", "verdict": "kept", "rules": ["D-75"], "note": ""}
+{"unit": "136/11#5", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "136/11#6", "verdict": "kept", "rules": ["D-70"], "note": ""}
+{"unit": "136/11#7", "verdict": "elsewhere", "rules": ["D-65"], "note": "unit moves it to 138a; D-65 names specs/138a for starting a daemon from the app"}
+{"unit": "136/11#8", "verdict": "elsewhere", "rules": ["D-65"], "note": "unit moves it to 138a; D-65 names specs/138a for starting a daemon from the app"}
+{"unit": "136/11#9", "verdict": "elsewhere", "rules": ["D-24", "D-65"], "note": "starter is D-24; the app's launcher stays in 138a (D-65)"}
+{"unit": "136/11#10", "verdict": "kept", "rules": ["D-79"], "note": ""}
+{"unit": "136/11#11", "verdict": "kept", "rules": ["D-3", "D-4", "D-50"], "note": ""}
+{"unit": "136/11#12", "verdict": "record", "rules": [], "note": ""}

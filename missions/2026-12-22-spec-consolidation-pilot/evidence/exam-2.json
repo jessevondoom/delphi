@@ -1,0 +1,465 @@
+[
+ {
+  "id": "R01",
+  "type": "value",
+  "question": "When the daemon masks a credential it resolved at run time before anything reaches disk or a client, in which encoded forms does it look for that credential, and how are very short credentials treated?",
+  "required_facts": [
+   "Matched in raw, base64 and URL-encoded forms",
+   "Credentials shorter than 12 characters are matched only in key/value context"
+  ],
+  "answer": "It matches the literal in raw, base64 and URL-encoded forms. Literals shorter than 12 characters are matched only in a key/value context, to avoid false positives.",
+  "units": [
+   "005/2.3#6"
+  ]
+ },
+ {
+  "id": "R02",
+  "type": "value",
+  "question": "When an agent's tool call fails, the error log records what kind of failure it was. What are the possible kinds, and which one is recorded when a refusal is worded in a way the logger does not recognise?",
+  "required_facts": [
+   "The kinds are timeout, denied, invalid_args and tool_error (all four, no others)",
+   "An unrecognised refusal is recorded as tool_error"
+  ],
+  "answer": "The kind is one of timeout, denied, invalid_args or tool_error. A refusal worded some other way is recorded as tool_error.",
+  "units": [
+   "039/3#22"
+  ]
+ },
+ {
+  "id": "R03",
+  "type": "value",
+  "question": "How many tool calls can the process that serves Delphi's tools to a host run at the same time, what happens to one more than that, and which kinds of request are answered in order without going to a worker?",
+  "required_facts": [
+   "At most 8 at once",
+   "An extra (ninth) call waits its turn",
+   "initialize, ping, tools/list, prompts/list and resources/list are answered in order on the reading thread"
+  ],
+  "answer": "At most 8 run at once and a ninth waits its turn. initialize, ping, tools/list, prompts/list and resources/list are answered on the reading thread, in order.",
+  "units": [
+   "104/4#2"
+  ]
+ },
+ {
+  "id": "R04",
+  "type": "value",
+  "question": "When the desktop app looks for daemons, how many of the files that daemons leave to announce themselves will it read, how large may each be, and what must be true of a file's type, owner and permissions?",
+  "required_facts": [
+   "At most 32 files",
+   "Each at most 4 KiB",
+   "Regular files (not symbolic links)",
+   "Owned by the operator",
+   "No group or other permission bits"
+  ],
+  "answer": "It reads at most 32 files of at most 4 KiB each, and only regular files owned by the operator whose mode has no group or other bits.",
+  "units": [
+   "130/3.1#2",
+   "130/6#4",
+   "136/3.4#7"
+  ]
+ },
+ {
+  "id": "R05",
+  "type": "value",
+  "question": "A running daemon records what started it. Which values may that record hold, and what does a reader show for a missing value or any other value?",
+  "required_facts": [
+   "launchd",
+   "systemd",
+   "setsid",
+   "direct-authorized",
+   "A missing or other value is shown as unknown"
+  ],
+  "answer": "The values are launchd, systemd, setsid and direct-authorized. Anything else, or a missing value, is shown as unknown.",
+  "units": [
+   "136/3.1#11",
+   "136/6#24",
+   "137/4.2#12",
+   "155/1#6"
+  ]
+ },
+ {
+  "id": "R06",
+  "type": "value",
+  "question": "The receipt of an agent run records the state of the vendor tool's own sandbox. What are the four possible values, and when may the strongest one be recorded?",
+  "required_facts": [
+   "The values are on, requested, none and off",
+   "on only when the launch's own denial check passed",
+   "The check is that a write outside the worktree and a read of Delphi's run folder are both refused inside the sandbox"
+  ],
+  "answer": "The values are on, requested, none and off. It records on only when the launch's denial check passed: a write outside the worktree and a read of <home>/run/ were both refused inside the sandbox.",
+  "units": [
+   "137/4.3#4",
+   "137/8#16"
+  ]
+ },
+ {
+  "id": "R07",
+  "type": "value",
+  "question": "If the daemon accepts a host tool's connection but the opening exchange keeps failing, how many attempts are made in total, how far apart are they, and what read timeout applies to each step before the real request is sent?",
+  "required_facts": [
+   "At most three attempts in total",
+   "250 ms and then 1 s apart",
+   "A 5 s read timeout for the stages before the request is written"
+  ],
+  "answer": "At most three attempts in total, 250 ms then 1 s apart. The stages before the request write use their own 5 s read timeout.",
+  "units": [
+   "154/5.2#2",
+   "154/9#9"
+  ]
+ },
+ {
+  "id": "R08",
+  "type": "value",
+  "question": "On macOS, the file that makes the daemon start at login has fixed settings. What is its file mode, does it run when loaded, does it keep the process alive, and does it carry any environment variables?",
+  "required_facts": [
+   "Mode 0600",
+   "RunAtLoad is true (it runs when loaded)",
+   "KeepAlive is false (it is not kept alive)",
+   "No environment block"
+  ],
+  "answer": "It has mode 0600, RunAtLoad true, KeepAlive false, and no environment block, only program arguments.",
+  "units": [
+   "155/3.1#4",
+   "155/7#3"
+  ]
+ },
+ {
+  "id": "R09",
+  "type": "edge",
+  "question": "The daemon crashes in the middle of a model call, and after the restart the same turn is interrupted again. What happened to the partial output the first time, how is each interrupted call charged, and what happens to the work after the second interruption?",
+  "required_facts": [
+   "The entire interrupted turn is discarded, including blocks that had completed",
+   "Each interrupted call is charged its full reservation",
+   "After two consecutive interruptions of the same turn the node escalates instead of retrying"
+  ],
+  "answer": "The whole interrupted turn is discarded, completed blocks included, and retried from the last completed turn. Each interrupted call is charged its full reservation. After two consecutive interruptions of the same turn the node escalates instead of retrying.",
+  "units": [
+   "005/2.5#21"
+  ]
+ },
+ {
+  "id": "R10",
+  "type": "edge",
+  "question": "The disk is full and a process cannot write an entry to the central error log. What does the logger do, how can the loss be seen later, and does the command's exit code change?",
+  "required_facts": [
+   "The record is dropped and counted",
+   "The next record that is written carries the count of lost records",
+   "The exit code does not change"
+  ],
+  "answer": "The record is dropped and counted; nothing is printed and no error is returned. The next record written carries the count. The exit code never changes. If the process dies before writing again, its count is lost.",
+  "units": [
+   "039/2#6",
+   "039/2#3",
+   "039/5#4"
+  ]
+ },
+ {
+  "id": "R11",
+  "type": "edge",
+  "question": "The desktop app finds a daemon's read-only socket, but that daemon left no file describing itself. How is it listed, and what can the app show about it?",
+  "required_facts": [
+   "Listed as \"older daemon\"",
+   "Shows only its hash and whether it answers"
+  ],
+  "answer": "It is listed as \"older daemon\", with only its hash and whether it answers.",
+  "units": [
+   "130/2#7",
+   "130/6#5"
+  ]
+ },
+ {
+  "id": "R12",
+  "type": "edge",
+  "question": "More daemons are running than the app will summarize at once. What does the app show for a running daemon it did not get to, and where does that one sort in the list?",
+  "required_facts": [
+   "Shown as \"not checked\"",
+   "Never shown as idle",
+   "Sorts after \"needs you\" and before \"working\""
+  ],
+  "answer": "It is shown as \"not checked\", never as idle, and sorts after \"needs you\" and before \"working\".",
+  "units": [
+   "136/3.4#8",
+   "136/3.4#10",
+   "136/6#42"
+  ]
+ },
+ {
+  "id": "R13",
+  "type": "edge",
+  "question": "The daemon restarts while a console is open, and the console reconnects still quoting its old claim to be the one in control. How is that claim treated, and when does it succeed or fail?",
+  "required_facts": [
+   "Treated as a fresh claim, without taking over from anyone",
+   "Succeeds if control is free",
+   "Refused if another live console already holds control"
+  ],
+  "answer": "The old claim is ignored and the reconnect is treated as a fresh claim without a takeover. It gets the seat if it is free and is refused when another live instance holds it.",
+  "units": [
+   "136/6#22",
+   "136/10.3#4"
+  ]
+ },
+ {
+  "id": "R14",
+  "type": "edge",
+  "question": "An attempt to start the daemon times out, but a later attempt's daemon is already running for the same workspace. What may the failed attempt clean up, what must it leave alone, and what does it report?",
+  "required_facts": [
+   "Removes only its own job, plist or unit, and handoff file",
+   "Leaves the running daemon of the later attempt untouched (does not stop it)",
+   "Prints the reason and the log path and exits non-zero"
+  ],
+  "answer": "It removes only its own job, plist or unit and handoff file, and never stops the later attempt's daemon, which holds the workspace lock. It prints the reason and log path and exits non-zero.",
+  "units": [
+   "137/4.2#11",
+   "137/8#14"
+  ]
+ },
+ {
+  "id": "R15",
+  "type": "edge",
+  "question": "The connection to the daemon breaks when a host's tool request has been only partly written. Which error word does the host get, what does the answer say about whether the request was sent, and is the request retried automatically?",
+  "required_facts": [
+   "The error word is daemon_no_answer",
+   "sent is \"maybe\"",
+   "It is not retried"
+  ],
+  "answer": "The host gets daemon_no_answer with sent \"maybe\", because the daemon may have read the whole request. Nothing is retried once the write has begun.",
+  "units": [
+   "154/3.1#6",
+   "154/3.1#7",
+   "154/5.2#2",
+   "154/9#9"
+  ]
+ },
+ {
+  "id": "R16",
+  "type": "edge",
+  "question": "At the start of a host session the briefing may report on the daemon. What does it say about the daemon when the recorded process id is alive but belongs to some other program, and what does it say when a start is under way and no daemon has announced itself yet?",
+  "required_facts": [
+   "With a live process id it says nothing about the daemon",
+   "During a start it says that a daemon start is in progress"
+  ],
+  "answer": "With a live pid the brief says nothing about the daemon, since a live pid is not proof of a live daemon. While a start is in progress and no presence file exists, it says \"a daemon start is in progress\".",
+  "units": [
+   "155/3.2#3",
+   "155/7#9"
+  ]
+ },
+ {
+  "id": "R17",
+  "type": "edge",
+  "question": "The operator turns off starting at login, and the system's service manager returns a genuine error when asked to unload the item. What happens to the item's file, what is the operator told, and how is the job finished later?",
+  "required_facts": [
+   "The command stops before removing the file, so the file stays in place",
+   "The error (partial state) is reported",
+   "Running the same command again finishes it"
+  ],
+  "answer": "The command stops before removing the file and reports the error and the command that finishes the job. Running disable again unloads the item and removes the file.",
+  "units": [
+   "155/3.1#11",
+   "155/3.1#12",
+   "155/7#14"
+  ]
+ },
+ {
+  "id": "R18",
+  "type": "override",
+  "question": "A host cancels its still-pending request for another model family's opinion. In which case does that stop the work already started in the daemon, and in which case does the work carry on?",
+  "required_facts": [
+   "The work is stopped if its job id has not yet been returned to the host",
+   "If the id was already returned, cancelling the request does not stop it",
+   "In that case only the explicit job-cancel tool (cancel_job) stops it"
+  ],
+  "answer": "If the ask's id has not yet been returned to the host, the serving process cancels the job in the daemon. If the id was already returned, the cancellation does not stop it; only cancel_job does.",
+  "units": [
+   "104/4#4",
+   "104/12#3"
+  ]
+ },
+ {
+  "id": "R19",
+  "type": "override",
+  "question": "May Delphi ever put a file in the user's own LaunchAgents folder on macOS? Say how this differs between an ordinary daemon start and any exception.",
+  "required_facts": [
+   "An ordinary start never writes there",
+   "The exception is one opt-in login item per workspace, which the operator turns on"
+  ],
+  "answer": "An ordinary start never writes there; its plist lives in <home>/run/. The one exception, added later, is the login item (one per workspace) that the operator opts into.",
+  "units": [
+   "137/4.2#3",
+   "137/8#12",
+   "155/0#2",
+   "155/3.1#4",
+   "155/7#10",
+   "155/10#3"
+  ]
+ },
+ {
+  "id": "R20",
+  "type": "override",
+  "question": "The operator pairs the desktop app while connected to one workspace's daemon. Does that key work at the daemon of another workspace, does it work at a daemon belonging to a different Delphi home, and how far does revoking it reach?",
+  "required_facts": [
+   "It works at every daemon of the same home",
+   "A daemon of another home refuses it",
+   "Revoking at any daemon ends the key at every daemon of that home"
+  ],
+  "answer": "The key is per home: it opens a session, with the same grants, at every daemon of that home, and a daemon of another home refuses it. A revoke at any daemon ends it at every daemon of the home.",
+  "units": [
+   "130/3.2#2",
+   "136/3.5#3",
+   "136/3.5#5",
+   "136/6#11",
+   "136/6#12"
+  ]
+ },
+ {
+  "id": "R21",
+  "type": "override",
+  "question": "Are agents blocked by a sandbox from reading the folder that holds the daemon's sockets and from connecting to them? Say for which commands the block holds and for which it does not.",
+  "required_facts": [
+   "It holds for commands run in Delphi's own sandbox (Delphi's shell tool and sandboxed commands)",
+   "It does not hold for a vendor-run (harness) seat's own shell and file tools, which do not run in Delphi's sandbox"
+  ],
+  "answer": "Delphi's own sandbox denies all access to that folder, so the block holds for Delphi's shell tool and sandboxed commands. It does not hold for a harness seat, whose carrier's own shell and file tools do not run in Delphi's sandbox.",
+  "units": [
+   "005/2.1#9",
+   "137/5.1#6"
+  ]
+ },
+ {
+  "id": "R22",
+  "type": "authority",
+  "question": "A client holds a valid full-privilege token and presents it on the read-only socket, hoping to approve a card. What happens, what decides a connection's privileges, and what kind of problem is this separation meant to stop?",
+  "required_facts": [
+   "The connection is closed without an answer",
+   "The socket (listener) decides the scope, never what the client claims",
+   "It stops accidental or interface-level escalation (a bug or keybinding), not a hostile process running as the same user"
+  ],
+  "answer": "The daemon closes the connection without an answer, because the socket fixes the scope, not the client's claim. The split stops accidental and UI-level escalation, not a hostile process running as the same OS user.",
+  "units": [
+   "005/2.1#13",
+   "005/2.1#14"
+  ]
+ },
+ {
+  "id": "R23",
+  "type": "authority",
+  "question": "Can an agent use Delphi's own file tools, or a client use the daemon's remote calls, to get the contents of the central error log? Why was it decided that way?",
+  "required_facts": [
+   "Delphi's file tools deny agents access to the log",
+   "No remote call returns log contents",
+   "Reason: the log holds text echoed from tools and other programs, so it is a prompt-injection and leak channel"
+  ],
+  "answer": "No. The path guard denies the log folder to agents for reading and writing, and no RPC method returns log contents. The log holds text echoed from tools, stores and CLIs, which makes it a prompt-injection and leak channel.",
+  "units": [
+   "039/2#8"
+  ]
+ },
+ {
+  "id": "R24",
+  "type": "authority",
+  "question": "The operator has given standing consent for spending on other vendors' models. May that consent be used in a session currently marked as having read private material? If not, what is needed instead, and why?",
+  "required_facts": [
+   "No, standing consent is refused in that session",
+   "The call needs the operator's confirmation for that call (operator_confirmed)",
+   "Reason: it would send host-supplied text to another vendor with no per-call yes"
+  ],
+  "answer": "No. Standing consent is refused while the session has a live private-read mark, and the call then needs operator_confirmed. Otherwise host-supplied text would go to another vendor with no per-call yes.",
+  "units": [
+   "104/12#7"
+  ]
+ },
+ {
+  "id": "R25",
+  "type": "authority",
+  "question": "Another program plants a fake file announcing a daemon for the desktop app to find. What is the worst it can achieve, can it gain the app's trust, and why?",
+  "required_facts": [
+   "At worst a card shows as stopped, or points at a socket the app could connect to anyway",
+   "It cannot raise trust",
+   "Reason: the app signs a challenge that names the socket it connected to"
+  ],
+  "answer": "It can only make a card that shows as stopped, or point at a socket the app could connect to anyway. It cannot raise trust, because the app signs a challenge that names the socket it connected to.",
+  "units": [
+   "130/5#3",
+   "130/5#4"
+  ]
+ },
+ {
+  "id": "R26",
+  "type": "authority",
+  "question": "May the one-daemon lock and the one-controlling-console rule be described as protection against a hostile program running as the operator? Say why or why not, and which related checks do remain a real boundary, and for whom.",
+  "required_facts": [
+   "No, they may not be described that way",
+   "Reason: they only coordinate clients or confirm intent (such a program can get round them, for example by stopping or replacing the daemon)",
+   "App pairing and grants remain a boundary, for an agent that has only Delphi's tools"
+  ],
+  "answer": "No. They coordinate clients or confirm intent, and a program running as the operator can stop or replace the daemon in other ways. Pairing and grants remain boundaries for an agent that has only Delphi's own tools.",
+  "units": [
+   "136/3.1#3",
+   "136/4#2",
+   "136/3.5#11"
+  ]
+ },
+ {
+  "id": "R27",
+  "type": "authority",
+  "question": "An unattended agent runs inside its vendor tool's own sandbox, and that sandbox has been checked and works. May this count as the operating-system sandbox the charter requires, so that approval for unsandboxed execution is no longer needed? What is the vendor sandbox considered to be?",
+  "required_facts": [
+   "No, it never stands in for the required sandbox",
+   "Approval of unsandboxed execution is unchanged (still needed)",
+   "It is defence in depth only"
+  ],
+  "answer": "No. A carrier's sandbox satisfies nothing in the charter, so approval of unsandboxed execution is unchanged. It is only defence in depth for unattended seats.",
+  "units": [
+   "137/4.3#6"
+  ]
+ },
+ {
+  "id": "R28",
+  "type": "unspecified",
+  "question": "No daemon is running and a host calls a Delphi tool that needs one. Do the specs agree on whether the process that serves Delphi's tools to the host may start the daemon itself? State what they say.",
+  "required_facts": [
+   "The specs conflict (do not agree)",
+   "One text gives that process (delphi mcp) an auto-start that uses the common starter",
+   "Other texts say it never starts a daemon and the operator must be asked to"
+  ],
+  "answer": "They conflict. One spec lists an auto-start by `delphi mcp` among the paths that use the common starter (it gets no console token). Later ones say the MCP server never starts a daemon and only names the command for the operator to run.",
+  "units": [
+   "137/4.1#7",
+   "137/4.2#7",
+   "137/4.2#9",
+   "137/8#13",
+   "154/3.3#2",
+   "154/10#12",
+   "155/1#7",
+   "155/6#4"
+  ]
+ },
+ {
+  "id": "R29",
+  "type": "unspecified",
+  "question": "On macOS the system may refuse a daemon started by the service manager access to a project in the Documents folder. Which behaviour has been chosen for that case: a different way of starting, or a refusal?",
+  "required_facts": [
+   "Not decided: the specs do not say which was chosen (the question is still open, awaiting a probe)"
+  ],
+  "answer": "The specs do not say. The case is listed as open until a probe is run; they only require that the result be either a defined fallback or a refusal that names the cause and the fix.",
+  "units": [
+   "137/4.2#14",
+   "137/6#7",
+   "137/8#12",
+   "155/11#4"
+  ]
+ },
+ {
+  "id": "R30",
+  "type": "unspecified",
+  "question": "After the last console, app and other client has disconnected and no work is running, how long does the daemon stay up before it shuts itself down?",
+  "required_facts": [
+   "The specs do not say: no idle shutdown or time limit is given"
+  ],
+  "answer": "The specs do not say. They state that the daemon outlives the terminal that started it and can be stopped with a command, but give no idle shutdown and no time limit.",
+  "units": [
+   "137/4.2#6",
+   "136/3.1#6",
+   "155/3.1#13"
+  ]
+ }
+]

@@ -1,0 +1,48 @@
+{"unit": "039/0#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "039/0#2", "verdict": "record", "rules": [], "note": "status and code locations; the commands are D-132, D-133 and doctor check 14 is D-127"}
+{"unit": "039/1#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "039/1#2", "verdict": "record", "rules": [], "note": "motivation and old behaviour"}
+{"unit": "039/2#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "039/2#2", "verdict": "kept", "rules": ["D-122"], "note": ""}
+{"unit": "039/2#3", "verdict": "kept", "rules": ["D-123", "D-126"], "note": ""}
+{"unit": "039/2#4", "verdict": "kept", "rules": ["D-124"], "note": ""}
+{"unit": "039/2#5", "verdict": "kept", "rules": ["D-125"], "note": ""}
+{"unit": "039/2#6", "verdict": "lost", "rules": ["D-126"], "note": "\"any failure\" does not tell a builder to catch a panic", "severity": "low", "clause": "a panic inside the logger, caught", "fix": "A panic inside the logger is caught and counts as a dropped record."}
+{"unit": "039/2#7", "verdict": "kept", "rules": ["D-127", "D-128"], "note": ""}
+{"unit": "039/2#8", "verdict": "kept", "rules": ["D-128"], "note": ""}
+{"unit": "039/3#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "039/3#2", "verdict": "record", "rules": [], "note": "table header"}
+{"unit": "039/3#3", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#4", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#5", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#6", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#7", "verdict": "lost", "rules": ["D-129", "D-130"], "note": "D-130 excludes argument values only; nothing in NEW stops the result text going into `message`", "severity": "medium", "clause": "(tool, role, span, why it failed and the names of its arguments; not the text and not a value)", "fix": "A `tool_failed` record carries tool, role, span, `kind` and `arg_keys`, and never the text of the tool's error."}
+{"unit": "039/3#8", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#9", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#10", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#11", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#12", "verdict": "lost", "rules": ["D-129"], "note": "", "severity": "low", "clause": "(in the daemon, and in the launcher with the tail of the per-daemon file)", "fix": "A failed start is logged both by the daemon and by the launcher, whose record includes the tail of the per-daemon log."}
+{"unit": "039/3#13", "verdict": "lost", "rules": ["D-129"], "note": "", "severity": "low", "clause": "a panic in the CLI, the daemon or a worker thread (message, location, thread; backtrace at debug)", "fix": "The `panic` record covers the CLI, the daemon and worker threads and carries message, location and thread."}
+{"unit": "039/3#14", "verdict": "lost", "rules": ["D-129"], "note": "\"argument shape\" is not defined in NEW, so a builder could log values", "severity": "medium", "clause": "the shape of its arguments (flag names, word count)", "fix": "`args_shape` holds only flag names and a word count, never an argument value."}
+{"unit": "039/3#15", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#16", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#17", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#18", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#19", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#20", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#21", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#22", "verdict": "kept", "rules": ["D-130"], "note": ""}
+{"unit": "039/4#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "039/4#2", "verdict": "kept", "rules": ["D-132"], "note": ""}
+{"unit": "039/4#3", "verdict": "lost", "rules": ["D-133"], "note": "NEW does not say whose key paths", "severity": "low", "clause": "the key paths of the operator and workspace config", "fix": "`config.txt` holds the key paths of both the operator and the workspace config."}
+{"unit": "039/5#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "039/5#2", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/5#3", "verdict": "kept", "rules": ["D-129"], "note": "unconverted sites are in section 18"}
+{"unit": "039/5#4", "verdict": "kept", "rules": ["D-126", "D-127"], "note": ""}
+{"unit": "039/5#5", "verdict": "kept", "rules": ["D-124"], "note": ""}
+{"unit": "039/5#6", "verdict": "kept", "rules": ["D-131"], "note": ""}
+{"unit": "039/5#7", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/5#8", "verdict": "kept", "rules": ["D-131"], "note": ""}
+{"unit": "039/6#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "039/6#2", "verdict": "kept", "rules": ["D-125", "D-131", "D-128"], "note": "carried by section 18"}
+{"unit": "039/6#3", "verdict": "record", "rules": [], "note": "unconverted sites are in section 18; NEW omits the deferred ideas (lock-wait timing, `logs --grep`, a collector, a console view), which set no rule"}

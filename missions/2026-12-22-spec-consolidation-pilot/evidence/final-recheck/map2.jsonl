@@ -1,0 +1,89 @@
+{"unit": "136/3.1#4", "verdict": "kept", "rules": ["D-9"], "note": ""}
+{"unit": "136/3.1#11", "verdict": "kept", "rules": ["D-50", "D-30", "D-47"], "note": ""}
+{"unit": "136/3.3#3", "verdict": "kept", "rules": ["D-51"], "note": ""}
+{"unit": "136/3.3#8", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/3.3#9", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/3.4#4", "verdict": "kept", "rules": ["D-53"], "note": ""}
+{"unit": "136/3.4#5", "verdict": "lost", "rules": ["D-66", "D-53"], "note": "Two copies and the shared fixture are kept; their required homes are not.", "severity": "low", "clause": "in `delphi-core` for the command, and in the app's `locate.rs` beside `discover`", "fix": "D-66 should state that the command's scan lives in delphi-core and the app's in locate.rs beside discover."}
+{"unit": "136/3.4#7", "verdict": "kept", "rules": ["D-53", "D-54", "D-56", "D-57"], "note": ""}
+{"unit": "136/3.4#10", "verdict": "kept", "rules": ["D-57", "D-56", "D-65c"], "note": ""}
+{"unit": "136/3.5#2", "verdict": "kept", "rules": ["D-69", "D-71"], "note": ""}
+{"unit": "136/3.5#5", "verdict": "kept", "rules": ["D-70"], "note": ""}
+{"unit": "136/3.5#10", "verdict": "kept", "rules": ["D-72"], "note": ""}
+{"unit": "136/3.8#2", "verdict": "kept", "rules": ["D-65"], "note": ""}
+{"unit": "136/4#7", "verdict": "kept", "rules": ["D-71"], "note": "Says less: \"Q3 does not stand in for that review\" is not repeated, but D-71 still demands acceptance as a named amendment."}
+{"unit": "136/4#8", "verdict": "kept", "rules": ["D-71", "D-66"], "note": ""}
+{"unit": "136/6#2", "verdict": "kept", "rules": ["D-4"], "note": ""}
+{"unit": "136/6#5", "verdict": "kept", "rules": ["D-74"], "note": "Lead-in line; carried by the section 16 row for D-74."}
+{"unit": "136/6#18", "verdict": "kept", "rules": ["D-76"], "note": ""}
+{"unit": "136/6#22", "verdict": "kept", "rules": ["D-76"], "note": ""}
+{"unit": "136/6#39", "verdict": "kept", "rules": ["D-80"], "note": ""}
+{"unit": "136/6#41", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/6#45", "verdict": "kept", "rules": ["D-77"], "note": ""}
+{"unit": "136/6#47", "verdict": "kept", "rules": ["D-78"], "note": ""}
+{"unit": "136/6#53", "verdict": "kept", "rules": ["D-79", "D-73"], "note": ""}
+{"unit": "136/8#6", "verdict": "kept", "rules": ["D-78"], "note": ""}
+{"unit": "136/8#7", "verdict": "record", "rules": [], "note": "Dependency on 137; the exit-4 fact is in D-4."}
+{"unit": "136/9#6", "verdict": "kept", "rules": ["D-65b"], "note": ""}
+{"unit": "136/9#7", "verdict": "kept", "rules": ["D-65b"], "note": ""}
+{"unit": "136/10.1#13", "verdict": "kept", "rules": ["D-73"], "note": ""}
+{"unit": "136/10.1#14", "verdict": "kept", "rules": ["D-74", "D-75", "D-76", "D-77", "D-78", "D-80"], "note": ""}
+{"unit": "136/10.1#18", "verdict": "kept", "rules": ["D-57", "D-59"], "note": ""}
+{"unit": "136/10.3#5", "verdict": "kept", "rules": ["D-75", "D-76", "D-74"], "note": ""}
+{"unit": "136/10.3#6", "verdict": "record", "rules": [], "note": "Review row: cross-reference corrections."}
+{"unit": "136/10.3#7", "verdict": "kept", "rules": ["D-78"], "note": ""}
+{"unit": "136/11#5", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "137/1.2#3", "verdict": "kept", "rules": ["D-142"], "note": ""}
+{"unit": "137/2#3", "verdict": "kept", "rules": ["D-135"], "note": ""}
+{"unit": "137/2#4", "verdict": "kept", "rules": ["D-137"], "note": ""}
+{"unit": "137/2#5", "verdict": "kept", "rules": ["D-140", "D-139", "D-72"], "note": ""}
+{"unit": "137/2#8", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/2#11", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/2#13", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/3#3", "verdict": "kept", "rules": ["D-139", "D-140", "D-137"], "note": ""}
+{"unit": "137/4.1#3", "verdict": "kept", "rules": ["D-36", "D-37"], "note": ""}
+{"unit": "137/4.1#7", "verdict": "kept", "rules": ["D-42"], "note": "delphi mcp auto-start dropped per 154/3.3#2 (C-1)."}
+{"unit": "137/4.1#9", "verdict": "kept", "rules": ["D-44"], "note": ""}
+{"unit": "137/4.2#8", "verdict": "kept", "rules": ["D-3", "D-4", "D-5", "D-6", "D-7", "D-28"], "note": ""}
+{"unit": "137/4.2#9", "verdict": "kept", "rules": ["D-27", "D-15", "D-28", "D-82"], "note": "delphi mcp auto-start dropped per 154/3.3#2 (C-1); its no-console-token rule is in D-82."}
+{"unit": "137/4.2#14", "verdict": "kept", "rules": ["D-32"], "note": "\"probed before S2b merges\" is slice order; section 18 lists the cases as unverified."}
+{"unit": "137/4.3#2", "verdict": "kept", "rules": ["D-143"], "note": ""}
+{"unit": "137/4.3#4", "verdict": "kept", "rules": ["D-145"], "note": ""}
+{"unit": "137/4.3#6", "verdict": "kept", "rules": ["D-147", "D-135"], "note": ""}
+{"unit": "137/4.4#2", "verdict": "kept", "rules": ["D-148"], "note": ""}
+{"unit": "137/5.1#2", "verdict": "kept", "rules": ["D-138"], "note": ""}
+{"unit": "137/5.2#2", "verdict": "lost", "rules": ["D-149"], "note": "Retirement, cuts and what is kept are carried.", "severity": "low", "clause": "slices S4 (as far as it arms) and S4a (the dialog probe), whose tracker rows become `superseded`", "fix": "D-149 should state that spec 129 slices S4 (as far as it arms) and S4a are retired and their tracker rows become superseded."}
+{"unit": "137/5.2#3", "verdict": "kept", "rules": ["D-149"], "note": "\"at the console\" is not repeated; both named commands and the operator as giver are."}
+{"unit": "137/5.2#4", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/6#5", "verdict": "kept", "rules": ["D-144", "D-145"], "note": ""}
+{"unit": "137/8#3", "verdict": "kept", "rules": ["D-138"], "note": ""}
+{"unit": "137/8#6", "verdict": "kept", "rules": ["D-34", "D-35", "D-38", "D-40", "D-42"], "note": ""}
+{"unit": "137/8#8", "verdict": "kept", "rules": ["D-36", "D-37", "D-38", "D-39"], "note": ""}
+{"unit": "137/8#10", "verdict": "kept", "rules": ["D-3", "D-4"], "note": ""}
+{"unit": "137/8#20", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/11#12", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "154/3.2#2", "verdict": "kept", "rules": ["D-84"], "note": ""}
+{"unit": "154/3.2#8", "verdict": "kept", "rules": ["D-85"], "note": ""}
+{"unit": "154/3.3#2", "verdict": "kept", "rules": ["D-89"], "note": ""}
+{"unit": "154/5.2#2", "verdict": "kept", "rules": ["D-87"], "note": ""}
+{"unit": "154/9#31", "verdict": "kept", "rules": ["D-39a"], "note": ""}
+{"unit": "154/10#9", "verdict": "kept", "rules": ["D-89"], "note": ""}
+{"unit": "154/10#10", "verdict": "kept", "rules": ["D-89"], "note": ""}
+{"unit": "154/10#11", "verdict": "kept", "rules": ["D-89"], "note": ""}
+{"unit": "155/1#8", "verdict": "kept", "rules": ["D-45j", "D-26", "D-34"], "note": ""}
+{"unit": "155/1#10", "verdict": "kept", "rules": ["D-48", "D-67"], "note": ""}
+{"unit": "155/2#4", "verdict": "kept", "rules": ["D-45a"], "note": "Carried by the section 5 introduction."}
+{"unit": "155/3.1#2", "verdict": "kept", "rules": ["D-45a"], "note": ""}
+{"unit": "155/3.1#3", "verdict": "kept", "rules": ["D-45b"], "note": ""}
+{"unit": "155/3.1#4", "verdict": "kept", "rules": ["D-45c"], "note": ""}
+{"unit": "155/3.1#5", "verdict": "kept", "rules": ["D-45d"], "note": ""}
+{"unit": "155/3.1#10", "verdict": "kept", "rules": ["D-45g"], "note": ""}
+{"unit": "155/3.1#14", "verdict": "kept", "rules": ["D-45j"], "note": ""}
+{"unit": "155/3.1#15", "verdict": "kept", "rules": ["D-45j"], "note": ""}
+{"unit": "155/3.1#18", "verdict": "kept", "rules": ["D-45k"], "note": ""}
+{"unit": "155/3.2#2", "verdict": "kept", "rules": ["D-67"], "note": ""}
+{"unit": "155/3.2#3", "verdict": "kept", "rules": ["D-67"], "note": ""}
+{"unit": "155/5#2", "verdict": "record", "rules": [], "note": "Option considered and not chosen; slice order."}
+{"unit": "155/6#3", "verdict": "kept", "rules": ["D-45m"], "note": ""}
+{"unit": "155/9#7", "verdict": "kept", "rules": ["D-45a"], "note": ""}
+{"unit": "155/10#5", "verdict": "kept", "rules": ["D-45l"], "note": ""}

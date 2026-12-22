@@ -1,0 +1,178 @@
+{"unit": "137/0#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/0#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#7", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#9", "verdict": "record", "rules": [], "note": "The rule it motivates is D-34."}
+{"unit": "137/1.1#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.2#2", "verdict": "kept", "rules": ["D-134"], "note": ""}
+{"unit": "137/1.2#3", "verdict": "changed", "rules": ["D-142"], "note": "D-142 states a present fact about the Mac app only; the old text is a standing prohibition with no such limit.", "severity": "low", "clause": "Apple code signing or notarization (operator, 2026-11-21: never).", "fix": "Delphi never uses Apple code signing or notarization, for the app or for the delphi binary (operator, 2026-11-21)."}
+{"unit": "137/1.2#4", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/1.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.3#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.3#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.3#4", "verdict": "record", "rules": [], "note": "Rejected option; the equal bar for app and console is in D-140."}
+{"unit": "137/1.3#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.3#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/2#2", "verdict": "kept", "rules": ["D-134"], "note": ""}
+{"unit": "137/2#3", "verdict": "kept", "rules": ["D-135", "D-136"], "note": ""}
+{"unit": "137/2#4", "verdict": "lost", "rules": ["D-137"], "note": "The rest of the unit is in D-137.", "severity": "low", "clause": "Friction is proportional to irreversibility.", "fix": "The friction of a local confirmation is proportional to how irreversible the act is."}
+{"unit": "137/2#5", "verdict": "kept", "rules": ["D-139", "D-140", "D-72"], "note": ""}
+{"unit": "137/2#6", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/2#7", "verdict": "kept", "rules": ["D-141", "D-139"], "note": ""}
+{"unit": "137/2#8", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/2#9", "verdict": "kept", "rules": ["D-141", "D-121", "D-136"], "note": ""}
+{"unit": "137/2#10", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/2#11", "verdict": "kept", "rules": ["D-141", "D-143"], "note": ""}
+{"unit": "137/2#12", "verdict": "kept", "rules": ["D-141", "D-41", "D-38"], "note": ""}
+{"unit": "137/2#13", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/2#14", "verdict": "kept", "rules": ["D-134"], "note": ""}
+{"unit": "137/3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/3#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/3#3", "verdict": "kept", "rules": ["D-139", "D-140", "D-137"], "note": ""}
+{"unit": "137/3#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/3#5", "verdict": "kept", "rules": ["D-134", "D-135", "D-137", "D-138", "D-141"], "note": "The parenthesis on §4 is carried by reference to GOVERNANCE §4, unchanged."}
+{"unit": "137/4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.1#2", "verdict": "kept", "rules": ["D-34", "D-35"], "note": ""}
+{"unit": "137/4.1#3", "verdict": "lost", "rules": ["D-36", "D-37"], "note": "Section 16 speaks of three PATH cases; D-36 states two.", "severity": "medium", "clause": "a start with no `PATH` at all (launchd from the app) falls back to `/usr/bin:/bin:/usr/sbin:/sbin` plus those directories, and the doctor proposes `[daemon] path`", "fix": "If no path is ratified and the starting process has no PATH, the daemon's PATH is /usr/bin:/bin:/usr/sbin:/sbin plus the [harness.<cli>] path directories, and the doctor proposes [daemon] path."}
+{"unit": "137/4.1#4", "verdict": "kept", "rules": ["D-38", "D-39"], "note": ""}
+{"unit": "137/4.1#5", "verdict": "kept", "rules": ["D-40"], "note": ""}
+{"unit": "137/4.1#6", "verdict": "kept", "rules": ["D-41"], "note": ""}
+{"unit": "137/4.1#7", "verdict": "changed", "rules": ["D-42"], "note": "D-42 says the daemon refuses to start: the opposite. The `delphi mcp` auto-start in this unit is retired by 154/3.3#2 (C-1).", "severity": "high", "clause": "a daemon that lacks one says which endpoint is unusable and why, rather than failing the start", "fix": "A start with no terminal passes the env: credentials the starter has; a daemon that lacks one still starts, and the doctor and the endpoint's status name the missing variable and say why that endpoint is unusable."}
+{"unit": "137/4.1#8", "verdict": "kept", "rules": ["D-43"], "note": ""}
+{"unit": "137/4.1#9", "verdict": "kept", "rules": ["D-44"], "note": ""}
+{"unit": "137/4.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.2#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.2#3", "verdict": "kept", "rules": ["D-25"], "note": "155 later allows its opt-in login item in LaunchAgents."}
+{"unit": "137/4.2#4", "verdict": "kept", "rules": ["D-25"], "note": ""}
+{"unit": "137/4.2#5", "verdict": "kept", "rules": ["D-25"], "note": ""}
+{"unit": "137/4.2#6", "verdict": "kept", "rules": ["D-24", "D-25"], "note": ""}
+{"unit": "137/4.2#7", "verdict": "kept", "rules": ["D-24"], "note": "`delphi mcp`'s auto-start is retired by 154/3.3#2; NEW lists it as C-1."}
+{"unit": "137/4.2#8", "verdict": "changed", "rules": ["D-3", "D-4", "D-5", "D-6", "D-7", "D-28"], "note": "No old unit justifies 3: 136/3.1#2 and 136/6#2 also say 4. The section 16 row repeats the 3.", "severity": "high", "clause": "A second daemon for the same workspace exits with status 4", "fix": "A second daemon for the same workspace exits with status 4 before it binds a socket."}
+{"unit": "137/4.2#9", "verdict": "kept", "rules": ["D-27", "D-15", "D-28", "D-82"], "note": "The mcp auto-start part is retired by 154/3.3#2 (C-1)."}
+{"unit": "137/4.2#10", "verdict": "kept", "rules": ["D-27", "D-28", "D-29"], "note": ""}
+{"unit": "137/4.2#11", "verdict": "kept", "rules": ["D-29"], "note": ""}
+{"unit": "137/4.2#12", "verdict": "kept", "rules": ["D-30"], "note": ""}
+{"unit": "137/4.2#13", "verdict": "kept", "rules": ["D-31"], "note": ""}
+{"unit": "137/4.2#14", "verdict": "kept", "rules": ["D-32"], "note": "The probe's open state is in NEW section 18."}
+{"unit": "137/4.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.3#2", "verdict": "kept", "rules": ["D-143"], "note": ""}
+{"unit": "137/4.3#3", "verdict": "kept", "rules": ["D-144"], "note": "`--sandbox workspace-write` for Codex is overridden by 137/6#5."}
+{"unit": "137/4.3#4", "verdict": "lost", "rules": ["D-145"], "note": "D-144 says this for agy only, without the general rule.", "severity": "low", "clause": "A carrier whose sandbox falls back silently counts as `requested` at best.", "fix": "A carrier whose sandbox can fall back silently to running unsandboxed is recorded as requested at best, never on."}
+{"unit": "137/4.3#5", "verdict": "kept", "rules": ["D-146"], "note": ""}
+{"unit": "137/4.3#6", "verdict": "kept", "rules": ["D-147"], "note": ""}
+{"unit": "137/4.4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.4#2", "verdict": "kept", "rules": ["D-148"], "note": ""}
+{"unit": "137/5#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/5.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/5.1#2", "verdict": "kept", "rules": ["D-138"], "note": ""}
+{"unit": "137/5.1#3", "verdict": "elsewhere", "rules": ["D-138"], "note": "NEW section 19 names it as staying in specs/137 §5."}
+{"unit": "137/5.1#4", "verdict": "elsewhere", "rules": ["D-138"], "note": "NEW section 19 names it as staying in specs/137 §5."}
+{"unit": "137/5.1#5", "verdict": "elsewhere", "rules": ["D-138"], "note": "NEW section 19 names it as staying in specs/137 §5."}
+{"unit": "137/5.1#6", "verdict": "elsewhere", "rules": ["D-23", "D-138"], "note": "Named in NEW section 19; the 005 correction is carried by D-23."}
+{"unit": "137/5.1#7", "verdict": "elsewhere", "rules": ["D-138"], "note": "NEW section 19 names it as staying in specs/137 §5."}
+{"unit": "137/5.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/5.2#2", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/5.2#3", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/5.2#4", "verdict": "kept", "rules": ["D-149", "D-141"], "note": ""}
+{"unit": "137/5.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/5.3#2", "verdict": "elsewhere", "rules": ["D-24", "D-27", "D-31"], "note": "Named in NEW section 19."}
+{"unit": "137/6#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/6#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/6#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/6#4", "verdict": "record", "rules": [], "note": "Premise; also in NEW section 18."}
+{"unit": "137/6#5", "verdict": "kept", "rules": ["D-144", "D-145", "D-146"], "note": ""}
+{"unit": "137/6#6", "verdict": "record", "rules": [], "note": "NEW section 18."}
+{"unit": "137/6#7", "verdict": "record", "rules": [], "note": "Open premise; NEW section 18."}
+{"unit": "137/6#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#7", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#9", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#11", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#12", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#13", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#14", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/8#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/8#2", "verdict": "kept", "rules": ["D-139", "D-134"], "note": "Carried by the section 16 row."}
+{"unit": "137/8#3", "verdict": "kept", "rules": ["D-138"], "note": "Carried by the section 16 row."}
+{"unit": "137/8#4", "verdict": "kept", "rules": ["D-149"], "note": "Section 16 row; the tracker state is a build record."}
+{"unit": "137/8#5", "verdict": "kept", "rules": ["D-148"], "note": ""}
+{"unit": "137/8#6", "verdict": "changed", "rules": ["D-34", "D-35", "D-38", "D-40", "D-42"], "note": "Section 16 says such a start is refused. The other clauses are kept.", "severity": "high", "clause": "a start with no terminal that lacks a named credential starts, and the doctor and the endpoint's status name the missing variable", "fix": "The check: a start with no terminal that lacks a named credential starts, and the doctor and the endpoint's status name the missing variable."}
+{"unit": "137/8#7", "verdict": "kept", "rules": ["D-38"], "note": ""}
+{"unit": "137/8#8", "verdict": "lost", "rules": ["D-36", "D-37", "D-38", "D-39"], "note": "The section 16 row says 'its three cases' but no rule states the third.", "severity": "medium", "clause": "else (no `PATH` at all) the fixed list plus those directories", "fix": "The check covers three cases, the third being no PATH at all: /usr/bin:/bin:/usr/sbin:/sbin plus the harness directories."}
+{"unit": "137/8#9", "verdict": "kept", "rules": ["D-41"], "note": ""}
+{"unit": "137/8#10", "verdict": "changed", "rules": ["D-3", "D-4"], "note": "No old unit justifies 3: 136/3.1#2 and 136/6#2 also say 4. The section 16 row repeats the 3.", "severity": "high", "clause": "the loser exits with status 4", "fix": "Two concurrent starts leave one daemon, and the loser exits with status 4."}
+{"unit": "137/8#11", "verdict": "kept", "rules": ["D-28"], "note": ""}
+{"unit": "137/8#12", "verdict": "kept", "rules": ["D-25", "D-32"], "note": ""}
+{"unit": "137/8#13", "verdict": "kept", "rules": ["D-24", "D-31"], "note": "The mcp auto-start part is retired by 154/3.3#2 (C-1)."}
+{"unit": "137/8#14", "verdict": "kept", "rules": ["D-29", "D-7"], "note": ""}
+{"unit": "137/8#15", "verdict": "kept", "rules": ["D-30", "D-24"], "note": ""}
+{"unit": "137/8#16", "verdict": "kept", "rules": ["D-143", "D-145"], "note": ""}
+{"unit": "137/8#17", "verdict": "kept", "rules": ["D-145", "D-146"], "note": ""}
+{"unit": "137/8#18", "verdict": "kept", "rules": ["D-136", "D-121"], "note": ""}
+{"unit": "137/8#19", "verdict": "kept", "rules": ["D-27", "D-15", "D-82"], "note": "The mcp auto-start part is retired by 154/3.3#2 (C-1)."}
+{"unit": "137/8#20", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/8#21", "verdict": "kept", "rules": ["D-140"], "note": ""}
+{"unit": "137/9#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#7", "verdict": "kept", "rules": ["D-4", "D-28", "D-29"], "note": ""}
+{"unit": "137/9#8", "verdict": "kept", "rules": ["D-25"], "note": ""}
+{"unit": "137/9#9", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#11", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#12", "verdict": "kept", "rules": ["D-136", "D-121"], "note": ""}
+{"unit": "137/9#13", "verdict": "kept", "rules": ["D-27"], "note": ""}
+{"unit": "137/9#14", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/9#15", "verdict": "kept", "rules": ["D-140"], "note": ""}
+{"unit": "137/9#16", "verdict": "kept", "rules": ["D-140"], "note": ""}
+{"unit": "137/10#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/10#2", "verdict": "record", "rules": [], "note": "NEW section 18."}
+{"unit": "137/10#3", "verdict": "record", "rules": [], "note": "NEW section 18."}
+{"unit": "137/10#4", "verdict": "record", "rules": [], "note": "NEW section 18."}
+{"unit": "137/10#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/11#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/11#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/11#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/11#4", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/11#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/11#6", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/11#7", "verdict": "kept", "rules": ["D-143"], "note": ""}
+{"unit": "137/11#8", "verdict": "elsewhere", "rules": ["D-138"], "note": "specs/040 §21.6; covered by the section 19 row for 137/5.1#4."}
+{"unit": "137/11#9", "verdict": "kept", "rules": ["D-143"], "note": ""}
+{"unit": "137/11#10", "verdict": "kept", "rules": ["D-38"], "note": ""}
+{"unit": "137/11#11", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/11#12", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/11#13", "verdict": "kept", "rules": ["D-36", "D-38", "D-39"], "note": "The clauses named in this row are kept; the fallback list is reported at 137/4.1#3."}
+{"unit": "137/11#14", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "137/11#15", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/12#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/12#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/12#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/12#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/12#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/12#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/12#7", "verdict": "kept", "rules": ["D-145", "D-147"], "note": ""}
+{"unit": "137/12#8", "verdict": "kept", "rules": ["D-135"], "note": ""}
+{"unit": "137/12#9", "verdict": "record", "rules": [], "note": "Restates rules judged at their own units."}
+{"unit": "137/12#10", "verdict": "record", "rules": [], "note": "Restates rules judged at their own units, exit 4 included (137/4.2#8)."}
+{"unit": "137/12#11", "verdict": "record", "rules": [], "note": ""}

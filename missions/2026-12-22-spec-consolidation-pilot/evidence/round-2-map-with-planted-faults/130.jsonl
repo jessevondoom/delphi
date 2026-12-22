@@ -1,0 +1,81 @@
+{"unit": "130/0#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/0#2", "verdict": "kept", "rules": ["D-65d", "D-66"], "note": ""}
+{"unit": "130/1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/1#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/1#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/1#4", "verdict": "kept", "rules": ["D-46"], "note": ""}
+{"unit": "130/1#5", "verdict": "kept", "rules": ["D-53", "D-56", "D-61"], "note": ""}
+{"unit": "130/1#6", "verdict": "kept", "rules": ["D-60", "D-63"], "note": ""}
+{"unit": "130/1#7", "verdict": "kept", "rules": ["D-65d", "D-66"], "note": ""}
+{"unit": "130/1.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/1.1#2", "verdict": "kept", "rules": ["D-65", "D-61"], "note": ""}
+{"unit": "130/1.1#3", "verdict": "kept", "rules": ["D-54"], "note": ""}
+{"unit": "130/1.1#4", "verdict": "kept", "rules": ["D-65a"], "note": ""}
+{"unit": "130/1.1#5", "verdict": "record", "rules": [], "note": "scope pointer to specs 120 and 122; NEW does not repeat it"}
+{"unit": "130/1.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/1.2#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/1.2#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/1.2#4", "verdict": "kept", "rules": ["D-54"], "note": ""}
+{"unit": "130/1.2#5", "verdict": "kept", "rules": ["D-53"], "note": "the refusal of a registry is implied by the two fixed sources and 'no remembered list'; not stated by name"}
+{"unit": "130/1.2#6", "verdict": "kept", "rules": ["D-58", "D-65"], "note": ""}
+{"unit": "130/2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/2#2", "verdict": "kept", "rules": ["D-46"], "note": ""}
+{"unit": "130/2#3", "verdict": "lost", "rules": ["D-46"], "note": "field names are all kept; value formats are not", "severity": "low", "clause": "\"started\": \"2026-11-19T10:00:00Z\"", "fix": "`started` is an RFC 3339 UTC timestamp, and `workspace`, `home` and the two socket fields are absolute paths."}
+{"unit": "130/2#4", "verdict": "kept", "rules": ["D-46", "D-12"], "note": ""}
+{"unit": "130/2#5", "verdict": "lost", "rules": ["D-47"], "note": "the no-secrets rule itself is kept", "severity": "low", "clause": "A test fails if a key whose name contains `token`, `secret`, `ticket` or `key` is present.", "fix": "A test fails if the presence file has a field whose name contains `token`, `secret`, `ticket` or `key`."}
+{"unit": "130/2#6", "verdict": "kept", "rules": ["D-48"], "note": "the pid weakness is in section 18"}
+{"unit": "130/2#7", "verdict": "kept", "rules": ["D-54"], "note": ""}
+{"unit": "130/2#8", "verdict": "retired", "rules": ["D-45k", "D-68"], "note": "status output changed by 155/3.1#18 to 155/3.1#21 and 155/3.2#6"}
+{"unit": "130/3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/3.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/3.1#2", "verdict": "kept", "rules": ["D-54", "D-48", "D-49"], "note": ""}
+{"unit": "130/3.1#3", "verdict": "kept", "rules": ["D-2"], "note": "carried by the Terms list"}
+{"unit": "130/3.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/3.2#2", "verdict": "kept", "rules": ["D-58", "D-69", "D-70"], "note": ""}
+{"unit": "130/3.2#3", "verdict": "kept", "rules": ["D-60"], "note": ""}
+{"unit": "130/3.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/3.3#2", "verdict": "kept", "rules": ["D-56"], "note": ""}
+{"unit": "130/3.3#3", "verdict": "kept", "rules": ["D-56"], "note": ""}
+{"unit": "130/3.3#4", "verdict": "kept", "rules": ["D-56"], "note": ""}
+{"unit": "130/3.3#5", "verdict": "kept", "rules": ["D-56"], "note": ""}
+{"unit": "130/3.3#6", "verdict": "kept", "rules": ["D-56"], "note": ""}
+{"unit": "130/3.3#7", "verdict": "changed", "rules": ["D-56", "D-57"], "note": "NEW says 16 and cites 136/3.4#7, which itself says 8, as does 136/10.1#18; NEW's own acceptance row says 'more than 8 daemons'. The no-summary display became `not checked` by 136/3.4#8, which is fine", "severity": "high", "clause": "At most 8 daemons are summarized", "fix": "The app summarizes at most 8 daemons (`SUMMARIES_MAX`), at most one read each every 5 seconds."}
+{"unit": "130/3.3#8", "verdict": "lost", "rules": ["D-56"], "note": "D-56 cites this unit but only says that `spent_usd` is taken; D-61 then shows 'the counts of D-56'", "severity": "medium", "clause": "The window shows tokens, not dollars ([`feedback-tokens-not-money`]); `spent_usd` is not displayed.", "fix": "The window shows tokens, not dollars: `spent_usd` is read but never displayed."}
+{"unit": "130/4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/4#2", "verdict": "kept", "rules": ["D-61", "D-55"], "note": "the wording 'read-only or paired as a name' is shortened to 'pairing state'"}
+{"unit": "130/4#3", "verdict": "kept", "rules": ["D-55", "D-62"], "note": "'The app never answers' is narrowed to the list by 137/2#5; see C-7"}
+{"unit": "130/4#4", "verdict": "kept", "rules": ["D-61"], "note": "command replaced by 136/1.1#2"}
+{"unit": "130/4#5", "verdict": "kept", "rules": ["D-61"], "note": ""}
+{"unit": "130/4#6", "verdict": "kept", "rules": ["D-60"], "note": ""}
+{"unit": "130/4#7", "verdict": "kept", "rules": ["D-63"], "note": "plain text with one daemon retired by 136/6#29"}
+{"unit": "130/4#8", "verdict": "kept", "rules": ["D-64"], "note": ""}
+{"unit": "130/4#9", "verdict": "kept", "rules": ["D-58"], "note": "one extra read and the `workspaces` bridge read added by 136/3.4#6"}
+{"unit": "130/5#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/5#2", "verdict": "kept", "rules": ["D-58", "D-66"], "note": ""}
+{"unit": "130/5#3", "verdict": "kept", "rules": ["D-49", "D-48", "D-69"], "note": ""}
+{"unit": "130/5#4", "verdict": "kept", "rules": ["D-47"], "note": ""}
+{"unit": "130/5#5", "verdict": "lost", "rules": ["D-12"], "note": "only the 0700/0600 modes survive; 005/2.1#7 states the same check and NEW has it nowhere", "severity": "high", "clause": "sockets check the peer's user id", "fix": "The daemon also verifies on every socket connection that the peer's user id (`SO_PEERCRED` / `getpeereid`) equals its own."}
+{"unit": "130/6#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/6#2", "verdict": "kept", "rules": ["D-46"], "note": ""}
+{"unit": "130/6#3", "verdict": "kept", "rules": ["D-47"], "note": "the key-name scan is reported at 130/2#5"}
+{"unit": "130/6#4", "verdict": "kept", "rules": ["D-48", "D-54"], "note": ""}
+{"unit": "130/6#5", "verdict": "kept", "rules": ["D-54"], "note": ""}
+{"unit": "130/6#6", "verdict": "kept", "rules": ["D-56", "D-66"], "note": ""}
+{"unit": "130/6#7", "verdict": "kept", "rules": ["D-60"], "note": ""}
+{"unit": "130/6#8", "verdict": "kept", "rules": ["D-58"], "note": ""}
+{"unit": "130/6#9", "verdict": "kept", "rules": ["D-55", "D-62"], "note": ""}
+{"unit": "130/6#10", "verdict": "kept", "rules": ["D-61", "D-65"], "note": ""}
+{"unit": "130/6#11", "verdict": "kept", "rules": ["D-64"], "note": ""}
+{"unit": "130/7#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/7#2", "verdict": "kept", "rules": ["D-46", "D-48"], "note": "key scan reported at 130/2#5"}
+{"unit": "130/7#3", "verdict": "kept", "rules": ["D-54", "D-55", "D-58"], "note": "'smoke.py unchanged' was a one-time slice condition"}
+{"unit": "130/7#4", "verdict": "kept", "rules": ["D-60"], "note": "carried by the by-hand acceptance row"}
+{"unit": "130/8#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/8#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/8#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/8#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/8#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/8#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/9#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "130/9#2", "verdict": "kept", "rules": ["D-65a"], "note": "open question kept as C-10"}
+{"unit": "130/9#3", "verdict": "kept", "rules": ["D-60"], "note": "default kept in C-6"}

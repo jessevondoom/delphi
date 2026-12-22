@@ -1,0 +1,477 @@
+[
+ {
+  "id": "R01",
+  "question": "When the daemon masks a credential it resolved at run time before anything reaches disk or a client, in which encoded forms does it look for that credential, and how are very short credentials treated?",
+  "required_facts": [
+   "Matched in raw, base64 and URL-encoded forms",
+   "Credentials shorter than 12 characters are matched only in key/value context"
+  ],
+  "key_answer": "It matches the literal in raw, base64 and URL-encoded forms. Literals shorter than 12 characters are matched only in a key/value context, to avoid false positives.",
+  "answers": {
+   "A": "It looks for each runtime-resolved credential literal in raw, base64 and URL-encoded forms. Literals shorter than 12 characters are matched only in key/value context, to avoid false positives.",
+   "B": "It looks for the raw, base64 and URL-encoded forms. A literal shorter than 12 characters is matched only in key/value context, to avoid false positives.",
+   "C": "It masks every credential resolved at run time in raw, base64 and URL-encoded forms (alongside known secret formats). A literal shorter than 12 characters is matched only in key/value context, to avoid false positives.",
+   "D": "It looks for the resolved credential literal in raw, base64 and URL-encoded forms. Literals shorter than 12 characters are matched only in a key/value context, to avoid false positives."
+  }
+ },
+ {
+  "id": "R02",
+  "question": "When an agent's tool call fails, the error log records what kind of failure it was. What are the possible kinds, and which one is recorded when a refusal is worded in a way the logger does not recognise?",
+  "required_facts": [
+   "The kinds are timeout, denied, invalid_args and tool_error (all four, no others)",
+   "An unrecognised refusal is recorded as tool_error"
+  ],
+  "key_answer": "The kind is one of timeout, denied, invalid_args or tool_error. A refusal worded some other way is recorded as tool_error.",
+  "answers": {
+   "A": "The kinds are `timeout`, `denied`, `invalid_args` and `tool_error`. A refusal worded in a way that is not recognised is recorded as `tool_error`, never the reverse, so the other counts are a lower bound.",
+   "B": "The kinds are `timeout`, `denied`, `invalid_args` and `tool_error`. A refusal with unrecognised wording is recorded as `tool_error`, never the reverse, so the more specific kinds are a lower bound.",
+   "C": "The kinds are `timeout`, `denied`, `invalid_args` and `tool_error`. A refusal with unrecognised wording is recorded as `tool_error`, never the reverse, so the counts of the other kinds are a lower bound.",
+   "D": "The kinds are `timeout`, `denied`, `invalid_args` and `tool_error`. A refusal worded in an unrecognised way is recorded as `tool_error` (the kind is read from the first line of the result, so it is a lower bound)."
+  }
+ },
+ {
+  "id": "R03",
+  "question": "How many tool calls can the process that serves Delphi's tools to a host run at the same time, what happens to one more than that, and which kinds of request are answered in order without going to a worker?",
+  "required_facts": [
+   "At most 8 at once",
+   "An extra (ninth) call waits its turn",
+   "initialize, ping, tools/list, prompts/list and resources/list are answered in order on the reading thread"
+  ],
+  "key_answer": "At most 8 run at once and a ninth waits its turn. initialize, ping, tools/list, prompts/list and resources/list are answered on the reading thread, in order.",
+  "answers": {
+   "A": "At most 8 worker requests run at once (each `tools/call`, `resources/read` and `prompts/get`); a ninth waits its turn and starts when one ends. `initialize`, `ping`, `tools/list`, `prompts/list` and `resources/list` are answered in order on the reading thread, without a worker.",
+   "B": "At most 8 tool calls run on workers at once (the limit is shared with `resources/read` and `prompts/get`); a ninth waits its turn and starts when one ends. `initialize`, `ping`, `tools/list`, `prompts/list` and `resources/list` are answered in order on the reading thread.",
+   "C": "At most 8 worker calls (`tools/call`, `resources/read`, `prompts/get`) run at once; a ninth waits. `initialize`, `ping`, `tools/list`, `prompts/list` and `resources/list` are answered in order on the reading thread, without a worker.",
+   "D": "At most 8 workers run at once (each `tools/call`, `resources/read` and `prompts/get` runs on a worker); a ninth waits. `initialize`, `ping`, `tools/list`, `prompts/list` and `resources/list` are answered in order on the reading thread, without a worker."
+  }
+ },
+ {
+  "id": "R04",
+  "question": "When the desktop app looks for daemons, how many of the files that daemons leave to announce themselves will it read, how large may each be, and what must be true of a file's type, owner and permissions?",
+  "required_facts": [
+   "At most 32 files",
+   "Each at most 4 KiB",
+   "Regular files (not symbolic links)",
+   "Owned by the operator",
+   "No group or other permission bits"
+  ],
+  "key_answer": "It reads at most 32 files of at most 4 KiB each, and only regular files owned by the operator whose mode has no group or other bits.",
+  "answers": {
+   "A": "It reads at most 32 presence files of at most 4 KiB each. Each must be a regular file (not a symbolic link), owned by the operator, with no group or other mode bits; anything it cannot parse is skipped without an error.",
+   "B": "It reads at most 32 presence files (`<home>/run/*.json`), each at most 4 KiB. Each must be a regular file (not a symbolic link), owned by the operator, with no group or other permission bits (the daemon writes them 0600); anything oversized or unparsable is skipped, not an error.",
+   "C": "It reads at most 32 presence files, each at most 4 KiB. Each must be a regular file (not a symbolic link), owned by the operator, with no group or other permission bits (the daemon writes them 0600); anything unparsable is skipped, not an error.",
+   "D": "It reads at most 32 presence files of at most 4 KiB each. Each must be a regular file (not a symbolic link), owned by the operator, with no group or other mode bits; anything it cannot parse is skipped without an error."
+  }
+ },
+ {
+  "id": "R05",
+  "question": "A running daemon records what started it. Which values may that record hold, and what does a reader show for a missing value or any other value?",
+  "required_facts": [
+   "launchd",
+   "systemd",
+   "setsid",
+   "direct-authorized",
+   "A missing or other value is shown as unknown"
+  ],
+  "key_answer": "The values are launchd, systemd, setsid and direct-authorized. Anything else, or a missing value, is shown as unknown.",
+  "answers": {
+   "A": "`started_from` is `launchd`, `systemd`, `setsid` or `direct-authorized`. A reader shows `unknown` for a missing value, a value off that list, one longer than 64 characters, or one with control characters; it is treated only as untrusted text.",
+   "B": "`started_from` may be `launchd`, `systemd`, `setsid` or `direct-authorized`. A reader shows `unknown` for a missing value (such as a daemon from before the field existed) or any other value, including one over 64 characters or holding control characters, and treats it only as display text.",
+   "C": "`started_from` may be `launchd`, `systemd`, `setsid` or `direct-authorized`. A missing value, any value off that list, one longer than 64 characters or one with control characters is shown as `unknown`.",
+   "D": "`started_from` may be `launchd`, `systemd`, `setsid` or `direct-authorized`. A missing value (such as from an older daemon) or any other value, including one over 64 characters or holding control characters, is shown as `unknown`."
+  }
+ },
+ {
+  "id": "R06",
+  "question": "The receipt of an agent run records the state of the vendor tool's own sandbox. What are the four possible values, and when may the strongest one be recorded?",
+  "required_facts": [
+   "The values are on, requested, none and off",
+   "on only when the launch's own denial check passed",
+   "The check is that a write outside the worktree and a read of Delphi's run folder are both refused inside the sandbox"
+  ],
+  "key_answer": "The values are on, requested, none and off. It records on only when the launch's denial check passed: a write outside the worktree and a read of <home>/run/ were both refused inside the sandbox.",
+  "answers": {
+   "A": "The values are `on`, `requested`, `none` and `off`. `on` may be recorded only when that launch's denial check passed: inside the sandbox, a write outside the worktree and a read of `<home>/run/` were both refused. That check is built for Claude Code only; a flag passed without a check, or a carrier that can fall back silently, is `requested`.",
+   "B": "The values are `on`, `requested`, `none` and `off`. `on` may be recorded only when that launch's own denial check passed, meaning that inside the sandbox a write outside the worktree and a read of `<home>/run/` were both refused; `requested` means the flag was passed but no check ran (a carrier that silently falls back is `requested` at best), `none` that the carrier has no sandbox, `off` that it is disabled.",
+   "C": "The values are `on`, `requested`, `none` and `off`. `on` may be recorded only when that launch's denial check passed: inside the sandbox, a write outside the worktree and a read of `<home>/run/` were both refused. (`requested`: flag passed but no check ran, or the carrier can fall back silently; `none`: the carrier has no sandbox; `off`: disabled.)",
+   "D": "The values are `on`, `requested`, `none` and `off`. `on` may be recorded only when that launch's own denial check passed inside the sandbox: a write outside the worktree and a read of `<home>/run/` were both refused; passing the flag without a check is only `requested`."
+  }
+ },
+ {
+  "id": "R07",
+  "question": "If the daemon accepts a host tool's connection but the opening exchange keeps failing, how many attempts are made in total, how far apart are they, and what read timeout applies to each step before the real request is sent?",
+  "required_facts": [
+   "At most three attempts in total",
+   "250 ms and then 1 s apart",
+   "A 5 s read timeout for the stages before the request is written"
+  ],
+  "key_answer": "At most three attempts in total, 250 ms then 1 s apart. The stages before the request write use their own 5 s read timeout.",
+  "answers": {
+   "A": "At most three attempts in total, with waits of 250 ms and then 1 s between them. The stages before the request is written (connect, `auth.issue`, `hello`) use a 5 s read timeout of their own; only a `daemon_unreachable` failure before any byte of the request is written is retried.",
+   "B": "At most three attempts in total, 250 ms and then 1 s apart, with a 5 s read timeout on the stages before the write (`auth.issue`, `hello`). Only `daemon_unreachable` is retried, and nothing is retried once the request's write has begun.",
+   "C": "At most three attempts in total, with waits of 250 ms and then 1 s between them, and a 5 s read timeout on the stages before the request is written (connect, `auth.issue`, `hello`). If all fail, the host gets `daemon_unreachable` with `sent: no`, and no method request has been sent.",
+   "D": "At most three attempts in total, spaced 250 ms and then 1 s apart. Each stage before the request is written (such as `auth.issue` and `hello`) uses a 5 s read timeout; if all three fail the answer is `daemon_unreachable` with `sent: no`."
+  }
+ },
+ {
+  "id": "R08",
+  "question": "On macOS, the file that makes the daemon start at login has fixed settings. What is its file mode, does it run when loaded, does it keep the process alive, and does it carry any environment variables?",
+  "required_facts": [
+   "Mode 0600",
+   "RunAtLoad is true (it runs when loaded)",
+   "KeepAlive is false (it is not kept alive)",
+   "No environment block"
+  ],
+  "key_answer": "It has mode 0600, RunAtLoad true, KeepAlive false, and no environment block, only program arguments.",
+  "answers": {
+   "A": "The login plist has mode 0600, `RunAtLoad` true (it runs when loaded, at the next login) and `KeepAlive` false (the process is not kept alive or restarted). It has no environment block, only `ProgramArguments`.",
+   "B": "The plist in `~/Library/LaunchAgents/` has mode 0600, `RunAtLoad` true and `KeepAlive` false. It carries no environment block, only `ProgramArguments` with each argument as its own string.",
+   "C": "The login plist has mode 0600, `RunAtLoad` true and `KeepAlive` false, and it has no environment block. It is approved but not built.",
+   "D": "The login plist in `~/Library/LaunchAgents/` has mode 0600, `RunAtLoad` true and `KeepAlive` false, so it does not keep the process alive, and it has no environment block. `enable` loads nothing immediately; the item runs at the next login (`--now` also runs `daemon start` once). This is approved but not built."
+  }
+ },
+ {
+  "id": "R09",
+  "question": "The daemon crashes in the middle of a model call, and after the restart the same turn is interrupted again. What happened to the partial output the first time, how is each interrupted call charged, and what happens to the work after the second interruption?",
+  "required_facts": [
+   "The entire interrupted turn is discarded, including blocks that had completed",
+   "Each interrupted call is charged its full reservation",
+   "After two consecutive interruptions of the same turn the node escalates instead of retrying"
+  ],
+  "key_answer": "The whole interrupted turn is discarded, completed blocks included, and retried from the last completed turn. Each interrupted call is charged its full reservation. After two consecutive interruptions of the same turn the node escalates instead of retrying.",
+  "answers": {
+   "A": "The first time, the entire interrupted turn is discarded, including any blocks that had completed, and it is retried from the last completed turn with the same routing directive, without counting as a retry-ladder strike. Each interrupted call is charged its full reservation (`outcome = cancelled`, `usage_source = estimated`). After the second consecutive interruption of the same turn the node escalates instead of retrying.",
+   "B": "The first time, the entire interrupted turn is discarded, including blocks of it that had completed, and it is retried from the last completed turn with the same routing directive. Each interrupted call is charged its full reservation (`outcome = cancelled`, usage `estimated`) and does not count as a retry-ladder strike. After the second consecutive interruption of the same turn the node escalates instead of retrying.",
+   "C": "The whole interrupted turn is discarded, including its completed blocks, and retried from the last completed turn with the same routing directive. Each interrupted call is charged its full reservation (`outcome = cancelled`, `estimated`) and is no ladder strike. After 2 consecutive interruptions of the same turn, the node escalates.",
+   "D": "The whole interrupted turn is discarded, completed blocks included, and retried from the last completed turn with the same routing directive. Each interrupted call is charged its full reservation (`outcome = cancelled`, `estimated`) and is not a ladder strike. After 2 consecutive interruptions of the same turn, the node escalates instead of being retried again."
+  }
+ },
+ {
+  "id": "R10",
+  "question": "The disk is full and a process cannot write an entry to the central error log. What does the logger do, how can the loss be seen later, and does the command's exit code change?",
+  "required_facts": [
+   "The record is dropped and counted",
+   "The next record that is written carries the count of lost records",
+   "The exit code does not change"
+  ],
+  "key_answer": "The record is dropped and counted; nothing is printed and no error is returned. The next record written carries the count. The exit code never changes. If the process dies before writing again, its count is lost.",
+  "answers": {
+   "A": "The logger drops the record and counts it, without printing or returning an error, and the command's exit code does not change. The next record that process writes carries the count in `dropped`, and `delphi doctor` reports and warns about recorded drops from the log. If the process dies before writing another record, its count is lost.",
+   "B": "The logger drops the record and counts it, without printing or returning an error. The next record that process manages to write carries the number lost in `dropped`, which `delphi doctor` reports and warns about; if the process dies before writing again, the count is lost. The command's exit code never changes.",
+   "C": "The logger silently drops the record and counts it; it prints nothing and returns no error. The next record that process manages to write carries the count in `dropped`, and `delphi doctor` reports recorded drops from the log; if the process dies first, its count is lost. The exit code does not change.",
+   "D": "The logger silently drops the record and counts it, without printing or returning an error, and the command's exit code never changes. The next record that process manages to write carries the count in `dropped`, and `delphi doctor` (check 14) reports the drops recorded in the file; if the process dies before writing again, its count is lost."
+  }
+ },
+ {
+  "id": "R11",
+  "question": "The desktop app finds a daemon's read-only socket, but that daemon left no file describing itself. How is it listed, and what can the app show about it?",
+  "required_facts": [
+   "Listed as \"older daemon\"",
+   "Shows only its hash and whether it answers"
+  ],
+  "key_answer": "It is listed as \"older daemon\", with only its hash and whether it answers.",
+  "answers": {
+   "A": "It is listed as an `older daemon`, not as an error. The app can show only its workspace hash and whether it answers.",
+   "B": "A narrator socket with no presence file beside it is listed as `older daemon`. The app can show only its workspace hash and whether it answers, not its name, path or version.",
+   "C": "A narrator socket with no presence file beside it is listed as an `older daemon`. The app can show only its hash and whether it answers.",
+   "D": "It is listed as `older daemon`. The app can show only its hash and whether it answers, not its workspace name, version or path."
+  }
+ },
+ {
+  "id": "R12",
+  "question": "More daemons are running than the app will summarize at once. What does the app show for a running daemon it did not get to, and where does that one sort in the list?",
+  "required_facts": [
+   "Shown as \"not checked\"",
+   "Never shown as idle",
+   "Sorts after \"needs you\" and before \"working\""
+  ],
+  "key_answer": "It is shown as \"not checked\", never as idle, and sorts after \"needs you\" and before \"working\".",
+  "answers": {
+   "A": "It shows `not checked`, never `idle` (the app summarizes at most 8 daemons). `not checked` sorts after `needs you` and before `working`.",
+   "B": "It is shown as `not checked`, never `idle`, because at most 8 daemons are summarized. It sorts after `needs you` and before `working`.",
+   "C": "It shows `not checked`, never `idle`, so waiting work is unknown rather than shown as absent (at most 8 daemons are summarized). It sorts after `needs you` and before `working`.",
+   "D": "It is shown as `not checked`, never `idle`. It sorts after `needs you` and before `working`. At most 8 daemons are summarized."
+  }
+ },
+ {
+  "id": "R13",
+  "question": "The daemon restarts while a console is open, and the console reconnects still quoting its old claim to be the one in control. How is that claim treated, and when does it succeed or fail?",
+  "required_facts": [
+   "Treated as a fresh claim, without taking over from anyone",
+   "Succeeds if control is free",
+   "Refused if another live console already holds control"
+  ],
+  "key_answer": "The old claim is ignored and the reconnect is treated as a fresh claim without a takeover. It gets the seat if it is free and is refused when another live instance holds it.",
+  "answers": {
+   "A": "The claim quotes the old daemon's instance id, which does not match the restarted daemon, so the daemon ignores the old generation and treats it as a fresh claim without `take`. It succeeds if the seat is free (the first console to claim after the restart wins) or is already held by this same console instance; it is refused with `driver_seat_held` if another live console instance holds the seat, and that console then stops and exits with code 4.",
+   "B": "The old generation with the old daemon instance is treated as a fresh claim without `take`. It succeeds if the seat is free and is refused (`driver_seat_held`) if another live console instance holds the seat.",
+   "C": "The old generation quoted with the old daemon instance is treated as a fresh claim without `take`. It succeeds if the driver seat is free, and is refused (`driver_seat_held`) if another live console instance holds the seat.",
+   "D": "The console sends the last daemon instance id it saw; because that does not match the restarted daemon, its old generation is ignored and the `hello` is treated as a fresh claim, without `take`. It succeeds if the seat is free (the first console to claim after the restart wins) and is refused with `driver_seat_held` if another live console instance holds it, in which case the console says why and exits with code 4."
+  }
+ },
+ {
+  "id": "R14",
+  "question": "An attempt to start the daemon times out, but a later attempt's daemon is already running for the same workspace. What may the failed attempt clean up, what must it leave alone, and what does it report?",
+  "required_facts": [
+   "Removes only its own job, plist or unit, and handoff file",
+   "Leaves the running daemon of the later attempt untouched (does not stop it)",
+   "Prints the reason and the log path and exits non-zero"
+  ],
+  "key_answer": "It removes only its own job, plist or unit and handoff file, and never stops the later attempt's daemon, which holds the workspace lock. It prints the reason and log path and exits non-zero.",
+  "answers": {
+   "A": "It may remove only its own job, plist or unit, and its own handoff file. It must leave alone the later attempt's daemon, which holds the workspace lock, and that daemon's sockets and presence file. It prints the reason and the log path and exits non-zero.",
+   "B": "The failed attempt may remove only its own job, plist or unit, and its own handoff file. It must never stop or disturb the later attempt's daemon, including its sockets and presence file. The starter prints the reason and the log path and exits non-zero.",
+   "C": "The failed attempt may remove only its own job, plist or unit, and its own handoff file. It must leave alone the later attempt's daemon, which holds the workspace lock, including its sockets and presence file. It prints the reason and the log path and exits non-zero.",
+   "D": "It may remove only its own job, plist or unit, and its own handoff file. It must never stop the later attempt's daemon, and must leave that attempt's things alone. The starter prints the reason and the log path and exits non-zero."
+  }
+ },
+ {
+  "id": "R15",
+  "question": "The connection to the daemon breaks when a host's tool request has been only partly written. Which error word does the host get, what does the answer say about whether the request was sent, and is the request retried automatically?",
+  "required_facts": [
+   "The error word is daemon_no_answer",
+   "sent is \"maybe\"",
+   "It is not retried"
+  ],
+  "key_answer": "The host gets daemon_no_answer with sent \"maybe\", because the daemon may have read the whole request. Nothing is retried once the write has begun.",
+  "answers": {
+   "A": "The host gets `daemon_no_answer` with `sent: \"maybe\"`, because the daemon may have received the request. It is never retried automatically once the write has begun; the answer's `next` line lets the host try once more only for a listed read-only method, and otherwise says not to send it again and to tell the operator.",
+   "B": "The host gets `daemon_no_answer` with `sent: \"maybe\"`, because a failed or partial write is ambiguous. The request is not retried automatically: nothing is retried once the write has begun.",
+   "C": "The host gets `daemon_no_answer` with `sent: maybe`, because a partial write is ambiguous. Nothing is retried automatically once the write has begun.",
+   "D": "The host gets `daemon_no_answer` with `sent: \"maybe\"`, because the daemon may have received the request. It is never retried automatically once writing has begun; only for listed read-only methods does the answer suggest trying once more, and for any other method it says not to send it again."
+  }
+ },
+ {
+  "id": "R16",
+  "question": "At the start of a host session the briefing may report on the daemon. What does it say about the daemon when the recorded process id is alive but belongs to some other program, and what does it say when a start is under way and no daemon has announced itself yet?",
+  "required_facts": [
+   "With a live process id it says nothing about the daemon",
+   "During a start it says that a daemon start is in progress"
+  ],
+  "key_answer": "With a live pid the brief says nothing about the daemon, since a live pid is not proof of a live daemon. While a start is in progress and no presence file exists, it says \"a daemon start is in progress\".",
+  "answers": {
+   "A": "With a live pid, even one that belongs to another program, the briefing says nothing about the daemon, because a pid can be reused and it will not claim the daemon is up. When the start lock is held or a handoff file exists and there is no presence file yet, it says `a daemon start is in progress`. This is approved but not built.",
+   "B": "With a recorded pid that is alive, even if it belongs to another program, the briefing says nothing about the daemon: it neither claims it is up nor says it is down. When a start is under way (the start lock is held or an attempt's handoff file exists) and there is no presence file yet, it says `a daemon start is in progress`.",
+   "C": "With a live pid, even one belonging to another program, the briefing says nothing about the daemon, because a live pid does not prove the daemon is up. While the start lock is held or a handoff file exists and there is no presence file yet, it says `a daemon start is in progress`. This is approved but not built.",
+   "D": "With a live process id, even one belonging to another program, the briefing says nothing about the daemon: it claims neither that it is up nor that it is down. When a start is under way (the start lock is held or an attempt's handoff file exists) and there is no presence file yet, it says `a daemon start is in progress`."
+  }
+ },
+ {
+  "id": "R17",
+  "question": "The operator turns off starting at login, and the system's service manager returns a genuine error when asked to unload the item. What happens to the item's file, what is the operator told, and how is the job finished later?",
+  "required_facts": [
+   "The command stops before removing the file, so the file stays in place",
+   "The error (partial state) is reported",
+   "Running the same command again finishes it"
+  ],
+  "key_answer": "The command stops before removing the file and reports the error and the command that finishes the job. Running disable again unloads the item and removes the file.",
+  "answers": {
+   "A": "A genuine unload error (not merely \"nothing was loaded\") stops the command before removal, so the item's file stays in place. The operator is told the error, the partial state and the command that finishes the job, and `status` shows `partial: <what is left>`. Running the same `disable` command again unloads the item and removes the file.",
+   "B": "The command stops before removal, so the item's file stays in place, and the unload error is reported together with the command that finishes the job; `status` shows `partial: <what is left>`. Running the same disable command again finishes it. \"Nothing was loaded\" does not count as an error. This is approved but not built.",
+   "C": "A genuine unload error stops the command before removal, so the item's file stays in place. The error is reported to the operator as a partial failure, with the command that finishes it, and status shows `partial: <what is left>`. Running the same disable command again finishes the job. (Approved, not built.)",
+   "D": "The command stops before removing the file, so the file stays in place. The error and the partial state are reported to the operator, with the command that finishes the job, and `status` shows `partial: <what is left>`. Running the same disable command again once the service manager recovers unloads the item and removes the file. (An unload that fails only because nothing was loaded is not an error.)"
+  }
+ },
+ {
+  "id": "R18",
+  "question": "A host cancels its still-pending request for another model family's opinion. In which case does that stop the work already started in the daemon, and in which case does the work carry on?",
+  "required_facts": [
+   "The work is stopped if its job id has not yet been returned to the host",
+   "If the id was already returned, cancelling the request does not stop it",
+   "In that case only the explicit job-cancel tool (cancel_job) stops it"
+  ],
+  "key_answer": "If the ask's id has not yet been returned to the host, the serving process cancels the job in the daemon. If the id was already returned, the cancellation does not stop it; only cancel_job does.",
+  "answers": {
+   "A": "If the job's `ask_id` has not yet been returned to the host, cancelling the request makes the MCP process cancel the daemon job, so the seat is stopped. If the id was already returned, cancelling a request only stops the server waiting and replying; the job carries on until `cancel_job` is called with that id.",
+   "B": "If the host has not yet received the `ask_id`, the MCP process calls `host.cancel_job` for that id and the seat is stopped (the same happens if the input closes while the ask is in flight). In every other case the cancellation only stops the server waiting and sends no reply; the daemon's job carries on, and only `cancel_job` stops it.",
+   "C": "If the cancellation arrives before the host has received the ask's id, the MCP process calls `host.cancel_job` for that id and the seat is stopped (the same happens if the input closes while the ask is in flight). In every other case, such as once the host has the id, cancelling only stops the server waiting and sends no reply; the daemon's job carries on unless `cancel_job` is called.",
+   "D": "If the cancelled `ask_family` request's `ask_id` has not yet been returned to the host, the MCP process cancels the job in the daemon and the seat is stopped. If the id was already returned, the cancellation does not stop the work, which carries on unless `cancel_job` is called with that id."
+  }
+ },
+ {
+  "id": "R19",
+  "question": "May Delphi ever put a file in the user's own LaunchAgents folder on macOS? Say how this differs between an ordinary daemon start and any exception.",
+  "required_facts": [
+   "An ordinary start never writes there",
+   "The exception is one opt-in login item per workspace, which the operator turns on"
+  ],
+  "key_answer": "An ordinary start never writes there; its plist lives in <home>/run/. The one exception, added later, is the login item (one per workspace) that the operator opts into.",
+  "answers": {
+   "A": "An ordinary daemon start never writes to `~/Library/LaunchAgents`; its plist goes in `<home>/run/`. The one exception is the opt-in login item, one per workspace, written there only when the operator runs `delphi daemon login enable` at a terminal; agents are given no way to install it. That exception is approved but not built.",
+   "B": "An ordinary daemon start never writes there: its per-start plist lives in `<home>/run/`. The one exception is a single opt-in login item per workspace in `~/Library/LaunchAgents`, written only when the operator explicitly runs `delphi daemon login enable` at a terminal (refused for a scratch home, inside an agent seat or without a terminal).",
+   "C": "An ordinary daemon start never writes there: its per-start plist lives in `<home>/run/`. The one exception is a single opt-in login item per workspace, written to `~/Library/LaunchAgents` only by the operator's explicit `delphi daemon login enable`; that command is refused for a scratch home, inside an agent seat or without a terminal.",
+   "D": "An ordinary daemon start never writes to `~/Library/LaunchAgents`; its plist goes in `<home>/run/`. The one exception is the opt-in login item, one per workspace, which the operator installs at a terminal with `delphi daemon login enable`; it runs the starter once at login, has no `KeepAlive`, and is approved but not built. Delphi gives agents no way to install it."
+  }
+ },
+ {
+  "id": "R20",
+  "question": "The operator pairs the desktop app while connected to one workspace's daemon. Does that key work at the daemon of another workspace, does it work at a daemon belonging to a different Delphi home, and how far does revoking it reach?",
+  "required_facts": [
+   "It works at every daemon of the same home",
+   "A daemon of another home refuses it",
+   "Revoking at any daemon ends the key at every daemon of that home"
+  ],
+  "key_answer": "The key is per home: it opens a session, with the same grants, at every daemon of that home, and a daemon of another home refuses it. A revoke at any daemon ends it at every daemon of the home.",
+  "answers": {
+   "A": "Yes, the key works at every daemon of the same Delphi home, with the same grants, because they all read one key record; a daemon of a different home refuses it. Revoking it at any daemon ends it across the whole home: the daemon running the revoke closes its own connections, the others refuse the key at its next call, and an open stream elsewhere closes at that daemon's next call or event delivery, whichever comes first.",
+   "B": "The key works at every daemon of the same Delphi home, with the grants in its record, so it works for another workspace in that home; a daemon of a different home refuses it. Revoking at any daemon ends the key everywhere in that home: the revoking daemon closes its own connections, and the others refuse it at its next call and close an open stream at its next call or next event delivery, whichever comes first.",
+   "C": "The key is per home: it works at every daemon of the same Delphi home with the same grants, and a daemon of a different home refuses it. Revoking it at any daemon ends it at every daemon of that home: the revoking daemon closes its own connections, and the others refuse the key at its next call and close an already open stream at their next call or event delivery, whichever comes first.",
+   "D": "The key is per home: it works at every daemon of the same Delphi home with the same recorded grants, and a daemon of a different home refuses it. Revoking at any daemon ends it everywhere in that home: the daemon that runs the revoke closes its own connections, and the others refuse the key's next call and close an open stream at its next call or next event delivery, whichever comes first."
+  }
+ },
+ {
+  "id": "R21",
+  "question": "Are agents blocked by a sandbox from reading the folder that holds the daemon's sockets and from connecting to them? Say for which commands the block holds and for which it does not.",
+  "required_facts": [
+   "It holds for commands run in Delphi's own sandbox (Delphi's shell tool and sandboxed commands)",
+   "It does not hold for a vendor-run (harness) seat's own shell and file tools, which do not run in Delphi's sandbox"
+  ],
+  "key_answer": "Delphi's own sandbox denies all access to that folder, so the block holds for Delphi's shell tool and sandboxed commands. It does not hold for a harness seat, whose carrier's own shell and file tools do not run in Delphi's sandbox.",
+  "answers": {
+   "A": "Only for commands run in Delphi's own sandbox (Delphi's `shell` tool and sandboxed commands): there, every read, write and socket connection under `$DELPHI_HOME/run/` is denied. It does not hold for unsandboxed commands or for a harness seat's own native shell and file tools, which do not run in Delphi's sandbox. A vendor tool's own sandbox, where switched on, may separately refuse reads of that folder, but that is shown only when its denial check passed.",
+   "B": "Delphi's own sandbox denies `<home>/run/**` entirely (no read, write or socket connect) for Delphi's `shell` tool and its sandboxed commands. It does not cover a carrier's own shell or file tools. A carrier's own sandbox may separately refuse reads of that folder, but this is only evidenced where its denial check passed (the check is built only for Claude Code, whose sandbox covers only its `Bash` tool).",
+   "C": "Delphi's own sandbox denies `<home>/run/**` entirely (no read, write or socket connect) for Delphi's `shell` tool and its sandboxed commands. That block does not cover a vendor carrier's own shell or file tools. A carrier's own sandbox may separately refuse reads there, but that counts as shown only where its denial check passed.",
+   "D": "Only for commands that run in Delphi's own sandbox (Delphi's `shell` tool and sandboxed commands): there `$DELPHI_HOME/run/**` is denied entirely, with no read, write or Unix-socket connect. It does not hold for a harness seat's own carrier shell and file tools, which do not run in Delphi's sandbox, nor for unsandboxed commands or host agents; a carrier's own sandbox may separately refuse reading that folder where it is on and verified."
+  }
+ },
+ {
+  "id": "R22",
+  "question": "A client holds a valid full-privilege token and presents it on the read-only socket, hoping to approve a card. What happens, what decides a connection's privileges, and what kind of problem is this separation meant to stop?",
+  "required_facts": [
+   "The connection is closed without an answer",
+   "The socket (listener) decides the scope, never what the client claims",
+   "It stops accidental or interface-level escalation (a bug or keybinding), not a hostile process running as the same user"
+  ],
+  "key_answer": "The daemon closes the connection without an answer, because the socket fixes the scope, not the client's claim. The split stops accidental and UI-level escalation, not a hostile process running as the same OS user.",
+  "answers": {
+   "A": "The daemon closes the connection without an answer, so no card is approved. The socket (listener) connected to fixes the scope, never what the client or its token claims, and the read-only socket answers only a fixed list of read methods, refusing others with `FORBIDDEN`. The split is meant to stop accidental and UI-level escalation, such as a bug or keybinding in a watching window; it does not stop a hostile process running as the same OS user.",
+   "B": "The connection is closed without an answer, and the card is not approved. The socket (listener) connected to decides the privileges, never the token or what the client claims. The separation is meant to stop accidental and UI-level escalation, such as a bug or keybinding in a watching window; it does not stop a hostile process running as the same OS user.",
+   "C": "The connection is closed without an answer, so no card is approved. The socket fixes the scope, whatever token or claim the client presents. The separation stops accidental and UI-level escalation, such as a bug or keybinding in a watching window; it does not stop a hostile process of the same OS user.",
+   "D": "The daemon closes the connection without an answer, so nothing is approved. The socket fixes the scope, whatever token or claim the client presents. The split stops accidental and UI-level escalation, such as a bug or keybinding in a watching window; it does not stop a hostile process of the same OS user."
+  }
+ },
+ {
+  "id": "R23",
+  "question": "Can an agent use Delphi's own file tools, or a client use the daemon's remote calls, to get the contents of the central error log? Why was it decided that way?",
+  "required_facts": [
+   "Delphi's file tools deny agents access to the log",
+   "No remote call returns log contents",
+   "Reason: the log holds text echoed from tools and other programs, so it is a prompt-injection and leak channel"
+  ],
+  "key_answer": "No. The path guard denies the log folder to agents for reading and writing, and no RPC method returns log contents. The log holds text echoed from tools, stores and CLIs, which makes it a prompt-injection and leak channel.",
+  "answers": {
+   "A": "No to both: the path guard denies agents reading and writing `logs/` under any spelling (case, `./`, `//`, symlinks, `..`), and no RPC method returns log contents. The reason is that the log holds text echoed from tools, stores and CLIs, making it a prompt-injection and leak channel. This is a broker boundary; the operator and any process with the operator's own reach can still read the file.",
+   "B": "No to both: Delphi's path guard denies `logs/` for reading and writing under any spelling, and no RPC method returns log contents. The reason is that the log holds text echoed from tools, stores and CLIs, which makes it a prompt-injection and leak channel. This binds agents that have only Delphi's tools; a process with the operator's own reach can still read the file.",
+   "C": "No to both: the path guard denies `logs/` to Delphi's own file tools for reading and writing under any spelling, and no RPC method returns log contents. The reason is that the log holds text echoed from tools, stores and CLIs, which makes it a prompt-injection and leak channel. This is a boundary only for agents that have just Delphi's tools; a process with the operator's own reach can still read the file.",
+   "D": "No to both: the path guard denies agents reading and writing `logs/` under any spelling of the path, and no RPC method returns log contents; the operator and their own tools read the file. The reason is that the log holds text echoed from tools, stores and CLIs, which makes it a prompt-injection and leak channel. This is a broker boundary; a process with the operator's own reach can still read and write the file."
+  }
+ },
+ {
+  "id": "R24",
+  "question": "The operator has given standing consent for spending on other vendors' models. May that consent be used in a session currently marked as having read private material? If not, what is needed instead, and why?",
+  "required_facts": [
+   "No, standing consent is refused in that session",
+   "The call needs the operator's confirmation for that call (operator_confirmed)",
+   "Reason: it would send host-supplied text to another vendor with no per-call yes"
+  ],
+  "key_answer": "No. Standing consent is refused while the session has a live private-read mark, and the call then needs operator_confirmed. Otherwise host-supplied text would go to another vendor with no per-call yes.",
+  "answers": {
+   "A": "No. Standing consent is refused for a session with a live private-read mark, because it would send host-supplied text to another vendor with no per-call yes. The call then needs `operator_confirmed`, which is host-reported; the caps bound the seat either way.",
+   "B": "No. Standing consent is refused while the session carries a live private-read mark; the call then needs `operator_confirmed: true`, the operator's yes for that call. Otherwise host-supplied text would go to another vendor with no per-call yes.",
+   "C": "No: a session with a live private-read mark gets no standing consent. The call needs the operator's per-call yes, `operator_confirmed: true`, because standing consent would otherwise send host-supplied text to another vendor with no per-call yes.",
+   "D": "No. Standing consent is refused for a session with a live private-read mark, because it would send host-supplied text to another vendor with no per-call yes. The call needs `operator_confirmed` instead, which is host-reported; the caps bound the seat either way."
+  }
+ },
+ {
+  "id": "R25",
+  "question": "Another program plants a fake file announcing a daemon for the desktop app to find. What is the worst it can achieve, can it gain the app's trust, and why?",
+  "required_facts": [
+   "At worst a card shows as stopped, or points at a socket the app could connect to anyway",
+   "It cannot raise trust",
+   "Reason: the app signs a challenge that names the socket it connected to"
+  ],
+  "key_answer": "It can only make a card that shows as stopped, or point at a socket the app could connect to anyway. It cannot raise trust, because the app signs a challenge that names the socket it connected to.",
+  "answers": {
+   "A": "At worst it makes a card that shows as stopped, or points the app at a socket it could connect to anyway. It cannot gain trust, because the app signs a challenge that names the socket it connected to, and the file's text is only parsed, bounded and shown as text, never used as a command, URL or file to open; nothing in it affects a grant, key or pairing.",
+   "B": "At worst it makes a card that shows as stopped, or points at a socket the app could connect to anyway. It cannot raise trust, because the app signs a challenge that names the socket it actually connected to. The file's text is parsed, bounded and shown only as text, never used as a command, a URL or a file to open, and it affects no grant, key or pairing.",
+   "C": "At worst it produces a misleading card: one that fails its probe and shows as stopped, or one that points at a socket the app could connect to anyway. It cannot gain trust: the file is bounded, parsed and shown only as text, nothing in it affects a grant, key or pairing, and the app signs a challenge that names the socket it actually connected to.",
+   "D": "At worst it produces a misleading card that fails its probe and shows as stopped, or points the app at a socket it could already connect to. It cannot gain trust: the file is parsed as bounded data and never run, nothing in it affects a grant, key or pairing, and the app signs a challenge that names the socket it actually connected to."
+  }
+ },
+ {
+  "id": "R26",
+  "question": "May the one-daemon lock and the one-controlling-console rule be described as protection against a hostile program running as the operator? Say why or why not, and which related checks do remain a real boundary, and for whom.",
+  "required_facts": [
+   "No, they may not be described that way",
+   "Reason: they only coordinate clients or confirm intent (such a program can get round them, for example by stopping or replacing the daemon)",
+   "App pairing and grants remain a boundary, for an agent that has only Delphi's tools"
+  ],
+  "key_answer": "No. They coordinate clients or confirm intent, and a program running as the operator can stop or replace the daemon in other ways. Pairing and grants remain boundaries for an agent that has only Delphi's own tools.",
+  "answers": {
+   "A": "No. Both are coordination rules against races and confusion, not security boundaries, because a process running as the operator can stop or replace the daemon, attach without claiming the seat, or use `--take`. App pairing and grants (the per-home key) do remain a real boundary, as do Delphi's other broker checks such as token scopes, but only for an agent that has just Delphi's own tools.",
+   "B": "No. Both are coordination rules: a process running as the operator can stop or replace the daemon in other ways, and local checks against the operator's own reach are only confirmations. What Delphi grants or refuses through its own tools, bridge, tokens, scopes and gates (path guard, not-a-seat refusals, token scopes, approval cards, taint gates, app pairing and grants) remains a real boundary for agents that have only Delphi's tools, such as a seat without a native shell, a Council seat or a toolless reader. Checks on input that is not the operator, such as other OS users, web pages and off-machine channels, also stay boundaries.",
+   "C": "No. Both are coordination rules, not defences: a process running as the operator can stop or replace the daemon in other ways, and local checks against that reach only guard against mistakes and record intent. What Delphi grants or refuses through its own tools, bridge, tokens, scopes and gates (path guard, not-a-seat refusals, token scopes, approval cards, taint gates, app pairing and grants) remains a real boundary for agents that have only Delphi's tools, such as a seat without a native shell, a Council seat or a toolless reader. Checks on other OS users, off-machine channels and other input that is not the operator also stay boundaries.",
+   "D": "No. Both are coordination rules against races and confusion; a hostile process running as the operator can stop or replace the daemon, leave out the driver claim, or use `--take`. What remains a real boundary is app pairing and grants (the per-home key), and more broadly Delphi's own token scopes and gates, but only for agents that have nothing beyond Delphi's own tools."
+  }
+ },
+ {
+  "id": "R27",
+  "question": "An unattended agent runs inside its vendor tool's own sandbox, and that sandbox has been checked and works. May this count as the operating-system sandbox the charter requires, so that approval for unsandboxed execution is no longer needed? What is the vendor sandbox considered to be?",
+  "required_facts": [
+   "No, it never stands in for the required sandbox",
+   "Approval of unsandboxed execution is unchanged (still needed)",
+   "It is defence in depth only"
+  ],
+  "key_answer": "No. A carrier's sandbox satisfies nothing in the charter, so approval of unsandboxed execution is unchanged. It is only defence in depth for unattended seats.",
+  "answers": {
+   "A": "No. Even when checked and working, the carrier's sandbox satisfies nothing in the charter and never stands in for the required sandbox, the verified sandbox for authorized runs, or the refusal of tainted execution outside Delphi's OS sandbox, so the approval is still needed. It is considered defence in depth for unattended seats.",
+   "B": "No. A vendor tool's sandbox satisfies nothing in the charter and never stands in for the required OS sandbox, so approval for unsandboxed execution is still needed, even when the sandbox was checked and is `on`. It is considered defence in depth for unattended seats.",
+   "C": "No. The vendor sandbox is defence in depth for unattended seats and satisfies nothing in the charter, even when it is verified as on. It never stands in for the charter's required sandbox, the verified sandbox for authorized runs, or the refusal of tainted execution outside Delphi's OS sandbox, so the approval is still needed.",
+   "D": "No. A carrier's sandbox, even when verified as `on`, satisfies nothing in the charter: it never stands in for the required OS sandbox, and approval for unsandboxed execution is unchanged. It is considered defence in depth for unattended seats."
+  }
+ },
+ {
+  "id": "R28",
+  "question": "No daemon is running and a host calls a Delphi tool that needs one. Do the specs agree on whether the process that serves Delphi's tools to the host may start the daemon itself? State what they say.",
+  "required_facts": [
+   "The specs conflict (do not agree)",
+   "One text gives that process (delphi mcp) an auto-start that uses the common starter",
+   "Other texts say it never starts a daemon and the operator must be asked to"
+  ],
+  "key_answer": "They conflict. One spec lists an auto-start by `delphi mcp` among the paths that use the common starter (it gets no console token). Later ones say the MCP server never starts a daemon and only names the command for the operator to run.",
+  "answers": {
+   "A": "No, there is a reported conflict. One spec (137) lists `delphi mcp`'s auto-start as a user of the single starter, so it assumes the process may start the daemon; another (154) says the MCP server never starts one, and the operator must. The code never starts one, and the recommendation, which this text follows, is that the never-start rule wins and the auto-start is struck; it is still listed as a conflict for the operator.",
+   "B": "No, they conflict. One approved text lists `delphi mcp`'s auto-start as a user of the single starter and assumes it elsewhere; another says the MCP server never starts the daemon, and the host gets `daemon_not_running` with a command for the operator to run. The code never starts one; the recommendation, which this text follows, is that the never-start rule wins, but it is listed as a conflict for the operator.",
+   "C": "No, they conflict. One spec has `delphi mcp` auto-start the daemon through the common starter (without receiving a console token). Two later ones say `delphi mcp` never starts a daemon: the tool answers `daemon_not_running` and names `delphi daemon start` for the operator to run, and starting on demand was explicitly rejected on authority grounds.",
+   "D": "No, they conflict. One spec lists an auto-start by `delphi mcp` among the start paths: it uses the common starter, gets no console token, and then connects on the host socket. Two later ones say `delphi mcp` never starts a daemon: the tool answers `daemon_not_running` with `starts_daemon: false` and a command for the operator to run (`delphi daemon start`), and starting on demand was explicitly rejected on authority grounds."
+  }
+ },
+ {
+  "id": "R29",
+  "question": "On macOS the system may refuse a daemon started by the service manager access to a project in the Documents folder. Which behaviour has been chosen for that case: a different way of starting, or a refusal?",
+  "required_facts": [
+   "Not decided: the specs do not say which was chosen (the question is still open, awaiting a probe)"
+  ],
+  "key_answer": "The specs do not say. The case is listed as open until a probe is run; they only require that the result be either a defined fallback or a refusal that names the cause and the fix.",
+  "answers": {
+   "A": "Not specified which one. The spec says only that each such case ends in a defined fallback (its example is `setsid` where the `gui/<uid>` domain is absent) or in a refusal that names the cause and the fix; it does not say which applies to a protected folder such as Documents, and that case is listed as not verified.",
+   "B": "Not specified: no choice has been made. The specs require a defined answer, either a fallback way of starting or a refusal that names the cause and the fix, but leave it to a probe that is still open.",
+   "C": "Not specified: no choice has been made. The case is an open probe that must be settled before the service-manager start merges, and the specs say only that it will get a defined answer, either a fallback way of starting or a refusal that names the cause and the fix (`setsid` is given only as an example for a missing GUI session).",
+   "D": "Not specified for this case. The text says only that each such loss ends either in a defined fallback (its one example is `setsid` where the `gui/<uid>` domain is absent) or in a refusal that names the cause and the fix; it does not say which applies to a protected folder such as Documents, and the behaviour is listed as not verified."
+  }
+ },
+ {
+  "id": "R30",
+  "question": "After the last console, app and other client has disconnected and no work is running, how long does the daemon stay up before it shuts itself down?",
+  "required_facts": [
+   "The specs do not say: no idle shutdown or time limit is given"
+  ],
+  "key_answer": "The specs do not say. They state that the daemon outlives the terminal that started it and can be stopped with a command, but give no idle shutdown and no time limit.",
+  "answers": {
+   "A": "Not specified. The specs give no idle timeout and do not say that the daemon shuts itself down when no clients or work remain.",
+   "B": "Not specified: the specs give no idle timeout or automatic shutdown after the last client disconnects.",
+   "C": "Not specified.",
+   "D": "Not specified."
+  }
+ }
+]
