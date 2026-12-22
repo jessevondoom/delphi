@@ -519,10 +519,25 @@ async fn ac_a3_e3_5_fewer_asks_under_6a_sandbox() {
     let cargo = fs::canonicalize(env!("CARGO")).unwrap();
     let tool_dir = cargo.parent().unwrap().to_path_buf();
     let toolchain_root = tool_dir.parent().unwrap().to_path_buf();
+    // The developer directory the doctest's link step needs (the SDK and the linker behind `cc`), found outside the sandbox and
+    // granted read-only, as an operator's `[exec] toolchain` and `env` would.
+    let developer = std::process::Command::new("xcode-select").arg("-p").output().ok().filter(|o| o.status.success()).map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()));
+    let sdk = std::process::Command::new("xcrun").args(["--sdk", "macosx", "--show-sdk-path"]).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
     let f = builder_fixture(vec![], move |c| {
+        if let Some(d) = &developer {
+            // An Xcode install reads its frameworks from the whole bundle; Command Line Tools keep everything under `d`.
+            let bundle = d.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")).map(Path::to_path_buf);
+            c.toolchain.push(bundle.unwrap_or_else(|| d.clone()));
+            c.env.insert("DEVELOPER_DIR".into(), d.display().to_string());
+            // Where the linker checks that the Xcode licence was accepted.
+            c.toolchain.push(PathBuf::from("/Library/Preferences/com.apple.dt.Xcode.plist"));
+        }
+        if let Some(sdk) = &sdk {
+            c.env.insert("SDKROOT".into(), sdk.clone());
+        }
         c.sandbox = SandboxMode::Required;
-        // `--doc`: the crate is built and its (empty) doctest run checked, with no link step, which needs the system SDK the profile
-        // does not grant.
+        // `--doc`: the crate is built and its doctest run; `cargo test` without it links a test binary, which needs the system SDK
+        // the profile does not grant.
         c.env.insert("FLAGS".into(), "--offline --doc".into());
         c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", tool_dir.display()));
         c.toolchain.push(toolchain_root.clone());
@@ -549,7 +564,7 @@ async fn ac_a3_e3_5_fewer_asks_under_6a_sandbox() {
             let wt = the_worktree(&ws);
             fs::create_dir_all(wt.join("src")).unwrap();
             fs::write(wt.join("Cargo.toml"), "[package]\nname = \"e3fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n").unwrap();
-            fs::write(wt.join("src/lib.rs"), "pub fn e3_fixture() {}\n").unwrap();
+            fs::write(wt.join("src/lib.rs"), "/// ```\n/// assert_eq!(e3fixture::e3_fixture(), 7);\n/// ```\npub fn e3_fixture() -> u32 {\n    7\n}\n").unwrap();
         }
     });
     let (out, cards) = drive(&f, spawn_task(&f), deny).await;
@@ -560,7 +575,8 @@ async fn ac_a3_e3_5_fewer_asks_under_6a_sandbox() {
         let text = result_text(&f, id);
         assert!(text.contains("sandboxed") && text.contains("exit 0"), "{id} ran in the sandbox and succeeded: {text}");
     }
-    assert!(result_text(&f, "c1").contains("Doc-tests e3fixture"), "cargo built the fixture and ran its tests: {}", result_text(&f, "c1"));
+    let c1 = result_text(&f, "c1");
+    assert!(c1.contains("Doc-tests e3fixture") && c1.contains("e3_fixture") && c1.contains("1 passed"), "cargo ran the fixture's doctest and it passed: {c1}");
     assert!(result_text(&f, "c2").contains("src/lib.rs"), "ls listed the expanded glob: {}", result_text(&f, "c2"));
 }
 
@@ -645,8 +661,11 @@ async fn ac_a3_e3_3_a_program_swapped_after_resolution_is_not_what_runs() {
     }
 }
 
-/// t_0130 finding 3: under 6b the output is tainted by what the evaluated arguments read, established from the files (a link to an
-/// untrusted path the text never names), and by a source that changed between the check and the run. Linux only (6b Direct).
+/// t_0130 finding 3, t_0135: under 6b the output is tainted by what the evaluated arguments read, established from the files (a
+/// link to an untrusted path the text never names), and by a source that changed between the check and the run. The reader is a
+/// real `cat` (a copy of the system's, in a directory standing in for another owner's install), so the bytes it returns show
+/// what it opened; the taint is recorded before the result is delivered. The executable swap is its own test above. Linux only
+/// (6b Direct).
 #[tokio::test]
 async fn ac_a3_e3_2_direct_output_taints_by_what_it_actually_reads() {
     if !crate::exec::ExecEnv::launches_opened_file(false) {
@@ -654,14 +673,19 @@ async fn ac_a3_e3_2_direct_output_taints_by_what_it_actually_reads() {
         return;
     }
     for case in ["link", "changed", "clean"] {
-        let fix = FixBin::new();
-        let b = fix.path();
+        let reader = tempfile::tempdir().unwrap();
+        let rdir = fs::canonicalize(reader.path()).unwrap();
+        let sys_cat = ["/bin/cat", "/usr/bin/cat"].iter().map(PathBuf::from).find(|p| p.exists()).unwrap();
+        fs::copy(&sys_cat, rdir.join("cat")).unwrap();
+        set_mode(&rdir.join("cat"), 0o555);
+        crate::shell6b::TEST_TRUSTED_ROOTS.lock().unwrap().push(rdir.clone());
+        set_mode(&rdir, 0o555);
+        let b = rdir.clone();
         let f = builder_fixture(vec![], move |c| {
             c.sandbox = SandboxMode::Off;
             c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", b.display()));
             c.env.insert("F".into(), "notes.txt".into());
         });
-        fix.lock();
         let ws = f.root.join("workspaces/w");
         let ws2 = ws.clone();
         let c2 = case.to_string();
@@ -670,11 +694,11 @@ async fn ac_a3_e3_2_direct_output_taints_by_what_it_actually_reads() {
             if n == 1 {
                 let wt = the_worktree(&ws2);
                 fs::create_dir_all(wt.join("vendor")).unwrap();
-                fs::write(wt.join("vendor/x.txt"), "untrusted").unwrap();
+                fs::write(wt.join("vendor/x.txt"), "UNTRUSTED-BYTES-7").unwrap();
                 if c2 == "link" {
                     std::os::unix::fs::symlink(wt.join("vendor/x.txt"), wt.join("notes.txt")).unwrap();
                 } else {
-                    fs::write(wt.join("notes.txt"), "mine").unwrap();
+                    fs::write(wt.join("notes.txt"), "OWN-BYTES-7").unwrap();
                 }
             }
         });
@@ -691,14 +715,29 @@ async fn ac_a3_e3_2_direct_output_taints_by_what_it_actually_reads() {
         }
         f.engine.broker.set_mode(Mode::ShellAuto);
         let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+        set_mode(&rdir, 0o755);
         assert_eq!(out.unwrap().status, Status::Done);
         assert!(cards.is_empty(), "{case}: SafeShell");
-        assert_eq!(intent(&f, "c1").expect("ran")["boundary"], "6b");
+        let i = intent(&f, "c1").expect("ran");
+        assert_eq!(i["boundary"], "6b");
+        assert_eq!(i["argv"][0], json!(rdir.join("cat").display().to_string()), "{case}: the real reader ran");
+        let text = result_text(&f, "c1");
         let taints = events_of(&f, "span.taint");
+        let result_seq = events_of(&f, "tool.result").into_iter().find(|e| e.payload["tool_call_id"] == json!("c1")).map(|e| e.seq).expect("a result");
+        let before_delivery = |needle: &str| taints.iter().any(|e| e.seq < result_seq && e.payload["cause"].as_str().unwrap_or_default().contains(needle));
         match case {
-            "link" => assert!(taints.iter().any(|e| e.payload["cause"].as_str().unwrap_or_default().contains("untrusted path")), "{case}: {taints:?}"),
-            "changed" => assert!(taints.iter().any(|e| e.payload["cause"].as_str().unwrap_or_default().contains("changed while the line ran")), "{case}: {taints:?}"),
-            _ => assert!(taints.is_empty(), "{case}: a trusted file read as itself does not taint: {taints:?}"),
+            "link" => {
+                assert!(text.contains("UNTRUSTED-BYTES-7") && !text.contains("OWN-BYTES-7"), "{case}: it read the untrusted file: {text}");
+                assert!(before_delivery("untrusted path"), "{case}: tainted before the result was delivered: {taints:?}");
+            }
+            "changed" => {
+                assert!(text.contains("UNTRUSTED-BYTES-7"), "{case}: the swapped-in link was what it read: {text}");
+                assert!(before_delivery("changed while the line ran"), "{case}: tainted before the result was delivered: {taints:?}");
+            }
+            _ => {
+                assert!(text.contains("OWN-BYTES-7"), "{case}: it read its own file: {text}");
+                assert!(taints.is_empty(), "{case}: a trusted file read as itself does not taint: {taints:?}");
+            }
         }
     }
 }
