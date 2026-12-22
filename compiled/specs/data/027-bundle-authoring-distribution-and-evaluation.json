@@ -258,7 +258,7 @@
       "level": 2,
       "line": 269,
       "number": "12",
-      "title": "Amendment A1 (draft, 2026-12-22): shipped vectors from the publisher, pointers agents can follow, and the connectors a bundle needs"
+      "title": "Amendment A1 (approved 2026-12-22, revision 1b): shipped vectors from the publisher, pointers agents can follow, and the connectors a bundle needs"
     },
     {
       "level": 3,
@@ -282,7 +282,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/027-bundle-authoring-distribution-and-evaluation.md",
-    "sha256": "e7d6b9b04a1895b4e93ff419d66debf381af68d87831254d2caeabb27a3ac5c1"
+    "sha256": "1f46bc5868dfb8a6beda7936a6614c873298bcf5fb58873bf7e61be2cbf84f30"
   },
   "source_status_at_hash": {
     "line": {
@@ -295,7 +295,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-25: decisions OD-1..OD-9 and the recommendations of the set (relayed by the parent session); the text as written is approved when this pull request merges. Ratified in full by the operator 2026-10-28: every proposed decision and open question of the set (B-1..B-17, D-P1..D-P14) follows its recommendation"
     },
-    "sha256": "e7d6b9b04a1895b4e93ff419d66debf381af68d87831254d2caeabb27a3ac5c1",
+    "sha256": "1f46bc5868dfb8a6beda7936a6614c873298bcf5fb58873bf7e61be2cbf84f30",
     "word": "approved"
   },
   "spec": {

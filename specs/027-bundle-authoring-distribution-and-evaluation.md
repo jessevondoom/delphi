@@ -266,9 +266,9 @@ Merge sequencing: B3 right after B2 (search without vectors is the default state
 ## 11. Open Questions
 B-4, B-5 in `specs/022` §7. The authoring, vector and evaluation questions are decided (OD-6, OD-7, OD-8, OD-9, B-16).
 
-## 12. Amendment A1 (draft, 2026-12-22): shipped vectors from the publisher, pointers agents can follow, and the connectors a bundle needs
+## 12. Amendment A1 (approved 2026-12-22, revision 1b): shipped vectors from the publisher, pointers agents can follow, and the connectors a bundle needs
 
-**Status: draft, revision 1b** (answers t_0155: no fetch instruction from Delphi; locators identical whatever connectors are installed; parity covers only the host's own action, and Delphi's gates cover its own tools. Answers red-team read t_0152: locators are inert data with provenance, and a fetch follows the operator's task and the host's permissions; `access` never authorizes; the connector reports are operator-only; vectors are rejected on a sampled mismatch). Asked for by the operator on 2026-12-22, verbatim: "yes add bundle items 2, 3, and 5." The items come from the architect's review of what a bundle can do today:
+**Status: approved, revision 1b, at `05b7b097c`.** `approved_by: operator (2026-12-22)  # PR #1413, with the Council waiver, "i approve amendment 027-A1 at 05b7b097c with the Council waiver, merge 1413 when ready"`. Revision 1b (answers t_0155: no fetch instruction from Delphi; locators identical whatever connectors are installed; parity covers only the host's own action, and Delphi's gates cover its own tools. Answers red-team read t_0152: locators are inert data with provenance, and a fetch follows the operator's task and the host's permissions; `access` never authorizes; the connector reports are operator-only; vectors are rejected on a sampled mismatch). Asked for by the operator on 2026-12-22, verbatim: "yes add bundle items 2, 3, and 5." The items come from the architect's review of what a bundle can do today:
 - **Item 2:** a publisher can ship vectors.
 - **Item 3:** pointer sources resolve for agents.
 - **Item 5:** the bundle's connector declarations are checked against this install.
