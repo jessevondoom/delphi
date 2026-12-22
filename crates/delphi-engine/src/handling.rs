@@ -379,6 +379,14 @@ impl Handling {
             items.insert(item.to_string(), rec);
         }
         store.write(&items)?;
+        #[cfg(test)]
+        if _lowering.is_some() {
+            LOWERED_WRITTEN.with(|h| {
+                if let Some(f) = h.borrow().as_ref() {
+                    f()
+                }
+            });
+        }
         if let Some(l) = _lowering {
             l.end()?;
         }
@@ -1122,3 +1130,9 @@ pub const NOT_LABELLED: [(&str, &str); 4] = [
 #[cfg(test)]
 #[path = "handling_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+std::thread_local! {
+    /// Run by a lowering after its record is written and before its epoch is made even again (tests of `specs/141` §11 item 3).
+    pub(crate) static LOWERED_WRITTEN: std::cell::RefCell<Option<Box<dyn Fn()>>> = std::cell::RefCell::new(None);
+}

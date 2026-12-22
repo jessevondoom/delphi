@@ -1366,7 +1366,7 @@ impl Library {
                     // Every verdict, not only the failing ones, and the model that gave them: a failed draft can be read in full and each
                     // rejection classified (the architect's review of the live proof, 2026-11-27). The log is local and never leaves.
                     let verdicts: Vec<Value> = r.iter().map(|a| json!({"text": a.text, "judgement": a.judgement.as_str(), "record": a.record, "result": a.result})).collect();
-                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone()), "private_brief": topic_page.map(|t| t.gathered.brief_private || self.gathered_holds_private(t.gathered)), "topic_slug": topic_page.map(|t| t.gathered.brief_slug.clone()).filter(|s| !s.is_empty()), "origin_record": topic_page.and_then(|t| t.gathered.origin_record.clone()), "brief_items": topic_page.map(|t| crate::topic_origin::brief_items(t.gathered)), "brief_label": topic_page.map(|t| t.gathered.brief_label.to_stored("brief")), "origin_records": topic_page.map(|t| std::iter::once(t.gathered.origin_record.clone()).chain(t.gathered.nav_origins.iter().map(|(_, o)| o.clone())).collect::<Vec<_>>())}));
+                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone()), "private_brief": topic_page.map(|t| t.gathered.brief_private || self.gathered_holds_private(t.gathered)), "topic_slug": topic_page.map(|t| t.gathered.brief_slug.clone()).filter(|s| !s.is_empty()), "origin_record": topic_page.and_then(|t| t.gathered.origin_record.clone()), "brief_items": topic_page.map(|t| crate::topic_origin::brief_items(t.gathered)), "brief_label": topic_page.map(|t| t.gathered.brief_label.to_stored("brief")), "origin_records": topic_page.map(|t| replay_origins(t.gathered)), "brief_manifest": topic_page.map(|t| crate::topic_origin::manifest_digest(&crate::topic_origin::brief_items(t.gathered), &replay_origins(t.gathered), &t.gathered.brief_label.to_stored("brief")))}));
                     if reply.is_some() {
                         last_reply = reply;
                     }
@@ -1414,7 +1414,15 @@ impl Library {
     /// A failed topic-page draft judged again (`specs/144` §11 item 2): the page check and the validator, once, on
     /// the draft as logged; no writer is asked and no rewrite is made. Its figure blocks are left out (a replay renders and stores no
     /// figure). Nothing is written: no page, no record, and nothing in the log when this library is [`Library::quiet`].
-    pub async fn replay_topic_draft(&self, topic: &str, draft: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> Replayed {
+    pub async fn replay_topic_draft(&self, entry: &Value, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> Replayed {
+        let (topic, draft) = (entry["topic"].as_str().unwrap_or(""), entry["draft"].as_str().unwrap_or(""));
+        // `specs/141` §10 item 4, §11 item 4: the logged entry is judged here, at the validator's dispatch, whatever its caller did
+        // first: a refused entry is never given to the validator (the red-team reads t_0163, t_0164 of 141-E2).
+        if self.strips() {
+            if let Err(why) = self.replay_target(entry, true) {
+                return Replayed { outcome: REPLAY_NOT_JUDGED, reasons: vec![why], dropped_uncited: 0, figures_left_out: 0 };
+            }
+        }
         // `specs/141` §2.6 item 6: the evidence as fully assembled is checked here, at the validator boundary, against the policy as it is now.
         if self.strips() && self.gathered_holds_private(t.gathered) {
             return Replayed { outcome: REPLAY_NOT_JUDGED, reasons: vec![format!("the evidence holds private text and [library] private_to_models is `{}`", self.private_to_models().as_str())], dropped_uncited: 0, figures_left_out: 0 };
@@ -1497,6 +1505,24 @@ pub fn is_privacy_refusal(why: &str) -> bool {
     why.contains("units are not given to a validator")
 }
 
+/// One idle pass over its candidates (`specs/144` §13 item 4, `specs/141` §2.6 item 6): `judge` (the dispatch to the validator, which
+/// gathers and refuses as it must) is tried on each in turn; the first judged is the pass's result. A page refused for privacy, also
+/// after fresh gathering, is left as it is and the next is tried; any other error ends the pass.
+pub async fn first_judged<F, Fut>(candidates: Vec<String>, mut judge: F) -> Option<IdleMarked>
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = Result<IdleMarked, String>>,
+{
+    for slug in candidates {
+        match judge(slug).await {
+            Ok(m) => return Some(m),
+            Err(why) if is_privacy_refusal(&why) => continue,
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
 /// What one idle pass did to a page's marks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdleMarked {
@@ -1563,6 +1589,11 @@ impl Library {
             }
             if d["brief_label"].is_null() {
                 return refused("the log holds no labels taken with the draft's brief");
+            }
+            // The manifest as a whole (its items, its origin records and its labels) is what was logged with the brief: an entry that
+            // lost a part of it, or holds a part of another, is refused (the red-team reads t_0163, t_0164 of 141-E2).
+            if d["brief_manifest"].as_str() != Some(crate::topic_origin::manifest_digest(&items, origins, &d["brief_label"]).as_str()) {
+                return refused("the log's manifest of the draft's brief is not whole");
             }
             if !crate::topic_origin::replay_label(self, self.workspace(), &d["brief_label"], origins, &items).is_empty() {
                 return refused("the draft's brief, its title's origin or a topic title it showed is labelled");
@@ -2507,7 +2538,7 @@ mod topic_unit_tests {
         let v = script(support);
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let ledger = TokenLedger::new(1_000_000);
-        let now: Vec<Replayed> = drafts.iter().map(|d| rt.block_on(lib.replay_topic_draft("Harbour tides", d["data"]["draft"].as_str().unwrap(), &v, &ledger, &t))).collect();
+        let now: Vec<Replayed> = drafts.iter().map(|d| rt.block_on(lib.replay_topic_draft(&json!({"topic": "Harbour tides", "draft": d["data"]["draft"]}), &v, &ledger, &t))).collect();
         // A4: nothing is deleted, and an unmarked transition or table row is a mark, not a failure: both would pass.
         assert_eq!((now[0].outcome, now[0].dropped_uncited), (REPLAY_PASS, 0), "{:?}", now[0]);
         assert_eq!(now[1].outcome, REPLAY_PASS, "{:?}", now[1]);
@@ -2596,4 +2627,9 @@ mod topic_unit_tests {
         assert!(b.contains(RULE_TEXT) && b.contains("A marker covers only the sentence"), "{b}");
         assert!(b.contains("The daemon writes the hatnote, `## Contents` and `## See also`"), "{b}");
     }
+}
+
+/// The origin records a failed draft's log names for its brief: its title's, then each topic title it showed (`specs/141` §11 item 4).
+fn replay_origins(g: &super::page_search::Gathered) -> Vec<Option<String>> {
+    std::iter::once(g.origin_record.clone()).chain(g.nav_origins.iter().map(|(_, o)| o.clone())).collect()
 }

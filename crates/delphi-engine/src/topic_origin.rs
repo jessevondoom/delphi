@@ -165,7 +165,19 @@ pub fn epoch(lib: &Library, ws: Option<&Path>) -> Option<(u64, u64, u64)> {
 
 /// A pause before a resolution starts over after a lowering in progress.
 fn settle_wait() {
+    #[cfg(test)]
+    ON_SETTLE_WAIT.with(|h| {
+        if let Some(f) = h.borrow().as_ref() {
+            f()
+        }
+    });
     std::thread::sleep(std::time::Duration::from_millis(25));
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// Run each time a resolution starts over because a lowering is in progress or the epoch moved (tests).
+    pub(crate) static ON_SETTLE_WAIT: std::cell::RefCell<Option<Box<dyn Fn()>>> = std::cell::RefCell::new(None);
 }
 
 /// A short lock of one file under [`DIR`] (a record's write-back, the epoch): never held while another lock is taken.
@@ -554,4 +566,11 @@ pub fn brief_items(g: &crate::library::page_search::Gathered) -> Vec<String> {
     out.sort();
     out.dedup();
     out
+}
+
+/// The digest of a failed draft's brief manifest (`specs/141` §11 item 4): its direct items, its origin records and its stored labels,
+/// in one hash, so a replay can tell a manifest logged whole from one that lost or gained a part.
+pub fn manifest_digest<O: serde::Serialize>(items: &[String], origins: &[O], label: &Value) -> String {
+    let v = json!({"items": items, "origins": origins, "label": label});
+    blake3::hash(v.to_string().as_bytes()).to_hex().to_string()
 }

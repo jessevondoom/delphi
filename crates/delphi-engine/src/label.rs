@@ -752,30 +752,51 @@ impl<'a> Labeller<'a> {
             };
             let line = format!("origin {}={}", id.unwrap_or("-"), origin.column());
             facts.insert(format!("origin {}", id.unwrap_or("-")), Facts { label: origin, line });
-            // A page that names other topics but holds no binding for them, or a binding that is not of its form: every mark (the
-            // red-team read t_0148 of 141-E2).
-            // A page binds one origin for each link it holds to another topic (and one for each title its hatnote and "See also" may
-            // copy): fewer bindings than links is a page whose copies are not all bound.
-            let links_named = side["links"].as_array().map_or(0, |a| a.iter().filter(|l| l.as_str().is_some_and(|l| Some(l) != side["slug"].as_str())).count());
-            let bound = side[crate::topic_origin::LINKS_KEY].as_array().map(Vec::len);
-            let bad_page = !side[crate::topic_origin::PAGE_KEY].is_null() && !side[crate::topic_origin::PAGE_KEY].is_string();
-            let bad_links = match bound {
-                Some(n) => n < links_named,
-                None => !side[crate::topic_origin::LINKS_KEY].is_null() || links_named > 0,
-            };
-            if bad_page || bad_links {
+            // The page as rendered under an earlier origin, and the topics whose titles it may copy, each matched to its binding by
+            // slug (the red-team reads t_0148, t_0162, t_0163 of 141-E2). Every mark for: a malformed binding; a link to another topic
+            // with no binding of its slug; a binding whose record was not made for the topic its slug names now.
+            let mut bad = !side[crate::topic_origin::PAGE_KEY].is_null() && !side[crate::topic_origin::PAGE_KEY].is_string();
+            let mut ids: Vec<Option<String>> = side[crate::topic_origin::PAGE_KEY].as_str().map(|s| Some(s.to_string())).into_iter().collect();
+            match &side[crate::topic_origin::LINKS_KEY] {
+                Value::Null => {}
+                Value::Array(bs) => {
+                    let mut bound: BTreeSet<&str> = BTreeSet::new();
+                    for b in bs {
+                        let (Some(s), Some(o)) = (b["slug"].as_str(), b.get("origin")) else {
+                            bad = true;
+                            continue;
+                        };
+                        bound.insert(s);
+                        let o = o.as_str().map(String::from);
+                        if let (Some(lib), Some(id)) = (self.lib, o.as_deref()) {
+                            let key = lib.topic_resolve(s).and_then(|t| lib.topic_side(&t)).map(|t| crate::topic_origin::key_of(&t));
+                            let made_for = crate::topic_origin::read(lib, id).map(|r| r.topic_key);
+                            if key.is_some() && made_for.is_some() && key != made_for {
+                                bad = true;
+                            }
+                        }
+                        ids.push(o);
+                    }
+                    let own = side["slug"].as_str();
+                    if side["links"].as_array().is_some_and(|a| a.iter().filter_map(Value::as_str).any(|l| Some(l) != own && !bound.contains(l))) {
+                        bad = true;
+                    }
+                }
+                _ => bad = true,
+            }
+            if side[crate::topic_origin::LINKS_KEY].is_null() && side["links"].as_array().is_some_and(|a| a.iter().filter_map(Value::as_str).any(|l| Some(l) != side["slug"].as_str())) {
+                bad = true;
+            }
+            if bad {
                 facts.insert("bound origins".into(), Facts { label: Label::every(crate::topic_origin::NO_ORIGIN), line: "bound origins=unreadable".into() });
             }
-            // The page as rendered under an earlier origin, and the topics it links to by title: each by the record it was bound to.
-            let more = side[crate::topic_origin::PAGE_KEY].as_str().map(Value::from).into_iter().chain(side[crate::topic_origin::LINKS_KEY].as_array().cloned().unwrap_or_default());
-            for v in more {
-                let id = v.as_str();
+            for id in ids {
                 let origin = match self.lib {
-                    Some(lib) => crate::topic_origin::resolve(lib, self.ws.as_deref().or(lib.workspace()), id),
+                    Some(lib) => crate::topic_origin::resolve(lib, self.ws.as_deref().or(lib.workspace()), id.as_deref()),
                     None => Label::every(crate::topic_origin::NO_ORIGIN),
                 };
-                let line = format!("bound origin {}={}", id.unwrap_or("-"), origin.column());
-                facts.insert(format!("bound origin {}", id.unwrap_or("-")), Facts { label: origin, line });
+                let line = format!("bound origin {}={}", id.as_deref().unwrap_or("-"), origin.column());
+                facts.insert(format!("bound origin {}", id.as_deref().unwrap_or("-")), Facts { label: origin, line });
             }
         }
         let mut label = Label::none();

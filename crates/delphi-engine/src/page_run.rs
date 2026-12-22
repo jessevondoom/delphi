@@ -661,7 +661,7 @@ impl Engine {
                 skipped.push(row);
                 continue;
             }
-            let r = page_lib.replay_topic_draft(title, d["draft"].as_str().unwrap_or(""), &validator, &ledger, &t).await;
+            let r = page_lib.replay_topic_draft(d, &validator, &ledger, &t).await;
             row["slug"] = json!(slug);
             for (k, v) in r.to_json().as_object().into_iter().flatten() {
                 row[k] = v.clone();
@@ -696,15 +696,8 @@ impl Engine {
         if !self.idle_job_may_start(crate::daemon_notice::Job::Validation, &judge) {
             return None;
         }
-        for slug in candidates {
-            match self.page_marks_judge(&slug, None).await {
-                Ok(m) => return Some(m),
-                // A page refused for privacy (also after fresh gathering) is left as it is; the next candidate is tried.
-                Err(why) if crate::library::page_validate::is_privacy_refusal(&why) => continue,
-                Err(_) => return None,
-            }
-        }
-        None
+        // A page refused for privacy (also after fresh gathering) is left as it is; the next candidate is tried.
+        crate::library::page_validate::first_judged(candidates, |slug| async move { self.page_marks_judge(&slug, None).await }).await
     }
 
     /// The operator's answer to a disputed unit (`specs/139` §11 item 3): recorded, and that unit alone judged again now, as the job

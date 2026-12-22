@@ -536,6 +536,16 @@ fn ac11_a_private_record_has_a_topic_and_a_seed_page_and_reaches_a_writer_by_the
             assert!(!briefs.contains("lantern ledger") && !briefs.contains(&slug), "{mode:?}: a private title or slug reached the writer: {briefs}");
         }
     }
+    // the writer's request in a pool of two families (the coordinator's 141-E2 test gap, AC-11 §5 "pools of one and two families"):
+    // the prompt as the writer receives it, for a route of the host's own family and for a foreign one, under each setting
+    for (mode, foreign, reaches) in [(All, true, true), (All, false, true), (Allow, false, true), (Allow, true, false), (Deny, false, false), (Deny, true, false)] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode).with_route_foreign(foreign);
+        let w = Keeps(Default::default());
+        rebuild_topic(&lib, &home, &ws, &slug, &w).unwrap_or_else(|e| panic!("{mode:?} foreign={foreign}: the rebuild failed: {e}"));
+        let briefs = w.0.lock().unwrap().join("\n");
+        assert!(!briefs.is_empty(), "{mode:?} foreign={foreign}: the writer was called");
+        assert_eq!(briefs.contains("vermilion lantern"), reaches, "{mode:?} foreign={foreign}: the writer's request");
+    }
     // a Council seat's evidence: the check no longer refuses under `all`, either family; `deny` still keeps a private entry out
     let private = json!({"private": true});
     for foreign in [false, true] {
@@ -735,6 +745,50 @@ fn a_private_page_does_not_starve_the_idle_validator_of_a_public_one() {
     let deny = Library::in_home(&home).with_workspace(&ws).with_private_to_models(Deny);
     assert!(deny.pages_with_unchecked_units().contains(&private_slug), "the private page waits");
     assert_eq!(deny.next_page_to_judge().as_deref(), Some(public.as_str()), "the idle pass must reach the public page");
+
+    // At the validator's dispatch (the red-team reads t_0158, t_0164): the production pass (`first_judged`) over a page stored public
+    // whose material is private once gathered, then a public one. The first is refused by `mark_units` itself after gathering and left
+    // as it was; the second is judged; the validator is called for the second only.
+    struct Counts(std::sync::atomic::AtomicUsize);
+    impl PageValidator for Counts {
+        fn validate<'a>(&'a self, q: &'a PageQuery) -> ValidatorFuture<'a> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Pass.validate(q)
+        }
+    }
+    let first = l.topic_create("Anchor gauges", Origin::Operator, 1_000).unwrap().slug;
+    let mut side = l.topic_side(&first).unwrap();
+    side["material"] = serde_json::json!([{"id": cid}]);
+    side["version"] = serde_json::json!(1);
+    side["validator"] = serde_json::json!({"marks": marks()});
+    l.write_topic_side(&first, &side).unwrap();
+    for s in [&first, &public] {
+        std::fs::write(l.topic_file(s), "b\n").unwrap();
+    }
+    let before = l.topic_side(&first).unwrap();
+    let public_g = public_material(&l, &home);
+    let mut private_g = public_material(&l, &home);
+    private_g.sources.push(("x".into(), json!({"private": true}), String::new()));
+    let v = Counts(Default::default());
+    let ledger = TokenLedger::new(1_000_000);
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let judged_order = std::sync::Mutex::new(Vec::new());
+    let out = rt.block_on(crate::library::page_validate::first_judged(vec![first.clone(), public.clone()], |slug| {
+        let (deny, v, ledger, judged_order) = (&deny, &v, &ledger, &judged_order);
+        let g = if slug == first { &private_g } else { &public_g };
+        async move {
+            let calls = v.0.load(std::sync::atomic::Ordering::SeqCst);
+            let t = crate::library::page_validate::TopicPage { gathered: g, hatnote: None, see_also: Vec::new() };
+            let r = deny.mark_units(&slug, v, ledger, &t, 10, None).await;
+            judged_order.lock().unwrap().push((slug, v.0.load(std::sync::atomic::Ordering::SeqCst) - calls, r.is_ok(), r.as_ref().err().cloned()));
+            r
+        }
+    }));
+    let order = judged_order.into_inner().unwrap();
+    assert_eq!(order.len(), 2, "both candidates were tried: {order:?}");
+    assert_eq!((order[0].1, order[0].2), (0, false), "the first was refused after gathering, with no validator call: {order:?}");
+    assert!(order[1].1 > 0 && order[1].2 && out.is_some(), "the next was judged: {order:?}");
+    assert_eq!(l.topic_side(&first).unwrap()["validator"], before["validator"], "the refused page is left as it was");
 }
 
 /// The red-team review of #1405, round 3, P0: a draft replayed after an `all` -> `deny` switch is judged against the evidence as fully
@@ -756,7 +810,7 @@ fn a_replayed_draft_with_private_evidence_reaches_no_validator_under_deny() {
         let v = Counts(Default::default());
         let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let r = rt.block_on(lib.replay_topic_draft("Harbour", "Text [c-1].", &v, &TokenLedger::new(1_000_000), &t));
+        let r = rt.block_on(lib.replay_topic_draft(&serde_json::json!({"topic": "Harbour", "draft": "Text [c-1]."}), &v, &TokenLedger::new(1_000_000), &t));
         if refused {
             assert_eq!((r.outcome, v.0.load(std::sync::atomic::Ordering::SeqCst)), (crate::library::page_validate::REPLAY_NOT_JUDGED, 0), "{mode:?}: {r:?}");
         }
@@ -805,7 +859,8 @@ fn the_replay_decision_refuses_private_and_legacy_drafts_and_admits_an_eligible_
     let private = serde_json::json!({"topic": "Harbour gauges", "topic_slug": slug, "private_brief": true, "draft": "x"});
     let legacy = serde_json::json!({"topic": "Harbour gauges", "draft": "x"});
     let origin = l.topic_side(&slug).unwrap()[crate::topic_origin::SIDE_KEY].clone();
-    let eligible = serde_json::json!({"topic": "An old title", "topic_slug": slug, "private_brief": false, "draft": "x", "origin_record": origin, "brief_items": [], "brief_label": {"marks": []}, "origin_records": [origin]});
+    let manifest = crate::topic_origin::manifest_digest::<Value>(&[], std::slice::from_ref(&origin), &serde_json::json!({"marks": []}));
+    let eligible = serde_json::json!({"topic": "An old title", "topic_slug": slug, "private_brief": false, "draft": "Tidal gauges at the public quay are read every morning.", "origin_record": origin, "brief_items": [], "brief_label": {"marks": []}, "origin_records": [origin], "brief_manifest": manifest});
     for mode in [Deny, Allow] {
         let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
         assert!(lib.replay_target(&private, true).is_err() && lib.replay_target(&legacy, true).is_err(), "{mode:?}");
@@ -814,7 +869,7 @@ fn the_replay_decision_refuses_private_and_legacy_drafts_and_admits_an_eligible_
         let v = Counts(Default::default());
         let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let _ = rt.block_on(lib.replay_topic_draft("Harbour gauges", "Tidal gauges at the public quay are read every morning.", &v, &TokenLedger::new(1_000_000), &t));
+        let _ = rt.block_on(lib.replay_topic_draft(&eligible, &v, &TokenLedger::new(1_000_000), &t));
         assert!(v.0.load(std::sync::atomic::Ordering::SeqCst) > 0, "{mode:?}: the eligible control reaches the validator");
     }
     assert!(Library::in_home(&home).with_workspace(&ws).with_private_to_models(All).replay_target(&legacy, false).is_ok(), "under all a legacy draft is found by title");

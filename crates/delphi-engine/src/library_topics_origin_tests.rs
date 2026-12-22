@@ -38,6 +38,13 @@ pub(super) fn store_locked() {
 /// How many first-time creators reached the point between the absence check and the lock.
 static CREATORS_PAUSED: AtomicUsize = AtomicUsize::new(0);
 
+/// The manifest digest of a logged entry recomputed after a test changed it, so the refusal tested is the one after it.
+fn rehash(d: &mut Value) {
+    let items: Vec<String> = d["brief_items"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+    let origins = d["origin_records"].as_array().cloned().unwrap_or_default();
+    d["brief_manifest"] = json!(topic_origin::manifest_digest(&items, &origins, &d["brief_label"]));
+}
+
 pub(super) fn after_read() {
     AFTER_READ.with(|a| {
         if let Some(f) = a.borrow().as_ref() {
@@ -348,15 +355,14 @@ fn fallback_lead_carries_origin() {
 /// legacy entry falsely marked `private_brief: false` that carries a private-origin title is also rejected, before any validator call.
 #[test]
 fn replay_reads_origin() {
-    // The production decision as `Engine::pages_replay` takes it: `replay_target` first, and only an admitted entry reaches the validator.
+    // Every entry goes to the validator's dispatch (`replay_topic_draft`), whatever a caller decided first: the dispatch itself refuses
+    // (the red-team reads t_0163, t_0164 of 141-E2). `admitted` is the decision `replay_target` gives, for the message.
     fn decide_and_replay(l: &Library, d: &Value, g: &Gathered) -> (bool, usize) {
         let spy = pass();
         let admitted = l.replay_target(d, l.strips()).is_ok();
-        if admitted {
-            let t = crate::library::page_validate::TopicPage { gathered: g, hatnote: None, see_also: Vec::new() };
-            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-            let _ = rt.block_on(l.replay_topic_draft(d["topic"].as_str().unwrap_or(""), d["draft"].as_str().unwrap_or(""), &spy, &TokenLedger::new(1_000_000), &t));
-        }
+        let t = crate::library::page_validate::TopicPage { gathered: g, hatnote: None, see_also: Vec::new() };
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let _ = rt.block_on(l.replay_topic_draft(d, &spy, &TokenLedger::new(1_000_000), &t));
         (admitted, spy.0.load(SeqCst))
     }
     // the private origin: the record is out of the material, so only the origin makes the brief private
@@ -399,11 +405,21 @@ fn replay_reads_origin() {
     // a brief that held a labelled item is refused, whatever the bit says
     let mut held = control.clone();
     held["brief_items"] = json!([format!("research/topics/{}", f.topic.id)]);
-    assert_eq!(decide_and_replay(&l, &held, &g), (false, 0), "the brief's own items are read again");
+    assert!(l.replay_target(&held, true).unwrap_err().contains("not whole"), "a manifest changed after it was logged is refused");
+    rehash(&mut held);
+    assert!(l.replay_target(&held, true).unwrap_err().contains("is labelled"), "the brief's own items are read again");
+    assert_eq!(decide_and_replay(&l, &held, &g), (false, 0), "and the dispatch makes no validator call");
     // a topic title the writer was shown, from a labelled origin, and an entry that does not name its origin records
     let mut shown = control.clone();
     shown["origin_records"].as_array_mut().unwrap().push(json!(f.origin()));
+    rehash(&mut shown);
     assert!(l.replay_target(&shown, true).unwrap_err().contains("is labelled"), "a labelled navigation origin is refused");
+    assert_eq!(decide_and_replay(&l, &shown, &g), (false, 0), "and the dispatch makes no validator call");
+    // a manifest that lost an origin record of a title it showed (a partial manifest) is refused
+    let mut partial = shown.clone();
+    partial["origin_records"].as_array_mut().unwrap().pop();
+    assert!(l.replay_target(&partial, true).unwrap_err().contains("not whole"), "a partial manifest is refused");
+    assert_eq!(decide_and_replay(&l, &partial, &g), (false, 0));
     let mut unnamed = control.clone();
     unnamed.as_object_mut().unwrap().remove("origin_records");
     assert_eq!(decide_and_replay(&l, &unnamed, &g), (false, 0), "an entry with no origin records is refused");
@@ -760,35 +776,134 @@ fn label_captured_with_brief() {
 /// first use, B never resolved; a mark added to B's origin label masks A on its next use. A renamed (new slug, question kept) still
 /// resolves B's marks. A missing or corrupt dependency is every mark. A resolution during which one item is raised and another lowered
 /// starts again and never returns a label without the raised mark.
-/// AC-141-E2-2 (the red-team read t_0159): a resolution that overlaps a lowering never reads it as stable. While a lowering is in
-/// progress the epoch is odd and no resolution returns an unmarked label from it; it waits for the lowering's end and then reads the
-/// lowered state; a lowering that stopped part way is settled by the next reader.
+/// AC-141-E2-2 (the red-team reads t_0159, t_0164): a resolution that overlaps a lowering never reads it as stable. A real lowering
+/// (an item's `personal` cleared) is held after its record is written and before its epoch is even again; a resolution started then
+/// is seen to wait (it starts over at least once while the lowering is held) and, once the lowering ends, reads the lowered state. A
+/// lowering that stopped part way is settled by the next reader.
 #[test]
 fn lowering_in_progress_is_never_read_as_stable() {
+    use std::sync::mpsc::channel;
     let f = fx(false);
     let l = f.lib(All);
-    let id = record(&l, &f.ws, "inprog", &[], &Label::none(), &[]);
-    let before = topic_origin::resolve(&l, Some(&f.ws), Some(&id));
-    assert!(before.is_empty(), "an origin of no items is unmarked: {:?}", before.names());
-    let epoch_file = crate::handling::dir(&f.ws).join("lowering-epoch");
-    let held = crate::handling::begin_lowering(&epoch_file).unwrap();
-    assert!(topic_origin::epoch(&l, Some(&f.ws)).is_none(), "odd while the lowering runs");
-    let (home, ws, id2) = (f.home.clone(), f.ws.clone(), id.clone());
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let l = Library::in_home(&home).with_workspace(&ws);
-        tx.send(topic_origin::resolve(&l, Some(&ws), Some(&id2))).unwrap();
+    let cid = public_material(&l, &f.home).claims[0]["id"].as_str().unwrap().to_string();
+    let (item, handled) = (format!("claim/{cid}"), crate::handling::claim_item(&cid));
+    // the record is made while the item is public, then the item is raised (not resolved, so nothing is written back to the record)
+    let id = record(&l, &f.ws, "inprog", std::slice::from_ref(&item), &Label::none(), &[]);
+    assert!(topic_origin::items_label(&l, Some(&f.ws), std::slice::from_ref(&item)).is_empty(), "public at first");
+    handling(&f).operator_set(&handled, crate::handling::Trait::Personal).unwrap();
+    assert!(topic_origin::items_label(&l, Some(&f.ws), std::slice::from_ref(&item)).has(Mark::Personal), "marked before the lowering");
+    // the lowering: written, then held odd until `go`
+    let (written_tx, written_rx) = channel::<()>();
+    let (go_tx, go_rx) = channel::<()>();
+    let (home, ws, it) = (f.home.clone(), f.ws.clone(), handled.clone());
+    let lowerer = std::thread::spawn(move || {
+        let go_rx = std::sync::Mutex::new(go_rx);
+        crate::handling::LOWERED_WRITTEN.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move || {
+                written_tx.send(()).unwrap();
+                go_rx.lock().unwrap().recv_timeout(std::time::Duration::from_secs(60)).unwrap();
+            }))
+        });
+        crate::handling::Handling::of(&ws, &home).operator_clear(&it, crate::handling::Trait::Personal).unwrap();
     });
-    std::thread::sleep(std::time::Duration::from_millis(150));
-    assert!(rx.try_recv().is_err(), "no resolution returns while the lowering is in progress");
-    held.end().unwrap();
-    let got = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
-    assert_eq!(got.names(), before.names(), "after the end it reads the state as it is, as before the lowering began");
+    written_rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the lowering wrote its record");
+    assert!(topic_origin::epoch(&l, Some(&f.ws)).is_none(), "odd while the lowering is held");
+    // a resolution started now: it says when it starts over
+    let (waited_tx, waited_rx) = channel::<()>();
+    let (done_tx, done_rx) = channel();
+    let (home, ws, id2) = (f.home.clone(), f.ws.clone(), id.clone());
+    std::thread::spawn(move || {
+        topic_origin::ON_SETTLE_WAIT.with(|h| *h.borrow_mut() = Some(Box::new(move || {
+            let _ = waited_tx.send(());
+        })));
+        let l = Library::in_home(&home).with_workspace(&ws);
+        done_tx.send(topic_origin::resolve(&l, Some(&ws), Some(&id2))).unwrap();
+    });
+    waited_rx.recv_timeout(std::time::Duration::from_secs(60)).expect("the resolution met the lowering in progress and started over");
+    assert!(done_rx.try_recv().is_err(), "and has not returned while it is held");
+    go_tx.send(()).unwrap();
+    lowerer.join().unwrap();
+    let got = done_rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
+    assert!(!got.has(Mark::Personal), "after the end it reads the lowered item, not a mix: {:?}", got.names());
     assert!(topic_origin::epoch(&l, Some(&f.ws)).is_some(), "even again");
     // one that stopped part way (dropped without its end) is settled by the next reader, never left odd
+    let epoch_file = crate::handling::dir(&f.ws).join("lowering-epoch");
     drop(crate::handling::begin_lowering(&epoch_file).unwrap());
     assert!(topic_origin::epoch(&l, Some(&f.ws)).is_none(), "read as in progress once");
     assert!(topic_origin::epoch(&l, Some(&f.ws)).is_some(), "then settled");
+}
+
+/// The red-team reads t_0162, t_0163 of 141-E2 (§10 item 4): each title a page may copy is matched to its own binding by slug. A
+/// binding missing for one linked topic, two bindings of one slug standing in for two titles, a binding whose record was made for
+/// another topic, and a binding not of its form each make the page every mark; the matched bindings leave a public page public.
+#[test]
+fn link_bindings_match_each_title() {
+    let f = fx(false);
+    let l = f.lib(All);
+    rebuild(&l, &f, &Keeps::new());
+    let b = l.topic_create("Harbour gauges", Origin::Operator, 1).unwrap().slug;
+    let c = l.topic_create("Harbour lanterns", Origin::Operator, 1).unwrap().slug;
+    let origin_of = |s: &str| l.topic_side(s).unwrap()[topic_origin::SIDE_KEY].as_str().unwrap().to_string();
+    let (ob, oc) = (origin_of(&b), origin_of(&c));
+    let mut side = l.topic_side(&f.slug).unwrap();
+    side[topic_origin::SIDE_KEY] = json!(record(&l, &f.ws, &f.slug, &[], &Label::none(), &[]));
+    side["links"] = json!([b, c]);
+    let page = |side: &Value| crate::label::Labeller::new(Some(&l), Some(&f.ws)).page(side).0;
+    let every = |x: &Label| x.marks().len() == Label::every("x").marks().len();
+    side[topic_origin::LINKS_KEY] = json!([{"slug": b, "origin": ob}, {"slug": c, "origin": oc}]);
+    assert!(page(&side).is_empty(), "each title bound to its own record: public: {:?}", page(&side).names());
+    side[topic_origin::LINKS_KEY] = json!([{"slug": b, "origin": ob}, {"slug": b, "origin": ob}]);
+    assert!(every(&page(&side)), "two bindings of one slug do not bind the other title");
+    side[topic_origin::LINKS_KEY] = json!([{"slug": b, "origin": ob}, {"slug": c, "origin": ob}]);
+    assert!(every(&page(&side)), "a binding whose record was made for another topic");
+    side[topic_origin::LINKS_KEY] = json!([{"slug": b, "origin": ob}]);
+    assert!(every(&page(&side)), "a linked title with no binding");
+    side[topic_origin::LINKS_KEY] = json!([ob, oc]);
+    assert!(every(&page(&side)), "a binding not of its form (the count-only form)");
+    side[topic_origin::LINKS_KEY] = Value::Null;
+    assert!(every(&page(&side)), "links with no bindings at all");
+}
+
+/// The red-team read t_0162 of 141-E2 (§11 item 6): a retitle planned, then overtaken by an operator's rename that kept the slug,
+/// is not applied over the rename.
+#[test]
+fn a_stale_retitle_plan_is_not_applied() {
+    let f = fx(false);
+    let l = f.lib(All);
+    // the topic's title is code's (derived): the plan would replace it
+    let mut side = l.topic_side(&f.slug).unwrap();
+    side["title_source"] = json!(TitleSource::Derived.as_str());
+    side["title"] = json!("Quay keeper logs");
+    l.write_topic_side(&f.slug, &side).unwrap();
+    let planned = l.topic_retitle(&f.ws, false);
+    let p = planned.iter().find(|p| p.slug == f.slug).cloned().expect("a plan for the topic");
+    // the operator renames it meanwhile, keeping its slug
+    let mut side = l.topic_side(&f.slug).unwrap();
+    side["title"] = json!("The operator's title");
+    side["title_source"] = json!(TitleSource::Operator.as_str());
+    l.write_topic_side(&f.slug, &side).unwrap();
+    let e = l.topic_retitle_one(&p).unwrap_err();
+    assert!(e.contains("changed since the retitle was planned"), "{e}");
+    assert_eq!(l.topic_side(&f.slug).unwrap()["title"], "The operator's title", "the rename stands");
+}
+
+/// The red-team read t_0162 of 141-E2 (§11 item 6): a topic that moves through a vacant slug and on keeps it reserved; a creator
+/// that found the slug vacant before the move does not publish there, and takes the next free slug.
+#[test]
+fn a_slug_moved_through_is_not_taken_by_a_creator() {
+    let f = fx(false);
+    let l = f.lib(All);
+    let moving = l.topic_create("Harbour gauges", Origin::Operator, 1).unwrap().slug;
+    // the move into `quay-ledger` and on, as a rename publishes it
+    let side = l.topic_side(&moving).unwrap();
+    l.write_topic_side_new("quay-ledger", &side).unwrap();
+    std::fs::remove_file(l.root().join("pages").join("quay-ledger.json")).ok();
+    assert!(l.topic_side("quay-ledger").is_none(), "the slug is vacant again");
+    // a creator for that slug now
+    let e = l.topic_create("Quay ledger", Origin::Operator, 2).unwrap();
+    assert_ne!(e.slug, "quay-ledger", "the reserved slug is not taken: {}", e.slug);
+    // the moving topic may come back to it
+    assert!(l.write_topic_side_new("quay-ledger", &side).is_ok(), "its own reservation lets it back");
 }
 
 #[test]
@@ -887,6 +1002,10 @@ fn replay_uses_captured_labels() {
     assert!(why.contains("brief, its title's origin or a topic title it showed is labelled"), "rejected for the captured label: {why}");
     let mut stripped = entry.clone();
     stripped["brief_label"] = json!({"marks": []});
+    assert!(deny.replay_target(&stripped, true).unwrap_err().contains("manifest"), "a label not logged with the manifest is refused");
+    let origins = stripped["origin_records"].as_array().unwrap().clone();
+    let items: Vec<String> = stripped["brief_items"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+    stripped["brief_manifest"] = json!(topic_origin::manifest_digest(&items, &origins, &stripped["brief_label"]));
     assert!(deny.replay_target(&stripped, true).is_ok(), "the captured label is the only reason: {:?}", deny.replay_target(&stripped, true));
 
     // replaced after the log: logged while private, lowered afterwards

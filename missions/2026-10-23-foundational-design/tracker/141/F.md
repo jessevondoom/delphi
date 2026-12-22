@@ -152,3 +152,14 @@ Built against `specs/141` §10 (approved, revision 1e), which replaces the per-p
 - Seed rows 2-4 reached only through a private followed record are private spans.
 - Tests: the publication race now meets at a barrier after each publication holds its own topic lock; creators finish within a bounded wait; the missing-dependency case uses a fresh child; the private index export is checked by vector key.
 - Accepted as recorded, not changed: a missing workspace config means `all` at start retrieval (the shipped default); `topic_create`/`topic_create_titled` with a research origin read its label when called (their production caller, `topics_from_research`, passes the label from its own read; the others are tests); AC-11's two-family request test is not run; replay and unit judging are tested at `replay_target` and through the page tests, not through a validator spy on the idle loop.
+
+### Operator decision 2026-12-22: four fixes and test gaps, one scoped read
+
+Operator, verbatim (relayed by the coordinator): "send 1405 back for the four fixes and test gaps with one scoped read; if new design problems appear, ship deny and allow as not yet guaranteed in 0.7.6".
+
+- Link bindings are matched to each title by slug (`{"slug", "origin"}`); a linked topic with no binding of its slug, a binding whose record was made for another topic, or a binding not of that form is every mark. Test `link_bindings_match_each_title`.
+- Replay is refused at the validator's dispatch (`replay_topic_draft` takes the logged entry and runs `replay_target` itself); the log holds a digest of the brief's manifest (items, origin records, labels) and an entry whose manifest is not whole is refused. Tests `replay_reads_origin` (now through the dispatch, with partial and changed manifests), `replay_uses_captured_labels`.
+- A retitle plan carries the title, origin record and title source it was planned from, and is applied only if the topic still has them, checked under the topic's lock. Test `a_stale_retitle_plan_is_not_applied`.
+- A slug is reserved for good by the first topic to publish at it (`topic-origins/slug-reservations/<slug>`, made `create_new`, by creators and moves alike); a creator that finds it reserved by another topic takes the next free slug. Test `a_slug_moved_through_is_not_taken_by_a_creator`.
+- Test gaps: `lowering_in_progress_is_never_read_as_stable` now holds a real lowering after its write and before its end and waits for the resolver to start over (hooks, no sleeps); the idle pass's loop is `page_validate::first_judged`, tested with `mark_units` as the dispatch (a page refused after gathering, then a public one judged); AC-11 captures the writer's request for a same-family and a foreign route under `all`, `allow` and `deny`.
+- Not fixed, by §11 item 3: the policy can tighten between the last recheck and the send; a send is judged once, at send time.

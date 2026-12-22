@@ -263,6 +263,10 @@ pub struct Retitle {
     pub source: TitleSource,
     /// Another topic has `new_slug`, or would take it: printed, and `--apply` leaves it as it is.
     pub collision: bool,
+    /// The topic's origin record and title source when the plan was made: `--apply` writes the plan only if the topic still has them
+    /// and its title is still `title` (the red-team read t_0162 of 141-E2).
+    pub origin_record: Option<String>,
+    pub title_source: String,
 }
 
 impl Retitle {
@@ -864,6 +868,9 @@ impl Library {
     /// comes second finds the record there (`Err` with [`TAKEN`]) and is not lost (`specs/141` §11 item 6).
     pub(crate) fn write_topic_side_new(&self, slug: &str, v: &Value) -> Result<(), String> {
         self.ensure().map_err(|e| e.to_string())?;
+        // The slug is reserved for this topic first, for good: a topic that moves through a vacant slug and on keeps it (its alias),
+        // and a creator that took the slug's lock meanwhile finds the reservation, not a vacant slug (the red-team read t_0162).
+        self.reserve_slug(slug, &crate::topic_origin::key_of(v))?;
         let path = self.topic_side_path(slug);
         let tmp = path.with_extension(format!("json.new-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')', ' '], ""));
         std::fs::write(&tmp, serde_json::to_vec_pretty(v).unwrap_or_default()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
@@ -873,6 +880,39 @@ impl Library {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!("{TAKEN}: `{slug}`")),
             Err(e) => Err(format!("{}: {}", path.display(), e)),
+        }
+    }
+
+    /// The file that reserves `slug` for one topic (by its key, [`crate::topic_origin::key_of`]): made once, never removed.
+    fn slug_reservation(&self, slug: &str) -> PathBuf {
+        self.root().join(crate::topic_origin::DIR).join("slug-reservations").join(slug)
+    }
+
+    /// Whether `slug` is reserved for a topic other than the one keyed `key`.
+    fn slug_reserved_by_other(&self, slug: &str, key: &str) -> bool {
+        std::fs::read_to_string(self.slug_reservation(slug)).is_ok_and(|k| k.trim() != key)
+    }
+
+    /// Reserve `slug` for the topic keyed `key` (`specs/141` §11 item 6): made with `create_new`, so of two topics that want it one
+    /// gets it; `Err` with [`TAKEN`] when another topic has it.
+    fn reserve_slug(&self, slug: &str, key: &str) -> Result<(), String> {
+        let p = self.slug_reservation(slug);
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+            Ok(mut f) => {
+                use std::io::Write;
+                f.write_all(key.as_bytes()).map_err(|e| e.to_string())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if self.slug_reserved_by_other(slug, key) {
+                    Err(format!("{TAKEN}: `{slug}` is reserved for another topic"))
+                } else {
+                    Ok(())
+                }
+            }
+            Err(e) => Err(format!("{}: {}", p.display(), e)),
         }
     }
 
@@ -938,8 +978,14 @@ impl Library {
             let side = json!({"kind": KIND, "status": "generated", "slug": slug, "title": title, "title_source": source.as_str(), "query": query, "origin": origin.to_json(), "research_topics": research, "created": now, "built": null, "version": 0, "material": [], "cited": [], crate::topic_origin::TOPIC_KEY: slug, crate::topic_origin::SIDE_KEY: origin_id});
             match self.write_topic_side_new(&slug, &side) {
                 Ok(()) => {}
-                // A topic moved to this slug by a rename meanwhile: follow it.
-                Err(e) if e.starts_with(TAKEN) => continue,
+                // A topic moved to this slug by a rename meanwhile: follow it. One that holds it only by its reservation (it moved
+                // through it, or is moving to it now): the next free slug.
+                Err(e) if e.starts_with(TAKEN) => {
+                    if self.topic_side(&slug).is_none() {
+                        slug = self.free_slug(&slug)?;
+                    }
+                    continue;
+                }
                 Err(e) => return Err(e),
             }
             self.log("topic_created", json!({"slug": slug, "origin": origin.to_json()}));
@@ -1099,12 +1145,18 @@ impl Library {
     /// One retitle of [`Library::topics_retitle`]: the question is kept, so the new origin record has the old one's items (read again)
     /// and the old record as a dependency, or as `slug_from` when the slug is kept; it is written first, then the title, slug and
     /// origin record id in one write (`specs/141` §11 item 6).
-    fn topic_retitle_one(&self, slug: &str, title: &str, source: TitleSource) -> Result<TopicEntry, String> {
-        self.ensure_origin(slug)?;
+    fn topic_retitle_one(&self, p: &Retitle) -> Result<TopicEntry, String> {
+        let (slug, title, source) = (p.slug.as_str(), p.new_title.as_str(), p.source);
         let side = self.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
         let key = crate::topic_origin::key_of(&side);
         let _g = crate::topic_origin::lock(self, &key)?;
         let side = self.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
+        // The plan holds only for the topic as it was planned from: a title, an origin or a title source changed since (an operator's
+        // rename that kept the slug, say) is left as it is now, and the plan is not applied over it.
+        let still = side["title"].as_str() == Some(p.title.as_str()) && side[crate::topic_origin::SIDE_KEY].as_str() == p.origin_record.as_deref() && side["title_source"].as_str().unwrap_or("") == p.title_source && TitleSource::of(&side).replaceable();
+        if !still {
+            return Err(format!("refused: the topic `{slug}` changed since the retitle was planned; run it again"));
+        }
         let clipped = clip_title(title);
         let keeps = self.topic_has_writers_page(slug, &side) || slug_for(&clipped) == slug;
         let old = side[crate::topic_origin::SIDE_KEY].as_str().map(String::from);
@@ -1145,7 +1197,7 @@ impl Library {
                 let tail = format!("-{}", n);
                 format!("{}{}", base.chars().take(MAX_SLUG - tail.len()).collect::<String>().trim_end_matches('-'), tail)
             })
-            .find(|s| valid_slug(s) && self.topic_side(s).is_none() && self.alias_owner(s).is_none())
+            .find(|s| valid_slug(s) && self.topic_side(s).is_none() && self.alias_owner(s).is_none() && !self.slug_reservation(s).exists())
             .ok_or_else(|| format!("no free slug for `{}`", base))
     }
 
@@ -1189,7 +1241,7 @@ impl Library {
                 continue;
             }
             let new_slug = if self.topic_has_writers_page(slug, side) { slug.clone() } else { slug_for(&title) };
-            plan.push(Retitle { slug: slug.clone(), new_slug, title: current.to_string(), new_title: title, source, collision: false });
+            plan.push(Retitle { slug: slug.clone(), new_slug, title: current.to_string(), new_title: title, source, collision: false, origin_record: side[crate::topic_origin::SIDE_KEY].as_str().map(String::from), title_source: side["title_source"].as_str().unwrap_or("").to_string() });
         }
         let existing: BTreeSet<&str> = sides.iter().map(|(s, _)| s.as_str()).collect();
         // An old slug of another topic is taken too; a topic's own old slug is its to take back.
@@ -1201,7 +1253,7 @@ impl Library {
         }
         if apply {
             for p in plan.iter().filter(|p| !p.collision) {
-                if let Err(e) = self.topic_retitle_one(&p.slug, &p.new_title, p.source) {
+                if let Err(e) = self.topic_retitle_one(p) {
                     self.log("topic_retitle_failed", json!({"slug": p.slug, "error": e}));
                 }
             }
@@ -2234,6 +2286,8 @@ impl Library {
         if let Some(o) = side.as_object_mut() {
             o.remove(crate::topic_origin::PAGE_KEY);
         }
+        // One binding for each other topic whose title the page may copy, by its slug: `{"slug", "origin"}` (the red-team reads t_0162,
+        // t_0163 of 141-E2: a binding is matched to its title, never counted).
         let mut linked: Vec<Value> = Vec::new();
         for l in side["links"].as_array().cloned().unwrap_or_default().iter().filter_map(Value::as_str) {
             if l == slug {
@@ -2245,11 +2299,11 @@ impl Library {
                 Some(o) => o,
                 None => self.topic_resolve(l).and_then(|s| self.topic_side(&s)).and_then(|v| v[crate::topic_origin::SIDE_KEY].as_str().map(String::from)),
             };
-            linked.push(id.map(Value::from).unwrap_or(Value::Null));
+            linked.push(json!({"slug": l, "origin": id}));
         }
         // Every title the hatnote and "See also" may copy, linked or not.
-        for (_, o) in &g.nav_origins {
-            linked.push(o.clone().map(Value::from).unwrap_or(Value::Null));
+        for (s, o) in &g.nav_origins {
+            linked.push(json!({"slug": s, "origin": o}));
         }
         side[crate::topic_origin::LINKS_KEY] = json!(linked);
         let parts = sections_json(page_meta::strip(&md));
