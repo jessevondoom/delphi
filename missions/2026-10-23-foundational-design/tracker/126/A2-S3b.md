@@ -23,6 +23,7 @@ Slice contract (criteria to tests), all in `engine::tests::safeshell_boundary` u
 | AC-A3-E4-3 `sandbox_refuses_governed_links` | `ac_a3_e4_3_sandbox_refuses_governed_links` | macOS seatbelt |
 | AC-A3-E5-1 `no_safeshell_off_6a` | `ac_a3_e5_1_no_safeshell_off_6a` (no sandbox, skipped setup; positive control: approved, the fixture runs), `ac_a3_e5_1_no_safeshell_off_6a_sandbox` (bubblewrap as it is; on seatbelt a forced setup failure), `ac_a3_e5_1_a_granted_line_is_still_taint_checked` | all; bubblewrap in the Linux sandbox job |
 | AC-A3-E5-2 `setup_result_decides_6a` | `ac_a3_e5_2_setup_result_decides_6a` (skipped and failed setup with the tool on disk; the executor makes no 6a plan without a result), `ac_a3_e5_2_a_failed_denied_or_timed_out_6a_launch_does_not_fall_back_sandbox` (a profile that fails to apply, a launch the sandbox denies, a timeout) | all; the launch cases on seatbelt |
+| t_0173 P1 fixes (§20.3, §19 inventory) | `exec::tests::six_a_fails_closed_when_the_home_cannot_be_found`, `exec::tests::the_ownership_walk_fails_on_an_error_other_than_not_found` | all |
 | AC-A3-E1-10 | `shellsafe::tests::safeshell_classes_exclude_governed_writes` and the four tests beside it | all |
 | Withdrawn by §21 | AC-A3-E3-2, AC-A3-E3-3, AC-A3-E3-4, AC-A3-E4-1, AC-A3-E4-2, AC-A3-E4-4: their tests are removed with the code | n/a |
 

@@ -523,6 +523,9 @@ pub struct ExecEnv {
     /// Test only: every launch's sandbox setup is skipped, as when a sandbox tool on disk could not be set up.
     #[cfg(test)]
     pub(crate) skip_setup: std::sync::atomic::AtomicBool,
+    /// Test only: how many processes a worktree launch started (every path to a launch goes through `run_cmd`).
+    #[cfg(test)]
+    pub(crate) launches: std::sync::atomic::AtomicUsize,
 }
 
 #[cfg(test)]
@@ -642,7 +645,7 @@ const INVESTIGATION_DENY: [&str; 7] = ["git push*", "git fetch*", "git pull*", "
 impl ExecEnv {
     /// `ws_dir` is the workspace home; worktrees live in `<ws>/worktrees`, scratch space in `<ws>/scratch`.
     pub fn new(ws_dir: &Path, cfg: ExecConfig, sandbox: Option<Sandbox>) -> ExecEnv {
-        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] kernel_hook: Mutex::new(None), #[cfg(test)] skip_setup: Default::default() }
+        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] kernel_hook: Mutex::new(None), #[cfg(test)] skip_setup: Default::default(), #[cfg(test)] launches: Default::default() }
     }
 
     /// Give this environment the home's taint (once): a command it runs outside the sandbox then records it first.
@@ -958,12 +961,18 @@ impl ExecEnv {
         }
         v.push(DenyWrite::Subpath(ws.join("local/ratified.lock")));
         v.push(DenyWrite::Subpath(ws.join("local/ratified")));
-        // The home is the directory that holds `workspaces/<name>`.
-        if let Some(home) = ws.parent().filter(|p| p.file_name().is_some_and(|n| n == "workspaces")).and_then(Path::parent) {
+        if let Some(home) = self.home_dir() {
             v.push(DenyWrite::Subpath(home.join("operator/ratified.lock")));
             v.push(DenyWrite::Subpath(home.join("operator/ratified")));
         }
         v
+    }
+
+    /// The home: the directory that holds `workspaces/<name>`, where the operator's trust-root state lives. `None` when this workspace
+    /// is not laid out that way, and then no launch is 6a (the inventory would lack the home's entries).
+    fn home_dir(&self) -> Option<PathBuf> {
+        let ws = self.scratch_root.parent()?;
+        ws.parent().filter(|p| p.file_name().is_some_and(|n| n == "workspaces")).and_then(Path::parent).map(Path::to_path_buf)
     }
 
     /// Rule 6a: why this launch's profile does not qualify, or `None` when it does. It qualifies when the backend is one whose profile
@@ -977,6 +986,9 @@ impl ExecEnv {
         }
         if spec.network != Network::Off {
             return Some("the profile's network is not off".into());
+        }
+        if self.home_dir().is_none() {
+            return Some("the home that holds the operator's trust-root state cannot be found, so the inventory is incomplete".into());
         }
         let inventory = self.protected_inventory();
         if inventory.is_empty() {
@@ -1111,6 +1123,8 @@ impl ExecEnv {
     }
 
     fn run_cmd(&self, wt: &Worktree, mut cmd: std::process::Command, sandboxed: bool, program: &str, timeout: Option<Duration>) -> Result<CommandReport, ExecError> {
+        #[cfg(test)]
+        self.launches.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let scratch = self.scratch_for(&wt.key);
         cmd.current_dir(&wt.path);
         // Without the sandbox nothing stops a command writing hooks into the project's .git: watch for it.
@@ -1165,11 +1179,16 @@ pub fn governed_owners_ok(inventory: &[delphi_sandbox::DenyWrite], wt: &Path) ->
     // Every component from `/`, each link resolved hop by hop (its target walked from where it points), so every directory the
     // resolution passes through is checked. A component that does not exist yet ends the walk; any other error fails.
     let ancestors = |p: &Path| -> Result<(), String> {
+        // Only a component that is not there yet moves the walk up; any other error fails the check.
         let mut existing = p.to_path_buf();
-        while std::fs::symlink_metadata(&existing).is_err() {
-            match existing.parent() {
-                Some(up) => existing = up.to_path_buf(),
-                None => return Ok(()),
+        loop {
+            match std::fs::symlink_metadata(&existing) {
+                Ok(_) => break,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => match existing.parent() {
+                    Some(up) => existing = up.to_path_buf(),
+                    None => return Ok(()),
+                },
+                Err(e) => return Err(format!("`{}`: {e}", existing.display())),
             }
         }
         resolve_hops(&existing, &check).map(|_| ())
@@ -1197,6 +1216,8 @@ pub fn governed_owners_ok(inventory: &[delphi_sandbox::DenyWrite], wt: &Path) ->
         }
         Ok(())
     }
+    // The worktree itself must be there and pass: it is where the line runs.
+    std::fs::symlink_metadata(wt).map_err(|e| format!("the worktree `{}`: {e}", wt.display()))?;
     ancestors(wt)?;
     for e in inventory {
         match e {
@@ -1669,5 +1690,61 @@ pub(crate) mod tests {
         // An ordinary command leaves the guard silent.
         let r = f.env.run(&wt, &argv(&["/bin/sh", "-c", "echo fine > ok.txt"]), None).unwrap();
         assert!(r.tampered.is_empty() && r.outcome.success());
+    }
+
+    /// `specs/126` §19 and §20.3 (t_0173 P1): a workspace that is not `<home>/workspaces/<name>` has no home to take the operator's
+    /// trust-root entries from, so its inventory would be incomplete: no launch is 6a there, whatever the backend.
+    #[test]
+    fn six_a_fails_closed_when_the_home_cannot_be_found() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path().join("not-a-workspaces-dir/w");
+        fs::create_dir_all(&ws).unwrap();
+        let env = ExecEnv::new(&ws, ExecConfig { sandbox: SandboxMode::Required, ..ExecConfig::default() }, Sandbox::detect().ok());
+        assert!(env.home_dir().is_none());
+        let inventory = env.protected_inventory();
+        assert!(!inventory.iter().any(|e| matches!(e, delphi_sandbox::DenyWrite::Subpath(p) if p.ends_with("operator/ratified.lock"))), "no home, no operator entries");
+        let mut spec = SandboxSpec::new();
+        spec.network = Network::Off;
+        spec.deny_write.extend(inventory);
+        let why = env.not_6a(&ws, &spec).expect("never 6a");
+        if env.active_sandbox().is_some_and(|s| PROVEN_6A.contains(&(s.mode(), PROFILE_6A))) {
+            assert!(why.contains("home"), "the missing home is why: {why}");
+        }
+        // The same layout under `workspaces/` has a home.
+        let home = t.path().join("home");
+        fs::create_dir_all(home.join("workspaces/w")).unwrap();
+        let env = ExecEnv::new(&home.join("workspaces/w"), ExecConfig::default(), None);
+        assert_eq!(env.home_dir(), Some(home.clone()));
+    }
+
+    /// `specs/126` §20.3 (t_0173 P1): in the ownership check's walk above a governed path, only a component that does not exist moves the
+    /// walk up; any other error (here a directory the check cannot search) fails it, rather than passing on the ancestor it could read.
+    #[test]
+    fn the_ownership_walk_fails_on_an_error_other_than_not_found() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: `geteuid` has no preconditions.
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("SKIPPED: root can search a directory with mode 000");
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(t.path()).unwrap();
+        let wt = root.join("wt");
+        fs::create_dir_all(&wt).unwrap();
+        let locked = root.join("locked");
+        fs::create_dir_all(locked.join("ws/team/specs")).unwrap();
+        let entry = vec![delphi_sandbox::DenyWrite::Subpath(locked.join("ws/team/specs"))];
+        let open = governed_owners_ok(&entry, &wt);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let shut = governed_owners_ok(&entry, &wt);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        // The control: the same tree passes (or fails for a reason above `root`, outside this test) when it can be read.
+        if let Err(e) = &open {
+            assert!(!e.contains("locked"), "the readable tree passes its own check: {e}");
+        }
+        let e = shut.expect_err("an unsearchable ancestor fails the check");
+        assert!(e.contains("locked") && !e.contains("No such file"), "{e}");
+        // A worktree that cannot be read fails too.
+        assert!(governed_owners_ok(&[], &locked.join("missing")).is_err());
     }
 }

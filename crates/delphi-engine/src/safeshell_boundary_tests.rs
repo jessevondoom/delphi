@@ -99,29 +99,24 @@ fn set_mode(dir: &Path, mode: u32) {
     fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
 }
 
-/// An inert fixture: a locked directory whose `cat`, `ls` and `mark` are scripts that only leave a marker, put first on `PATH`, so a
-/// line that names them shows whether anything launched.
+/// An inert fixture: a locked directory whose `cat`, `ls` and `mark` are scripts that only leave a marker in the directory they run
+/// in (the worktree, writable under every route's profile), put first on `PATH`, so a line that names them shows whether it launched.
 struct Inert {
     dir: tempfile::TempDir,
-    out: tempfile::TempDir,
 }
 
 impl Inert {
     fn new() -> Inert {
-        let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let marker = fs::canonicalize(out.path()).unwrap().join("MARKER");
+        let dir = tempfile::tempdir().unwrap();
         for name in ["cat", "ls", "mark"] {
-            fs::write(dir.path().join(name), format!("#!/bin/sh\necho ran-{name} >> '{}'\n", marker.display())).unwrap();
+            fs::write(dir.path().join(name), format!("#!/bin/sh\necho ran-{name} >> E5MARKER\n")).unwrap();
             set_mode(&dir.path().join(name), 0o555);
         }
         set_mode(dir.path(), 0o555);
-        Inert { dir, out }
+        Inert { dir }
     }
     fn path(&self) -> PathBuf {
         fs::canonicalize(self.dir.path()).unwrap()
-    }
-    fn ran(&self) -> bool {
-        self.out.path().join("MARKER").exists()
     }
 }
 
@@ -129,6 +124,11 @@ impl Drop for Inert {
     fn drop(&mut self) {
         set_mode(self.dir.path(), 0o755);
     }
+}
+
+/// Whether the inert fixture ran in any of `f`'s worktrees.
+fn ran(f: &Fx) -> bool {
+    fs::read_dir(f.root.join("workspaces/w/worktrees")).map(|d| d.flatten().any(|e| e.path().join("E5MARKER").exists())).unwrap_or(false)
 }
 
 /// How a route of AC-A3-E5-1 is set up on a fresh fixture: its sandbox mode, and what is done to the executor before the task.
@@ -170,6 +170,8 @@ fn setup_of(f: &Fx, id: &str) -> Option<Value> {
 
 /// AC-A3-E5-1 on one route, in `shell-auto` and in `mission-auto`: `ls src` and `cat README.md` each ask as `UnsandboxedExec` before
 /// launch, and the inert fixture they name has not run when the card is up or after it is denied; a Hard line gets the Red card.
+/// In these two modes the broker passes a `SafeShell` action with no card (`approval.rs`, `Mode::ShellAuto | Mode::MissionAuto`), so a
+/// card at all shows the action was classified `UnsandboxedExec`; the card's payload says so too.
 async fn no_safeshell_off_6a_on(route: Route) {
     let fix = Inert::new();
     for mode in [Mode::ShellAuto, Mode::MissionAuto] {
@@ -177,10 +179,15 @@ async fn no_safeshell_off_6a_on(route: Route) {
         f.engine.broker.set_mode(mode);
         script(&f, vec![Step::tool("c1", "shell", json!({"command": "ls src"})), Step::tool("c2", "shell", json!({"command": "cat README.md"})), Step::tool("c3", "shell", json!({"command": "rm -rf /"})), Step::text("done")], |_| {});
         let (out, cards) = drive(&f, spawn_task(&f), |c| {
-            assert!(!fix.ran(), "{route:?} {mode:?}: nothing launched before the answer to `{}`", c.summary);
+            assert!(!ran(&f), "{route:?} {mode:?}: nothing launched before the answer to `{}`", c.summary);
             deny(c)
         })
         .await;
+        let recorded = match route {
+            Route::NoSandbox | Route::SetupSkipped => "no-sandbox",
+            Route::SetupFails => "failed",
+            Route::Backend => "not-qualified",
+        };
         assert_eq!(out.unwrap().status, Status::Done);
         let shown = cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>();
         assert_eq!(cards.len(), 3, "{route:?} {mode:?}: every line asked: {shown:?}");
@@ -190,12 +197,13 @@ async fn no_safeshell_off_6a_on(route: Route) {
             assert_eq!((p["danger"].as_str(), p["class"].as_str(), p["boundary"].as_str(), c.tier), (Some("caution"), Some("safe"), Some("6b"), ApprovalTier::Amber), "{route:?} {mode:?}: an UnsandboxedExec card for a SafeShell-class line: {p}");
             assert!(p["why"].as_str().unwrap_or_default().contains("no line is SafeShell"), "{p}");
             assert!(intent(&f, id).is_none(), "{route:?} {mode:?}: `{cmd}` was denied and never started");
-            assert_ne!(setup_of(&f, id).expect("a setup result is recorded")["result"], "ready", "{route:?}: not 6a");
+            assert_eq!(setup_of(&f, id).expect("a setup result is recorded")["result"], recorded, "{route:?}: the setup result that made it not 6a");
         }
         let hard = cards.iter().find(|c| c.payload["command"] == json!("rm -rf /")).expect("the Hard line asks");
         assert_eq!((hard.tier, hard.payload["danger"].as_str()), (ApprovalTier::Red, Some("hard")), "{route:?} {mode:?}: the Red card");
         assert!(intent(&f, "c3").is_none());
-        assert!(!fix.ran(), "{route:?} {mode:?}: the fixture never ran");
+        assert!(!ran(&f), "{route:?} {mode:?}: the fixture never ran");
+        assert_eq!(f.engine.exec.launches.load(std::sync::atomic::Ordering::SeqCst), 0, "{route:?} {mode:?}: no process started");
     }
 }
 
@@ -212,7 +220,7 @@ async fn ac_a3_e5_1_no_safeshell_off_6a() {
     let (out, cards) = drive(&f, spawn_task(&f), |_| Answer::Allow).await;
     assert_eq!(out.unwrap().status, Status::Done);
     assert_eq!(cards.len(), 1);
-    assert!(fix.ran(), "once approved the line runs, as on `main`");
+    assert!(ran(&f), "once approved the line runs, as on `main`");
     assert_eq!(intent(&f, "c1").expect("ran")["argv"][1], "-c", "through the shell, as on `main`");
 }
 
@@ -266,7 +274,7 @@ async fn ac_a3_e5_2_setup_result_decides_6a() {
         f.engine.broker.set_mode(Mode::MissionAuto);
         script(&f, vec![Step::tool("c1", "shell", json!({"command": "mark"})), Step::text("done")], |_| {});
         let (out, cards) = drive(&f, spawn_task(&f), |_| {
-            assert!(!fix.ran(), "{route:?}: nothing launched before the answer");
+            assert!(!ran(&f), "{route:?}: nothing launched before the answer");
             Answer::Deny { reason: "no".into() }
         })
         .await;
@@ -275,18 +283,21 @@ async fn ac_a3_e5_2_setup_result_decides_6a() {
         assert_eq!(s["result"], recorded, "{route:?}: {s} (a sandbox tool on disk: {on_disk})");
         assert_eq!(cards.len(), 1, "{route:?}: the line asks");
         assert_eq!(cards[0].payload["boundary"], "6b", "{route:?}");
-        assert!(intent(&f, "c1").is_none() && !fix.ran(), "{route:?}: nothing ran");
+        assert!(intent(&f, "c1").is_none() && !ran(&f), "{route:?}: nothing ran");
+        assert_eq!(f.engine.exec.launches.load(std::sync::atomic::Ordering::SeqCst), 0, "{route:?}: no process started");
     }
-    // The executor itself: with no setup result there is no 6a plan, whatever is on disk.
+    // The executor itself: a plan is 6a only when it is given a `Ready` result, which is the only one that carries a launcher, so a
+    // launch whose result is missing cannot be 6a; here the result says there is no sandbox, and the plan asks.
     let f = route_fixture(Route::SetupSkipped, &fix.path());
     let (wt, _) = f.engine.exec.ensure("e5-direct", &f.root.join("proj")).unwrap();
     assert!(matches!(f.engine.exec.setup_6a(&wt, "ls"), crate::exec::Setup6a::NoSandbox));
     assert!(matches!(f.engine.exec.shell_plan(&wt, "ls", crate::exec::Setup6a::NoSandbox), crate::exec::ShellPlan::Ask { safe: true, .. }));
 }
 
-/// AC-A3-E5-2, the launch: on a 6a decision, a profile that fails to apply at launch, a launch the sandbox denies, and one that times
-/// out each run nothing (the inert fixture is not touched) and are not retried outside the sandbox or anywhere else. Selected by the
-/// CI sandbox job; it needs a 6a backend (seatbelt).
+/// AC-A3-E5-2, the launch: on a 6a decision, a profile that fails to apply at launch, a launch the sandbox denies (it refuses to execute
+/// the shell, so nothing of the line starts), a launch whose payload the sandbox denies, and one that times out each run nothing (the
+/// inert fixture, reachable under the production profile as the success control shows, is not touched). Each starts exactly one process
+/// and none is retried, in the sandbox or out of it. Selected by the CI sandbox job; it needs a 6a backend (seatbelt).
 #[tokio::test]
 async fn ac_a3_e5_2_a_failed_denied_or_timed_out_6a_launch_does_not_fall_back_sandbox() {
     let fix = Inert::new();
@@ -301,26 +312,25 @@ async fn ac_a3_e5_2_a_failed_denied_or_timed_out_6a_launch_does_not_fall_back_sa
         Some(_) => {}
     }
     drop(probe);
-    // (what, the launcher used in place of the one built or None, the line, its timeout)
     let m = mark.display().to_string();
+    let shell = crate::exec::ExecEnv::shell_program();
     type Hook = Option<Box<dyn Fn(&str) -> std::process::Command + Send>>;
-    let bad_profile: Hook = Some(Box::new(|line: &str| {
-        let mut c = std::process::Command::new("/usr/bin/sandbox-exec");
-        c.args(["-p", "(version 1) (deny", crate::exec::ExecEnv::shell_program(), "-c", line]);
-        c
-    }));
-    let m2 = m.clone();
-    let denies_exec: Hook = Some(Box::new(move |line: &str| {
-        let mut c = std::process::Command::new("/usr/bin/sandbox-exec");
-        c.args(["-p", &format!("(version 1) (allow default) (deny process-exec (literal \"{m2}\"))"), crate::exec::ExecEnv::shell_program(), "-c", line]);
-        c
-    }));
-    let cases: Vec<(&str, Hook, String, Option<u64>)> = vec![
-        ("a profile that fails to apply", bad_profile, m.clone(), None),
-        ("a launch the sandbox denies", denies_exec, m.clone(), None),
-        ("a launch that times out", None, format!("sleep 3; {m}"), Some(1)),
+    let sbx = |profile: String| -> Hook {
+        Some(Box::new(move |line: &str| {
+            let mut c = std::process::Command::new("/usr/bin/sandbox-exec");
+            c.args(["-p", &profile, shell, "-c", line]);
+            c
+        }))
+    };
+    // (what, the launcher used in place of the one built (None: the production one), the line, its timeout, text the result must hold)
+    let cases: Vec<(&str, Hook, String, Option<u64>, &str)> = vec![
+        ("the success control", None, m.clone(), None, "exit 0"),
+        ("a profile that fails to apply", sbx("(version 1) (deny".into()), m.clone(), None, "syntax error"),
+        ("a launch the sandbox denies", sbx(format!("(version 1) (allow default) (deny process-exec (literal \"{shell}\"))")), m.clone(), None, "Operation not permitted"),
+        ("a payload the sandbox denies", sbx(format!("(version 1) (allow default) (deny process-exec (literal \"{m}\"))")), m.clone(), None, "Operation not permitted"),
+        ("a launch that times out", None, format!("sleep 3; {m}"), Some(1), "timed out"),
     ];
-    for (what, hook, line, timeout) in cases {
+    for (what, hook, line, timeout, expect) in cases {
         let b = fix.path();
         let f = builder_fixture(vec![], move |c| {
             c.sandbox = SandboxMode::Required;
@@ -336,17 +346,25 @@ async fn ac_a3_e5_2_a_failed_denied_or_timed_out_6a_launch_does_not_fall_back_sa
         let (out, cards) = drive(&f, spawn_task(&f), deny).await;
         assert_eq!(out.unwrap().status, Status::Done);
         assert!(cards.is_empty(), "{what}: a 6a decision asks nothing");
-        assert_eq!(setup_of(&f, "c1").expect("recorded")["result"], "ready", "{what}");
+        let setup = events_of(&f, "shell.setup").into_iter().find(|e| e.payload["action_id"] == json!("c1")).expect("the setup result is recorded");
+        assert_eq!(setup.payload["result"], "ready", "{what}");
         let intents: Vec<_> = events_of(&f, "action.intent").into_iter().filter(|e| e.payload["action_id"] == json!("c1")).collect();
-        assert_eq!(intents.len(), 1, "{what}: launched once, never again");
+        assert_eq!(intents.len(), 1, "{what}: one intent");
+        assert!(setup.seq < intents[0].seq, "{what}: decided from the result recorded before the launch");
         assert_eq!(intents[0].payload["boundary"], "6a", "{what}");
         if timeout.is_some() {
             // Past the point where the line would have reached the fixture.
             tokio::time::sleep(Duration::from_secs(3)).await;
         }
-        assert!(!fix.ran(), "{what}: the fixture was not touched: {}", result_text(&f, "c1"));
         let text = result_text(&f, "c1");
-        assert!(!text.contains("exit 0"), "{what}: it did not succeed: {text}");
+        assert_eq!(f.engine.exec.launches.load(std::sync::atomic::Ordering::SeqCst), 1, "{what}: one process started, never another: {text}");
+        assert!(text.contains(expect), "{what}: the result says `{expect}`: {text}");
+        if expect == "exit 0" {
+            assert!(ran(&f), "{what}: the fixture runs under the production 6a profile: {text}");
+        } else {
+            assert!(!text.contains("exit 0"), "{what}: it did not succeed: {text}");
+            assert!(!ran(&f), "{what}: the fixture was not touched: {text}");
+        }
     }
 }
 
