@@ -3958,6 +3958,14 @@ impl Engine {
         let mut read_words = crate::shellsafe::words(&line);
         if let exec::ShellPlan::Direct(d) = &plan {
             read_words.extend(d.argv[1..].iter().cloned());
+            // And the file each argument actually names, through any symlink, when that is inside the worktree.
+            if let Ok(top) = std::fs::canonicalize(&wt.path) {
+                for a in &d.argv[1..] {
+                    if let Some(rel) = std::fs::canonicalize(wt.path.join(a)).ok().and_then(|r| r.strip_prefix(&top).ok().map(|r| r.display().to_string())) {
+                        read_words.push(rel);
+                    }
+                }
+            }
         }
         let hit = read_words.iter().filter(|a| !a.starts_with('-')).any(|a| self.rules.untrusted(a.trim_start_matches("./")) || self.rules.untrusted(&format!("{}/x", a.trim_start_matches("./").trim_end_matches('/'))));
         if hit && sc.span.observe_input(delphi_core::provenance::Tier::L0) {
@@ -5305,17 +5313,24 @@ mod tests {
 
     #[tokio::test]
     async fn shell_auto_runs_safe_lines_without_a_card_and_still_asks_for_the_rest() {
+        // Under 6b (`specs/126` §19) a SafeShell line runs from its opened executable, which only Linux can do without a sandbox; on
+        // other systems the safe line asks too.
+        let direct = crate::exec::ExecEnv::launches_opened_file(false);
         let f = builder_fixture(
             vec![Step::tool("c1", "shell", json!({"command": "ls -la"})), Step::tool("c2", "shell", json!({"command": "touch made.txt"})), Step::text("done")],
             |c| c.sandbox = crate::exec::SandboxMode::Off,
         );
         f.engine.broker.set_mode(Mode::ShellAuto);
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "builder", BUILD_PROMPT).await }) };
-        let card = wait_for_card(&f).await;
-        assert!(card.summary.contains("touch made.txt"), "the safe line ran without a card: {}", card.summary);
+        if !direct {
+            let card = wait_for_card(&f).await;
+            assert!(card.summary.contains("ls -la"), "{}", card.summary);
+            f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+        }
+        let card = crate::testkit::pending_card_where(&f, |c| c.summary.contains("touch made.txt")).await.expect("the touch line asks");
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
-        assert_eq!(shell_cards(&f), 1);
+        assert_eq!(shell_cards(&f), if direct { 1 } else { 2 });
         assert!(!task_dir(&f, 0).join("made.txt").exists());
         assert!(f.model.requests()[1].body["messages"].to_string().contains("exit 0"));
     }
@@ -5325,7 +5340,12 @@ mod tests {
         // Under 6b (`specs/126` §19) a SafeShell line is one command run without a shell, so the line has no pipe.
         let f = builder_fixture(vec![Step::tool("c1", "shell", json!({"command": "echo marker-7731"})), Step::text("done")], |c| c.sandbox = crate::exec::SandboxMode::Off);
         f.engine.broker.set_mode(Mode::ShellAuto);
-        assert_eq!(f.engine.run_task(&f.m, "builder", BUILD_PROMPT).await.unwrap().status, Status::Done);
+        let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "builder", BUILD_PROMPT).await }) };
+        if !crate::exec::ExecEnv::launches_opened_file(false) {
+            let card = wait_for_card(&f).await;
+            f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+        }
+        assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
         assert!(f.model.requests()[1].body["messages"].to_string().contains("marker-7731"));
     }
 

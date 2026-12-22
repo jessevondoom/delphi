@@ -647,7 +647,7 @@ mod tests {
             "cargo test --target-dir specs/t", "cargo test --target-dir=specs/t", "cargo build --artifact-dir=specs/a", "cargo build --out-dir specs/o", "cargo test --manifest-path specs/Cargo.toml", "cargo test --config build.target-dir=\"specs\"",
             "cargo test -- --logfile specs/l", "cargo test -- --format json", "cargo doc --open", "cargo fmt --check --config-path specs", "cargo clippy --fix", "cargo clippy --fix --allow-dirty", "cargo fmt", "cargo test -Zunstable-options",
             "go test -coverprofile=specs/c.out ./...", "go test -coverprofile specs/c.out", "go test -o specs/t", "go test -cpuprofile specs/p", "go build -o specs/b", "go build -o=specs/b", "go test -outputdir specs", "go test -run=Test/sub ./...", "go vet -vettool=specs/x",
-            "pytest --junitxml=specs/r.xml", "pytest --basetemp=specs/t", "pytest -p plugin", "pytest -o cache_dir=specs/c", "pytest --rootdir specs", "pytest -c specs/pytest.ini", "pytest --pyargs x", "pytest -k",
+            "uniq a specs/x.md", "uniq -c a specs/x.md", "uniq -- a specs/x.md", "pytest --junitxml=specs/r.xml", "pytest --basetemp=specs/t", "pytest -p plugin", "pytest -o cache_dir=specs/c", "pytest --rootdir specs", "pytest -c specs/pytest.ini", "pytest --pyargs x", "pytest -k",
         ] {
             assert_ne!(c(l), Danger::Safe, "`{l}`");
         }

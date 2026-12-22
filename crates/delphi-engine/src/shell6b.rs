@@ -298,12 +298,16 @@ fn trusted_chain(fin: &Path, roots: &[PathBuf]) -> Result<(), String> {
     if under(fin, roots) {
         return Err(format!("`{}` is in a place the span writes", fin.display()));
     }
+    let mut child = fin;
     let mut cur = fin.parent();
     while let Some(d) = cur {
         let m = std::fs::metadata(d).map_err(|e| format!("`{}`: {e}", d.display()))?;
-        if span_can_write(d, &m) {
+        // A sticky directory (`/tmp`) lets no one rename or remove an entry they do not own: it holds a child the span cannot change.
+        let sticky_guard = m.mode() & 0o1000 != 0 && std::fs::symlink_metadata(child).is_ok_and(|cm| !span_can_write(child, &cm));
+        if span_can_write(d, &m) && !sticky_guard {
             return Err(format!("`{}` is a directory the span can change", d.display()));
         }
+        child = d;
         cur = d.parent();
     }
     Ok(())
@@ -311,8 +315,7 @@ fn trusted_chain(fin: &Path, roots: &[PathBuf]) -> Result<(), String> {
 
 /// Resolve `name` through `path_var` (§19, 6b). Entries that are relative, inside the worktree or a place the span writes, or
 /// changeable by the span are skipped. The first entry that has `name` decides: its final executable, after every symlink, must lie
-/// outside those places, and neither it nor any directory above it may be changeable by the span; a script's interpreter is held to
-/// the same rule. Otherwise the name is not SafeShell. `roots` are the worktree and every place the span can write.
+/// outside those places, neither it nor any directory above it may be changeable by the span, and it may not be a script. Otherwise the name is not SafeShell. `roots` are the worktree and every place the span can write.
 pub fn resolve(name: &str, path_var: &str, roots: &[PathBuf]) -> Result<Pinned, String> {
     if name.is_empty() || name.contains('/') {
         return Err(format!("`{name}` is given by path, not resolved through PATH"));
@@ -341,23 +344,14 @@ pub fn resolve(name: &str, path_var: &str, roots: &[PathBuf]) -> Result<Pinned, 
         if span_can_write(&fin, &m) {
             return Err(format!("`{name}` resolves to `{}`, which the span can write", fin.display()));
         }
-        // A script runs its interpreter: that file is checked the same way.
-        let mut head = [0u8; 256];
-        let n = std::io::Read::read(&mut &file, &mut head).unwrap_or(0);
-        if head[..n].starts_with(b"#!") {
-            let line = String::from_utf8_lossy(&head[2..n]);
-            let interp = line.lines().next().unwrap_or("").split_whitespace().next().unwrap_or("");
-            let ip = Path::new(interp);
-            if !ip.is_absolute() {
-                return Err(format!("`{}` names an interpreter that is not an absolute path", fin.display()));
-            }
-            let ireal = std::fs::canonicalize(ip).map_err(|e| format!("interpreter `{interp}`: {e}"))?;
-            trusted_chain(&ireal, &roots).map_err(|why| format!("the interpreter of `{name}`: {why}"))?;
-            let im = std::fs::metadata(&ireal).map_err(|e| e.to_string())?;
-            if span_can_write(&ireal, &im) {
-                return Err(format!("the interpreter of `{name}` can be changed by the span"));
-            }
+        // A script runs an interpreter the kernel finds by the path written in it, which this check would not bind: scripts are not
+        // SafeShell under 6b. A header that cannot be read is not evidence either way, so it is refused too.
+        let mut head = [0u8; 2];
+        std::io::Read::read_exact(&mut &file, &mut head).map_err(|e| format!("`{}` cannot be inspected: {e}", fin.display()))?;
+        if &head == b"#!" {
+            return Err(format!("`{}` is a script; its interpreter cannot be bound, so it is not SafeShell", fin.display()));
         }
+        // The descriptor is executed later from offset 0 by the kernel, whatever this read moved.
         return Ok(Pinned { path: fin, dev: m.dev(), ino: m.ino(), file });
     }
     Err(format!("`{name}` is not on a PATH entry outside the worktree that the span cannot write"))
@@ -425,7 +419,9 @@ mod tests {
             std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
         };
         exe(&wt.join("ls"), 0o755);
-        exe(&trusted.join("cat"), 0o555);
+        std::fs::copy("/bin/echo", trusted.join("cat")).unwrap();
+        std::fs::set_permissions(trusted.join("cat"), std::fs::Permissions::from_mode(0o555)).unwrap();
+        exe(&trusted.join("script"), 0o555);
         exe(&writable.join("head"), 0o755);
         std::os::unix::fs::symlink(writable.join("head"), links.join("head")).unwrap();
         std::fs::set_permissions(&trusted, std::fs::Permissions::from_mode(0o555)).unwrap();
@@ -443,6 +439,8 @@ mod tests {
         assert!(resolve("./ls", "/bin", &roots).is_err() && resolve("/bin/ls", "/bin", &roots).is_err());
         let cat = resolve("cat", &format!("{}:/bin", trusted.display()), &roots).unwrap();
         assert_eq!(cat.path, trusted.join("cat"));
+        let err = resolve("script", &trusted.display().to_string(), &roots).unwrap_err();
+        assert!(err.contains("is a script"), "{err}");
         let err = resolve("head", &format!("{}:/usr/bin", links.display()), &roots).unwrap_err();
         assert!(err.contains("the span writes"), "a symlink to a span-writable file: {err}");
         // A file the span can write, outside its roots, is refused too.

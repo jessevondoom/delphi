@@ -966,7 +966,8 @@ impl ExecEnv {
             match self.spec(&wt.path, &scratch) {
                 Ok(spec) if self.qualifies_6a(&spec) => return ShellPlan::Kernel(Box::new(spec)),
                 Ok(_) => {}
-                Err(e) => return ShellPlan::Ask(format!("the launch profile could not be built: {e}")),
+                // Not 6a; the line is classified below like any other, so a Hard line keeps its Red card.
+                Err(_) => {}
             }
         }
         let root = Some(wt.path.as_path());
@@ -1005,9 +1006,19 @@ impl ExecEnv {
         }
         let roots = [wt.path.clone(), self.scratch_root.parent().map(Path::to_path_buf).unwrap_or_else(|| self.scratch_root.clone())];
         let pinned = crate::shell6b::resolve(&prog, env.get("PATH").map(String::as_str).unwrap_or(""), &roots)?;
+        // §19 6b: Delphi launches the opened file. Only Linux without a sandbox can (`execveat` on the descriptor). A sandbox tool
+        // starts its program by path in its own view, and macOS has no `fexecve`, so on those routes the line is not SafeShell.
+        if !Self::launches_opened_file(sandboxed) {
+            return Err(format!("`{}` was resolved and checked, but this route ({}) cannot launch the opened file, so the line is not SafeShell", pinned.path.display(), if sandboxed { "under a sandbox tool" } else { "no fexecve on this system" }));
+        }
         argv[0] = pinned.path.display().to_string();
         let env = crate::shell6b::cleared_env(&env, pinned.path.parent().unwrap_or(Path::new("/")));
         Ok(Direct { argv, env, pinned })
+    }
+
+    /// Whether a 6b line can be started from its opened executable on this route.
+    pub fn launches_opened_file(sandboxed: bool) -> bool {
+        cfg!(target_os = "linux") && !sandboxed
     }
 
     /// Build the 6a command from the checked profile. An error is a setup failure: nothing has started, and the caller decides the
@@ -1092,17 +1103,8 @@ impl ExecEnv {
                 let scratch = self.scratch_for(&wt.key);
                 let Direct { argv, env, pinned } = *d;
                 match self.active_sandbox() {
-                    Some(sb) => {
-                        // The bubblewrap route (or a profile that did not qualify): the resolved file, under the sandbox, cleared env.
-                        let mut spec = self.spec(&wt.path, &scratch)?;
-                        spec.env = env;
-                        let mut cmd = sb.command(&spec, &argv[0], &argv[1..]).map_err(|e| ExecError::Io(e.to_string()))?;
-                        // The sandbox tool starts the program by its path, so the descriptor cannot be handed through: the child checks,
-                        // right before the sandbox tool starts, that the path still names the pinned file. The file and every directory
-                        // above it are not changeable by the span (`shell6b::resolve`), and inside the sandbox they are read-only.
-                        check_pinned(&mut cmd, pinned)?;
-                        self.run_cmd(wt, cmd, true, &argv[0], timeout)
-                    }
+                    // `direct_plan` never makes a sandboxed Direct plan (the opened file cannot be handed through a sandbox tool).
+                    Some(_) => Err(ExecError::Io("a 6b line cannot launch its opened file under a sandbox tool".into())),
                     None => {
                         std::fs::create_dir_all(&scratch).map_err(|e| ExecError::Io(e.to_string()))?;
                         let limits = delphi_sandbox::Limits { cpu_secs: Some(self.cfg.cpu_secs), ..Default::default() };
@@ -1190,31 +1192,8 @@ fn hard_link_aliases(inventory: &[delphi_sandbox::DenyWrite], roots: &[PathBuf])
     Ok(out)
 }
 
-/// In the child, right before `exec`: the path still names the pinned file (same device and inode), or nothing starts.
-fn check_pinned(cmd: &mut std::process::Command, pinned: crate::shell6b::Pinned) -> Result<(), ExecError> {
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::process::CommandExt;
-    let path = std::ffi::CString::new(pinned.path.as_os_str().as_bytes()).map_err(|e| ExecError::Io(e.to_string()))?;
-    // The open file travels with the command, so its inode cannot be reused before the child has started.
-    let (dev, ino, file) = (pinned.dev, pinned.ino, pinned.file);
-    // SAFETY: only `stat`, async-signal-safe, runs between fork and exec, on a path built before the fork.
-    unsafe {
-        cmd.pre_exec(move || {
-            let _keep = &file;
-            let mut st: libc::stat = std::mem::zeroed();
-            if libc::stat(path.as_ptr(), &mut st) != 0 || st.st_dev as u64 != dev || st.st_ino as u64 != ino {
-                return Err(std::io::Error::from_raw_os_error(libc::ESTALE));
-            }
-            Ok(())
-        });
-    }
-    Ok(())
-}
-
-/// Start the opened executable, so what was checked is what runs (`specs/126` §19, 6b). On Linux the child executes the open file
-/// itself (`execveat` with `AT_EMPTY_PATH`). macOS has no such call: the child checks, immediately before `exec`, that the path still
-/// names the opened file (same device and inode); the file and its directory are not writable by the span, so the name cannot be
-/// re-pointed in between.
+/// Start the opened executable, so what was checked is what runs (`specs/126` §19, 6b): the child executes the open file itself
+/// (`execveat` with `AT_EMPTY_PATH`). Only Linux has that; elsewhere this refuses (and `direct_plan` makes no such plan there).
 fn launch_pinned(cmd: &mut std::process::Command, pinned: crate::shell6b::Pinned, argv: &[String], env: &BTreeMap<String, String>) -> Result<(), ExecError> {
     use std::ffi::CString;
     let nul = |e: std::ffi::NulError| ExecError::Io(format!("a NUL byte in the command: {e}"));
@@ -1242,13 +1221,14 @@ fn launch_pinned(cmd: &mut std::process::Command, pinned: crate::shell6b::Pinned
                 Err(std::io::Error::last_os_error())
             });
         }
+        Ok(())
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (cargv, cenv);
-        check_pinned(cmd, pinned)?;
+        // `direct_plan` makes no Direct plan here (`launches_opened_file`); refuse rather than start a program by path.
+        let _ = (cmd, pinned, cargv, cenv);
+        Err(ExecError::Io("this system cannot launch an opened file".into()))
     }
-    Ok(())
 }
 
 /// What the model sees: the exit status and the output, tails kept when long.

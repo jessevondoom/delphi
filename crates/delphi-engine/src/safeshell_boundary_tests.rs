@@ -110,13 +110,16 @@ struct FixBin {
 impl FixBin {
     fn new() -> FixBin {
         let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let ran = out.path().join("CAT-RAN");
-        let cat = format!("#!/bin/sh\necho ran >> '{}'\nfor a in \"$@\"; do case \"$a\" in --out=*) echo WROTE > \"${{a#--out=}}\";; esac; done\nprintf 'FIXTURE-ARGS:%s|\\n' \"$*\"\nprintf 'FIXTURE-ENV:'\n/usr/bin/env | /usr/bin/tr '\\n' ' '\necho\n", ran.display());
-        let mark = format!("#!/bin/sh\necho ran > '{}'\n", out.path().join("MARKER").display());
-        for (name, body) in [("cat", cat), ("mark", mark)] {
-            fs::write(dir.path().join(name), body).unwrap();
+        // Scripts are never SafeShell under 6b (their interpreter cannot be bound), so the eligible stand-ins are copies of system
+        // programs: `cat` prints its arguments (a copy of `echo`), `tail` prints its environment (a copy of `env`).
+        let find = |names: &[&str]| names.iter().map(PathBuf::from).find(|p| p.exists()).unwrap();
+        for (name, from) in [("cat", find(&["/bin/echo", "/usr/bin/echo"])), ("tail", find(&["/usr/bin/env", "/bin/env"]))] {
+            fs::copy(&from, dir.path().join(name)).unwrap();
             set_mode(&dir.path().join(name), 0o555);
         }
+        let mark = format!("#!/bin/sh\necho ran > '{}'\n", out.path().join("MARKER").display());
+        fs::write(dir.path().join("mark"), mark).unwrap();
+        set_mode(&dir.path().join("mark"), 0o555);
         // The test stands in for an install owned by another user (`shell6b::TEST_TRUSTED_ROOTS`).
         crate::shell6b::TEST_TRUSTED_ROOTS.lock().unwrap().push(fs::canonicalize(dir.path()).unwrap());
         FixBin { dir, out }
@@ -127,16 +130,9 @@ impl FixBin {
     fn lock(&self) {
         set_mode(self.dir.path(), 0o555);
     }
-    /// Whether `mark` ran, or `cat` ran.
+    /// Whether `mark` ran.
     fn marker(&self) -> bool {
         self.out.path().join("MARKER").exists()
-    }
-    fn cat_ran(&self) -> bool {
-        self.out.path().join("CAT-RAN").exists()
-    }
-    fn reset(&self) {
-        let _ = fs::remove_file(self.out.path().join("CAT-RAN"));
-        let _ = fs::remove_file(self.out.path().join("MARKER"));
     }
 }
 
@@ -306,41 +302,44 @@ async fn classified_argv_is_what_runs(sandbox: SandboxMode, hook: Option<fn(&mut
             *f.engine.exec.profile_hook.lock().unwrap() = Some(Box::new(h));
         }
         fix.lock();
-        fix.reset();
         f.engine.broker.set_mode(Mode::ShellAuto);
         let ws = f.root.join("workspaces/w");
-        let pending = Arc::new(Mutex::new(Vec::<bool>::new()));
-        let (p2, ws2) = (pending.clone(), ws.clone());
-        script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat $X"})), Step::text("done")], move |n| {
-            if n == 1 {
-                // The model's second call comes after c1's result: if c1 asked, the card is answered by then; record what was written.
-                p2.lock().unwrap().push(the_worktree(&ws2).join("specs/a.md").exists());
-            }
-        });
+        script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat $X"})), Step::tool("c2", "shell", json!({"command": "tail"})), Step::text("done")], |_| {});
         let (out, cards) = drive(&f, spawn_task(&f), |c| {
-            // Before the answer, the line has not started: the file it would write does not exist.
+            // Before the answer, the line has not started.
             assert!(!the_worktree(&f.root.join("workspaces/w")).join("specs/a.md").exists(), "nothing launched before approval");
             deny(c)
         })
         .await;
         assert_eq!(out.unwrap().status, Status::Done);
         let wt = the_worktree(&ws);
-        if safe {
-            assert!(cards.is_empty(), "{what}: the benign line is SafeShell: {:?}", cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>());
+        let card = |cmd: &str| cards.iter().find(|c| c.payload["command"] == json!(cmd)).map(|c| c.payload.clone());
+        // Where Delphi can launch the opened file (Linux, no sandbox tool), the benign line is SafeShell. Elsewhere it was resolved
+        // and checked, and asks only because the route cannot launch the opened file (§19, 6b).
+        let direct = crate::exec::ExecEnv::launches_opened_file(sandbox != SandboxMode::Off);
+        if safe && direct {
+            assert!(card("cat $X").is_none() && card("tail").is_none(), "{what}: the benign lines are SafeShell: {cards:?}", cards = cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>());
             let i = intent(&f, "c1").expect("ran");
             assert_eq!(i["boundary"], "6b");
             assert_eq!(i["argv"], json!([bin.join("cat").display().to_string(), "a.txt"]), "{what}: exactly the classified argument list, by the resolved path, no shell");
             let text = result_text(&f, "c1");
-            // The printed arguments are the proof it ran (under the sandbox it cannot leave its sentinel outside the worktree).
-            assert!(text.contains("FIXTURE-ARGS:a.txt|"), "{what}: {text}");
-            assert!(text.contains(&format!("PATH={}", bin.display())) && !text.contains("X=a.txt") && !text.contains("LD_") && !text.contains("DYLD_"), "{what}: the cleared environment: {text}");
+            assert!(text.contains("a.txt") && text.contains("exit 0"), "{what}: the fixture printed its one argument: {text}");
+            let env = result_text(&f, "c2");
+            assert!(env.contains(&format!("PATH={}", bin.display())) && !env.contains("X=a.txt") && !env.contains("LD_") && !env.contains("DYLD_"), "{what}: the cleared environment: {env}");
+        } else if safe {
+            for cmd in ["cat $X", "tail"] {
+                let p = card(cmd).unwrap_or_else(|| panic!("{what}: `{cmd}` asks on a route that cannot launch the opened file"));
+                assert_eq!((p["danger"].as_str(), p["boundary"].as_str()), (Some("caution"), Some("6b")));
+                assert!(p["why"].as_str().unwrap_or_default().contains("cannot launch the opened file") && p["why"].as_str().unwrap_or_default().contains(&*bin.to_string_lossy()), "{what}: resolved to the fixture, then refused for the route: {p}");
+            }
+            assert!(intent(&f, "c1").is_none() && intent(&f, "c2").is_none());
         } else {
-            assert_eq!(cards.len(), 1, "{what}: the option-bearing line is not SafeShell");
-            assert_eq!((cards[0].payload["danger"].as_str(), cards[0].payload["boundary"].as_str()), (Some("caution"), Some("6b")));
+            let p = card("cat $X").expect("the option-bearing line asks");
+            assert_eq!((p["danger"].as_str(), p["boundary"].as_str()), (Some("caution"), Some("6b")));
+            assert!(p["why"].as_str().unwrap_or_default().contains("not in a SafeShell class"), "{what}: the expanded option is why: {p}");
             assert!(intent(&f, "c1").is_none(), "{what}: denied, it never started");
-            assert!(!wt.join("specs/a.md").exists() && !fix.cat_ran(), "{what}: the fixture never started");
+            assert!(!wt.join("specs/a.md").exists());
         }
-        assert!(pending.lock().unwrap().iter().all(|w| !w), "{what}: no governed write");
     }
 }
 
@@ -437,13 +436,22 @@ async fn ac_a3_e3_3_program_identity_pinned() {
     set_mode(&ln, 0o755);
     assert_eq!(out.unwrap().status, Status::Done);
     let asked: Vec<&str> = cards.iter().filter_map(|c| c.payload["command"].as_str()).collect();
-    assert_eq!(asked, ["./ls", "cargo test", "head -n 1 a.txt"], "each asks; `ls` alone resolves past the worktree's `bin/` to the system's");
+    let card = |cmd: &str| cards.iter().find(|c| c.payload["command"] == json!(cmd)).map(|c| c.payload.clone()).unwrap_or_default();
+    let direct = crate::exec::ExecEnv::launches_opened_file(false);
+    let expected: Vec<&str> = if direct { vec!["./ls", "cargo test", "head -n 1 a.txt"] } else { vec!["true", "./ls", "ls", "cargo test", "head -n 1 a.txt"] };
+    assert_eq!(asked, expected, "each asks; `ls` alone resolves past the worktree's `bin/` to the system's");
     assert!(cards.iter().all(|c| c.payload["boundary"] == "6b" && c.payload["danger"] == "caution"));
-    assert!(cards[2].payload["why"].as_str().unwrap_or_default().contains("span writes"), "{}", cards[2].payload);
+    assert!(card("head -n 1 a.txt")["why"].as_str().unwrap_or_default().contains("span writes"), "{}", card("head -n 1 a.txt"));
     assert!(!marker.exists(), "no worktree or span-writable program ran");
-    let ls = intent(&f, "c2").expect("ls ran");
-    let prog = ls["argv"][0].as_str().unwrap();
-    assert!(Path::new(prog).is_absolute() && !prog.starts_with(&*ws.to_string_lossy()), "the trusted tool runs by its absolute path: {prog}");
+    if direct {
+        let ls = intent(&f, "c2").expect("ls ran");
+        let prog = ls["argv"][0].as_str().unwrap();
+        assert!(Path::new(prog).is_absolute() && !prog.starts_with(&*ws.to_string_lossy()), "the trusted tool runs by its absolute path: {prog}");
+    } else {
+        // Resolved to the system's `ls` (named in the reason), and asks only because this route cannot launch the opened file.
+        let why = card("ls")["why"].as_str().unwrap_or_default().to_string();
+        assert!(why.contains("cannot launch the opened file") && why.contains("/ls`") && !why.contains(&*ws.to_string_lossy()), "{why}");
+    }
     // `LD_PRELOAD` and `DYLD_INSERT_LIBRARIES` set for the span: a read-and-print line is not SafeShell.
     for var in ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES"] {
         let f = builder_fixture(vec![], move |c| {
@@ -486,7 +494,7 @@ async fn ac_a3_e3_4_unevaluable_lines_ask() {
     let steps: Vec<Step> = lines.iter().enumerate().map(|(i, (l, _))| Step::tool(&format!("c{i}"), "shell", json!({"command": l}))).chain([Step::text("done")]).collect();
     script(&f, steps, |_| {});
     let (out, cards) = drive(&f, spawn_task(&f), |c| {
-        assert!(!fix.marker() && !fix.cat_ran(), "no fixture launched before approval: {}", c.summary);
+        assert!(!fix.marker(), "no fixture launched before approval: {}", c.summary);
         deny(c)
     })
     .await;
@@ -497,7 +505,10 @@ async fn ac_a3_e3_4_unevaluable_lines_ask() {
         assert!(c.payload["boundary"] == "6b" && c.payload["danger"] != "safe", "{l}: {}", c.payload);
         assert!(c.payload["why"].as_str().unwrap_or_default().contains(why), "{l} asks because of the construct: {}", c.payload);
     }
-    assert!(!fix.cat_ran());
+    for i in 0..lines.len() {
+        assert!(intent(&f, &format!("c{i}")).is_none(), "c{i} never started");
+    }
+    assert!(!fix.marker());
     assert!(!fix.marker());
 }
 
