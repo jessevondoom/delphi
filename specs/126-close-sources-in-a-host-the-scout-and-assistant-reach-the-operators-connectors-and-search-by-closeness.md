@@ -663,3 +663,51 @@ This is the same model as `read_file`. A writer who renames untrusted content to
   - AC-A3-E4-3 runs on macOS seatbelt, in the sandbox CI job.
   - AC-A3-E4-4 runs on the Linux route with no sandbox tool.
 - **Red-team:** a read of #1408 against §19 and §20 records, for each of `t_0130` findings 2 and 4, whether it is closed and on what evidence.
+
+## 21. Amendment A3, erratum E5 (draft, 2026-12-22): without a qualifying sandbox, a shell line asks
+
+**Status: draft.** Asked for by the operator on 2026-12-22, verbatim: "draft erratum 126-A3-E5 to drop the no-card direct path".
+
+**Why.** The build of §20 on #1408 (head `cb54ab304`, red-team reads t_0143, t_0149 and t_0160/t_0161) showed where the risk sits. Nearly all the open findings, and most of the new code, serve one route: 6b's **direct** path, where Delphi runs a read-and-print tool with no sandbox and no card. That code covers the loader chain, per-tool option parsing and taint by path. Since §20.1, that route exists only on Linux with no sandbox tool installed. Each round of review found another tool option or race on it. The benefit is skipping a card for `cat` or `ls` on an uncommon setup. This erratum removes the route.
+
+1. **Rule 6b becomes: no SafeShell without a qualifying sandbox.**
+   - Where a shell line does not run under 6a, it is **not SafeShell**, whatever its class. That covers Linux with or without bubblewrap, macOS with no sandbox, and any route whose sandbox setup failed or was skipped.
+   - Delphi still classifies the line and shows the result on the existing `UnsandboxedExec` card ("caution", or the Red card for a Hard line), and the line asks before anything launches.
+   - After approval it runs as it does on `main`, through the shell, with `main`'s path-based taint.
+   - A grant may cover the pattern, as for any `UnsandboxedExec` card (`specs/061` §4).
+2. **Removed.**
+   - These parts of §19 6b no longer apply: Delphi's own expansion, running the classified argument list with no shell, and pinning the program.
+   - §20.1 (launch by descriptor), §20.2 (the loader chain) and §20.4 (6b taint) are withdrawn.
+   - The criteria AC-A3-E3-2, AC-A3-E3-3, AC-A3-E3-4, AC-A3-E4-1, AC-A3-E4-2 and AC-A3-E4-4 are withdrawn.
+3. **Kept unchanged:** 6a (§19), §20.3 (ownership from `/`, links send a line out of 6a, and 6a only where AC-A3-E4-3 passes), AC-A3-E3-1, AC-A3-E3-5 and AC-A3-E4-3.
+   - §20.3's sticky-directory exception stays as written: a root-owned directory with the sticky bit passes. The sticky bit stops other users from renaming or removing entries they do not own, so an ancestor cannot be replaced.
+4. **"Setup skipped" is read from the setup's own result.** Whether 6a applies to a launch is decided from the recorded result of building and applying that launch's sandbox profile, not from a list of tool paths on disk. A launch whose result is missing is treated as not under 6a.
+5. **Cards.** Compared with `main` before §19, this adds cards on routes that are not 6a. A SafeShell line in `shell-auto` or `mission-auto` there used to run without one, under residual (iii). Now it asks once, and a grant can cover the pattern. Approving this erratum approves those cards. On macOS with seatbelt, nothing changes from §19: SafeShell lines run with no card under 6a.
+
+### 21.1 Acceptance criteria (slice A2-S3b carries them)
+
+- **AC-A3-E5-1** (`no_safeshell_off_6a`): through the production dispatcher, in `shell-auto` and in `mission-auto`, a SafeShell-class line (`ls src`, `cat README.md`) asks as `UnsandboxedExec` before launch on each of these routes:
+  - Linux with no sandbox tool;
+  - the bubblewrap route;
+  - macOS with no sandbox;
+  - a forced failure of the sandbox setup;
+  - a skipped setup.
+
+  An inert fixture does not launch before approval. A Hard line on those routes gets the Red card.
+- **AC-A3-E5-2** (`setup_result_decides_6a`): a launch whose setup result records a failure, or has no record at all, is not 6a. This holds even when the sandbox tool exists on disk.
+
+### 21.2 Options considered
+
+1. **Conventional: keep the direct path and fix each finding.**
+   - Tested by the withdrawn criteria.
+   - Not chosen: three rounds left seven findings, the surface is per tool, and the benefit is limited to one uncommon setup.
+2. **Removes a named constraint ("a read-only line runs with no card off the sandbox"): ask off 6a.**
+   - Tested by AC-A3-E5-1 and 2.
+   - **Chosen.**
+3. **By a named method: run off-6a lines in a minimal sandbox Delphi builds itself on Linux (seccomp, or mount and user namespaces).**
+   - Tested by a Linux boundary test.
+   - Not chosen now: it is a new sandbox backend, and it is the way for Linux to join 6a later (§19.4).
+
+### 21.3 Verification plan
+
+AC-A3-E5-1 and 2 run in the dispatcher tests, on macOS locally and on Linux in CI. The bubblewrap route runs in the Linux sandbox job. The code §21 withdraws is removed in the same pull request. A cross-family red-team read of #1408 against §19, §20.3 and §21 precedes the merge.
