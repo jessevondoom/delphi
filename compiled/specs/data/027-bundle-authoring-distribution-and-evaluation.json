@@ -262,19 +262,19 @@
     },
     {
       "level": 3,
-      "line": 305,
+      "line": 307,
       "number": "12.1",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 312,
+      "line": 314,
       "number": "12.2",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 324,
+      "line": 326,
       "number": "12.3",
       "title": "Verification plan"
     }
@@ -282,7 +282,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/027-bundle-authoring-distribution-and-evaluation.md",
-    "sha256": "0008e78cdc5766bc20077780adf5e235c2fc9e7a4f1503026978d5406c05d222"
+    "sha256": "e7d6b9b04a1895b4e93ff419d66debf381af68d87831254d2caeabb27a3ac5c1"
   },
   "source_status_at_hash": {
     "line": {
@@ -295,7 +295,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-25: decisions OD-1..OD-9 and the recommendations of the set (relayed by the parent session); the text as written is approved when this pull request merges. Ratified in full by the operator 2026-10-28: every proposed decision and open question of the set (B-1..B-17, D-P1..D-P14) follows its recommendation"
     },
-    "sha256": "0008e78cdc5766bc20077780adf5e235c2fc9e7a4f1503026978d5406c05d222",
+    "sha256": "e7d6b9b04a1895b4e93ff419d66debf381af68d87831254d2caeabb27a3ac5c1",
     "word": "approved"
   },
   "spec": {
