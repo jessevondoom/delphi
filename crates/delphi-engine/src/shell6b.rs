@@ -200,21 +200,32 @@ fn glob(word: &[Ch], cwd: &Path) -> Result<Vec<String>, String> {
     Ok(found)
 }
 
-/// `*`, `?` and `[…]` (with `!`/`^` and ranges) where the character was not quoted; everything else is literal.
+/// `*`, `?` and `[…]` (with `!`/`^` and ranges) where the character was not quoted; everything else is literal. Each (pattern,
+/// name) position is decided once, so a pattern with many `*` costs at most pattern length × name length steps.
 fn fnmatch(p: &[Ch], name: &str) -> bool {
     let n: Vec<char> = name.chars().collect();
-    fn go(p: &[Ch], n: &[char]) -> bool {
-        let Some(first) = p.first() else { return n.is_empty() };
-        if first.active && first.c == '*' {
-            return (0..=n.len()).any(|k| go(&p[1..], &n[k..]));
+    let width = n.len() + 1;
+    let mut memo: Vec<Option<bool>> = vec![None; (p.len() + 1) * width];
+    fn go(p: &[Ch], n: &[char], pi: usize, ni: usize, width: usize, memo: &mut Vec<Option<bool>>) -> bool {
+        if let Some(v) = memo[pi * width + ni] {
+            return v;
         }
-        let Some(c) = n.first() else { return false };
+        let v = step(p, n, pi, ni, width, memo);
+        memo[pi * width + ni] = Some(v);
+        v
+    }
+    fn step(p: &[Ch], n: &[char], pi: usize, ni: usize, width: usize, memo: &mut Vec<Option<bool>>) -> bool {
+        let Some(first) = p.get(pi) else { return ni == n.len() };
+        if first.active && first.c == '*' {
+            return (ni..=n.len()).any(|k| go(p, n, pi + 1, k, width, memo));
+        }
+        let Some(c) = n.get(ni) else { return false };
         if first.active && first.c == '?' {
-            return go(&p[1..], &n[1..]);
+            return go(p, n, pi + 1, ni + 1, width, memo);
         }
         if first.active && first.c == '[' {
-            if let Some(close) = p.iter().skip(2).position(|x| x.c == ']').map(|k| k + 2) {
-                let mut body = &p[1..close];
+            if let Some(close) = p[pi..].iter().skip(2).position(|x| x.c == ']').map(|k| pi + k + 2) {
+                let mut body = &p[pi + 1..close];
                 let negate = body.first().is_some_and(|x| x.c == '!' || x.c == '^');
                 if negate {
                     body = &body[1..];
@@ -230,12 +241,12 @@ fn fnmatch(p: &[Ch], name: &str) -> bool {
                         k += 1;
                     }
                 }
-                return hit != negate && go(&p[close + 1..], &n[1..]);
+                return hit != negate && go(p, n, close + 1, ni + 1, width, memo);
             }
         }
-        first.c == *c && go(&p[1..], &n[1..])
+        first.c == *c && go(p, n, pi + 1, ni + 1, width, memo)
     }
-    go(p, &n)
+    go(p, &n, 0, 0, width, &mut memo)
 }
 
 /// The words as one line in which each is single-quoted, so the classifier reads exactly these arguments and nothing more.
@@ -374,6 +385,40 @@ pub fn selects_code(span: &BTreeMap<String, String>) -> Option<&str> {
 /// standard input only).
 const READS_NO_FILE: [&str; 8] = ["echo", "true", "false", "date", "pwd", "basename", "dirname", "tr"];
 
+/// Entries walked under one directory operand before the walk gives up and calls the read unestablished.
+const WALK_CAP: usize = 20_000;
+
+/// Under a directory a walk reads (links not followed): the first regular file with more than one name, an entry that cannot be
+/// read, or more than [`WALK_CAP`] entries.
+fn aliased_under(dir: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let mut stack = vec![dir.to_path_buf()];
+    let mut count = 0usize;
+    while let Some(d) = stack.pop() {
+        let rd = match std::fs::read_dir(&d) {
+            Ok(rd) => rd,
+            Err(e) => return Some(format!("`{}` cannot be listed ({e})", d.display())),
+        };
+        for e in rd {
+            count += 1;
+            if count > WALK_CAP {
+                return Some(format!("more than {WALK_CAP} entries, not all established"));
+            }
+            let p = match e {
+                Ok(e) => e.path(),
+                Err(e) => return Some(format!("an entry under `{}` cannot be read ({e})", d.display())),
+            };
+            match std::fs::symlink_metadata(&p) {
+                Ok(m) if m.is_dir() => stack.push(p),
+                Ok(m) if m.is_file() && m.nlink() > 1 => return Some(format!("`{}` has {} names", p.display(), m.nlink())),
+                Ok(_) => {}
+                Err(e) => return Some(format!("`{}` cannot be inspected ({e})", p.display())),
+            }
+        }
+    }
+    None
+}
+
 /// Operands of a 6b line: the words that are not options, and the value of each `--option=value`. A missing one reads nothing.
 fn operands(argv: &[String]) -> Vec<String> {
     let mut out = vec![];
@@ -473,6 +518,10 @@ pub fn taint_by_rule(argv: &[String], wt: &Path, untrusted: &dyn Fn(&str) -> boo
         if m.is_dir() {
             if untrusted_under(&rel) {
                 return Some(format!("`{op}` is a directory under which the untrusted rules could match"));
+            }
+            // A walk does not follow links, but a file with two names inside the tree is another name for a file elsewhere.
+            if let Some(why) = aliased_under(&cur) {
+                return Some(format!("`{op}`: {why}"));
             }
         } else if untrusted(&rel) {
             return Some(format!("`{op}` is an untrusted path"));
@@ -607,6 +656,7 @@ mod tests {
         assert_eq!(t(&["echo", "vendor/x.txt"]), None, "echo opens no file");
         std::fs::hard_link(wt.join("src/a.txt"), wt.join("src/alias.txt")).unwrap();
         assert!(t(&["cat", "src/alias.txt"]).unwrap().contains("names"));
+        assert!(t(&["grep", "-r", "x", "src"]).unwrap().contains("names"), "a hard-linked file inside a walked tree");
         let l = |v: &[&str]| leaves_its_root(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         for v in [&["grep", "-R", "x", "."][..], &["grep", "-rR", "x"], &["grep", "--dereference-recursive", "x"], &["find", "-L", "."], &["find", ".", "-follow"], &["ls", "-RL"], &["diff", "-r", "a", "b"]] {
             assert!(l(v).is_some(), "{v:?}");

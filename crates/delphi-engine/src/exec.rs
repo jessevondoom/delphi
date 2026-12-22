@@ -522,6 +522,9 @@ pub struct ExecEnv {
     /// A sandbox was asked for (`prefer`) and a sandbox tool is installed, but it could not be set up: the route did not choose to
     /// run unsandboxed, so it is never a 6b descriptor route (`specs/126` §20.1).
     pub(crate) setup_skipped: std::sync::atomic::AtomicBool,
+    /// Test only: the loader root the startup chain is checked against (`/` otherwise).
+    #[cfg(test)]
+    pub(crate) loader_root: Mutex<Option<PathBuf>>,
 }
 
 #[cfg(test)]
@@ -630,7 +633,7 @@ impl ExecEnv {
     /// `ws_dir` is the workspace home; worktrees live in `<ws>/worktrees`, scratch space in `<ws>/scratch`.
     pub fn new(ws_dir: &Path, cfg: ExecConfig, sandbox: Option<Sandbox>) -> ExecEnv {
         let skipped = cfg.sandbox != SandboxMode::Off && sandbox.is_none() && sandbox_tool_installed();
-        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] launch_hook: Mutex::new(None), setup_skipped: std::sync::atomic::AtomicBool::new(skipped) }
+        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] launch_hook: Mutex::new(None), setup_skipped: std::sync::atomic::AtomicBool::new(skipped), #[cfg(test)] loader_root: Mutex::new(None) }
     }
 
     /// Give this environment the home's taint (once): a command it runs outside the sandbox then records it first.
@@ -1037,10 +1040,19 @@ impl ExecEnv {
             return Err(NotDirect::Ask(format!("`{}` was resolved and checked, but {why}, so the line is not SafeShell", pinned.path.display())));
         }
         // §20.2: the whole startup chain, from the ELF headers.
-        crate::elfchain::check(&pinned.path, &pinned.file, Path::new("/")).map_err(|why| NotDirect::Ask(format!("`{}`'s startup chain is not fixed: {why}", pinned.path.display())))?;
+        crate::elfchain::check(&pinned.path, &pinned.file, &self.loader_root()).map_err(|why| NotDirect::Ask(format!("`{}`'s startup chain is not fixed: {why}", pinned.path.display())))?;
         argv[0] = pinned.path.display().to_string();
         let env = crate::shell6b::cleared_env(&env, pinned.path.parent().unwrap_or(Path::new("/")));
         Ok(Direct { name: prog, argv, env, pinned })
+    }
+
+    /// The loader root the startup chain is checked against: `/`, or a tree a test built.
+    fn loader_root(&self) -> PathBuf {
+        #[cfg(test)]
+        if let Some(r) = self.loader_root.lock().unwrap().clone() {
+            return r;
+        }
+        PathBuf::from("/")
     }
 
     /// Whether a 6b line can be started from its opened executable on this route.
@@ -1157,7 +1169,7 @@ impl ExecEnv {
                         std::fs::create_dir_all(&scratch).map_err(|e| ExecError::Io(e.to_string()))?;
                         let limits = delphi_sandbox::Limits { cpu_secs: Some(self.cfg.cpu_secs), ..Default::default() };
                         // §20.2: the chain is checked again by path just before launch (the executable through the opened file).
-                        crate::elfchain::check(&pinned.path, &pinned.file, Path::new("/")).map_err(|why| ExecError::Io(format!("`{}`'s startup chain changed: {why}", pinned.path.display())))?;
+                        crate::elfchain::check(&pinned.path, &pinned.file, &self.loader_root()).map_err(|why| ExecError::Io(format!("`{}`'s startup chain changed: {why}", pinned.path.display())))?;
                         #[cfg(test)]
                         if let Some(hook) = self.launch_hook.lock().unwrap().as_ref() {
                             hook(&pinned.path);
@@ -1196,7 +1208,8 @@ pub const PROFILE_6A: &str = "126-a3-e4/1";
 
 /// Backends and profile versions on which AC-A3-E4-3 (`sandbox_refuses_governed_links`) passes in CI: the profile refuses `link()`
 /// from a governed file into every writable root and `rename()` of a governed file out of its place (`specs/126` §20.3).
-pub const PROVEN_6A: &[(delphi_sandbox::Mode, &str)] = &[(delphi_sandbox::Mode::SandboxExec, PROFILE_6A)];
+/// Each entry names the revision it was proven on, written out: bumping [`PROFILE_6A`] takes 6a away until a new entry is added.
+pub const PROVEN_6A: &[(delphi_sandbox::Mode, &str)] = &[(delphi_sandbox::Mode::SandboxExec, "126-a3-e4/1")];
 
 /// Whether a sandbox tool is installed on this machine, whether or not it could be set up.
 fn sandbox_tool_installed() -> bool {
@@ -1258,6 +1271,11 @@ pub fn governed_owners_ok(inventory: &[delphi_sandbox::DenyWrite], wt: &Path) ->
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(format!("`{}`: {e}", p.display())),
         };
+        // The profile denies by name: a link in a governed place, or anywhere a governed directory may be found, leads to a tree the
+        // deny entries do not name. It is not followed; it fails the check.
+        if m.file_type().is_symlink() {
+            return Err(format!("`{}` is a symbolic link in a governed place", p.display()));
+        }
         if governed || m.is_dir() {
             check(p, &m)?;
         }
@@ -1274,7 +1292,7 @@ pub fn governed_owners_ok(inventory: &[delphi_sandbox::DenyWrite], wt: &Path) ->
     for e in inventory {
         match e {
             delphi_sandbox::DenyWrite::Subpath(p) => {
-                ancestors(p.parent().unwrap_or(p))?;
+                ancestors(p)?;
                 walk(p, true, None, &check)?;
             }
             delphi_sandbox::DenyWrite::NamedDirUnder { root, name } => {

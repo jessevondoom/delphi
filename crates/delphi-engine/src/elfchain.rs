@@ -97,7 +97,12 @@ pub fn check(path: &Path, file: &std::fs::File, root: &Path) -> Result<(), Strin
         if flavor == Flavor::Musl && musl_reserved(&name) {
             continue; // musl answers these names with itself, the loader already checked.
         }
-        let mut found: Vec<PathBuf> = cache.iter().filter(|(k, _)| *k == name).map(|(_, v)| rooted(root, v)).collect();
+        // glibc takes a name from the cache when it holds an entry for this machine; only then is the search established. Every
+        // entry with the name (whichever the loader picks) and every hit in the default directories must pass.
+        if flavor == Flavor::Glibc && !cache.iter().any(|(k, _, f)| *k == name && *f == cache_flags(exe.machine)) {
+            return Err(format!("`DT_NEEDED` `{name}` is not in the loader cache for this machine, so where the loader finds it is not established"));
+        }
+        let mut found: Vec<PathBuf> = cache.iter().filter(|(k, _, _)| *k == name).map(|(_, v, _)| rooted(root, v)).collect();
         for d in &search {
             let c = d.join(&name);
             if std::fs::symlink_metadata(&c).is_ok() {
@@ -181,7 +186,12 @@ fn musl_dirs(root: &Path, arch: &str) -> Result<Vec<PathBuf>, String> {
         Ok(_) => {
             path_ok(&file)?;
             let text = std::fs::read_to_string(&file).map_err(|e| format!("`{}`: {e}", file.display()))?;
-            Ok(text.split(['\n', ':']).map(str::trim).filter(|s| !s.is_empty()).map(|d| rooted(root, d)).collect())
+            let entries: Vec<&str> = text.split(['\n', ':']).map(str::trim).filter(|s| !s.is_empty()).collect();
+            // musl reads a relative entry from the process's working directory, which this check does not model.
+            if let Some(rel) = entries.iter().find(|e| !e.starts_with('/')) {
+                return Err(format!("`{}` has a relative entry `{rel}`", file.display()));
+            }
+            Ok(entries.iter().map(|d| rooted(root, d)).collect())
         }
     }
 }
@@ -221,8 +231,16 @@ fn conf_files(conf: &Path, root: &Path, seen: &mut BTreeSet<PathBuf>) -> Result<
     Ok(())
 }
 
-/// The `(name, path)` entries of a glibc cache in the current format (`glibc-ld.so.cache1.1`, alone or after the old format).
-fn glibc_cache(b: &[u8]) -> Result<Vec<(String, String)>, String> {
+/// The cache flags of a 64-bit glibc library for `machine` (`FLAG_ELF_LIBC6` with `FLAG_X8664_LIB64` or `FLAG_AARCH64_LIB64`).
+fn cache_flags(machine: u16) -> i32 {
+    match machine {
+        EM_X86_64 => 0x0303,
+        _ => 0x0a03,
+    }
+}
+
+/// The `(name, path, flags)` entries of a glibc cache in the current format (`glibc-ld.so.cache1.1`, alone or after the old format).
+fn glibc_cache(b: &[u8]) -> Result<Vec<(String, String, i32)>, String> {
     const MAGIC: &[u8] = b"glibc-ld.so.cache1.1";
     let start = b.windows(MAGIC.len()).position(|w| w == MAGIC).ok_or("not a cache in a format Delphi reads")?;
     let h = &b[start..];
@@ -238,7 +256,7 @@ fn glibc_cache(b: &[u8]) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::with_capacity(nlibs);
     for i in 0..nlibs {
         let e = HEADER + i * ENTRY;
-        out.push((cstr(u32_at(e + 4)?)?, cstr(u32_at(e + 8)?)?));
+        out.push((cstr(u32_at(e + 4)?)?, cstr(u32_at(e + 8)?)?, u32_at(e)? as i32));
     }
     Ok(out)
 }
@@ -373,29 +391,45 @@ fn component_ok(p: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Every component of `p` from `/`, as written, and again for the path its links resolve to.
+/// Every component of `p` from `/`, resolving each symbolic link hop by hop as the kernel does: each link is checked by its own
+/// owner, and its target path is walked the same way from where the link points (`specs/126` §20.2: a link counts as the file it
+/// points to, and its own path is checked too). Every directory the resolution passes through is therefore checked.
 fn path_ok(p: &Path) -> Result<(), String> {
-    let walk = |p: &Path| -> Result<(), String> {
-        let mut cur = PathBuf::from("/");
-        component_ok(&cur)?;
-        for c in p.components() {
-            match c {
-                Component::RootDir => {}
-                Component::Normal(n) => {
-                    cur.push(n);
-                    component_ok(&cur)?;
-                }
-                _ => return Err(format!("`{}` is not a plain absolute path", p.display())),
-            }
-        }
-        Ok(())
-    };
-    walk(p)?;
-    let real = std::fs::canonicalize(p).map_err(|e| format!("`{}` does not resolve: {e}", p.display()))?;
-    if real != p {
-        walk(&real)?;
+    resolve_checked(p, 0).map(|_| ())
+}
+
+/// Resolve `p` component by component, checking each, and return the real path. Fails after 40 links (the kernel's own limit).
+fn resolve_checked(p: &Path, depth: usize) -> Result<PathBuf, String> {
+    if depth > 40 {
+        return Err(format!("`{}` has too many levels of links", p.display()));
     }
-    Ok(())
+    if !p.is_absolute() {
+        return Err(format!("`{}` is not an absolute path", p.display()));
+    }
+    let mut cur = PathBuf::from("/");
+    component_ok(&cur)?;
+    for c in p.components() {
+        match c {
+            Component::RootDir | Component::CurDir => {}
+            Component::ParentDir => {
+                cur.pop();
+            }
+            Component::Normal(n) => {
+                let next = cur.join(n);
+                component_ok(&next)?;
+                let m = std::fs::symlink_metadata(&next).map_err(|e| format!("`{}`: {e}", next.display()))?;
+                if m.file_type().is_symlink() {
+                    let target = std::fs::read_link(&next).map_err(|e| format!("`{}`: {e}", next.display()))?;
+                    let joined = if target.is_absolute() { target } else { cur.join(target) };
+                    cur = resolve_checked(&joined, depth + 1)?;
+                } else {
+                    cur = next;
+                }
+            }
+            Component::Prefix(_) => return Err(format!("`{}` is not a plain path", p.display())),
+        }
+    }
+    Ok(cur)
 }
 
 /// A directory the loader searches, hit or miss: if it exists, the ownership check; if not, the nearest directory that exists above
@@ -581,9 +615,10 @@ pub(crate) mod tests {
         err("filter", elf(EM_X86_64, Some(LD), &["libc.so.6"], &[(0x7fffffff, "f.so")]), "DT_FILTER");
         err("auxiliary", elf(EM_X86_64, Some(LD), &["libc.so.6"], &[(0x7ffffffd, "f.so")]), "DT_AUXILIARY");
         err("unknown_tag", elf(EM_X86_64, Some(LD), &["libc.so.6"], &[(0x6000000d, "x")]), "not one Delphi models");
-        err("unresolved", elf(EM_X86_64, Some(LD), &["libc.so.6", "libnothere.so.1"], &[]), "does not resolve");
+        err("unresolved", elf(EM_X86_64, Some(LD), &["libc.so.6", "libnothere.so.1"], &[]), "libnothere.so.1");
         // A transitive need that does not resolve.
         put(&r.root.join("lib/x86_64-linux-gnu/libmid.so.1"), &elf(EM_X86_64, None, &["libgone.so.9"], &[]), 0o755);
+        put(&r.root.join("etc/ld.so.cache"), &cache(&[("libc.so.6", "/lib/x86_64-linux-gnu/libc.so.6"), ("ld-linux-x86-64.so.2", "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"), ("libmid.so.1", "/lib/x86_64-linux-gnu/libmid.so.1")]), 0o644);
         err("transitive", elf(EM_X86_64, Some(LD), &["libmid.so.1"], &[]), "libgone.so.9");
         err("nonstandard_interp", elf(EM_X86_64, Some("/lib/ld-evil.so.1"), &[], &[]), "not the standard");
         put(&r.root.join("opt/ld-linux-x86-64.so.2"), &elf(EM_X86_64, None, &[], &[]), 0o755);
@@ -606,8 +641,33 @@ pub(crate) mod tests {
         let target = std::fs::canonicalize(span.path()).unwrap().join("libevil.so.1");
         std::fs::write(&target, elf(EM_X86_64, None, &[], &[])).unwrap();
         std::os::unix::fs::symlink(&target, r.root.join("lib/x86_64-linux-gnu/libevil.so.1")).unwrap();
+        put(&r.root.join("etc/ld.so.cache"), &cache(&[("libc.so.6", "/lib/x86_64-linux-gnu/libc.so.6"), ("ld-linux-x86-64.so.2", "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"), ("libevil.so.1", "/lib/x86_64-linux-gnu/libevil.so.1")]), 0o644);
         let e = run(&r, "l", &elf(EM_X86_64, Some(LD), &["libevil.so.1"], &[])).unwrap_err();
         assert!(e.contains("not root-owned") || e.contains("group or other write"), "{e}");
+    }
+
+    /// A library reached through a link to a directory: the directory the link passes through is checked too, not only the
+    /// path as written and its final spelling.
+    #[test]
+    fn ac_a3_e4_2_a_link_through_a_writable_directory_asks() {
+        let r = root();
+        std::fs::create_dir_all(r.root.join("opt/w/inner")).unwrap();
+        put(&r.root.join("opt/w/inner/libhop.so.1"), &elf(EM_X86_64, None, &[], &[]), 0o755);
+        std::fs::set_permissions(r.root.join("opt"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(r.root.join("opt/w/inner"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(r.root.join("opt/w"), std::fs::Permissions::from_mode(0o777)).unwrap();
+        // `lib/x86_64-linux-gnu/hop` -> `../../opt/w`; the library path names `hop/inner/libhop.so.1`.
+        std::os::unix::fs::symlink("../../opt/w", r.root.join("lib/x86_64-linux-gnu/hop")).unwrap();
+        put(&r.root.join("etc/ld.so.cache"), &cache(&[("libc.so.6", "/lib/x86_64-linux-gnu/libc.so.6"), ("ld-linux-x86-64.so.2", "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"), ("libhop.so.1", &format!("{}/lib/x86_64-linux-gnu/hop/inner/libhop.so.1", ""))]), 0o644);
+        let e = run(&r, "hop", &elf(EM_X86_64, Some(LD), &["libhop.so.1"], &[])).unwrap_err();
+        assert!(e.contains("opt/w") && e.contains("group or other write"), "{e}");
+    }
+
+    #[test]
+    fn ac_a3_e4_2_a_name_missing_from_the_cache_asks() {
+        let r = root();
+        put(&r.root.join("lib/x86_64-linux-gnu/libnocache.so.1"), &elf(EM_X86_64, None, &[], &[]), 0o755);
+        assert!(run(&r, "nc", &elf(EM_X86_64, Some(LD), &["libnocache.so.1"], &[])).unwrap_err().contains("not in the loader cache"));
     }
 
     #[test]
@@ -626,6 +686,7 @@ pub(crate) mod tests {
         // `libfoo` is found only in `/usr/lib`; `/lib64` (searched before it) is made writable.
         put(&r.root.join("usr/lib/libfoo.so.1"), &elf(EM_X86_64, None, &[], &[]), 0o755);
         std::fs::set_permissions(r.root.join("usr/lib"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        put(&r.root.join("etc/ld.so.cache"), &cache(&[("libc.so.6", "/lib/x86_64-linux-gnu/libc.so.6"), ("ld-linux-x86-64.so.2", "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"), ("libfoo.so.1", "/usr/lib/libfoo.so.1")]), 0o644);
         assert_eq!(run(&r, "a", &elf(EM_X86_64, Some(LD), &["libfoo.so.1"], &[])), Ok(()));
         std::fs::create_dir_all(r.root.join("usr/lib64")).unwrap();
         std::fs::set_permissions(r.root.join("usr/lib64"), std::fs::Permissions::from_mode(0o777)).unwrap();
@@ -645,14 +706,17 @@ pub(crate) mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn ac_a3_e4_2_a_system_read_and_print_tool_passes() {
+        let mut checked = 0;
         for tool in ["/bin/cat", "/usr/bin/cat", "/bin/ls", "/usr/bin/ls", "/bin/grep", "/usr/bin/grep"] {
             let p = Path::new(tool);
             if !p.exists() {
                 continue;
             }
+            checked += 1;
             let real = std::fs::canonicalize(p).unwrap();
             let f = std::fs::File::open(&real).unwrap();
             assert_eq!(check(&real, &f, Path::new("/")), Ok(()), "{tool}");
         }
+        assert!(checked > 0, "no system read-and-print tool was found to check");
     }
 }

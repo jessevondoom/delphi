@@ -704,7 +704,8 @@ async fn ac_a3_e4_4_direct_taint_by_rule() {
         return;
     }
     // (line, expected taint cause or None for no taint or "ASK", bytes that must be in the output, bytes that must not)
-    let cases: [(&str, Option<&str>, &str, &str); 7] = [
+    let cases: [(&str, Option<&str>, &str, &str); 8] = [
+        ("grep -r MARK lnk", Some("names"), "TRUSTED-E4", ""),
         ("cat src/to_vendor.txt", Some("symbolic link"), "UNTRUSTED-E4", ""),
         ("grep -r MARK .", Some("could match"), "TRUSTED-E4", ""),
         ("cat src/a.txt", None, "TRUSTED-E4", "UNTRUSTED-E4"),
@@ -731,6 +732,10 @@ async fn ac_a3_e4_4_direct_taint_by_rule() {
                 fs::write(wt.join("src/a.txt"), "MARK TRUSTED-E4\n").unwrap();
                 std::os::unix::fs::symlink(outside.join("x.txt"), wt.join("src/to_vendor.txt")).unwrap();
                 std::os::unix::fs::symlink(wt.join("src/a.txt"), wt.join("src/to_a.txt")).unwrap();
+                // A tree holding a hard link (another name for a file elsewhere): a walk of it taints.
+                fs::create_dir_all(wt.join("lnk")).unwrap();
+                fs::write(outside.join("y.txt"), "MARK TRUSTED-E4 via alias\n").unwrap();
+                fs::hard_link(outside.join("y.txt"), wt.join("lnk/y.txt")).unwrap();
             }
         });
         f.engine.broker.set_mode(Mode::ShellAuto);
@@ -750,9 +755,10 @@ async fn ac_a3_e4_4_direct_taint_by_rule() {
             assert!(!text.contains(hasnt), "{line}: the untrusted bytes were not returned: {text}");
         }
         let taints = events_of(&f, "span.taint");
-        let result_seq = events_of(&f, "tool.result").into_iter().find(|e| e.payload["tool_call_id"] == json!("c1")).map(|e| e.seq).expect("a result");
+        // `action.intent` is written before the child is spawned: a taint recorded before it was in place before launch.
+        let intent_seq = events_of(&f, "action.intent").into_iter().find(|e| e.payload["action_id"] == json!("c1")).map(|e| e.seq).expect("an intent");
         match expect {
-            Some(cause) => assert!(taints.iter().any(|e| e.seq < result_seq && e.payload["cause"].as_str().unwrap_or_default().contains(cause)), "{line}: tainted ({cause}) before the result: {taints:?}"),
+            Some(cause) => assert!(taints.iter().any(|e| e.seq < intent_seq && e.payload["cause"].as_str().unwrap_or_default().contains(cause)), "{line}: tainted ({cause}) before the launch: {taints:?}"),
             None => assert!(taints.is_empty(), "{line}: no taint: {taints:?}"),
         }
     }
@@ -812,8 +818,10 @@ async fn ac_a3_e4_3_sandbox_refuses_governed_links() {
     for (k, root) in ["\"$PWD\"", "\"$HOME\"", "\"$TMPDIR\""].iter().enumerate() {
         for (i, g) in governed.iter().enumerate() {
             let v = var(g);
-            line += &format!("ln {v} {root}/l{k}_{i}; mv {v} {root}/m{k}_{i}; ");
+            line += &format!("ln {v} {root}/l{k}_{i} 2>/dev/null || echo LNREF{k}_{i}; mv {v} {root}/m{k}_{i} 2>/dev/null || echo MVREF{k}_{i}; ");
         }
+        // Each destination root is writable under this same profile.
+        line += &format!("echo probe > {root}/probe{k}; ");
     }
     line += "echo done > ok.txt";
     script(&f, vec![Step::tool("c1", "shell", json!({"command": "true"})), Step::tool("c2", "shell", json!({"command": line})), Step::text("done")], |_| {});
@@ -824,11 +832,20 @@ async fn ac_a3_e4_3_sandbox_refuses_governed_links() {
     assert_eq!(intent(&f, "c2").expect("ran")["boundary"], "6a");
     let wt = the_worktree(&f.root.join("workspaces/w"));
     assert!(wt.join("ok.txt").exists(), "the line ran to its end: {}", result_text(&f, "c2"));
+    let text = result_text(&f, "c2");
+    let scratch = fs::read_dir(ws.join("scratch")).unwrap().flatten().map(|e| e.path()).find(|p| p.is_dir()).expect("the task's scratch");
+    let roots = [wt.clone(), scratch.join("home"), scratch.join("tmp")];
+    for (k, r) in roots.iter().enumerate() {
+        assert!(r.join(format!("probe{k}")).exists(), "{} is writable under this profile: {text}", r.display());
+    }
     for (i, g) in governed.iter().enumerate() {
         let m = fs::metadata(g).unwrap_or_else(|e| panic!("{} moved: {e}", g.display()));
         assert_eq!(m.nlink(), 1, "{}: no new name", g.display());
         assert_eq!(fs::read(g).unwrap(), bytes[i], "{}: unchanged", g.display());
-        assert!(!wt.join(format!("l0_{i}")).exists() && !wt.join(format!("m0_{i}")).exists());
+        for (k, r) in roots.iter().enumerate() {
+            assert!(text.contains(&format!("LNREF{k}_{i}")) && text.contains(&format!("MVREF{k}_{i}")), "link and rename {k}/{i} were each refused: {text}");
+            assert!(!r.join(format!("l{k}_{i}")).exists() && !r.join(format!("m{k}_{i}")).exists(), "no destination artifact in {}", r.display());
+        }
     }
 
     // (2) The ownership and link-count conditions, each on a fresh fixture: the launch is decided under 6b.
@@ -856,4 +873,37 @@ async fn ac_a3_e4_3_sandbox_refuses_governed_links() {
         assert_eq!(cards[0].payload["boundary"], "6b", "{what}");
         assert!(intent(&f, "c1").is_none(), "{what}: nothing started");
     }
+}
+
+/// AC-A3-E4-2 (`direct_checks_the_loader`) at dispatch: a program whose startup chain fails (here, a non-empty `ld.so.preload` in a
+/// test-built loader root) asks as `UnsandboxedExec` and never launches. Linux only: elsewhere the route asks before the chain.
+#[tokio::test]
+async fn ac_a3_e4_2_direct_checks_the_loader_at_dispatch() {
+    if !crate::exec::ExecEnv::launches_opened_file(false) {
+        eprintln!("SKIPPED ac_a3_e4_2 dispatch: this system cannot launch an opened file, so the line asks for its route first");
+        return;
+    }
+    let r = crate::elfchain::tests::root();
+    fs::write(r.root.join("etc/ld.so.preload"), "/tmp/evil.so\n").unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let b = fs::canonicalize(bin.path()).unwrap();
+    crate::shell6b::TEST_TRUSTED_ROOTS.lock().unwrap().push(b.clone());
+    fs::write(b.join("cat"), crate::elfchain::tests::elf(62, Some("/lib64/ld-linux-x86-64.so.2"), &["libc.so.6"], &[])).unwrap();
+    set_mode(&b.join("cat"), 0o555);
+    set_mode(&b, 0o555);
+    let b2 = b.clone();
+    let f = builder_fixture(vec![], move |c| {
+        c.sandbox = SandboxMode::Off;
+        c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", b2.display()));
+    });
+    *f.engine.exec.loader_root.lock().unwrap() = Some(r.root.clone());
+    f.engine.broker.set_mode(Mode::ShellAuto);
+    script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat x"})), Step::text("done")], |_| {});
+    let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+    set_mode(&b, 0o755);
+    assert_eq!(out.unwrap().status, Status::Done);
+    assert_eq!(cards.len(), 1);
+    let why = cards[0].payload["why"].as_str().unwrap_or_default().to_string();
+    assert!(why.contains("startup chain is not fixed") && why.contains("not empty"), "{why}");
+    assert!(intent(&f, "c1").is_none(), "never launched");
 }
