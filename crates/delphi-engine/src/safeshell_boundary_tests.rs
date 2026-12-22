@@ -203,7 +203,8 @@ async fn no_safeshell_off_6a_on(route: Route) {
         assert_eq!((hard.tier, hard.payload["danger"].as_str()), (ApprovalTier::Red, Some("hard")), "{route:?} {mode:?}: the Red card");
         assert!(intent(&f, "c3").is_none());
         assert!(!ran(&f), "{route:?} {mode:?}: the fixture never ran");
-        assert_eq!(f.engine.exec.launches.load(std::sync::atomic::Ordering::SeqCst), 0, "{route:?} {mode:?}: no process started");
+        assert_eq!(f.engine.exec.launches.load(std::sync::atomic::Ordering::SeqCst), 0, "{route:?} {mode:?}: no launch");
+        assert_eq!(f.engine.exec.spawned.load(std::sync::atomic::Ordering::SeqCst), 0, "{route:?} {mode:?}: no process started");
     }
 }
 
@@ -221,6 +222,7 @@ async fn ac_a3_e5_1_no_safeshell_off_6a() {
     assert_eq!(out.unwrap().status, Status::Done);
     assert_eq!(cards.len(), 1);
     assert!(ran(&f), "once approved the line runs, as on `main`");
+    assert_eq!(f.engine.exec.spawned.load(std::sync::atomic::Ordering::SeqCst), 1, "one process, after the approval");
     assert_eq!(intent(&f, "c1").expect("ran")["argv"][1], "-c", "through the shell, as on `main`");
 }
 
@@ -284,7 +286,8 @@ async fn ac_a3_e5_2_setup_result_decides_6a() {
         assert_eq!(cards.len(), 1, "{route:?}: the line asks");
         assert_eq!(cards[0].payload["boundary"], "6b", "{route:?}");
         assert!(intent(&f, "c1").is_none() && !ran(&f), "{route:?}: nothing ran");
-        assert_eq!(f.engine.exec.launches.load(std::sync::atomic::Ordering::SeqCst), 0, "{route:?}: no process started");
+        assert_eq!(f.engine.exec.launches.load(std::sync::atomic::Ordering::SeqCst), 0, "{route:?}: no launch");
+        assert_eq!(f.engine.exec.spawned.load(std::sync::atomic::Ordering::SeqCst), 0, "{route:?}: no process started");
     }
     // The executor itself: a plan is 6a only when it is given a `Ready` result, which is the only one that carries a launcher, so a
     // launch whose result is missing cannot be 6a; here the result says there is no sandbox, and the plan asks.
@@ -357,7 +360,8 @@ async fn ac_a3_e5_2_a_failed_denied_or_timed_out_6a_launch_does_not_fall_back_sa
             tokio::time::sleep(Duration::from_secs(3)).await;
         }
         let text = result_text(&f, "c1");
-        assert_eq!(f.engine.exec.launches.load(std::sync::atomic::Ordering::SeqCst), 1, "{what}: one process started, never another: {text}");
+        assert_eq!(f.engine.exec.launches.load(std::sync::atomic::Ordering::SeqCst), 1, "{what}: one launch, never retried: {text}");
+        assert_eq!(f.engine.exec.spawned.load(std::sync::atomic::Ordering::SeqCst), 1, "{what}: exactly one process started (the sandbox launcher): {text}");
         assert!(text.contains(expect), "{what}: the result says `{expect}`: {text}");
         if expect == "exit 0" {
             assert!(ran(&f), "{what}: the fixture runs under the production 6a profile: {text}");

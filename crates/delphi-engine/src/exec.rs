@@ -523,9 +523,13 @@ pub struct ExecEnv {
     /// Test only: every launch's sandbox setup is skipped, as when a sandbox tool on disk could not be set up.
     #[cfg(test)]
     pub(crate) skip_setup: std::sync::atomic::AtomicBool,
-    /// Test only: how many processes a worktree launch started (every path to a launch goes through `run_cmd`).
+    /// Test only: how many worktree launches were attempted (every path to a launch goes through `run_cmd`), so a retry shows.
     #[cfg(test)]
     pub(crate) launches: std::sync::atomic::AtomicUsize,
+    /// Test only: how many of those launches spawned a process (counted once the run returned an outcome, which it does only after a
+    /// successful `spawn`).
+    #[cfg(test)]
+    pub(crate) spawned: std::sync::atomic::AtomicUsize,
 }
 
 #[cfg(test)]
@@ -645,7 +649,7 @@ const INVESTIGATION_DENY: [&str; 7] = ["git push*", "git fetch*", "git pull*", "
 impl ExecEnv {
     /// `ws_dir` is the workspace home; worktrees live in `<ws>/worktrees`, scratch space in `<ws>/scratch`.
     pub fn new(ws_dir: &Path, cfg: ExecConfig, sandbox: Option<Sandbox>) -> ExecEnv {
-        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] kernel_hook: Mutex::new(None), #[cfg(test)] skip_setup: Default::default(), #[cfg(test)] launches: Default::default() }
+        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] kernel_hook: Mutex::new(None), #[cfg(test)] skip_setup: Default::default(), #[cfg(test)] launches: Default::default(), #[cfg(test)] spawned: Default::default() }
     }
 
     /// Give this environment the home's taint (once): a command it runs outside the sandbox then records it first.
@@ -1137,6 +1141,9 @@ impl ExecEnv {
         } else {
             run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start `{}`: {}", program, e)))?
         };
+        // An outcome means the child was spawned (both paths return an error when `spawn` fails).
+        #[cfg(test)]
+        self.spawned.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let tampered = guard.map(|g| g.restore()).unwrap_or_default();
         let after = snapshot(&wt.path);
         Ok(CommandReport { outcome, sandboxed, tampered, changed: changed(&before, &after), elapsed: started.elapsed() })
@@ -1216,9 +1223,9 @@ pub fn governed_owners_ok(inventory: &[delphi_sandbox::DenyWrite], wt: &Path) ->
         }
         Ok(())
     }
-    // The worktree itself must be there and pass: it is where the line runs.
-    std::fs::symlink_metadata(wt).map_err(|e| format!("the worktree `{}`: {e}", wt.display()))?;
-    ancestors(wt)?;
+    // The worktree itself must be there and pass, with every component above it: it is where the line runs. Its own walk does not
+    // move up past a missing component (one that vanished after an earlier look included): "not found" fails like any other error.
+    resolve_hops(wt, &check).map_err(|e| format!("the worktree: {e}"))?;
     for e in inventory {
         match e {
             delphi_sandbox::DenyWrite::Subpath(p) => {
@@ -1744,7 +1751,8 @@ pub(crate) mod tests {
         }
         let e = shut.expect_err("an unsearchable ancestor fails the check");
         assert!(e.contains("locked") && !e.contains("No such file"), "{e}");
-        // A worktree that cannot be read fails too.
-        assert!(governed_owners_ok(&[], &locked.join("missing")).is_err());
+        // The worktree's own walk does not move up past a missing component: a worktree that is not there fails.
+        let gone = governed_owners_ok(&[], &locked.join("missing")).expect_err("a missing worktree fails");
+        assert!(gone.contains("the worktree") && gone.contains("missing"), "{gone}");
     }
 }
