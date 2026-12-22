@@ -538,8 +538,11 @@ impl Engine {
             return Err("generated pages are off ([library.pages] enabled = false)".into());
         }
         let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir).with_private_to_models(self.private_policy());
-        let side = lib.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
         let now = (self.clock_unix)();
+        // `specs/141` §10 item 2: a topic whose origin item was replaced is rebuilt from its new origin, which may give it a new slug.
+        let (slug, _) = lib.topic_reorigin(slug, now.max(0) as u64)?;
+        let slug = slug.as_str();
+        let side = lib.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
         let gathered = self.topic_material(&side).await;
         let seed = self.topic_seed(&side).await;
         // The writer expands the seed (`specs/139` §2.3): its spans are material as much as what the search gathered.

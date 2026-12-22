@@ -206,7 +206,9 @@ fn a_page_that_paraphrases_private_seed_material_while_citing_only_a_public_sour
     m["private"] = json!(true);
     std::fs::write(&meta, m.to_string()).unwrap();
     let l = crate::label::Labeller::new(Some(&f.lib), Some(&f.ws));
-    let base = json!({"kind": KIND, "material": [{"id": format!("s-{}", f.quay)}]});
+    // A topic page's label joins its topic's origin (`specs/141` §10): this one's, a public research question.
+    let origin = f.lib.topic_side(&f.slug).unwrap()[crate::topic_origin::SIDE_KEY].clone();
+    let base = json!({"kind": KIND, "material": [{"id": format!("s-{}", f.quay)}], "origin_record": origin});
     assert!(!l.page(&base).0.has(Mark::LibraryPrivate), "the cited source alone is open");
     let mut outline = base.clone();
     outline[OUTLINE] = json!([{"label": "s-kb-0123456789abcdef", "rel_path": format!("library/sources/{secret}/excerpts.json")}]);

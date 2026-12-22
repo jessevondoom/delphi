@@ -557,6 +557,8 @@ pub(crate) fn test_page(lib: &crate::library::Library, slug: &str, title: &str, 
     let marks: Vec<Value> = units.iter().enumerate().map(|(i, (kind, text, cites, mark))| json!({"n": i + 1, "kind": kind, "text": text, "cites": cites, "mark": mark, "why": null, "judged": true, "contested": false, "repair": null})).collect();
     let mut side = json!({"kind": crate::library::topics::KIND, "slug": slug, "title": title, "version": 1, "outcome": "pass", "written": true, "material": [{"id": format!("s-{source_id}")}],
         "validator": {"validation": "not validated", "marks": {"status": "not validated", "revision": crate::library::page_validate::revision_of(&body), "body": body, "units": marks, "page_version": 1}}});
+    // An operator's topic: its origin record (`specs/141` §10) holds no item.
+    lib.attach_origin(slug, &mut side).unwrap();
     let (label, fp) = crate::label::Labeller::new(Some(lib), lib.workspace()).page(&side);
     side["label"] = label.to_stored(&fp);
     std::fs::create_dir_all(lib.pages_dir()).unwrap();

@@ -77,6 +77,9 @@ pub struct Gathered {
     pub brief_private: bool,
     /// The stable id (slug) of the topic the brief is for, saved with a failed draft; empty when not a topic brief.
     pub brief_slug: String,
+    /// The origin record (`specs/141` §10 item 3) the brief's title, slug and question were captured under, saved with a failed draft so
+    /// that a replay resolves the origin it came from. `None` when not a topic brief, or a topic with no origin record.
+    pub origin_record: Option<String>,
 }
 
 /// The heading the writer's brief lists sources without citable text under (`specs/144` §2.1 item 2).

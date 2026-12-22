@@ -1366,7 +1366,7 @@ impl Library {
                     // Every verdict, not only the failing ones, and the model that gave them: a failed draft can be read in full and each
                     // rejection classified (the architect's review of the live proof, 2026-11-27). The log is local and never leaves.
                     let verdicts: Vec<Value> = r.iter().map(|a| json!({"text": a.text, "judgement": a.judgement.as_str(), "record": a.record, "result": a.result})).collect();
-                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone()), "private_brief": topic_page.map(|t| t.gathered.brief_private || self.gathered_holds_private(t.gathered)), "topic_slug": topic_page.map(|t| t.gathered.brief_slug.clone()).filter(|s| !s.is_empty())}));
+                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone()), "private_brief": topic_page.map(|t| t.gathered.brief_private || self.gathered_holds_private(t.gathered)), "topic_slug": topic_page.map(|t| t.gathered.brief_slug.clone()).filter(|s| !s.is_empty()), "origin_record": topic_page.and_then(|t| t.gathered.origin_record.clone()), "brief_items": topic_page.map(|t| crate::topic_origin::brief_items(t.gathered))}));
                     if reply.is_some() {
                         last_reply = reply;
                     }
@@ -1538,9 +1538,41 @@ impl Library {
     pub fn replay_target(&self, d: &Value, strip: bool) -> Result<(String, Value), String> {
         let mode = self.private_to_models();
         if strip {
-            let slug = d["topic_slug"].as_str().filter(|s| !s.is_empty());
-            if d["private_brief"].as_bool() != Some(false) || slug.is_none() {
-                return Err(format!("the draft's brief held private text, or the log does not say, and [library] private_to_models is `{}`: it is not given to a validator", mode.as_str()));
+            // `specs/141` §10 item 4: the entry's own `private_brief` is a view and is not trusted. The logged payload is classified again,
+            // now, under the setting in effect: its title's origin, resolved from the origin record it was captured under, and the
+            // claims and sources its draft cites. An entry with no stable slug or no origin record (one logged before the erratum) is
+            // refused.
+            let refused = |why: &str| Err(format!("{why}, and [library] private_to_models is `{}`: it is not given to a validator", mode.as_str()));
+            if d["topic_slug"].as_str().is_none_or(str::is_empty) {
+                return refused("the log does not name the draft's topic by its id");
+            }
+            let Some(origin) = d["origin_record"].as_str().filter(|o| !o.is_empty()) else {
+                return refused("the log does not name the origin the draft's title came from");
+            };
+            if !crate::topic_origin::resolve(self, self.workspace(), Some(origin)).is_empty() {
+                return refused("the draft's title, slug or question comes from a labelled origin");
+            }
+            let Some(items) = d["brief_items"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()) else {
+                return refused("the log does not name what the draft's brief held");
+            };
+            if !crate::topic_origin::items_label(self, self.workspace(), &items).is_empty() {
+                return refused("the draft's brief held a labelled item");
+            }
+            // What the draft itself cites: a claim or source that exists is read now; an id that names nothing carries no text.
+            let labeller = crate::label::Labeller::new(Some(self), self.workspace());
+            let draft = d["draft"].as_str().unwrap_or("");
+            let cites_labelled = super::page_check::markers(draft).iter().any(|c| {
+                let l = if c.source {
+                    if self.read_meta(&c.id).is_some() { labeller.source(&c.id).label } else { crate::label::Label::none() }
+                } else if super::page_check::is_record_label(&c.id) || self.claim(&c.id).is_none() {
+                    crate::label::Label::none()
+                } else {
+                    labeller.claim(&c.id).label
+                };
+                !l.is_empty()
+            });
+            if cites_labelled {
+                return refused("the draft cites a labelled claim or source");
             }
         }
         let found = match d["topic_slug"].as_str().filter(|s| !s.is_empty()) {

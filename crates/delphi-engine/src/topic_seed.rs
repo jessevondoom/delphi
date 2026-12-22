@@ -181,6 +181,18 @@ impl Seed {
         s.private_labels.clear();
         s
     }
+
+    /// The seed as a model is given it when the topic's origin label is kept from that model (`specs/141` §10 item 4): each outline lead,
+    /// which is the topic's question or title, reads `placeholder`. The local seed keeps its own.
+    pub fn with_leads(&self, placeholder: &str) -> Seed {
+        let mut s = self.clone();
+        for x in s.spans.iter_mut().filter(|x| x.kind == OUTLINE_LEAD) {
+            x.text = placeholder.to_string();
+            x.title = placeholder.to_string();
+            x.hash = text_hash(placeholder);
+        }
+        s
+    }
 }
 
 impl Seed {

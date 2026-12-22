@@ -47,3 +47,30 @@ Built 2026-12-17 on branch `build/141-f` (from `origin/main`). Draft PR; not mer
 
 - `crates/delphi/tests/must_run.rs` covers env-switched test families (`DELPHI_REQUIRE_*`, required by a CI job), not sink proofs by name or pattern, and it is a merge-gate path (`merge-gates.toml`), so it is not touched here. `dev/lift-proofs.sh` stays as the runner. **Follow-up gate-path PR:** add the registered sink proofs (and the app's `export_refuses_a_private_page`) to `must_run`/CI; `gate.sh` and CI are untouched in this PR.
 - No family-routed model-request path exists on main, so a real two-family Council test is not possible yet (AC-11 is tested at `check_for_seat` and `span_start`).
+
+## Erratum 141-E1 (2026-12-22): the slice contract and what was built
+
+Built against `specs/141` §10 (approved, revision 1e), which replaces the per-place patches of rounds 1 to 5 with one rule.
+
+| Criterion | Test (`crates/delphi-engine`) |
+|---|---|
+| AC-141-E1-1 | `library::topics::origin_tests::title_origin_survives_rebuild` |
+| AC-141-E1-2 | `library::topics::origin_tests::deny_masks_title_on_every_rebuild` |
+| AC-141-E1-3 | `library::topics::origin_tests::fallback_lead_carries_origin` |
+| AC-141-E1-4 | `library::topics::origin_tests::replay_reads_origin` |
+| AC-141-E1-5 | `library::topics::origin_tests::origin_lowered_only_by_operator` |
+| AC-141-E1-6 | `library::topics::origin_tests::detached_copy_resolves_origin` |
+| AC-141-E1-7 | `library::topics::origin_tests::policy_matrix` |
+| AC-11, AC-12, AC-13 | `label::tests::ac11_…`, `label::tests::ac12_…`, `label::tests::the_lift_requires_every_sink_test` (unchanged) |
+
+- **`topic_origin.rs` (new).** One origin record per file, `library/topic-origins/<id>.json`, written once (`create_new`); it holds item ids with fingerprints and hashes of the title, slug and question, never their text. `resolve` joins the stored label with the items read now and writes new marks back as an atomic union under a per-topic `flock` (re-entrant within a thread); `relabel` lowers only where every item's fingerprint is the stored one; `capture` takes title, slug, question and origin record id from one snapshot under the lock.
+- **Wired:** `topic_create`/`topics_from_research` record the origin; a research record named again and a writer's accepted title each write a new record; `Labeller::page` joins the origin label for a topic page (so the sidecar label, every sink, the index and `page_holds_private` read it); `topic_rebuild` captures under the lock, masks title and fallback lead (`Seed::with_leads`) when the origin label is not empty and the policy keeps it from the route; `topic_store` publishes under the lock and refuses a page built under an origin that has since changed; `page_draft_failed` logs `origin_record` and `brief_items`; `replay_target` ignores `private_brief` and reclassifies the payload (origin, brief items, the draft's cites) under the setting now; `delphi handling relabel` gives legacy topics an origin record and lowers origin records; the daemon's rebuild calls `topic_reorigin` first.
+
+### Ambiguities met (erratum)
+
+1. **Fingerprint.** §2.1 item 4's fingerprint holds the mark-bearing facts, so the operator lowering a mark would always change it and §10 item 2's relabel could never lower. An origin item's fingerprint here is its *identity* (research record: id, question, created; claim: id, text; source: id, type, url; record: path); a replacement changes it, a lowered mark does not.
+2. **"A rebuild from a new origin gives a new slug"** conflicts with `specs/139` §2.4 item 4 (a topic with a writer's page keeps its slug for good). `topic_reorigin` re-slugs only a topic with no writer's page; one with a writer's page keeps its slug, and its new record names the old one (`slug_from`), so the title stays at every mark. AC-141-E1-6 is tested on a topic with no writer's page.
+3. **Legacy topics** (no origin record) are every mark at a sink until `delphi handling relabel` or a rebuild gives them one; a writer-titled legacy topic keeps its stored label's marks as a floor no relabel lowers.
+4. **`allow`.** The daemon does not know whether the writer's route is the host's family, so `allow` masks as `deny` there; `Library::with_route_foreign` decides it where the route is known (AC-141-E1-7).
+5. **No workspace.** A research item read by a reader with no workspace is every mark for that use and nothing is written back; an item recorded without one takes its fingerprint at the first use that can read it.
+6. **A draft's cite of an id that names nothing** carries no text and does not refuse a replay; an existing labelled claim or source does.

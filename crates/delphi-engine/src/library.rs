@@ -286,6 +286,8 @@ pub struct Library {
     /// shipped default, gives the writer every labelled item of the page's material; `deny` and `allow` keep a written page to the
     /// older material (the seed page, which no model writes, carries the private material either way).
     private_to_models: delphi_adapter::config::PrivateToModels,
+    /// Is the model a page's brief goes to of another family than the host's? `None`: not known, which `allow` reads as foreign.
+    route_foreign: Option<bool>,
 }
 
 /// The id of a private pointer (`Library::add_private_pointer`): a hash of the kind and the locator, each as one cleaned line, so the
@@ -425,7 +427,7 @@ struct Prepared {
 
 impl Library {
     pub fn in_home(home: &Path) -> Library {
-        Library { root: home.join("library"), support: crate::corroboration::Params::default(), retractions: crate::retractions::Policy::off(), records: Vec::new(), topic_slugs: None, text_cache: None, preview: None, fixed_now: None, workspace: None, quiet: false, writer_pack: Default::default(), private_to_models: Default::default() }
+        Library { root: home.join("library"), support: crate::corroboration::Params::default(), retractions: crate::retractions::Policy::off(), records: Vec::new(), topic_slugs: None, text_cache: None, preview: None, fixed_now: None, workspace: None, quiet: false, writer_pack: Default::default(), private_to_models: Default::default(), route_foreign: None }
     }
 
     /// The same library, appending nothing to its log: what a replay of failed drafts reads with (`specs/144` §11 item 2), so it
@@ -479,6 +481,13 @@ impl Library {
     /// The same library with the operator's `[library] private_to_models`: the default is `all` (`specs/141` §2.4 item 2).
     pub fn with_private_to_models(mut self, mode: delphi_adapter::config::PrivateToModels) -> Library {
         self.private_to_models = mode;
+        self
+    }
+
+    /// The same library for a brief whose model route is (`true`) or is not (`false`) of another family than the host's: what
+    /// `[library] private_to_models = "allow"` decides by (`specs/141` §10 item 4).
+    pub fn with_route_foreign(mut self, foreign: bool) -> Library {
+        self.route_foreign = Some(foreign);
         self
     }
 

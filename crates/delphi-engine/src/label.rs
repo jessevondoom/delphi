@@ -216,6 +216,13 @@ impl Label {
         (l, v["fingerprint"].as_str().map(String::from))
     }
 
+    /// The label a topic's origin record stored (`specs/141` §10): `None` when it is not a stored label.
+    pub(crate) fn from_stored_marks(v: &Value) -> Option<Label> {
+        v["marks"].as_array()?;
+        let (l, _) = Label::from_stored(v);
+        Some(l)
+    }
+
     /// The handling traits this label holds, for the `handling:` view in a page's frontmatter (the view names every mark).
     pub fn to_json(&self) -> Value {
         json!({"marks": self.names(), "headline": self.headline()})
@@ -735,6 +742,17 @@ impl<'a> Labeller<'a> {
         if facts.is_empty() {
             return (Label::every(UNREADABLE), "none".into());
         }
+        // `specs/141` §10 item 4: a topic page's label joins its topic's origin label, resolved from the origin record the sidecar names
+        // (a copy, such as a kept version, names the record it was made under). A topic page that names none is every mark.
+        if side["kind"] == crate::library::topics::KIND {
+            let id = side[crate::topic_origin::SIDE_KEY].as_str();
+            let origin = match self.lib {
+                Some(lib) => crate::topic_origin::resolve(lib, self.ws.as_deref().or(lib.workspace()), id),
+                None => Label::every(crate::topic_origin::NO_ORIGIN),
+            };
+            let line = format!("origin {}={}", id.unwrap_or("-"), origin.column());
+            facts.insert(format!("origin {}", id.unwrap_or("-")), Facts { label: origin, line });
+        }
         let mut label = Label::none();
         let mut lines = String::new();
         for (k, f) in &facts {
@@ -800,6 +818,9 @@ pub fn relabel(home: &Path, ws: &Path, kb: Option<&mut crate::kb::Kb>) -> Result
     let lib = Library::in_home(home).with_workspace(ws);
     let mut out = Relabelled::default();
     let pages = lib.pages_dir();
+    // `specs/141` §10: a topic made before origins were recorded gets its origin record, and an origin record is lowered where the
+    // operator lowered a mark of its items themselves, before any page's label is computed from it.
+    crate::topic_origin::relabel(&lib, Some(ws));
     let mut sides: Vec<PathBuf> = std::fs::read_dir(&pages).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect()).unwrap_or_default();
     sides.sort();
     let labeller = Labeller::new(Some(&lib), Some(ws));
@@ -813,9 +834,17 @@ pub fn relabel(home: &Path, ws: &Path, kb: Option<&mut crate::kb::Kb>) -> Result
             continue;
         }
         out.pages += 1;
+        // `specs/141` §10: a topic page made before origins were recorded gets its origin record first (its research records, and its
+        // stored label as a floor), under the topic's lock.
+        let mut attached = false;
+        if side["kind"] == crate::library::topics::KIND && !side[crate::topic_origin::SIDE_KEY].is_string() {
+            let slug = side_path.file_stem().and_then(|s| s.to_str()).unwrap_or("_").to_string();
+            let _g = crate::topic_origin::lock(&lib, &slug)?;
+            attached = lib.attach_origin(&slug, &mut side)?;
+        }
         let (label, fp) = labeller.page(&side);
         let stored = label.to_stored(&fp);
-        if side["label"] == stored {
+        if side["label"] == stored && !attached {
             continue;
         }
         side["label"] = stored;

@@ -205,6 +205,7 @@ pub mod kbserve;
 pub mod retrieval;
 pub mod topic_gather;
 pub mod topic_seed;
+pub mod topic_origin;
 pub mod encyclopedia;
 pub mod xenia_read;
 #[cfg(test)]
