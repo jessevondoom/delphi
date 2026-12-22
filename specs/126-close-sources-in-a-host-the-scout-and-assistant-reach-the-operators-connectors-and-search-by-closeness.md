@@ -552,34 +552,45 @@ AC-A3-E3-1 runs in the sandbox CI job on each 6a backend (macOS on the macOS run
 
 ## 20. Amendment A3, erratum E4 (draft, 2026-12-22): what 6b's launch and program identity mean, and the 6a alias window
 
-**Status: draft.** This erratum answers the three gaps the build of A2-S3b (#1408, head `007e39326`) found in §19, and the red-team read `t_0130` on it. §19's rules stand. This section says what three of its phrases mean.
+**Status: draft, revision 1a** (answers red-team read t_0131: the full loader chain, resolved by Delphi; 6a conditional on the profile refusing aliases; the no-sandbox route separated from a failed setup). This erratum answers the three gaps the build of A2-S3b (#1408, head `007e39326`) found in §19, and the red-team read `t_0130` on it. §19's rules stand. This section says what three of its phrases mean.
 
 ### 20.1 Rule 6b: "launches the opened file"
 
 Delphi can launch the file it opened and checked only where the platform runs a program from an open descriptor (`execveat` or `fexecve`) and no sandbox tool starts the program by path. Today that is **Linux with no sandbox tool**.
 
-- **Elsewhere, a 6b line is not SafeShell.** That covers macOS with no sandbox, any bubblewrap route, and any route where the profile is not applied. Delphi still resolves and classifies the line, and shows the result on the `UnsandboxedExec` card, but the line asks.
+- **Elsewhere, a 6b line is not SafeShell.** "Linux with no sandbox tool" means a route that was chosen to run unsandboxed: no sandbox tool is configured or available. It does not mean a route where a configured sandbox failed to start or was skipped. A failed or skipped setup is never a no-sandbox route. The line asks before anything launches. Not SafeShell, then, covers:
+  - macOS with no sandbox;
+  - any bubblewrap route;
+  - any route whose sandbox setup failed or was skipped;
+  - any route where the descriptor launch cannot be honoured.
+
+  On all of these, Delphi still resolves and classifies the line, and shows the result on the `UnsandboxedExec` card, but the line asks before launch.
 - **On macOS, a SafeShell line runs with no card only under 6a.** §19 already intended this; here it is stated.
 - **Cards.** No new card. Lines that asked on `main` still ask. The only lines that leave SafeShell are 6b lines on routes that cannot launch by descriptor, and those already ask under §19's "Anywhere else". This is the stricter reading.
 
 ### 20.2 Rule 6b: "the final executable" includes its loader
 
-Under 6b, program identity covers the code the program loads at startup, as well as the executable file itself. A Direct line is SafeShell only when all of the following hold:
+Under 6b, program identity covers everything the loader reads at startup, as well as the executable file itself. Delphi resolves that chain itself: it parses the ELF headers and does not run `ldd` or the loader. A Direct line is SafeShell only when all of the following hold:
 
 - (i) **The executable is a native binary, not a script**, and it passes §19's checks: outside the worktree, outside every place the span can write, and not writable by the span.
-- (ii) **The executable's program interpreter, and each directory the loader searches for its libraries, are owned by root and not writable by the span's user.** On Linux, the program interpreter is `PT_INTERP`; the search path is the binary's `RPATH` or `RUNPATH`, then the system's default library directories.
-- (iii) **The binary's `RPATH` and `RUNPATH` contain no `$ORIGIN`, and no relative entry.**
+- (ii) **Every file in the startup chain is root-owned and not writable by the span, and so is every directory on its path.** The chain is:
+  - the program interpreter (`PT_INTERP`);
+  - every library in the transitive `DT_NEEDED` closure, each resolved as the loader would resolve it, with symlinks followed, from `RPATH` or `RUNPATH`, the loader cache, and the default directories;
+  - the loader's inputs: `/etc/ld.so.cache`, `/etc/ld.so.preload` (which must be absent or empty), and the files `/etc/ld.so.conf` includes.
+
+  Every component of each file's path, from `/`, must be root-owned with no group or other write. A symlink counts as the file it points to, and its own path is checked too.
+- (iii) **No `RPATH` or `RUNPATH` in the chain holds `$ORIGIN` or a relative entry**, and every `DT_NEEDED` name resolves.
 - (iv) **The environment is cleared** of `LD_*` and `DYLD_*`, as §19 says.
 
-A program that fails any of (i)–(iv) asks as `UnsandboxedExec`. The check runs on the opened file. A library loaded later with `dlopen` from a path the program chose itself is outside this check; for a read-and-print tool from the system's own directories, that is host parity, residual (i).
+If any of (i) to (iv) fails, or Delphi cannot resolve the chain with certainty, the line asks as `UnsandboxedExec`. The executable is checked through the file Delphi opened. The rest of the chain is checked by path just before launch. Between that check and launch, only a process that can already write root-owned system files could change it, which is residual (i). A library loaded later with `dlopen` from a path the program chose itself is outside this check; for a read-and-print tool from the system's own directories, that is host parity, residual (i).
 
 ### 20.3 Rule 6a: hard-link aliases created after the check
 
 6a builds its deny list, including the hard-link aliases of governed files, just before launch. An alias created after that check is not on the list. This rule says who could create one, and what each case means.
 
-- **A process inside one of Delphi's sandboxes cannot create one.** The same profile refuses making a link to a governed file: macOS seatbelt refuses `link()` to a file under a denied write subpath. AC-A3-E4-3 tests this, so a concurrent Delphi span cannot open the window.
-- **A process outside Delphi's sandboxes can create one.** That means the operator, or a host CLI running unsandboxed. This is residual (i), host parity: that process could write the governed file directly.
-- **A governed file with more than one link fails the check.** If a governed file already has more than one link when the deny list is built, and any of those links lies in a writable root, 6a does not qualify for that launch, and the line goes to 6b.
+- **6a needs proof that the sandbox profile blocks the alias.** A backend qualifies for 6a only when AC-A3-E4-3 passes on it in CI: the profile Delphi applies must refuse creating a new name for a governed file. That covers a hard link from every writable root kind the profile grants (the worktree, scratch, and the span's temporary directory), and a rename of a governed file out of its denied place. The link count is only a second check. It never establishes 6a by itself. If the test has not passed for the backend and profile in use, or Delphi cannot tell which profile is in use, the line goes to 6b.
+- **A process outside Delphi's sandboxes can create one only if it can already write the file.** That means the operator, or a host CLI running unsandboxed, both of which can already write the governed file directly. This is residual (i), host parity. A writer without that direct reach is not covered by residual (i): it must be inside a Delphi sandbox, so the profile refuses it, as above.
+- **A governed file with more than one link fails the check.** If a governed file has more than one link when the deny list is built, 6a does not qualify for that launch, and the line goes to 6b.
 
 ### 20.4 Acceptance criteria (slice A2-S3b carries them)
 
@@ -587,9 +598,13 @@ A program that fails any of (i)–(iv) asks as `UnsandboxedExec`. The check runs
 - **AC-A3-E4-2** (`direct_checks_the_loader`): under 6b, each of the following asks:
   - a binary whose `RUNPATH` holds `$ORIGIN`;
   - a binary whose `RUNPATH` holds a span-writable directory;
-  - a binary whose program interpreter is span-writable (fixtures built in the test).
-  A system read-and-print tool runs.
-- **AC-A3-E4-3** (`sandbox_refuses_governed_links`): under the 6a profile, `ln` from a governed file to a path in a writable root is refused, and the governed file's link count is unchanged. A launch with a governed file that already has a second link in a writable root goes to 6b.
+  - a binary whose program interpreter is span-writable;
+  - a binary whose library sits in an acceptable root-owned directory but is a symlink to a span-writable file;
+  - a binary with a transitive `DT_NEEDED` that does not resolve;
+  - a non-empty `/etc/ld.so.preload`, simulated through a test-injected loader root.
+
+  The fixtures are built in the test. A system read-and-print tool runs.
+- **AC-A3-E4-3** (`sandbox_refuses_governed_links`): under the exact profile the dispatcher applies for 6a, for each writable root kind and each protected-inventory entry, `link()` from a governed file into that root is refused, and so is `rename()` of a governed file out of its place. The governed file's link count is unchanged. A launch with a governed file that already has a second link goes to 6b, and so does a launch on a backend or profile this test has not passed on.
 
 ### 20.5 Options considered
 
@@ -606,7 +621,7 @@ A program that fails any of (i)–(iv) asks as `UnsandboxedExec`. The check runs
 ### 20.6 Verification plan
 
 - **Where the criteria run:**
-  - AC-A3-E4-1 runs in two places. The macOS half runs in the dispatcher tests on the macOS runner. The Linux half runs in the Linux CI job with no sandbox tool installed for that test.
+  - AC-A3-E4-1 runs in two places. The macOS half runs in the dispatcher tests on the macOS runner. The Linux half runs in the Linux CI job with no sandbox tool installed for that test, and also covers the bubblewrap route and a forced sandbox-setup failure.
   - AC-A3-E4-2 runs on Linux, with ELF fixtures built in the test.
   - AC-A3-E4-3 runs on macOS seatbelt, in the sandbox CI job.
-- **Red-team:** a read of #1408 against §19 and §20. It must say that `t_0130` findings 2 and 4 are closed.
+- **Red-team:** a read of #1408 against §19 and §20 records, for each of `t_0130` findings 2 and 4, whether it is closed and on what evidence.
