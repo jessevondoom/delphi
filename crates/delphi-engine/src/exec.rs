@@ -519,6 +519,9 @@ pub struct ExecEnv {
     pub(crate) profile_hook: Mutex<Option<ProfileHook>>,
     #[cfg(test)]
     pub(crate) launch_hook: Mutex<Option<LaunchHook>>,
+    /// A sandbox was asked for (`prefer`) and a sandbox tool is installed, but it could not be set up: the route did not choose to
+    /// run unsandboxed, so it is never a 6b descriptor route (`specs/126` §20.1).
+    pub(crate) setup_skipped: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(test)]
@@ -626,7 +629,8 @@ const INVESTIGATION_DENY: [&str; 7] = ["git push*", "git fetch*", "git pull*", "
 impl ExecEnv {
     /// `ws_dir` is the workspace home; worktrees live in `<ws>/worktrees`, scratch space in `<ws>/scratch`.
     pub fn new(ws_dir: &Path, cfg: ExecConfig, sandbox: Option<Sandbox>) -> ExecEnv {
-        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] launch_hook: Mutex::new(None) }
+        let skipped = cfg.sandbox != SandboxMode::Off && sandbox.is_none() && sandbox_tool_installed();
+        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] launch_hook: Mutex::new(None), setup_skipped: std::sync::atomic::AtomicBool::new(skipped) }
     }
 
     /// Give this environment the home's taint (once): a command it runs outside the sandbox then records it first.
@@ -916,12 +920,7 @@ impl ExecEnv {
         spec.env.insert(delphi_core::registry_lock::SEAT_MARKER.into(), "1".into());
         // The protected paths (`specs/126` §16 and §19: the governed globs and the trust-root state) are never writable from a command,
         // whatever else the spec allows. No card, no prompt: the OS refuses, and `render` says the route is `propose_spec`.
-        let inventory = self.protected_inventory();
-        // A hard link made beforehand inside a writable root is another name for a protected file, and the profile matches by name: each
-        // such name is denied too (§19, AC-A3-E3-1). A new link cannot be made from inside the sandbox (the target is not readable).
-        let aliases = hard_link_aliases(&inventory, &[wt.to_path_buf(), scratch.clone()]).map_err(|e| ExecError::Io(format!("the protected paths' hard links could not be checked, so nothing runs on this profile: {e}")))?;
-        spec.deny_write.extend(inventory);
-        spec.deny_write.extend(aliases.into_iter().map(delphi_sandbox::DenyWrite::Subpath));
+        spec.deny_write.extend(self.protected_inventory());
         #[cfg(test)]
         if let Some(hook) = self.profile_hook.lock().unwrap().as_ref() {
             hook(&mut spec);
@@ -951,11 +950,12 @@ impl ExecEnv {
         v
     }
 
-    /// Rule 6a: the backend is one that qualifies (macOS seatbelt; AC-A3-E3-1 runs on it in CI), the network is off, and the profile
-    /// carries a deny entry for every entry of the inventory. Checked on the profile of this launch.
-    pub fn qualifies_6a(&self, spec: &SandboxSpec) -> bool {
+    /// Rule 6a: the backend is one whose profile is proven to refuse new names for governed files (`PROVEN_6A`, AC-A3-E4-3 in CI), the
+    /// network is off, the profile carries a deny entry for every entry of the inventory, and the governed files and every directory
+    /// above them and above the worktree pass §20.3's ownership check. Checked on the profile of this launch.
+    pub fn qualifies_6a(&self, wt: &Path, spec: &SandboxSpec) -> bool {
         let inventory = self.protected_inventory();
-        self.active_sandbox().is_some_and(|s| s.mode() == delphi_sandbox::Mode::SandboxExec) && spec.network == Network::Off && !inventory.is_empty() && inventory.iter().all(|e| spec.deny_write.contains(e))
+        self.active_sandbox().is_some_and(|s| PROVEN_6A.contains(&(s.mode(), PROFILE_6A))) && spec.network == Network::Off && !inventory.is_empty() && inventory.iter().all(|e| spec.deny_write.contains(e)) && governed_owners_ok(&inventory, wt).is_ok()
     }
 
     /// The environment a line's words are expanded in and its program resolved through: the one the command would run with.
@@ -979,7 +979,7 @@ impl ExecEnv {
         let sandboxed = self.active_sandbox().is_some();
         if kernel_ok && sandboxed {
             match self.spec(&wt.path, &scratch) {
-                Ok(spec) if self.qualifies_6a(&spec) => return ShellPlan::Kernel(Box::new(spec)),
+                Ok(spec) if self.qualifies_6a(&wt.path, &spec) => return ShellPlan::Kernel(Box::new(spec)),
                 Ok(_) => {}
                 // Not 6a; the line is classified below like any other, so a Hard line keeps its Red card.
                 Err(_) => {}
@@ -994,7 +994,7 @@ impl ExecEnv {
         if let Verdict::Allowed(why @ "allow rule") = self.verdict_line_at(line, root) {
             return ShellPlan::Allowed(why);
         }
-        match self.direct_plan(wt, &scratch, line, sandboxed) {
+        match self.direct_plan(wt, &scratch, line, sandboxed, kernel_ok) {
             Ok(d) => {
                 if let Some(why) = self.denied(&d.argv, &d.argv.join(" ")) {
                     return ShellPlan::Refused(why);
@@ -1008,7 +1008,7 @@ impl ExecEnv {
     }
 
     /// Rule 6b for one line: expand it, classify that exact argument list, and pin its program; or say why it is not SafeShell.
-    fn direct_plan(&self, wt: &Worktree, scratch: &Path, line: &str, sandboxed: bool) -> Result<Direct, NotDirect> {
+    fn direct_plan(&self, wt: &Worktree, scratch: &Path, line: &str, sandboxed: bool, kernel_ok: bool) -> Result<Direct, NotDirect> {
         let env = self.span_env(&wt.path, scratch, sandboxed).map_err(|e| NotDirect::Ask(e.to_string()))?;
         let mut argv = crate::shell6b::expand(line, &env, &wt.path).map_err(NotDirect::Ask)?;
         let Some(prog) = argv.first().cloned() else { return Err(NotDirect::Ask("an empty line".into())) };
@@ -1025,13 +1025,19 @@ impl ExecEnv {
         if !crate::shell6b::READ_AND_PRINT.contains(&prog.as_str()) {
             return Err(NotDirect::Ask(format!("`{prog}` is not a read-and-print tool, and only those are SafeShell without the sandbox boundary")));
         }
+        if let Some(why) = crate::shell6b::leaves_its_root(&argv) {
+            return Err(NotDirect::Ask(format!("{why}, so the walk can leave its root (`specs/126` §20.4)")));
+        }
         let roots = [wt.path.clone(), self.scratch_root.parent().map(Path::to_path_buf).unwrap_or_else(|| self.scratch_root.clone())];
         let pinned = crate::shell6b::resolve(&prog, env.get("PATH").map(String::as_str).unwrap_or(""), &roots).map_err(NotDirect::Ask)?;
-        // §19 6b: Delphi launches the opened file. Only Linux without a sandbox can (`execveat` on the descriptor). A sandbox tool
-        // starts its program by path in its own view, and macOS has no `fexecve`, so on those routes the line is not SafeShell.
-        if !Self::launches_opened_file(sandboxed) {
-            return Err(NotDirect::Ask(format!("`{}` was resolved and checked, but this route ({}) cannot launch the opened file, so the line is not SafeShell", pinned.path.display(), if sandboxed { "under a sandbox tool" } else { "no fexecve on this system" })));
+        // §20.1: Delphi launches the opened file, so only a route that chose to run unsandboxed on a system that can launch a descriptor
+        // (Linux) is SafeShell under 6b. A sandbox tool starts its program by path, macOS has no `fexecve`, and a failed or skipped
+        // sandbox setup is never such a route.
+        if let Err(why) = self.direct_route(sandboxed, kernel_ok) {
+            return Err(NotDirect::Ask(format!("`{}` was resolved and checked, but {why}, so the line is not SafeShell", pinned.path.display())));
         }
+        // §20.2: the whole startup chain, from the ELF headers.
+        crate::elfchain::check(&pinned.path, &pinned.file, Path::new("/")).map_err(|why| NotDirect::Ask(format!("`{}`'s startup chain is not fixed: {why}", pinned.path.display())))?;
         argv[0] = pinned.path.display().to_string();
         let env = crate::shell6b::cleared_env(&env, pinned.path.parent().unwrap_or(Path::new("/")));
         Ok(Direct { name: prog, argv, env, pinned })
@@ -1040,6 +1046,27 @@ impl ExecEnv {
     /// Whether a 6b line can be started from its opened executable on this route.
     pub fn launches_opened_file(sandboxed: bool) -> bool {
         cfg!(target_os = "linux") && !sandboxed
+    }
+
+    /// `specs/126` §20.1: a 6b Direct launch needs a route chosen to run with no sandbox (`sandbox = "off"`, or `prefer` where no
+    /// sandbox tool is installed), not a failed or skipped setup, on a system that launches a descriptor. Says why not.
+    pub fn direct_route(&self, sandboxed: bool, kernel_ok: bool) -> Result<(), String> {
+        if sandboxed {
+            return Err("a sandbox tool starts its program by path".into());
+        }
+        if !kernel_ok {
+            return Err("the sandbox setup failed, which is not a route chosen to run unsandboxed".into());
+        }
+        if self.setup_skipped.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("a sandbox tool is installed but was not set up, which is not a route chosen to run unsandboxed".into());
+        }
+        if self.cfg.sandbox == SandboxMode::Required {
+            return Err("this route requires a sandbox".into());
+        }
+        if !Self::launches_opened_file(false) {
+            return Err("this system cannot launch an opened file (no `fexecve`)".into());
+        }
+        Ok(())
     }
 
     /// Build the 6a command from the checked profile. An error is a setup failure: nothing has started, and the caller decides the
@@ -1129,6 +1156,8 @@ impl ExecEnv {
                     None => {
                         std::fs::create_dir_all(&scratch).map_err(|e| ExecError::Io(e.to_string()))?;
                         let limits = delphi_sandbox::Limits { cpu_secs: Some(self.cfg.cpu_secs), ..Default::default() };
+                        // §20.2: the chain is checked again by path just before launch (the executable through the opened file).
+                        crate::elfchain::check(&pinned.path, &pinned.file, Path::new("/")).map_err(|why| ExecError::Io(format!("`{}`'s startup chain changed: {why}", pinned.path.display())))?;
                         #[cfg(test)]
                         if let Some(hook) = self.launch_hook.lock().unwrap().as_ref() {
                             hook(&pinned.path);
@@ -1161,60 +1190,113 @@ impl ExecEnv {
     }
 }
 
-/// Every name inside `roots` (the profile's writable roots) that is a hard link to a regular file of the inventory. Only inventory
-/// files with more than one link are looked for, so the usual case walks nothing but the inventory. A place that cannot be read is an
-/// error, not an empty answer: the caller fails closed (a missing inventory place is simply absent).
-fn hard_link_aliases(inventory: &[delphi_sandbox::DenyWrite], roots: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+/// The profile version the dispatcher applies for 6a. Change it whenever `spec()` or the backend's profile changes; AC-A3-E4-3 then
+/// has to pass again on the new version before it is added to [`PROVEN_6A`].
+pub const PROFILE_6A: &str = "126-a3-e4/1";
+
+/// Backends and profile versions on which AC-A3-E4-3 (`sandbox_refuses_governed_links`) passes in CI: the profile refuses `link()`
+/// from a governed file into every writable root and `rename()` of a governed file out of its place (`specs/126` §20.3).
+pub const PROVEN_6A: &[(delphi_sandbox::Mode, &str)] = &[(delphi_sandbox::Mode::SandboxExec, PROFILE_6A)];
+
+/// Whether a sandbox tool is installed on this machine, whether or not it could be set up.
+fn sandbox_tool_installed() -> bool {
+    let candidates: &[&str] = if cfg!(target_os = "macos") { &["/usr/bin/sandbox-exec"] } else { &["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"] };
+    candidates.iter().any(|p| Path::new(p).exists())
+}
+
+/// `specs/126` §20.3: every governed file and directory, every directory above them from `/`, and every directory above the worktree,
+/// is owned by the operator's user or by root with no group or other write (a root-owned sticky directory such as `/tmp` passes), and
+/// no governed file has more than one link. Otherwise 6a does not qualify for this launch. A place that cannot be read fails.
+pub fn governed_owners_ok(inventory: &[delphi_sandbox::DenyWrite], wt: &Path) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
-    let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
-    fn entries(p: &Path) -> Result<Vec<std::fs::DirEntry>, String> {
-        std::fs::read_dir(p).and_then(|rd| rd.collect::<Result<Vec<_>, _>>()).map_err(|e| format!("`{}`: {e}", p.display()))
-    }
-    fn walk(p: &Path, under_name: Option<&str>, inside: bool, out: &mut HashSet<(u64, u64)>) -> Result<(), String> {
+    // SAFETY: `geteuid` has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    let check = |p: &Path, m: &std::fs::Metadata| -> Result<(), String> {
+        let uid = test_owner(p).unwrap_or(m.uid());
+        if uid != me && uid != 0 {
+            return Err(format!("`{}` is owned by another user", p.display()));
+        }
+        if m.file_type().is_symlink() {
+            return Ok(());
+        }
+        let sticky_root = uid == 0 && m.is_dir() && m.mode() & 0o1000 != 0;
+        if m.mode() & 0o022 != 0 && !sticky_root {
+            return Err(format!("`{}` has group or other write", p.display()));
+        }
+        if m.is_file() && m.nlink() > 1 {
+            return Err(format!("`{}` has {} links", p.display(), m.nlink()));
+        }
+        Ok(())
+    };
+    let ancestors_of = |p: &Path| -> Result<(), String> {
+        let mut cur = PathBuf::from("/");
+        let mut comps = vec![cur.clone()];
+        for c in p.components().skip(1) {
+            cur.push(c);
+            comps.push(cur.clone());
+        }
+        for c in comps {
+            match std::fs::symlink_metadata(&c) {
+                Ok(m) => check(&c, &m)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(e) => return Err(format!("`{}`: {e}", c.display())),
+            }
+        }
+        Ok(())
+    };
+    // As written, and again through its links.
+    let ancestors = |p: &Path| -> Result<(), String> {
+        ancestors_of(p)?;
+        match std::fs::canonicalize(p) {
+            Ok(real) if real != p => ancestors_of(&real),
+            _ => Ok(()),
+        }
+    };
+    fn walk(p: &Path, governed: bool, name: Option<&str>, check: &dyn Fn(&Path, &std::fs::Metadata) -> Result<(), String>) -> Result<(), String> {
         let m = match std::fs::symlink_metadata(p) {
             Ok(m) => m,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(format!("`{}`: {e}", p.display())),
         };
+        if governed || m.is_dir() {
+            check(p, &m)?;
+        }
         if m.is_dir() {
-            for e in entries(p)? {
-                let hit = inside || under_name.is_some_and(|n| e.file_name() == n);
-                walk(&e.path(), under_name, hit, out)?;
+            for e in std::fs::read_dir(p).map_err(|e| format!("`{}`: {e}", p.display()))? {
+                let e = e.map_err(|e| format!("`{}`: {e}", p.display()))?;
+                let inside = governed || name.is_some_and(|n| e.file_name() == n);
+                walk(&e.path(), inside, name, check)?;
             }
-        } else if m.is_file() && inside && m.nlink() > 1 {
-            out.insert((m.dev(), m.ino()));
         }
         Ok(())
     }
-    let mut linked = HashSet::new();
+    ancestors(wt)?;
     for e in inventory {
         match e {
-            delphi_sandbox::DenyWrite::Subpath(p) => walk(p, None, true, &mut linked)?,
-            delphi_sandbox::DenyWrite::NamedDirUnder { root, name } => walk(root, Some(name), false, &mut linked)?,
-        }
-    }
-    if linked.is_empty() {
-        return Ok(vec![]);
-    }
-    fn find(p: &Path, linked: &HashSet<(u64, u64)>, out: &mut Vec<PathBuf>) -> Result<(), String> {
-        let m = std::fs::symlink_metadata(p).map_err(|e| format!("`{}`: {e}", p.display()))?;
-        if m.is_dir() {
-            for e in entries(p)? {
-                find(&e.path(), linked, out)?;
+            delphi_sandbox::DenyWrite::Subpath(p) => {
+                ancestors(p.parent().unwrap_or(p))?;
+                walk(p, true, None, &check)?;
             }
-        } else if m.is_file() && m.nlink() > 1 && linked.contains(&(m.dev(), m.ino())) {
-            out.push(std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()));
-        }
-        Ok(())
-    }
-    let mut out = Vec::new();
-    for r in roots {
-        match std::fs::symlink_metadata(r) {
-            Err(e) if gone(&e) => continue,
-            _ => find(r, &linked, &mut out)?,
+            delphi_sandbox::DenyWrite::NamedDirUnder { root, name } => {
+                ancestors(root)?;
+                walk(root, false, Some(name), &check)?;
+            }
         }
     }
-    Ok(out)
+    Ok(())
+}
+
+/// Tests cannot make a file another user owns: a test may name paths whose owner is treated as another user (uid 1 below them).
+#[cfg(test)]
+pub(crate) static TEST_FOREIGN_OWNED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+#[cfg(test)]
+fn test_owner(p: &Path) -> Option<u32> {
+    let real = std::fs::canonicalize(p).ok();
+    TEST_FOREIGN_OWNED.lock().unwrap().iter().any(|r| p == r || real.as_deref() == Some(r.as_path())).then_some(u32::MAX - 1)
+}
+#[cfg(not(test))]
+fn test_owner(_: &Path) -> Option<u32> {
+    None
 }
 
 /// Start the opened executable, so what was checked is what runs (`specs/126` §19, 6b): the child executes the open file itself

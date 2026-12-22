@@ -7,7 +7,7 @@
 //! from anything the model says.
 
 use crate::event::EventEnvelope;
-use crate::pathguard::glob_match;
+use crate::pathguard::{glob_could_match_under, glob_match};
 pub use crate::provenance_record::Record;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -135,6 +135,11 @@ impl OriginRules {
 
     pub fn untrusted(&self, project_relative: &str) -> bool {
         self.untrusted_paths.iter().any(|g| glob_match(g, project_relative))
+    }
+
+    /// Whether the rules could match `dir` or any path under it, whatever is there now (`specs/126` §20.4).
+    pub fn untrusted_under(&self, dir: &str) -> bool {
+        self.untrusted_paths.iter().any(|g| glob_could_match_under(g, dir))
     }
 }
 

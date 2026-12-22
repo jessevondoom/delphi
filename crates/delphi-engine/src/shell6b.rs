@@ -374,162 +374,110 @@ pub fn selects_code(span: &BTreeMap<String, String>) -> Option<&str> {
 /// standard input only).
 const READS_NO_FILE: [&str; 8] = ["echo", "true", "false", "date", "pwd", "basename", "dirname", "tr"];
 
-/// Entries walked under one directory operand before the walk gives up and calls the read unestablished.
-const PROVENANCE_WALK_CAP: usize = 20_000;
-
-/// A file as established: its canonical path, device and inode.
-pub type FileId = (PathBuf, u64, u64);
-
-/// What a 6b line will read, as far as Delphi can establish it before (and again after) the run (`specs/126` §19, taint).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Provenance {
-    /// Why the output must be treated as untrusted: an untrusted path, a read outside the worktree, an alias, or a read whose
-    /// source cannot be established. `None` when every source is established and trusted.
-    pub taint: Option<String>,
-    /// Each operand, its canonical target and the file it is (device, inode), or `None` where nothing exists: compared after the
-    /// run, so a target that changed in between taints the output.
-    pub sig: Vec<(String, Option<FileId>)>,
-}
-
-/// Establish the sources of `argv` (program first, already expanded) run in `wt`. `untrusted` takes a worktree-relative path.
-/// Conservative: a lookup that fails for any reason but "not found", a target outside the worktree, a regular file with more than
-/// one name (it may be an alias of a file elsewhere), a walk past its cap, or an untrusted path anywhere under a directory operand
-/// taints. An operand that does not exist is no read (the tool cannot open it); the post-run comparison catches one that appeared.
-pub fn read_provenance(argv: &[String], wt: &Path, untrusted: &dyn Fn(&str) -> bool) -> Provenance {
-    use std::os::unix::fs::MetadataExt;
-    let mut out = Provenance { taint: None, sig: vec![] };
-    let Some(prog) = argv.first() else { return out };
-    if READS_NO_FILE.contains(&prog.as_str()) {
-        return out;
-    }
-    let top = match std::fs::canonicalize(wt) {
-        Ok(t) => t,
-        Err(e) => {
-            out.taint = Some(format!("the worktree cannot be resolved: {e}"));
-            return out;
-        }
-    };
-    let mut operands: Vec<String> = vec![];
-    let recursive_grep = prog == "grep" && argv[1..].iter().any(|a| a == "--recursive" || a == "--dereference-recursive" || (a.starts_with('-') && !a.starts_with("--") && (a.contains('r') || a.contains('R'))));
-    for a in &argv[1..] {
+/// Operands of a 6b line: the words that are not options, and the value of each `--option=value`. A missing one reads nothing.
+fn operands(argv: &[String]) -> Vec<String> {
+    let mut out = vec![];
+    for a in argv.iter().skip(1) {
         if let Some(rest) = a.strip_prefix("--") {
             if let Some((_, v)) = rest.split_once('=') {
-                operands.push(v.to_string());
+                out.push(v.to_string());
             }
         } else if !a.starts_with('-') || a == "-" {
-            operands.push(a.clone());
-        }
-    }
-    // A tool that reads the current directory with no operand reads the worktree.
-    if matches!(prog.as_str(), "ls" | "find") || recursive_grep {
-        operands.push(".".into());
-    }
-    let taint = |why: String, out: &mut Provenance| {
-        if out.taint.is_none() {
-            out.taint = Some(why);
-        }
-    };
-    for op in operands {
-        let joined = if Path::new(&op).is_absolute() { PathBuf::from(&op) } else { wt.join(&op) };
-        let canon = match std::fs::canonicalize(&joined) {
-            Ok(c) => c,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                out.sig.push((op, None));
-                continue;
-            }
-            Err(e) => {
-                taint(format!("`{op}` cannot be resolved ({e}), so what it reads is not established"), &mut out);
-                out.sig.push((op, None));
-                continue;
-            }
-        };
-        let meta = match std::fs::metadata(&canon) {
-            Ok(m) => m,
-            Err(e) => {
-                taint(format!("`{op}` cannot be inspected ({e})"), &mut out);
-                out.sig.push((op, None));
-                continue;
-            }
-        };
-        out.sig.push((op.clone(), Some((canon.clone(), meta.dev(), meta.ino()))));
-        let Ok(rel) = canon.strip_prefix(&top) else {
-            taint(format!("`{op}` reads `{}`, outside the worktree", canon.display()), &mut out);
-            continue;
-        };
-        let rel = rel.display().to_string();
-        if untrusted(&rel) || untrusted(&format!("{}/x", rel.trim_end_matches('/'))) {
-            taint(format!("`{op}` reads `{rel}`, an untrusted path"), &mut out);
-            continue;
-        }
-        if meta.is_file() && meta.nlink() > 1 {
-            taint(format!("`{op}` has {} names; another may be outside the worktree or untrusted", meta.nlink()), &mut out);
-            continue;
-        }
-        if meta.is_dir() {
-            if let Some(why) = walk_untrusted(&canon, &top, untrusted) {
-                taint(format!("`{op}`: {why}"), &mut out);
-            }
+            out.push(a.clone());
         }
     }
     out
 }
 
-/// Under a directory the tool may read: the first untrusted path, link out of the worktree, aliased file or unreadable entry.
-fn walk_untrusted(dir: &Path, top: &Path, untrusted: &dyn Fn(&str) -> bool) -> Option<String> {
+fn short_flags(argv: &[String]) -> impl Iterator<Item = char> + '_ {
+    argv.iter().skip(1).filter(|a| a.starts_with('-') && !a.starts_with("--")).flat_map(|a| a.chars().skip(1))
+}
+
+/// A 6b walk must stay under its root (`specs/126` §20.4): an option that makes a tool follow links it meets, or read a list of
+/// names from a file, takes the line out of SafeShell. Says why, or `None`.
+pub fn leaves_its_root(argv: &[String]) -> Option<String> {
+    let prog = argv.first()?.as_str();
+    let long = |names: &[&str]| argv.iter().skip(1).any(|a| names.iter().any(|n| a == n || a.starts_with(&format!("{n}="))));
+    let short = |c: char| short_flags(argv).any(|f| f == c);
+    let why = match prog {
+        "find" if argv.iter().skip(1).any(|a| a == "-L" || a == "-H" || a == "-follow") => "`find -L`, `-H` or `-follow` follows links",
+        "grep" if short('R') || long(&["--dereference-recursive"]) => "`grep -R` follows links",
+        "ls" if short('L') || long(&["--dereference", "--dereference-command-line-symlink-to-dir"]) => "`ls -L` follows links",
+        "diff" if short('r') || long(&["--recursive"]) => "`diff -r` follows links inside the trees",
+        "wc" | "sort" | "du" if long(&["--files0-from"]) => "`--files0-from` reads names from a file",
+        _ => return None,
+    };
+    Some(why.to_string())
+}
+
+/// Whether a 6b line's output is untrusted, by the trust rules (`specs/126` §20.4), and why. It is when an operand (after expansion)
+/// crosses a symbolic link at any component, cannot be resolved for a reason other than "not found", names a path outside the
+/// worktree or one the rules match, is a file with more than one name, or is a directory (or the implicit `.` of `ls`, `find`,
+/// `grep -r`) under which the rules could match some path. `untrusted` and `untrusted_under` take worktree-relative paths.
+pub fn taint_by_rule(argv: &[String], wt: &Path, untrusted: &dyn Fn(&str) -> bool, untrusted_under: &dyn Fn(&str) -> bool) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
-    let mut stack = vec![dir.to_path_buf()];
-    let mut seen = std::collections::BTreeSet::new();
-    let mut count = 0usize;
-    while let Some(d) = stack.pop() {
-        if !seen.insert(d.clone()) {
+    let prog = argv.first()?.as_str();
+    if READS_NO_FILE.contains(&prog) {
+        return None;
+    }
+    let top = match std::fs::canonicalize(wt) {
+        Ok(t) => t,
+        Err(e) => return Some(format!("the worktree cannot be resolved: {e}")),
+    };
+    let mut ops = operands(argv);
+    // The implicit `.`: `ls` with no operand, `find` with no starting point, `grep -r` with no file after its pattern.
+    let recursive_grep = prog == "grep" && (short_flags(argv).any(|c| c == 'r' || c == 'R') || argv.iter().any(|a| a == "--recursive"));
+    let implicit = match prog {
+        "ls" => ops.is_empty(),
+        "find" => argv.get(1).is_none_or(|a| a.starts_with('-') || a == "(" || a == "!"),
+        _ => recursive_grep && ops.len() <= 1,
+    };
+    if implicit {
+        ops.push(".".into());
+    }
+    for op in ops {
+        let p = Path::new(&op);
+        if p.is_absolute() {
+            match std::fs::symlink_metadata(p) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                _ => return Some(format!("`{op}` is outside the worktree")),
+            }
+        }
+        // Each component from the worktree down, as written: a link anywhere taints (it can be re-pointed before the child opens it).
+        let mut cur = top.clone();
+        let mut missing = false;
+        for c in p.components() {
+            match c {
+                std::path::Component::CurDir => continue,
+                std::path::Component::Normal(n) => cur.push(n),
+                _ => return Some(format!("`{op}` leaves the worktree")),
+            }
+            match std::fs::symlink_metadata(&cur) {
+                Ok(m) if m.file_type().is_symlink() => return Some(format!("`{op}` crosses a symbolic link at `{}`", cur.strip_prefix(&top).unwrap_or(&cur).display())),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    missing = true;
+                    break;
+                }
+                Err(e) => return Some(format!("`{op}` cannot be resolved ({e})")),
+            }
+        }
+        if missing {
             continue;
         }
-        let entries = match std::fs::read_dir(&d) {
-            Ok(e) => e,
-            Err(e) => return Some(format!("`{}` cannot be listed ({e})", d.display())),
+        let rel = cur.strip_prefix(&top).map(|r| r.display().to_string()).unwrap_or_default();
+        let m = match std::fs::metadata(&cur) {
+            Ok(m) => m,
+            Err(e) => return Some(format!("`{op}` cannot be inspected ({e})")),
         };
-        for entry in entries {
-            count += 1;
-            if count > PROVENANCE_WALK_CAP {
-                return Some(format!("more than {PROVENANCE_WALK_CAP} entries, not all established"));
+        if m.is_dir() {
+            if untrusted_under(&rel) {
+                return Some(format!("`{op}` is a directory under which the untrusted rules could match"));
             }
-            let path = match entry {
-                Ok(e) => e.path(),
-                Err(e) => return Some(format!("an entry under `{}` cannot be read ({e})", d.display())),
-            };
-            let lm = match std::fs::symlink_metadata(&path) {
-                Ok(m) => m,
-                Err(e) => return Some(format!("`{}` cannot be inspected ({e})", path.display())),
-            };
-            let target = if lm.file_type().is_symlink() {
-                match std::fs::canonicalize(&path) {
-                    Ok(t) => t,
-                    // A dangling link reads nothing.
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                    Err(e) => return Some(format!("`{}` cannot be resolved ({e})", path.display())),
-                }
-            } else {
-                path.clone()
-            };
-            let Ok(rel) = target.strip_prefix(top) else {
-                return Some(format!("`{}` leads outside the worktree", path.display()));
-            };
-            let rel = rel.display().to_string();
-            if rel == ".git" || rel.starts_with(".git/") {
-                continue;
-            }
-            if untrusted(&rel) {
-                return Some(format!("`{rel}` is an untrusted path"));
-            }
-            let m = match std::fs::metadata(&target) {
-                Ok(m) => m,
-                Err(e) => return Some(format!("`{}` cannot be inspected ({e})", target.display())),
-            };
-            if m.is_dir() {
-                stack.push(target);
-            } else if m.is_file() && m.nlink() > 1 {
-                return Some(format!("`{rel}` has {} names", m.nlink()));
-            }
+        } else if untrusted(&rel) {
+            return Some(format!("`{op}` is an untrusted path"));
+        } else if m.nlink() > 1 {
+            return Some(format!("`{op}` has {} names", m.nlink()));
         }
     }
     None
@@ -629,43 +577,42 @@ mod tests {
         assert_eq!(selects_code(&env(&[("DYLD_INSERT_LIBRARIES", "x")])), Some("DYLD_INSERT_LIBRARIES"));
     }
 
-    /// t_0130 finding 3: a 6b line's sources are established from the files, conservatively.
+    /// AC-A3-E4-4 (`direct_taint_by_rule`), the rule itself: links taint wherever they are, a directory taints when the rules could
+    /// match under it, a missing operand reads nothing, a walk that follows links leaves SafeShell.
     #[test]
-    fn shellsafe_6b_read_provenance_follows_the_files_and_taints_what_it_cannot_establish() {
-        use std::os::unix::fs::PermissionsExt;
+    fn shellsafe_6b_taint_by_rule() {
         let tmp = tempfile::tempdir().unwrap();
         let wt = std::fs::canonicalize(tmp.path()).unwrap();
         std::fs::create_dir_all(wt.join("vendor")).unwrap();
         std::fs::create_dir_all(wt.join("src")).unwrap();
         std::fs::write(wt.join("vendor/x.txt"), "u").unwrap();
         std::fs::write(wt.join("src/a.txt"), "a").unwrap();
-        std::os::unix::fs::symlink(wt.join("vendor/x.txt"), wt.join("src/link.txt")).unwrap();
-        let untrusted = |p: &str| p.starts_with("vendor/");
-        let argv = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let prov = |v: &[&str]| read_provenance(&argv(v), &wt, &untrusted);
-        assert_eq!(prov(&["cat", "src/a.txt"]).taint, None);
-        assert_eq!(prov(&["head", "-n", "1", "src/a.txt"]).taint, None, "a missing operand (`1`) is no read");
-        assert!(prov(&["cat", "src/link.txt"]).taint.unwrap().contains("untrusted path"), "through a link the text does not show");
-        assert!(prov(&["cat", "/etc/hosts"]).taint.unwrap().contains("outside the worktree"));
-        assert!(prov(&["grep", "-r", "x", "src"]).taint.unwrap().contains("untrusted"), "a directory operand holding a link to an untrusted path");
-        assert!(prov(&["ls"]).taint.is_some(), "no operand: the worktree, which holds `vendor/`");
-        assert_eq!(prov(&["echo", "vendor/x.txt"]).taint, None, "echo opens no file");
+        std::os::unix::fs::symlink(wt.join("vendor/x.txt"), wt.join("src/to_vendor.txt")).unwrap();
+        std::os::unix::fs::symlink(wt.join("src/a.txt"), wt.join("src/to_a.txt")).unwrap();
+        std::os::unix::fs::symlink(wt.join("src"), wt.join("srclink")).unwrap();
+        let rules = delphi_core::provenance::OriginRules::with_defaults();
+        let (u, uu) = (|p: &str| rules.untrusted(p), |p: &str| rules.untrusted_under(p));
+        let t = |v: &[&str]| taint_by_rule(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &wt, &u, &uu);
+        assert_eq!(t(&["cat", "src/a.txt"]), None, "a trusted single file");
+        assert_eq!(t(&["head", "-n", "1", "src/a.txt"]), None, "a missing operand (`1`) reads nothing");
+        assert!(t(&["cat", "src/to_vendor.txt"]).unwrap().contains("symbolic link"));
+        assert!(t(&["cat", "src/to_a.txt"]).unwrap().contains("symbolic link"), "even to a trusted file");
+        assert!(t(&["cat", "srclink/a.txt"]).unwrap().contains("symbolic link"), "at any component");
+        assert!(t(&["cat", "vendor/x.txt"]).unwrap().contains("untrusted path"));
+        assert!(t(&["cat", "/etc/hosts"]).unwrap().contains("outside"));
+        assert!(t(&["cat", "../x"]).unwrap().contains("leaves"));
+        assert!(t(&["grep", "-r", "x", "."]).unwrap().contains("could match"), "the root, whatever it holds");
+        assert!(t(&["ls"]).is_some(), "the implicit `.`");
+        assert_eq!(t(&["grep", "-r", "x", "src"]), None, "rules cannot match under `src`; the link inside is not followed");
+        assert_eq!(t(&["echo", "vendor/x.txt"]), None, "echo opens no file");
         std::fs::hard_link(wt.join("src/a.txt"), wt.join("src/alias.txt")).unwrap();
-        assert!(prov(&["cat", "src/alias.txt"]).taint.unwrap().contains("names"), "a file with two names may be an alias");
-        // A source that changes between two checks is visible in the signature.
-        std::fs::write(wt.join("src/b.txt"), "b").unwrap();
-        let first = prov(&["cat", "src/b.txt", "src/new.txt"]);
-        std::fs::remove_file(wt.join("src/b.txt")).unwrap();
-        std::fs::write(wt.join("src/b.txt"), "b2").unwrap();
-        std::fs::write(wt.join("src/new.txt"), "n").unwrap();
-        assert_ne!(first.sig, prov(&["cat", "src/b.txt", "src/new.txt"]).sig);
-        // An operand whose lookup fails for any reason other than "not found" taints.
-        std::fs::create_dir_all(wt.join("locked/in")).unwrap();
-        std::fs::set_permissions(wt.join("locked"), std::fs::Permissions::from_mode(0o000)).unwrap();
-        let locked = prov(&["cat", "locked/in/f"]);
-        std::fs::set_permissions(wt.join("locked"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        if unsafe { libc::geteuid() } != 0 {
-            assert!(locked.taint.unwrap().contains("cannot be resolved"));
+        assert!(t(&["cat", "src/alias.txt"]).unwrap().contains("names"));
+        let l = |v: &[&str]| leaves_its_root(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        for v in [&["grep", "-R", "x", "."][..], &["grep", "-rR", "x"], &["grep", "--dereference-recursive", "x"], &["find", "-L", "."], &["find", ".", "-follow"], &["ls", "-RL"], &["diff", "-r", "a", "b"]] {
+            assert!(l(v).is_some(), "{v:?}");
+        }
+        for v in [&["grep", "-r", "x", "."][..], &["find", ".", "-name", "x"], &["ls", "-R"], &["diff", "a", "b"]] {
+            assert!(l(v).is_none(), "{v:?}");
         }
     }
 }

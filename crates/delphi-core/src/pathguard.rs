@@ -277,17 +277,35 @@ pub fn canonical(logical: &str) -> Result<String, Denied> {
     Ok(parts.join("/"))
 }
 
-/// Minimal glob: `*` and `?` within a segment, `**` across segments. Case-sensitive; callers fold.
-pub fn glob_match(glob: &str, path: &str) -> bool {
-    fn seg_match(p: &[u8], s: &[u8]) -> bool {
-        match (p.first(), s.first()) {
-            (None, None) => true,
-            (Some(b'*'), _) => seg_match(&p[1..], s) || (!s.is_empty() && seg_match(p, &s[1..])),
-            (Some(b'?'), Some(_)) => seg_match(&p[1..], &s[1..]),
-            (Some(a), Some(b)) if a == b => seg_match(&p[1..], &s[1..]),
-            _ => false,
+fn seg_match(p: &[u8], s: &[u8]) -> bool {
+    match (p.first(), s.first()) {
+        (None, None) => true,
+        (Some(b'*'), _) => seg_match(&p[1..], s) || (!s.is_empty() && seg_match(p, &s[1..])),
+        (Some(b'?'), Some(_)) => seg_match(&p[1..], &s[1..]),
+        (Some(a), Some(b)) if a == b => seg_match(&p[1..], &s[1..]),
+        _ => false,
+    }
+}
+
+/// Whether `glob` could match `dir` itself or some path under it, whatever files exist (`specs/126` §20.4: a walk of `dir` is decided
+/// from the rules). `dir` is relative, `""` or `"."` for the root. Same syntax as [`glob_match`].
+pub fn glob_could_match_under(glob: &str, dir: &str) -> bool {
+    fn go(g: &[&str], d: &[&str]) -> bool {
+        match (g.first(), d.first()) {
+            // The directory is used up: it matches itself (nothing left), or a path under it can be chosen to match what is left.
+            (_, None) => true,
+            (None, Some(_)) => false,
+            (Some(&"**"), Some(_)) => go(&g[1..], d) || go(g, &d[1..]),
+            (Some(seg), Some(s)) => seg_match(seg.as_bytes(), s.as_bytes()) && go(&g[1..], &d[1..]),
         }
     }
+    let g: Vec<&str> = glob.split('/').collect();
+    let d: Vec<&str> = dir.split('/').filter(|s| !s.is_empty() && *s != ".").collect();
+    go(&g, &d)
+}
+
+/// Minimal glob: `*` and `?` within a segment, `**` across segments. Case-sensitive; callers fold.
+pub fn glob_match(glob: &str, path: &str) -> bool {
     fn go(g: &[&str], p: &[&str]) -> bool {
         match g.first() {
             None => p.is_empty(),
@@ -815,6 +833,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_walk_is_untrusted_where_the_glob_could_match_under_it() {
+        assert!(glob_could_match_under("vendor/**", ""));
+        assert!(glob_could_match_under("vendor/**", "."));
+        assert!(glob_could_match_under("vendor/**", "vendor"));
+        assert!(glob_could_match_under("vendor/**", "vendor/a/b"));
+        assert!(!glob_could_match_under("vendor/**", "src"));
+        assert!(glob_could_match_under("**/node_modules/**", "src/a"));
+        assert!(glob_could_match_under("src/*/gen/**", "src"));
+        assert!(!glob_could_match_under("src/*/gen/**", "lib"));
+        assert!(glob_could_match_under("v*/**", "vx"));
+    }
     use std::fs;
     use std::os::unix::fs::{symlink, MetadataExt};
 

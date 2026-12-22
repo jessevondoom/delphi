@@ -3957,21 +3957,14 @@ impl Engine {
         // are what runs, so they are checked too (a variable or a glob can name a file the text does not).
         let read_words = crate::shellsafe::words(&line);
         let mut hit = read_words.iter().filter(|a| !a.starts_with('-')).any(|a| self.rules.untrusted(a.trim_start_matches("./")) || self.rules.untrusted(&format!("{}/x", a.trim_start_matches("./").trim_end_matches('/'))));
-        // Under 6b what runs is the evaluated argument list: its sources are established from the files themselves (through links,
-        // aliases and directories), and a source that cannot be established taints. They are established again after the run.
-        let untrusted = |p: &str| self.rules.untrusted(p);
-        let before = match &plan {
-            exec::ShellPlan::Direct(d) => {
-                let mut words = vec![d.name.clone()];
-                words.extend(d.argv[1..].iter().cloned());
-                let p = crate::shell6b::read_provenance(&words, &wt.path, &untrusted);
-                Some((words, p))
-            }
-            _ => None,
-        };
+        // Under 6b what runs is the evaluated argument list: its taint follows the trust rules on those operands (`specs/126` §20.4),
+        // decided here, before the line runs, so it is in place before the output reaches the model.
         let mut cause = "shell output".to_string();
-        if let Some((_, p)) = &before {
-            if let Some(why) = &p.taint {
+        if let exec::ShellPlan::Direct(d) = &plan {
+            let mut words = vec![d.name.clone()];
+            words.extend(d.argv[1..].iter().cloned());
+            let (u, uu) = (|p: &str| self.rules.untrusted(p), |p: &str| self.rules.untrusted_under(p));
+            if let Some(why) = crate::shell6b::taint_by_rule(&words, &wt.path, &u, &uu) {
                 hit = true;
                 cause = format!("shell output: {why}");
             }
@@ -3985,18 +3978,7 @@ impl Engine {
             exec::ShellPlan::Direct(d) => (d.argv.clone(), exec::Launch::Direct(d)),
             _ => (shell_argv.clone(), exec::Launch::Shell(shell_argv)),
         };
-        let result = self.finish_command(sc, call_id, "shell", &place, &argv, &line, args, Some((launch, boundary))).await?;
-        if let Some((words, p)) = before {
-            // A source that changed while the line ran (appeared, was swapped, re-pointed) was not the one established: taint.
-            let after = crate::shell6b::read_provenance(&words, &wt.path, &untrusted);
-            let why = if after.sig != p.sig { Some("a source changed while the line ran".to_string()) } else { after.taint.filter(|_| p.taint.is_none()) };
-            if let Some(why) = why {
-                if sc.span.observe_input(delphi_core::provenance::Tier::L0) {
-                    sc.m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": format!("shell output: {why}")}))).await?;
-                }
-            }
-        }
-        Ok(result)
+        self.finish_command(sc, call_id, "shell", &place, &argv, &line, args, Some((launch, boundary))).await
     }
 
     /// `shell` in an investigation copy: always the OS sandbox (`specs/116` §8.1), with the verdict of `specs/061` §4.
