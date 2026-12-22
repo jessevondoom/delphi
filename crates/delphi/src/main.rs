@@ -954,6 +954,7 @@ fn cmd_init(args: &[String]) -> i32 {
             for p in &projects {
                 println!("  project: {} (unchanged; Delphi writes nothing into projects)", p.display());
             }
+            println!("  models: {}", handling_cmd::private_to_models_notice(&ws.dir));
             // Spec 137 §4.1 item 2: a daemon started without a terminal (the app) has no PATH of its own. Propose the one to ratify.
             let cfg = std::fs::read_to_string(ws.dir.join("config.toml")).unwrap_or_default();
             let lines = doctor_daemon_env::proposal(&cfg, &std::env::var("PATH").unwrap_or_default());
@@ -2037,6 +2038,15 @@ fn kb_health(home: &std::path::Path, ws_dir: &std::path::Path, args: &[String]) 
     println!("knowledge health, {}", health.date);
     for line in health.lines(now) {
         println!("  {} {}", if line.stalled { "!" } else { " " }, line.text);
+    }
+    match handling_cmd::private_to_models_state(ws_dir) {
+        Ok(mode) => {
+            if let Some(line) = handling_cmd::private_pages_line(mode) {
+                println!("    {line}");
+            }
+        }
+        // a setting that cannot be verified is not a mode: say so, and that pages are written as under `deny`
+        Err(_) => println!("    {}", handling_cmd::private_to_models_notice(ws_dir)),
     }
     0
 }

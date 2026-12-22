@@ -1366,7 +1366,7 @@ impl Library {
                     // Every verdict, not only the failing ones, and the model that gave them: a failed draft can be read in full and each
                     // rejection classified (the architect's review of the live proof, 2026-11-27). The log is local and never leaves.
                     let verdicts: Vec<Value> = r.iter().map(|a| json!({"text": a.text, "judgement": a.judgement.as_str(), "record": a.record, "result": a.result})).collect();
-                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone())}));
+                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone()), "private_brief": topic_page.map(|t| t.gathered.brief_private || self.gathered_holds_private(t.gathered)), "topic_slug": topic_page.map(|t| t.gathered.brief_slug.clone()).filter(|s| !s.is_empty()), "origin_record": topic_page.and_then(|t| t.gathered.origin_record.clone()), "brief_items": topic_page.map(|t| crate::topic_origin::brief_items(t.gathered)), "brief_label": topic_page.map(|t| t.gathered.brief_label.to_stored("brief")), "origin_records": topic_page.map(|t| replay_origins(t.gathered)), "brief_manifest": topic_page.map(|t| crate::topic_origin::manifest_digest(&crate::topic_origin::brief_items(t.gathered), &replay_origins(t.gathered), &t.gathered.brief_label.to_stored("brief")))}));
                     if reply.is_some() {
                         last_reply = reply;
                     }
@@ -1414,7 +1414,19 @@ impl Library {
     /// A failed topic-page draft judged again (`specs/144` §11 item 2): the page check and the validator, once, on
     /// the draft as logged; no writer is asked and no rewrite is made. Its figure blocks are left out (a replay renders and stores no
     /// figure). Nothing is written: no page, no record, and nothing in the log when this library is [`Library::quiet`].
-    pub async fn replay_topic_draft(&self, topic: &str, draft: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> Replayed {
+    pub async fn replay_topic_draft(&self, entry: &Value, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> Replayed {
+        let (topic, draft) = (entry["topic"].as_str().unwrap_or(""), entry["draft"].as_str().unwrap_or(""));
+        // `specs/141` §10 item 4, §11 item 4: the logged entry is judged here, at the validator's dispatch, whatever its caller did
+        // first: a refused entry is never given to the validator (the red-team reads t_0163, t_0164 of 141-E2).
+        if self.strips() {
+            if let Err(why) = self.replay_target(entry, true) {
+                return Replayed { outcome: REPLAY_NOT_JUDGED, reasons: vec![why], dropped_uncited: 0, figures_left_out: 0 };
+            }
+        }
+        // `specs/141` §2.6 item 6: the evidence as fully assembled is checked here, at the validator boundary, against the policy as it is now.
+        if self.strips() && self.gathered_holds_private(t.gathered) {
+            return Replayed { outcome: REPLAY_NOT_JUDGED, reasons: vec![format!("the evidence holds private text and [library] private_to_models is `{}`", self.private_to_models().as_str())], dropped_uncited: 0, figures_left_out: 0 };
+        }
         let (body, figures_left_out) = super::figures::without_figure_blocks(&super::page_meta::extract(draft.trim()).0);
         let resolved = super::figures::ResolvedFigures { body, failures: Vec::new(), assets: Vec::new() };
         let (attempt, dropped_uncited) = self.attempt_topic_on(&norm_ws(topic), resolved, super::topics::SCOPE, validator, ledger, t).await;
@@ -1488,6 +1500,29 @@ impl Library {
 /// How many units one idle pass asks the validator about, at most (`specs/144` §13 item 4).
 pub const IDLE_UNITS: usize = 12;
 
+/// Is `why`, an error of the page marks, a refusal on privacy grounds (`[library] private_to_models`)? The page is then left as it is.
+pub fn is_privacy_refusal(why: &str) -> bool {
+    why.contains("units are not given to a validator")
+}
+
+/// One idle pass over its candidates (`specs/144` §13 item 4, `specs/141` §2.6 item 6): `judge` (the dispatch to the validator, which
+/// gathers and refuses as it must) is tried on each in turn; the first judged is the pass's result. A page refused for privacy, also
+/// after fresh gathering, is left as it is and the next is tried; any other error ends the pass.
+pub async fn first_judged<F, Fut>(candidates: Vec<String>, mut judge: F) -> Option<IdleMarked>
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = Result<IdleMarked, String>>,
+{
+    for slug in candidates {
+        match judge(slug).await {
+            Ok(m) => return Some(m),
+            Err(why) if is_privacy_refusal(&why) => continue,
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
 /// What one idle pass did to a page's marks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdleMarked {
@@ -1501,7 +1536,103 @@ pub struct IdleMarked {
 impl Library {
     /// The first topic page, by slug, whose marks are current and hold a unit with a marker that the validator has not judged yet.
     pub fn page_with_unchecked_units(&self) -> Option<String> {
-        self.topic_sides().into_iter().find(|(_, side)| stored_marks(side).iter().any(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty()) && marks_current(side)).map(|(slug, _)| slug)
+        self.pages_with_unchecked_units().into_iter().next()
+    }
+
+    /// Every such page, by slug.
+    pub fn pages_with_unchecked_units(&self) -> Vec<String> {
+        self.topic_sides().into_iter().filter(|(_, side)| stored_marks(side).iter().any(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty()) && marks_current(side)).map(|(slug, _)| slug).collect()
+    }
+
+    /// The first such page the validator may be given under `[library] private_to_models` as it is now: a page that may hold private text
+    /// is passed over when the setting is not `all`, left untouched, so it never keeps an eligible page behind it (`specs/141` §2.6 item 6).
+    pub fn next_page_to_judge(&self) -> Option<String> {
+        self.pages_to_judge().into_iter().next()
+    }
+
+    /// Every page [`next_page_to_judge`](Self::next_page_to_judge) may name, in order: the idle pass tries each, and goes on to the next
+    /// when one is refused only after fresh gathering.
+    pub fn pages_to_judge(&self) -> Vec<String> {
+        let strip = self.strips();
+        self.pages_with_unchecked_units().into_iter().filter(|slug| !strip || self.topic_side(slug).is_some_and(|side| !self.page_holds_private(&side))).collect()
+    }
+
+    /// The topic and stored page a failed draft of the log (`d`, a `page_draft_failed` entry's data) is replayed against, or why it is
+    /// not replayed. Under a setting that is not `all` a draft is replayed only when the log classified its whole brief as not private,
+    /// with the topic's stable slug (a legacy entry has neither and is refused), and the stored page may hold no private text. The topic
+    /// is found by that slug, never by its title, which can change.
+    pub fn replay_target(&self, d: &Value, strip: bool) -> Result<(String, Value), String> {
+        let mode = self.private_to_models();
+        if strip {
+            // `specs/141` §10 item 4: the entry's own `private_brief` is a view and is not trusted. The logged payload is classified again,
+            // now, under the setting in effect: its title's origin, resolved from the origin record it was captured under, and the
+            // claims and sources its draft cites. An entry with no stable slug or no origin record (one logged before the erratum) is
+            // refused.
+            let refused = |why: &str| Err(format!("{why}, and [library] private_to_models is `{}`: it is not given to a validator", mode.as_str()));
+            if d["topic_slug"].as_str().is_none_or(str::is_empty) {
+                return refused("the log does not name the draft's topic by its id");
+            }
+            if d["origin_record"].as_str().is_none_or(str::is_empty) {
+                return refused("the log does not name the origin the draft's title came from");
+            }
+            // §11 item 4: the labels taken when the writer's brief was built, the origin records of its title and of the topic titles
+            // it showed resolved now, and its direct items' labels now, under one lowering epoch. An entry with no stored labels (one
+            // logged before 141-E2 included) is every mark.
+            let Some(items) = d["brief_items"].as_array().and_then(|a| a.iter().map(|x| x.as_str().map(String::from)).collect::<Option<Vec<_>>>()) else {
+                return refused("the log does not name what the draft's brief held");
+            };
+            let Some(origins) = d["origin_records"].as_array() else {
+                return refused("the log does not name the origin records of the draft's brief");
+            };
+            if !origins.iter().any(|o| *o == d["origin_record"]) {
+                return refused("the log's origin records do not include the draft's own title's origin");
+            }
+            if d["brief_label"].is_null() {
+                return refused("the log holds no labels taken with the draft's brief");
+            }
+            // The manifest as a whole (its items, its origin records and its labels) is what was logged with the brief: an entry that
+            // lost a part of it, or holds a part of another, is refused (the red-team reads t_0163, t_0164 of 141-E2).
+            if d["brief_manifest"].as_str() != Some(crate::topic_origin::manifest_digest(&items, origins, &d["brief_label"]).as_str()) {
+                return refused("the log's manifest of the draft's brief is not whole");
+            }
+            if !crate::topic_origin::replay_label(self, self.workspace(), &d["brief_label"], origins, &items).is_empty() {
+                return refused("the draft's brief, its title's origin or a topic title it showed is labelled");
+            }
+            // What the draft itself cites, read now: a claim or source that cannot be read is not known to be public (every mark). A
+            // passage's marker names a record of the brief, and the brief's items were read above.
+            let labeller = crate::label::Labeller::new(Some(self), self.workspace());
+            let draft = d["draft"].as_str().unwrap_or("");
+            let cites_labelled = super::page_check::markers(draft).iter().any(|c| {
+                let l = if c.source {
+                    labeller.source(&c.id).label
+                } else if super::page_check::is_record_label(&c.id) {
+                    crate::label::Label::none()
+                } else {
+                    labeller.claim(&c.id).label
+                };
+                !l.is_empty()
+            });
+            if cites_labelled {
+                return refused("the draft cites a labelled claim or source");
+            }
+        }
+        let found = match d["topic_slug"].as_str().filter(|s| !s.is_empty()) {
+            Some(slug) => self.topic_side(slug).map(|side| (slug.to_string(), side)),
+            None => self.topic_by_title(d["topic"].as_str().unwrap_or("")),
+        };
+        let Some((slug, side)) = found else {
+            return Err("no topic has this id or title now: a topic renamed or removed since, or a draft logged before the log named the topic".into());
+        };
+        if strip && self.page_holds_private(&side) {
+            return Err(format!("the draft may hold private text and [library] private_to_models is `{}`: it is not given to a validator", mode.as_str()));
+        }
+        Ok((slug, side))
+    }
+
+    /// Whether `g`, the evidence a validator would be given, holds private text: a record of a private label, a claim that rests on a
+    /// private source, or a private source.
+    pub fn gathered_holds_private(&self, g: &super::page_search::Gathered) -> bool {
+        g.brief_private || g.records.iter().any(|r| g.private_labels.contains(&r.label)) || g.claims.iter().any(|c| self.rests_on_private(c)) || g.sources.iter().any(|(_, m, _)| is_private(m))
     }
 
     /// One idle pass over a published topic page (`specs/144` §13 item 4): the validator judges up to `max` of its units with a marker
@@ -1518,6 +1649,14 @@ impl Library {
     pub async fn mark_units(&self, slug: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>, max: usize, only: Option<&[usize]>) -> Result<IdleMarked, String> {
         use super::page_units::{edit_units, parse, UnitEdit};
         let mut side = self.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+        // `specs/141` §2.6 item 6: a page written when private text was allowed in a prompt (`private_to_models = "all"`) is not shown to a
+        // validator once the setting is not `all`, if it may hold private text: its units are not judged at all.
+        if self.strips() && self.page_holds_private(&side) {
+            return Err(format!("the page may hold private text and [library] private_to_models is `{}`: its units are not given to a validator", self.private_to_models().as_str()));
+        }
+        if self.strips() && self.gathered_holds_private(t.gathered) {
+            return Err(format!("the evidence holds private text and [library] private_to_models is `{}`: the page's units are not given to a validator", self.private_to_models().as_str()));
+        }
         if !marks_current(&side) {
             return Err("the page's marks are not of its current version".into());
         }
@@ -2399,7 +2538,7 @@ mod topic_unit_tests {
         let v = script(support);
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let ledger = TokenLedger::new(1_000_000);
-        let now: Vec<Replayed> = drafts.iter().map(|d| rt.block_on(lib.replay_topic_draft("Harbour tides", d["data"]["draft"].as_str().unwrap(), &v, &ledger, &t))).collect();
+        let now: Vec<Replayed> = drafts.iter().map(|d| rt.block_on(lib.replay_topic_draft(&json!({"topic": "Harbour tides", "draft": d["data"]["draft"]}), &v, &ledger, &t))).collect();
         // A4: nothing is deleted, and an unmarked transition or table row is a mark, not a failure: both would pass.
         assert_eq!((now[0].outcome, now[0].dropped_uncited), (REPLAY_PASS, 0), "{:?}", now[0]);
         assert_eq!(now[1].outcome, REPLAY_PASS, "{:?}", now[1]);
@@ -2488,4 +2627,9 @@ mod topic_unit_tests {
         assert!(b.contains(RULE_TEXT) && b.contains("A marker covers only the sentence"), "{b}");
         assert!(b.contains("The daemon writes the hatnote, `## Contents` and `## See also`"), "{b}");
     }
+}
+
+/// The origin records a failed draft's log names for its brief: its title's, then each topic title it showed (`specs/141` §11 item 4).
+fn replay_origins(g: &super::page_search::Gathered) -> Vec<Option<String>> {
+    std::iter::once(g.origin_record.clone()).chain(g.nav_origins.iter().map(|(_, o)| o.clone())).collect()
 }

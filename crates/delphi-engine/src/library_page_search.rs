@@ -69,6 +69,26 @@ pub struct Gathered {
     /// A topic page only: the claims the validator was shown besides these records, as the records a statement may contradict
     /// (`specs/144` §2.7 item 3), by id.
     pub contradicting: Vec<String>,
+    /// The labels of the records that came from a private or `internal`-flagged document (`specs/141` §2.6 item 2): with `[library]
+    /// private_to_models` not `all`, a written page's writer is given none of them ([`Library::without_private`]).
+    pub private_labels: std::collections::BTreeSet<String>,
+    /// A topic page's writer brief, as a whole, held or may hold private text (its title, its outline, its evidence), classified when the
+    /// brief was assembled and saved with a failed draft. `false` when unclassified.
+    pub brief_private: bool,
+    /// The stable id (slug) of the topic the brief is for, saved with a failed draft; empty when not a topic brief.
+    pub brief_slug: String,
+    /// The origin record (`specs/141` §10 item 3) the brief's title, slug and question were captured under, saved with a failed draft so
+    /// that a replay resolves the origin it came from. `None` when not a topic brief, or a topic with no origin record.
+    pub origin_record: Option<String>,
+    /// The other topics a topic page's writer was shown (`TOPICS`, the hatnote, "See also"), as `(slug, origin record id)`: each title
+    /// is bound to the origin it was read with.
+    pub nav_origins: Vec<(String, Option<String>)>,
+    /// The labels of a topic page's brief, taken as the brief was built (`specs/141` §11 item 1): kept with a writer's title and with a
+    /// failed draft.
+    pub brief_label: crate::label::Label,
+    /// The lowering epoch (`specs/141` §11 item 3) read before this material's text was read, when its gatherer took one: the brief's
+    /// labels are taken with it only if no lowering happened since.
+    pub read_epoch: Option<(u64, u64, u64)>,
 }
 
 /// The heading the writer's brief lists sources without citable text under (`specs/144` §2.1 item 2).

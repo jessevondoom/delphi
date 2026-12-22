@@ -206,7 +206,9 @@ fn a_page_that_paraphrases_private_seed_material_while_citing_only_a_public_sour
     m["private"] = json!(true);
     std::fs::write(&meta, m.to_string()).unwrap();
     let l = crate::label::Labeller::new(Some(&f.lib), Some(&f.ws));
-    let base = json!({"kind": KIND, "material": [{"id": format!("s-{}", f.quay)}]});
+    // A topic page's label joins its topic's origin (`specs/141` §10): this one's, a public research question.
+    let origin = f.lib.topic_side(&f.slug).unwrap()[crate::topic_origin::SIDE_KEY].clone();
+    let base = json!({"kind": KIND, "material": [{"id": format!("s-{}", f.quay)}], "origin_record": origin});
     assert!(!l.page(&base).0.has(Mark::LibraryPrivate), "the cited source alone is open");
     let mut outline = base.clone();
     outline[OUTLINE] = json!([{"label": "s-kb-0123456789abcdef", "rel_path": format!("library/sources/{secret}/excerpts.json")}]);
@@ -486,15 +488,19 @@ fn a_repeated_class_stages_exactly_one_note_which_is_not_applied() {
 
 /// Rebuild with the writer also given `extra` sources (as the brief would hold them), whatever the library's own gather finds.
 fn rebuild_given(f: &Fx, w: &Writer, v: &Shown, extra: &[String]) -> Result<TopicEntry, String> {
-    let side = f.lib.topic_side(&f.slug).unwrap();
+    rebuild_given_in(&f.lib, f, w, v, extra)
+}
+
+fn rebuild_given_in(lib: &Library, f: &Fx, w: &Writer, v: &Shown, extra: &[String]) -> Result<TopicEntry, String> {
+    let side = lib.topic_side(&f.slug).unwrap();
     let seed = assemble_linked(&f.lib, &f.ws, &side);
-    let mut g = f.lib.topic_gather_library(&side, Some(&f.ws));
+    let mut g = lib.topic_gather_library(&side, Some(&f.ws));
     for id in extra {
-        g.sources.push((id.clone(), f.lib.read_meta(id).unwrap(), f.lib.stored_text(id).unwrap()));
+        g.sources.push((id.clone(), lib.read_meta(id).unwrap(), lib.stored_text(id).unwrap()));
     }
     let cfg = PagesConfig::default();
     let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-    rt.block_on(f.lib.topic_rebuild(TopicRequest { slug: &f.slug, now: 100, settings: &cfg, style: bib::Format::Plain, gathered: g, gaps: vec![], seed, held: &NoHeldText, cancel: None }, w, v, &TokenLedger::new(1_000_000), &|| Ok(())))
+    rt.block_on(lib.topic_rebuild(TopicRequest { slug: &f.slug, now: 100, settings: &cfg, style: bib::Format::Plain, gathered: g, gaps: vec![], seed, held: &NoHeldText, cancel: None }, w, v, &TokenLedger::new(1_000_000), &|| Ok(())))
 }
 
 /// The A4 fix (`specs/144` §13 item 1.3, 2026-11-29), live on the operator's test copy: the dataset-licences topic kept its seed because
@@ -535,7 +541,9 @@ fn a_page_quoting_a_held_source_past_the_bound_is_published_and_refused_at_every
     m["private"] = json!(true);
     std::fs::write(&meta, m.to_string()).unwrap();
     let w = writer(format!("# Harbour tide\n\nWater at the quay arrives sixty minutes after the coast [s-{}].\n\nThe harbour vault code is kept in the office [s-{secret}].\n", f.quay));
-    let err = rebuild_given(&f, &w, &Shown::default(), std::slice::from_ref(&secret)).unwrap_err();
+    // With `private_to_models = "deny"` the older behaviour holds (`specs/141` §2.6 item 6); under `all` the page is built.
+    let deny = Library::in_home(&f.home).with_workspace(&f.ws).with_private_to_models(delphi_adapter::config::PrivateToModels::Deny);
+    let err = rebuild_given_in(&deny, &f, &w, &Shown::default(), std::slice::from_ref(&secret)).unwrap_err();
     // The page written above stands (a first build would keep the seed), and the draft that cites the private source is not written.
     assert!(err.contains("failed a hard line") && err.contains("a private source"), "{err}");
     assert!(!std::fs::read_to_string(&page).unwrap().contains("vault"), "the draft with the private source is not written");

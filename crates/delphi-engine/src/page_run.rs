@@ -391,6 +391,26 @@ impl Engine {
         Ok(PageRun { page, notes })
     }
 
+    /// `[library] private_to_models` as this daemon holds it now; a value that cannot be read is `deny`.
+    fn private_policy(&self) -> delphi_adapter::config::PrivateToModels {
+        delphi_adapter::config::PrivateToModels::parse(&self.cfg.get().library.private_to_models).unwrap_or(delphi_adapter::config::PrivateToModels::Deny)
+    }
+
+    /// The material a validator is given for a stored page when the setting is not `all` (`specs/141` §2.6 item 6): with the private
+    /// spans, claims, sources and records taken out. `None` when taking them out changed anything, because the stored draft or
+    /// page was then written from material that held private text and is not judged at all (a stripped citation would only fail it).
+    fn judge_material(lib: &Library, seed: crate::topic_seed::Seed, gathered: crate::library::page_search::Gathered, strip: bool) -> Option<(crate::topic_seed::Seed, crate::library::page_search::Gathered)> {
+        if !strip {
+            return Some((seed, gathered));
+        }
+        let labels: std::collections::BTreeSet<String> = seed.private_labels.iter().chain(gathered.private_labels.iter()).cloned().collect();
+        let before = (seed.spans.len(), gathered.claims.len(), gathered.sources.len(), gathered.records.len());
+        let (seed, mut gathered) = (seed.without_private(), gathered);
+        lib.strip_private(&mut gathered, &labels);
+        let after = (seed.spans.len(), gathered.claims.len(), gathered.sources.len(), gathered.records.len());
+        (before == after && labels.is_empty()).then_some((seed, gathered))
+    }
+
     /// The material for a topic's page (`specs/117` §2 item 4): the library's, and what the retrieval service finds for it over the whole
     /// corpus (`topic_gather`). The search is read-only and runs on a blocking thread.
     pub async fn topic_material(&self, side: &serde_json::Value) -> crate::library::page_search::Gathered {
@@ -517,14 +537,24 @@ impl Engine {
         if !settings.enabled {
             return Err("generated pages are off ([library.pages] enabled = false)".into());
         }
-        let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir);
-        let side = lib.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
+        let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir).with_private_to_models(self.private_policy());
         let now = (self.clock_unix)();
+        // `specs/141` §10 item 2: a topic whose origin item was replaced is rebuilt from its new origin, which may give it a new slug.
+        let (slug, _) = lib.topic_reorigin(slug, now.max(0) as u64)?;
+        let slug = slug.as_str();
+        let side = lib.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
+        // `specs/141` §11 item 1: the lowering epoch before the material's text is read; the brief's labels are taken with it only if no
+        // lowering happened since.
+        let read_epoch = crate::topic_origin::epoch(&lib, Some(&self.ws.dir));
         let gathered = self.topic_material(&side).await;
         let seed = self.topic_seed(&side).await;
         // The writer expands the seed (`specs/139` §2.3): its spans are material as much as what the search gathered.
         *material = !gathered.is_empty() || !seed.is_empty();
-        let gathered = lib.expansion_material(&seed, gathered);
+        let mut gathered = lib.expansion_material(&seed, gathered);
+        gathered.read_epoch = read_epoch;
+        if read_epoch.is_none() {
+            gathered.read_epoch = Some((u64::MAX, u64::MAX, u64::MAX));
+        }
         // The page check resolves `[s-kb-...]` and `[f-...]` against these records (the seed's spans and the gathered) and nothing else.
         let gaps = lib.topic_gaps(&side, &self.ws.dir);
         // A `page:` link may name a topic by an old slug: it resolves through the topic's aliases.
@@ -566,11 +596,12 @@ impl Engine {
             return Err("generated pages are off ([library.pages] enabled = false)".into());
         }
         let Some(key) = self.writer_key() else { return Err(NO_WRITER.into()) };
-        let lib = Library::in_home(&self.ws.home).quiet();
+        let policy = self.private_policy();
+        let strip = policy != delphi_adapter::config::PrivateToModels::All;
+        let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir).with_private_to_models(policy).quiet();
         let entries = lib.failed_drafts(since);
         let validator = EnginePageValidator { engine: self.clone(), writer_family: Some(key.family.clone()), writer_model: Some(key.model_id.clone()) };
         let ledger = crate::fact_judge::TokenLedger::new(settings.week_tokens.max(page_reserve(Depth::Long)));
-        let topics = lib.topic_titles();
         let (mut replayed, mut skipped, mut stopped) = (Vec::new(), Vec::new(), None);
         for e in &entries {
             let d = &e["data"];
@@ -581,10 +612,13 @@ impl Engine {
                 skipped.push(row);
                 continue;
             }
-            let Some((slug, side)) = lib.topic_by_title(title) else {
-                row["skipped"] = json!("no topic has this title now: a search page's draft logged before the log named the kind, or a topic renamed since");
-                skipped.push(row);
-                continue;
+            let (slug, side) = match lib.replay_target(d, strip) {
+                Ok(t) => t,
+                Err(why) => {
+                    row["skipped"] = json!(why);
+                    skipped.push(row);
+                    continue;
+                }
             };
             if let Err(why) = self.page_admission(&key, Depth::Long) {
                 stopped = Some(why);
@@ -593,15 +627,41 @@ impl Engine {
             // The material a rebuild gives the writer, assembled the same way, from the library as it is now.
             let gathered = self.topic_material(&side).await;
             let seed = self.topic_seed(&side).await;
-            let base = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir).quiet();
+            let Some((seed, gathered)) = Self::judge_material(&lib, seed, gathered, strip) else {
+                row["skipped"] = json!(format!("the draft was written from material that held private text and [library] private_to_models is `{}`: it is not given to a validator", policy.as_str()));
+                skipped.push(row);
+                continue;
+            };
+            let base = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir).with_private_to_models(policy).quiet();
             let gathered = base.expansion_material(&seed, gathered);
             let base = base.with_records(gathered.records.clone()).with_topic_slugs(lib.topic_link_names());
             let g = base.topic_writer_material(&seed, gathered, &side, title);
             let page_lib = base.with_more_records(&g.records);
-            let others: Vec<(String, String)> = topics.iter().filter(|(s, _)| *s != slug).cloned().collect();
+            let others = lib.navigation_topics(&slug, &side, strip);
             let (hatnote, see_also) = crate::library::topics::navigation(&slug, title, &others);
             let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote, see_also };
-            let r = page_lib.replay_topic_draft(title, d["draft"].as_str().unwrap_or(""), &validator, &ledger, &t).await;
+            // `specs/141` §11 item 4: the logged provenance is judged again here, after the material was gathered, just before the
+            // validator is called, against the topic as it is now: a topic changed meanwhile, or a stricter `[library] private_to_models`
+            // set meanwhile, is not sent (the red-team read t_0157).
+            match lib.replay_target(d, strip) {
+                Err(why) => {
+                    row["skipped"] = json!(why);
+                    skipped.push(row);
+                    continue;
+                }
+                Ok((s2, side2)) if s2 != slug || side2[crate::topic_origin::SIDE_KEY] != side[crate::topic_origin::SIDE_KEY] || side2["version"] != side["version"] => {
+                    row["skipped"] = json!("the topic changed while the draft's material was gathered: it is not given to a validator");
+                    skipped.push(row);
+                    continue;
+                }
+                Ok(_) => {}
+            }
+            if self.private_policy() != policy {
+                row["skipped"] = json!(format!("[library] private_to_models changed while the draft's material was gathered (it was `{}`): it is not given to a validator", policy.as_str()));
+                skipped.push(row);
+                continue;
+            }
+            let r = page_lib.replay_topic_draft(d, &validator, &ledger, &t).await;
             row["slug"] = json!(slug);
             for (k, v) in r.to_json().as_object().into_iter().flatten() {
                 row[k] = v.clone();
@@ -626,12 +686,18 @@ impl Engine {
         // and a class of mark that repeats across pages becomes one staged note for the writer, never applied by itself.
         lib.refresh_unit_marks((self.clock_unix)().max(0) as u64);
         lib.stage_repeated_classes(&self.ws.dir, &delphi_core::time::now_rfc3339());
-        let slug = lib.page_with_unchecked_units()?;
+        let lib = lib.with_private_to_models(self.private_policy());
+        // A page the policy keeps from a validator is passed over, untouched, so it never holds an eligible page back.
+        let candidates = lib.pages_to_judge();
+        if candidates.is_empty() {
+            return None;
+        }
         let judge = self.judge_key(None)?;
         if !self.idle_job_may_start(crate::daemon_notice::Job::Validation, &judge) {
             return None;
         }
-        self.page_marks_judge(&slug, None).await.ok()
+        // A page refused for privacy (also after fresh gathering) is left as it is; the next candidate is tried.
+        crate::library::page_validate::first_judged(candidates, |slug| async move { self.page_marks_judge(&slug, None).await }).await
     }
 
     /// The operator's answer to a disputed unit (`specs/139` §11 item 3): recorded, and that unit alone judged again now, as the job
@@ -660,17 +726,35 @@ impl Engine {
     /// now, assembled as a rebuild assembles it.
     async fn page_marks_judge(self: &Arc<Self>, slug: &str, only: Option<&[usize]>) -> Result<crate::library::page_validate::IdleMarked, String> {
         let settings = self.cfg.get().library.pages.clone();
-        let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir);
+        let policy = self.private_policy();
+        let strip = policy != delphi_adapter::config::PrivateToModels::All;
+        let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir).with_private_to_models(policy);
         let side = lib.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
         let title = side["title"].as_str().unwrap_or(slug).to_string();
+        // `specs/141` §2.6 item 6: the stored page and the evidence are held to the policy as it is now (a page written under `all` is
+        // not judged once the setting is not `all` if it may hold private text); `mark_units` refuses such a page too.
+        if strip && lib.page_holds_private(&side) {
+            return Err(format!("the page may hold private text and [library] private_to_models is `{}`: its units are not given to a validator", policy.as_str()));
+        }
         let gathered = self.topic_material(&side).await;
         let seed = self.topic_seed(&side).await;
-        let base = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir);
+        let Some((seed, gathered)) = Self::judge_material(&lib, seed, gathered, strip) else {
+            return Err(format!("the page's material holds private text and [library] private_to_models is `{}`: its units are not given to a validator", policy.as_str()));
+        };
+        let base = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir).with_private_to_models(policy);
         let gathered = base.expansion_material(&seed, gathered);
         let base = base.with_records(gathered.records.clone()).with_topic_slugs(lib.topic_link_names());
         let g = base.topic_writer_material(&seed, gathered, &side, &title);
         let page_lib = base.with_more_records(&g.records);
         let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
+        // The policy and the page are judged again after the material was gathered (the red-team read t_0157): a stricter setting or a
+        // page that came to hold private text meanwhile is not sent.
+        if self.private_policy() != policy {
+            return Err(format!("[library] private_to_models changed while the page's material was gathered (it was `{}`): its units are not given to a validator", policy.as_str()));
+        }
+        if strip && lib.topic_side(slug).is_none_or(|s| lib.page_holds_private(&s)) {
+            return Err(format!("the page may hold private text and [library] private_to_models is `{}`: its units are not given to a validator", policy.as_str()));
+        }
         let writer = self.writer_key();
         let validator = EnginePageValidator { engine: self.clone(), writer_family: writer.as_ref().map(|k| k.family.clone()), writer_model: writer.as_ref().map(|k| k.model_id.clone()) };
         let ledger = crate::fact_judge::TokenLedger::new(settings.week_tokens.max(page_reserve(crate::library::page_meta::Depth::Long)));

@@ -742,7 +742,8 @@ pub fn release(r: &Record) -> Result<(), String> {
 /// The prompt text of a record for a model prompt, or the reason it may not be placed there. `[history] to_models` defaults to
 /// `deny`; with `allow`, only a seat of the host's own family gets it, and a seat of another or an unknown family never does.
 pub fn for_prompt(settings: &Settings, seat: Seat, r: &Record) -> Result<String, String> {
-    crate::egress::check_for_seat(&meta_of(r), seat != Seat::SameFamily, settings.to_models == ToModels::Allow)?;
+    // `[history] to_models` is its own setting (`specs/141` OD-8: unchanged); it never takes `all`.
+    crate::egress::check_for_seat_two_valued(&meta_of(r), seat != Seat::SameFamily, settings.to_models == ToModels::Allow)?;
     Ok(r.prompt.as_ref().map(|p| p.text.clone()).unwrap_or_default())
 }
 

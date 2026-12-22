@@ -490,7 +490,14 @@ pub fn span_start(home: &Path, db: &Path, mission: &str, objective: &str, role: 
     };
     // `automatic`: an item that disputes took out of automatic retrieval is not handed over here (`specs/116` §7 item 2).
     // Research material that is untrusted text (`specs/144` §13 slice S5) starts a span exactly where held text does (`held_for`).
-    let opts = SearchOpts { role: Some(role.to_string()), limit: 10, zones: Some(START_ZONES.to_vec()), findings: crate::kb::FindingsView::Scope(scope), project, shared, automatic: true, include_held: budget.held, include_research: budget.held, ..Default::default() };
+    // `specs/141` §2.6 item 3 and AC-11: with `[library] private_to_models = "all"` a seat's start holds private research too, and the
+    // session is marked for it (`shared_research::marks_of`, which knows the filed-apart paths). Any other setting, and a config that
+    // cannot be read, leaves the filed-apart rows out.
+    let include_internal = db.parent().and_then(Path::parent).is_some_and(|ws| match std::fs::read_to_string(ws.join("config.toml")) {
+        Ok(t) => delphi_adapter::config::PrivateToModels::read(&t) == delphi_adapter::config::PrivateToModels::All,
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    });
+    let opts = SearchOpts { role: Some(role.to_string()), limit: 10, zones: Some(START_ZONES.to_vec()), findings: crate::kb::FindingsView::Scope(scope), project, shared, automatic: true, include_held: budget.held, include_research: budget.held, include_internal, ..Default::default() };
     let r = search(home, db, &query, opts).ok()?;
     let (texts, pages) = page_views(db, &r.hits, passages(db, &r.hits));
     // The role's notes are a search of their own: at most two, and at most a third of the passages (`specs/116` §4 item 3: two of

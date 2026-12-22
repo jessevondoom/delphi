@@ -10,9 +10,10 @@
 //! library's one fixed tier (`research::TIER`), whatever its text or frontmatter says, exactly as `library/sources/<id>/source.md`
 //! is, and reads *not validated* unless the claim's own derived status says more. Being in the index lifts nothing.
 //!
-//! **What stays out.** Nothing private is listed, so no search, serve or export path can carry it: a claim that rests on a private
-//! source (`Library::rests_on_private`), and a topic whose record is private (one of its claims rests on a private source), with
-//! its answer. A claim scoped to a project is listed under that project (`research/projects/<id>/claims/`), and one of those that
+//! **Private research** (`specs/141` §2.6 item 3) is listed, filed apart under `research/internal/` with its mark: a claim that rests
+//! on a private source (`Library::rests_on_private`), and a topic whose record is private, with its answer. No ordinary search returns
+//! these rows (`kb::allowed_sql` leaves the prefix out unless `SearchOpts::include_internal`); a topic page's gather asks for them.
+//! **What stays out.** A claim scoped to a project is listed under that project (`research/projects/<id>/claims/`), and one of those that
 //! rests on a private or internal source apart (`research/projects/<id>/internal/`): the index's filter shows them to their own
 //! project and, where the operator shares research (`specs/115`), to the workspace's other projects, the second kind only to a
 //! reader that marks its session. A claim scoped `personal` (a host's claim Delphi could not check, `specs/113`) is not listed
@@ -68,7 +69,16 @@ pub fn files(ws: &Path, out: &mut Vec<SourceFile>) {
             let Some(topic) = crate::research_record::Topic::at(ws, &e.file_name().to_string_lossy()) else { continue };
             // A record that cannot be read, or that is private, lists nothing: neither itself nor its answer.
             let Ok(rec) = topic.read() else { continue };
-            if rec["private"] != false || !small(&topic.record_path()) {
+            if !small(&topic.record_path()) {
+                continue;
+            }
+            // A private record and its answer are listed, filed apart under [`PRIVATE_PREFIX`] with the mark the path carries
+            // (`specs/141` §2.6 item 3); no pack is, and no session search returns them (`SearchOpts::include_internal`).
+            if rec["private"] != false {
+                out.push(doc(format!("{PRIVATE_PREFIX}topics/{}/record.json", topic.id), topic.record_path()));
+                if small(&topic.answer_path()) {
+                    out.push(doc(format!("{PRIVATE_PREFIX}topics/{}/answer.md", topic.id), topic.answer_path()));
+                }
                 continue;
             }
             out.push(doc(format!("research/topics/{}/record.json", topic.id), topic.record_path()));
@@ -107,6 +117,7 @@ pub fn files(ws: &Path, out: &mut Vec<SourceFile>) {
             continue;
         }
         if lib.rests_on_private(&c) {
+            out.push(doc(format!("{PRIVATE_PREFIX}claims/{id}.json"), path));
             continue;
         }
         out.push(doc(format!("research/claims/{id}.json"), path));
@@ -117,6 +128,10 @@ pub fn files(ws: &Path, out: &mut Vec<SourceFile>) {
 /// (`Library::rests_on_internal`). The directory is the index's record of which is which: it is chosen here, by code, from the
 /// library's own source records, and a reader that is given a row of [`INTERNAL_DIR`] marks its session (`specs/115` §2 item 3).
 pub const CLAIMS_DIR: &str = "claims";
+/// Where the workspace's private research is listed (`specs/141` §2.6 item 3): a private topic's record and answer
+/// (`research/internal/topics/<id>/…`) and a claim that rests on a private source (`research/internal/claims/<id>.json`). The prefix is
+/// the index's mark; the search filter shows it only to a topic page's gather.
+pub const PRIVATE_PREFIX: &str = "research/internal/";
 pub const INTERNAL_DIR: &str = "internal";
 
 /// The project of THIS workspace a project-scoped claim belongs to, or `None`. The library is one per install and a claim names
@@ -542,6 +557,8 @@ pub(crate) fn test_page(lib: &crate::library::Library, slug: &str, title: &str, 
     let marks: Vec<Value> = units.iter().enumerate().map(|(i, (kind, text, cites, mark))| json!({"n": i + 1, "kind": kind, "text": text, "cites": cites, "mark": mark, "why": null, "judged": true, "contested": false, "repair": null})).collect();
     let mut side = json!({"kind": crate::library::topics::KIND, "slug": slug, "title": title, "version": 1, "outcome": "pass", "written": true, "material": [{"id": format!("s-{source_id}")}],
         "validator": {"validation": "not validated", "marks": {"status": "not validated", "revision": crate::library::page_validate::revision_of(&body), "body": body, "units": marks, "page_version": 1}}});
+    // An operator's topic: its origin record (`specs/141` §10) holds no item.
+    lib.attach_origin(slug, &mut side).unwrap();
     let (label, fp) = crate::label::Labeller::new(Some(lib), lib.workspace()).page(&side);
     side["label"] = label.to_stored(&fp);
     std::fs::create_dir_all(lib.pages_dir()).unwrap();
@@ -666,10 +683,12 @@ mod tests {
         for id in [&seen, &operator] {
             assert!(paths.contains(&format!("research/claims/{id}.json").as_str()), "{id}: {paths:?}");
         }
-        for id in [&hidden, &mixed, &scoped] {
-            assert!(!paths.iter().any(|p| p.contains(id.as_str())), "{id} must not be listed: {paths:?}");
+        for id in [&hidden, &mixed] {
+            assert!(paths.contains(&format!("{PRIVATE_PREFIX}claims/{id}.json").as_str()) && !paths.contains(&format!("research/claims/{id}.json").as_str()), "{id} is listed apart: {paths:?}");
         }
-        assert!(paths.iter().any(|p| p.contains(&open.id)) && !paths.iter().any(|p| p.contains(&closed.id)), "{paths:?}");
+        assert!(!paths.iter().any(|p| p.contains(scoped.as_str())), "{scoped} must not be listed: {paths:?}");
+        assert!(paths.iter().any(|p| p.contains(&open.id)), "{paths:?}");
+        assert!(paths.contains(&format!("{PRIVATE_PREFIX}topics/{}/record.json", closed.id).as_str()) && !paths.contains(&format!("research/topics/{}/record.json", closed.id).as_str()), "{paths:?}");
         assert!(listed.iter().all(|s| s.zone == ZONE && s.default_source == crate::research::TIER && s.vouched_by.is_none()));
         // And by search, with every door open that a caller can open.
         let wide = SearchOpts { limit: 50, include_untrusted: true, include_staged: true, include_attributed: true, ..Default::default() };
@@ -683,6 +702,69 @@ mod tests {
         lib.add_research_claim(&ResearchClaim { text: "the wombatregistry is kept in the open ledger", fingerprint: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", project: None, topic: None, anchors: &[AnchorSpec { source_id: secret, locator: Some("https://example.org/s".into()), quote: "password rotates on Tuesdays".into(), prefix: None, suffix: None, read: None }] }).unwrap();
         let hits = search(&f, "wombatregistry open ledger", zone());
         assert!(!hits.iter().any(|h| h.rel_path.contains(seen.as_str())), "{:?}", hits.iter().map(|h| &h.rel_path).collect::<Vec<_>>());
+    }
+
+    /// `specs/141` §2.6 item 3, the filed-apart rows through the real export: on a refreshed, embedded index, every row under
+    /// [`PRIVATE_PREFIX`] reads as private (the path resolves to its record or claim), `kb seed-export` writes none of their vectors,
+    /// and a path that names nothing under the prefix reads as every mark.
+    #[test]
+    fn private_index_rows_are_labelled_from_their_records_and_leave_no_vector_in_a_seed_export() {
+        struct Words;
+        impl crate::embed::Embedder for Words {
+            fn model_id(&self) -> &str {
+                "words-test"
+            }
+            fn dim(&self) -> usize {
+                4
+            }
+            fn min_similarity(&self) -> f32 {
+                0.0
+            }
+            fn embed_documents(&self, t: &[String]) -> Result<Vec<Vec<f32>>, String> {
+                Ok(t.iter().map(|s| (0..4).map(|i| s.bytes().filter(|b| *b as usize % 4 == i).count() as f32 + 1.0).collect()).collect())
+            }
+            fn embed_query(&self, t: &str) -> Result<Vec<f32>, String> {
+                Ok(self.embed_documents(&[t.to_string()])?.remove(0))
+            }
+        }
+        let f = fx();
+        let lib = Library::in_home(&f.home);
+        let public = source(&lib, &f.home, "public", "The wombatregistry is kept in the open ledger.", false);
+        let secret = source(&lib, &f.home, "secret", "The wombatregistry password rotates on Tuesdays.", true);
+        let _seen = research_claim(&lib, "the wombatregistry is kept in the open ledger", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", None, None, &public, "kept in the open ledger");
+        let hidden = research_claim(&lib, "the wombatregistry password rotates on tuesdays", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", None, None, &secret, "password rotates on Tuesdays");
+        let closed = finished_topic(&f.ws, "What is the wombatregistry password schedule?", "It rotates on Tuesdays.", &[], true);
+        let mut kb = Kb::open(&f.ws.join("local/state.db")).unwrap();
+        kb.attach_embedder(std::sync::Arc::new(Words)).unwrap();
+        kb.set_seed_vectors(None);
+        kb.refresh(&f.ws, "").unwrap();
+        kb.embed_pending(&mut |_, _| {}).unwrap();
+        let rows = [format!("{PRIVATE_PREFIX}claims/{hidden}.json"), format!("{PRIVATE_PREFIX}topics/{}/record.json", closed.id), format!("{PRIVATE_PREFIX}topics/{}/answer.md", closed.id)];
+        let lib = Library::in_home(&f.home).with_workspace(&f.ws);
+        let labeller = crate::label::Labeller::new(Some(&lib), Some(&f.ws));
+        for p in &rows {
+            assert!(kb.row_label(p).is_some(), "{p} is in the index");
+            let l = crate::egress::index_label(&labeller, &kb, p);
+            assert!(crate::egress::check_label(&l, crate::egress::Sink::SeedExport).refused(), "{p} reads as private at the seed export");
+        }
+        // a path under the prefix that names no record fails closed
+        assert!(crate::egress::check_label(&labeller.path(ZONE, &format!("{PRIVATE_PREFIX}topics/no-such-topic/record.json")).label, crate::egress::Sink::SeedExport).refused());
+        assert!(crate::egress::check_label(&labeller.path(ZONE, &format!("{PRIVATE_PREFIX}other/x")).label, crate::egress::Sink::SeedExport).refused());
+        let (bytes, left_out) = crate::kb::seed_export(&kb, &f.home, &f.ws).unwrap();
+        let all = crate::embed::vectors::VecCache::parse(&kb.export_vectors().unwrap()).unwrap();
+        let out = crate::embed::vectors::VecCache::parse(&bytes).unwrap();
+        assert!(left_out >= rows.len(), "every private row had a chunk left out ({left_out})");
+        assert!(out.len() < all.len(), "the export holds fewer vectors than the index");
+        // by key: no vector of a filed-apart row is in the export, and every vector of the other rows is (the red-team read t_0158)
+        let private_only = crate::embed::vectors::VecCache::parse(&kb.export_vectors_except(&|p| !p.starts_with(PRIVATE_PREFIX)).unwrap()).unwrap();
+        let public_only = crate::embed::vectors::VecCache::parse(&kb.export_vectors_except(&|p| p.starts_with(PRIVATE_PREFIX)).unwrap()).unwrap();
+        assert!(!private_only.is_empty() && !public_only.is_empty(), "both kinds of row have vectors");
+        for (k, _) in private_only.entries() {
+            assert!(out.get(k).is_none() || public_only.get(k).is_some(), "a filed-apart row's vector is in the export");
+        }
+        for (k, _) in public_only.entries() {
+            assert!(out.get(k).is_some(), "a public row's vector is missing from the export");
+        }
     }
 
     /// `specs/116` §4 item 3: the zone is among those a span starts from. A mission whose objective matches a topic's answer is
@@ -702,6 +784,8 @@ mod tests {
         let db = f.ws.join("local/state.db");
         Kb::open(&db).unwrap().refresh(&f.ws, "").unwrap();
         let objective = "Numbats shelter overnight in hollow logs";
+        // under `deny` no private research reaches a seat's start (`specs/141` AC-11)
+        std::fs::write(f.ws.join("config.toml"), "[library]\nprivate_to_models = \"deny\"\n").unwrap();
         let start = span_start(&f.home, &db, "m-numbat", objective, "builder", StartBudget::default(), false).expect("the answer is found at the span's start");
         let line = start.text.lines().find(|l| l.contains(&format!("research/topics/{}/answer.md#L", open.id))).unwrap_or_else(|| panic!("no passage of the answer:\n{}", start.text));
         assert!(line.starts_with("- research/topics/") && line.contains(&format!(" [{ANSWER_LABEL}]: ")) && line.contains("hollow logs lined with shredded bark"), "its pointer, its label, its text: {line}");
@@ -714,6 +798,10 @@ mod tests {
         // Every role is given it under the same label; a root span asks once per mission.
         let again = span_start(&f.home, &db, "m-numbat-2", objective, "architect", StartBudget::default(), true).expect("a root span");
         assert!(again.text.contains(&format!("research/topics/{}/answer.md#L", open.id)) && again.text.contains(&format!("[{ANSWER_LABEL}]")) && !again.text.contains("4417"), "{}", again.text);
+        // under `all` (the default, and set explicitly) the seat's start holds the private claim, and the session is marked for it
+        std::fs::write(f.ws.join("config.toml"), "[library]\nprivate_to_models = \"all\"\n").unwrap();
+        let open_start = span_start(&f.home, &db, "m-numbat-3", objective, "builder", StartBudget::default(), false).expect("a start");
+        assert!(open_start.text.contains("9931"), "under all a private claim is in the seat's evidence:\n{}", open_start.text);
     }
 
     fn page_hit(f: &Fx, query: &str, opts: SearchOpts) -> Option<(crate::kb::Hit, String)> {

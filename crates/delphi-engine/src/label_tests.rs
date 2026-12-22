@@ -452,3 +452,477 @@ fn a_revisit_a_new_version_and_a_citation_edit_leave_the_label_fresh_and_a_label
     };
     check("changing its rights", &set_rights, &|| std::fs::write(&rec_path, serde_json::to_vec(&was).unwrap()).unwrap());
 }
+
+// ---- AC-11, AC-12, AC-13: the lift (`specs/141` §2.6, slice F) ---------------------------------------------------------------------
+
+/// A writer that keeps its brief and answers as [`Declares`] does.
+struct Keeps(std::sync::Mutex<Vec<String>>);
+impl PageWriter for Keeps {
+    fn write<'a>(&'a self, b: &'a str) -> WriterFuture<'a> {
+        self.0.lock().unwrap().push(b.to_string());
+        Declares.write(b)
+    }
+    fn rewrite<'a>(&'a self, d: &'a str, f: &'a [String]) -> WriterFuture<'a> {
+        Declares.rewrite(d, f)
+    }
+}
+
+const LANTERN: &str = "The vermilion lantern ledger is kept in the vault.";
+
+/// A private research topic (its run read a private source) with a topic made from it, and the library at `mode`.
+fn private_topic(mode: delphi_adapter::config::PrivateToModels) -> (tempfile::TempDir, PathBuf, PathBuf, Library, String) {
+    let (t, home, ws) = home();
+    std::fs::create_dir_all(ws.join("local")).unwrap();
+    let l = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
+    let secret = source(&l, &home, "p.md", "# Plans\n\nThe harbour plan moves the quay.\n", private());
+    let topic = crate::research_record::Topic::begin(&ws, &crate::research_record::Begin { question: "Where is the lantern ledger kept?", asked_by: crate::research_record::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+    topic.page("r-1", "file:p", &secret, None).unwrap();
+    topic.finish("r-1", "done", Some(&json!({"answer": LANTERN, "claims": []})), &[], None, 0).unwrap();
+    topic.amend(|r| r["private"] = json!(true)).unwrap();
+    let slug = l.topics_from_research(&ws, 1).into_iter().next().expect("a private research record makes a topic");
+    (t, home, ws, l, slug)
+}
+
+const HARBOUR: &str = "Tidal gauges at the public quay are read every morning.";
+
+/// A public claim gathered for the page: what a writer may still see under `deny`.
+fn public_material(l: &Library, home: &Path) -> Gathered {
+    let sid = source(l, home, "pub.md", "# Gauges\n\nTidal gauges at the public quay are read every morning.\n", cc0());
+    let cid = claim(l, HARBOUR, &sid, "read every morning");
+    Gathered { claims: vec![l.claim(&cid).unwrap()], ..Default::default() }
+}
+
+fn rebuild_topic(l: &Library, home: &Path, ws: &Path, slug: &str, w: &Keeps) -> Result<crate::library::topics::TopicEntry, String> {
+    let side = l.topic_side(slug).unwrap();
+    let mut seed = crate::topic_seed::assemble_linked(l, ws, &side);
+    let gathered = public_material(l, home);
+    seed.spans.extend(crate::topic_seed::of_material(&gathered).spans);
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    rt.block_on(l.topic_rebuild(TopicRequest { slug, now: 10, settings: &cfg, style: bib::Format::Plain, gathered, gaps: vec![], seed, held: &crate::topic_seed::NoHeldText, cancel: None }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(())))
+}
+
+/// AC-11: after the lift a private research record has a topic and a seed page labelled `library_private`; with `all` a foreign-family
+/// writer's prompt and a foreign-family seat's evidence hold its text; with `deny` the writer's prompt holds none of it and the seed page
+/// still does. Pools of one and two families: the seat check is asked for the host's own family and a foreign one.
+#[test]
+fn ac11_a_private_record_has_a_topic_and_a_seed_page_and_reaches_a_writer_by_the_setting() {
+    use delphi_adapter::config::PrivateToModels::{All, Allow, Deny};
+    let (_t, home, ws, l, slug) = private_topic(All);
+    // the seed page: labelled, and it holds the private text whatever the setting
+    let side = l.topic_side(&slug).unwrap();
+    let seed = crate::topic_seed::assemble_linked(&l, &ws, &side);
+    assert!(seed.spans.iter().any(|s| s.text.contains("vermilion lantern")) && !seed.private_labels.is_empty(), "{:?}", seed.spans);
+    let cfg = PagesConfig::default();
+    for mode in [All, Deny, Allow] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
+        let kept = lib.topic_seed_build(crate::library::topics::SeedRequest { slug: &slug, now: 5, settings: &cfg, style: bib::Format::Plain, seed: &seed, held: &crate::topic_seed::NoHeldText, gaps: &[], cancel: None }).unwrap();
+        let _ = kept;
+        let side = lib.topic_side(&slug).unwrap();
+        assert!(side["label"]["marks"].as_array().unwrap().iter().any(|m| m == "library_private"), "{mode:?}: {}", side["label"]);
+        assert!(page_md(&lib, &slug).contains("vermilion lantern"), "{mode:?}: the seed page carries the private record");
+    }
+    // the writer's prompt
+    for (mode, reaches) in [(All, true), (Deny, false), (Allow, false)] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
+        let w = Keeps(Default::default());
+        rebuild_topic(&lib, &home, &ws, &slug, &w).unwrap_or_else(|e| panic!("{mode:?}: the rebuild failed: {e}"));
+        let briefs = w.0.lock().unwrap().join("\n");
+        assert_eq!(briefs.contains("vermilion lantern"), reaches, "{mode:?}: the writer's brief");
+        // the writer was called and was given the public claim under every setting
+        assert!(!w.0.lock().unwrap().is_empty() && briefs.contains("Tidal gauges at the public quay"), "{mode:?}: the writer must be called with the public claim: {briefs}");
+        // a model that is given the brief is given no private title or slug under `deny` and `allow`
+        if !reaches {
+            assert!(!briefs.contains("lantern ledger") && !briefs.contains(&slug), "{mode:?}: a private title or slug reached the writer: {briefs}");
+        }
+    }
+    // the writer's request in a pool of two families (the coordinator's 141-E2 test gap, AC-11 §5 "pools of one and two families"):
+    // the prompt as the writer receives it, for a route of the host's own family and for a foreign one, under each setting
+    for (mode, foreign, reaches) in [(All, true, true), (All, false, true), (Allow, false, true), (Allow, true, false), (Deny, false, false), (Deny, true, false)] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode).with_route_foreign(foreign);
+        let w = Keeps(Default::default());
+        rebuild_topic(&lib, &home, &ws, &slug, &w).unwrap_or_else(|e| panic!("{mode:?} foreign={foreign}: the rebuild failed: {e}"));
+        let briefs = w.0.lock().unwrap().join("\n");
+        assert!(!briefs.is_empty(), "{mode:?} foreign={foreign}: the writer was called");
+        assert_eq!(briefs.contains("vermilion lantern"), reaches, "{mode:?} foreign={foreign}: the writer's request");
+    }
+    // a Council seat's evidence: the check no longer refuses under `all`, either family; `deny` still keeps a private entry out
+    let private = json!({"private": true});
+    for foreign in [false, true] {
+        assert!(crate::egress::check_for_seat(&private, foreign, All).is_ok(), "all, foreign={foreign}");
+        assert!(crate::egress::check_for_seat(&private, foreign, Deny).is_err(), "deny, foreign={foreign}");
+    }
+    assert!(crate::egress::check_for_seat(&private, false, Allow).is_ok() && crate::egress::check_for_seat(&private, true, Allow).is_err());
+}
+
+/// AC-12: a `confidential` item gathered for a page is in the writer's prompt and on the page, the page's headline is
+/// `CONFIDENTIAL (internal)`, and every sink of §2.4 refuses it (an outbound send is held for a person, and with none is refused).
+#[test]
+fn ac12_a_confidential_item_is_in_the_prompt_and_on_the_page_and_no_sink_sends_it() {
+    let (_t, home, ws) = home();
+    let l = Library::in_home(&home).with_workspace(&ws);
+    let sid = source(&l, &home, "t.md", "# Tides\n\nThe tide comes in twice a day.\n", cc0());
+    let cid = claim(&l, "Ocean tides come twice a day.", &sid, "twice a day");
+    let h = Handling::of(&ws, &home);
+    let item = handling::claim_item(&cid);
+    h.operator_set(&item, Trait::Confidential).unwrap();
+    h.operator_set(&item, Trait::Internal).unwrap();
+    let slug = l.topic_create("Ocean tides", Origin::Operator, 1_000).unwrap().slug;
+    let g = Gathered { claims: vec![l.claim(&cid).unwrap()], ..Default::default() };
+    let w = Keeps(Default::default());
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 1_000, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps: vec![], held: &crate::topic_seed::NoHeldText, cancel: None }, &w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(()))).unwrap();
+    assert!(w.0.lock().unwrap().join("\n").contains("Ocean tides come twice a day"), "the confidential claim is in the writer's prompt");
+    let md = page_md(&l, &slug);
+    assert!(md.contains("Ocean tides come twice a day"), "{md}");
+    assert!(split_page(&md).1.starts_with("> Handling: CONFIDENTIAL (internal)\n"), "{md}");
+    let label = at_sink(&l, Some(&ws), &l.topic_side(&slug).unwrap());
+    assert_eq!(label.headline(), "CONFIDENTIAL (internal)");
+    for sink in Sink::ALL {
+        let d = decide(&label, sink);
+        if sink == Sink::Outbound {
+            assert_eq!(d.kind, Kind::SendLabelled, "{}", sink.name());
+        } else {
+            assert!(d.refused(), "{} must refuse a confidential page: {:?}", sink.name(), d.kind);
+        }
+    }
+    let page = l.pages_dir().join(format!("{slug}.md"));
+    for s in [Sink::PageExport, Sink::Bundle, Sink::Xenia, Sink::Repository { internal_remote: false }] {
+        let err = crate::egress::check_path(&home, Some(&ws), &page, s, crate::egress::Confirm::Nobody).unwrap_err();
+        assert!(err.contains("refused"), "{}: {err}", s.name());
+    }
+}
+
+/// AC-13: the lift's guard. Every sink of §2.4 is wired and names a proof test that is in its file, is a test and is not ignored; the
+/// app's export test is too. The lift is built last, so a sink with no passing test fails this.
+#[test]
+fn the_lift_requires_every_sink_test() {
+    use crate::egress::{SinkWired, SINKS};
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let proves = |file: &Path, name: &str| -> Result<(), String> {
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let at = text.find(&format!("fn {name}(")).ok_or_else(|| format!("{}: no `fn {name}(`", file.display()))?;
+        // the attribute and comment lines right above the function, and nothing past them
+        let attrs: Vec<&str> = text[..at].lines().rev().skip(usize::from(!text[..at].ends_with('\n'))).take_while(|l| l.trim_start().starts_with("#[") || l.trim_start().starts_with("//")).collect();
+        if attrs.iter().any(|l| l.contains("#[ignore") || l.contains("#[cfg")) {
+            return Err(format!("{name} is ignored or cfg-disabled"));
+        }
+        if !attrs.iter().any(|l| l.trim() == "#[test]" || l.contains("#[tokio::test")) {
+            return Err(format!("{name} is not a test"));
+        }
+        Ok(())
+    };
+    let mut bad: Vec<String> = Vec::new();
+    for (sink, wired) in SINKS {
+        match wired {
+            SinkWired::Later { slice } => bad.push(format!("{} is wired by slice {slice}, not yet", sink.name())),
+            SinkWired::Yes { proof, .. } => {
+                if let Err(e) = proves(&crates.join(proof.0), proof.1) {
+                    bad.push(format!("{}: {e}", sink.name()));
+                }
+            }
+        }
+    }
+    if let Err(e) = proves(&crates.join("../app/src-tauri/src/sink.rs"), "export_refuses_a_private_page") {
+        bad.push(format!("the app's page export: {e}"));
+    }
+    assert!(bad.is_empty(), "the lift needs every sink's test: {bad:?}");
+    // the runner that makes them RUN (dev/lift-proofs.sh) names exactly the registered proofs and the app's
+    let script = std::fs::read_to_string(crates.join("../dev/lift-proofs.sh")).expect("dev/lift-proofs.sh");
+    // each registered proof, as the module path it is run under: `egress_sink_tests.rs` is `egress::sink_tests`, `artifacts.rs` is `artifacts::tests`
+    let qualified = |file: &str, name: &str| -> String {
+        let stem = Path::new(file).file_stem().unwrap().to_string_lossy().to_string();
+        match stem.strip_prefix("egress_") {
+            Some(rest) => format!("egress::{rest}::{name}"),
+            None => format!("{stem}::tests::{name}"),
+        }
+    };
+    let mut want: Vec<String> = SINKS.iter().filter_map(|(_, w)| if let SinkWired::Yes { proof, .. } = w { Some(qualified(proof.0, proof.1)) } else { None }).collect();
+    want.sort_unstable();
+    want.dedup();
+    let mut have: Vec<String> = script.lines().filter_map(|l| l.trim().strip_suffix(" \\")).filter(|l| l.contains("::sink_")).map(String::from).collect();
+    have.sort_unstable();
+    assert_eq!(have, want, "dev/lift-proofs.sh must run exactly the registered proofs, by their qualified names");
+    assert!(script.contains("--exact") && script.contains("\"$status\" -eq 0") && script.contains("sink::tests::export_refuses_a_private_page"), "each proof is run with --exact, needs a zero exit, and the app's export proof runs");
+    // and the check itself fails on an ignored test and on a missing one
+    let t = tempfile::tempdir().unwrap();
+    let f = t.path().join("x.rs");
+    std::fs::write(&f, "#[test]\n#[ignore]\nfn sink_a() {}\n\n#[test]\nfn sink_b() {}\n\nfn sink_c() {}\n").unwrap();
+    assert!(proves(&f, "sink_a").is_err() && proves(&f, "sink_b").is_ok() && proves(&f, "sink_c").is_err() && proves(&f, "sink_d").is_err());
+}
+
+/// The red-team review of #1405, P0: under `all` a public page's writer is given no private neighbour in `TOPICS`, and the stored page,
+/// which is what an export sends, holds no private topic's title or slug in its hatnote or "See also"; the label is not the only guard
+/// because it does not read that navigation. Checked on the bytes the page export would send.
+#[test]
+fn a_public_page_names_no_private_topic_in_its_prompt_or_its_exported_bytes() {
+    use delphi_adapter::config::PrivateToModels::All;
+    let (_t, home, ws, l, private_slug) = private_topic(All);
+    let private_title = l.topic_side(&private_slug).unwrap()["title"].as_str().unwrap().to_string();
+    assert!(!private_title.is_empty());
+    let g = public_material(&l, &home);
+    // Titles that overlap: a shared content word with the private topic's title (a "See also" link), and one that begins with this
+    // page's (a hatnote), the second named by a writer from private evidence (its stored label carries `library_private`).
+    let words: Vec<&str> = private_title.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).filter(|w| w.len() > 4).collect();
+    let shared = words.first().copied().unwrap_or("lantern").to_string();
+    let slug = l.topic_create(&format!("{shared} gauges"), Origin::Operator, 1_000).unwrap().slug;
+    let named = l.topic_create(&format!("{shared} gauges survey"), Origin::Operator, 1_000).unwrap().slug;
+    let mut nside = l.topic_side(&named).unwrap();
+    nside["label"] = serde_json::json!({"marks": ["library_private"], "from": {}, "fingerprint": "x"});
+    l.write_topic_side(&named, &nside).unwrap();
+    let named_title = nside["title"].as_str().unwrap().to_string();
+    let (hat, also) = crate::library::topics::navigation(&slug, l.topic_side(&slug).unwrap()["title"].as_str().unwrap(), &l.navigation_topics(&slug, &l.topic_side(&slug).unwrap(), false));
+    assert!(hat.is_none() && also.iter().all(|(s, _)| s != &private_slug && s != &named), "navigation names a private topic: {hat:?} {also:?}");
+    let probe = crate::library::topics::navigation(&slug, l.topic_side(&slug).unwrap()["title"].as_str().unwrap(), &l.topic_sides().into_iter().map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect::<Vec<_>>());
+    assert!(probe.0.is_some() && !probe.1.is_empty(), "the fixture titles must overlap, or no link could render: {probe:?}");
+    let w = Keeps(Default::default());
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 1_000, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps: vec![], held: &crate::topic_seed::NoHeldText, cancel: None }, &w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(()))).unwrap();
+    let brief = w.0.lock().unwrap().join("\n");
+    assert!(brief.contains("Tidal gauges at the public quay"), "the writer was called with the public claim: {brief}");
+    assert!(!brief.contains(&private_title) && !brief.contains(&private_slug) && !brief.contains(&named_title) && !brief.contains(&named), "a private neighbour reached the writer's TOPICS: {brief}");
+    let page = l.pages_dir().join(format!("{slug}.md"));
+    crate::egress::check_path(&home, Some(&ws), &page, Sink::PageExport, crate::egress::Confirm::Nobody).expect("the public page may be exported");
+    let bytes = std::fs::read_to_string(&page).unwrap();
+    assert!(!bytes.contains(&private_title) && !bytes.contains(&private_slug) && !bytes.contains(&named_title) && !bytes.contains(&named), "the exported bytes name a private topic:\n{bytes}");
+    let side = l.topic_side(&slug).unwrap();
+    assert!(!side.to_string().contains(&private_slug) && !side["see_also"].to_string().contains(&private_title), "the stored navigation names a private topic: {side}");
+}
+
+/// The red-team review of #1405, P0: a page written under `all` that may hold private text is not given to a validator once the setting
+/// is `deny` (or `allow`): its units are not judged, and the validator is never called.
+#[test]
+fn an_all_to_deny_switch_gives_a_validator_none_of_a_private_pages_units() {
+    use delphi_adapter::config::PrivateToModels::{All, Allow, Deny};
+    struct Counts(std::sync::atomic::AtomicUsize);
+    impl PageValidator for Counts {
+        fn validate<'a>(&'a self, q: &'a PageQuery) -> ValidatorFuture<'a> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Pass.validate(q)
+        }
+    }
+    let (_t, home, ws, l, slug) = private_topic(All);
+    let w = Keeps(Default::default());
+    rebuild_topic(&l, &home, &ws, &slug, &w).unwrap();
+    let side = l.topic_side(&slug).unwrap();
+    assert!(l.page_holds_private(&side), "the page written under all may hold private text");
+    let g = Gathered::default();
+    for mode in [Deny, Allow] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
+        let v = Counts(Default::default());
+        let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let r = rt.block_on(lib.mark_units(&slug, &v, &TokenLedger::new(1_000_000), &t, 10, None));
+        assert!(r.as_ref().is_err_and(|e| e.contains("private")), "{mode:?}: {r:?}");
+        assert_eq!(v.0.load(std::sync::atomic::Ordering::SeqCst), 0, "{mode:?}: the validator was called");
+    }
+}
+
+/// The red-team review of #1405, round 3, P1: under `deny` an earlier private page does not keep a later public page from being judged;
+/// the private page is passed over and left as it was.
+#[test]
+fn a_private_page_does_not_starve_the_idle_validator_of_a_public_one() {
+    use delphi_adapter::config::PrivateToModels::{All, Deny};
+    let (_t, home, ws, l, private_slug) = private_topic(All);
+    let w = Keeps(Default::default());
+    rebuild_topic(&l, &home, &ws, &private_slug, &w).unwrap();
+    let public = l.topic_create("Zebra gauges", Origin::Operator, 1_000).unwrap().slug;
+    let marks = || serde_json::json!({"page_version": 1, "revision": crate::library::page_validate::revision_of("b"), "body": "b", "units": [{"n": 1, "kind": "sentence", "text": "t", "cites": ["c-1"], "mark": "unchecked", "judged": false, "contested": false}]});
+    let cid = public_material(&l, &home).claims[0]["id"].as_str().unwrap().to_string();
+    for slug in [&private_slug, &public] {
+        let mut side = l.topic_side(slug).unwrap();
+        if slug == &public {
+            side["material"] = serde_json::json!([{"id": cid}]);
+        }
+        side["version"] = serde_json::json!(1);
+        side["validator"] = serde_json::json!({"marks": marks()});
+        l.write_topic_side(slug, &side).unwrap();
+    }
+    let all = Library::in_home(&home).with_workspace(&ws).with_private_to_models(All);
+    assert_eq!(all.next_page_to_judge().as_deref(), all.pages_with_unchecked_units().first().map(String::as_str));
+    let deny = Library::in_home(&home).with_workspace(&ws).with_private_to_models(Deny);
+    assert!(deny.pages_with_unchecked_units().contains(&private_slug), "the private page waits");
+    assert_eq!(deny.next_page_to_judge().as_deref(), Some(public.as_str()), "the idle pass must reach the public page");
+
+    // At the validator's dispatch (the red-team reads t_0158, t_0164): the production pass (`first_judged`) over a page stored public
+    // whose material is private once gathered, then a public one. The first is refused by `mark_units` itself after gathering and left
+    // as it was; the second is judged; the validator is called for the second only.
+    struct Counts(std::sync::atomic::AtomicUsize);
+    impl PageValidator for Counts {
+        fn validate<'a>(&'a self, q: &'a PageQuery) -> ValidatorFuture<'a> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Pass.validate(q)
+        }
+    }
+    let first = l.topic_create("Anchor gauges", Origin::Operator, 1_000).unwrap().slug;
+    let mut side = l.topic_side(&first).unwrap();
+    side["material"] = serde_json::json!([{"id": cid}]);
+    side["version"] = serde_json::json!(1);
+    side["validator"] = serde_json::json!({"marks": marks()});
+    l.write_topic_side(&first, &side).unwrap();
+    for s in [&first, &public] {
+        std::fs::write(l.topic_file(s), "b\n").unwrap();
+    }
+    let before = l.topic_side(&first).unwrap();
+    let public_g = public_material(&l, &home);
+    let mut private_g = public_material(&l, &home);
+    private_g.sources.push(("x".into(), json!({"private": true}), String::new()));
+    let v = Counts(Default::default());
+    let ledger = TokenLedger::new(1_000_000);
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let judged_order = std::sync::Mutex::new(Vec::new());
+    let out = rt.block_on(crate::library::page_validate::first_judged(vec![first.clone(), public.clone()], |slug| {
+        let (deny, v, ledger, judged_order) = (&deny, &v, &ledger, &judged_order);
+        let g = if slug == first { &private_g } else { &public_g };
+        async move {
+            let calls = v.0.load(std::sync::atomic::Ordering::SeqCst);
+            let t = crate::library::page_validate::TopicPage { gathered: g, hatnote: None, see_also: Vec::new() };
+            let r = deny.mark_units(&slug, v, ledger, &t, 10, None).await;
+            judged_order.lock().unwrap().push((slug, v.0.load(std::sync::atomic::Ordering::SeqCst) - calls, r.is_ok(), r.as_ref().err().cloned()));
+            r
+        }
+    }));
+    let order = judged_order.into_inner().unwrap();
+    assert_eq!(order.len(), 2, "both candidates were tried: {order:?}");
+    assert_eq!((order[0].1, order[0].2), (0, false), "the first was refused after gathering, with no validator call: {order:?}");
+    assert!(order[1].1 > 0 && order[1].2 && out.is_some(), "the next was judged: {order:?}");
+    assert_eq!(l.topic_side(&first).unwrap()["validator"], before["validator"], "the refused page is left as it was");
+}
+
+/// The red-team review of #1405, round 3, P0: a draft replayed after an `all` -> `deny` switch is judged against the evidence as fully
+/// assembled; when that holds private text no validator request is made.
+#[test]
+fn a_replayed_draft_with_private_evidence_reaches_no_validator_under_deny() {
+    use delphi_adapter::config::PrivateToModels::{All, Deny};
+    struct Counts(std::sync::atomic::AtomicUsize);
+    impl PageValidator for Counts {
+        fn validate<'a>(&'a self, q: &'a PageQuery) -> ValidatorFuture<'a> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Pass.validate(q)
+        }
+    }
+    let (_t, home, ws, l, _slug) = private_topic(All);
+    // an eligible logged entry (a public topic, a whole manifest with no labels), the same in both arms: only the gathered evidence
+    // differs, so the refusal tested is the evidence's (the red-team read t_0168)
+    let slug = l.topic_create("Harbour gauges", Origin::Operator, 1).unwrap().slug;
+    let public = public_material(&l, &home);
+    let cid = public.claims[0]["id"].as_str().unwrap().to_string();
+    let mut side = l.topic_side(&slug).unwrap();
+    side["material"] = json!([{"id": cid}]);
+    l.write_topic_side(&slug, &side).unwrap();
+    let origin = side[crate::topic_origin::SIDE_KEY].clone();
+    let manifest = crate::topic_origin::manifest_digest::<Value>(&[], std::slice::from_ref(&origin), &json!({"marks": []}));
+    let entry = json!({"topic": "Harbour gauges", "topic_slug": slug, "draft": format!("Tidal gauges at the public quay are read every morning [{cid}]."), "origin_record": origin, "brief_items": [], "brief_label": {"marks": []}, "origin_records": [origin], "brief_manifest": manifest});
+    let mut private = public.clone();
+    private.sources.push(("x".into(), json!({"private": true}), String::new()));
+    for (mode, g, refused) in [(Deny, &private, true), (Deny, &public, false), (All, &private, false)] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode).quiet();
+        assert!(mode == All || lib.replay_target(&entry, true).is_ok(), "{mode:?}: the entry itself is eligible: {:?}", lib.replay_target(&entry, true));
+        let v = Counts(Default::default());
+        let t = crate::library::page_validate::TopicPage { gathered: g, hatnote: None, see_also: Vec::new() };
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let r = rt.block_on(lib.replay_topic_draft(&entry, &v, &TokenLedger::new(1_000_000), &t));
+        let calls = v.0.load(std::sync::atomic::Ordering::SeqCst);
+        if refused {
+            assert_eq!((r.outcome, calls), (crate::library::page_validate::REPLAY_NOT_JUDGED, 0), "{mode:?}: {r:?}");
+            assert!(r.reasons.iter().any(|x| x.contains("the evidence holds private text")), "{mode:?}: refused for the evidence: {:?}", r.reasons);
+        } else {
+            assert!(!r.reasons.iter().any(|x| x.contains("private")), "{mode:?}: not refused for privacy: {:?}", r.reasons);
+            assert!(calls > 0, "{mode:?}: the allowed control reaches the validator: {r:?}");
+        }
+    }
+}
+
+/// Round 4, P0: a topic with a stored private label that follows only public research is not sent to a writer under its own title.
+#[test]
+fn a_rebuild_under_deny_masks_the_title_of_a_topic_with_a_stored_private_label() {
+    use delphi_adapter::config::PrivateToModels::Deny;
+    let (_t, home, ws) = home();
+    let l = Library::in_home(&home).with_workspace(&ws).with_private_to_models(Deny);
+    let g = public_material(&l, &home);
+    let slug = l.topic_create("Zephyr quartz survey", Origin::Operator, 1_000).unwrap().slug;
+    let mut side = l.topic_side(&slug).unwrap();
+    side["label"] = serde_json::json!({"marks": ["library_private"], "from": {}, "fingerprint": "x"});
+    l.write_topic_side(&slug, &side).unwrap();
+    let w = Keeps(Default::default());
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 1_000, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps: vec![], held: &crate::topic_seed::NoHeldText, cancel: None }, &w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(()))).unwrap();
+    let brief = w.0.lock().unwrap().join("\n");
+    assert!(brief.contains("Tidal gauges at the public quay"), "the writer was called: {brief}");
+    assert!(!brief.contains("Zephyr") && !brief.contains("quartz"), "the stored private title reached the writer: {brief}");
+}
+
+/// Round 4, P0: the replay decision under `deny` and `allow` refuses a draft the log classed private and a legacy draft (no class, no
+/// stable id), finds an eligible one by its slug whatever its title now is, and an eligible draft reaches the validator.
+#[test]
+fn the_replay_decision_refuses_private_and_legacy_drafts_and_admits_an_eligible_one() {
+    use delphi_adapter::config::PrivateToModels::{All, Allow, Deny};
+    struct Counts(std::sync::atomic::AtomicUsize);
+    impl PageValidator for Counts {
+        fn validate<'a>(&'a self, q: &'a PageQuery) -> ValidatorFuture<'a> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Pass.validate(q)
+        }
+    }
+    let (_t, home, ws) = home();
+    let l = Library::in_home(&home).with_workspace(&ws).with_private_to_models(All);
+    let g = public_material(&l, &home);
+    let slug = l.topic_create("Harbour gauges", Origin::Operator, 1_000).unwrap().slug;
+    let mut side = l.topic_side(&slug).unwrap();
+    side["material"] = serde_json::json!([{"id": g.claims[0]["id"]}]);
+    l.write_topic_side(&slug, &side).unwrap();
+    let private = serde_json::json!({"topic": "Harbour gauges", "topic_slug": slug, "private_brief": true, "draft": "x"});
+    let legacy = serde_json::json!({"topic": "Harbour gauges", "draft": "x"});
+    let origin = l.topic_side(&slug).unwrap()[crate::topic_origin::SIDE_KEY].clone();
+    let manifest = crate::topic_origin::manifest_digest::<Value>(&[], std::slice::from_ref(&origin), &serde_json::json!({"marks": []}));
+    let eligible = serde_json::json!({"topic": "An old title", "topic_slug": slug, "private_brief": false, "draft": "Tidal gauges at the public quay are read every morning.", "origin_record": origin, "brief_items": [], "brief_label": {"marks": []}, "origin_records": [origin], "brief_manifest": manifest});
+    for mode in [Deny, Allow] {
+        let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode);
+        assert!(lib.replay_target(&private, true).is_err() && lib.replay_target(&legacy, true).is_err(), "{mode:?}");
+        let (found, _) = lib.replay_target(&eligible, true).expect("an eligible draft is found by its slug");
+        assert_eq!(found, slug);
+        let v = Counts(Default::default());
+        let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let _ = rt.block_on(lib.replay_topic_draft(&eligible, &v, &TokenLedger::new(1_000_000), &t));
+        assert!(v.0.load(std::sync::atomic::Ordering::SeqCst) > 0, "{mode:?}: the eligible control reaches the validator");
+    }
+    assert!(Library::in_home(&home).with_workspace(&ws).with_private_to_models(All).replay_target(&legacy, false).is_ok(), "under all a legacy draft is found by title");
+}
+
+/// Round 4, P0: the log saves the brief's class and the topic's stable id with a failed draft.
+#[test]
+fn a_failed_draft_is_logged_with_its_briefs_class_and_the_topics_slug() {
+    use delphi_adapter::config::PrivateToModels::All;
+    struct Uncited;
+    impl PageWriter for Uncited {
+        fn write<'a>(&'a self, _: &'a str) -> WriterFuture<'a> {
+            Box::pin(async move { Ok("---\nhandling: []\n---\n# Tides\n\nOther studies are less optimistic [c-ffffffffffffffff].\n\n<!-- page: kind=article; handling=none -->\n".to_string()) })
+        }
+        fn rewrite<'a>(&'a self, d: &'a str, _: &'a [String]) -> WriterFuture<'a> {
+            Box::pin(async move { Ok(d.to_string()) })
+        }
+    }
+    let (_t, home, ws, l, slug) = private_topic(All);
+    let side = l.topic_side(&slug).unwrap();
+    let mut seed = crate::topic_seed::assemble_linked(&l, &ws, &side);
+    let gathered = public_material(&l, &home);
+    seed.spans.extend(crate::topic_seed::of_material(&gathered).spans);
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let res = rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 10, settings: &cfg, style: bib::Format::Plain, gathered, gaps: vec![], seed, held: &crate::topic_seed::NoHeldText, cancel: None }, &Uncited, &Pass, &TokenLedger::new(1_000_000), &|| Ok(())));
+    let failed = l.failed_drafts(None);
+    assert!(!failed.is_empty(), "the rejected draft is logged: {:?} {}", res.map(|e| e.slug), std::fs::read_to_string(home.join("library/log.jsonl")).unwrap_or_default().lines().last().unwrap_or(""));
+    assert!(failed.iter().all(|f| f["data"]["private_brief"] == true && f["data"]["topic_slug"] == slug.as_str()), "{failed:?}");
+}
+
+/// Round 4, P1: a page refused only after fresh gathering (stored public, evidence private now) leaves the idle pass free to try the next.
+#[test]
+fn a_page_refused_after_gathering_is_followed_by_the_next_candidate() {
+    assert!(crate::library::page_validate::is_privacy_refusal("the evidence holds private text and [library] private_to_models is `deny`: the page's units are not given to a validator"));
+    assert!(crate::library::page_validate::is_privacy_refusal("the page's material holds private text and [library] private_to_models is `deny`: its units are not given to a validator"));
+    assert!(!crate::library::page_validate::is_privacy_refusal("no model may judge now"));
+}

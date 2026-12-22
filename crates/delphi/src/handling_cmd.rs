@@ -12,7 +12,7 @@ use std::path::Path;
 use delphi_engine::handling::{self, Handling, Trait};
 use delphi_engine::handling_reconcile;
 
-pub const USAGE: &str = "usage: delphi handling status [--json]\n       delphi handling set <item> <private|internal|confidential>\n       delphi handling clear <item> <private|internal|confidential>\n       delphi handling reconcile [--dry-run | --apply] [--json]\n       delphi handling relabel [--json]\n       delphi handling check <path>... | --staged | --range <a>..<b> [--remote <url>]\n       delphi handling hook [--install]\n(each takes [--workspace <name>] [--home <dir>])";
+pub const USAGE: &str = "usage: delphi handling status [--json]\n       delphi handling set <item> <private|internal|confidential>\n       delphi handling clear <item> <private|internal|confidential>\n       delphi handling reconcile [--dry-run | --apply] [--json]\n       delphi handling relabel [--json]\n       delphi handling relabel --topic <slug> [--record <origin id> [--drop-dependency <origin id>]...] [--json]\n       delphi handling check <path>... | --staged | --range <a>..<b> [--remote <url>]\n       delphi handling hook [--install]\n(each takes [--workspace <name>] [--home <dir>])";
 
 /// The marker of a reconciliation that was applied: until there is one, `reconcile` with no flag is a dry run (§3 item 7).
 const APPLIED: &str = "reconciled";
@@ -63,6 +63,50 @@ fn refused_unless_operator(cmd: &str) -> Option<i32> {
     None
 }
 
+/// The one plain line `delphi init`, `delphi research setup` and `delphi handling status` say about `[library] private_to_models`
+/// (`specs/141` §2.4 item 2, AC-18). It always names `deny`: the value that keeps private research from every model, or, when it is
+/// the value in effect, the one to leave.
+pub fn private_to_models_line(mode: delphi_adapter::config::PrivateToModels) -> String {
+    use delphi_adapter::config::PrivateToModels as M;
+    match mode {
+        M::All => format!("private_to_models = all: {}", M::NOTICE),
+        M::Deny => "private_to_models = deny: no library-private entry enters any model prompt; set `[library] private_to_models = \"all\"` to send private and internal research to every model you have configured".to_string(),
+        M::Allow => "private_to_models = allow: a model of the host's own family reads private entries, a foreign family never does; set `[library] private_to_models = \"deny\"` to keep them from every model, or \"all\" to send them to every model you have configured".to_string(),
+    }
+}
+
+/// The value in effect for the workspace whose directory is `ws_dir`, for a caller that must act on it: its `config.toml`, else the
+/// shipped default (`all`) only when the key is validly absent. A config that is unreadable, does not parse, or holds a bad value is
+/// read as `deny` (a stricter setting is never a wider send); [`private_to_models_state`] says which of these it was.
+#[cfg(test)]
+pub fn private_to_models_in(ws_dir: &Path) -> delphi_adapter::config::PrivateToModels {
+    private_to_models_state(ws_dir).unwrap_or(delphi_adapter::config::PrivateToModels::Deny)
+}
+
+/// The value in effect, or why it cannot be verified: a missing `config.toml` is the shipped default; one that cannot be read (any other
+/// I/O error), does not parse, has a `[library]` that is not a table or holds a bad value is an `Err` naming the problem.
+pub fn private_to_models_state(ws_dir: &Path) -> Result<delphi_adapter::config::PrivateToModels, String> {
+    match std::fs::read_to_string(ws_dir.join("config.toml")) {
+        Ok(text) => delphi_adapter::config::PrivateToModels::read_checked(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(delphi_adapter::config::PrivateToModels::default()),
+        Err(e) => Err(format!("config.toml could not be read ({})", e.kind())),
+    }
+}
+
+/// The plain line the three commands print for the workspace at `ws_dir`: the value in effect, or, when it cannot be verified, that
+/// fact (never a mode), what is done meanwhile, and how to fix it.
+pub fn private_to_models_notice(ws_dir: &Path) -> String {
+    match private_to_models_state(ws_dir) {
+        Ok(mode) => private_to_models_line(mode),
+        Err(why) => format!("private_to_models: not verified ({why}); until it is fixed no private entry enters a model prompt, as under `deny`; set `[library] private_to_models` to \"all\", \"deny\" or \"allow\" in the workspace's config.toml"),
+    }
+}
+
+/// The one line `delphi kb health` adds when written topic pages leave private material out (`specs/141` §2.6 item 6); `None` under `all`.
+pub fn private_pages_line(mode: delphi_adapter::config::PrivateToModels) -> Option<String> {
+    (mode != delphi_adapter::config::PrivateToModels::All).then(|| format!("written topic pages leave private and internal material out (`[library] private_to_models = \"{}\"`); set it to `all` to put that material in their sources. The seed page keeps it.", mode.as_str()))
+}
+
 /// The status line of the query notice (`specs/141` §2.5).
 fn planned_with_line(queries: usize, runs: usize) -> String {
     format!("{queries} web search quer{} planned with labelled items in view (`planned_with`, in {runs} research run{}); each was sent as cleaned and guarded, and none was withheld for a mark", if queries == 1 { "y was" } else { "ies were" }, if runs == 1 { "" } else { "s" })
@@ -79,6 +123,10 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path) -> i32 {
                 if json {
                     let mut v = r.to_json();
                     v["planned_with"] = serde_json::json!({"queries": planned_with, "runs": runs});
+                    v["private_to_models"] = match private_to_models_state(ws_dir) {
+                        Ok(m) => serde_json::json!({"state": "effective", "mode": m.as_str()}),
+                        Err(why) => serde_json::json!({"state": "unverified", "mode": null, "reason": why}),
+                    };
                     println!("{v}");
                 } else {
                     println!("handling (what would be labelled if the rules ran now; nothing was changed):");
@@ -89,6 +137,7 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path) -> i32 {
                         println!("  the record {} cannot be read", bad.display());
                     }
                     println!("  {}", planned_with_line(planned_with, runs));
+                    println!("  {}", private_to_models_notice(ws_dir));
                 }
                 0
             }
@@ -156,6 +205,7 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path) -> i32 {
                 }
             }
         }
+        Some("relabel") if args.iter().any(|a| a == "--topic") => relabel_topic(args, home, ws_dir, json),
         Some("relabel") => relabel(home, ws_dir, json),
         Some("check") => {
             let dir = std::env::current_dir().unwrap_or_else(|_| ".".into());
@@ -168,6 +218,58 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path) -> i32 {
         _ => {
             eprintln!("{USAGE}");
             2
+        }
+    }
+}
+
+/// `delphi handling relabel --topic <slug>` (`specs/141` §11 item 3). Without `--record` it shows the preview: the topic's title, slug
+/// and question, its origin record and that record's label and dependencies, and lowers nothing. With `--record` (the id the preview
+/// showed) it writes a new origin record with an empty stored label (less any `--drop-dependency`) and points the topic at it; it is
+/// refused, with a fresh preview, if the topic points at another record by then. The lowering step is refused inside an agent seat and
+/// without a terminal (`refused_unless_operator`, as `clear`).
+fn relabel_topic(args: &[String], home: &Path, ws_dir: &Path, json: bool) -> i32 {
+    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let Some(slug) = value("--topic") else {
+        eprintln!("{USAGE}");
+        return 2;
+    };
+    let drop: Vec<String> = args.windows(2).filter(|w| w[0] == "--drop-dependency").map(|w| w[1].clone()).collect();
+    let lib = delphi_engine::library::Library::in_home(home).with_workspace(ws_dir);
+    let show = |lib: &delphi_engine::library::Library| match delphi_engine::topic_origin::preview(lib, &slug) {
+        Ok(p) => {
+            if json {
+                println!("{p}");
+            } else {
+                println!("topic: {}\ntitle: {}\nquestion: {}\norigin record: {}\nlabel: {}\ndependencies: {}", p["slug"].as_str().unwrap_or(""), p["title"].as_str().unwrap_or(""), p["question"].as_str().unwrap_or(""), p["origin_record"].as_str().unwrap_or("(none)"), p["label"], p["dependencies"]);
+                println!("to lower its own marks: delphi handling relabel --topic {slug} --record {}", p["origin_record"].as_str().unwrap_or("<id>"));
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("delphi handling relabel: {e}");
+            1
+        }
+    };
+    let Some(record) = value("--record") else { return show(&lib) };
+    // Lowering is the operator's alone, as `clear` is: refused inside an agent seat and without a terminal (the red-team read t_0148).
+    if let Some(code) = refused_unless_operator("relabel --topic --record") {
+        return code;
+    }
+    match delphi_engine::topic_origin::relabel_topic(&lib, &slug, &record, &drop) {
+        Ok(id) => {
+            if json {
+                println!("{}", serde_json::json!({"topic": slug, "from": record, "origin_record": id}));
+            } else {
+                println!("the topic `{slug}` now has the origin record {id} (was {record}); its marks from items and dependencies come back at its next use");
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("delphi handling relabel: {e}");
+            if e.starts_with("refused: the topic") {
+                show(&lib);
+            }
+            1
         }
     }
 }
@@ -528,5 +630,43 @@ mod tests {
         topic.finish("r-1", "done", Some(&result), &[], None, 1).unwrap();
         assert_eq!(delphi_engine::research_record::planned_with_count(&ws), (2, 1));
         assert_eq!(run(&["status".into(), "--json".into()], &home, &ws), 0);
+    }
+
+    /// AC-18: `init`, `research setup` and `handling status` each say, in plain words, what `private_to_models` is, naming `deny`;
+    /// `status` shows the value in effect; no config means `all`.
+    #[test]
+    fn setup_and_status_say_what_private_to_models_is() {
+        use delphi_adapter::config::PrivateToModels as M;
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path().join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        // no config: the shipped default
+        assert_eq!(private_to_models_in(&ws), M::All);
+        assert_eq!(run(&["status".into()], t.path(), &ws), 0);
+        for m in [M::All, M::Deny, M::Allow] {
+            let l = private_to_models_line(m);
+            assert!(l.contains(&format!("private_to_models = {}", m.as_str())), "{l}");
+            assert!(l.contains("deny"), "{l}");
+        }
+        // a configured value is the one in effect
+        std::fs::write(ws.join("config.toml"), "[library]\nprivate_to_models = \"deny\"\n").unwrap();
+        assert_eq!(private_to_models_in(&ws), M::Deny);
+        // the kb health line only appears when pages leave private material out
+        assert!(private_pages_line(M::All).is_none());
+        assert!(private_pages_line(M::Deny).unwrap().contains("[library] private_to_models"));
+        // all three commands print the notice (their stdout is asserted in `tests/private_to_models_lines.rs`)
+        for src in [include_str!("main.rs"), include_str!("research_setup_cmd.rs")] {
+            assert!(src.contains("private_to_models_notice("));
+        }
+        assert!(include_str!("handling_cmd.rs").contains("\"private_to_models\""));
+        // a policy that cannot be verified is not a mode
+        std::fs::write(ws.join("config.toml"), "library = \"deny\"\n").unwrap();
+        assert!(private_to_models_state(&ws).is_err());
+        assert_eq!(private_to_models_in(&ws), M::Deny);
+        let n = private_to_models_notice(&ws);
+        assert!(n.contains("not verified") && !n.contains("private_to_models = all"), "{n}");
+        std::fs::remove_file(ws.join("config.toml")).unwrap();
+        std::fs::create_dir(ws.join("config.toml")).unwrap();
+        assert!(private_to_models_state(&ws).is_err(), "a config that cannot be read is not a missing one");
     }
 }

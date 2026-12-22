@@ -359,9 +359,9 @@ sandbox = "off"
 # text is asked for, your agents; anything that leaves this machine (a page printed or exported, a bundle, a push, a document) carries at
 # most 300 characters of it in one run and at most 1,200 characters or a tenth of it in all. A page showing a rights notice is kept as
 # excerpts. "excerpts": the passages it quoted, at most 300 characters each with up to 200 either side, searched and anchored.
-# "pointer": no text. "private_text": the whole text as a private source that never leaves this install and is quoted at most 300
-# characters at a time; `delphi sources private list|purge` shows and removes it. private_to_models: "allow" lets a model of the host's
-# own family read private entries.
+# "pointer": no text. "private_text": the whole text as a private source, never exported, bundled or pushed from this install (what
+# model prompts may hold of it is private_to_models, below) and quoted at most 300 characters at a time; `delphi sources private list|purge` shows and removes it. private_to_models: "all" (the default) puts private
+# and internal research in every configured model's prompt; "deny" in none; "allow" in the host's own family's alone.
 # [library]
 # unknown_licence = "local_text"   # local_text | excerpts | pointer | private_text
 # text_cache_max_mib = 1024        # the most text kept with no open licence, in MiB (at least 16); past it the least recently used
@@ -370,7 +370,7 @@ sandbox = "off"
 # handover_session_mib = 16        # the most one host session may hand over with capture_source in an hour, in MiB (and 120 sources)
 # handover_hour_mib = 64           # the most all host sessions together may hand over in an hour, in MiB (and 300 sources)
 # summary_week_tokens = 300000    # the tokens source summaries may spend in a week; past it a source reads summary: pending
-# private_to_models = "deny"       # deny | allow
+# private_to_models = "all"        # all | deny | allow
 
 # Generated search pages (specs/057). `delphi pages search "<question>"` has the writer role write a page from the library and checks it
 # with the validator; a page is always labelled generated and not authoritative. external = "ask" searches the web only when you ask

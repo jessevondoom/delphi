@@ -216,6 +216,13 @@ impl Label {
         (l, v["fingerprint"].as_str().map(String::from))
     }
 
+    /// The label a topic's origin record stored (`specs/141` §10): `None` when it is not a stored label.
+    pub(crate) fn from_stored_marks(v: &Value) -> Option<Label> {
+        v["marks"].as_array()?;
+        let (l, _) = Label::from_stored(v);
+        Some(l)
+    }
+
     /// The handling traits this label holds, for the `handling:` view in a page's frontmatter (the view names every mark).
     pub fn to_json(&self) -> Value {
         json!({"marks": self.names(), "headline": self.headline()})
@@ -626,6 +633,23 @@ impl<'a> Labeller<'a> {
         if let Some(topic) = crate::evidence_pack::topic_of_path(p) {
             return crate::evidence_pack::label_of(self, topic);
         }
+        // The index's private research (`specs/141` §2.6 item 3): the path names the record or claim it stands for, and the label is that
+        // item's own, computed now. A path under the prefix that names neither, or no id, reads as every mark.
+        if let Some(rest) = p.strip_prefix(crate::research_index::PRIVATE_PREFIX) {
+            let mut parts = rest.split('/');
+            let (kind, id) = (parts.next().unwrap_or(""), parts.next().unwrap_or("").trim_end_matches(".json"));
+            return match kind {
+                "topics" if !id.is_empty() => {
+                    let f = self.research_record(id);
+                    // The index lists a private record apart: it is at least private, whatever its record now says.
+                    let mut label = f.label;
+                    label.add(Mark::LibraryPrivate, &format!("research/topics/{id}"));
+                    Facts { label, line: f.line }
+                }
+                "claims" if !id.is_empty() => self.claim(id),
+                _ => Facts { label: Label::every(p), line: format!("{p}=unknown") },
+            };
+        }
         if let Some(rest) = p.strip_prefix("research/topics/") {
             return self.research_record(rest.split('/').next().unwrap_or(""));
         }
@@ -718,6 +742,86 @@ impl<'a> Labeller<'a> {
         if facts.is_empty() {
             return (Label::every(UNREADABLE), "none".into());
         }
+        // `specs/141` §10 item 4: a topic page's label joins its topic's origin label, resolved from the origin record the sidecar names
+        // (a copy, such as a kept version, names the record it was made under). A topic page that names none is every mark.
+        if side["kind"] == crate::library::topics::KIND {
+            let id = side[crate::topic_origin::SIDE_KEY].as_str();
+            let origin = match self.lib {
+                Some(lib) => crate::topic_origin::resolve(lib, self.ws.as_deref().or(lib.workspace()), id),
+                None => Label::every(crate::topic_origin::NO_ORIGIN),
+            };
+            let line = format!("origin {}={}", id.unwrap_or("-"), origin.column());
+            facts.insert(format!("origin {}", id.unwrap_or("-")), Facts { label: origin, line });
+            // The page as rendered under an earlier origin, and the topics whose titles it may copy, each matched to its binding by
+            // slug (the red-team reads t_0148, t_0162, t_0163 of 141-E2). Every mark for: a malformed binding; a link to another topic
+            // with no binding of its slug; a binding whose record was not made for the topic its slug names now.
+            let mut bad = !side[crate::topic_origin::PAGE_KEY].is_null() && !side[crate::topic_origin::PAGE_KEY].is_string();
+            let mut ids: Vec<Option<String>> = side[crate::topic_origin::PAGE_KEY].as_str().map(|s| Some(s.to_string())).into_iter().collect();
+            // The two lists of titles the page may copy, checked before the bindings are (the red-team reads t_0169, t_0170): the
+            // topics it links to (read from its text) and the topics its writer was shown (recorded apart from the bindings). Each is
+            // absent or an array of slugs; an explicit null, a list that is not an array, or an entry that is not a slug is every mark.
+            let own = side["slug"].as_str();
+            let mut copied: Vec<&str> = Vec::new();
+            for key in ["links", crate::topic_origin::SHOWN_KEY] {
+                match side.get(key) {
+                    None => {}
+                    Some(Value::Array(a)) => {
+                        for l in a {
+                            match l.as_str() {
+                                Some(l) if Some(l) == own => {}
+                                Some(l) => copied.push(l),
+                                None => bad = true,
+                            }
+                        }
+                    }
+                    Some(_) => bad = true,
+                }
+            }
+            let mut bound: BTreeSet<&str> = BTreeSet::new();
+            match side.get(crate::topic_origin::LINKS_KEY) {
+                None | Some(Value::Null) => {}
+                Some(Value::Array(bs)) => {
+                    // A page with bindings and no record of what its writer was shown is every mark.
+                    if !side.get(crate::topic_origin::SHOWN_KEY).is_some_and(Value::is_array) {
+                        bad = true;
+                    }
+                    for b in bs {
+                        let (Some(s), Some(o)) = (b["slug"].as_str(), b.get("origin")) else {
+                            bad = true;
+                            continue;
+                        };
+                        bound.insert(s);
+                        let o = o.as_str().map(String::from);
+                        // The record must be shown to have been made for the topic the slug names: a slug that names no topic now, or
+                        // a record that cannot be read, does not show it (the red-team read t_0168).
+                        if let (Some(lib), Some(id)) = (self.lib, o.as_deref()) {
+                            let key = lib.topic_resolve(s).and_then(|t| lib.topic_side(&t)).map(|t| crate::topic_origin::key_of(&t));
+                            let made_for = crate::topic_origin::read(lib, id).map(|r| r.topic_key);
+                            if key.is_none() || made_for.is_none() || key != made_for {
+                                bad = true;
+                            }
+                        }
+                        ids.push(o);
+                    }
+                }
+                Some(_) => bad = true,
+            }
+            // Every title the page may copy has its binding, with bindings or without: a copied title with none is every mark.
+            if copied.iter().any(|l| !bound.contains(l)) {
+                bad = true;
+            }
+            if bad {
+                facts.insert("bound origins".into(), Facts { label: Label::every(crate::topic_origin::NO_ORIGIN), line: "bound origins=unreadable".into() });
+            }
+            for id in ids {
+                let origin = match self.lib {
+                    Some(lib) => crate::topic_origin::resolve(lib, self.ws.as_deref().or(lib.workspace()), id.as_deref()),
+                    None => Label::every(crate::topic_origin::NO_ORIGIN),
+                };
+                let line = format!("bound origin {}={}", id.as_deref().unwrap_or("-"), origin.column());
+                facts.insert(format!("bound origin {}", id.as_deref().unwrap_or("-")), Facts { label: origin, line });
+            }
+        }
         let mut label = Label::none();
         let mut lines = String::new();
         for (k, f) in &facts {
@@ -783,6 +887,8 @@ pub fn relabel(home: &Path, ws: &Path, kb: Option<&mut crate::kb::Kb>) -> Result
     let lib = Library::in_home(home).with_workspace(ws);
     let mut out = Relabelled::default();
     let pages = lib.pages_dir();
+    // `specs/141` §11 item 3: this never lowers a topic's origin label (only `relabel --topic` does, by a new record); a topic made
+    // before origins were recorded gets its origin record below.
     let mut sides: Vec<PathBuf> = std::fs::read_dir(&pages).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect()).unwrap_or_default();
     sides.sort();
     let labeller = Labeller::new(Some(&lib), Some(ws));
@@ -796,9 +902,25 @@ pub fn relabel(home: &Path, ws: &Path, kb: Option<&mut crate::kb::Kb>) -> Result
             continue;
         }
         out.pages += 1;
+        // `specs/141` §10: a topic page is read again, relabelled and written under its topic's lock, so a rebuild that publishes meanwhile
+        // is not overwritten with this read; a topic page made before origins were recorded gets its origin record first.
+        let slug = side_path.file_stem().and_then(|s| s.to_str()).unwrap_or("_").to_string();
+        let _g = if side["kind"] == crate::library::topics::KIND {
+            let key = crate::topic_origin::key_of(&side);
+            let g = crate::topic_origin::lock(&lib, if key == "_" { &slug } else { &key })?;
+            let Ok(again) = std::fs::read(&side_path).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|e| e.to_string())) else { continue };
+            side = again;
+            Some(g)
+        } else {
+            None
+        };
+        let mut attached = false;
+        if side["kind"] == crate::library::topics::KIND && !side[crate::topic_origin::SIDE_KEY].is_string() {
+            attached = lib.attach_origin(&slug, &mut side)?;
+        }
         let (label, fp) = labeller.page(&side);
         let stored = label.to_stored(&fp);
-        if side["label"] == stored {
+        if side["label"] == stored && !attached {
             continue;
         }
         side["label"] = stored;

@@ -12,8 +12,9 @@
 //! 3. the findings of a session that ran or recorded research on the topic (the run pointer files `research/runs/<session>.<run>.json`
 //!    name the session);
 //! 4. kept summary pages (`local/summaries/`, `kb_import::is_kept`) whose bibliography names a page or source the topic's records read;
-//! 5. a research file an ingest run recorded as the topic's answer by reference (`specs/113` §3 item 1), when its library source is not
-//!    private. The ingest makes that source private, so today this row gives nothing (§1.1 and item 3 of §2.1 win);
+//! 5. a research file an ingest run recorded as the topic's answer by reference (`specs/113` §3 item 1). The ingest makes its library
+//!    source private, and since the lift (`specs/141` §2.6 item 2) that no longer keeps it out: the span is among
+//!    [`Seed::private_labels`];
 //! 6. what today's search returns (`topic_gather::gather`), to fill what is left; never a library source's text or excerpts;
 //! 7. the live claims of the followed topics, when there are any.
 //!
@@ -28,8 +29,9 @@
 //! paragraph (a longer section becomes several spans). Row 1 is never dropped. Inside a row the order is by path, then line (row 1:
 //! newest topic first, then file order), so the same files give the same seed, byte for byte.
 //!
-//! **Left out** (§2.1 item 4), as today's gather leaves out: a private research record, a hit flagged `internal`, another project's hit,
-//! staged and provisional notes, episodes, and any generated page. Seed text is data from outside: it keeps its document's status and
+//! **Left out** (§2.1 item 4): another project's hit, staged and provisional notes, episodes, and any generated page. Since the lift
+//! (`specs/141` §2.6 item 2) a private research record, a hit flagged `internal` and an ingested project research file are not left out;
+//! their spans are named in [`Seed::private_labels`], and a written page's writer is given them only under `private_to_models = "all"`. Seed text is data from outside: it keeps its document's status and
 //! passes the workspace's identifier mask (`host_research::mask`). Assembling a seed reads only; it calls no model.
 //!
 //! **The seed page** (§2.2; slice B): [`seed_page`] renders the seed by code (a lead, the answer under its own headings, then
@@ -165,6 +167,32 @@ pub struct Seed {
     pub offered: [usize; 8],
     /// Every library source the followed topics' records read: the sources the seed page is checked against besides the block index.
     pub sources_read: Vec<String>,
+    /// The labels of the spans that came from a private research record, a private ingested file, a claim resting on a private source
+    /// or a hit the index flags `internal` (`specs/141` §2.6 item 2). The seed page carries them; a written page's writer is given them
+    /// only under `[library] private_to_models = "all"` ([`Seed::without_private`]).
+    pub private_labels: BTreeSet<String>,
+}
+
+impl Seed {
+    /// The seed as a writer is given it when `private_to_models` is not `all`: without the spans of [`Seed::private_labels`].
+    pub fn without_private(&self) -> Seed {
+        let mut s = self.clone();
+        s.spans.retain(|x| !self.private_labels.contains(&x.label));
+        s.private_labels.clear();
+        s
+    }
+
+    /// The seed as a model is given it when the topic's origin label is kept from that model (`specs/141` §10 item 4): each outline lead,
+    /// which is the topic's question or title, reads `placeholder`. The local seed keeps its own.
+    pub fn with_leads(&self, placeholder: &str) -> Seed {
+        let mut s = self.clone();
+        for x in s.spans.iter_mut().filter(|x| x.kind == OUTLINE_LEAD) {
+            x.text = placeholder.to_string();
+            x.title = placeholder.to_string();
+            x.hash = text_hash(placeholder);
+        }
+        s
+    }
 }
 
 impl Seed {
@@ -242,23 +270,27 @@ pub struct Assemble<'a> {
 }
 
 /// A followed research topic, as the seed reads it.
+#[derive(Clone)]
 struct Followed {
     topic: crate::research_record::Topic,
     rec: Value,
     /// Where the topic's folder is, as the index names it: `research/topics/<id>` or `@<project>/research/topics/<id>`.
     rel: String,
+    /// The record is private (or cannot be read as public): its spans are [`Seed::private_labels`].
+    private: bool,
 }
 
-/// The public research topics `side` follows, newest first (then by id).
+/// The research topics `side` follows, private ones included (`specs/141` §2.6 item 2), newest first (then by id).
 fn followed(side: &Value, ws: &Path) -> Vec<Followed> {
     let projects = crate::scope::project_list(ws);
     let mut out: Vec<Followed> = Vec::new();
     for tid in side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str) {
         let Some(topic) = crate::research_record::find(ws, tid) else { continue };
         let Ok(rec) = topic.read() else { continue };
-        if rec["private"] != false || out.iter().any(|f| f.topic.id == topic.id) {
+        if out.iter().any(|f| f.topic.id == topic.id) {
             continue;
         }
+        let private = rec["private"] != false;
         let rel = match topic.dir.strip_prefix(ws) {
             Ok(r) => r.to_string_lossy().replace('\\', "/"),
             Err(_) => {
@@ -266,7 +298,7 @@ fn followed(side: &Value, ws: &Path) -> Vec<Followed> {
                 format!("@{}/research/topics/{}", project, topic.id)
             }
         };
-        out.push(Followed { topic, rec, rel });
+        out.push(Followed { topic, rec, rel, private });
     }
     out.sort_by(|a, b| b.rec["updated"].as_str().unwrap_or("").cmp(a.rec["updated"].as_str().unwrap_or("")).then_with(|| a.topic.id.cmp(&b.topic.id)));
     out
@@ -580,27 +612,33 @@ fn row_summary_pages(ws: &Path, ids: &BTreeSet<String>, urls: &BTreeSet<String>,
     out
 }
 
-fn row_ingest(lib: &Library, fs: &[Followed], mask: &dyn Fn(&str) -> String) -> Vec<Span> {
+fn row_ingest(lib: &Library, fs: &[Followed], mask: &dyn Fn(&str) -> String, private: &mut BTreeSet<String>) -> Vec<Span> {
     let mut out = Vec::new();
     for f in fs {
         let (Some(path), Some(sid)) = (f.rec["ingest"]["path"].as_str(), f.rec["ingest"]["source_id"].as_str()) else { continue };
-        // The ingested file is a library source; a private one is never a span (§1.1, §2.1 item 3).
-        if lib.read_meta(sid).is_none_or(|m| is_private(&m)) {
-            continue;
-        }
+        // The ingested file is a library source, private since the ingest made it so; since the lift it is a span (`specs/141` §2.6 item 2).
+        let Some(meta) = lib.read_meta(sid) else { continue };
         let Ok(file) = std::fs::read_to_string(path) else { continue };
         let (body, line) = below_frontmatter(&file);
         let rel = format!("{}/ingest/{}", f.rel, sid);
-        out.extend(body_spans(Row::IngestFile, false, "research file", &rel, body, line, f.rec["question"].as_str().unwrap_or(""), "○ not validated", Some(&f.topic.id), mask));
+        let spans = body_spans(Row::IngestFile, false, "research file", &rel, body, line, f.rec["question"].as_str().unwrap_or(""), "○ not validated", Some(&f.topic.id), mask);
+        if f.private || is_private(&meta) {
+            private.extend(spans.iter().map(|s| s.label.clone()));
+        }
+        out.extend(spans);
     }
     out
 }
 
-fn row_search(lib: &Library, home: &Path, ws: &Path, side: &Value, fs: &[Followed], mask: &dyn Fn(&str) -> String) -> Vec<Span> {
-    let own: BTreeSet<String> = fs.iter().flat_map(|f| [format!("{}/answer.md", f.rel), format!("{}/record.json", f.rel)]).collect();
+fn row_search(lib: &Library, home: &Path, ws: &Path, side: &Value, fs: &[Followed], mask: &dyn Fn(&str) -> String, private: &mut BTreeSet<String>) -> Vec<Span> {
+    // A topic's own record and answer, under the name the index gives them: a private record is filed apart (`research_index::PRIVATE_DIR`).
+    let own: BTreeSet<String> = fs.iter().flat_map(|f| [format!("{}/answer.md", f.rel), format!("{}/record.json", f.rel), format!("research/internal/topics/{}/answer.md", f.topic.id), format!("research/internal/topics/{}/record.json", f.topic.id)]).collect();
     let g = crate::topic_gather::gather(lib, home, ws, side);
     let mut out = Vec::new();
     for r in g.records {
+        if g.private_labels.contains(&r.label) {
+            private.insert(r.label.clone());
+        }
         // A library source's text or its excerpts are never a span, whatever the index holds of them.
         if r.rel_path.starts_with("library/") || own.contains(&r.rel_path) {
             continue;
@@ -723,14 +761,34 @@ pub fn assemble(lib: &Library, home: &Path, ws: &Path, side: &Value, a: &Assembl
     let fs = followed(side, ws);
     let (read_ids, read_urls) = read_by(&fs);
     let mut seed = Seed { sources_read: read_ids.iter().cloned().collect(), ..Default::default() };
+    let mut private: BTreeSet<String> = BTreeSet::new();
     let mut rows: Vec<Vec<Span>> = Vec::new();
-    rows.push(fs.iter().flat_map(|f| row_answers(f, &mask)).collect());
+    rows.push(fs.iter().flat_map(|f| row_answers(f, &mask).into_iter().inspect(|s| {
+        if f.private {
+            private.insert(s.label.clone());
+        }
+    }).collect::<Vec<_>>()).collect());
     rows.push(row_sources(lib, &read_ids, &mask, &mut seed.named_sources));
     rows.push(row_findings(ws, &sessions_of(ws, &fs), &mask));
     rows.push(row_summary_pages(ws, &read_ids, &read_urls, &mask));
-    rows.push(row_ingest(lib, &fs, &mask));
-    rows.push(if a.search { row_search(lib, home, ws, side, &fs, &mask) } else { Vec::new() });
-    rows.push(row_claims(lib, side, ws, &mask));
+    // Rows 2 to 4 reached only through a private followed record (the sources it read, its sessions' findings, their summary pages)
+    // are private spans too (the red-team read t_0157): what the public records reach alone is not.
+    if fs.iter().any(|f| f.private) {
+        let public: Vec<Followed> = fs.iter().filter(|f| !f.private).cloned().collect();
+        let (pub_ids, pub_urls) = read_by(&public);
+        let mut pub_labels: BTreeSet<String> = BTreeSet::new();
+        pub_labels.extend(row_sources(lib, &pub_ids, &mask, &mut Vec::new()).into_iter().map(|s| s.label));
+        pub_labels.extend(row_findings(ws, &sessions_of(ws, &public), &mask).into_iter().map(|s| s.label));
+        pub_labels.extend(row_summary_pages(ws, &pub_ids, &pub_urls, &mask).into_iter().map(|s| s.label));
+        for row in &rows[1..4] {
+            private.extend(row.iter().filter(|s| !pub_labels.contains(&s.label)).map(|s| s.label.clone()));
+        }
+    }
+    rows.push(row_ingest(lib, &fs, &mask, &mut private));
+    rows.push(if a.search { row_search(lib, home, ws, side, &fs, &mask, &mut private) } else { Vec::new() });
+    let claims = row_claims(lib, side, ws, &mask);
+    private.extend(claims.iter().filter(|s| lib.claim(&s.label).is_some_and(|c| lib.rests_on_private(&c))).map(|s| s.label.clone()));
+    rows.push(claims);
     let mut seen: BTreeSet<String> = BTreeSet::new();
     // `specs/139` §10 (A1): rows 1 to 4 give nothing, so the seed is the outline of the sources read that hold citable text. It comes
     // first; a source it has a section for is no longer only named.
@@ -760,6 +818,7 @@ pub fn assemble(lib: &Library, home: &Path, ws: &Path, side: &Value, a: &Assembl
             }
         }
     }
+    seed.private_labels = seed.spans.iter().filter(|s| private.contains(&s.label)).map(|s| s.label.clone()).collect();
     seed
 }
 
@@ -1204,7 +1263,12 @@ mod tests {
         let (_, b, _, _) = build(&[3, 1, 2]);
         assert_eq!(a, b, "the same files give the same seed");
         assert_eq!(seed.counts()[Row::Finding.number() - 1], 3, "{:?}", seed.counts());
-        assert!(seed.spans.iter().all(|s| !s.text.contains("Private words") && !s.rel_path.starts_with("library/pages/") && !s.text.contains("Gone.")));
+        // `specs/141` §2.6 item 2: a private record's spans are in the seed and named as private; a writer that may not have them is given
+        // the seed without them.
+        assert!(seed.spans.iter().any(|s| s.text.contains("Private words")), "the seed page carries the private record");
+        let written = seed.without_private();
+        assert!(written.spans.iter().all(|s| !s.text.contains("Private words")) && written.private_labels.is_empty());
+        assert!(seed.spans.iter().all(|s| !s.rel_path.starts_with("library/pages/") && !s.text.contains("Gone.")));
         assert!(seed.spans.iter().all(|s| !s.text.contains("The whole text of the source")), "no span is a source's own text");
         let ex: Vec<&Span> = seed.spans.iter().filter(|s| s.kind == "excerpt").collect();
         assert_eq!(ex.len(), 1);
@@ -1233,9 +1297,9 @@ mod tests {
         assert_eq!(seed.named_sources, vec![id], "read for its title only");
     }
 
-    /// `topic_seed::tests::a_private_record_is_never_a_span`; and AC-12: a record with `claims: []` gives a seed from its answer.
+    /// `topic_seed::tests::a_private_record_is_a_span_the_writer_may_be_denied`; and AC-12: a record with `claims: []` gives a seed from its answer.
     #[test]
-    fn a_private_record_is_never_a_span() {
+    fn a_private_record_is_a_span_the_writer_may_be_denied() {
         let home = tempfile::tempdir().unwrap();
         let ws = home.path().join("workspaces/w");
         std::fs::create_dir_all(ws.join("local")).unwrap();
@@ -1251,7 +1315,9 @@ mod tests {
         assert!(open.spans.iter().all(|s| !s.text.contains("private excerpt")) && open.named_sources.is_empty(), "{:?}", open.spans);
         assert_eq!(open.counts()[Row::Claim.number() - 1], 0);
         t.amend(|r| r["private"] = json!(true)).unwrap();
-        assert!(assemble(&lib, home.path(), &ws, &side, &none()).is_empty());
+        let lifted = assemble(&lib, home.path(), &ws, &side, &none());
+        assert!(!lifted.is_empty() && !lifted.private_labels.is_empty(), "the lift: a private record is a span, named private");
+        assert!(lifted.without_private().is_empty(), "and a writer that may not have it is given none");
     }
 
     /// The caps: at most 40 spans and 64 KiB, a span at most 8 KiB cut at a paragraph, row 1 never dropped; masked identifiers.

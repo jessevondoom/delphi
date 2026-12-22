@@ -32,10 +32,14 @@
 //! due pages while it is idle, within `[library.pages] per_day`, only when `auto_rebuild = true` (off by default, `specs/144` §2.7
 //! item 5; a bridged build also needs `[bridge.jobs] pages = "auto"`); the operator can always ask (`delphi pages rebuild <slug>`).
 //!
-//! **What a topic page may carry.** It is written by the writer from the material the daemon gathered and checked by the same
-//! mechanical check and validator as a search page, so it is never a source and never trusted text. No private record is put on
-//! it or in the writer's prompt (the page is built at `Scope::External`, as `[library] private_to_models = deny` asks), whatever
-//! the reader: the operator reads private sources through the library's own views, not through a page a model wrote.
+//! **What a topic page may carry** (`specs/141` §2.6, the lift). It is written by the writer from the material the daemon gathered and
+//! checked by the same mechanical check and validator as a search page, so it is never a source and never trusted text. A private
+//! research record makes a topic and its claims join the page's material; the page is built at the internal scope; nothing is left out
+//! for a mark (a `confidential` item may be in the material, and the page then carries `CONFIDENTIAL` and no sink sends it); a
+//! `personal` item appears on a local page, labelled, with no ask (ruling 7). Whatever the writer's model family, `[library]
+//! private_to_models = "all"` (the shipped default) gives the writer all of it. With `deny` or `allow` a written page gets the older
+//! material: nothing private is put in the writer's prompt, while the seed page, which no model writes, still carries it, and
+//! `delphi kb health` says so in one line. The label of the page joins the marks of everything in it.
 //!
 //! Reading a topic, its versions or its links writes nothing ([`Library::topic_pages`], [`Library::topic_get`],
 //! [`Library::topic_versions`], [`Library::topic_links`]).
@@ -50,6 +54,7 @@ use super::*;
 use crate::fact_judge::TokenLedger;
 use delphi_adapter::config::PagesConfig;
 use std::collections::{BTreeMap, BTreeSet};
+use crate::label::Label;
 
 /// The sidecar's `kind`: a search page's sidecar says `search_page`, so neither reader ever takes the other's file.
 pub const KIND: &str = "topic_page";
@@ -60,8 +65,9 @@ const TITLE_MAX: usize = 200;
 const RESERVED: [&str; 4] = ["budget", "history", "versions", "links"];
 /// The link table: which topic pages link to which (`specs/117` §2 item 6).
 pub const LINKS_FILE: &str = "links.json";
-/// The page every topic is built at: never a private record (see the module's comment).
-pub const SCOPE: Scope = Scope::External;
+/// The page every topic is built at: the internal scope (`specs/141` §2.6 item 2), so private and internal records may be in a page's
+/// material; what a model that writes the page is given is [`Library::private_to_models`]'s to say (see the module's comment).
+pub const SCOPE: Scope = Scope::Internal;
 /// The sidecar's keys for what a written page's writer and validator were given besides its material (`specs/144` §2.7 item 4): the
 /// evidence packs merged (logical paths), the seed's spans given as its outline, and the claims shown as contradicting records.
 pub const EVIDENCE_PACKS: &str = "evidence_packs";
@@ -231,6 +237,49 @@ fn research_headings(t: &crate::research_record::Topic) -> Vec<String> {
     headings_of(&std::fs::read_to_string(t.answer_path()).unwrap_or_default())
 }
 
+/// What a rename publishes with its title in the same write of the topic's record (`specs/141` §11 item 6).
+pub(crate) struct Publish {
+    pub query: String,
+    /// The new origin record, written before.
+    pub origin: String,
+    /// The origin the stored page was rendered under, kept until the page is rendered again.
+    pub page_origin: Option<String>,
+}
+
+/// The `n`th temporary name beside `path` for this process and thread.
+fn temp_name(path: &Path, tag: &str, n: u32) -> PathBuf {
+    path.with_extension(format!("{tag}-{}-{:?}-{n}", std::process::id(), std::thread::current().id()).replace(['(', ')', ' '], ""))
+}
+
+/// Write `bytes` to a new temporary file, made with `create_new` (the red-team read t_0169): a name already taken, such as one left by
+/// a process that stopped between linking it into place and removing it, is never written through (it may be the live file's other
+/// name); the next name `name(n + 1)` is tried. Returns the file's path.
+pub(crate) fn write_exclusive_temp(bytes: &[u8], name: &dyn Fn(u32) -> PathBuf) -> Result<PathBuf, String> {
+    use std::io::Write;
+    for n in 0..64 {
+        let p = name(n);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+            Ok(mut f) => {
+                if let Err(e) = f.write_all(bytes) {
+                    let _ = std::fs::remove_file(&p);
+                    return Err(format!("{}: {}", p.display(), e));
+                }
+                return Ok(p);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("{}: {}", p.display(), e)),
+        }
+    }
+    Err("no free temporary name".into())
+}
+
+/// What [`Library::write_topic_side_new`] says when the slug already has a record.
+pub(crate) const TAKEN: &str = "the topic's slug was taken meanwhile";
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 /// One line of `delphi pages retitle` (`specs/139` §2.4 item 4): a topic whose title code would now make differently.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Retitle {
@@ -241,6 +290,10 @@ pub struct Retitle {
     pub source: TitleSource,
     /// Another topic has `new_slug`, or would take it: printed, and `--apply` leaves it as it is.
     pub collision: bool,
+    /// The topic's origin record and title source when the plan was made: `--apply` writes the plan only if the topic still has them
+    /// and its title is still `title` (the red-team read t_0162 of 141-E2).
+    pub origin_record: Option<String>,
+    pub title_source: String,
 }
 
 impl Retitle {
@@ -662,6 +715,9 @@ pub fn navigation(slug: &str, title: &str, topics: &[(String, String)]) -> (Opti
     (hatnote, see_also)
 }
 
+/// The title every model is given in place of a private topic's own (`specs/141` §2.6 item 6) when `[library] private_to_models` is not `all`.
+pub const PRIVATE_TOPIC_TITLE: &str = "A private research topic";
+
 /// What a topic brief says of the draft's research prose (`specs/144` §2.1 item 3).
 pub const OUTLINE_NOTE: &str = "The DRAFT TO EXPAND is an outline: use its structure and its order. Its markers name the RECORDS above each block rests on. A block with no marker rests on no record: it supports nothing; leave it out, or cite the records that say the same.";
 
@@ -824,9 +880,62 @@ impl Library {
         }
     }
 
+    /// Write a topic's record in one atomic step (a temporary file renamed over it): a reader sees the old record or the new one, so a
+    /// title, slug, question and origin record id set together are published together (`specs/141` §11 item 6).
     pub(crate) fn write_topic_side(&self, slug: &str, v: &Value) -> Result<(), String> {
         self.ensure().map_err(|e| e.to_string())?;
-        self.write_json(&self.topic_side_path(slug), v)
+        let path = self.topic_side_path(slug);
+        let tmp = path.with_extension(format!("json.tmp-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')', ' '], ""));
+        std::fs::write(&tmp, serde_json::to_vec_pretty(v).unwrap_or_default()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {}", path.display(), e))
+    }
+
+    /// Write a topic's record at a slug that must not have one yet, in one step that never writes over another's (a temporary file
+    /// hard-linked into place): a first-time creator and a rename that moves a topic to a new slug both publish this way, so whichever
+    /// comes second finds the record there (`Err` with [`TAKEN`]) and is not lost (`specs/141` §11 item 6).
+    pub(crate) fn write_topic_side_new(&self, slug: &str, v: &Value) -> Result<(), String> {
+        self.ensure().map_err(|e| e.to_string())?;
+        // The slug is reserved for this topic first, for good: a topic that moves through a vacant slug and on keeps it (its alias),
+        // and a creator that took the slug's lock meanwhile finds the reservation, not a vacant slug (the red-team read t_0162).
+        self.reserve_slug(slug, &crate::topic_origin::key_of(v))?;
+        let path = self.topic_side_path(slug);
+        let tmp = write_exclusive_temp(&serde_json::to_vec_pretty(v).unwrap_or_default(), &|n| temp_name(&path, "json.new", n))?;
+        let linked = std::fs::hard_link(&tmp, &path);
+        let _ = std::fs::remove_file(&tmp);
+        match linked {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!("{TAKEN}: `{slug}`")),
+            Err(e) => Err(format!("{}: {}", path.display(), e)),
+        }
+    }
+
+    /// The file that reserves `slug` for one topic (by its key, [`crate::topic_origin::key_of`]): made once, never removed.
+    fn slug_reservation(&self, slug: &str) -> PathBuf {
+        self.root().join(crate::topic_origin::DIR).join("slug-reservations").join(slug)
+    }
+
+    /// Reserve `slug` for the topic keyed `key` (`specs/141` §11 item 6): made with `create_new`, so of two topics that want it one
+    /// gets it; `Err` with [`TAKEN`] when another topic has it.
+    fn reserve_slug(&self, slug: &str, key: &str) -> Result<(), String> {
+        let p = self.slug_reservation(slug);
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        // Written whole to a temporary file and hard-linked into place, so a reservation is never seen empty or part written.
+        let tmp = write_exclusive_temp(key.as_bytes(), &|n| temp_name(&p, "new", n))?;
+        let linked = std::fs::hard_link(&tmp, &p);
+        let _ = std::fs::remove_file(&tmp);
+        match linked {
+            Ok(()) => Ok(()),
+            // Only a reservation read and found to be this topic's lets it publish (the red-team read t_0168); one of another topic, or
+            // one that cannot be read, does not.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => match std::fs::read_to_string(&p) {
+                Ok(k) if k.trim() == key => Ok(()),
+                Ok(_) => Err(format!("{TAKEN}: `{slug}` is reserved for another topic")),
+                Err(e) => Err(format!("{}: the slug's reservation cannot be read ({e}); nothing is published", p.display())),
+            },
+            Err(e) => Err(format!("{}: {}", p.display(), e)),
+        }
     }
 
     /// Make a topic: its record, no page yet. A topic that already has `slug` is returned as it is (making it again changes
@@ -839,6 +948,20 @@ impl Library {
     /// [`Library::topic_create`] with a title that is not the question (`specs/139` §2.4): `query` is kept as the words a rebuild
     /// gathers with, and `source` says where the title came from.
     pub fn topic_create_titled(&self, title: &str, source: TitleSource, query: &str, origin: Origin, now: u64) -> Result<TopicEntry, String> {
+        // The label of a research record is read here, once, beside the text the caller gave.
+        let captured = match &origin {
+            Origin::Research(id) => crate::topic_origin::items_label(self, self.workspace(), &[format!("research/topics/{id}")]),
+            Origin::Operator => Label::none(),
+        };
+        self.topic_create_in(title, source, query, origin, now, self.workspace(), &captured)
+    }
+
+    /// [`Library::topic_create_titled`] reading the research records it derives from in `ws`. The topic's origin (`specs/141` §10 item 1,
+    /// §11) is recorded as it is made: the research record its title, slug and question come from, with `captured`, the label taken in
+    /// the read that gave the caller the text (§11 item 1), or none for the operator's own title. The creator takes the slug's lock and
+    /// looks again under it (§11 item 6): a topic another creator made meanwhile is followed, not written over.
+    #[allow(clippy::too_many_arguments)]
+    fn topic_create_in(&self, title: &str, source: TitleSource, query: &str, origin: Origin, now: u64, ws: Option<&Path>, captured: &Label) -> Result<TopicEntry, String> {
         let title = clip_title(title);
         if title.is_empty() {
             return Err("a topic needs a title".into());
@@ -851,41 +974,94 @@ impl Library {
         if self.topic_side(&slug).is_none() && self.alias_owner(&slug).is_some() {
             slug = self.free_slug(&slug)?;
         }
-        if let Some(mut side) = self.topic_side(&slug) {
-            if let Origin::Research(id) = &origin {
-                let mut ids: Vec<String> = side["research_topics"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
-                if !ids.contains(id) {
-                    ids.push(id.clone());
-                    side["research_topics"] = json!(ids);
-                    self.write_topic_side(&slug, &side)?;
-                }
+        for _ in 0..4 {
+            if let Some(side) = self.topic_side(&slug) {
+                return self.topic_follow(&slug, &side, &origin, now, ws, captured);
             }
+            #[cfg(test)]
+            origin_tests::creator_paused();
+            let _g = crate::topic_origin::lock(self, &slug)?;
+            if self.topic_side(&slug).is_some() {
+                // Made by another creator meanwhile: follow it, under its own lock (this one is let go first: one lock at a time).
+                continue;
+            }
+            // A topic moved away from this slug meanwhile keeps it as an alias (published with its new record, before its old one is
+            // removed): looked at again here, under the lock, so the slug it keeps is not taken.
+            if self.alias_owner(&slug).is_some() {
+                slug = self.free_slug(&slug)?;
+                continue;
+            }
+            let research: Vec<String> = match &origin {
+                Origin::Research(id) => vec![id.clone()],
+                Origin::Operator => vec![],
+            };
+            let items: Vec<String> = research.iter().map(|id| format!("research/topics/{id}")).collect();
+            let origin_id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &slug, title: &title, slug: &slug, query: &query, items: &items, captured, deps: &[], slug_from: None, now, ws })?;
+            let side = json!({"kind": KIND, "status": "generated", "slug": slug, "title": title, "title_source": source.as_str(), "query": query, "origin": origin.to_json(), "research_topics": research, "created": now, "built": null, "version": 0, "material": [], "cited": [], crate::topic_origin::TOPIC_KEY: slug, crate::topic_origin::SIDE_KEY: origin_id});
+            match self.write_topic_side_new(&slug, &side) {
+                Ok(()) => {}
+                // A topic moved to this slug by a rename meanwhile: follow it. One that holds it only by its reservation (it moved
+                // through it, or is moving to it now): the next free slug.
+                Err(e) if e.starts_with(TAKEN) => {
+                    if self.topic_side(&slug).is_none() {
+                        slug = self.free_slug(&slug)?;
+                    }
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
+            self.log("topic_created", json!({"slug": slug, "origin": origin.to_json()}));
             return Ok(self.topic_entry(&slug, &side, None));
         }
-        let research: Vec<String> = match &origin {
-            Origin::Research(id) => vec![id.clone()],
-            Origin::Operator => vec![],
-        };
-        let side = json!({"kind": KIND, "status": "generated", "slug": slug, "title": title, "title_source": source.as_str(), "query": query, "origin": origin.to_json(), "research_topics": research, "created": now, "built": null, "version": 0, "material": [], "cited": []});
-        self.write_topic_side(&slug, &side)?;
-        self.log("topic_created", json!({"slug": slug, "origin": origin.to_json()}));
-        Ok(self.topic_entry(&slug, &side, None))
+        Err(format!("the topic `{slug}` kept changing while it was being made; try again"))
     }
 
-    /// One topic made for each research topic of the workspace and its projects that is not private and has none yet (§2 item 1).
-    /// Returns the slugs it made.
+    /// A topic that already has `slug` is returned as it is, except that a research topic named again is added to the ones it follows:
+    /// its slug now also comes from that record, so it gets a new origin record with the old items and the new one, the label captured
+    /// for the new one, and the old record as a dependency (its title, slug and question are kept, `specs/141` §11 item 2).
+    fn topic_follow(&self, slug: &str, side: &Value, origin: &Origin, now: u64, ws: Option<&Path>, captured: &Label) -> Result<TopicEntry, String> {
+        let _g = crate::topic_origin::lock(self, &crate::topic_origin::key_of(side))?;
+        // Read again under the lock: a record renamed or removed since the first read is not restored from that stale copy.
+        let mut side = self.topic_side(slug).ok_or_else(|| format!("the topic `{slug}` changed while it was being followed; try again"))?;
+        if let Origin::Research(id) = origin {
+            let mut ids: Vec<String> = side["research_topics"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            if !ids.contains(id) {
+                ids.push(id.clone());
+                side["research_topics"] = json!(ids);
+                let old = side[crate::topic_origin::SIDE_KEY].as_str().map(String::from);
+                let mut items: Vec<String> = old.as_deref().and_then(|o| crate::topic_origin::read(self, o)).map(|r| r.items).unwrap_or_default();
+                items.push(format!("research/topics/{id}"));
+                // A topic with no origin record (one made before origins) is every mark: its old text has no record to depend on.
+                let base = if old.is_some() { Label::none() } else { Label::every(crate::topic_origin::NO_ORIGIN) };
+                let deps: Vec<String> = old.into_iter().collect();
+                let key = crate::topic_origin::key_of(&side);
+                let t = side["title"].as_str().unwrap_or("").to_string();
+                let q = side["query"].as_str().unwrap_or("").to_string();
+                let new = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &t, slug, query: &q, items: &items, captured: &captured.clone().join(&base), deps: &deps, slug_from: None, now, ws })?;
+                side[crate::topic_origin::TOPIC_KEY] = json!(key);
+                side[crate::topic_origin::SIDE_KEY] = json!(new);
+                self.write_topic_side(slug, &side)?;
+            }
+        }
+        Ok(self.topic_entry(slug, &side, None))
+    }
+
+    /// One topic made for each research topic of the workspace and its projects that has none yet (§2 item 1), a private one included
+    /// (`specs/141` §2.6 item 1). Returns the slugs it made.
     pub fn topics_from_research(&self, ws: &Path, now: u64) -> Vec<String> {
         let followed: BTreeSet<String> = self.topic_sides().iter().flat_map(|(_, s)| s["research_topics"].as_array().cloned().unwrap_or_default()).filter_map(|x| x.as_str().map(String::from)).collect();
         let mut made = Vec::new();
         for (t, rec) in crate::research_record::list(ws) {
-            if rec["private"] != false || followed.contains(&t.id) {
+            if followed.contains(&t.id) {
                 continue;
             }
             let Some(q) = rec["question"].as_str() else { continue };
             // The title is a concept where code can make one (`specs/139` §2.4): the host's `subject`, else the question without its
             // lead-in; the question stays the topic's `query`.
             let (title, source) = research_title(q, rec["subject"].as_str(), &research_headings(&t));
-            if let Ok(e) = self.topic_create_titled(&title, source, q, Origin::Research(t.id.clone()), now) {
+            // The label is taken in the same read as the question the title comes from (`specs/141` §11 item 1).
+            let captured = crate::topic_origin::research_label(&format!("research/topics/{}", t.id), &rec);
+            if let Ok(e) = self.topic_create_in(&title, source, q, Origin::Research(t.id.clone()), now, Some(ws), &captured) {
                 made.push(e.slug);
             }
         }
@@ -895,14 +1071,34 @@ impl Library {
     /// `delphi pages rename <slug> <title>` (`specs/139` §2.4 item 2): the operator's title, which always wins. A topic with no
     /// writer's page (none yet, or seed pages only) takes the slug of its new title, and its old slug becomes an alias; one with a
     /// writer's page keeps its slug for good (§2.4 item 4, as the operator ruled on 2026-11-26).
+    ///
+    /// The operator's title gets a new origin record (`specs/141` §11 item 6) with no items: the question is kept, so the old record
+    /// is a dependency, and `slug_from` when the slug is kept. The record is written first, then the title, slug and origin record id
+    /// in one write.
     pub fn topic_rename(&self, slug: &str, title: &str) -> Result<TopicEntry, String> {
-        self.topic_set_title(slug, title, TitleSource::Operator)
+        self.ensure_origin(slug)?;
+        let side = self.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
+        let key = crate::topic_origin::key_of(&side);
+        let _g = crate::topic_origin::lock(self, &key)?;
+        let side = self.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
+        let clipped = clip_title(title);
+        let keeps = self.topic_has_writers_page(slug, &side) || slug_for(&clipped) == slug;
+        let old = side[crate::topic_origin::SIDE_KEY].as_str().map(String::from);
+        let query = side["query"].as_str().unwrap_or("").to_string();
+        let deps: Vec<String> = if keeps { Vec::new() } else { old.iter().cloned().collect() };
+        let base = if old.is_some() { Label::none() } else { Label::every(crate::topic_origin::NO_ORIGIN) };
+        let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &clipped, slug: if keeps { slug } else { &clipped }, query: &query, items: &[], captured: &base, deps: &deps, slug_from: if keeps { old.as_deref() } else { None }, now: now_secs(), ws: self.workspace() })?;
+        let publish = Publish { query, origin: id, page_origin: side[crate::topic_origin::PAGE_KEY].as_str().map(String::from).or(old) };
+        self.topic_set_title(slug, title, TitleSource::Operator, Some(&publish))
     }
 
     /// Give `slug` the title `title` from `source`, and the slug of that title when the topic has no writer's page. Refused when that
     /// slug is another topic's, or an old slug of another topic. A re-slugged topic keeps its old slug as an alias, and its seed page,
     /// its versions and its row of the link table move with it.
-    fn topic_set_title(&self, slug: &str, title: &str, source: TitleSource) -> Result<TopicEntry, String> {
+    ///
+    /// With `publish`, the same one write of the topic's record also sets its question and its origin record id (`specs/141` §11 item
+    /// 6); the caller wrote that record first and holds the topic's lock.
+    fn topic_set_title(&self, slug: &str, title: &str, source: TitleSource, publish: Option<&Publish>) -> Result<TopicEntry, String> {
         let mut side = self.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
         let title = clip_title(title);
         if title.is_empty() {
@@ -927,7 +1123,21 @@ impl Library {
             }
             side[ALIASES] = json!(aliases);
         }
-        self.write_topic_side(&new_slug, &side)?;
+        if let Some(p) = publish {
+            side["query"] = json!(p.query);
+            side[crate::topic_origin::SIDE_KEY] = json!(p.origin);
+            if self.topic_file(slug).is_file() {
+                side[crate::topic_origin::PAGE_KEY] = json!(p.page_origin);
+            }
+            #[cfg(test)]
+            origin_tests::publish_may_fail()?;
+        }
+        if new_slug == slug {
+            self.write_topic_side(&new_slug, &side)?;
+        } else {
+            // A new slug is claimed without writing over a record a creator made there meanwhile.
+            self.write_topic_side_new(&new_slug, &side)?;
+        }
         // A seed page is code's: its frontmatter and its heading take the new slug and title. A writer's page is never re-slugged.
         let page = self.topic_file(slug);
         if let Ok(md) = std::fs::read_to_string(&page) {
@@ -952,6 +1162,33 @@ impl Library {
         }
         self.log("topic_retitled", json!({"slug": slug, "new_slug": new_slug, "title_source": source.as_str()}));
         Ok(self.topic_entry(&new_slug, &side, None))
+    }
+
+    /// One retitle of [`Library::topics_retitle`]: the question is kept, so the new origin record has the old one's items (read again)
+    /// and the old record as a dependency, or as `slug_from` when the slug is kept; it is written first, then the title, slug and
+    /// origin record id in one write (`specs/141` §11 item 6).
+    fn topic_retitle_one(&self, p: &Retitle) -> Result<TopicEntry, String> {
+        let (slug, title, source) = (p.slug.as_str(), p.new_title.as_str(), p.source);
+        let side = self.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
+        let key = crate::topic_origin::key_of(&side);
+        let _g = crate::topic_origin::lock(self, &key)?;
+        let side = self.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
+        // The plan holds only for the topic as it was planned from: a title, an origin or a title source changed since (an operator's
+        // rename that kept the slug, say) is left as it is now, and the plan is not applied over it.
+        let still = side["title"].as_str() == Some(p.title.as_str()) && side[crate::topic_origin::SIDE_KEY].as_str() == p.origin_record.as_deref() && side["title_source"].as_str().unwrap_or("") == p.title_source && TitleSource::of(&side).replaceable();
+        if !still {
+            return Err(format!("refused: the topic `{slug}` changed since the retitle was planned; run it again"));
+        }
+        let clipped = clip_title(title);
+        let keeps = self.topic_has_writers_page(slug, &side) || slug_for(&clipped) == slug;
+        let old = side[crate::topic_origin::SIDE_KEY].as_str().map(String::from);
+        let items = old.as_deref().and_then(|o| crate::topic_origin::read(self, o)).map(|r| r.items).unwrap_or_default();
+        let query = side["query"].as_str().unwrap_or("").to_string();
+        let deps: Vec<String> = if keeps { Vec::new() } else { old.iter().cloned().collect() };
+        let base = if old.is_some() { Label::none() } else { Label::every(crate::topic_origin::NO_ORIGIN) };
+        let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &clipped, slug: if keeps { slug } else { &clipped }, query: &query, items: &items, captured: &base, deps: &deps, slug_from: if keeps { old.as_deref() } else { None }, now: now_secs(), ws: self.workspace() })?;
+        let publish = Publish { query, origin: id, page_origin: side[crate::topic_origin::PAGE_KEY].as_str().map(String::from).or(old) };
+        self.topic_set_title(slug, title, source, Some(&publish))
     }
 
     /// Has the topic a writer's page, now or among its versions: one of any outcome but `seed`? Such a topic keeps its slug for good.
@@ -982,7 +1219,7 @@ impl Library {
                 let tail = format!("-{}", n);
                 format!("{}{}", base.chars().take(MAX_SLUG - tail.len()).collect::<String>().trim_end_matches('-'), tail)
             })
-            .find(|s| valid_slug(s) && self.topic_side(s).is_none() && self.alias_owner(s).is_none())
+            .find(|s| valid_slug(s) && self.topic_side(s).is_none() && self.alias_owner(s).is_none() && !self.slug_reservation(s).exists())
             .ok_or_else(|| format!("no free slug for `{}`", base))
     }
 
@@ -1026,7 +1263,7 @@ impl Library {
                 continue;
             }
             let new_slug = if self.topic_has_writers_page(slug, side) { slug.clone() } else { slug_for(&title) };
-            plan.push(Retitle { slug: slug.clone(), new_slug, title: current.to_string(), new_title: title, source, collision: false });
+            plan.push(Retitle { slug: slug.clone(), new_slug, title: current.to_string(), new_title: title, source, collision: false, origin_record: side[crate::topic_origin::SIDE_KEY].as_str().map(String::from), title_source: side["title_source"].as_str().unwrap_or("").to_string() });
         }
         let existing: BTreeSet<&str> = sides.iter().map(|(s, _)| s.as_str()).collect();
         // An old slug of another topic is taken too; a topic's own old slug is its to take back.
@@ -1038,7 +1275,7 @@ impl Library {
         }
         if apply {
             for p in plan.iter().filter(|p| !p.collision) {
-                if let Err(e) = self.topic_set_title(&p.slug, &p.new_title, p.source) {
+                if let Err(e) = self.topic_retitle_one(p) {
                     self.log("topic_retitle_failed", json!({"slug": p.slug, "error": e}));
                 }
             }
@@ -1254,16 +1491,14 @@ impl Library {
     }
 
     /// The claims of the research topics `side` follows that are still live: a rebuild's material always holds them, so a claim a
-    /// research run added to the topic reaches the page whatever its words.
+    /// research run added to the topic reaches the page whatever its words. A private record's claims are among them, and a claim that
+    /// rests on a private source (`specs/141` §2.6 item 1); what a writer is given of them is [`Library::private_to_models`]'s to say.
     pub fn topic_research_claims(&self, side: &Value, ws: &Path) -> Vec<Value> {
         let mut out: Vec<Value> = Vec::new();
         for tid in side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str) {
             let Some(rec) = crate::research_record::find(ws, tid).and_then(|t| t.read().ok()) else { continue };
-            if rec["private"] != false {
-                continue;
-            }
             for id in rec["claims"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                if let Some(c) = self.claim(id).filter(|c| live(c) && !self.rests_on_private(c)) {
+                if let Some(c) = self.claim(id).filter(live) {
                     if !out.iter().any(|x| x["id"] == c["id"]) {
                         out.push(c);
                     }
@@ -1299,25 +1534,54 @@ impl Library {
         if !r.settings.enabled {
             return Err("generated pages are off ([library.pages] enabled = false)".into());
         }
-        let side = self.topic_side(r.slug).ok_or_else(|| format!("no topic `{}`", r.slug))?;
-        let title = side["title"].as_str().unwrap_or(r.slug).to_string();
+        // `specs/141` §10 item 3: the title, slug, question and origin record id are captured together, from one snapshot of the topic's
+        // record under its lock, and the origin label is resolved for this use. A topic made before origins were recorded gets one first.
+        let read_epoch = r.gathered.read_epoch.or_else(|| crate::topic_origin::epoch(self, self.workspace()));
+        self.ensure_origin(r.slug)?;
+        let cap = crate::topic_origin::capture(self, r.slug)?;
+        let side = cap.side.clone();
+        let title = cap.title.clone();
         let seed_req = SeedRequest { slug: r.slug, now: r.now, settings: r.settings, style: r.style, seed: &r.seed, held: r.held, gaps: &r.gaps, cancel: r.cancel };
         // The rebuild starts from the seed, assembled again from the stored documents (`specs/139` §2.3 item 6). No span, or no block that
         // passes the seed check: no page, and no writer is asked (§2.2 items 3 and 4).
-        let Ok(draft) = crate::topic_seed::seed_page(&title, &r.seed, r.held) else {
+        // `specs/141` §2.6 item 6: with `private_to_models` not `all`, what the writer is given leaves private material out, and the seed
+        // page (`seed_req`), which no model writes, keeps it.
+        let strip = self.strips();
+        let seed_w = if strip { r.seed.without_private() } else { r.seed.clone() };
+        let private_labels: BTreeSet<String> = r.seed.private_labels.iter().chain(r.gathered.private_labels.iter()).cloned().collect();
+        // `specs/141` §2.6 item 6: a topic made from private research has a private title, slug and query, and the title reaches the
+        // writer's brief, the validator and the page's links. Under a setting that is not `all` every model is given `PRIVATE_TOPIC_TITLE`
+        // instead; the page is stored under the topic's own title, which only the local view shows. A topic whose privacy cannot be
+        // read is private.
+        // §10 item 4: the origin label decides it, joined with what the topic follows now; an origin that cannot be resolved is every mark.
+        let hidden = strip && (!cap.origin_label.is_empty() || self.title_is_private(&side));
+        let title_w = if hidden { PRIVATE_TOPIC_TITLE.to_string() } else { title.clone() };
+        // The fallback outline's lead is the topic's question or title (`specs/139` §10 item 1): it carries the origin's label, so a model
+        // is given the placeholder in its place; the local seed keeps it (§10 item 4, AC-141-E1-3).
+        let seed_w = if hidden { seed_w.with_leads(PRIVATE_TOPIC_TITLE) } else { seed_w };
+        let Ok(draft) = crate::topic_seed::seed_page(&title_w, &seed_w, r.held) else {
             return self.topic_seed_build(seed_req);
         };
         // The writer's records: the seed's spans first, then what the search found that the seed does not hold, the seed's claims and
         // the topic's evidence packs, merged (`specs/144` §2.7 item 1). Nothing of the page it replaces is among them.
-        let g = self.topic_writer_material(&r.seed, r.gathered, &side, &title);
+        let mut g = self.topic_writer_material(&seed_w, r.gathered, &side, &title);
+        // Which records of the brief were private, kept past the stripping: a title the writer proposes is not taken from such a brief.
+        g.private_labels = private_labels.clone();
+        // The complete brief's privacy, classified here before anything is stripped: its title, its outline (the seed's spans), its
+        // evidence. Saved with a failed draft, with the topic's stable slug.
+        g.brief_private = !private_labels.is_empty() || !cap.origin_label.is_empty() || self.title_is_private(&side) || g.claims.iter().any(|c| self.rests_on_private(c)) || g.sources.iter().any(|(_, m, _)| is_private(m));
+        g.brief_slug = r.slug.to_string();
+        g.origin_record = cap.origin_record.clone();
+        if strip {
+            self.strip_private(&mut g, &private_labels);
+        }
         // The seed reaches the writer as an outline only, its markers re-pointed to the records it rests on (§2.7 item 2).
         let outline = {
             let given = writer_evidence(&g);
-            crate::topic_seed::outline(&draft, &r.seed, &|label| given.contains(label))
+            crate::topic_seed::outline(&draft, &seed_w, &|label| given.contains(label))
         };
         // A4-cost: the writer's evidence is capped; what goes is the lowest-ranked, never a record the outline's markers point to. A record
         // dropped here is not given, so the writer cannot cite it and the validator is never asked about it.
-        let mut g = g;
         let keep: BTreeSet<String> = markers(&outline).iter().map(|c| c.label()).collect();
         let dropped = cap_writer_evidence(&mut g, &keep, WRITER_EVIDENCE_MAX);
         if !dropped.is_empty() {
@@ -1335,8 +1599,24 @@ impl Library {
             return self.topic_keep_seed(&seed_req, &side, &format!("{NOT_ADMITTED}: {e}"));
         }
         self.count_page(r.now);
-        let topics: Vec<(String, String)> = self.topic_sides().into_iter().filter(|(s, _)| s != r.slug).map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect();
-        let mut brief = topic_brief(&title, &g, r.settings.long_max_tokens, &topics, &outline);
+        // Another topic's title and slug reach the writer as `TOPICS` and the validator as a hatnote: a private topic's never do under a
+        // setting that is not `all`.
+        let nav = self.navigation_topics_bound(r.slug, &side, strip);
+        g.nav_origins = nav.iter().map(|(s, _, o)| (s.clone(), o.clone())).collect();
+        let topics: Vec<(String, String)> = nav.into_iter().map(|(s, t, _)| (s, t)).collect();
+        // `specs/141` §11 item 1: the labels of what the writer is given are taken now, as the brief is built from it, and kept with
+        // the brief; a later change of an item lowers nothing of a title or a failed draft made from it. `brief_private` was classified
+        // when the material was read (the records of a private document among it).
+        g.brief_label = crate::topic_origin::items_label(self, self.workspace(), &crate::topic_origin::brief_items(&g));
+        // The material's text was read under `read_epoch`: a lowering since (an item's mark taken off between that read and this one) may
+        // have lowered a label this read sees, so the brief is every mark. A caller that names no epoch is judged from this rebuild's start.
+        if crate::topic_origin::epoch(self, self.workspace()).is_none_or(|now| Some(now) != read_epoch) {
+            g.brief_label = g.brief_label.clone().join(&Label::every("(lowered while the brief's material was read)"));
+        }
+        if g.brief_private {
+            g.brief_label = g.brief_label.clone().join(&Label::none().with(crate::label::Mark::LibraryPrivate, "brief"));
+        }
+        let mut brief = topic_brief(&title_w, &g, r.settings.long_max_tokens, &topics, &outline);
         if may_take_title(&side) {
             brief.push_str(TITLE_HINT);
         }
@@ -1345,10 +1625,17 @@ impl Library {
                 // The closing comment is read from this first draft only (§2.3 item 7): a rewrite's is taken off and ignored.
                 let (body, proposal) = page_meta::extract(&d);
                 // `specs/144` §2.2, §2.3: the closed marker rule, every unit judged, pinpoints; code writes the hatnote and navigation.
-                let (hatnote, see_also) = navigation(r.slug, &title, &topics);
+                let (hatnote, see_also) = navigation(r.slug, &title_w, &topics);
                 let t = super::page_validate::TopicPage { gathered: &g, hatnote, see_also };
-                match lib.build_topic_page_checked(&title, &clean_draft(&body, r.settings.long_max_tokens), r.style, SCOPE, validator, writer, ledger, &t).await {
-                    Ok(c) if c.verdict.outcome != Outcome::ClaimsOnly => (c, proposal),
+                match lib.build_topic_page_checked(&title_w, &clean_draft(&body, r.settings.long_max_tokens), r.style, if strip { Scope::External } else { SCOPE }, validator, writer, ledger, &t).await {
+                    Ok(mut c) if c.verdict.outcome != Outcome::ClaimsOnly => {
+                        if hidden {
+                            // The page is the operator's, read locally: its heading is the topic's own title.
+                            c.page.markdown = c.page.markdown.replacen(&format!("# {PRIVATE_TOPIC_TITLE}"), &format!("# {title}"), 1);
+                            c.page.topic = title.clone();
+                        }
+                        (c, proposal)
+                    }
                     Ok(c) => return self.topic_keep_seed(&seed_req, &side, &format!("the writer's page did not pass its check: {}", c.verdict.reason.as_deref().unwrap_or("no reason given"))),
                     Err(e) => return self.topic_keep_seed(&seed_req, &side, &format!("the writer's page could not be checked: {e}")),
                 }
@@ -1369,6 +1656,201 @@ impl Library {
         lib.topic_store(r.slug, side, &g, checked, proposal.as_ref(), r.now, r.settings, &r.gaps, None, Some(built_with))
     }
 
+    /// Whether the topic `side` follows research that is not public, so that its title, slug and query come from a private question.
+    /// A topic made by the operator follows none and is public. A followed record that cannot be read, or a library with no workspace
+    /// to read it in, makes the topic private (fail closed).
+    pub fn topic_is_private(&self, side: &Value) -> bool {
+        let followed: Vec<&str> = side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if followed.is_empty() {
+            return false;
+        }
+        let Some(ws) = self.workspace() else { return true };
+        followed.iter().any(|tid| crate::research_record::find(ws, tid).and_then(|t| t.read().ok()).is_none_or(|rec| rec["private"] != false))
+    }
+
+    /// The other topics a page's writer is shown (`TOPICS`) and its hatnote and "See also" name, as `(slug, title)`. A private topic's
+    /// title and slug come from a private question: they are left out when the models are not given private text, and also whenever
+    /// the page itself is not private, because that page can be exported and its stored navigation would carry them (`specs/141`
+    /// §2.6 item 6, the red-team review of #1405). A private page, which no sink takes, may name them under `all`.
+    pub fn navigation_topics(&self, slug: &str, side: &Value, strip: bool) -> Vec<(String, String)> {
+        self.navigation_topics_bound(slug, side, strip).into_iter().map(|(s, t, _)| (s, t)).collect()
+    }
+
+    /// [`Library::navigation_topics`] with the origin record id each title and slug were read with, from the same read of its record
+    /// (`specs/141` §10 item 3): a page that copies them is bound to that origin, not to one read again later.
+    pub fn navigation_topics_bound(&self, slug: &str, side: &Value, strip: bool) -> Vec<(String, String, Option<String>)> {
+        let hide = strip || !self.topic_is_private(side);
+        self.topic_sides()
+            .into_iter()
+            .filter(|(s, v)| s != slug && !(hide && self.title_is_private(v)))
+            .map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string(), v[crate::topic_origin::SIDE_KEY].as_str().map(String::from)))
+            .collect()
+    }
+
+    /// Whether the title and slug of the topic `side` may repeat private text: its origin label (`specs/141` §10) carries a mark, it
+    /// follows private research, or its page's stored label carries `library_private`. An origin that cannot be resolved is every mark.
+    pub fn title_is_private(&self, side: &Value) -> bool {
+        !self.origin_label(side).is_empty() || self.topic_is_private(side) || side["label"]["marks"].as_array().is_some_and(|m| m.iter().any(|x| x == crate::label::Mark::LibraryPrivate.as_str()))
+    }
+
+    /// The origin label of the topic `side` for one use (`specs/141` §10 items 2 and 3): resolved from the origin record the record names,
+    /// with any new mark written back. A record that names none is every mark.
+    pub fn origin_label(&self, side: &Value) -> Label {
+        crate::topic_origin::resolve(self, self.workspace(), side[crate::topic_origin::SIDE_KEY].as_str())
+    }
+
+    /// Does a model given a topic page's brief here have private material kept from it? `deny` always; `allow` unless the route is known
+    /// to be of the host's own family ([`Library::with_route_foreign`]); `all` never.
+    pub fn strips(&self) -> bool {
+        match self.private_to_models {
+            delphi_adapter::config::PrivateToModels::All => false,
+            delphi_adapter::config::PrivateToModels::Deny => true,
+            delphi_adapter::config::PrivateToModels::Allow => self.route_foreign != Some(false),
+        }
+    }
+
+    /// Give a topic made before origins were recorded (`specs/141` §10 item 1) its origin record: the research records it follows, each
+    /// read now, and, when its title is a writer's, as a floor no relabel lowers, the marks its page's stored label holds (that title
+    /// may repeat them; with no stored label, every mark). A topic that has one is left as it is.
+    pub fn ensure_origin(&self, slug: &str) -> Result<(), String> {
+        let Some(side) = self.topic_side(slug) else { return Ok(()) };
+        if side[crate::topic_origin::SIDE_KEY].is_string() {
+            return Ok(());
+        }
+        let key = crate::topic_origin::key_of(&side);
+        let _g = crate::topic_origin::lock(self, &key)?;
+        let Some(mut side) = self.topic_side(slug) else { return Ok(()) };
+        if self.attach_origin(slug, &mut side)? {
+            self.write_topic_side(slug, &side)?;
+        }
+        Ok(())
+    }
+
+    /// [`Library::ensure_origin`] on a sidecar value (`slug` is its file's name): gives it an origin record if it names none. The caller
+    /// holds the topic's lock and writes the sidecar. Returns whether it changed. Its captured label is what the topic's history shows:
+    /// a writer's title keeps its page's stored label (with none, every mark); a topic made from research whose history names no record
+    /// is every mark.
+    pub(crate) fn attach_origin(&self, slug: &str, side: &mut Value) -> Result<bool, String> {
+        if side[crate::topic_origin::SIDE_KEY].is_string() {
+            return Ok(false);
+        }
+        let key = crate::topic_origin::key_of(side);
+        let key = if key == "_" { slug.to_string() } else { key };
+        let mut items: Vec<String> = side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|id| format!("research/topics/{id}")).collect();
+        if let Some(id) = side["origin"]["topic_id"].as_str() {
+            let it = format!("research/topics/{id}");
+            if !items.contains(&it) {
+                items.push(it);
+            }
+        }
+        let unknown = side["origin"]["kind"] == "research" && items.is_empty();
+        let captured = if unknown {
+            Label::every(crate::topic_origin::NO_ORIGIN)
+        } else if side["title_source"] == TitleSource::Writer.as_str() {
+            Label::from_stored_marks(&side["label"]).unwrap_or_else(|| Label::every(crate::topic_origin::NO_ORIGIN))
+        } else {
+            Label::none()
+        };
+        let (t, q) = (side["title"].as_str().unwrap_or("").to_string(), side["query"].as_str().unwrap_or("").to_string());
+        let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &t, slug, query: &q, items: &items, captured: &captured, deps: &[], slug_from: None, now: side["created"].as_u64().unwrap_or(0), ws: self.workspace() })?;
+        side[crate::topic_origin::TOPIC_KEY] = json!(key);
+        side[crate::topic_origin::SIDE_KEY] = json!(id);
+        Ok(true)
+    }
+
+    /// A rebuild from a new origin (`specs/141` §11 items 5 and 6): when a topic's title comes from the research it follows and the
+    /// research record now gives a different title or question, the topic takes them from one read of the record, with the label taken
+    /// in that read. The complete new origin record is written first: its items are the records followed; the old record is a
+    /// dependency when any old text is kept (the question, or the title), and `slug_from` when the slug is kept (a topic with a writer's
+    /// page keeps its slug for good, `specs/139` §2.4 item 4, or the new slug is taken). Then one atomic write of the topic's record sets
+    /// the title, slug, question and origin record id together; a failure before it leaves the old title with the old origin. The page
+    /// as rendered stays bound to the origin it was rendered under until it is rebuilt. Returns the slug, which may be new, and whether
+    /// a new origin was made. An operator's or a writer's title is not derived again. Called before [`Library::topic_rebuild`].
+    pub fn topic_reorigin(&self, slug: &str, now: u64) -> Result<(String, bool), String> {
+        self.ensure_origin(slug)?;
+        let side = self.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+        let key = crate::topic_origin::key_of(&side);
+        let _g = crate::topic_origin::lock(self, &key)?;
+        let side = self.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+        let Some(old) = side[crate::topic_origin::SIDE_KEY].as_str().map(String::from) else { return Ok((slug.to_string(), false)) };
+        let Some(ws) = self.workspace() else { return Ok((slug.to_string(), false)) };
+        let source = match side["title_source"].as_str() {
+            Some(s) => s,
+            None if side["origin"]["kind"] == "operator" => TitleSource::Operator.as_str(),
+            None => TitleSource::Question.as_str(),
+        };
+        if ![TitleSource::Question, TitleSource::Subject, TitleSource::Derived].iter().any(|t| t.as_str() == source) {
+            return Ok((slug.to_string(), false));
+        }
+        let ids: Vec<String> = side["research_topics"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+        // One read of each record: the text and its label come from it.
+        let snap: Vec<(crate::research_record::Topic, Value)> = ids.iter().filter_map(|id| crate::research_record::find(ws, id).and_then(|t| t.read().ok().map(|r| (t, r)))).collect();
+        if snap.len() != ids.len() {
+            return Ok((slug.to_string(), false));
+        }
+        let Some((t, rec)) = snap.first() else { return Ok((slug.to_string(), false)) };
+        let Some(q) = rec["question"].as_str().map(String::from) else { return Ok((slug.to_string(), false)) };
+        let (title, src) = research_title(&q, rec["subject"].as_str(), &research_headings(t));
+        let (title, query) = (clip_title(&title), clip_title(&q));
+        let (old_title, old_query) = (side["title"].as_str().unwrap_or(slug).to_string(), side["query"].as_str().unwrap_or("").to_string());
+        if title == old_title && query == old_query {
+            return Ok((slug.to_string(), false));
+        }
+        #[cfg(test)]
+        origin_tests::after_read();
+        let mut captured = Label::none();
+        let mut items: Vec<String> = Vec::new();
+        for (t, r) in &snap {
+            let item = format!("research/topics/{}", t.id);
+            captured = captured.join(&crate::topic_origin::research_label(&item, r));
+            items.push(item);
+        }
+        let to = slug_for(&title);
+        let keeps = self.topic_has_writers_page(slug, &side) || to == slug || self.topic_side_path(&to).exists() || self.alias_owner(&to).is_some();
+        let kept_text = query == old_query || title == old_title;
+        let deps: Vec<String> = if kept_text && !keeps { vec![old.clone()] } else { Vec::new() };
+        let final_slug = if keeps { slug.to_string() } else { to };
+        let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &title, slug: &final_slug, query: &query, items: &items, captured: &captured, deps: &deps, slug_from: keeps.then_some(old.as_str()), now, ws: Some(ws) })?;
+        let page_origin = side[crate::topic_origin::PAGE_KEY].as_str().map(String::from).unwrap_or_else(|| old.clone());
+        let final_slug = if keeps {
+            // The slug stays: one write of the record at it.
+            let mut side = side.clone();
+            side["title"] = json!(title);
+            side["title_source"] = json!(src.as_str());
+            side["query"] = json!(query);
+            side[crate::topic_origin::SIDE_KEY] = json!(id);
+            if self.topic_file(slug).is_file() {
+                side[crate::topic_origin::PAGE_KEY] = json!(page_origin);
+            }
+            #[cfg(test)]
+            origin_tests::publish_may_fail()?;
+            self.write_topic_side(slug, &side)?;
+            slug.to_string()
+        } else {
+            let publish = Publish { query: query.clone(), origin: id.clone(), page_origin: Some(page_origin) };
+            self.topic_set_title(slug, &title, src, Some(&publish))?.slug
+        };
+        self.log("topic_reorigined", json!({"slug": slug, "new_slug": final_slug, "origin_record": id}));
+        Ok((final_slug, true))
+    }
+
+    /// Whether the stored page of `side` may hold private text: its label, computed now from everything in its material, carries
+    /// `library_private` (a label that cannot be computed carries every mark), or its topic follows private research. A page that
+    /// does is not given to a validator when the models are not given private text.
+    pub fn page_holds_private(&self, side: &Value) -> bool {
+        self.title_is_private(side) || crate::label::Labeller::new(Some(self), self.workspace()).page(side).0.has(crate::label::Mark::LibraryPrivate)
+    }
+
+    /// Take from `g` what `[library] private_to_models` keeps from a written page's writer when it is not `all` (`specs/141` §2.6 item 6):
+    /// a claim resting on a private source, a private source, and the records whose labels are `labels`.
+    pub fn strip_private(&self, g: &mut Gathered, labels: &BTreeSet<String>) {
+        g.claims.retain(|c| !self.rests_on_private(c));
+        g.sources.retain(|(_, m, _)| !is_private(m));
+        g.records.retain(|r| !labels.contains(&r.label));
+        let ids: BTreeSet<&str> = g.claims.iter().filter_map(|c| c["id"].as_str()).collect();
+        g.contradicting.retain(|id| ids.contains(id.as_str()) || self.claim(id).is_some_and(|c| !self.rests_on_private(&c)));
+    }
+
     /// The writer's material for a topic page (`specs/139` §2.3 item 3): the seed's spans as records, in seed order, then the records of
     /// `gathered` the seed does not hold (one label is one passage), and the live claims among the seed's spans beside `gathered`'s.
     pub fn expansion_material(&self, seed: &crate::topic_seed::Seed, gathered: Gathered) -> Gathered {
@@ -1377,7 +1859,7 @@ impl Library {
         let mut records = seed.citable_records();
         for id in seed.answer_claims() {
             if !g.claims.iter().any(|c| c["id"] == id.as_str()) {
-                g.claims.extend(self.claim(&id).filter(|c| live(c) && !self.rests_on_private(c)));
+                g.claims.extend(self.claim(&id).filter(live));
             }
         }
         // `specs/139` §10 item 2: an outline seed's sources are the writer's passages. Each that the gather did not bring is given as
@@ -1515,7 +1997,7 @@ impl Library {
                 all.push(r.clone());
             }
         }
-        Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: all, topic_slugs: self.topic_slugs.clone(), text_cache: self.text_cache, preview: self.preview.clone(), fixed_now: self.fixed_now.clone(), workspace: self.workspace.clone(), quiet: self.quiet, writer_pack: Default::default() }
+        Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: all, topic_slugs: self.topic_slugs.clone(), text_cache: self.text_cache, preview: self.preview.clone(), fixed_now: self.fixed_now.clone(), workspace: self.workspace.clone(), quiet: self.quiet, writer_pack: Default::default(), private_to_models: self.private_to_models, route_foreign: self.route_foreign }
     }
 
     /// A failure keeps the seed (`specs/139` §2.3 item 5): the writer errored, its page failed the check, or `per_day`, the share or a gate
@@ -1570,7 +2052,7 @@ impl Library {
             return Err(CANCELLED.into());
         }
         // The bibliography resolves the seed's spans as records, and names the sources read that gave no span.
-        let lib = Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: r.seed.records(), topic_slugs: None, text_cache: self.text_cache, preview: None, fixed_now: None, workspace: self.workspace.clone(), quiet: self.quiet, writer_pack: Default::default() };
+        let lib = Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: r.seed.records(), topic_slugs: None, text_cache: self.text_cache, preview: None, fixed_now: None, workspace: self.workspace.clone(), quiet: self.quiet, writer_pack: Default::default(), private_to_models: self.private_to_models, route_foreign: self.route_foreign };
         let mut cited: Vec<Cite> = Vec::new();
         for c in markers(&page.body).into_iter().chain(r.seed.named_sources.iter().map(|id| Cite { id: id.clone(), source: true, shown: None })) {
             if !cited.iter().any(|x| x.label() == c.label()) {
@@ -1651,6 +2133,18 @@ impl Library {
     #[allow(clippy::too_many_arguments)]
     fn topic_store(&self, slug: &str, old: Value, g: &Gathered, c: CheckedPage, proposal: Option<&page_meta::Proposal>, now: u64, settings: &PagesConfig, gaps: &[String], seed: Option<(&crate::topic_seed::Seed, &[Value])>, built_with: Option<Value>) -> Result<TopicEntry, String> {
         self.ensure().map_err(|e| e.to_string())?;
+        // `specs/141` §10 item 3: the page is published under the topic's lock, and only under the origin it was built for: a rebuild from
+        // a new origin that published meanwhile wins, and this page, made under the old title, is not stored over it.
+        let _g = crate::topic_origin::lock(self, &crate::topic_origin::key_of(&old))?;
+        #[cfg(test)]
+        origin_tests::store_locked();
+        match self.topic_side(slug) {
+            Some(now_side) if now_side[crate::topic_origin::SIDE_KEY] != old[crate::topic_origin::SIDE_KEY] => {
+                return Err("the topic's origin changed while its page was built; it is not stored, and the next build uses the new origin".into());
+            }
+            Some(_) => {}
+            None => return Err(format!("the topic `{slug}` was renamed or removed while its page was built; it is not stored")),
+        }
         let mut md = format!("{}\n", page_meta::extract(&c.page.markdown).0);
         // The open questions are the daemon's, from the research record, put just above the bibliography: the writer's text and the
         // validator never saw them, and they cite nothing.
@@ -1692,7 +2186,13 @@ impl Library {
         // The writer's title, at the topic's first written page and only when code accepts it against the question and the seed's
         // headings (`specs/139` §2.4 items 2 and 3). The page keeps its slug: it now has one.
         let written = seed.is_none() && c.verdict.outcome != Outcome::ClaimsOnly;
-        let writer_title = match proposal.and_then(|p| p.title.as_deref()).filter(|_| written && may_take_title(&old)) {
+        // `specs/141` §2.6 item 6 (the red-team review of #1405): a title the writer proposes is refused when its brief held anything
+        // private, because it could repeat that text and would then reach other pages' `TOPICS`, hatnote and "See also".
+        let private_brief = !g.private_labels.is_empty() || g.claims.iter().any(|c| self.rests_on_private(c)) || g.sources.iter().any(|(_, m, _)| is_private(m)) || self.title_is_private(&old);
+        if private_brief && proposal.is_some_and(|p| p.title.is_some()) {
+            self.log("topic_title_refused", json!({"slug": slug, "reason": "the brief held private material"}));
+        }
+        let writer_title = match proposal.and_then(|p| p.title.as_deref()).filter(|_| written && may_take_title(&old) && !private_brief) {
             Some(t) => match accept_title(t, old["query"].as_str().unwrap_or(slug), &headings_of(old_body.as_deref().unwrap_or(""))) {
                 Ok(t) => Some(t),
                 Err(why) => {
@@ -1735,6 +2235,29 @@ impl Library {
         side["change"] = json!(change);
         side["outcome"] = json!(c.verdict.outcome.as_str());
         if let Some(t) = &writer_title {
+            // `specs/141` §11 items 1, 2 and 5: the writer's title is made from the brief the writer received, so its origin record holds
+            // every item of that brief with the labels captured when the brief was built (`g.brief_label`), never read again later; the
+            // other topics' titles the writer was shown, by the origin records they were read with; and the old record as `slug_from`
+            // (the slug and the question are kept). It is written before the topic's record, which names it in the same write as the
+            // title.
+            let old_id = old[crate::topic_origin::SIDE_KEY].as_str().map(String::from);
+            let items = crate::topic_origin::brief_items(g);
+            let mut captured = g.brief_label.clone();
+            let mut deps: Vec<String> = Vec::new();
+            for (_, o) in &g.nav_origins {
+                match o {
+                    Some(o) => deps.push(o.clone()),
+                    None => captured = captured.join(&Label::every(crate::topic_origin::NO_ORIGIN)),
+                }
+            }
+            if old_id.is_none() {
+                captured = captured.join(&Label::every(crate::topic_origin::NO_ORIGIN));
+            }
+            let key = crate::topic_origin::key_of(&old);
+            let q = old["query"].as_str().unwrap_or("").to_string();
+            let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: t, slug, query: &q, items: &items, captured: &captured, deps: &deps, slug_from: old_id.as_deref(), now, ws: self.workspace() })?;
+            side[crate::topic_origin::SIDE_KEY] = json!(id);
+            side[crate::topic_origin::TOPIC_KEY] = json!(key);
             side["title"] = json!(t);
             side["title_source"] = json!(TitleSource::Writer.as_str());
         }
@@ -1779,6 +2302,34 @@ impl Library {
         side["volatility"] = json!(meta.volatility.as_str());
         side["ttl_reason"] = json!(meta.reason);
         side["links"] = json!(links.iter().filter_map(|(_, t)| t.strip_prefix("page:").map(String::from)).collect::<Vec<_>>());
+        // `specs/141` §10 item 4: the page is rendered under its topic's current origin, and the titles and slugs of the topics it links to
+        // (hatnote, "See also", `page:` links) are copies bound to theirs: the page's label joins them. A link that names no topic now
+        // is every mark.
+        if let Some(o) = side.as_object_mut() {
+            o.remove(crate::topic_origin::PAGE_KEY);
+        }
+        // One binding for each other topic whose title the page may copy, by its slug: `{"slug", "origin"}` (the red-team reads t_0162,
+        // t_0163 of 141-E2: a binding is matched to its title, never counted).
+        let mut linked: Vec<Value> = Vec::new();
+        for l in side["links"].as_array().cloned().unwrap_or_default().iter().filter_map(Value::as_str) {
+            if l == slug {
+                continue;
+            }
+            // The origin the writer was shown the topic's title under, when it was; else the topic's origin now.
+            let shown = g.nav_origins.iter().find(|(s, _)| s == l).map(|(_, o)| o.clone());
+            let id = match shown {
+                Some(o) => o,
+                None => self.topic_resolve(l).and_then(|s| self.topic_side(&s)).and_then(|v| v[crate::topic_origin::SIDE_KEY].as_str().map(String::from)),
+            };
+            linked.push(json!({"slug": l, "origin": id}));
+        }
+        // Every title the hatnote and "See also" may copy, linked or not.
+        for (s, o) in &g.nav_origins {
+            linked.push(json!({"slug": s, "origin": o}));
+        }
+        side[crate::topic_origin::LINKS_KEY] = json!(linked);
+        // The topics whose titles the writer was shown, linked or not: each must have its binding (§10 item 4).
+        side[crate::topic_origin::SHOWN_KEY] = json!(g.nav_origins.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>());
         let parts = sections_json(page_meta::strip(&md));
         for k in ["key_terms", "start_here", "see_also"] {
             side[k] = parts[k].clone();
@@ -2882,6 +3433,9 @@ mod expand_tests {
 #[cfg(test)]
 #[path = "library_topics_evidence_tests.rs"]
 mod evidence_tests;
+#[cfg(test)]
+#[path = "library_topics_origin_tests.rs"]
+mod origin_tests;
 
 #[cfg(test)]
 #[path = "library_topics_outline_tests.rs"]
