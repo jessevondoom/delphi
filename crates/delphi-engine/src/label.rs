@@ -752,6 +752,14 @@ impl<'a> Labeller<'a> {
             };
             let line = format!("origin {}={}", id.unwrap_or("-"), origin.column());
             facts.insert(format!("origin {}", id.unwrap_or("-")), Facts { label: origin, line });
+            // A page that names other topics but holds no binding for them, or a binding that is not of its form: every mark (the
+            // red-team read t_0148 of 141-E2).
+            let links_named = side["links"].as_array().is_some_and(|a| a.iter().any(|l| l.as_str().is_some_and(|l| Some(l) != side["slug"].as_str())));
+            let bad_page = !side[crate::topic_origin::PAGE_KEY].is_null() && !side[crate::topic_origin::PAGE_KEY].is_string();
+            let bad_links = (!side[crate::topic_origin::LINKS_KEY].is_null() || links_named) && !side[crate::topic_origin::LINKS_KEY].is_array();
+            if bad_page || bad_links {
+                facts.insert("bound origins".into(), Facts { label: Label::every(crate::topic_origin::NO_ORIGIN), line: "bound origins=unreadable".into() });
+            }
             // The page as rendered under an earlier origin, and the topics it links to by title: each by the record it was bound to.
             let more = side[crate::topic_origin::PAGE_KEY].as_str().map(Value::from).into_iter().chain(side[crate::topic_origin::LINKS_KEY].as_array().cloned().unwrap_or_default());
             for v in more {

@@ -12,14 +12,14 @@ Built 2026-12-17 on branch `build/141-f` (from `origin/main`). Draft PR; not mer
 - **`[library] private_to_models`** gains `all`, the shipped default (no `[library]` table means `all`); `deny` and `allow` keep their older behaviour. Parser `de_private_to_models`, typed as `PrivateToModels`. Schema, `config.example.toml`, `docs/reference/config.md` updated.
 - **`check_for_seat`** takes the mode and no longer refuses under `all`.
 - **The lift (§2.6)**: `library_topics.rs`, `topic_gather.rs`, `topic_seed.rs` and `research_index.rs` carry private and internal research. The seed and the gather always hold it; a written page's writer is stripped of it unless the mode is `all` (under `deny` and `allow` the check scope is external). The seed page keeps it.
-- **Index**: private topic records, their answers and claims resting on private sources are listed under `research/internal/`, excluded from every ordinary search unless `SearchOpts.include_internal` (set only by the topic gather).
+- **Index**: private topic records, their answers and claims resting on private sources are listed under `research/internal/`, excluded from every ordinary search unless `SearchOpts.include_internal`, which two callers set: the topic gather, and a seat's start retrieval (`retrieval.rs`) when the workspace's config says `all` (or has no config, the default); a session handed such a row is marked for it (`shared_research::marks_of`).
 - **Lines**: `init`, `research setup` and `handling status` print the plain line naming `deny`; `status` shows the value (and `private_to_models` in `--json`); `kb health` (text mode) prints the pages line when the mode is not `all`.
-- **Tests**: AC-11, AC-12, AC-13 (`label::tests`), AC-18 `handling_cmd::tests::setup_and_status_say_what_private_to_models_is`, config and egress tests; six existing tests updated for the lift.
+- **Tests**: AC-11, AC-12, AC-13 (`label::tests`), AC-18 `handling_cmd::tests::setup_and_status_say_what_private_to_models_is` and `crates/delphi/tests/private_to_models_lines.rs` `setup_and_status_print_what_private_to_models_is_on_stdout`, config and egress tests; six existing tests updated for the lift.
 
 ## Ambiguities met
 
 1. Under `allow` the writer's family is unknown at page-build time, so pages are built as under `deny`.
-2. "Filed apart" is the `research/internal/` prefix; a session is never handed such a row, so it is never marked for one. Conservative.
+2. "Filed apart" is the `research/internal/` prefix; a session is handed such a row only under `all` and is then marked for it.
 3. Evidence packs and `merge_packs` stay withheld for private runs.
 4. Library-private source excerpts and outline rows stay out of the seed.
 5. No council-seat caller of `check_for_seat` exists on main; AC-11's seat part is tested at `check_for_seat`.
@@ -129,3 +129,14 @@ Built against `specs/141` §10 (approved, revision 1e), which replaces the per-p
 2. The research record's own `private` flag has no lowering path in production (only a raise); the epoch counts handling-trait removals and topic relabels. A test that lowers a research record by editing it does not advance the epoch.
 3. The captured brief label is read when the brief is built (after gathering), joined with `brief_private` classified when the material was read; a record's label is its handling traits, which have no content version.
 4. A writer's title is still refused when the brief is private at publish time (slice F's earlier rule); one accepted after an item was lowered keeps the captured mark.
+
+### 141-E2 red-team round 1 (t_0147, t_0148, t_0151, t_0153) and what changed
+
+- Every lowering (a handling trait removed, a topic relabelled) advances its epoch before and after the lowered state is written; an epoch file that exists and cannot be read fails closed (every mark for a resolution, nothing lowered for a writer).
+- A topic page rebuild reads the epoch before its material's text is read (`Gathered.read_epoch`); if any lowering happened by the time the brief's labels are read, the brief is every mark.
+- A new slug is published with a no-clobber hard link (`write_topic_side_new`), shared by first-time creators and slug-changing renames; a creator that loses follows the record there.
+- Leaf locks live in `topic-origins/leaf-locks/`, apart from topic locks; a malformed `deps` or `slug_from` makes the record corrupt (every mark).
+- Replay re-checks the logged provenance after the material is gathered, right before the validator; the log's origin records must include the draft's own title origin.
+- A topic page that names other topics with no binding, or holds a malformed binding, is every mark.
+- Tests: E2-1 checks the passage reached the writer and moves the reorigin change to after the read and before the record; E2-2 resolves the two-item origin and counts the restart; E2-3 asserts the refusal reason and an eligible control; E2-5 checks each failure on its own fixture with no destination published, both writers inside the write at once with exact peer origin ids, and both creators at the hook.
+- Not changed: a seat's start retrieval treats a missing config as `all` (the shipped default; a daemon with no config runs `all` too).

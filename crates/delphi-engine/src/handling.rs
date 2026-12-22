@@ -367,8 +367,12 @@ impl Handling {
         if !f(&mut rec)? {
             return Ok(false);
         }
-        // `specs/141` §11 item 3: a trait removed is a lowering, and every lowering advances the lowering epoch.
+        // `specs/141` §11 item 3: a trait removed is a lowering, and every lowering advances the lowering epoch, before the lowered
+        // record is written and again after, so a reader that saw any part of it starts over.
         let lowered = !before.is_subset(&set_of_record(&rec));
+        if lowered {
+            advance_lowering_epoch(&store.dir)?;
+        }
         let empty = rec["traits"].as_array().is_none_or(|a| a.is_empty()) && rec["cleared"].as_array().is_none_or(|a| a.is_empty()) && rec["may_rest_on"].as_array().is_none_or(|a| a.is_empty()) && rec["says"].as_array().is_none_or(|a| a.is_empty());
         if empty {
             items.remove(item);
@@ -675,16 +679,27 @@ pub fn item_in_ws(ws_dir: &Path, path: &Path) -> Option<String> {
 const LOWERING_EPOCH: &str = "lowering-epoch";
 
 /// The lowering epoch of the handling store in `store_dir` ([`dir`] for a workspace, [`library_dir`] for the library): it advances
-/// whenever a trait is removed from an item, and never when one is added. 0 when none was ever removed.
-pub fn lowering_epoch(store_dir: &Path) -> u64 {
-    std::fs::read_to_string(store_dir.join(LOWERING_EPOCH)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+/// whenever a trait is removed from an item, and never when one is added. 0 when none was ever removed; `None` when its file exists and
+/// cannot be read as a number (a reader fails closed).
+pub fn lowering_epoch(store_dir: &Path) -> Option<u64> {
+    read_epoch_file(&store_dir.join(LOWERING_EPOCH))
+}
+
+/// An epoch file: 0 when it does not exist, `None` when it exists and is not a number.
+pub fn read_epoch_file(p: &Path) -> Option<u64> {
+    match std::fs::read_to_string(p) {
+        Ok(s) => s.trim().parse().ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(0),
+        Err(_) => None,
+    }
 }
 
 fn advance_lowering_epoch(store_dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(store_dir).map_err(|e| e.to_string())?;
     let p = store_dir.join(LOWERING_EPOCH);
     let tmp = store_dir.join(format!("{LOWERING_EPOCH}.tmp-{}", std::process::id()));
-    std::fs::write(&tmp, (lowering_epoch(store_dir) + 1).to_string()).map_err(|e| e.to_string())?;
+    let n = lowering_epoch(store_dir).ok_or("the lowering epoch cannot be read; nothing is lowered")? + 1;
+    std::fs::write(&tmp, n.to_string()).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
 }
 

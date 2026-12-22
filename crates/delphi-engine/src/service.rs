@@ -10006,6 +10006,8 @@ mod tests {
         let conn = rusqlite::Connection::open(ws_dir.join("local/state.db")).unwrap();
         let indexed: i64 = conn.query_row("SELECT COUNT(*) FROM kb_documents WHERE rel_path LIKE ?1 AND rel_path NOT LIKE 'research/internal/%'", [format!("%{hidden}%")], |r| r.get(0)).unwrap();
         assert_eq!(indexed, 0, "the private claim is in the index only under research/internal/ (specs/141 §2.6 item 3)");
+        let filed_apart: i64 = conn.query_row("SELECT COUNT(*) FROM kb_documents WHERE rel_path LIKE ?1 AND rel_path LIKE 'research/internal/%'", [format!("%{hidden}%")], |r| r.get(0)).unwrap();
+        assert_eq!(filed_apart, 1, "and it is there, filed apart (not merely left out of the index)");
         let kept_rows: i64 = conn.query_row("SELECT COUNT(*) FROM kb_documents WHERE zone = 'research' AND rel_path LIKE ?1", [format!("%{kept}%")], |r| r.get(0)).unwrap();
         assert_eq!(kept_rows, 1, "the kept claim is");
         // `use: verify` serves only checked text of a ratified or empirical tier: nothing of the zone.

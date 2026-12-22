@@ -543,11 +543,18 @@ impl Engine {
         let (slug, _) = lib.topic_reorigin(slug, now.max(0) as u64)?;
         let slug = slug.as_str();
         let side = lib.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
+        // `specs/141` §11 item 1: the lowering epoch before the material's text is read; the brief's labels are taken with it only if no
+        // lowering happened since.
+        let read_epoch = crate::topic_origin::epoch(&lib, Some(&self.ws.dir));
         let gathered = self.topic_material(&side).await;
         let seed = self.topic_seed(&side).await;
         // The writer expands the seed (`specs/139` §2.3): its spans are material as much as what the search gathered.
         *material = !gathered.is_empty() || !seed.is_empty();
-        let gathered = lib.expansion_material(&seed, gathered);
+        let mut gathered = lib.expansion_material(&seed, gathered);
+        gathered.read_epoch = read_epoch;
+        if read_epoch.is_none() {
+            gathered.read_epoch = Some((u64::MAX, u64::MAX, u64::MAX));
+        }
         // The page check resolves `[s-kb-...]` and `[f-...]` against these records (the seed's spans and the gathered) and nothing else.
         let gaps = lib.topic_gaps(&side, &self.ws.dir);
         // A `page:` link may name a topic by an old slug: it resolves through the topic's aliases.
@@ -633,6 +640,13 @@ impl Engine {
             let others = lib.navigation_topics(&slug, &side, strip);
             let (hatnote, see_also) = crate::library::topics::navigation(&slug, title, &others);
             let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote, see_also };
+            // `specs/141` §11 item 4: the logged provenance is judged again here, after the material was gathered, just before the
+            // validator is called.
+            if let Err(why) = lib.replay_target(d, strip) {
+                row["skipped"] = json!(why);
+                skipped.push(row);
+                continue;
+            }
             let r = page_lib.replay_topic_draft(title, d["draft"].as_str().unwrap_or(""), &validator, &ledger, &t).await;
             row["slug"] = json!(slug);
             for (k, v) in r.to_json().as_object().into_iter().flatten() {

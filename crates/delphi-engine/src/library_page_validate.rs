@@ -1558,6 +1558,9 @@ impl Library {
             let Some(origins) = d["origin_records"].as_array() else {
                 return refused("the log does not name the origin records of the draft's brief");
             };
+            if !origins.iter().any(|o| *o == d["origin_record"]) {
+                return refused("the log's origin records do not include the draft's own title's origin");
+            }
             if d["brief_label"].is_null() {
                 return refused("the log holds no labels taken with the draft's brief");
             }

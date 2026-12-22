@@ -148,17 +148,24 @@ pub fn key_of(side: &Value) -> String {
 // ---- the lowering epoch (§11 item 3) -----------------------------------------------------------------------------------------------
 
 /// The lowering epoch: it advances on every lowering, an item's mark lowered (the library's and the workspace's handling records) or a
-/// topic relabelled, and never on a raise. A resolution reads it before and after, and starts again if it moved.
-pub fn epoch(lib: &Library, ws: Option<&Path>) -> (u64, u64, u64) {
-    let read = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
-    (read(dir(lib).join(EPOCH_FILE)), crate::handling::lowering_epoch(&lib.root().join("handling")), ws.map(|w| crate::handling::lowering_epoch(&crate::handling::dir(w))).unwrap_or(0))
+/// topic relabelled, and never on a raise; each lowering advances it before and again after the lowered state is written, so a reader
+/// that saw any part of a lowering sees a different epoch. A resolution reads it before and after, and starts again if it moved.
+/// `None`: one of its files exists and cannot be read as a number (the caller fails closed).
+pub fn epoch(lib: &Library, ws: Option<&Path>) -> Option<(u64, u64, u64)> {
+    let own = crate::handling::read_epoch_file(&dir(lib).join(EPOCH_FILE))?;
+    let library = crate::handling::lowering_epoch(&lib.root().join("handling"))?;
+    let workspace = match ws {
+        Some(w) => crate::handling::lowering_epoch(&crate::handling::dir(w))?,
+        None => 0,
+    };
+    Some((own, library, workspace))
 }
 
 fn advance_epoch(lib: &Library) -> Result<(), String> {
     std::fs::create_dir_all(dir(lib)).map_err(|e| e.to_string())?;
     let _g = leaf_lock(lib, EPOCH_FILE)?;
     let p = dir(lib).join(EPOCH_FILE);
-    let n = std::fs::read_to_string(&p).ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0) + 1;
+    let n = crate::handling::read_epoch_file(&p).ok_or("the lowering epoch cannot be read")? + 1;
     let tmp = p.with_extension(format!("tmp-{}", std::process::id()));
     std::fs::write(&tmp, n.to_string()).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
@@ -166,7 +173,8 @@ fn advance_epoch(lib: &Library) -> Result<(), String> {
 
 /// A short lock of one file under [`DIR`] (a record's write-back, the epoch): never held while another lock is taken.
 fn leaf_lock(lib: &Library, name: &str) -> Result<std::fs::File, String> {
-    let locks = dir(lib).join("locks");
+    // Apart from the topics' locks, so no topic key can name a leaf lock's file.
+    let locks = dir(lib).join("leaf-locks");
     std::fs::create_dir_all(&locks).map_err(|e| e.to_string())?;
     let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(locks.join(format!("leaf-{}.lock", clean_key(name)))).map_err(|e| e.to_string())?;
     #[cfg(unix)]
@@ -274,11 +282,16 @@ pub fn read(lib: &Library, id: &str) -> Option<OriginRecord> {
     if !v["floor"].is_null() {
         label = label.join(&Label::from_stored_marks(&v["floor"])?);
     }
+    // A dependency or a kept slug's record that is not a valid id is a corrupt record, never an edge left out.
     let deps = match &v["deps"] {
         Value::Null => Vec::new(),
-        d => d.as_array()?.iter().map(|x| x.as_str().map(String::from)).collect::<Option<Vec<_>>>()?,
+        d => d.as_array()?.iter().map(|x| x.as_str().filter(|i| valid_id(i)).map(String::from)).collect::<Option<Vec<_>>>()?,
     };
-    Some(OriginRecord { id: id.to_string(), topic_key: v[TOPIC_KEY].as_str().unwrap_or("_").to_string(), items, label, deps, slug_from: v["slug_from"].as_str().map(String::from), raw: v })
+    let slug_from = match &v["slug_from"] {
+        Value::Null => None,
+        s => Some(s.as_str().filter(|i| valid_id(i))?.to_string()),
+    };
+    Some(OriginRecord { id: id.to_string(), topic_key: v[TOPIC_KEY].as_str().unwrap_or("_").to_string(), items, label, deps, slug_from, raw: v })
 }
 
 fn write_atomic(path: &Path, v: &Value) -> Result<(), String> {
@@ -372,10 +385,10 @@ pub fn resolve(lib: &Library, ws: Option<&Path>, id: Option<&str>) -> Label {
 pub fn resolve_with(lib: &Library, ws: Option<&Path>, id: Option<&str>, during: Option<DuringRead<'_>>) -> Label {
     let Some(id) = id.filter(|i| valid_id(i)) else { return Label::every(NO_ORIGIN) };
     for _ in 0..TRIES {
-        let e0 = epoch(lib, ws);
+        let Some(e0) = epoch(lib, ws) else { return Label::every(NO_ORIGIN) };
         let mut unknown = false;
         let total = walk(lib, ws, id, during, &mut Vec::new(), &mut Vec::new(), &mut unknown);
-        if epoch(lib, ws) != e0 {
+        if epoch(lib, ws) != Some(e0) {
             continue;
         }
         if let Some(rec) = read(lib, id) {
@@ -423,7 +436,7 @@ fn walk(lib: &Library, ws: Option<&Path>, id: &str, during: Option<DuringRead<'_
 pub fn replay_label(lib: &Library, ws: Option<&Path>, stored: &Value, origins: &[Value], items: &[String]) -> Label {
     let Some(base) = Label::from_stored_marks(stored) else { return Label::every(NO_ORIGIN) };
     for _ in 0..TRIES {
-        let e0 = epoch(lib, ws);
+        let Some(e0) = epoch(lib, ws) else { return Label::every(NO_ORIGIN) };
         let mut total = base.clone();
         for o in origins {
             total = total.join(&match o.as_str() {
@@ -432,7 +445,7 @@ pub fn replay_label(lib: &Library, ws: Option<&Path>, stored: &Value, origins: &
             });
         }
         total = total.join(&items_label(lib, ws, items));
-        if epoch(lib, ws) == e0 {
+        if epoch(lib, ws) == Some(e0) {
             return total;
         }
     }
@@ -482,6 +495,8 @@ pub fn relabel_topic(lib: &Library, slug: &str, record: &str, drop: &[String]) -
     // The new record's items are read when it is made, so a mark an item still carries is back at once.
     let id = create(lib, &NewOrigin { topic_key: &rec.topic_key, title: &title, slug, query: &query, items: &rec.items, captured: &Label::none(), deps: &deps, slug_from, now, ws: lib.workspace() })?;
     side[SIDE_KEY] = json!(id);
+    // The epoch moves before the lowered record is published and again after it: a reader that saw either side of it starts over.
+    advance_epoch(lib)?;
     lib.write_topic_side(slug, &side)?;
     advance_epoch(lib)?;
     lib.log("topic_origin_relabelled", json!({"slug": slug, "from": record, "to": id, "dropped": drop}));

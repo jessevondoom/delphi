@@ -86,6 +86,9 @@ pub struct Gathered {
     /// The labels of a topic page's brief, taken as the brief was built (`specs/141` §11 item 1): kept with a writer's title and with a
     /// failed draft.
     pub brief_label: crate::label::Label,
+    /// The lowering epoch (`specs/141` §11 item 3) read before this material's text was read, when its gatherer took one: the brief's
+    /// labels are taken with it only if no lowering happened since.
+    pub read_epoch: Option<(u64, u64, u64)>,
 }
 
 /// The heading the writer's brief lists sources without citable text under (`specs/144` §2.1 item 2).

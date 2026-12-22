@@ -246,6 +246,9 @@ pub(crate) struct Publish {
     pub page_origin: Option<String>,
 }
 
+/// What [`Library::write_topic_side_new`] says when the slug already has a record.
+pub(crate) const TAKEN: &str = "the topic's slug was taken meanwhile";
+
 fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -856,6 +859,23 @@ impl Library {
         std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {}", path.display(), e))
     }
 
+    /// Write a topic's record at a slug that must not have one yet, in one step that never writes over another's (a temporary file
+    /// hard-linked into place): a first-time creator and a rename that moves a topic to a new slug both publish this way, so whichever
+    /// comes second finds the record there (`Err` with [`TAKEN`]) and is not lost (`specs/141` §11 item 6).
+    pub(crate) fn write_topic_side_new(&self, slug: &str, v: &Value) -> Result<(), String> {
+        self.ensure().map_err(|e| e.to_string())?;
+        let path = self.topic_side_path(slug);
+        let tmp = path.with_extension(format!("json.new-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')', ' '], ""));
+        std::fs::write(&tmp, serde_json::to_vec_pretty(v).unwrap_or_default()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        let linked = std::fs::hard_link(&tmp, &path);
+        let _ = std::fs::remove_file(&tmp);
+        match linked {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!("{TAKEN}: `{slug}`")),
+            Err(e) => Err(format!("{}: {}", path.display(), e)),
+        }
+    }
+
     /// Make a topic: its record, no page yet. A topic that already has `slug` is returned as it is (making it again changes
     /// nothing), except that a research topic named again is added to the ones it follows.
     pub fn topic_create(&self, title: &str, origin: Origin, now: u64) -> Result<TopicEntry, String> {
@@ -910,7 +930,12 @@ impl Library {
             let items: Vec<String> = research.iter().map(|id| format!("research/topics/{id}")).collect();
             let origin_id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &slug, title: &title, slug: &slug, query: &query, items: &items, captured, deps: &[], slug_from: None, now, ws })?;
             let side = json!({"kind": KIND, "status": "generated", "slug": slug, "title": title, "title_source": source.as_str(), "query": query, "origin": origin.to_json(), "research_topics": research, "created": now, "built": null, "version": 0, "material": [], "cited": [], crate::topic_origin::TOPIC_KEY: slug, crate::topic_origin::SIDE_KEY: origin_id});
-            self.write_topic_side(&slug, &side)?;
+            match self.write_topic_side_new(&slug, &side) {
+                Ok(()) => {}
+                // A topic moved to this slug by a rename meanwhile: follow it.
+                Err(e) if e.starts_with(TAKEN) => continue,
+                Err(e) => return Err(e),
+            }
             self.log("topic_created", json!({"slug": slug, "origin": origin.to_json()}));
             return Ok(self.topic_entry(&slug, &side, None));
         }
@@ -1033,7 +1058,12 @@ impl Library {
             #[cfg(test)]
             origin_tests::publish_may_fail()?;
         }
-        self.write_topic_side(&new_slug, &side)?;
+        if new_slug == slug {
+            self.write_topic_side(&new_slug, &side)?;
+        } else {
+            // A new slug is claimed without writing over a record a creator made there meanwhile.
+            self.write_topic_side_new(&new_slug, &side)?;
+        }
         // A seed page is code's: its frontmatter and its heading take the new slug and title. A writer's page is never re-slugged.
         let page = self.topic_file(slug);
         if let Ok(md) = std::fs::read_to_string(&page) {
@@ -1426,6 +1456,7 @@ impl Library {
         }
         // `specs/141` §10 item 3: the title, slug, question and origin record id are captured together, from one snapshot of the topic's
         // record under its lock, and the origin label is resolved for this use. A topic made before origins were recorded gets one first.
+        let read_epoch = r.gathered.read_epoch.or_else(|| crate::topic_origin::epoch(self, self.workspace()));
         self.ensure_origin(r.slug)?;
         let cap = crate::topic_origin::capture(self, r.slug)?;
         let side = cap.side.clone();
@@ -1497,6 +1528,11 @@ impl Library {
         // the brief; a later change of an item lowers nothing of a title or a failed draft made from it. `brief_private` was classified
         // when the material was read (the records of a private document among it).
         g.brief_label = crate::topic_origin::items_label(self, self.workspace(), &crate::topic_origin::brief_items(&g));
+        // The material's text was read under `read_epoch`: a lowering since (an item's mark taken off between that read and this one) may
+        // have lowered a label this read sees, so the brief is every mark. A caller that names no epoch is judged from this rebuild's start.
+        if crate::topic_origin::epoch(self, self.workspace()).is_none_or(|now| Some(now) != read_epoch) {
+            g.brief_label = g.brief_label.clone().join(&Label::every("(lowered while the brief's material was read)"));
+        }
         if g.brief_private {
             g.brief_label = g.brief_label.clone().join(&Label::none().with(crate::label::Mark::LibraryPrivate, "brief"));
         }
@@ -1680,6 +1716,8 @@ impl Library {
         if title == old_title && query == old_query {
             return Ok((slug.to_string(), false));
         }
+        #[cfg(test)]
+        origin_tests::after_read();
         let mut captured = Label::none();
         let mut items: Vec<String> = Vec::new();
         for (t, r) in &snap {
