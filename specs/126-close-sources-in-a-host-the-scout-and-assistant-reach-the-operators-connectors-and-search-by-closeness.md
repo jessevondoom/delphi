@@ -552,7 +552,7 @@ AC-A3-E3-1 runs in the sandbox CI job on each 6a backend (macOS on the macOS run
 
 ## 20. Amendment A3, erratum E4 (draft, 2026-12-22): what 6b's launch and program identity mean, and the 6a alias window
 
-**Status: draft, revision 1b** (answers red-team reads t_0131 and t_0132: no `RPATH`, `RUNPATH`, audit or filter tags in the chain, and every searched directory fixed, misses included; 6a requires governed directories owned by the operator's user, with no group or other write; the full loader chain, resolved by Delphi; 6a conditional on the profile refusing aliases; the no-sandbox route separated from a failed setup). This erratum answers the three gaps the build of A2-S3b (#1408, head `007e39326`) found in §19, and the red-team read `t_0130` on it. §19's rules stand. This section says what three of its phrases mean.
+**Status: draft, revision 1c** (answers red-team reads t_0131, t_0132 and t_0134: the executable is root-owned; only the standard glibc and musl loaders; the ownership check runs through `/`; no `RPATH`, `RUNPATH`, audit or filter tags in the chain, and every searched directory fixed, misses included; 6a requires governed directories owned by the operator's user, with no group or other write; the full loader chain, resolved by Delphi; 6a conditional on the profile refusing aliases; the no-sandbox route separated from a failed setup). This erratum answers the three gaps the build of A2-S3b (#1408, head `007e39326`) found in §19, and the red-team read `t_0130` on it. §19's rules stand. This section says what three of its phrases mean.
 
 ### 20.1 Rule 6b: "launches the opened file"
 
@@ -574,7 +574,8 @@ Under 6b, program identity covers everything the loader reads at startup, as wel
 
 - (i) **The executable is a native binary, not a script**, and it passes §19's checks: outside the worktree, outside every place the span can write, and not writable by the span.
 - (ii) **Every file in the startup chain is root-owned and not writable by the span, and so is every directory on its path.** The chain is:
-  - the program interpreter (`PT_INTERP`);
+  - **the executable itself**, so that no other user can change the bytes of the opened file before launch;
+  - the program interpreter (`PT_INTERP`). It must be the platform's standard loader at its standard path: the glibc loader (`ld-linux-*.so.*`) or the musl loader (`ld-musl-*.so.1`) under `/lib` or `/lib64`. Delphi models these two loaders' resolution. Any other interpreter, even a root-owned one, asks;
   - every library in the transitive `DT_NEEDED` closure, each resolved as the loader would resolve it, with symlinks followed, from `RPATH` or `RUNPATH`, the loader cache, and the default directories;
   - the loader's inputs: `/etc/ld.so.cache`, `/etc/ld.so.preload` (which must be absent or empty), and the files `/etc/ld.so.conf` includes.
 
@@ -596,7 +597,7 @@ If any of (i) to (iv) fails, or Delphi cannot resolve the chain with certainty, 
 6a builds its deny list, including the hard-link aliases of governed files, just before launch. An alias created after that check is not on the list. This rule says who could create one, and what each case means.
 
 - **6a needs proof that the sandbox profile blocks the alias.** A backend qualifies for 6a only when AC-A3-E4-3 passes on it in CI: the profile Delphi applies must refuse creating a new name for a governed file. That covers a hard link from every writable root kind the profile grants (the worktree, scratch, and the span's temporary directory), and a rename of a governed file out of its denied place. The link count is only a second check. It never establishes 6a by itself. If the test has not passed for the backend and profile in use, or Delphi cannot tell which profile is in use, the line goes to 6b.
-- **Outside Delphi's sandboxes, only the operator's own user can create one.** Giving a file a new name takes write permission on the directories that hold it, not on the file. So 6a also requires, at the scan, that every governed file and every directory from the worktree root down to it is owned by the operator's user and has no group or other write. If any of them fails, 6a does not qualify for that launch. Then the only principals outside a Delphi sandbox who could create the alias run as the operator's user: the operator, and host CLIs running unsandboxed. Both can already write the governed file directly, so this is residual (i), host parity.
+- **Outside Delphi's sandboxes, only the operator's own user can create one.** Giving a file a new name takes write permission on the directories that hold it, not on the file. So 6a also requires, at the scan, that every governed file and every directory from `/` down to it is owned by the operator's user or by root, and has no group or other write. A root-owned directory with the sticky bit, such as `/tmp`, also passes. The check runs through `/`, not only from the worktree root, so no other user can replace an ancestor of the worktree. If any of them fails, 6a does not qualify for that launch. Then the only principals outside a Delphi sandbox who could create the alias run as the operator's user: the operator, and host CLIs running unsandboxed. Both can already write the governed file directly, so this is residual (i), host parity.
 - **A governed file with more than one link fails the check.** If a governed file has more than one link when the deny list is built, 6a does not qualify for that launch, and the line goes to 6b.
 
 ### 20.4 Acceptance criteria (slice A2-S3b carries them)
@@ -608,13 +609,15 @@ If any of (i) to (iv) fails, or Delphi cannot resolve the chain with certainty, 
   - a binary whose program interpreter is span-writable;
   - a binary whose library sits in an acceptable root-owned directory but is a symlink to a span-writable file;
   - a binary with a transitive `DT_NEEDED` that does not resolve;
+  - a binary whose program interpreter is root-owned but not a standard loader;
+  - an executable writable by another user, a case kept separate from the pathname swap;
   - a non-empty `/etc/ld.so.preload`, simulated through a test-injected loader root;
   - any `RPATH` or `RUNPATH`;
   - an audit or filter tag;
   - a writable, empty default directory ahead of the trusted library, simulated through the same injected loader root.
 
   The fixtures are built in the test. A system read-and-print tool runs.
-- **AC-A3-E4-3** (`sandbox_refuses_governed_links`): a governed directory with group write, or owned by another user, sends the launch to 6b. Under the exact profile the dispatcher applies for 6a, for each writable root kind and each protected-inventory entry, `link()` from a governed file into that root is refused, and so is `rename()` of a governed file out of its place. The governed file's link count is unchanged. A launch with a governed file that already has a second link goes to 6b, and so does a launch on a backend or profile this test has not passed on.
+- **AC-A3-E4-3** (`sandbox_refuses_governed_links`): a governed directory with group write, or owned by another user, sends the launch to 6b, and so does a worktree ancestor owned by another user. Under the exact profile the dispatcher applies for 6a, for each writable root kind and each protected-inventory entry, `link()` from a governed file into that root is refused, and so is `rename()` of a governed file out of its place. The governed file's link count is unchanged. A launch with a governed file that already has a second link goes to 6b, and so does a launch on a backend or profile this test has not passed on.
 
 ### 20.5 Options considered
 
