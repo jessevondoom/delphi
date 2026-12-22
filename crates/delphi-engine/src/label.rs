@@ -752,6 +752,17 @@ impl<'a> Labeller<'a> {
             };
             let line = format!("origin {}={}", id.unwrap_or("-"), origin.column());
             facts.insert(format!("origin {}", id.unwrap_or("-")), Facts { label: origin, line });
+            // The page as rendered under an earlier origin, and the topics it links to by title: each by the record it was bound to.
+            let more = side[crate::topic_origin::PAGE_KEY].as_str().map(Value::from).into_iter().chain(side[crate::topic_origin::LINKS_KEY].as_array().cloned().unwrap_or_default());
+            for v in more {
+                let id = v.as_str();
+                let origin = match self.lib {
+                    Some(lib) => crate::topic_origin::resolve(lib, self.ws.as_deref().or(lib.workspace()), id),
+                    None => Label::every(crate::topic_origin::NO_ORIGIN),
+                };
+                let line = format!("bound origin {}={}", id.unwrap_or("-"), origin.column());
+                facts.insert(format!("bound origin {}", id.unwrap_or("-")), Facts { label: origin, line });
+            }
         }
         let mut label = Label::none();
         let mut lines = String::new();
@@ -834,12 +845,20 @@ pub fn relabel(home: &Path, ws: &Path, kb: Option<&mut crate::kb::Kb>) -> Result
             continue;
         }
         out.pages += 1;
-        // `specs/141` §10: a topic page made before origins were recorded gets its origin record first (its research records, and its
-        // stored label as a floor), under the topic's lock.
+        // `specs/141` §10: a topic page is read again, relabelled and written under its topic's lock, so a rebuild that publishes meanwhile
+        // is not overwritten with this read; a topic page made before origins were recorded gets its origin record first.
+        let slug = side_path.file_stem().and_then(|s| s.to_str()).unwrap_or("_").to_string();
+        let _g = if side["kind"] == crate::library::topics::KIND {
+            let key = crate::topic_origin::key_of(&side);
+            let g = crate::topic_origin::lock(&lib, if key == "_" { &slug } else { &key })?;
+            let Ok(again) = std::fs::read(&side_path).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|e| e.to_string())) else { continue };
+            side = again;
+            Some(g)
+        } else {
+            None
+        };
         let mut attached = false;
         if side["kind"] == crate::library::topics::KIND && !side[crate::topic_origin::SIDE_KEY].is_string() {
-            let slug = side_path.file_stem().and_then(|s| s.to_str()).unwrap_or("_").to_string();
-            let _g = crate::topic_origin::lock(&lib, &slug)?;
             attached = lib.attach_origin(&slug, &mut side)?;
         }
         let (label, fp) = labeller.page(&side);

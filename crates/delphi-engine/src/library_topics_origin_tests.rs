@@ -122,14 +122,15 @@ impl Keeps {
     }
 }
 
-/// Writes [`Keeps`]'s draft and one sentence citing a claim that does not exist: the page check fails it, and the draft is logged.
-struct Bad;
+/// Writes [`Keeps`]'s draft and one sentence citing a public claim the brief did not give: the page check fails it, and the draft is
+/// logged.
+struct Bad(String);
 impl PageWriter for Bad {
     fn write<'a>(&'a self, b: &'a str) -> WriterFuture<'a> {
         let b = b.to_string();
         Box::pin(async move {
             let d = Keeps::new().write(&b).await?;
-            Ok(format!("{d}Other studies are less optimistic [c-ffffffffffffffff].\n"))
+            Ok(format!("{d}The quay keeper also logs the wind [{}].\n", self.0))
         })
     }
     fn rewrite<'a>(&'a self, d: &'a str, _f: &'a [String]) -> WriterFuture<'a> {
@@ -200,7 +201,7 @@ fn title_origin_survives_rebuild() {
         assert!(err.contains("refused") && err.contains("private"), "{mode:?}: {err}");
         // Without its origin the same page is public: its material alone carries no mark.
         let mut bare = side.clone();
-        let o = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "bare", title: "t", slug: "bare", query: "q", items: &[], base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws) }).unwrap();
+        let o = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "bare", title: "t", slug: "bare", query: "q", items: &[], base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws), snapshot: &[] }).unwrap();
         bare[topic_origin::SIDE_KEY] = json!(o);
         assert!(crate::label::Labeller::new(Some(&l), Some(&f.ws)).page(&bare).0.is_empty(), "{mode:?}: only the origin carries the mark");
         // Back to following the record, for the next mode.
@@ -267,7 +268,9 @@ fn fallback_lead_carries_origin() {
     let briefs = w.briefs();
     assert!(!briefs.is_empty() && briefs.contains("quay.md"), "the writer was given the outline: {briefs}");
     assert!(!briefs.contains(CANARY), "the private question reached the writer through the outline's lead: {briefs}");
-    assert!(briefs.contains(PRIVATE_TOPIC_TITLE));
+    // the outline's own lead line (after the outline note) is the placeholder, besides the heading
+    let outline = briefs.split(OUTLINE_NOTE).nth(1).expect("the outline part of the brief");
+    assert!(outline.lines().any(|l| l.trim() == PRIVATE_TOPIC_TITLE), "the lead line itself is masked: {outline}");
     // and the local seed page, which no model writes, still holds the question
     let kept = l.topic_seed_build(SeedRequest { slug: &slug, now: 20, settings: &cfg, style: bib::Format::Plain, seed: &seed, held: &crate::topic_seed::NoHeldText, gaps: &[], cancel: None }).unwrap();
     assert_eq!(kept.outcome.as_deref(), Some("seed"));
@@ -294,12 +297,18 @@ fn replay_reads_origin() {
     let f = fx(true);
     f.drop_record();
     let l = f.lib(Deny);
-    let _ = rebuild_with(&l, &f, &f.slug, &Bad, &pass());
+    // a public claim that no brief gives
+    let wid = add(&l, &f.home, "wind.md", "# Wind\n\nThe quay keeper logs the wind each day.\n");
+    let a = AnchorSpec { source_id: wid, locator: Some("§1".into()), quote: "logs the wind".into(), ..Default::default() };
+    let other = l.add_claim("The quay keeper logs the wind.", &ClaimOpts::default(), &[a]).unwrap()["id"].as_str().unwrap().to_string();
+    let bad = Bad(other);
+    let _ = rebuild_with(&l, &f, &f.slug, &bad, &pass());
     let logged = l.failed_drafts(None);
     let entry = logged.iter().rev().find(|e| e["data"]["topic_slug"] == f.slug.as_str()).unwrap_or_else(|| panic!("the failed draft is logged: {}", std::fs::read_to_string(l.root().join("log.jsonl")).unwrap_or_default().lines().map(|x| x.chars().take(300).collect::<String>()).collect::<Vec<_>>().join("\n")))["data"].clone();
     assert_eq!(entry["origin_record"], json!(f.origin()), "the entry names the origin it was captured under");
     let g = public_material(&l, &f.home);
     assert_eq!(decide_and_replay(&l, &entry, &g), (false, 0), "a private-origin title is refused before any validator call");
+    assert!(l.replay_target(&entry, true).unwrap_err().contains("labelled origin"), "refused for the logged origin itself");
     // a legacy entry: no origin record, falsely marked public
     let mut legacy = entry.clone();
     legacy.as_object_mut().unwrap().remove("origin_record");
@@ -311,7 +320,7 @@ fn replay_reads_origin() {
     assert_eq!(decide_and_replay(&l, &forged, &g), (false, 0), "the stored bit is not trusted");
     // the control: an operator's public topic, its failed draft logged the same way, is admitted and judged
     let pub_slug = l.topic_create("Harbour gauges", Origin::Operator, 1).unwrap().slug;
-    let _ = rebuild_with(&l, &f, &pub_slug, &Bad, &pass());
+    let _ = rebuild_with(&l, &f, &pub_slug, &bad, &pass());
     let control = l.failed_drafts(None).iter().rev().find(|e| e["data"]["topic_slug"] == pub_slug.as_str()).expect("the control is logged")["data"].clone();
     assert!(control["origin_record"].is_string() && control["brief_items"].is_array());
     let (admitted, _) = decide_and_replay(&l, &control, &g);
@@ -383,7 +392,7 @@ fn origin_lowered_only_by_operator() {
     let l = f.lib(All);
     let cid = public_material(&l, &f.home).claims[0]["id"].as_str().unwrap().to_string();
     let items = vec![format!("research/topics/{}", f.topic.id), format!("claim/{cid}")];
-    let id = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "race", title: "t", slug: "race", query: "q", items: &items, base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws) }).unwrap();
+    let id = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "race", title: "t", slug: "race", query: "q", items: &items, base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws), snapshot: &[] }).unwrap();
     f.set_private(true);
     let (home, ws) = (f.home.clone(), f.ws.clone());
     let paused = std::sync::Arc::new(std::sync::Barrier::new(2));
@@ -483,6 +492,9 @@ fn detached_copy_resolves_origin() {
     assert!(topic_origin::read(&gl, &old_id).is_some(), "the old one is kept");
     assert!(gl.origin_label(&new_side).is_empty(), "the new origin is public: {:?}", gl.origin_label(&new_side).names());
     assert!(!gl.title_is_private(&new_side), "only the rebuild from the new origin gives a public title");
+    // the page as rendered stays bound to the old origin until it is rendered again
+    assert_eq!(new_side[topic_origin::PAGE_KEY].as_str(), Some(old_id.as_str()));
+    assert!(every(&at_sink(&gl, Some(&g.ws), &new_side)), "the old rendering is every mark");
     assert!(every(&topic_origin::resolve(&gl, Some(&g.ws), Some(&old_id))), "a copy of the old title is still refused");
 
     // A brief captured while a rebuild publishes a new origin carries one consistent pair.
@@ -498,7 +510,7 @@ fn detached_copy_resolves_origin() {
         let _lock = topic_origin::lock(&l, &k2).unwrap();
         s2.wait();
         let mut side = l.topic_side(&slug).unwrap();
-        let id = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: &k2, title: "New harbour title", slug: &slug, query: "q", items: &[], base: &Label::none(), floor: &Label::none(), slug_from: None, now: 9, ws: Some(&ww) }).unwrap();
+        let id = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: &k2, title: "New harbour title", slug: &slug, query: "q", items: &[], base: &Label::none(), floor: &Label::none(), slug_from: None, now: 9, ws: Some(&ww), snapshot: &[] }).unwrap();
         // the title first, the record id a moment later: a reader without the lock could see the new title with the old id
         side["title"] = json!("New harbour title");
         l.write_topic_side(&slug, &side).unwrap();
@@ -548,4 +560,30 @@ fn policy_matrix() {
         }
         assert!(page_md(&f).contains(&title), "{what}: the local page shows the title");
     }
+}
+
+/// AC-141-E1-6 (creation): an origin made without a workspace to read its research record is every mark, and no later read adopts a
+/// version for it; an origin is bound to the version of the record its text came from, so a record replaced between the read that gave
+/// the title and the origin's own read is every mark.
+#[test]
+fn detached_copy_resolves_origin_at_creation() {
+    let f = fx(false);
+    let bare = Library::in_home(&f.home);
+    let slug = bare.topic_create("Harbour lanterns", Origin::Research(f.topic.id.clone()), 1).unwrap().slug;
+    let side = bare.topic_side(&slug).unwrap();
+    let l = f.lib(All);
+    assert!(every(&l.origin_label(&side)), "recorded with no workspace: every mark");
+    assert!(every(&l.origin_label(&side)), "and a read with a workspace does not adopt the record");
+    crate::label::relabel(&f.home, &f.ws, None).unwrap();
+    assert!(every(&l.origin_label(&l.topic_side(&slug).unwrap())), "nor does a relabel");
+    // the snapshot: the text was derived from a private version, the record is public by the time the origin reads it
+    let rec = f.topic.read().unwrap();
+    let mut private = rec.clone();
+    private["private"] = json!(true);
+    private["question"] = json!("A private question that gave the title?");
+    let item = format!("research/topics/{}", f.topic.id);
+    let id = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "snap", title: "t", slug: "snap", query: "q", items: std::slice::from_ref(&item), base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws), snapshot: &[(item.clone(), private)] }).unwrap();
+    assert!(every(&topic_origin::resolve(&l, Some(&f.ws), Some(&id))), "a replaced snapshot is every mark");
+    let ok = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "snap2", title: "t", slug: "snap2", query: "q", items: std::slice::from_ref(&item), base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws), snapshot: &[(item.clone(), rec)] }).unwrap();
+    assert!(topic_origin::resolve(&l, Some(&f.ws), Some(&ok)).is_empty(), "the same version is its own label");
 }

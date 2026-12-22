@@ -72,5 +72,15 @@ Built against `specs/141` §10 (approved, revision 1e), which replaces the per-p
 2. **"A rebuild from a new origin gives a new slug"** conflicts with `specs/139` §2.4 item 4 (a topic with a writer's page keeps its slug for good). `topic_reorigin` re-slugs only a topic with no writer's page; one with a writer's page keeps its slug, and its new record names the old one (`slug_from`), so the title stays at every mark. AC-141-E1-6 is tested on a topic with no writer's page.
 3. **Legacy topics** (no origin record) are every mark at a sink until `delphi handling relabel` or a rebuild gives them one; a writer-titled legacy topic keeps its stored label's marks as a floor no relabel lowers.
 4. **`allow`.** The daemon does not know whether the writer's route is the host's family, so `allow` masks as `deny` there; `Library::with_route_foreign` decides it where the route is known (AC-141-E1-7).
-5. **No workspace.** A research item read by a reader with no workspace is every mark for that use and nothing is written back; an item recorded without one takes its fingerprint at the first use that can read it.
-6. **A draft's cite of an id that names nothing** carries no text and does not refuse a replay; an existing labelled claim or source does.
+5. **No workspace.** A research item read by a reader with no workspace is every mark for that use and nothing is written back; an item recorded without one is every mark for good (no later read adopts a version), until a rebuild from a new origin read from a verified snapshot.
+6. **A draft's cite** of a claim or source that cannot be read is every mark under `deny`: such a draft is not replayed.
+
+### Erratum red-team read 1 (`t_0128`, gpt-6.2-sol, verdict: changes) and the fixes
+
+- P0 creation bound to the snapshot: `NewOrigin::snapshot` binds the research record version the title came from (`topics_from_research`, `topic_reorigin`); a different version at creation is every mark.
+- P0 pending fingerprints: no adoption; a record made with no workspace is every mark until a rebuild from a new origin.
+- P0 reorigin mixed snapshot: the rename happens first under the old (every-mark) origin, then the new origin is written at the final slug; the rendered page stays bound to its old origin (`page_origin_record`) until rebuilt.
+- P1 identity: a research record's fingerprint includes `subject`; a source's its `content_hash`. A `record/` item is still its path (open, see below).
+- P1 relabel race: a topic page is re-read, relabelled and written under its topic lock; `topic_store` refuses a vanished sidecar; a legacy research topic with no follow history gets every mark as its floor; the origin's own `topic_id` is an item.
+- P1 navigation and replay: a stored page's `page:` links are bound by the linked topics' origin records (`link_origin_records`), joined into its label; replay refuses a non-string `brief_items` entry and a cite that cannot be read.
+- P2: the validator guards use `strips()` like the rebuild.

@@ -1416,7 +1416,7 @@ impl Library {
     /// figure). Nothing is written: no page, no record, and nothing in the log when this library is [`Library::quiet`].
     pub async fn replay_topic_draft(&self, topic: &str, draft: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> Replayed {
         // `specs/141` §2.6 item 6: the evidence as fully assembled is checked here, at the validator boundary, against the policy as it is now.
-        if self.private_to_models() != delphi_adapter::config::PrivateToModels::All && self.gathered_holds_private(t.gathered) {
+        if self.strips() && self.gathered_holds_private(t.gathered) {
             return Replayed { outcome: REPLAY_NOT_JUDGED, reasons: vec![format!("the evidence holds private text and [library] private_to_models is `{}`", self.private_to_models().as_str())], dropped_uncited: 0, figures_left_out: 0 };
         }
         let (body, figures_left_out) = super::figures::without_figure_blocks(&super::page_meta::extract(draft.trim()).0);
@@ -1527,7 +1527,7 @@ impl Library {
     /// Every page [`next_page_to_judge`](Self::next_page_to_judge) may name, in order: the idle pass tries each, and goes on to the next
     /// when one is refused only after fresh gathering.
     pub fn pages_to_judge(&self) -> Vec<String> {
-        let strip = self.private_to_models() != delphi_adapter::config::PrivateToModels::All;
+        let strip = self.strips();
         self.pages_with_unchecked_units().into_iter().filter(|slug| !strip || self.topic_side(slug).is_some_and(|side| !self.page_holds_private(&side))).collect()
     }
 
@@ -1552,19 +1552,20 @@ impl Library {
             if !crate::topic_origin::resolve(self, self.workspace(), Some(origin)).is_empty() {
                 return refused("the draft's title, slug or question comes from a labelled origin");
             }
-            let Some(items) = d["brief_items"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()) else {
+            let Some(items) = d["brief_items"].as_array().and_then(|a| a.iter().map(|x| x.as_str().map(String::from)).collect::<Option<Vec<_>>>()) else {
                 return refused("the log does not name what the draft's brief held");
             };
             if !crate::topic_origin::items_label(self, self.workspace(), &items).is_empty() {
                 return refused("the draft's brief held a labelled item");
             }
-            // What the draft itself cites: a claim or source that exists is read now; an id that names nothing carries no text.
+            // What the draft itself cites, read now: a claim or source that cannot be read is not known to be public (every mark). A
+            // passage's marker names a record of the brief, and the brief's items were read above.
             let labeller = crate::label::Labeller::new(Some(self), self.workspace());
             let draft = d["draft"].as_str().unwrap_or("");
             let cites_labelled = super::page_check::markers(draft).iter().any(|c| {
                 let l = if c.source {
-                    if self.read_meta(&c.id).is_some() { labeller.source(&c.id).label } else { crate::label::Label::none() }
-                } else if super::page_check::is_record_label(&c.id) || self.claim(&c.id).is_none() {
+                    labeller.source(&c.id).label
+                } else if super::page_check::is_record_label(&c.id) {
                     crate::label::Label::none()
                 } else {
                     labeller.claim(&c.id).label
@@ -1610,10 +1611,10 @@ impl Library {
         let mut side = self.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
         // `specs/141` §2.6 item 6: a page written when private text was allowed in a prompt (`private_to_models = "all"`) is not shown to a
         // validator once the setting is not `all`, if it may hold private text: its units are not judged at all.
-        if self.private_to_models() != delphi_adapter::config::PrivateToModels::All && self.page_holds_private(&side) {
+        if self.strips() && self.page_holds_private(&side) {
             return Err(format!("the page may hold private text and [library] private_to_models is `{}`: its units are not given to a validator", self.private_to_models().as_str()));
         }
-        if self.private_to_models() != delphi_adapter::config::PrivateToModels::All && self.gathered_holds_private(t.gathered) {
+        if self.strips() && self.gathered_holds_private(t.gathered) {
             return Err(format!("the evidence holds private text and [library] private_to_models is `{}`: the page's units are not given to a validator", self.private_to_models().as_str()));
         }
         if !marks_current(&side) {

@@ -31,6 +31,11 @@ pub const DIR: &str = "topic-origins";
 pub const KIND: &str = "topic_origin";
 /// The sidecar key that names a topic's current origin record.
 pub const SIDE_KEY: &str = "origin_record";
+/// The sidecar key that names the origin record the stored page was rendered under, when it differs from the topic's current one (a
+/// rebuild from a new origin has not rendered the page again yet): its label joins the page's until the page is rebuilt.
+pub const PAGE_KEY: &str = "page_origin_record";
+/// The sidecar key of the origin records of the topics a stored page links to by title (hatnote, "See also", `page:` links).
+pub const LINKS_KEY: &str = "link_origin_records";
 /// The sidecar key of the topic's lock key (the slug it was created with).
 pub const TOPIC_KEY: &str = "topic_key";
 /// Where every mark came from when a copy names no origin record, or one that does not exist.
@@ -39,7 +44,8 @@ pub const NO_ORIGIN: &str = "(no origin record)";
 pub const REPLACED: &str = "(origin item replaced or unreadable)";
 /// How many times a use is tried again when an origin item changes during it.
 const TRIES: usize = 3;
-/// The fingerprint of an item a record was made without a workspace to read it in: taken at the first use that can read it.
+/// The fingerprint of an item a record was made without a workspace to read it in: it never matches, so the record is every mark until
+/// a rebuild from a new origin read from a verified snapshot ([`Library::topic_reorigin`]).
 const PENDING: &str = "pending";
 
 fn dir(lib: &Library) -> PathBuf {
@@ -161,13 +167,13 @@ fn item_fingerprint(lib: &Library, ws: Option<&Path>, item: &str) -> Option<Stri
     }
     if let Some(id) = item.strip_prefix("source/") {
         let m = lib.read_meta(id)?;
-        return Some(hash(&["source", id, m["type"].as_str().unwrap_or(""), m["url"].as_str().unwrap_or("")]));
+        return Some(hash(&["source", id, m["type"].as_str().unwrap_or(""), m["url"].as_str().unwrap_or(""), m["content_hash"].as_str().unwrap_or("")]));
     }
     item.strip_prefix("record/").map(|rel| hash(&["record", rel]))
 }
 
 fn research_fp(id: &str, rec: &Value) -> String {
-    hash(&["research", id, rec["question"].as_str().unwrap_or(""), &rec["created"].to_string()])
+    hash(&["research", id, rec["question"].as_str().unwrap_or(""), &rec["subject"].to_string(), &rec["created"].to_string()])
 }
 
 /// Hook for tests: called between an item's label and its second fingerprint read, so a test can replace the item during a use.
@@ -259,6 +265,16 @@ pub struct NewOrigin<'a> {
     pub now: u64,
     /// The workspace the items are read in.
     pub ws: Option<&'a Path>,
+    /// The research records, as `(item, record)`, that the title, slug and question were derived from, read once by the caller: the record
+    /// is bound to that version (its label joins, and an item whose version now differs gives every mark).
+    pub snapshot: &'a [(String, Value)],
+}
+
+/// The fingerprint and label of a research record read as `rec`.
+pub fn research_snapshot(item: &str, rec: &Value) -> (String, Label) {
+    let id = item.strip_prefix("research/topics/").unwrap_or(item);
+    let label = if rec["private"] != false { Label::none().with(Mark::LibraryPrivate, item) } else { Label::none() };
+    (research_fp(id, rec), label)
 }
 
 /// Make a new origin record under the topic's lock and return its id. Each item is read once now: its label joins the record's, and an
@@ -274,12 +290,24 @@ pub fn create(lib: &Library, n: &NewOrigin<'_>) -> Result<String, String> {
             continue;
         }
         seen.push(item);
+        let snap = n.snapshot.iter().find(|(i, _)| i == item).map(|(_, rec)| research_snapshot(item, rec));
+        if let Some((_, l)) = &snap {
+            label = label.join(l);
+        }
         let fp = match read_item(lib, ws, item, None) {
             ItemRead::Read(l, fp) => {
                 label = label.join(&l);
+                // The text came from the snapshot: a record that is not that version now is not the item the text came from.
+                if snap.as_ref().is_some_and(|(sfp, _)| *sfp != fp) {
+                    label = label.join(&Label::every(REPLACED));
+                }
                 fp
             }
-            ItemRead::NoWorkspace => PENDING.to_string(),
+            // A record no workspace can be read for: every mark, and no later read adopts a version for this text.
+            ItemRead::NoWorkspace => {
+                label = label.join(&Label::every(REPLACED));
+                PENDING.to_string()
+            }
             ItemRead::Unreadable | ItemRead::Changed => {
                 label = label.join(&Label::every(REPLACED));
                 "unreadable".to_string()
@@ -334,14 +362,10 @@ fn resolve_depth(lib: &Library, ws: Option<&Path>, id: Option<&str>, during: Opt
         // What this reader cannot know is every mark for this use and is not written back.
         let mut unknown = false;
         let mut seen: Vec<(String, String)> = Vec::new();
-        let mut adopted: Vec<(usize, String)> = Vec::new();
-        for (i, (item, stored_fp)) in rec.items.iter().enumerate() {
+        for (item, stored_fp) in &rec.items {
             match read_item(lib, ws, item, during) {
                 ItemRead::Read(l, fp) => {
-                    if stored_fp == PENDING {
-                        now = now.join(&l);
-                        adopted.push((i, fp.clone()));
-                    } else if &fp == stored_fp {
+                    if &fp == stored_fp {
                         now = now.join(&l);
                     } else {
                         now = now.join(&Label::every(REPLACED));
@@ -360,12 +384,9 @@ fn resolve_depth(lib: &Library, ws: Option<&Path>, id: Option<&str>, during: Opt
             continue;
         }
         let total = rec.label.clone().join(&now);
-        if total != rec.label || !adopted.is_empty() {
+        if total != rec.label {
             let mut v = rec.raw.clone();
             v["label"] = total.to_stored("origin");
-            for (i, fp) in &adopted {
-                v["items"][*i]["fingerprint"] = json!(fp);
-            }
             if let Some(p) = record_path(lib, id) {
                 if write_atomic(&p, &v).is_err() {
                     return Label::every(REPLACED);
@@ -384,7 +405,7 @@ fn resolve_depth(lib: &Library, ws: Option<&Path>, id: Option<&str>, during: Opt
 /// rebuild from a new origin ([`Library::topic_reorigin`]).
 pub fn replaced(lib: &Library, ws: Option<&Path>, id: &str) -> bool {
     let Some(rec) = read(lib, id) else { return true };
-    rec.items.iter().any(|(item, fp)| fp != PENDING && item_fingerprint(lib, ws, item).as_deref() != Some(fp.as_str()))
+    rec.items.iter().any(|(item, fp)| item_fingerprint(lib, ws, item).as_deref() != Some(fp.as_str()))
 }
 
 /// `delphi handling relabel` for origin records (§10 item 2, "Lowering"): the stored label of a record whose every item is read and has
@@ -404,7 +425,7 @@ pub fn relabel(lib: &Library, ws: Option<&Path>) -> (usize, usize) {
         let mut same = true;
         for (item, stored_fp) in &rec.items {
             match read_item(lib, ws, item, None) {
-                ItemRead::Read(l, fp) if &fp == stored_fp || stored_fp == PENDING => now = now.join(&l),
+                ItemRead::Read(l, fp) if &fp == stored_fp => now = now.join(&l),
                 _ => same = false,
             }
         }

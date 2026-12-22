@@ -848,12 +848,13 @@ impl Library {
     /// [`Library::topic_create`] with a title that is not the question (`specs/139` §2.4): `query` is kept as the words a rebuild
     /// gathers with, and `source` says where the title came from.
     pub fn topic_create_titled(&self, title: &str, source: TitleSource, query: &str, origin: Origin, now: u64) -> Result<TopicEntry, String> {
-        self.topic_create_in(title, source, query, origin, now, self.workspace())
+        self.topic_create_in(title, source, query, origin, now, self.workspace(), &[])
     }
 
     /// [`Library::topic_create_titled`] reading the research records it derives from in `ws`. The topic's origin (`specs/141` §10 item 1)
     /// is recorded as it is made: the research record its title, slug and question come from, or none for the operator's own title.
-    fn topic_create_in(&self, title: &str, source: TitleSource, query: &str, origin: Origin, now: u64, ws: Option<&Path>) -> Result<TopicEntry, String> {
+    #[allow(clippy::too_many_arguments)]
+    fn topic_create_in(&self, title: &str, source: TitleSource, query: &str, origin: Origin, now: u64, ws: Option<&Path>, snapshot: &[(String, Value)]) -> Result<TopicEntry, String> {
         let title = clip_title(title);
         if title.is_empty() {
             return Err("a topic needs a title".into());
@@ -885,7 +886,7 @@ impl Library {
                     let key = crate::topic_origin::key_of(&side);
                     let t = side["title"].as_str().unwrap_or("").to_string();
                     let q = side["query"].as_str().unwrap_or("").to_string();
-                    let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &t, slug: &slug, query: &q, items: &items, base: &base, floor: &Label::none(), slug_from: None, now, ws })?;
+                    let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &t, slug: &slug, query: &q, items: &items, base: &base, floor: &Label::none(), slug_from: None, now, ws, snapshot })?;
                     side[crate::topic_origin::TOPIC_KEY] = json!(key);
                     side[crate::topic_origin::SIDE_KEY] = json!(id);
                     self.write_topic_side(&slug, &side)?;
@@ -899,7 +900,7 @@ impl Library {
         };
         let items: Vec<String> = research.iter().map(|id| format!("research/topics/{id}")).collect();
         let _g = crate::topic_origin::lock(self, &slug)?;
-        let origin_id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &slug, title: &title, slug: &slug, query: &query, items: &items, base: &Label::none(), floor: &Label::none(), slug_from: None, now, ws })?;
+        let origin_id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &slug, title: &title, slug: &slug, query: &query, items: &items, base: &Label::none(), floor: &Label::none(), slug_from: None, now, ws, snapshot })?;
         let side = json!({"kind": KIND, "status": "generated", "slug": slug, "title": title, "title_source": source.as_str(), "query": query, "origin": origin.to_json(), "research_topics": research, "created": now, "built": null, "version": 0, "material": [], "cited": [], crate::topic_origin::TOPIC_KEY: slug, crate::topic_origin::SIDE_KEY: origin_id});
         self.write_topic_side(&slug, &side)?;
         self.log("topic_created", json!({"slug": slug, "origin": origin.to_json()}));
@@ -919,7 +920,9 @@ impl Library {
             // The title is a concept where code can make one (`specs/139` §2.4): the host's `subject`, else the question without its
             // lead-in; the question stays the topic's `query`.
             let (title, source) = research_title(q, rec["subject"].as_str(), &research_headings(&t));
-            if let Ok(e) = self.topic_create_in(&title, source, q, Origin::Research(t.id.clone()), now, Some(ws)) {
+            // The record the title and question were derived from is bound as read here (`specs/141` §10 item 3).
+            let snapshot = [(format!("research/topics/{}", t.id), rec.clone())];
+            if let Ok(e) = self.topic_create_in(&title, source, q, Origin::Research(t.id.clone()), now, Some(ws), &snapshot) {
                 made.push(e.slug);
             }
         }
@@ -1506,56 +1509,91 @@ impl Library {
         }
         let key = crate::topic_origin::key_of(side);
         let key = if key == "_" { slug.to_string() } else { key };
-        let items: Vec<String> = side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|id| format!("research/topics/{id}")).collect();
-        // Only a title a writer took can repeat its brief's material; a question's or the operator's comes from the items above.
-        let floor = if side["title_source"] == TitleSource::Writer.as_str() { Label::from_stored_marks(&side["label"]).unwrap_or_else(|| Label::every(crate::topic_origin::NO_ORIGIN)) } else { Label::none() };
+        let mut items: Vec<String> = side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|id| format!("research/topics/{id}")).collect();
+        if let Some(id) = side["origin"]["topic_id"].as_str() {
+            let it = format!("research/topics/{id}");
+            if !items.contains(&it) {
+                items.push(it);
+            }
+        }
+        // Only a title a writer took can repeat its brief's material; a question's or the operator's comes from the items above. A topic
+        // made from research whose history names no record is not known to be public.
+        let unknown = side["origin"]["kind"] == "research" && items.is_empty();
+        let floor = if unknown {
+            Label::every(crate::topic_origin::NO_ORIGIN)
+        } else if side["title_source"] == TitleSource::Writer.as_str() {
+            Label::from_stored_marks(&side["label"]).unwrap_or_else(|| Label::every(crate::topic_origin::NO_ORIGIN))
+        } else {
+            Label::none()
+        };
         let (t, q) = (side["title"].as_str().unwrap_or("").to_string(), side["query"].as_str().unwrap_or("").to_string());
-        let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &t, slug, query: &q, items: &items, base: &Label::none(), floor: &floor, slug_from: None, now: side["created"].as_u64().unwrap_or(0), ws: self.workspace() })?;
+        let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &t, slug, query: &q, items: &items, base: &Label::none(), floor: &floor, slug_from: None, now: side["created"].as_u64().unwrap_or(0), ws: self.workspace(), snapshot: &[] })?;
         side[crate::topic_origin::TOPIC_KEY] = json!(key);
         side[crate::topic_origin::SIDE_KEY] = json!(id);
         Ok(true)
     }
 
     /// A rebuild from a new origin (`specs/141` §10 item 2, "Lowering"): when an origin item of `slug` was replaced (same research id, a
-    /// new question), the topic takes its title, question and, where it may still change its slug, its slug from the research records it
-    /// follows now, under a new origin record; the old record is kept. A topic with a writer's page keeps its slug for good (`specs/139`
-    /// §2.4 item 4), so its new record keeps the old one's label for the slug (`slug_from`). Returns the slug, which may be new, and
-    /// whether a new origin was made. Called before [`Library::topic_rebuild`].
+    /// new question) or was recorded without a workspace, the topic gets a new origin record from the research records it follows,
+    /// each read once here (the snapshot the text comes from); the old record is kept. A title derived from the question is derived
+    /// again from the snapshot, with, where the topic may still change it, its slug (a topic with a writer's page keeps its slug for
+    /// good, `specs/139` §2.4 item 4, so its new record keeps the old one's label for the slug, `slug_from`). The operator's own title
+    /// is kept. A writer's title, derived from a brief this cannot read again, keeps the old record's label too. The rename comes
+    /// first, under the old (every-mark) origin, and the new origin is written after it, so no reader sees new text with an old origin
+    /// or old text with a new one; the rendered page stays bound to the origin it was rendered under until it is rebuilt. Returns the
+    /// slug, which may be new, and whether a new origin was made. Called before [`Library::topic_rebuild`].
     pub fn topic_reorigin(&self, slug: &str, now: u64) -> Result<(String, bool), String> {
         self.ensure_origin(slug)?;
         let side = self.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
         let key = crate::topic_origin::key_of(&side);
         let _g = crate::topic_origin::lock(self, &key)?;
-        let mut side = self.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+        let side = self.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
         let Some(old) = side[crate::topic_origin::SIDE_KEY].as_str().map(String::from) else { return Ok((slug.to_string(), false)) };
-        if !crate::topic_origin::replaced(self, self.workspace(), &old) {
+        let Some(ws) = self.workspace() else { return Ok((slug.to_string(), false)) };
+        if !crate::topic_origin::replaced(self, Some(ws), &old) {
             return Ok((slug.to_string(), false));
         }
         let ids: Vec<String> = side["research_topics"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
-        let Some(ws) = self.workspace() else { return Ok((slug.to_string(), false)) };
-        let Some((t, rec)) = ids.iter().find_map(|id| crate::research_record::find(ws, id).and_then(|t| t.read().ok().map(|r| (t, r)))) else { return Ok((slug.to_string(), false)) };
-        let Some(q) = rec["question"].as_str().map(String::from) else { return Ok((slug.to_string(), false)) };
-        let (title, source) = research_title(&q, rec["subject"].as_str(), &research_headings(&t));
-        let keeps_slug = self.topic_has_writers_page(slug, &side);
-        let new_slug = if keeps_slug { slug.to_string() } else { slug_for(&clip_title(&title)) };
-        let new_slug = if new_slug != slug && (self.topic_side_path(&new_slug).exists() || self.alias_owner(&new_slug).is_some()) { slug.to_string() } else { new_slug };
-        let slug_from = (new_slug == slug).then_some(old.as_str());
-        let items: Vec<String> = ids.iter().map(|id| format!("research/topics/{id}")).collect();
-        let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &title, slug: &new_slug, query: &q, items: &items, base: &Label::none(), floor: &Label::none(), slug_from, now, ws: Some(ws) })?;
-        side["query"] = json!(clip_title(&q));
-        side[crate::topic_origin::SIDE_KEY] = json!(id);
-        side[crate::topic_origin::TOPIC_KEY] = json!(key);
-        if new_slug == slug {
-            side["title"] = json!(clip_title(&title));
-            side["title_source"] = json!(source.as_str());
-            self.write_topic_side(slug, &side)?;
-            self.log("topic_reorigined", json!({"slug": slug, "new_slug": slug, "origin_record": id}));
-            return Ok((slug.to_string(), true));
+        // One read of each record: the snapshot every derived field and the new origin are bound to.
+        let snap: Vec<(crate::research_record::Topic, Value)> = ids.iter().filter_map(|id| crate::research_record::find(ws, id).and_then(|t| t.read().ok().map(|r| (t, r)))).collect();
+        if snap.len() != ids.len() {
+            return Ok((slug.to_string(), false));
         }
-        self.write_topic_side(slug, &side)?;
-        let e = self.topic_set_title(slug, &title, source)?;
-        self.log("topic_reorigined", json!({"slug": slug, "new_slug": e.slug, "origin_record": id}));
-        Ok((e.slug, true))
+        let snapshot: Vec<(String, Value)> = snap.iter().map(|(t, r)| (format!("research/topics/{}", t.id), r.clone())).collect();
+        let items: Vec<String> = snapshot.iter().map(|(i, _)| i.clone()).collect();
+        let source = match side["title_source"].as_str() {
+            Some(s) => s,
+            None if side["origin"]["kind"] == "operator" => TitleSource::Operator.as_str(),
+            None => TitleSource::Question.as_str(),
+        };
+        let from_research = [TitleSource::Question, TitleSource::Subject, TitleSource::Derived].iter().any(|t| t.as_str() == source);
+        let (title, query, source, slug_from) = if from_research {
+            let Some((t, rec)) = snap.first() else { return Ok((slug.to_string(), false)) };
+            let Some(q) = rec["question"].as_str().map(String::from) else { return Ok((slug.to_string(), false)) };
+            let (title, src) = research_title(&q, rec["subject"].as_str(), &research_headings(t));
+            let keeps = self.topic_has_writers_page(slug, &side) || slug_for(&clip_title(&title)) == slug || self.topic_side_path(&slug_for(&clip_title(&title))).exists() || self.alias_owner(&slug_for(&clip_title(&title))).is_some();
+            (clip_title(&title), clip_title(&q), src, keeps.then_some(old.as_str()))
+        } else if source == TitleSource::Operator.as_str() {
+            (side["title"].as_str().unwrap_or(slug).to_string(), side["query"].as_str().unwrap_or("").to_string(), TitleSource::Operator, None)
+        } else {
+            (side["title"].as_str().unwrap_or(slug).to_string(), side["query"].as_str().unwrap_or("").to_string(), TitleSource::Writer, Some(old.as_str()))
+        };
+        // The rename first, still under the old origin; then the new origin, on the record at its final slug.
+        let final_slug = if from_research && slug_from.is_none() { self.topic_set_title(slug, &title, source)?.slug } else { slug.to_string() };
+        let mut side = self.topic_side(&final_slug).ok_or_else(|| format!("no topic `{final_slug}`"))?;
+        let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: &title, slug: &final_slug, query: &query, items: &items, base: &Label::none(), floor: &Label::none(), slug_from, now, ws: Some(ws), snapshot: &snapshot })?;
+        side["title"] = json!(title);
+        side["title_source"] = json!(source.as_str());
+        side["query"] = json!(query);
+        side[crate::topic_origin::TOPIC_KEY] = json!(key);
+        side[crate::topic_origin::SIDE_KEY] = json!(id);
+        // The page as rendered keeps the origin it was rendered under.
+        if side[crate::topic_origin::PAGE_KEY].is_null() {
+            side[crate::topic_origin::PAGE_KEY] = json!(old);
+        }
+        self.write_topic_side(&final_slug, &side)?;
+        self.log("topic_reorigined", json!({"slug": slug, "new_slug": final_slug, "origin_record": id}));
+        Ok((final_slug, true))
     }
 
     /// Whether the stored page of `side` may hold private text: its label, computed now from everything in its material, carries
@@ -1860,10 +1898,12 @@ impl Library {
         // `specs/141` §10 item 3: the page is published under the topic's lock, and only under the origin it was built for: a rebuild from
         // a new origin that published meanwhile wins, and this page, made under the old title, is not stored over it.
         let _g = crate::topic_origin::lock(self, &crate::topic_origin::key_of(&old))?;
-        if let Some(now_side) = self.topic_side(slug) {
-            if now_side[crate::topic_origin::SIDE_KEY] != old[crate::topic_origin::SIDE_KEY] {
+        match self.topic_side(slug) {
+            Some(now_side) if now_side[crate::topic_origin::SIDE_KEY] != old[crate::topic_origin::SIDE_KEY] => {
                 return Err("the topic's origin changed while its page was built; it is not stored, and the next build uses the new origin".into());
             }
+            Some(_) => {}
+            None => return Err(format!("the topic `{slug}` was renamed or removed while its page was built; it is not stored")),
         }
         let mut md = format!("{}\n", page_meta::extract(&c.page.markdown).0);
         // The open questions are the daemon's, from the research record, put just above the bibliography: the writer's text and the
@@ -1965,7 +2005,7 @@ impl Library {
             items.extend(g.records.iter().map(|r| format!("record/{}", r.rel_path)));
             let key = crate::topic_origin::key_of(&old);
             let q = old["query"].as_str().unwrap_or("").to_string();
-            let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: t, slug, query: &q, items: &items, base: &base, floor: &Label::none(), slug_from: None, now, ws: self.workspace() })?;
+            let id = crate::topic_origin::create(self, &crate::topic_origin::NewOrigin { topic_key: &key, title: t, slug, query: &q, items: &items, base: &base, floor: &Label::none(), slug_from: None, now, ws: self.workspace(), snapshot: &[] })?;
             side[crate::topic_origin::SIDE_KEY] = json!(id);
             side[crate::topic_origin::TOPIC_KEY] = json!(key);
             side["title"] = json!(t);
@@ -2012,6 +2052,21 @@ impl Library {
         side["volatility"] = json!(meta.volatility.as_str());
         side["ttl_reason"] = json!(meta.reason);
         side["links"] = json!(links.iter().filter_map(|(_, t)| t.strip_prefix("page:").map(String::from)).collect::<Vec<_>>());
+        // `specs/141` §10 item 4: the page is rendered under its topic's current origin, and the titles and slugs of the topics it links to
+        // (hatnote, "See also", `page:` links) are copies bound to theirs: the page's label joins them. A link that names no topic now
+        // is every mark.
+        if let Some(o) = side.as_object_mut() {
+            o.remove(crate::topic_origin::PAGE_KEY);
+        }
+        let mut linked: Vec<Value> = Vec::new();
+        for l in side["links"].as_array().cloned().unwrap_or_default().iter().filter_map(Value::as_str) {
+            if l == slug {
+                continue;
+            }
+            let id = self.topic_resolve(l).and_then(|s| self.topic_side(&s)).and_then(|v| v[crate::topic_origin::SIDE_KEY].as_str().map(String::from));
+            linked.push(id.map(Value::from).unwrap_or(Value::Null));
+        }
+        side[crate::topic_origin::LINKS_KEY] = json!(linked);
         let parts = sections_json(page_meta::strip(&md));
         for k in ["key_terms", "start_here", "see_also"] {
             side[k] = parts[k].clone();
