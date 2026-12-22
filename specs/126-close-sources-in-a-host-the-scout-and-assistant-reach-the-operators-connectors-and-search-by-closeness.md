@@ -552,7 +552,7 @@ AC-A3-E3-1 runs in the sandbox CI job on each 6a backend (macOS on the macOS run
 
 ## 20. Amendment A3, erratum E4 (draft, 2026-12-22): what 6b's launch and program identity mean, and the 6a alias window
 
-**Status: draft, revision 1c** (answers red-team reads t_0131, t_0132 and t_0134: the executable is root-owned; only the standard glibc and musl loaders; the ownership check runs through `/`; no `RPATH`, `RUNPATH`, audit or filter tags in the chain, and every searched directory fixed, misses included; 6a requires governed directories owned by the operator's user, with no group or other write; the full loader chain, resolved by Delphi; 6a conditional on the profile refusing aliases; the no-sandbox route separated from a failed setup). This erratum answers the three gaps the build of A2-S3b (#1408, head `007e39326`) found in §19, and the red-team read `t_0130` on it. §19's rules stand. This section says what three of its phrases mean.
+**Status: draft, revision 1d** (adds §20.4, taint by the trust rules, for #1408's read t_0135; answers red-team reads t_0131, t_0132 and t_0134: the executable is root-owned; only the standard glibc and musl loaders; the ownership check runs through `/`; no `RPATH`, `RUNPATH`, audit or filter tags in the chain, and every searched directory fixed, misses included; 6a requires governed directories owned by the operator's user, with no group or other write; the full loader chain, resolved by Delphi; 6a conditional on the profile refusing aliases; the no-sandbox route separated from a failed setup). This erratum answers the three gaps the build of A2-S3b (#1408, head `007e39326`) found in §19, and the red-team read `t_0130` on it. §19's rules stand. This section says what three of its phrases mean.
 
 ### 20.1 Rule 6b: "launches the opened file"
 
@@ -600,7 +600,21 @@ If any of (i) to (iv) fails, or Delphi cannot resolve the chain with certainty, 
 - **Outside Delphi's sandboxes, only the operator's own user can create one.** Giving a file a new name takes write permission on the directories that hold it, not on the file. So 6a also requires, at the scan, that every governed file and every directory from `/` down to it is owned by the operator's user or by root, and has no group or other write. A root-owned directory with the sticky bit, such as `/tmp`, also passes. The check runs through `/`, not only from the worktree root, so no other user can replace an ancestor of the worktree. If any of them fails, 6a does not qualify for that launch. Then the only principals outside a Delphi sandbox who could create the alias run as the operator's user: the operator, and host CLIs running unsandboxed. Both can already write the governed file directly, so this is residual (i), host parity.
 - **A governed file with more than one link fails the check.** If a governed file has more than one link when the deny list is built, 6a does not qualify for that launch, and the line goes to 6b.
 
-### 20.4 Acceptance criteria (slice A2-S3b carries them)
+### 20.4 Rule 6b: taint follows the trust rules, not a snapshot of the files
+
+What a 6b line reads taints its output by the same path rule that `read_file` and the shell use on `main`. The rule asks whether the path *could* hold untrusted content, decided from the trust rules. It does not look at the files before and after the run, because that cannot tell what the child actually read.
+
+The output is tainted when any of these holds:
+- an operand, after Delphi's expansion and with links followed, names a path the untrusted rules match, or a path outside the worktree;
+- the line walks a directory (a directory operand, `-r`, or the implicit `.` of `ls`, `find` or `grep -r`), and the untrusted rules could match some path under it. This is decided from the rules themselves, as `main` decides for a directory operand, whatever files exist at the time;
+- an operand's links cannot be resolved for a reason other than not-found;
+- the file has more than one name.
+
+A missing operand reads nothing.
+
+This is the same model as `read_file`. A writer who renames untrusted content to a trusted path during a run is the same case as one who writes it there before a `read_file`. That is outside this erratum, and unchanged from `main`. The taint is applied before the output reaches the model.
+
+### 20.5 Acceptance criteria (slice A2-S3b carries them)
 
 - **AC-A3-E4-1** (`direct_needs_descriptor_launch`): on macOS with no sandbox, and on the bubblewrap route, a SafeShell-eligible 6b line asks as `UnsandboxedExec` and does not launch before approval. On Linux with no sandbox tool, the same line launches the opened file. A test swaps the pathname between resolution and launch, and asserts that the originally opened file is what runs.
 - **AC-A3-E4-2** (`direct_checks_the_loader`): under 6b, each of the following asks:
@@ -617,9 +631,13 @@ If any of (i) to (iv) fails, or Delphi cannot resolve the chain with certainty, 
   - a writable, empty default directory ahead of the trusted library, simulated through the same injected loader root.
 
   The fixtures are built in the test. A system read-and-print tool runs.
+- **AC-A3-E4-4** (`direct_taint_by_rule`): under 6b, a real reader (`cat`, `grep -r`) is pointed at three operands. Taint must be applied before the output is returned, and the returned bytes are asserted too.
+  - An untrusted file reached through a link in a trusted path taints.
+  - A directory whose subtree the rules could match taints, even when it holds no untrusted file at the time.
+  - A trusted single file does not taint.
 - **AC-A3-E4-3** (`sandbox_refuses_governed_links`): a governed directory with group write, or owned by another user, sends the launch to 6b, and so does a worktree ancestor owned by another user. Under the exact profile the dispatcher applies for 6a, for each writable root kind and each protected-inventory entry, `link()` from a governed file into that root is refused, and so is `rename()` of a governed file out of its place. The governed file's link count is unchanged. A launch with a governed file that already has a second link goes to 6b, and so does a launch on a backend or profile this test has not passed on.
 
-### 20.5 Options considered
+### 20.6 Options considered
 
 1. **Conventional: under 6b, ask for every line (drop SafeShell outside 6a).**
    - Tested by any 6b line asking.
@@ -631,7 +649,7 @@ If any of (i) to (iv) fails, or Delphi cannot resolve the chain with certainty, 
    - Tested by AC-A3-E4-2 and AC-A3-E4-3.
    - **Chosen.**
 
-### 20.6 Verification plan
+### 20.7 Verification plan
 
 - **Where the criteria run:**
   - AC-A3-E4-1 runs in two places. The macOS half runs in the dispatcher tests on the macOS runner. The Linux half runs in the Linux CI job with no sandbox tool installed for that test, and also covers the bubblewrap route, a forced sandbox-setup failure and a skipped setup. Each asserts that nothing launches before approval.

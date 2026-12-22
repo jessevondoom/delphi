@@ -264,25 +264,31 @@
       "level": 3,
       "line": 603,
       "number": "20.4",
+      "title": "Rule 6b: taint follows the trust rules, not a snapshot of the files"
+    },
+    {
+      "level": 3,
+      "line": 617,
+      "number": "20.5",
       "title": "Acceptance criteria (slice A2-S3b carries them)"
     },
     {
       "level": 3,
-      "line": 622,
-      "number": "20.5",
+      "line": 640,
+      "number": "20.6",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 634,
-      "number": "20.6",
+      "line": 652,
+      "number": "20.7",
       "title": "Verification plan"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "ef8fc8fdd352ccfdc80598a76473f0d3db8c3c50ff3ce8118acec8ba1b47d634"
+    "sha256": "0d279b41bc262297034d64e4501e3b57a54292ee7ac922819967961f6513cf95"
   },
   "source_status_at_hash": {
     "line": {
@@ -295,7 +301,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "ef8fc8fdd352ccfdc80598a76473f0d3db8c3c50ff3ce8118acec8ba1b47d634",
+    "sha256": "0d279b41bc262297034d64e4501e3b57a54292ee7ac922819967961f6513cf95",
     "word": "approved"
   },
   "spec": {
