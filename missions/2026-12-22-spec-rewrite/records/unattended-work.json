@@ -1,0 +1,310 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether a Red card under `--on-card relay` is denied by the run or left for the operator",
+   "a": "016/3#9: a Red card is denied whatever `policy:<file>` or `relay` says",
+   "b": "016/3#6 and 016/3#12: relay answers nothing and leaves a non-merge Red card for the operator, who may approve it with a code. run.rs `decide()` returns None (left) for every non-merge card under relay",
+   "recommendation": "Keep 016/3#12, which matches the code; the chapter states it. Limit the invariant to `deny` and `policy:<file>`.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether the record of a use survives the run",
+   "a": "092/2#6 and 092/3#7: every use is recorded, and `authorization.used` goes to the append-only event log",
+   "b": "092/6#15: the mission log is discarded with the throwaway home; only stderr output, the summary, the ledger and the audit events survive. GOVERNANCE §5.12 says the daemon keeps the run's output and log before removing the home",
+   "recommendation": "Copy `authorization.*` events, with both argvs and the purpose, into a durable log in the operator's home before the home is removed.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether the symbolic-path wording is approved",
+   "a": "092/3#4, 092/3#5, 092/3#6, 092/3#7 and 092/6#16 mark the S2d2a text `not ratified`",
+   "b": "092/6#7 and 092/10#3 record S2d2b as ratified on 2026-11-09, and its acceptance depends on the symbolic text and the snapshot pins",
+   "recommendation": "Ask the operator to confirm that the ratification covered the S2d2a wording, then remove the marks on UNAT-73, 74 and 82 to 86.",
+   "weight": "medium"
+  },
+  {
+   "what": "What a fresh home holds and who makes it",
+   "a": "092/2#5, 092/3#6 and 092/5#16: the daemon makes the home. GOVERNANCE §5.12 calls it an empty home the daemon creates, holding no operator configuration",
+   "b": "092/6#15: the launcher makes it and copies in the release and team layers and a rewritten configuration",
+   "recommendation": "State the built behaviour and correct the wording of GOVERNANCE §5.12 through its own ratification.",
+   "weight": "medium"
+  },
+  {
+   "what": "The denial text in an authorized run is no longer true",
+   "a": "092/10#3 admits that `authorized approval is not enabled in this build` misdescribes a daemon that does approve; run.rs `decide()` uses the same words",
+   "b": "092/10#3 and authorization_use.rs: a matching command is approved",
+   "recommendation": "Reword it to something like `this run's authorization does not cover this action`, still telling the model nothing about the manifest.",
+   "weight": "medium"
+  },
+  {
+   "what": "What a span at the lowest trust may write",
+   "a": "008/2.1#5: an L0 span has no worktree writes, by the table in specs/001 §5.2",
+   "b": "GOVERNANCE §4.3: at `federated_peer` or lower a span keeps local writes, each marked with its taint",
+   "recommendation": "Keep the read-only rule as the watch's own rule, because the wake is unattended, and stop deriving it from the general table.",
+   "weight": "medium"
+  },
+  {
+   "what": "The form of the script path in an authorized command",
+   "a": "092/3#3 and 092/3#5: `/bin/bash <absolute script>`, with pinned files allowed in the protected store or a daemon-installed read-only location",
+   "b": "092/3#5 (S2d2a): a pinned file is `@snapshot/<rel>` and a resolved absolute path matches nothing. GOVERNANCE §5.12: the script lives in the read-only snapshot",
+   "recommendation": "Say that the script is always `@snapshot/<rel>`, and drop the other two locations until something uses them.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether an API endpoint can serve an authorized run",
+   "a": "092/6#14: when a harness seat is refused, the other seat or the API serves the span",
+   "b": "092/6#15: no API key reaches the daemon, so only harness logins can serve an authorized run",
+   "recommendation": "Keep the later text (UNAT-97).",
+   "weight": "low"
+  },
+  {
+   "what": "The process limit of an authorized command",
+   "a": "092/6#13: the user's current process count plus 512",
+   "b": "092/6#14: a named constant, 256 above the count at launch",
+   "recommendation": "Keep 256 (UNAT-116) after checking the constant in the code.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "UNAT-52",
+   "gate": "A rewind the operator orders is blocked after a side effect and needs a Red approval to override",
+   "why": "The operator typed the command, a host tool would let them reset their own worktree, and the approval prevents no effect, since the effects have already happened",
+   "boundary_considered": "None of the kept boundaries. The value is information: some effects stay in place",
+   "recommendation": "Do the rewind and print the list of effects that stay in place, instead of blocking",
+   "sources": [
+    "008/3#6",
+    "008/5#4"
+   ]
+  },
+  {
+   "rule": "UNAT-5",
+   "gate": "A run without a terminal is refused when a daemon is already running",
+   "why": "It claims to stop a same-user script taking over the session, but the refusal itself says to run `delphi daemon stop`, which a script may also be able to do before starting its own daemon",
+   "boundary_considered": "Delphi's own approvals (who holds console scope) and unattended work",
+   "recommendation": "Keep the token rule. Consider the runner token of UNAT-6, so that an operator's own script can share the daemon",
+   "sources": [
+    "016/2#2",
+    "016/2#4",
+    "016/2#6"
+   ]
+  },
+  {
+   "rule": "UNAT-89",
+   "gate": "A second authenticator code at launch, after one at `authorize`",
+   "why": "The sources say a same-user agent with a shell can compute valid codes from the login keychain, so it cannot stop the process it is mainly aimed at",
+   "boundary_considered": "Delphi's own approvals, and unattended work. It does stop a launcher that lacks the code, which was demonstrated against a detached child",
+   "recommendation": "Keep it, always with the limit stated beside it, and prioritise the user-presence keychain item",
+   "sources": [
+    "092/3#6",
+    "092/10#2"
+   ]
+  },
+  {
+   "rule": "UNAT-91",
+   "gate": "Ancestry, terminal, environment and init-parent checks on the launcher",
+   "why": "A detached child with its own pseudo-terminal and a scrubbed environment passes all of them, by the sources' own account",
+   "boundary_considered": "Unattended work, and an agent starting its own authorized run",
+   "recommendation": "Keep them only as cheap hygiene behind the code, and build no more of them",
+   "sources": [
+    "092/3#6",
+    "092/6#14",
+    "092/6#15"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Is rewind built? No source says, and the engine's list of modules shows none named for it (`checkpoint.rs` is the save-point note for a model that ran out). If it is not built, UNAT-48 to 53 need a mark.",
+   "sources": [
+    "008/3#2"
+   ]
+  },
+  {
+   "question": "Where will `/rewind`, watch warnings and queued watch proposals appear once the console is deleted: the app, `delphi chat`, or both?",
+   "sources": [
+    "008/3#3",
+    "008/2.1#4",
+    "008/2.1#5"
+   ]
+  },
+  {
+   "question": "Can the app set, list and cancel timers, and can it approve a merge card that a headless run left? The sources name only the console.",
+   "sources": [
+    "017/5#3",
+    "016/3#12"
+   ]
+  },
+  {
+   "question": "Where do watches live: `.delphi/watches.yaml` in a project, or the workspace home? Who may edit the file? It names a script the daemon runs, so whether it is ratified configuration and whether the script is sandboxed must be settled before the watch is built.",
+   "sources": [
+    "008/2#2",
+    "008/2#3"
+   ]
+  },
+  {
+   "question": "What happens to events queued beyond `max_wakes_per_day`: do they wake a role the next day, in one batch, or only show to the operator?",
+   "sources": [
+    "008/2.1#6"
+   ]
+  },
+  {
+   "question": "The checkpoint event names the worktree `ho_0042` while the ref uses `<task-id>`. Which id does a rewind use, and what does `/rewind <seq>` do when several tasks have worktrees?",
+   "sources": [
+    "008/3#2",
+    "008/3#3"
+   ]
+  },
+  {
+   "question": "Are the per-run and per-mission request limits separate windows, or are all of them counted over the whole workspace, as the amendment literally says?",
+   "sources": [
+    "092/3#3"
+   ]
+  },
+  {
+   "question": "For a request at `internal_empirical` taint or higher with no symbolic token, what does the operator type, if anything, besides the code? And which entry rule applies when the operator creates a record without a request?",
+   "sources": [
+    "092/3#4"
+   ]
+  },
+  {
+   "question": "What still writes to the dry ledger and logs `authorization.would_use` now that matching commands really run? If nothing does, remove both.",
+   "sources": [
+    "092/6#14",
+    "092/6#15",
+    "092/10#3"
+   ]
+  },
+  {
+   "question": "Has the acceptance run of the real binary from an operator's own terminal happened? The sources say it was still to be done.",
+   "sources": [
+    "092/6#7",
+    "092/6#16",
+    "092/10#3"
+   ]
+  },
+  {
+   "question": "`--budget` takes dollars. Should a mission ceiling for a run on a subscription be a token count or a share of quota?",
+   "sources": [
+    "016/5#2"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "008/0",
+    "008/1#1",
+    "008/1#2",
+    "008/1.1#1",
+    "008/2#1",
+    "008/2.1#1",
+    "008/3#1",
+    "008/5#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "008/1#5"
+   ],
+   "why": "belongs to approvals-and-cards"
+  },
+  {
+   "ids": [
+    "008/5#7"
+   ],
+   "why": "belongs to posture-and-invariants"
+  },
+  {
+   "ids": [
+    "008/5#8"
+   ],
+   "why": "belongs to approvals-and-cards"
+  },
+  {
+   "ids": [
+    "016/0",
+    "016/1#1",
+    "016/1#3",
+    "016/1.1#1",
+    "016/2#1",
+    "016/3#1",
+    "016/3#8",
+    "016/4#1",
+    "016/5#1",
+    "016/6#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "016/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "017/0",
+    "017/1#1",
+    "017/1.1#1",
+    "017/2#1",
+    "017/3#1",
+    "017/4#1",
+    "017/4.1#1",
+    "017/5#1",
+    "017/6#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "092/0",
+    "092/1#1",
+    "092/1#4",
+    "092/2#1",
+    "092/3#1",
+    "092/3#2",
+    "092/4#1",
+    "092/5#1",
+    "092/5#2",
+    "092/7#1",
+    "092/8#1",
+    "092/9#1",
+    "092/10#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "092/2#9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "092/6#1",
+    "092/6#2",
+    "092/6#3",
+    "092/6#5",
+    "092/6#6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "092/7#6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "092/9#2",
+    "092/9#3",
+    "092/9#5"
+   ],
+   "why": "record"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

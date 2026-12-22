@@ -1,0 +1,732 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether terminal pairing gives answer and control today",
+   "a": "Code: crates/delphi-core/src/app_keys.rs gives read, request, answer, control and also review (with an offer of private) where the daemon's configuration says the carrier sandbox is on for every unattended seat",
+   "b": "138a/2.1#7 lists read, request, answer and control only, and the comment in crates/delphi/tests/app_grants.toml says the condition is 'not yet' proved",
+   "recommendation": "Keep DRIVE-11 as the rule for answer and control; let the chapter app-boundary-and-grants own the full pairing list with review and private; correct the comment in app_grants.toml",
+   "weight": "medium"
+  },
+  {
+   "what": "The nonce on an answer is optional in one text and used in another",
+   "a": "138a/2.2#19: a per-card nonce issued by the bridge is optional hardening, not a criterion",
+   "b": "138a/12.2#7 re-arms the buttons with a new nonce, and app/src-tauri/src/nonce.rs requires one for every bound act",
+   "recommendation": "State the nonce as built; its rule belongs to app-actions",
+   "weight": "low"
+  },
+  {
+   "what": "Which turns count as a short reply",
+   "a": "138a/13.11#4: D5 is a turn of 5 words or fewer",
+   "b": "138a/13.3#5 and crates/delphi-engine/src/route_infer.rs: five words or fewer, or opening with a listed reply word or phrase",
+   "recommendation": "Keep the fuller rule; it is what is built and measured. Note that a long instruction starting with 'go' or a number then goes to the latest agent and not to the orchestrator",
+   "weight": "medium"
+  },
+  {
+   "what": "No private text on disk against rows that become private later",
+   "a": "138a/14.4#2 (AC-21): after a session that read private-read rows, a byte scan of the cache finds none of their titles or bodies",
+   "b": "138a/14.9#11 (5c): a row cached before its session took the private-read mark was written in cleartext and stays until the next connected start",
+   "recommendation": "Narrow the acceptance check to rows that were private when they were written; the operator approved the accepted risk but AC-21 was never reworded",
+   "weight": "medium"
+  },
+  {
+   "what": "Are the window's permission files gate paths",
+   "a": "138a/12.8#2: merge-gates.toml lists no path under app/, so such a change merges in chat",
+   "b": "138a/12.9#4 (OD-2 yes) and merge-gates.toml on this branch, which lists app/src-tauri/capabilities/** and tauri.conf.json",
+   "recommendation": "Later text and code win; DRIVE-103 states them as gate paths",
+   "weight": "low"
+  },
+  {
+   "what": "Is spawn_sites.toml merged at a terminal",
+   "a": "138a/3#20: W1 changes spawn_sites.toml and is merged by the operator at a terminal",
+   "b": "merge-gates.toml no longer lists it, and its comment says spawn_sites merges on the operator's words in chat",
+   "recommendation": "Follow merge-gates.toml; DRIVE-103 leaves spawn_sites.toml out",
+   "weight": "low"
+  },
+  {
+   "what": "Is it shown where a turn went",
+   "a": "138a/13.3#10 and 138a/14.8#9: no turn shows where it went, whoever sent it",
+   "b": "138a/13.2#10 and 138a/14.8#7: an attached console prints 'app sent a turn to <role>'",
+   "recommendation": "Read the first as a rule for the app's screens and the second for consoles only, as the chapter does",
+   "weight": "low"
+  },
+  {
+   "what": "The tripwire that stops spec 138b",
+   "a": "138a/2.7#5: if the app's share of answers is under 25% after two weeks, 138b is not written as planned",
+   "b": "The code already serves many 138b methods (app_keys.rs), so 138b was written and built",
+   "recommendation": "Ask the operator whether the forecast and tripwire still stand; DRIVE-102 keeps them as a trigger to bring the counts before adding more controls",
+   "weight": "low"
+  },
+  {
+   "what": "An answer through screen sharing",
+   "a": "138a/3#17: by charter it is a relay answer, and a relay may not approve Red without the authenticator code",
+   "b": "138a/2.2#5: the app accepts it as a local answer to any card, because Delphi cannot tell",
+   "recommendation": "Reword the charter so the rule matches what can be enforced: input on this machine's own screen or keyboard is local, whoever moves it",
+   "weight": "medium"
+  },
+  {
+   "what": "An unchecked workspace in the badge",
+   "a": "138a/2.4#4: a workspace that did not answer is never counted as 0",
+   "b": "138a/2.4#5: it adds nothing to the number in the badge and the title, which reads as 0 when no other card waits",
+   "recommendation": "Accept, or let the title show a mark such as (3+) when something was not checked; badge and title are numbers only today",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "DRIVE-11",
+   "gate": "A key paired by code holds read only, so the operator must run delphi app grant twice more at a terminal, once for each grant",
+   "why": "The operator already approved the code at a terminal. The sources call a separate grant step after terminal pairing friction without security",
+   "boundary_considered": "unattended work and the spread of credentials: real where the carrier sandbox is off, not where it is on",
+   "recommendation": "Where the carrier sandbox is on, let the code's approval at the terminal offer answer and control in the same step",
+   "sources": [
+    "138a/2.1#7"
+   ]
+  },
+  {
+   "rule": "DRIVE-54",
+   "gate": "Stop all asks for a confirmation",
+   "why": "Stopping is work the operator directs, and the console's cancel does not ask. Stop workspace ends the same tasks with no question",
+   "boundary_considered": "none of the kept boundaries; it protects against a misclick only",
+   "recommendation": "Drop the confirmation, or keep it as the operator's stated preference (OD-7)",
+   "sources": [
+    "138a/2.3#4",
+    "138a/9#9"
+   ]
+  },
+  {
+   "rule": "DRIVE-65",
+   "gate": "An agent may not close or reopen a mission even when the operator tells it to or answers a card",
+   "why": "A close is reversible and only narrows, and a host session told to do it could run delphi missions close in its own shell, which has no terminal check. So the block does not stop what it names",
+   "boundary_considered": "Delphi's own approvals: reopening could restart waiting timers, so an agent acting unasked is a fair worry; the operator's explicit words are not",
+   "recommendation": "Allow a close on the operator's own words in a host session, keep unasked closes out, and keep reopen with the operator",
+   "sources": [
+    "138a/15.2#2",
+    "138a/15.5#2",
+    "138a/15.9#7"
+   ]
+  },
+  {
+   "rule": "DRIVE-67",
+   "gate": "The daemon's default mission cannot be closed while the daemon runs",
+   "why": "The operator directs it and nothing kept is at risk. DRIVE-86 already picks another default",
+   "boundary_considered": "none; it is a convenience for the code",
+   "recommendation": "Let the close choose or make the next default and go on, or say which command switches the default first",
+   "sources": [
+    "138a/15.2#7",
+    "138a/15.9#6"
+   ]
+  },
+  {
+   "rule": "DRIVE-87",
+   "gate": "close --idle asks y/N, has no --yes, and is refused without a tty",
+   "why": "The operator typed the command. The act is reversible and deletes nothing, and closing the same missions one at a time by id asks nothing",
+   "boundary_considered": "unattended work: a sweep by a script; a loop over the single close does the same",
+   "recommendation": "Print the list and close; offer --dry-run instead of a prompt",
+   "sources": [
+    "138a/15.4#3"
+   ]
+  },
+  {
+   "rule": "DRIVE-35",
+   "gate": "A prompt is capped at 20,000 characters",
+   "why": "A cap on the operator's own text that a host tool would accept; no reason is given",
+   "boundary_considered": "none",
+   "recommendation": "Raise it to the model's context limit, or offer to attach longer text as a file",
+   "sources": [
+    "138a/2.5#8",
+    "138a/13.2#8"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What happens to open cards when the daemon shuts down: are they denied, and what does the operator see? The sources say only that they end as the shutdown ends them today.",
+   "sources": [
+    "138a/2.3#3",
+    "138a/8#5"
+   ]
+  },
+  {
+   "question": "What replaces the three dots when a task fails, is cancelled, is blocked or ends with no answer?",
+   "sources": [
+    "138a/13.4#4",
+    "138a/13.4#5"
+   ]
+  },
+  {
+   "question": "May the operator send a second turn into a mission while the first is still running, and what history does the second task then get? The sequence rule orders the sends but does not say.",
+   "sources": [
+    "138a/13.2#5",
+    "138a/13.2#8"
+   ]
+  },
+  {
+   "question": "Which control in the app cancels one mission's tasks? The method takes a mission, but only Stop, Stop all and Stop workspace are described.",
+   "sources": [
+    "138a/13.2#11",
+    "138a/2.3#4"
+   ]
+  },
+  {
+   "question": "MISSION_BUSY has three meanings: the lock timed out, tasks are running, or a task did not end. Which field tells the app which one to show?",
+   "sources": [
+    "138a/15.3#20"
+   ]
+  },
+  {
+   "question": "If cancel_running cancels some tasks and one does not end within 30 seconds, the close is refused. What is the operator told about the tasks already cancelled?",
+   "sources": [
+    "138a/15.3#20"
+   ]
+  },
+  {
+   "question": "Where does the daemon choose its default mission, and what does its choice do today when several exist? The builder is told to find out.",
+   "sources": [
+    "138a/15.3#36"
+   ]
+  },
+  {
+   "question": "What does mission_hash cover, so that a builder knows when a drawn mission counts as changed?",
+   "sources": [
+    "138a/15.2#5"
+   ]
+  },
+  {
+   "question": "Is the split between 'no daemon' and 'connecting' (DRIVE-94, slice K3) built, and does the test of private text in unflagged reads (F5) exist? A comment in app/src-tauri/src/bridge.rs still speaks of a first draw that waits on 'Looking for the daemon'; the rest was not checked.",
+   "sources": [
+    "138a/14.9#5",
+    "138a/14.9#12"
+   ]
+  },
+  {
+   "question": "How does a hidden window stay current on Linux, where App Nap does not exist and nothing was measured?",
+   "sources": [
+    "138a/6#24",
+    "138a/8#2"
+   ]
+  },
+  {
+   "question": "Who reads the forecast due on 2027-01-15, and where is the result written?",
+   "sources": [
+    "138a/2.7#5"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "138a/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/1#3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/1.1#5"
+   ],
+   "why": "belongs to app-actions"
+  },
+  {
+   "ids": [
+    "138a/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/1.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/1.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/2.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/2.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/2.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/2.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/2.5#2",
+    "138a/2.5#4",
+    "138a/2.5#5",
+    "138a/2.5#6",
+    "138a/2.5#7",
+    "138a/2.5#9",
+    "138a/2.5#13",
+    "138a/2.5#14"
+   ],
+   "why": "superseded by 138a/13.2#2"
+  },
+  {
+   "ids": [
+    "138a/2.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/2.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/2.7#7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/2.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/5#2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/5#11"
+   ],
+   "why": "superseded by 138a/13.7#3"
+  },
+  {
+   "ids": [
+    "138a/5#12"
+   ],
+   "why": "superseded by 138a/13.7#4"
+  },
+  {
+   "ids": [
+    "138a/5#13"
+   ],
+   "why": "superseded by 138a/13.7#5"
+  },
+  {
+   "ids": [
+    "138a/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/9#8"
+   ],
+   "why": "superseded by 138a/13.2#2"
+  },
+  {
+   "ids": [
+    "138a/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/10"
+   ],
+   "why": "belongs to app-actions"
+  },
+  {
+   "ids": [
+    "138a/11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/12.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/12.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/12.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/12.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/12.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/12.6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/12.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/12.8#2"
+   ],
+   "why": "superseded by 138a/12.9#4"
+  },
+  {
+   "ids": [
+    "138a/12.8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/12.9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/12.10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/13"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/13.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/13.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/13.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/13.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/13.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/13.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/13.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/13.8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/13.9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/13.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/13.11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/13.12#2"
+   ],
+   "why": "superseded by 138a/14.8#4"
+  },
+  {
+   "ids": [
+    "138a/13.12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/14.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/14.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/14.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/14.4#4"
+   ],
+   "why": "superseded by 138a/14.9#9"
+  },
+  {
+   "ids": [
+    "138a/14.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/14.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/14.6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/14.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/14.8#12"
+   ],
+   "why": "superseded by 138a/14.9#5"
+  },
+  {
+   "ids": [
+    "138a/14.8#16"
+   ],
+   "why": "superseded by 138a/14.9#11"
+  },
+  {
+   "ids": [
+    "138a/14.8#17",
+    "138a/14.8#18"
+   ],
+   "why": "superseded by 138a/14.9#10"
+  },
+  {
+   "ids": [
+    "138a/14.8#21",
+    "138a/14.8#26"
+   ],
+   "why": "superseded by 138a/15.1#8"
+  },
+  {
+   "ids": [
+    "138a/14.8#25"
+   ],
+   "why": "superseded by 138a/15#3"
+  },
+  {
+   "ids": [
+    "138a/14.8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/14.9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/15"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/15.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/15.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/15.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/15.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/15.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/15.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/15.7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138a/15.8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/15.9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138a/15.10"
+   ],
+   "why": "record"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

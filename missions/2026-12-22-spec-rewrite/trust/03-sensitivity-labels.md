@@ -206,7 +206,7 @@ Two rules apply: the output shows its label, and it does not cite private materi
 
 ### 6.1 Showing the label
 
-This is built for topic pages. For documents and decks it is approved, not built. `[141/0#4, 141/2.4#7]`
+This is built for topic pages. For documents and decks it is approved, not built. `[141/0#2, 141/2.4#7]`
 
 **LABEL-51. Every work output carries the union of the traits of what it used,** computed by the daemon at write time. For a page, that is its whole material (LABEL-30). An output with an empty set carries no marking. `[121/8#2, 121/8#6]`
 

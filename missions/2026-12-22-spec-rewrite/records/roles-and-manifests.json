@@ -1,0 +1,448 @@
+{
+ "contradictions": [
+  {
+   "what": "Trust label of the seed knowledge files",
+   "a": "Seed files carry source_type: seed_curated and core_curated trust [063/1#6, 063/5#7, 067/4#2]",
+   "b": "crates/delphi-engine/src/frontmatter.rs SOURCE_TYPES has no seed_curated value, and context/reference/strategy/case-studies-and-maneuvers.md carries source_type: internal_generated",
+   "recommendation": "Keep internal_generated and drop seed_curated and core_curated, unless the operator wants a separate label for shipped material; a new tier would have to be placed in the taint chapter.",
+   "weight": "medium"
+  },
+  {
+   "what": "The administrator's Council and planning duties",
+   "a": "Council parliamentarian, delivery methods, dependency sequencing, with skills work-breakdown-structures, critical-path-sequencing and council-parliamentarian [067/1#4, 067/1#5, 067/1#6, 067/2#3, 067/5#3, 067/5#4, 067/5#5]",
+   "b": "agents/administrator/AGENT.md (citing specs/124 section 4): sequencing belongs to the strategist, task breakdown to the orchestrator, and this role referees no debate; its only skill is workspace-administration. The catalog has no council-parliamentarian skill and authorizes the other two for the orchestrator and the strategist.",
+   "recommendation": "Follow the later manifest: delete ROLE-47, and reduce ROLE-48 to 'does not vote and breaks no tie'.",
+   "weight": "high"
+  },
+  {
+   "what": "Skills the spec authorizes that do not exist in the skills catalog",
+   "a": "pipeline-scheduler, fleet-collaboration-metrics, agent-coaching, conceptual-synthesis, protocol-analyzer, frontend-performance-profiling, competitive-swot-analysis, competitive-recon, blind-spot-mapping, audience-code-switching [063/4.1#8, 063/4.2#4, 063/4.3#3, 063/4.5#4, 063/4.6#4, 063/4.7#5, 063/4.8#3]; persona-simulation [067/5#8]",
+   "b": "skills/CATALOG.md lists none of them; it says SWOT was retired for advantage-analysis (specs/124 section 9) and persona-simulation is carried by cognitive-walkthrough",
+   "recommendation": "Drop skill names from this chapter and point to the generated catalog.",
+   "weight": "medium"
+  },
+  {
+   "what": "What the assistant handles",
+   "a": "It triages communications, manages the calendar, and outbound writes raise a card [067/1#8, 067/1#9, 067/2#4]",
+   "b": "agents/assistant/AGENT.md: it holds no calendar, mail or chat tool, works from text it is given or what a host's connectors return, and never sends, posts or changes anything",
+   "recommendation": "Restate as read and draft only; the host-worker-reach chapter holds connector access.",
+   "weight": "medium"
+  },
+  {
+   "what": "The canonical role list",
+   "a": "The manifest schema enumerates nine ids [001/2.1#2], and the librarian spec calls itself the tenth role [013/1#2, 013/8#5]",
+   "b": "067/1#3, 067/1#7 and 067/1#11 add three, and frontmatter.rs ROLES holds thirteen, including validator",
+   "recommendation": "Use the thirteen in ROLE-26, and call the librarian the next role, not the tenth.",
+   "weight": "low"
+  },
+  {
+   "what": "State of the registry work",
+   "a": "041/0#2 says nothing here is built",
+   "b": "The bundle crate already validates [domains] and the registry keys (delphi-bundle/src/manifest.rs, registry.rs), and config.example.toml documents [routing] registry = flat (default) or auto and search_agent_registry. The same parser does not accept a top-level [extends] table, so extensions are not built.",
+   "recommendation": "Treat registry entries, domains and search as built and extensions as not built, as the chapter does. A check of the build state of the measures and of request_help is still needed.",
+   "weight": "medium"
+  },
+  {
+   "what": "A bundle with [extends] today",
+   "a": "The table is a harmless grouping that loaders ignore [041/5.1#2]",
+   "b": "delphi bundle validate fails an unknown top-level table, so an author who follows the spec today gets a refusal",
+   "recommendation": "Keep the 'not built' mark next to the example until the parser accepts it.",
+   "weight": "low"
+  },
+  {
+   "what": "The name request_help",
+   "a": "A tool by which a role inside Delphi pauses and asks the orchestrator [041/5.6#3]",
+   "b": "The MCP server's request_help is a host asking Delphi to run a role (host-first-and-mcp chapter)",
+   "recommendation": "Rename one before the inside tool is built.",
+   "weight": "medium"
+  },
+  {
+   "what": "Path containment against the operations Tier 2 is for",
+   "a": "A target path outside DELPHI_HOME and the registered project roots is refused before any card [069/2#4]",
+   "b": "Tier 2 covers delphi project init and delphi bundle add <path> [069/4.2#3], whose usual target is a new folder that is not registered yet, or a bundle folder elsewhere",
+   "recommendation": "Let the card show the outside path instead of refusing it for these two actions, or say that the operator runs them.",
+   "weight": "high"
+  },
+  {
+   "what": "Arguments of propose_admin_action",
+   "a": "The sequence diagram calls it with kind: auth_guide [069/3#3]",
+   "b": "The schema has action_type, has no auth_guide value and refuses extra properties [069/5.2#3]",
+   "recommendation": "The schema and the code stand; drop the diagram's call.",
+   "weight": "low"
+  },
+  {
+   "what": "Where the administrative card, /solo, /quarantine and @ addressing live",
+   "a": "They are drawn in the Ink console [063/6#4, 069/4.2#7, 069/6#2, 069/8#7]",
+   "b": "AGENTS.md: ui/ is frozen and will be deleted (specs/146); new operator features go to the app",
+   "recommendation": "State the behaviour without a surface, and let the app and chat chapters say where it appears. Check that each has a home before ui/ goes.",
+   "weight": "medium"
+  },
+  {
+   "what": "Who may consult whom",
+   "a": "Only the orchestrator holds agent-dispatch [041/6#4]",
+   "b": "Solo mode stops specialists from starting sub-consultations or peer queries [063/3.3#4], which assumes they can; the librarian may start domain readers [013/4#2, 013/2#9]",
+   "recommendation": "Keep I-1. Restate solo mode as 'no request_help and no extra dispatch while solo is on', and decide the librarian's readers when it is built.",
+   "weight": "medium"
+  },
+  {
+   "what": "The role-guidance cap",
+   "a": "4 KiB in total per role across all bundles [041/5.3#2]",
+   "b": "One file per role, at most 2 KiB [041/2#5]",
+   "recommendation": "The 4 KiB value is the later, approved one. State it once, and have the bundles chapter point here.",
+   "weight": "low"
+  },
+  {
+   "what": "A role the operator defines",
+   "a": "A craft outside every role's scope needs an operator-defined role under specs/001 [041/1.1#2]",
+   "b": "The manifest schema has a closed id list [001/2.1#2], overrides may only narrow [001/2.3#4], and a theme must name exactly the canonical roles [013/8#5], so there is no way to define one",
+   "recommendation": "Decide whether operator-defined roles exist; if not, remove the promise.",
+   "weight": "medium"
+  },
+  {
+   "what": "[agents] enabled list",
+   "a": "Binary enablement is replaced; there is no enabled list [063/1#2, 063/3.1#2]",
+   "b": "config.example.toml still ships an active enabled = [...] line, called a legacy fallback",
+   "recommendation": "Remove the line from the example.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "ROLE-30",
+   "gate": "The operator can address only roles in interactive (default: the orchestrator) until the orchestrator has introduced a specialist",
+   "why": "The operator naming a role is the operator directing work. The block refuses it until an agent acts first, and in a host the operator may call any role's worker at once.",
+   "boundary_considered": "None applies. forbidden is different: it is the operator's own choice.",
+   "recommendation": "Let the operator address any role that is not forbidden from the first turn, and remove interactive.",
+   "sources": [
+    "063/3.1#2",
+    "063/3.2#2",
+    "063/3.2#4"
+   ]
+  },
+  {
+   "rule": "ROLE-51",
+   "gate": "An Amber card for project init, project index --refresh, connectors pin and setup scaffolding",
+   "why": "In a host the operator can ask for the same command and the host's own permission is the only question. Refreshing an index changes only derived data.",
+   "boundary_considered": "Unattended work, input that is not the operator's, and records later reloaded. The last covers bundle add, and perhaps a connector pin, but not an index refresh or a scaffold the operator asked for.",
+   "recommendation": "Run index refresh and scaffolding without a card when the operator's own turn asked for them. Keep the card for bundle add and connector pins.",
+   "sources": [
+    "069/4.2#3",
+    "069/4.2#9"
+   ]
+  },
+  {
+   "rule": "ROLE-61",
+   "gate": "A card with no answer for 5 minutes becomes denied",
+   "why": "The operator is penalised for stepping away. A card that simply waits also changes nothing on the machine, so the timeout protects nothing.",
+   "boundary_considered": "Unattended work: waiting is as safe as denying, because nothing runs either way.",
+   "recommendation": "Let the card wait and stay answerable, in line with the approvals-and-cards chapter.",
+   "sources": [
+    "069/4.2#10",
+    "069/9#3"
+   ]
+  },
+  {
+   "rule": "ROLE-56",
+   "gate": "A span that has read outside text may not even propose an administrative action",
+   "why": "The operator still sees the exact command on a card and decides. After the administrator reads one provider help page, it could no longer propose the fix the operator asked for.",
+   "boundary_considered": "Taint is a kept boundary, and this may be deliberate: outside text would write the card's words.",
+   "recommendation": "Operator decision: keep the refusal, or show the card with a taint label and Delphi's own rendering of the command.",
+   "sources": [
+    "069/2#5",
+    "069/4.2#6"
+   ]
+  },
+  {
+   "rule": "ROLE-62",
+   "gate": "Operator commands refuse to run inside any agent seat, by reading the seat's environment",
+   "why": "The source itself says that a process with the operator's reach can start a terminal without those variables, so the check cannot stop what 'strictly refused inside any agent seat' claims.",
+   "boundary_considered": "Delphi's own approvals and ratification, kept for seats that have only Delphi's tools.",
+   "recommendation": "Keep it as a confirmation, and drop the wording 'strictly' and 'any'; ROLE-63 already says what it is.",
+   "sources": [
+    "069/2#3",
+    "069/4.3#4"
+   ]
+  },
+  {
+   "rule": "ROLE-21",
+   "gate": "The operator cannot widen a built-in role's scope, even through ratification",
+   "why": "The operator may edit any agent file of a host tool. Here an operator who wants a role to write one more folder has no route except an outside change to the release.",
+   "boundary_considered": "Ratification and records later reloaded. The ratified hash already covers these; the absolute ban goes further, to prevent accidental approval.",
+   "recommendation": "Operator decision: keep the ban for team and bundle overrides, and consider a ratified, clearly labelled widening for the operator's own override.",
+   "sources": [
+    "001/2.3#4",
+    "001/6A#2"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Must the daemon check that the free-text command of propose_admin_action matches its action_type, and that the blast_radius is true? The sources validate paths and taint only, and a mismatched command could reach a Tier 3 action or a target forbidden by ROLE-57.",
+   "sources": [
+    "069/5.2#3",
+    "069/2#7",
+    "069/4.2#6"
+   ]
+  },
+  {
+   "question": "Has a librarian build trigger already been met (about 150 Markdown files in context/, memory/ and skills/), and who measures it?",
+   "sources": [
+    "013/6#2",
+    "013/6#3"
+   ]
+  },
+  {
+   "question": "How does the librarian fix frontmatter in files outside its proposed write scope, which covers only index files and its own memory?",
+   "sources": [
+    "013/2#5",
+    "013/2#9"
+   ]
+  },
+  {
+   "question": "The librarian's display name was decided by the operator on 2026-10-24 (a collective name, 013/8#3). This chapter leaves the name out because of the role-id rule. Where is it recorded until themes/greek carries it?",
+   "sources": [
+    "013/8#3",
+    "013/8#5"
+   ]
+  },
+  {
+   "question": "How does the orchestrator detect that a topic has drifted: a rule in code or a model's judgement, and at what token cost per turn? Which surface shows the floor once the console is gone?",
+   "sources": [
+    "063/3.3#3"
+   ]
+  },
+  {
+   "question": "Are the collaboration measures and the single push-back built, and where are the measures shown?",
+   "sources": [
+    "063/4.1#3",
+    "063/4.1#7",
+    "063/6#7"
+   ]
+  },
+  {
+   "question": "May the operator merge two bundles' domains now (delphi bundle domains)? The default is decided as not merged, but the command's behaviour is not specified.",
+   "sources": [
+    "041/3.2#2",
+    "041/12#6"
+   ]
+  },
+  {
+   "question": "What happens when several bundles together exceed 24 skills for one role: is the add refused, as for guidance?",
+   "sources": [
+    "041/5.2#2",
+    "041/6#10"
+   ]
+  },
+  {
+   "question": "The shipped manifests also carry dispatch_when, persona_core and default_tier, which the manifest contract in these sources does not define. persona_core probably belongs to identity-and-display; which chapter holds the other two?",
+   "sources": [
+    "001/2.1#2"
+   ]
+  },
+  {
+   "question": "Are the ids of the validator and of the execute names part of the manifest contract? execute is described as gates that delphi-core enforces, but docs/reference/execute-names.md says that most names are labels only.",
+   "sources": [
+    "001/2.1#2",
+    "001/2.2#2"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "001/0#3"
+   ],
+   "why": "belongs to bundles"
+  },
+  {
+   "ids": [
+    "001/0"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "001/1",
+    "001/1.1",
+    "001/1.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "001/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "001/2",
+    "001/2.1",
+    "001/2.2",
+    "001/2.3",
+    "001/3",
+    "001/3.1",
+    "001/6",
+    "001/6A",
+    "001/6B",
+    "001/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "013/0",
+    "013/1",
+    "013/1.1",
+    "013/2",
+    "013/3",
+    "013/4",
+    "013/5",
+    "013/6",
+    "013/8",
+    "013/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "013/7#3"
+   ],
+   "why": "belongs to retrieval"
+  },
+  {
+   "ids": [
+    "013/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "041/0"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "041/1",
+    "041/1.1",
+    "041/1.2",
+    "041/1.3",
+    "041/2",
+    "041/3",
+    "041/3.1",
+    "041/3.2",
+    "041/3.3",
+    "041/5",
+    "041/5.1",
+    "041/5.2",
+    "041/5.3",
+    "041/5.4",
+    "041/5.5",
+    "041/5.6",
+    "041/5.7",
+    "041/6",
+    "041/7",
+    "041/8",
+    "041/9",
+    "041/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "041/11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "041/12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "063/0",
+    "063/6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "063/1",
+    "063/2",
+    "063/3",
+    "063/3.1",
+    "063/3.2",
+    "063/3.3",
+    "063/4",
+    "063/4.1",
+    "063/4.2",
+    "063/4.3",
+    "063/4.4",
+    "063/4.5",
+    "063/4.6",
+    "063/4.7",
+    "063/4.8",
+    "063/5",
+    "063/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "063/7",
+    "067/7",
+    "069/10"
+   ],
+   "why": "belongs to claims-and-finishing"
+  },
+  {
+   "ids": [
+    "067/0",
+    "067/6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "067/1",
+    "067/2",
+    "067/3",
+    "067/4",
+    "067/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "069/0",
+    "069/1",
+    "069/8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "069/2",
+    "069/3",
+    "069/3.1",
+    "069/3.2",
+    "069/4",
+    "069/4.1",
+    "069/4.2",
+    "069/4.3",
+    "069/5",
+    "069/5.1",
+    "069/5.2",
+    "069/6",
+    "069/7",
+    "069/9"
+   ],
+   "why": "record"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

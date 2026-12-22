@@ -1,0 +1,605 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether amendment 107-A4 (duty defaults, retired roles) is approved",
+   "a": "The spec's banner says 107-A4 is PROPOSED, not approved [107/0#4]",
+   "b": "The heading and status line of section 12 of the same spec file say APPROVED by the operator on 2026-12-16 (PR #1266), and the rows are in route_any.rs (DUTY_DEFAULTS). That status line is not among this chapter's sources.",
+   "recommendation": "Treat it as approved, as the chapter does; the banner is stale. The operator confirms.",
+   "weight": "high"
+  },
+  {
+   "what": "A given inquiry that also asks for a change must carry the No Spec, No Build line and gate lines, yet an inquiry never has them and is never told it needs a spec",
+   "a": "split: true adds the software constraint, gate lines and done items [107/11.2#13]",
+   "b": "Inquiry is always Level 2, 'no spec is needed and no build gate applies', and has no spec or gate line [107/11.2#33, 107/11.2#38]",
+   "recommendation": "Say that split: true overrides both, and give the split answer its own rationale text. The chapter adds only an exception pointer in ORCH-126.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether a named role answers when the task is an inquiry",
+   "a": "A role the operator names answers and leads the roster [107/8.2#12, 107/8.3#4]",
+   "b": "In an inquiry the three reserved seats come first, at most two named roles follow, and further named ones are dropped [107/11.2#29, 107/11.2#30]",
+   "recommendation": "State the inquiry as an explicit exception, or let a named role lead when the operator names one.",
+   "weight": "medium"
+  },
+  {
+   "what": "The open-inquiry output schema refuses the incomplete result it is meant to allow",
+   "a": "A run that cannot finish Verify or Challenge says outcome: incomplete rather than passing with empty evidence [107/11.6#62]",
+   "b": "The schema requires a challenge with at least one objection and at least one load-bearing source with check_result whatever the outcome [107/11.4#3, 107/11.6#60]",
+   "recommendation": "Apply those minimums only when outcome is complete.",
+   "weight": "medium"
+  },
+  {
+   "what": "The duty matcher in code is stricter than the approved text",
+   "a": "Strip code and quoted text, and drop only the clauses that hold a negation from a fixed list [107/12.5#20, 107/12.5#22, 107/12.5#26]",
+   "b": "Code read in crates/delphi-engine/src/route_any.rs: any markup or quotation mark in the task, or a negation anywhere in it, disables every duty default, and the negation list also has stop, instead, rather, unless, except and cannot",
+   "recommendation": "Decide which is intended. The code is simpler and fails closed; adopting it means rewriting ORCH-34 and the text of ORCH-38.",
+   "weight": "medium"
+  },
+  {
+   "what": "The bounded exemption against the no-spec line",
+   "a": "A change of at most 2 files and 100 lines may be built without a spec [003/3.1#7, 003/3.1#8]",
+   "b": "The briefing gives every software task a No Spec, No Build line that does not mention the exemption [107/2#8]",
+   "recommendation": "Settle in the spec gate chapter whether the exemption is still in force, then make the line agree.",
+   "weight": "medium"
+  },
+  {
+   "what": "How many canonical roles there are",
+   "a": "'The nine roles stay in the orchestrator's dispatch index' [041/4.2#7]; the core-logic list names nine [077/2#2]",
+   "b": "The skill description lists thirteen [077/3.4.1#3], and the charter's role table is noted to lack validator and advocate [107/11.10#12]",
+   "recommendation": "Say 'the canonical roles', as the chapter does, and let the roles chapter own the list. The charter gap needs its own change by the operator.",
+   "weight": "low"
+  },
+  {
+   "what": "The number of nodes in Level 2",
+   "a": "2 to 3 node linear chain [003/2#6]",
+   "b": "'Linear 2-node chain', with three roles listed [077/3.1#7]",
+   "recommendation": "Keep 2 to 3, as the chapter does.",
+   "weight": "low"
+  },
+  {
+   "what": "The routing directive in the envelope",
+   "a": "The example has provider_preference, fallback_provider, fallback_model_tier and scaling_rationale, and falls back from one provider to another [001/4#3]",
+   "b": "schemas/handoff-envelope.schema.json defines model_tier, model_family, tier_reason, thinking_budget_tokens, attempt_number and avoid_families, and says failover never crosses families",
+   "recommendation": "Take the schema's fields, and let the routing chapter settle failover between families.",
+   "weight": "medium"
+  },
+  {
+   "what": "Where the envelope check applies",
+   "a": "Every envelope is validated against the schema, and check handoff fails one without done_when or stop_when [001/4#2, 082/5#3]",
+   "b": "The schema says envelopes built by code do not carry done_when; only an authored envelope is checked for it",
+   "recommendation": "Say that the check covers authored envelopes, or fill the fields in code.",
+   "weight": "low"
+  },
+  {
+   "what": "The form of the attribution line",
+   "a": "`<badge> <display_name> (orchestrator) via delphi` [077/3.1#10, 077/5#9]",
+   "b": "The briefing's fixed line in briefing.rs says `badge Name (role, via delphi)`",
+   "recommendation": "The identity chapter owns the form; the chapter restates neither.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "ORCH-91",
+   "gate": "The bounded exemption asks the operator twice: at worktree creation and again at gate 5",
+   "why": "The operator directed the change, and a host would let its agent edit two files without asking. The merge approval already covers the result, and the first approval buys only a worktree.",
+   "boundary_considered": "Delphi's own approvals and merges. Gate 5 is the kept boundary; the first approval is not.",
+   "recommendation": "Keep the approval at gate 5 and drop the one at worktree creation for attended work.",
+   "sources": [
+    "003/3.1#11"
+   ]
+  },
+  {
+   "rule": "ORCH-98",
+   "gate": "A mission halts at a default of 5 dollars",
+   "why": "It caps work the operator directs, at a low default, in a unit subscription seats do not use. The operator's host has no such stop.",
+   "boundary_considered": "Unattended work, where a cap is kept.",
+   "recommendation": "Keep the reservation for headless and unattended runs. For attended work, warn, or express the cap in tokens or as a share.",
+   "sources": [
+    "003/3.2#8",
+    "003/3.2#6"
+   ]
+  },
+  {
+   "rule": "ORCH-132",
+   "gate": "The operator's consent never relaxes the abstraction rule, even for a same-family worker's brief or a scratch file",
+   "why": "The operator may direct their own host's worker to use a personal detail, and the host would allow it. A same-family subagent brief crosses no new boundary. The rule is advice and says itself that it cannot be enforced.",
+   "boundary_considered": "What leaves the machine (web queries, other families) and records later reloaded. Both are real; same-family briefs and session scratch are neither.",
+   "recommendation": "Keep the default everywhere and keep it absolute for records and web queries, but let the operator's explicit word cover a same-family brief.",
+   "sources": [
+    "107/11.3#19",
+    "107/11.3#9",
+    "107/11.3#12"
+   ]
+  },
+  {
+   "rule": "ORCH-136",
+   "gate": "maxItems: 3 on strands",
+   "why": "The schema refuses a fourth strand that the field's own description allows on the operator's word.",
+   "boundary_considered": "None; the seats run on the host's own family.",
+   "recommendation": "Remove maxItems and keep three as the default in the text.",
+   "sources": [
+    "107/11.4#3",
+    "107/11.8#12"
+   ]
+  },
+  {
+   "rule": "ORCH-74",
+   "gate": "The orchestrator never edits code, specs or docs, with no exception for the operator's direct instruction",
+   "why": "Read literally, an operator who asks for a one-line fix in the session is made to wait for a dispatch the host would not need.",
+   "boundary_considered": "Spec status is a kept boundary and is covered elsewhere. Code and docs edits by the host's own model are not.",
+   "recommendation": "Keep the default and add 'unless the operator tells you to do it yourself'.",
+   "sources": [
+    "107/10.2#3",
+    "107/10.2#4"
+   ]
+  },
+  {
+   "rule": "ORCH-150",
+   "gate": "A claim is refused in a dirty checkout, with no override",
+   "why": "A claim is a courtesy notice. Refusing it to a session that has already started leaves the work unannounced, which is worse for the other sessions.",
+   "boundary_considered": "None of the kept ones. It guards against a worker in the wrong checkout, and rules 2 and 3 already catch most of those.",
+   "recommendation": "Make rule 1 a warning when the checkout is a worktree on its own slice branch.",
+   "sources": [
+    "107/10.3#3",
+    "107/10.3#7"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "For a split inquiry, what are the level, next and answering, and does definition_of_done hold both the five inquiry items and the gate items?",
+   "sources": [
+    "107/11.2#13",
+    "107/11.2#33",
+    "107/11.2#43"
+   ]
+  },
+  {
+   "question": "The fixed constraint line, the task description and the skill's schema quote section numbers of the old specs (specs/040 §7.2 and §19.2, §11.3). What should those strings say once the rewritten specs replace them?",
+   "sources": [
+    "107/11.2#39",
+    "107/11.2#41",
+    "107/11.2#58",
+    "107/11.4#3"
+   ]
+  },
+  {
+   "question": "Do the recommendations in 107-A3's decision table stand as decided? The approval of 107-A2 says its table takes the recommendations; the approval of 107-A3 does not. Most are repeated in the body, but the place for working reports is not.",
+   "sources": [
+    "107/11.8#8",
+    "107/11#2"
+   ]
+  },
+  {
+   "question": "A change request with no build verb, path or inquiry signal ('rename the scheduler', 'remove the legacy fallback') is inferred as analysis and gets no gate line. Should the build verb list grow?",
+   "sources": [
+    "107/11.10#11",
+    "107/7#5"
+   ]
+  },
+  {
+   "question": "What precision bar does the operator set for adopt_threshold, and on which labelled tasks? 'what pricing strategy should we use for the team plan' ranks the red-team first and does not surface the strategist.",
+   "sources": [
+    "098/8#5",
+    "041/13#5"
+   ]
+  },
+  {
+   "question": "Which labelled route set must the inquiry rule be re-run on? The text says it was not identified.",
+   "sources": [
+    "107/11.6#49",
+    "107/11.10#4"
+   ]
+  },
+  {
+   "question": "What must an entry in missions/<active-id>/sessions.jsonl contain for an external consultation, and who writes it when no mission is active or no daemon runs?",
+   "sources": [
+    "077/1#9"
+   ]
+  },
+  {
+   "question": "What value does tau have, and what recall bar set it?",
+   "sources": [
+    "041/4.2#4"
+   ]
+  },
+  {
+   "question": "In the daemon's task graph, what happens to gate 3 for a task that is not software, such as a document?",
+   "sources": [
+    "003/3#6",
+    "003/3.1#5"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "003/2#2"
+   ],
+   "why": "history: the five-role v1 roster and its stand-ins; the full fleet belongs to roles-and-manifests"
+  },
+  {
+   "ids": [
+    "041/4#1"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "041/13#1",
+    "041/13#2",
+    "041/13#6"
+   ],
+   "why": "record: heading, approval quote and a not-verified note"
+  },
+  {
+   "ids": [
+    "077/0"
+   ],
+   "why": "record: title and status"
+  },
+  {
+   "ids": [
+    "077/1#1",
+    "077/1#2",
+    "077/1#3"
+   ],
+   "why": "record: motivation"
+  },
+  {
+   "ids": [
+    "077/1#8"
+   ],
+   "why": "superseded by 107/8.3#2 (next hands the work on); the in-host Council belongs to panels-and-foreign-seats"
+  },
+  {
+   "ids": [
+    "077/2#1",
+    "077/3#1",
+    "077/3.3#1",
+    "077/3.4#1"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "077/3.1#10"
+   ],
+   "why": "belongs to identity-and-display"
+  },
+  {
+   "ids": [
+    "077/3.1#11"
+   ],
+   "why": "superseded by 107/2#11 and 107/8.3#2"
+  },
+  {
+   "ids": [
+    "077/3.4.2"
+   ],
+   "why": "superseded by 107/3#5: the template is withdrawn; the hook and 107/3#2 carry the behaviour"
+  },
+  {
+   "ids": [
+    "077/4#1",
+    "077/4~Alternative-1-Hardcodi#1",
+    "077/4~Alternative-2-Treating#1"
+   ],
+   "why": "record: headings of rejected options"
+  },
+  {
+   "ids": [
+    "077/5#1"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "077/6"
+   ],
+   "why": "history: slices and effort"
+  },
+  {
+   "ids": [
+    "082/0"
+   ],
+   "why": "record: title, status and origin"
+  },
+  {
+   "ids": [
+    "082/1#1",
+    "082/1#7",
+    "082/1.1#1",
+    "082/1.1#4"
+   ],
+   "why": "record: headings and scope statements; venue learning is carried from 082/8"
+  },
+  {
+   "ids": [
+    "082/1.2"
+   ],
+   "why": "history: a simpler option for sequencing the build"
+  },
+  {
+   "ids": [
+    "082/2"
+   ],
+   "why": "history: the state before the change; the reason for 082/2#2 is cited in ORCH-62"
+  },
+  {
+   "ids": [
+    "082/3#1"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "082/4#5"
+   ],
+   "why": "history: the approval condition for this slice; governed paths belong to spec-gate-and-current-set"
+  },
+  {
+   "ids": [
+    "082/4.1#6"
+   ],
+   "why": "record: evidence caveats"
+  },
+  {
+   "ids": [
+    "082/6.2#5"
+   ],
+   "why": "history: how the finished experiment was scored"
+  },
+  {
+   "ids": [
+    "082/7"
+   ],
+   "why": "history: design of a finished experiment; its result is cited in ORCH-83, and experiments belong to evals"
+  },
+  {
+   "ids": [
+    "082/9"
+   ],
+   "why": "history: slices"
+  },
+  {
+   "ids": [
+    "082/10"
+   ],
+   "why": "record: heading and the standing repository gates, which belong to tests-and-ci"
+  },
+  {
+   "ids": [
+    "082/11",
+    "082/11~Accepted-risks-and-min"
+   ],
+   "why": "record: Council record and dissent; the binding conditions are cited in ORCH-66 and ORCH-83"
+  },
+  {
+   "ids": [
+    "082/12"
+   ],
+   "why": "record: decisions taken as recommended and carried by the rules; the uncited one was about slice order"
+  },
+  {
+   "ids": [
+    "107/0"
+   ],
+   "why": "record: title, status and amendment banner; the stale 107-A4 line is logged as a contradiction"
+  },
+  {
+   "ids": [
+    "107/1#1",
+    "107/1#2",
+    "107/1#3",
+    "107/1#4",
+    "107/1#6"
+   ],
+   "why": "history: problems found before the briefing existed"
+  },
+  {
+   "ids": [
+    "107/1.1#3"
+   ],
+   "why": "history: scope of that change"
+  },
+  {
+   "ids": [
+    "107/1.2#1"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "107/2#9"
+   ],
+   "why": "superseded by 107/11.2#43 for the kind; the rest restates 082/3"
+  },
+  {
+   "ids": [
+    "107/4"
+   ],
+   "why": "history: slices"
+  },
+  {
+   "ids": [
+    "107/5#1"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "107/6"
+   ],
+   "why": "record: not-verified notes; the figures in force are cited from 107/6#3"
+  },
+  {
+   "ids": [
+    "107/7"
+   ],
+   "why": "record: review notes; the kind rule is cited and the 107/7#4 order is cited in ORCH-3"
+  },
+  {
+   "ids": [
+    "107/8#1",
+    "107/8#2",
+    "107/8.1"
+   ],
+   "why": "history: approval words and findings of an audit"
+  },
+  {
+   "ids": [
+    "107/8.4"
+   ],
+   "why": "record: measurements when built"
+  },
+  {
+   "ids": [
+    "107/8.5"
+   ],
+   "why": "history: slices"
+  },
+  {
+   "ids": [
+    "107/8.6"
+   ],
+   "why": "record: heading and not-verified notes; the authority rule is cited in ORCH-27"
+  },
+  {
+   "ids": [
+    "107/8.7#2",
+    "107/8.7#6"
+   ],
+   "why": "record: approval words and not-verified note"
+  },
+  {
+   "ids": [
+    "107/9#1",
+    "107/9#2"
+   ],
+   "why": "record: heading and approval"
+  },
+  {
+   "ids": [
+    "107/10#1",
+    "107/10#2",
+    "107/10#3",
+    "107/10.1"
+   ],
+   "why": "record: approval and the incidents behind the rules"
+  },
+  {
+   "ids": [
+    "107/10.4"
+   ],
+   "why": "record: heading and a note on which paths the change touched"
+  },
+  {
+   "ids": [
+    "107/10.5"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "107/10.6"
+   ],
+   "why": "history: slices"
+  },
+  {
+   "ids": [
+    "107/10.7"
+   ],
+   "why": "record: decisions on which spec owns the text, how it was approved, and that the builder's manifest gains no line"
+  },
+  {
+   "ids": [
+    "107/10.8"
+   ],
+   "why": "record: reviews; adopted findings are in the rules"
+  },
+  {
+   "ids": [
+    "107/11#1",
+    "107/11#2",
+    "107/11#3",
+    "107/11#4",
+    "107/11#5",
+    "107/11#6",
+    "107/11#7",
+    "107/11#8",
+    "107/11#9",
+    "107/11#10",
+    "107/11#11",
+    "107/11#12"
+   ],
+   "why": "record: approval, amendment scope and the operator's words"
+  },
+  {
+   "ids": [
+    "107/11.1"
+   ],
+   "why": "history: findings from one session; the phases are carried from 107/11.4"
+  },
+  {
+   "ids": [
+    "107/11.3#29"
+   ],
+   "why": "belongs to validation-and-confidence"
+  },
+  {
+   "ids": [
+    "107/11.5#1",
+    "107/11.5#8"
+   ],
+   "why": "record: heading and a note on which paths the change touched"
+  },
+  {
+   "ids": [
+    "107/11.6"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "107/11.7"
+   ],
+   "why": "history: slices and bundling; the build order and pack-size rules are cited in ORCH-148 and ORCH-149"
+  },
+  {
+   "ids": [
+    "107/11.8"
+   ],
+   "why": "record: headings and how the amendment was approved"
+  },
+  {
+   "ids": [
+    "107/11.9"
+   ],
+   "why": "history: rejected options; the reason against a scrubber is cited in ORCH-135"
+  },
+  {
+   "ids": [
+    "107/11.10"
+   ],
+   "why": "record: not-verified notes; the open ones are listed as gaps or contradictions"
+  },
+  {
+   "ids": [
+    "107/11.11"
+   ],
+   "why": "record: reviews; adopted findings are in the rules"
+  },
+  {
+   "ids": [
+    "107/12.10#3",
+    "107/12.10#7",
+    "107/12.10#8"
+   ],
+   "why": "record: what was found in the repository"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

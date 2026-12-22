@@ -1,0 +1,378 @@
+{
+ "contradictions": [
+  {
+   "what": "The default foreign-seat budget",
+   "a": "Three foreign seats and 200K input tokens per task, 20 foreign seats per mission (091/9#4)",
+   "b": "The keys are per Council or per call (104/5#4, 104/12#7), and crates/delphi/config.example.toml shows `max_foreign_seats = 1` and `max_foreign_tokens = 400000`, with no per-mission key",
+   "recommendation": "State one set of defaults from the code, and either drop the per-mission limit or say it is not built. PANEL-73 states the approved values for now.",
+   "weight": "high"
+  },
+  {
+   "what": "charge_by uses a 600 s seat clock that the seat can outlive",
+   "a": "A launch is bounded by the seat clock (600 s), and charge_by is reservation time plus 600 s (104/14#56, 104/14#57)",
+   "b": "The seat clock is max(600, I + 3F + 60): at least 630 s with Copilot's default idle clock, 1,230 s for a family that also has an agy endpoint, and more if idle_secs is raised (089/19#15, 089/19#16)",
+   "recommendation": "Define charge_by from the seat's own clock, not a fixed 600 s. Settle this before the cap is built.",
+   "weight": "medium"
+  },
+  {
+   "what": "Does a late reading change a settled entry?",
+   "a": "Settling acts only on an entry still marked reserved, so a second or late reading changes nothing (104/14#52, and the check 104/14#73)",
+   "b": "A late usable final sets unresolved to false, also on a settled entry, and may raise its amount (104/14#46, 104/14#88)",
+   "recommendation": "Keep the later rule as the one exception, for unresolved entries only. PANEL-89 says so.",
+   "weight": "medium"
+  },
+  {
+   "what": "How many standing-consent Copilot launches may be reserved at once",
+   "a": "At most 16 under a cap of 16 (104/14#30)",
+   "b": "Only one may be unresolved at a time, from its reservation on (104/14#44)",
+   "recommendation": "The later one-at-a-time rule wins. Drop the sentence about 16.",
+   "weight": "low"
+  },
+  {
+   "what": "Merging equal dissent items",
+   "a": "P0 and P1 items are merged by text with 'raised by' names, and a test proves it (086/4.2#2, 086/7#7, 086/12#4)",
+   "b": "Dropped as written: the record is verbatim and is not merged; only the card groups lines by seat (086/8#6)",
+   "recommendation": "Keep 086/8#6 and drop the merge half of the test in 086/12#4.",
+   "weight": "low"
+  },
+  {
+   "what": "What a Panel brief contains",
+   "a": "Role pack with hash, memory slice, knowledge base hits and the proposition (086/4.1#5)",
+   "b": "Panel::brief in crates/delphi-engine/src/council_panel.rs builds the Round 1 text from the proposition only. The service layer, which may add the rest, was not read.",
+   "recommendation": "Check what council_brief returns, and mark the missing parts as not built or drop them.",
+   "weight": "medium"
+  },
+  {
+   "what": "When a foreign seat's Round 1 abstention shows",
+   "a": "Only once the barrier releases; states are running, answered and abstained (089/16#4)",
+   "b": "council_panel.rs shows it at once and has a fourth state, waiting_on_barrier, citing spec 123 section 17",
+   "recommendation": "Follow the code. An abstention carries no stance, so showing it breaks no blindness.",
+   "weight": "low"
+  },
+  {
+   "what": "What standing consent covers",
+   "a": "ask_family and a Panel's foreign_seats (104/5#6)",
+   "b": "Also host.review (request_review) (104/14#18)",
+   "recommendation": "List all three, as PANEL-78 does.",
+   "weight": "low"
+  },
+  {
+   "what": "Tools and role of an ask_family seat",
+   "a": "It is a toolless span (089/18#4), reads only its pointers (091/3#10), and answers as the strategist (104/2#4)",
+   "b": "config.example.toml has [forge] ask_family_tools, 'readonly' by default for a probed Claude CLI, and AGENTS.md calls ask_family with seat: red-team",
+   "recommendation": "Let the chapter red-team-reads own the seat argument and the read tools, and correct PANEL-98 and PANEL-101 to match.",
+   "weight": "medium"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "PANEL-16",
+   "gate": "A yes is needed for a Panel with no foreign seat when the host proposes it or the stakes are high",
+   "why": "Such a Panel spends only the host's own tokens on its own read-only subagents, which the host starts without asking. The server cannot see whether the yes was given.",
+   "boundary_considered": "Other families' tokens and seats: not touched without a foreign seat",
+   "recommendation": "Ask only for a foreign seat. Otherwise state the plan in one line.",
+   "sources": [
+    "089/4#5",
+    "089/15#4"
+   ]
+  },
+  {
+   "rule": "PANEL-128",
+   "gate": "An answer is discarded when a known write or incomplete evidence meets a changed checkout",
+   "why": "The write has already happened, so discarding the answer prevents nothing (089/20#7). It costs the operator a paid answer. The watchdog is the real protection.",
+   "boundary_considered": "Records later trusted: the answer is advice at L0. A flag would tell the reader as much.",
+   "recommendation": "Consider keeping the answer with a loud flag in every case, as was decided for commands.",
+   "sources": [
+    "089/20#7",
+    "089/20#15",
+    "089/18#6"
+   ]
+  },
+  {
+   "rule": "PANEL-19",
+   "gate": "A question over 2,000 characters is refused",
+   "why": "The operator's own words are refused for length, while the same text is accepted through a file pointer. The host itself has no such limit.",
+   "boundary_considered": "Input that is not the operator's: the question is fenced as data at any length",
+   "recommendation": "Raise the limit well above a normal question, or store the long text and point to it automatically.",
+   "sources": [
+    "089/5#5",
+    "089/10#6"
+   ]
+  },
+  {
+   "rule": "PANEL-27",
+   "gate": "At most four Panels open per session",
+   "why": "It caps work on the host's own tokens, and no reason is given",
+   "boundary_considered": "None of the kept boundaries; it only bounds daemon memory",
+   "recommendation": "Treat it as a memory bound, set it high, and say how to close an abandoned Panel.",
+   "sources": [
+    "086/9#6"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What happens to an abandoned Panel? The sources give no lifetime. The code drops it after six hours and allows 32 across all sessions.",
+   "sources": [
+    "086/9#6",
+    "086/15.1#8"
+   ]
+  },
+  {
+   "question": "A Panel with two Copilot foreign seats on standing consent, run in parallel, would lose the second as `premium launch unresolved`. Should it wait for the first, or should council_frame avoid proposing two?",
+   "sources": [
+    "104/14#44",
+    "104/14#35"
+   ]
+  },
+  {
+   "question": "An unresolved entry settled before its charge_by leaves the 24-hour count before its pause ends. Must the ledger keep it for the pause after it stops counting?",
+   "sources": [
+    "104/14#46",
+    "104/14#55"
+   ]
+  },
+  {
+   "question": "The host probe is said to write its report to docs/reference/ with each release. Which hosts have passed, and where does the server read that so that the card can stop saying 'not yet verified on this host'?",
+   "sources": [
+    "086/9#4",
+    "086/15.2#2"
+   ]
+  },
+  {
+   "question": "In a Codex project the operator trusts, or from ~/.codex/agents/, are the agent files loaded?",
+   "sources": [
+    "086/3#17"
+   ]
+  },
+  {
+   "question": "Does every Copilot CLI version and billing plan emit a final premiumRequests reading, and is one tool-less prompt charged exactly its multiplier? If not, the cap pauses after each launch.",
+   "sources": [
+    "104/14#92",
+    "104/14#93",
+    "104/14#94",
+    "104/14#97"
+   ]
+  },
+  {
+   "question": "Does [bridge.limits] overlap the premium cap? It was not checked.",
+   "sources": [
+    "104/14#95"
+   ]
+  },
+  {
+   "question": "Is 900 s enough for an agy read of 60 to 112 KB, and do diff batches run in parallel? If they do, the early stop has no effect.",
+   "sources": [
+    "089/19#38",
+    "089/19#40"
+   ]
+  },
+  {
+   "question": "How does a host with the Panel path pass require_families: a council_open argument, the [seats] key, or both, and which one wins?",
+   "sources": [
+    "091/3#6",
+    "086/6.4#5"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "086/0",
+    "086/1",
+    "086/1.1",
+    "086/1.2",
+    "086/2",
+    "086/14",
+    "086/14a",
+    "086/15",
+    "086/15.1",
+    "086/15.2",
+    "086/13",
+    "086/10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "086/3",
+    "086/4",
+    "086/4.1",
+    "086/4.2",
+    "086/4.3",
+    "086/4.4",
+    "086/5",
+    "086/5.1",
+    "086/5.2",
+    "086/6",
+    "086/6.1",
+    "086/6.2",
+    "086/6.3",
+    "086/6.4",
+    "086/7",
+    "086/8",
+    "086/11",
+    "086/12"
+   ],
+   "why": "record: headings and lead-in lines; the rules are cited"
+  },
+  {
+   "ids": [
+    "086/9"
+   ],
+   "why": "history: slice table and per-slice duties"
+  },
+  {
+   "ids": [
+    "089/0",
+    "089/1",
+    "089/1.1",
+    "089/1.2",
+    "089/2",
+    "089/9",
+    "089/12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "089/3",
+    "089/4",
+    "089/5",
+    "089/7",
+    "089/8",
+    "089/10",
+    "089/11"
+   ],
+   "why": "record: headings, sizes, one-time verification runs; the rules are cited"
+  },
+  {
+   "ids": [
+    "089/6"
+   ],
+   "why": "history: diagnosis plan, carried out in 089/13, 089/14 and 089/17"
+  },
+  {
+   "ids": [
+    "089/10#7",
+    "089/11#4"
+   ],
+   "why": "superseded by 089/18#4, 089/20#9 and 089/20#36"
+  },
+  {
+   "ids": [
+    "089/13",
+    "089/13.1",
+    "089/13.2",
+    "089/13.3"
+   ],
+   "why": "record: findings of the diagnosis"
+  },
+  {
+   "ids": [
+    "089/13.4"
+   ],
+   "why": "superseded by 089/14#4, 089/17#4 and 089/18#2"
+  },
+  {
+   "ids": [
+    "089/14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "089/14#2"
+   ],
+   "why": "superseded by 089/17#4 and 089/18#2"
+  },
+  {
+   "ids": [
+    "089/15",
+    "089/16",
+    "089/17",
+    "089/18"
+   ],
+   "why": "record: authority notes, not-verified notes and headings; the rules are cited"
+  },
+  {
+   "ids": [
+    "089/19"
+   ],
+   "why": "record: approval, alternatives, file list and not-verified notes"
+  },
+  {
+   "ids": [
+    "089/20"
+   ],
+   "why": "record: approval, revisions, hours and not-verified notes"
+  },
+  {
+   "ids": [
+    "091/0",
+    "091/1",
+    "091/2",
+    "091/3",
+    "091/5",
+    "091/6",
+    "091/9",
+    "091/11"
+   ],
+   "why": "record: headings and background; the rules are cited"
+  },
+  {
+   "ids": [
+    "091/4",
+    "091/7",
+    "091/8"
+   ],
+   "why": "record: code locations and slices"
+  },
+  {
+   "ids": [
+    "104/0",
+    "104/1",
+    "104/1.1",
+    "104/1.2",
+    "104/7",
+    "104/10",
+    "104/11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "104/3#5"
+   ],
+   "why": "superseded by 104/12#5"
+  },
+  {
+   "ids": [
+    "104/2",
+    "104/3",
+    "104/4",
+    "104/5",
+    "104/6",
+    "104/8",
+    "104/9",
+    "104/12",
+    "104/13"
+   ],
+   "why": "record: headings, slices and corrections to the old text; the rules are cited"
+  },
+  {
+   "ids": [
+    "104/14"
+   ],
+   "why": "record: approval, revision notes, hours and not-verified notes; the rules are cited"
+  },
+  {
+   "ids": [
+    "091/10#1"
+   ],
+   "why": "heading, or an observation of the state before the spec was built (added by the orchestrator)"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

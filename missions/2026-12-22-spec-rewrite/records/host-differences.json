@@ -1,0 +1,484 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether the writer has a worker file on Antigravity (and on Copilot).",
+   "a": "147/2.4#10, 147/2.4#18, 147/5#8: 12 workers, the writer inheriting the session's tools.",
+   "b": "Code mcp_hosts.rs WRITER_WORKER_HOSTS is empty and RETIRED_WORKER_ROLES holds the writer, citing specs/107 section 12.3: no host gets a writer worker file. The code comment gives the reason: no host's file can be held to propose_kb_page without propose_kb_entry. ecosystem/README.md still says twelve workers.",
+   "recommendation": "Take the later rule: 11 workers, no writer file on any host, stated once in packs-and-hooks. Then correct HOST-77 and HOST-89 and the generated README text.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether delphi connect may proceed when the host program sits under a folder writable by the macOS admin group.",
+   "a": "074/9#7: the safe-path rule refuses /usr/local/bin/copilot because Caskroom is group-writable, and was not loosened.",
+   "b": "Code connect_files.rs print_cautions cites 074 section 13.2: a folder that passes only because the admin group may write it now passes with a printed caution.",
+   "recommendation": "The later rule wins; state it in plugins-and-connect only. HOST-41 already points there.",
+   "weight": "medium"
+  },
+  {
+   "what": "The marketplace source delphi connect copilot adds.",
+   "a": "074/9#4: copilot plugin marketplace add jessevondoom/delphi.",
+   "b": "Code mcp_hosts.rs prints jessevondoom/delphi#stable, citing 074 section 10.4 (the release channel).",
+   "recommendation": "Use the #stable form in HOST-36 once plugins-and-connect confirms it.",
+   "weight": "medium"
+  },
+  {
+   "what": "How Codex is connected.",
+   "a": "074/9#2, 074/9#5, 074/9#6: a plugin install, with the cached release bound and zero or many releases refused.",
+   "b": "110/3#2, 110/3#3 and code host_install.rs: codex mcp add with an absolute path, plus Delphi's own files.",
+   "recommendation": "State 110 as the one path and delete HOST-61, unless a plugin path for Codex is still wanted.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether Delphi's own Antigravity files are written without a question.",
+   "a": "147/2.6#1, 147/2.6#7 and 147/1#9 call it consented installation.",
+   "b": "110/9#5 allows writes under Delphi's own directory without a terminal, and code connect_files.rs writes agy's plugin files at once, asking only about the duplicate global server.",
+   "recommendation": "Say plainly that running the command is the consent for Delphi's own folder and that a yes is needed only for files the operator owns.",
+   "weight": "medium"
+  },
+  {
+   "what": "The form of consent.",
+   "a": "147/2.7#7: a [Y/n] prompt for the status line, where Enter means yes.",
+   "b": "110/9#5 and 147/2.6#10: a typed yes for other files the operator owns.",
+   "recommendation": "Use one form for every file the operator owns.",
+   "weight": "low"
+  },
+  {
+   "what": "What rules/AGENTS.md holds.",
+   "a": "147/2.4#7: the brief line, the reflex and REPO_RULES, as output of delphi_md.",
+   "b": "Code host_install.rs delphi_md includes the brief line and the reflex but not REPO_RULES.",
+   "recommendation": "Drop the repository rules from the text: the delphi skill already carries them.",
+   "weight": "low"
+  },
+  {
+   "what": "What dev/hosts/agy.sh does.",
+   "a": "147/2.6#12: it validates and also documents or runs the live check in a scratch project.",
+   "b": "The script only runs the strict validation; a comment mentions an optional live check but there is none.",
+   "recommendation": "Add the live check to the script, or say the script only validates.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether a hook resolves mentions in Copilot.",
+   "a": "148/3#7 and 148/4#15: a Copilot hooks file ships and prompt-hook output reaches the model.",
+   "b": "Code host_install.rs has_prompt_hook is false for copilot, so Copilot's instruction section still says no hook resolves a mention in this host.",
+   "recommendation": "Reword the sentence for Copilot so that it holds with or without the hook.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether the Claude-format plugin works on Copilot.",
+   "a": "110/1.2#2: rejected for all hosts, because Copilot and Codex get tool names they do not have.",
+   "b": "148/3#6, 148/4.0#2: Copilot loads it and it is the plugin for Copilot.",
+   "recommendation": "148 wins for loading. The tool-name problem is still real: a code comment in mcp_hosts.rs records that Copilot ignores the plugin's disallowedTools line, so a worker meant to be read-only holds the shell and edit tools. Decide whether that is accepted.",
+   "weight": "high"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "HOST-39",
+   "gate": "delphi connect copilot --remove refuses on any difference in the installed plugin.",
+   "why": "An ordinary plugin update changes the digest, so an honest operator who asks for removal is refused; copilot plugin uninstall does it without asking.",
+   "boundary_considered": "None of the kept boundaries: it is removal of Delphi's own plugin on the operator's machine.",
+   "recommendation": "Show the difference and remove on the operator's command.",
+   "sources": [
+    "074/9#4",
+    "074/9#6"
+   ]
+  },
+  {
+   "rule": "HOST-40",
+   "gate": "connect refuses on a leftover folder, a disabled entry or any delphi marketplace.",
+   "why": "It blocks an install the operator directs and that Copilot's own command would do.",
+   "boundary_considered": "Records later trusted: the install record. Naming the leftover in the record would protect that as well.",
+   "recommendation": "Report the state and offer to continue or clean up.",
+   "sources": [
+    "074/9#6"
+   ]
+  },
+  {
+   "rule": "HOST-26",
+   "gate": "Writing the marked block needs a terminal and a typed yes, with no override.",
+   "why": "A host agent can edit the same file on the operator's word, so the terminal check does not protect it.",
+   "boundary_considered": "Records later reloaded: the file is loaded into every session, so this one may be worth keeping.",
+   "recommendation": "Operator to decide; if parity applies, accept the operator's word in chat after showing the block.",
+   "sources": [
+    "110/3#4",
+    "110/9#5"
+   ]
+  },
+  {
+   "rule": "HOST-108",
+   "gate": "Removing the duplicate global server needs a terminal and a typed yes.",
+   "why": "It is one reversible host command that a host agent could run when told to.",
+   "boundary_considered": "None: no credential, approval or trust record is involved.",
+   "recommendation": "Keep showing the conflict; let the operator's command or word be enough.",
+   "sources": [
+    "147/2.6#10",
+    "147/3#11"
+   ]
+  },
+  {
+   "rule": "HOST-116",
+   "gate": "A second [Y/n] question at a terminal after the operator typed delphi connect agy --statusline.",
+   "why": "The command already states the wish, it touches one display key, and --remove undoes it.",
+   "boundary_considered": "None. The refusal to overwrite a custom status line (HOST-117) protects the operator's own data and is hygiene.",
+   "recommendation": "Print the change and apply it.",
+   "sources": [
+    "147/2.7#7"
+   ]
+  },
+  {
+   "rule": "HOST-86",
+   "gate": "search_web is left off the assistant to prevent private text leaving in a web query.",
+   "why": "The same agent has call_mcp_tool across every inherited MCP server, so any search or messaging server there gives the same way out.",
+   "boundary_considered": "What leaves the machine: a real boundary, but this setting does not hold it.",
+   "recommendation": "Keep the setting, and describe it as reducing the risk and not as preventing it.",
+   "sources": [
+    "147/2.4#15",
+    "147/2.4#17",
+    "147/3#8"
+   ]
+  },
+  {
+   "rule": "HOST-124",
+   "gate": "At most six model calls per live-check script.",
+   "why": "It caps a check the operator starts.",
+   "boundary_considered": "Tokens of other families: this probably justifies a default.",
+   "recommendation": "Keep six as a default that the operator can raise.",
+   "sources": [
+    "110/5#3"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "When must the live checks be run again: at each Delphi release, at each host release, or only on a complaint? Nothing says when a recorded result goes stale.",
+   "sources": [
+    "110/5#2",
+    "110/1#8"
+   ]
+  },
+  {
+   "question": "Why does @delphi not route in Copilot, and which fix is chosen: a code fix or a clause in the instruction text?",
+   "sources": [
+    "148/4#18",
+    "148/4#22",
+    "148/5#5"
+   ]
+  },
+  {
+   "question": "Copilot has delphi:<role> from the plugin and delphi-<role>-worker from the export. Is one of them to be retired, and should the repository's worker-name rule gain a Copilot clause?",
+   "sources": [
+    "148/3#7",
+    "148/5#4",
+    "148/5#6"
+   ]
+  },
+  {
+   "question": "What happens in Copilot when both the plugin and the exported files are installed: two hooks, two briefs, two workers per role?",
+   "sources": [
+    "148/3#6",
+    "148/3#7"
+   ]
+  },
+  {
+   "question": "The Claude Code plugin's hooks run with --host claude-code, also when Copilot loads them. Which host does Delphi then record and answer for?",
+   "sources": [
+    "148/4.0#2"
+   ]
+  },
+  {
+   "question": "Does the real session brief, not a canary, reach the model in Copilot through the hook in a folder that has a workspace? The hook printed 928 bytes, but no result says the model used them.",
+   "sources": [
+    "148/4#16",
+    "148/4.0#2",
+    "148/5#3"
+   ]
+  },
+  {
+   "question": "Does Copilot offer MCP roots or substitute ${PWD}? The live probe is pending.",
+   "sources": [
+    "148/3#2",
+    "148/4.0#5"
+   ]
+  },
+  {
+   "question": "Does a Codex role file run, and does Codex read $CODEX_HOME/agents/? The check stopped on a usage limit and the rules forbid writing to the operator's Codex home. Who may lift that for one probe?",
+   "sources": [
+    "110/8.3#7",
+    "110/8.3#8"
+   ]
+  },
+  {
+   "question": "What evidence, and whose sign-in, would let Gemini CLI move from unverified to supported?",
+   "sources": [
+    "110/8.1#37",
+    "110/8.2#37"
+   ]
+  },
+  {
+   "question": "Do session_id and conversation_id fill in for the Antigravity status line once a turn starts? Without them the role cannot be attributed.",
+   "sources": [
+    "147/7#6"
+   ]
+  },
+  {
+   "question": "What does the operator see when the repository copy of the Antigravity plugin exits 127, or when Delphi is not at ~/.local/bin/delphi?",
+   "sources": [
+    "147/2.4#5",
+    "147/9#12"
+   ]
+  },
+  {
+   "question": "Is the stored prompt hash meant to resist guessing? Its salt is the session id, which is also in the file's name, so a short prompt could be guessed.",
+   "sources": [
+    "147/2.5#19",
+    "147/3#10"
+   ]
+  },
+  {
+   "question": "Without the operating system's sandbox, may an unattended Antigravity seat run at all, or is the remaining hook gap accepted?",
+   "sources": [
+    "147/2.2#16",
+    "147/7#3"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "074/9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "110/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "110/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "110/1.1#2"
+   ],
+   "why": "superseded by 147/1#2"
+  },
+  {
+   "ids": [
+    "110/1.1",
+    "110/1.2",
+    "110/2",
+    "110/3",
+    "110/4",
+    "110/5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "110/6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "110/7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "110/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "110/8.1#22"
+   ],
+   "why": "superseded by 148/4#15"
+  },
+  {
+   "ids": [
+    "110/8.1#18",
+    "110/8.1#30"
+   ],
+   "why": "superseded by 110/8.2#17 and 110/8.2#29"
+  },
+  {
+   "ids": [
+    "110/8.1",
+    "110/8.2",
+    "110/8.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "110/9",
+    "110/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "147/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "147/1#3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "147/1",
+    "147/1.1",
+    "147/1.2",
+    "147/1.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "147/2",
+    "147/2.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "147/2.2",
+    "147/2.3",
+    "147/2.4",
+    "147/2.5",
+    "147/2.6",
+    "147/2.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "147/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "147/4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "147/5",
+    "147/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "147/7",
+    "147/8",
+    "147/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "148/0",
+    "148/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "148/1#6"
+   ],
+   "why": "superseded by 148/3#6"
+  },
+  {
+   "ids": [
+    "148/1.1#3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "148/1.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "148/2#6"
+   ],
+   "why": "superseded by 148/4#15"
+  },
+  {
+   "ids": [
+    "148/2#7"
+   ],
+   "why": "superseded by 148/4#17"
+  },
+  {
+   "ids": [
+    "148/2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "148/3#10"
+   ],
+   "why": "belongs to claims-and-finishing"
+  },
+  {
+   "ids": [
+    "148/3",
+    "148/3.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "148/4#11"
+   ],
+   "why": "superseded by 148/4.0#2"
+  },
+  {
+   "ids": [
+    "148/4",
+    "148/4.0",
+    "148/4.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "148/5#2"
+   ],
+   "why": "superseded by 148/3#6"
+  },
+  {
+   "ids": [
+    "148/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "148/6"
+   ],
+   "why": "record"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

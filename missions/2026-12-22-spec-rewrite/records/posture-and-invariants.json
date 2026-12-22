@@ -1,0 +1,308 @@
+{
+ "contradictions": [
+  {
+   "what": "The reminder tells seats that a carrier's file tools run in that carrier's sandbox, but for Claude Code and agy the sandbox covers the shell only.",
+   "a": "Reminder text: 'a carrier's own shell and file tools run in that carrier's sandbox where it is on' [085/3.2#4, 085/3.2#10]; the constant in crates/delphi-adapter/src/ipr.rs says the same.",
+   "b": "Claude Code's sandbox 'covers the Bash tool only; the file tools stay under Delphi's permission bridge'; agy: 'shell only' [137/6#5]. The reminder must be true for every agentic span [085/3.3#5].",
+   "recommendation": "Change the sentence to say the carrier's sandbox covers its shell, and that its file tools stay under Delphi's permission bridge and cards. Extend the test to check it.",
+   "weight": "high"
+  },
+  {
+   "what": "The Codex receipt value and sandbox mode.",
+   "a": "Codex uses '--sandbox workspace-write' [137/4.3#3], and a carrier whose sandbox cannot reach the worktree, scratch and bridge is 'none' [137/4.3#5]; seats read and write their worktree inside the sandbox [137/8#17].",
+   "b": "Every Codex seat is '--sandbox read-only' with its shell off, recorded as 'requested' and never widened [137/6#5].",
+   "recommendation": "Keep read-only as current fact (used in POST-61). Say that the worktree-write condition applies only to seats that are given write tools, or record Codex as its own case.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether native_sandbox = \"never\" and \"always\" do as named on every carrier.",
+   "a": "'always' and 'never' do as named, and the receipt is 'off' when disabled [137/8#16, 137/4.3#4].",
+   "b": "Codex stays read-only whatever the setting [137/6#5].",
+   "recommendation": "State the Codex exception in the setting's rule, and say what its receipt shows under 'never'.",
+   "weight": "low"
+  },
+  {
+   "what": "What happens when a carrier's sandbox cannot start.",
+   "a": "When the sandbox is not on, an unattended seat of that carrier still runs and the receipt says so [137/4.3#5].",
+   "b": "Claude Code with failIfUnavailable refuses to start rather than run unsandboxed [137/6#5].",
+   "recommendation": "Say that 'still runs' covers a carrier with no sandbox or an unproven one, and that a Claude Code seat whose sandbox cannot start is a failed launch that names the cause and the 'never' setting.",
+   "weight": "medium"
+  },
+  {
+   "what": "The red-team's list of kept boundaries is wider than the charter clause it cites.",
+   "a": "The manifest attributes to section 5.13 'Delphi's other-family tokens and seats, and records later trusted or reloaded', and merges and spec status [001/6I#9].",
+   "b": "The text of section 5.13 does not name those items [137/3#5].",
+   "recommendation": "Either add them to section 5.13 (operator ratifies) or word the manifest as 'section 5.13 and this list'.",
+   "weight": "medium"
+  },
+  {
+   "what": "Unknown prices counted as zero.",
+   "a": "Calls with an unknown price are excluded from totals and never counted as zero [093/5#3].",
+   "b": "Ledger::totals, usage.get and the observer add them as 0 [093/9#11].",
+   "recommendation": "Fix the totals with a field for excluded calls. Until then keep the known-defect note in POST-103.",
+   "weight": "medium"
+  },
+  {
+   "what": "Who enforces that only the sandbox class runs agent-chosen arguments.",
+   "a": "Acceptance criterion: 'sandboxed is the only class that may run model-chosen arguments' [093/4#4].",
+   "b": "The rule is documented in the list's header and not enforced by the test; the class is named 'sandbox' [093/9#3].",
+   "recommendation": "Keep as a documented (review) rule, as POST-89 states, and list it as prompt-only in context/invariant-enforcement.md.",
+   "weight": "low"
+  },
+  {
+   "what": "Scope of deny hooks on harness seats.",
+   "a": "Deny hooks run on 'every card the engine raises (including Red cards such as the merge)' [018/4#5].",
+   "b": "They do not cover 'the CLI-harness paths that are already gated by the harness's own bridge' [018/4#6, 018/5#5].",
+   "recommendation": "Say plainly whether a card raised for a harness seat's native tool call meets the hooks. An operator who writes a freeze hook will expect it to.",
+   "weight": "medium"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "POST-85",
+   "gate": "The daemon drops every PreToolUse and PermissionRequest hook the operator ratified in the Claude harness settings.",
+   "why": "The operator's own Claude Code runs such hooks without asking, and the block also drops hooks that only deny.",
+   "boundary_considered": "Delphi's own approvals, and unattended work: an allow-capable hook could answer in place of Delphi's cards. That boundary is kept, so the block has a basis; only its breadth is in question.",
+   "recommendation": "Keep, unless the operator wants deny-only native hooks. The [[hooks.deny]] replacement does not cover the harness paths (POST-84), so today there is no substitute guard for a native tool call.",
+   "sources": [
+    "018/6#2",
+    "018/1.1#4",
+    "018/4#6"
+   ]
+  },
+  {
+   "rule": "POST-94",
+   "gate": "inside_an_agent_seat() refuses an act when an environment variable marks the process as a seat.",
+   "why": "A seat with a shell can clear the variable, so it cannot stop such a process.",
+   "boundary_considered": "Delphi's approvals and ratification: the real boundary is the RPC scope check and the bridge's tool list. The sources already class this check as a confirmation.",
+   "recommendation": "Keep as a confirmation against mistakes, and make sure no message or spec calls it a boundary.",
+   "sources": [
+    "093/9#6",
+    "137/1.1#5"
+   ]
+  },
+  {
+   "rule": "POST-41",
+   "gate": "DYLD_* and LD_* are refused in the ratified [daemon] env_pass.",
+   "why": "An operator who needs a library path for a tool can set it freely in their own shell or host.",
+   "boundary_considered": "Unattended work and loading code into the daemon that holds credentials. The DELPHI_* reserved names clearly guard Delphi's own authorization marker and bridge; the sources give no separate reason for the loader names.",
+   "recommendation": "Keep the DELPHI_* names. Ask the operator whether loader variables could be allowed per harness when ratified, or record the reason for refusing them.",
+   "sources": [
+    "137/4.1#5"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What are the defined answers for a launchd-started daemon with a project in a protected folder, keychain prompts after an update, and a start over SSH or with no GUI session?",
+   "sources": [
+    "137/4.2#14",
+    "137/6#7"
+   ]
+  },
+  {
+   "question": "What environment do systemd-run --user and setsid each pass? This was never probed.",
+   "sources": [
+    "137/6#6"
+   ]
+  },
+  {
+   "question": "How long is the start timeout within which the attempt secret is accepted and readiness is awaited?",
+   "sources": [
+    "137/4.2#9",
+    "137/4.2#10"
+   ]
+  },
+  {
+   "question": "A credential passed at ratification is held only in memory. After a daemon restart by a starter that lacks the variable, is the operator warned that an endpoint that worked is now unusable, beyond the status line?",
+   "sources": [
+    "137/4.1#4",
+    "137/4.1#7"
+   ]
+  },
+  {
+   "question": "Which display variables does the app need in the daemon's environment? The base list does not name them.",
+   "sources": [
+    "137/4.1#2"
+   ]
+  },
+  {
+   "question": "What is the size cap on a hook's output, and in what order do several deny hooks run when more than one matches?",
+   "sources": [
+    "018/5#2",
+    "018/4#4"
+   ]
+  },
+  {
+   "question": "How does a reviewer see the effective policy of Copilot CLI, agy and Codex for a session? If that evidence is rarely available, most parity findings will be open questions.",
+   "sources": [
+    "001/6I#27"
+   ]
+  },
+  {
+   "question": "What do real CLIs print when they fail and exit 0? The in-band error list is a guess.",
+   "sources": [
+    "093/9#10"
+   ]
+  },
+  {
+   "question": "Two concurrent harness seats interleave their words in one live string in the console. The console is frozen, so does the app show live text for each span separately?",
+   "sources": [
+    "093/9#7"
+   ]
+  },
+  {
+   "question": "Has the seven-advisory IMAP TLS exception, with a review date of 2026-11-21, been resolved or renewed?",
+   "sources": [
+    "093/9#8"
+   ]
+  },
+  {
+   "question": "What does the carrier's network policy have to be for an unattended seat? Delphi leaves Claude Code's default in place and none is stated for agy.",
+   "sources": [
+    "137/4.3#3",
+    "137/6#5"
+   ]
+  },
+  {
+   "question": "Which spec now carries the rule that operator-driven knowledge reads never count as use? It was waiting for an amendment to spec 080.",
+   "sources": [
+    "093/7#2",
+    "093/9#12"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "001/6I"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "018/0",
+    "018/1",
+    "018/1.1",
+    "018/1.2",
+    "018/2",
+    "018/3",
+    "018/4",
+    "018/5",
+    "018/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "085/0",
+    "085/1",
+    "085/1.2",
+    "085/2",
+    "085/3",
+    "085/3.1",
+    "085/3.2",
+    "085/3.3",
+    "085/3.4",
+    "085/4",
+    "085/4.1",
+    "085/4.2",
+    "085/4.3",
+    "085/5",
+    "085/6",
+    "085/7",
+    "085/8",
+    "085/9",
+    "085/9~Accepted-risks-and-min",
+    "085/10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "085/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "085/3.2#11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "093/0",
+    "093/1",
+    "093/2",
+    "093/3",
+    "093/4",
+    "093/5",
+    "093/6",
+    "093/7",
+    "093/8",
+    "093/9",
+    "093/10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "093/11",
+    "093/11.1",
+    "093/11.2",
+    "093/11.3",
+    "093/11.4",
+    "093/11.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "137/0",
+    "137/1",
+    "137/1.1",
+    "137/1.2",
+    "137/1.3",
+    "137/2",
+    "137/3",
+    "137/4",
+    "137/4.1",
+    "137/4.2",
+    "137/4.3",
+    "137/4.4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "137/5",
+    "137/5.1",
+    "137/5.2",
+    "137/5.3",
+    "137/6",
+    "137/7",
+    "137/8",
+    "137/9",
+    "137/10",
+    "137/11",
+    "137/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "137/11#14"
+   ],
+   "why": "belongs to daemons"
+  },
+  {
+   "ids": [
+    "137/5.1#7"
+   ],
+   "why": "history"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

@@ -1,0 +1,569 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether a harness seat has Delphi's tools",
+   "a": "A subscription harness has none of Delphi's tools; the role answers in text (002/4.1#26)",
+   "b": "The contents list gives the harness tool bridge its own place in 'Access, credentials and the tool bridge', and route.rs admits an agy seat to mutating roles through mutating_harnesses (specs/020 §8.7)",
+   "recommendation": "State here only that a harness seat without Delphi's tools is shown and not asked about, as ROUTE-48 does, and let the access chapter say which seats have tools. Confirm the wording against spec 020.",
+   "weight": "high"
+  },
+  {
+   "what": "Which harnesses may serve a role that writes",
+   "a": "A harness has an approval bridge only if it is claude (002/4.1#16); agy has no permission bridge (002/5#5)",
+   "b": "route.rs, RouteRequest.mutating_harnesses: an agy seat whose gate has been seen to hold for the installed version may serve a mutating request (specs/020 §8.7)",
+   "recommendation": "Change ROUTE-41 to: an approval bridge, or a gate proven for the installed version. The carriers chapter should own the list.",
+   "weight": "high"
+  },
+  {
+   "what": "What fills the persona slot",
+   "a": "A voice line of at most 400 characters from the ratified theme pack (002/2#3)",
+   "b": "docs/reference/config.md: [theme] persona is off by default; core gives the role's own clause; theme gives the theme's voice plus that clause",
+   "recommendation": "Let 'Names, badges, headers and personas' own the content; keep only the slot's position in ROUTE-6.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether live meters influence routing",
+   "a": "A live meter feed is not built; near-cap seats come from throttle state and local/seat-headroom.json (056/10#3)",
+   "b": "docs/reference/config.md: [quota] routing = off, advise or avoid lets live meters influence the choice (spec 149 §5)",
+   "recommendation": "Settle against spec 149 when merging with the quota chapter, then rewrite ROUTE-83. Whether 149's meters feed discovered assignment was not checked.",
+   "weight": "medium"
+  },
+  {
+   "what": "Preferred class of scout and investigator",
+   "a": "Plan-following roles start at steady until evidence says quick will do (056/3.2#3)",
+   "b": "The shipped model_classes.toml sets preferred = quick for investigator and scout",
+   "recommendation": "Say that the shipped role policy sets the preferred class per role, and that steady is the default for roles not listed.",
+   "weight": "medium"
+  },
+  {
+   "what": "Name of the routing event",
+   "a": "The choice is recorded in the existing routing event as scaling_rationale (056/3.1#6)",
+   "b": "Later text calls the event model.assigned (056/10#6, 056/10.5#8, 056/10.6#17)",
+   "recommendation": "Use model.assigned in ROUTE-82, once the field name is confirmed in code.",
+   "weight": "low"
+  },
+  {
+   "what": "Order of preference at a promotion",
+   "a": "Prefer a model whose reasoning is replayable from the failed one, then another family (002/4.1#25)",
+   "b": "The ladder: same model on another endpoint, then closest tier, own lineage first at a tier (035/3#10)",
+   "recommendation": "The ladder is later and is what the code does. Treat 002/4.1#25 as superseded, as this chapter does.",
+   "weight": "low"
+  },
+  {
+   "what": "Where a rate-limited call fails over",
+   "a": "Only to the next endpoint in the ratified [access] order (002/3.1#6)",
+   "b": "The router chooses by the ladder and failover order over the whole pool (035/3#4, 035/3#10)",
+   "recommendation": "Keep only the boundary (within allowed_endpoints), as ROUTE-50 does.",
+   "weight": "low"
+  },
+  {
+   "what": "Several labels for one-family results",
+   "a": "homogeneous_retry: true (002/4#12, 056/8#11)",
+   "b": "homogeneous or degraded_tier (002/4.1#28); Homogeneous (low diversity) (056/10#3)",
+   "recommendation": "Choose one field name for a retry and one for a Council, and list both in one table.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "ROUTE-88",
+   "gate": "Models over 1x are refused by default until the operator sets premium for the role and ratifies it",
+   "why": "The operator has already ratified the endpoint and mapped the model to a tier. The absent-key default then blocks that choice, and the task waits.",
+   "boundary_considered": "Other families' tokens and unattended spend: a cap the operator sets does serve unattended work. The default on an install that never set one guards only cost.",
+   "recommendation": "Make the default no cap when the key is absent (the stated alternative of OD-A1), and warn in doctor. Keep the ratified cap for operators who set it.",
+   "sources": [
+    "056/10.5#4",
+    "056/10.11#10"
+   ]
+  },
+  {
+   "rule": "ROUTE-35",
+   "gate": "/council --tier below a seat's default is refused",
+   "why": "The operator types this command. The host tool would run the cheaper model without question.",
+   "boundary_considered": "None applies: it changes quality and cost only. The same refusal for the Orchestrator's own dispatch (ROUTE-34) limits an agent and is not listed.",
+   "recommendation": "Let the operator's own command lower a Council, with a note in the record. Keep the refusal for agents.",
+   "sources": [
+    "035/3#22",
+    "035/6#20"
+   ]
+  },
+  {
+   "rule": "ROUTE-66",
+   "gate": "The operator's chosen automatic approvals are switched off for a task on a weaker model",
+   "why": "The operator set the permission mode and may just have accepted the weaker model on a card. Every worktree edit then asks again.",
+   "boundary_considered": "Unattended work and Delphi's own approvals: Red actions are never automatic anyway, and worktree edits stay in the worktree.",
+   "recommendation": "Keep it for optimistic and unattended builds. When an attending operator has accepted the card, keep the permission mode they chose.",
+   "sources": [
+    "035/3#14",
+    "035/5#9"
+   ]
+  },
+  {
+   "rule": "ROUTE-60",
+   "gate": "The default on_weaker = ask stops a task for a card when only a weaker model is left",
+   "why": "The card guards quality, not a kept boundary. A host tool can switch to a fallback model with a notice.",
+   "boundary_considered": "Unattended work: silence does not downgrade, which matters there. The setting is already the operator's choice.",
+   "recommendation": "Keep the setting. Consider finish as the default for attended tasks under way, since the save-point already protects the work.",
+   "sources": [
+    "035/3#6",
+    "002/4.1#34"
+   ]
+  },
+  {
+   "rule": "ROUTE-85",
+   "gate": "delphi agent promote or nerf, typed by the operator, still needs /ratify",
+   "why": "The operator gives the same instruction twice for a change that affects model choice only and cannot pass the floor.",
+   "boundary_considered": "Ratification and records later reloaded: the pin stops an agent's edit. The command is already refused inside an agent seat.",
+   "recommendation": "Let the command ratify its own one-block diff on a yes at a terminal. Keep the pin for direct edits of the file.",
+   "sources": [
+    "056/4#3",
+    "056/4#4",
+    "056/10#4"
+   ]
+  },
+  {
+   "rule": "ROUTE-100",
+   "gate": "Calibration concurrency above 2 is refused",
+   "why": "The operator starts and pays for this run. Calls already yield to near-cap seats through pool admission, which is the stated purpose of the limit.",
+   "boundary_considered": "Other families' tokens: the printed cost and the yes already cover them.",
+   "recommendation": "Keep 1 as the default and warn above 2 instead of refusing.",
+   "sources": [
+    "056/10.9#6",
+    "056/10.10#14"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What wall-clock limit bounds the retries of a 429 or 529 before failover? The source says 'a configured limit' and gives neither key nor default.",
+   "sources": [
+    "002/3.1#6"
+   ]
+  },
+  {
+   "question": "How much context may a single-family Council vary by temperature, and who sets it?",
+   "sources": [
+    "056/3.4#2"
+   ]
+  },
+  {
+   "question": "What are the ratified effort ceilings per task kind, and in which file do they live?",
+   "sources": [
+    "056/3.2#2",
+    "056/7#4"
+   ]
+  },
+  {
+   "question": "How often does the timer refresh the candidate inventory?",
+   "sources": [
+    "056/2.1#3"
+   ]
+  },
+  {
+   "question": "What counts as nearly exhausted? No threshold is given for a near-cap seat.",
+   "sources": [
+    "056/3.3#3",
+    "056/10#3"
+   ]
+  },
+  {
+   "question": "Should the lineage of each model be shipped for subscriptions that serve several makers, or must the operator write every lineage key?",
+   "sources": [
+    "035/3#11"
+   ]
+  },
+  {
+   "question": "What marks a dispatch as carrying a plan and a deterministic gate, beyond a build worktree? The trial of unclassified models relies on it for roles that do not build.",
+   "sources": [
+    "056/2.2#3",
+    "056/7#3",
+    "056/10#6"
+   ]
+  },
+  {
+   "question": "Are the OpenAI Responses and Local/DeepSeek passes still unbuilt? The source calls them later work, and other chapters cover OpenAI-style APIs as seats.",
+   "sources": [
+    "002/2.1#2"
+   ]
+  },
+  {
+   "question": "May a Council seat be a reduced model?",
+   "sources": [
+    "035/7#3"
+   ]
+  },
+  {
+   "question": "Under finish, should a task with a pending write stop at the next approval card?",
+   "sources": [
+    "035/7#4"
+   ]
+  },
+  {
+   "question": "Is a numeric capability score wanted, to judge 'weaker' between cloud models of the same tier?",
+   "sources": [
+    "035/7#2"
+   ]
+  },
+  {
+   "question": "Has the operator settled OD-A1 to OD-A3, or do the recommendations stand by default?",
+   "sources": [
+    "056/10.11#9",
+    "056/10.11#10",
+    "056/10.11#11",
+    "056/10.11#12"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "002/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "002/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/2.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/2.1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/2.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/3.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/4.1#25"
+   ],
+   "why": "superseded by 035/3#10"
+  },
+  {
+   "ids": [
+    "002/4.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "002/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "035/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "035/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "035/2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "035/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "035/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "035/5#12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "035/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "035/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "035/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "035/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/0"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "056/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/2.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/2.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/2.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/3.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/3.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/3.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/3.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/3.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/3.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "056/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "056/10.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "056/10.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/10.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/10.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/10.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/10.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/10.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/10.8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/10.9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/10.10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "056/10.11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/10.11~Simpler-alternative-co"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "056/10.12"
+   ],
+   "why": "history"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

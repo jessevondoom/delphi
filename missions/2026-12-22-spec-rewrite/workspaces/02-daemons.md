@@ -35,7 +35,7 @@ A workspace has exactly one daemon. A second one stops with a clear message inst
 
 **DAEM-1.** A workspace is identified by the hash of its canonical path (`realpath`): 12 hexadecimal characters of the blake3 hash. Nothing is keyed by the workspace's name. [005/2.1#2, 136/2#3, 136/3.3#2]
 
-**DAEM-2.** Every daemon file sits in `<home>/run/`. [136/2#3, 136/2.1#0]
+**DAEM-2.** Every daemon file sits in `<home>/run/`. [136/2#3]
 
 | File | What it is |
 | :-- | :-- |
@@ -632,7 +632,7 @@ When a login item is installed, it ends instead: `the login item is installed bu
 
 ## The error log
 
-One file collects errors from the CLI, the daemon and the console, so that a problem can be debugged without reproducing it. The guide is `docs/guides/debugging.md`. [039/039#3, 039/1#2]
+One file collects errors from the CLI, the daemon and the console, so that a problem can be debugged without reproducing it. The guide is `docs/guides/debugging.md`. [039/039#2, 039/1#2]
 
 ### The file and its records
 

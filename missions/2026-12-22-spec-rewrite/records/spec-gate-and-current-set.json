@@ -1,0 +1,388 @@
+{
+ "contradictions": [
+  {
+   "what": "Scope of No Spec, No Build for outside projects",
+   "a": "The class table makes a spec mandatory for guiding any coding project outside Delphi (070/2#3, 070/7a#2), and that is the text in force.",
+   "b": "The approved amendment makes it opt-in for outside projects in a host session (070/10#13 to 070/10#41), but it takes effect only after the charter sentence is ratified. In the worktree the brief's RULE_LINE (crates/delphi-engine/src/host_hooks.rs) and the specs_status rule (crates/delphi-engine/src/mcp_project.rs) are still unconditional.",
+   "recommendation": "Ratify the sentence in GATE-32 and build the slice, or decide against it. Then delete whichever half no longer holds.",
+   "weight": "high"
+  },
+  {
+   "what": "Caching of the identity check",
+   "a": "The result is cached per git directory and HEAD for the daemon's run (070/10#16).",
+   "b": "The build takes the later review's finding: no cached negative match (070/10#25). A key on HEAD also misses new refs, though the check reads every ref (070/10#14).",
+   "recommendation": "Cache positive matches only. The chapter states it that way.",
+   "weight": "low"
+  },
+  {
+   "what": "How the ratified charter text is recognised",
+   "a": "By its phrase \"an outside project that is spec-gated (specs/070 §10)\" (070/10#40).",
+   "b": "By the exact ratified §1.3 rule rather than a phrase match (070/10#25).",
+   "recommendation": "Use the exact rule. If the rewrite retires the number 070, the quoted sentence (070/10#35) and the ungated string (070/10#26) need a new pointer before they are ratified.",
+   "weight": "medium"
+  },
+  {
+   "what": "Orphan files",
+   "a": "The compile fails when an output file has no source (088/4.3#2).",
+   "b": "The compile removes the orphan in the same run and only --check names it (088/2#8, 088/14.2#5, 088/15#3). The code does the latter.",
+   "recommendation": "Remove the orphan from the compile's refusal list and keep it as a finding of --check.",
+   "weight": "low"
+  },
+  {
+   "what": "Who may read the compiled tree",
+   "a": "No code outside the specs commands and their renderer reads the output tree (088/2#7, 088/8#11).",
+   "b": "The MCP tools specs_show and specs_list read data/<stem>.json (088/10.3#2, 088/13.2#3).",
+   "recommendation": "Reword to: no code outside the specs commands, their MCP counterparts and the renderer.",
+   "weight": "low"
+  },
+  {
+   "what": "How an agent reads the compiled file",
+   "a": "Read compiled/specs/data/<stem>.json first (088/10.2#3).",
+   "b": "AGENTS.md and skills/spec-driven-build/SKILL.md say to read through delphi specs show or specs_show, not by opening files, so that the read is counted and a stale file is refused.",
+   "recommendation": "Adopt the skill's wording in GATE-72.",
+   "weight": "medium"
+  },
+  {
+   "what": "Columns of the index",
+   "a": "The index has a tier column (088/5#3).",
+   "b": "crates/delphi/src/spec_views.rs prints Spec, Title, Status, Group, Supersedes / superseded by and Summary, with no tier.",
+   "recommendation": "Follow the code; tier is 0 for every spec until stage 2.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "GATE-1",
+   "gate": "An approved spec is demanded for software in an outside project during a host session (the text in force today).",
+   "why": "It is advice only. Nothing enforces it, and it makes an agent refuse or detour where the host's own tool would not.",
+   "boundary_considered": "Spec status and ratification: not touched, because outside work needs no Delphi approval record. Delphi's own repository stays gated by CI, the trailer and the merge flow.",
+   "recommendation": "Put the already approved opt-in into force (GATE-14 to GATE-34).",
+   "sources": [
+    "070/2#3",
+    "070/10#7",
+    "070/10#11"
+   ]
+  },
+  {
+   "rule": "GATE-3",
+   "gate": "A builder run that Delphi dispatches on software is refused with no spec.",
+   "why": "The daemon guard is not built, so the check cannot stop what it claims to stop. For an outside project, it would also hold back work the operator directs.",
+   "boundary_considered": "Unattended work and spec status: both may apply to dispatched builds in Delphi's own repository. Neither clearly applies to an attended build the operator directs in an outside project.",
+   "recommendation": "The operator decides whether to build the guard for Delphi's repository and unattended builds, and whether an attended, operator-directed outside build should need a spec. Until then do not call it enforced.",
+   "sources": [
+    "070/6#8",
+    "070/10#10",
+    "070/10#41",
+    "070/10#54"
+   ]
+  },
+  {
+   "rule": "GATE-17",
+   "gate": "The identity walk, registry field, lock-state table and 11 checks that decide whether an advice sentence appears.",
+   "why": "The sources say the strings are advice and that Delphi's repository is enforced elsewhere. The machinery guards wording, not an action, and has an accepted gap.",
+   "boundary_considered": "Delphi's own spec gate: held by CI, the merge flow and the trailer, none of which reads this.",
+   "recommendation": "Consider a simpler form: show the rule in Delphi's repository (root commit match) and in ratified opt-ins, and otherwise show the ungated sentence, which already says that Delphi's repository keeps its rule.",
+   "sources": [
+    "070/10#14",
+    "070/10#19",
+    "070/10#24",
+    "070/10#25"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What was the verdict of the two-week measurement that decides stage 2? No source records one, and the default when ambiguous is to stop.",
+   "sources": [
+    "088/0#2",
+    "088/11.2~Decisions-for-the-oper#6"
+   ]
+  },
+  {
+   "question": "How do the compile, the nine groups, the three-digit numbers and the Implements-Spec trailer apply to the rewritten chapters, which are organised by book and chapter and have rule ids such as GATE-1? These rule ids also overlap with the unapproved requirement-id design.",
+   "sources": [
+    "088/2#11",
+    "088/6.1#4",
+    "088/10.4#2",
+    "090/1.1#7"
+   ]
+  },
+  {
+   "question": "What is the full list of governed paths? The sources name five folders and \"the other governed paths\".",
+   "sources": [
+    "070/2.1#2"
+   ]
+  },
+  {
+   "question": "What makes software \"non-trivial\", so that a builder knows when the gate applies?",
+   "sources": [
+    "070/7a#2",
+    "070/10#35"
+   ]
+  },
+  {
+   "question": "Is the class check wired into every daemon write? The sources require a write-path classifier, while context/invariant-enforcement.md says the classifier and log are built and the wiring is pending.",
+   "sources": [
+    "070/4#5"
+   ]
+  },
+  {
+   "question": "Does the [access] parser accept the new key spec_gated_projects, or refuse unknown keys? Can the registry record carry repo_root_commit, and at what cost on a long history?",
+   "sources": [
+    "070/10#61",
+    "070/10#62"
+   ]
+  },
+  {
+   "question": "Where does the pack loader keep a workspace's ratified GOVERNANCE.md, which the activation check must read?",
+   "sources": [
+    "070/10#59"
+   ]
+  },
+  {
+   "question": "Can request_help seat the builder role from a host session, and does any host surface other than the brief and specs_status state the rule without its scope?",
+   "sources": [
+    "070/10#60",
+    "070/10#63"
+   ]
+  },
+  {
+   "question": "How is a requirement id scoped now that every spec number is unique: by stem or by number? It must be settled before stage 2.",
+   "sources": [
+    "088/6#2",
+    "088/11.2#9"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "070/6#4",
+    "070/6#5",
+    "070/6#7",
+    "070/8#4",
+    "070/4#6"
+   ],
+   "why": "belongs to work-records"
+  },
+  {
+   "ids": [
+    "070/0",
+    "070/1",
+    "070/2",
+    "070/2.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "070/4",
+    "070/5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "070/6",
+    "070/7",
+    "070/7a",
+    "070/8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "070/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "088/5#2"
+   ],
+   "why": "superseded by 088/15#3"
+  },
+  {
+   "ids": [
+    "088/13.4#4"
+   ],
+   "why": "superseded by 088/14.2#2"
+  },
+  {
+   "ids": [
+    "088/14.6#4"
+   ],
+   "why": "superseded by 088/15#3"
+  },
+  {
+   "ids": [
+    "088/13.7#9"
+   ],
+   "why": "superseded by 088/15#3"
+  },
+  {
+   "ids": [
+    "088/0",
+    "088/1",
+    "088/1.1",
+    "088/1.2",
+    "088/2",
+    "088/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "088/4",
+    "088/4.1",
+    "088/4.2",
+    "088/4.3",
+    "088/4.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "088/5",
+    "088/6",
+    "088/6.1",
+    "088/6.2",
+    "088/6.3",
+    "088/6.4",
+    "088/6.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "088/7",
+    "088/7.1",
+    "088/7.2",
+    "088/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "088/9",
+    "088/9.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "088/10",
+    "088/10.1",
+    "088/10.2",
+    "088/10.3",
+    "088/10.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "088/11",
+    "088/11.1",
+    "088/11.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "088/11.2~Decisions-for-the-oper#9"
+   ],
+   "why": "superseded by 090/8#2"
+  },
+  {
+   "ids": [
+    "088/11.2~Decisions-for-the-oper"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "088/12",
+    "088/12.1",
+    "088/12.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "088/13",
+    "088/13.1",
+    "088/13.2",
+    "088/13.3",
+    "088/13.4",
+    "088/13.5",
+    "088/13.6",
+    "088/13.7",
+    "088/13.8",
+    "088/13.9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "088/14",
+    "088/14.1",
+    "088/14.2",
+    "088/14.3",
+    "088/14.4",
+    "088/14.5",
+    "088/14.6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "088/15",
+    "088/15~Appendix-A-Groups-appr"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "090/0",
+    "090/1",
+    "090/1.1",
+    "090/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "090/2",
+    "090/2.1",
+    "090/2.2",
+    "090/2.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "090/3",
+    "090/3.1",
+    "090/3.2",
+    "090/3.3",
+    "090/3.4",
+    "090/3.5",
+    "090/3.6",
+    "090/3.7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "090/4",
+    "090/5",
+    "090/6",
+    "090/7",
+    "090/8"
+   ],
+   "why": "history"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

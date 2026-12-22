@@ -1,0 +1,403 @@
+{
+ "contradictions": [
+  {
+   "what": "Two different fixed texts for the same skew notice in the session brief.",
+   "a": "One line that names versions and hosts and gives an update command: `Delphi versions differ: program <v>, <host> plugin <v>... Run delphi connect <host> --update.` [157/5#3]",
+   "b": "The startup stderr and session_brief notice use fixed text with no version, path or host name, and must not name an update command [074/14#102, 074/14#103, 074/14#104, 074/14#107, 074/14#111]",
+   "recommendation": "Keep the later 157 line for the brief, with versions shown only after the strict parse of 074/14#105, and keep the fixed text for startup stderr only. The operator should confirm; amend AC-13 to match.",
+   "weight": "high"
+  },
+  {
+   "what": "What happens when the host has only a destructive deregister, or when files were kept.",
+   "a": "If the recheck passes, run the host's deregister; the host's commands also run when recorded as file-preserving [074/14#72, 074/3#14]",
+   "b": "If the recheck fails, or the host has only a destructive deregister, run the disable instead; a kept file fails the recheck even for a file-preserving deregister [074/14#71, 074/14#73]",
+   "recommendation": "State it as a table: nothing kept means deregister, whichever kind; something kept and a file-preserving deregister means deregister; something kept and a destructive one means disable, else leave it with the command.",
+   "weight": "high"
+  },
+  {
+   "what": "The removal procedure describes Delphi unlinking files itself, but in the code `connect --remove` for Claude Code and Copilot CLI only runs the host's uninstall and marketplace-remove commands and then prints 'Nothing is rolled back.' on failure.",
+   "a": "[074/14#50, 074/14#56, 074/14#61, 074/14#16]",
+   "b": "crates/delphi/src/connect_run.rs, fn remove",
+   "recommendation": "Say which hosts the file procedure governs (probably the file hosts only) and mark it as not in effect for the marketplace hosts.",
+   "weight": "high"
+  },
+  {
+   "what": "The delivery-manifest mechanism is approved, but every marketplace host's row in the code has delivery_input None, so no update publishes such a manifest for them.",
+   "a": "[074/14#36, 074/14#28: a rerun publishes a new verified manifest and restores full removal]",
+   "b": "crates/delphi/src/connect_cmd.rs, TEMPLATES and CODEX_UPDATE_TEMPLATE",
+   "recommendation": "Mark PLUG-107 to PLUG-109 as built but switched off, or decide to specify the first host. PLUG-91 and PLUG-106 promise more than happens today.",
+   "weight": "medium"
+  },
+  {
+   "what": "Two approved sections still carry a banner saying the amendment that changes them is proposed.",
+   "a": "'Proposed, not approved: amendment 074-A1' [074/10.2#2, 074/12.4#2]",
+   "b": "074-A1 approved by the operator on 2026-12-16 [074/14#2]",
+   "recommendation": "The rewrite treats 074-A1 as approved. Remove the banners if the old text stays in use.",
+   "weight": "low"
+  },
+  {
+   "what": "The Copilot release comparison waits for a live proof that the spec does not record, while the code compares and cites that proof.",
+   "a": "Copilot stays as it was until the proof is recorded [074/12.1#6, 074/12.6#11]",
+   "b": "crates/delphi-engine/src/mcp_check.rs, check_copilot: proven on Copilot CLI 1.0.123 on 2026-12-12, from 0.7.0 to 0.7.1",
+   "recommendation": "Record the proof and drop the condition from PLUG-46.",
+   "weight": "low"
+  },
+  {
+   "what": "The older text says ecosystem/agy is not created until a proof, and that ecosystem/ holds JSON and Markdown only; the repository has ecosystem/agy/delphi with an SVG logo.",
+   "a": "[071/3#7, 071/3#8, 071/10#12]",
+   "b": "ecosystem/README.md, section Antigravity (spec 147)",
+   "recommendation": "Add the agy directory to the layout table with a pointer to 'What differs by host', and widen the file types to include the logo.",
+   "weight": "low"
+  },
+  {
+   "what": "The search directories: the text gives one list for every host; the code omits ~/.claude/local for Copilot and Codex.",
+   "a": "[074/3#10]",
+   "b": "crates/delphi/src/connect_cmd.rs, Template.dirs",
+   "recommendation": "Say that ~/.claude/local is for Claude Code only.",
+   "weight": "low"
+  },
+  {
+   "what": "The Codex install command: the recorded proof used repository@branch, while the later proof and the code's update refusal use --ref.",
+   "a": "[074/10.5#6]: codex plugin marketplace add 'jessevondoom/delphi@main'",
+   "b": "[074/12.6#3]: codex plugin marketplace add jessevondoom/delphi --ref v0.7.0",
+   "recommendation": "Pick one form for all printed text. Both were run; the code prints both in different places.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "PLUG-55",
+   "gate": "The operator must type or paste CONNECT/UPDATE <host> <plan-hash> before Delphi runs the host's own install or update command.",
+   "why": "The operator has already typed `delphi connect <host>`. The host's own `claude plugin install` or `update` runs the same commands with no question. The text itself says the phrase does not stop an agent with the operator's reach.",
+   "boundary_considered": "Records later trusted or loaded (skill text that steers the host); input that is not the operator's. The structural refusal from MCP and the daemon (PLUG-52, PLUG-53) guards those without the phrase.",
+   "recommendation": "Show the plan and take [Y/n] for the default source. Keep the plan-bound phrase for a source other than the default, if at all.",
+   "sources": [
+    "074/3#7",
+    "074/3#21",
+    "074/10.2#4"
+   ]
+  },
+  {
+   "rule": "PLUG-102",
+   "gate": "After the operator answers yes to `update the Delphi plugin in <host> now?`, a plan with a typed phrase follows.",
+   "why": "Two confirmations for one update that the operator directed, at the same terminal, seconds apart.",
+   "boundary_considered": "None beyond PLUG-55.",
+   "recommendation": "Print the plan first and let the one yes be the consent.",
+   "sources": [
+    "074/12.4#3"
+   ]
+  },
+  {
+   "rule": "PLUG-52",
+   "gate": "connect and --update are refused inside any agent session and without a terminal, even when the operator asked that session to do it.",
+   "why": "The operator's host can run `claude plugin update delphi@delphi` in the same session. The refusal sends the work around Delphi's plan and audit instead of stopping it.",
+   "boundary_considered": "Unattended work and input that is not the operator's. These are real for the daemon and MCP paths, weaker for a host session that the operator is driving.",
+   "recommendation": "Keep the refusal for the daemon, MCP and headless runs. Consider allowing --update from an attended host session, under that host's own permission prompt.",
+   "sources": [
+    "074/3#6",
+    "074/14#108"
+   ]
+  },
+  {
+   "rule": "PLUG-62",
+   "gate": "connect refuses to run a host CLI that sits under a group-writable folder.",
+   "why": "The operator runs that same program every day, and the refusal prints the commands to run by hand, which execute the same file. It protects nothing after that. PLUG-63 exists only to make a common case of it bearable.",
+   "boundary_considered": "Another user of a shared machine who replaces the program. That user is already served whenever the operator starts the host.",
+   "recommendation": "Turn the refusal into the caution already used for the launch path (PLUG-30), for every group-writable component. Keep the refusal for world-writable or foreign-owned ones if wanted.",
+   "sources": [
+    "074/3#10",
+    "074/13.2#7",
+    "074/13.2#9"
+   ]
+  },
+  {
+   "rule": "PLUG-61",
+   "gate": "A host CLI outside five fixed directories is refused, and the operator's PATH is never used.",
+   "why": "An npm, nvm, mise or custom install is refused although it is the program the operator uses. The manual commands then run it from PATH anyway.",
+   "boundary_considered": "A planted program on PATH. The plan already shows the resolved path and digest before anything runs.",
+   "recommendation": "Fall back to PATH, show the resolved path in the plan, and apply the same path rule.",
+   "sources": [
+    "074/3#10"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Which hosts does the file-removal procedure apply to: the marketplace hosts, whose files the host's own uninstall deletes, or only the file hosts?",
+   "sources": [
+    "074/14#44",
+    "074/14#36",
+    "074/3#14"
+   ]
+  },
+  {
+   "question": "How do delivery-manifest.json and operator/<host>-installed.json relate? Both list Delphi's files and hashes for a host. Is one to replace the other?",
+   "sources": [
+    "074/14#18",
+    "074/12.3#7"
+   ]
+  },
+  {
+   "question": "Which hosts have a file-preserving disable, and a status check that can show a disabled registration? The decision table depends on it, and the sources leave it to the build.",
+   "sources": [
+    "074/14#3"
+   ]
+  },
+  {
+   "question": "What are the file-count and size limits of the snapshot?",
+   "sources": [
+    "074/14#35"
+   ]
+  },
+  {
+   "question": "Does a host skip a plugin directory that has no manifest? The text first says that a host which does not returns the choice to the operator, and then says that the condition is closed.",
+   "sources": [
+    "074/14#3"
+   ]
+  },
+  {
+   "question": "What is the confirmation phrase of --remove? The text says only 'the same consent rules'. The code uses REMOVE <host> <plan-hash>.",
+   "sources": [
+    "074/3#14"
+   ]
+  },
+  {
+   "question": "Which exit codes does connect return for a refusal, a failure and a partial result? Only exit 1 for an unsafe path is stated; the code uses 2 for a refusal and 1 for a failure or partial result.",
+   "sources": [
+    "074/13.1#3"
+   ]
+  },
+  {
+   "question": "How long may connect wait for the connections lock? The sources say only that the timeout is unchanged. The code waits 10 seconds and then refuses.",
+   "sources": [
+    "074/14#7"
+   ]
+  },
+  {
+   "question": "Do the requirements for an installer that edits host files (JSONC-preserving edits, backup, running-process check, Windows paths) bind connect for Codex, Gemini CLI and Antigravity, which does edit host files?",
+   "sources": [
+    "071/6#2"
+   ]
+  },
+  {
+   "question": "Has a release workflow run moved `stable` yet, and does Codex expand ${HOME} in a plugin's command? Neither proof is recorded.",
+   "sources": [
+    "074/10.5#6",
+    "074/10.5#11",
+    "074/12.6#10"
+   ]
+  },
+  {
+   "question": "Which files does the refresh of a Codex install made by connect touch, if its AGENTS.md block is report-only and `codex mcp add` is never run? The server entry sits in an operator's config.toml, yet is listed among the files that may be rewritten.",
+   "sources": [
+    "074/12.3#8",
+    "074/12.3#11"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "071/0",
+    "071/1",
+    "071/1.1",
+    "071/1.2",
+    "071/2",
+    "071/3",
+    "071/4",
+    "071/5",
+    "071/5.1",
+    "071/5.4",
+    "071/6",
+    "071/7",
+    "071/8",
+    "071/9",
+    "071/11",
+    "071/14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "071/4#6"
+   ],
+   "why": "superseded by 074/10.4#2"
+  },
+  {
+   "ids": [
+    "071/5.2#2"
+   ],
+   "why": "superseded by 074/10.1#2"
+  },
+  {
+   "ids": [
+    "071/5.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "071/5.3"
+   ],
+   "why": "superseded by 074/10.4#4"
+  },
+  {
+   "ids": [
+    "071/10#5",
+    "071/10#6",
+    "071/10#7",
+    "071/10#8",
+    "071/10#9",
+    "071/10#10",
+    "071/10#11",
+    "071/10#12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "071/10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "071/12#7",
+    "071/12#11",
+    "071/12#12"
+   ],
+   "why": "superseded by 074/3#2"
+  },
+  {
+   "ids": [
+    "071/12#9",
+    "071/12#3"
+   ],
+   "why": "superseded by 074/10.1#2"
+  },
+  {
+   "ids": [
+    "071/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "071/13#5"
+   ],
+   "why": "superseded by 074/10.1#2"
+  },
+  {
+   "ids": [
+    "071/13#6"
+   ],
+   "why": "superseded by 074/12.1#5"
+  },
+  {
+   "ids": [
+    "071/13#8"
+   ],
+   "why": "belongs to panels-and-foreign-seats"
+  },
+  {
+   "ids": [
+    "071/13"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "074/0",
+    "074/1",
+    "074/1.1",
+    "074/2",
+    "074/3",
+    "074/4",
+    "074/5",
+    "074/6",
+    "074/7",
+    "074/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "074/1.1#3"
+   ],
+   "why": "superseded by 074/12.1#5"
+  },
+  {
+   "ids": [
+    "074/1.1#4"
+   ],
+   "why": "superseded by 074/10.4#2"
+  },
+  {
+   "ids": [
+    "074/10",
+    "074/10.1",
+    "074/10.2",
+    "074/10.3",
+    "074/10.4",
+    "074/10.5",
+    "074/10.6",
+    "074/10.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "074/10#10"
+   ],
+   "why": "belongs to host-first-and-mcp"
+  },
+  {
+   "ids": [
+    "074/11",
+    "074/12",
+    "074/12.1",
+    "074/12.2",
+    "074/12.3",
+    "074/12.4",
+    "074/12.5",
+    "074/12.6",
+    "074/12.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "074/12.3#2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "074/13",
+    "074/13.1",
+    "074/13.2",
+    "074/13.3",
+    "074/13.4",
+    "074/13.5",
+    "074/13.6",
+    "074/13.7",
+    "074/13.8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "074/14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "157/5#1"
+   ],
+   "why": "record"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

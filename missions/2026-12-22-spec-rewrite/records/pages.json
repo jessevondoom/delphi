@@ -1,0 +1,550 @@
+{
+ "contradictions": [
+  {
+   "what": "A topic-page statement that contradicts a VALIDATED claim",
+   "a": "Only four hard lines fail a topic page and none concerns contradictions; only a contradiction with a noted claim is given an outcome (Contested) [144/13#7, 144/13#17]",
+   "b": "A contradiction with a validated truth fails and is never shown; an unstated conflict fails the attempt [057/3.3#4, 144/2.3#18]",
+   "recommendation": "Decide it in PAGE-87. The code marks it `failed verification` and publishes (library_page_validate.rs, classify_units). Either adopt that, or make it a fifth hard line; publishing against a validated record is the weakest point of the marks design.",
+   "weight": "high"
+  },
+  {
+   "what": "Private material on a topic page",
+   "a": "No private record is on a page; private material fails it [144/13#10, 144/13#36, 139/1.1#2]",
+   "b": "A page's label may be private, a page that paraphrases private material is private, and pages wait only for the last label slice to lift the exclusion [144/2.7#7, 139/1.1#2]",
+   "recommendation": "State whether the label slice has lifted the exclusion. If it has, hard line 3 should refuse only rejected material and let the label guard the exits. The operator already allowed private research on local pages [139/1.1#2].",
+   "weight": "high"
+  },
+  {
+   "what": "replay-failed: does it call a model?",
+   "a": "An integrity-only check with no model call [144/13#31]",
+   "b": "One validator call per draft, counted against the page budget [144/11#10, 144/11#11]; crates/delphi/src/pages_cmd.rs describes this older behaviour",
+   "recommendation": "Keep the later text (no model call), as PAGE-128 does, and correct the code or withdraw the line.",
+   "weight": "medium"
+  },
+  {
+   "what": "Who may resolve a dispute",
+   "a": "The operator or an agent can resolve one [139/11#6]",
+   "b": "`delphi pages disputes resolve` is refused inside an agent seat: a dispute's answer is the operator's (pages_cmd.rs)",
+   "recommendation": "Operator decides. Resolving only has one unit validated again and raises no trust, so the spec's wording looks safe.",
+   "weight": "medium"
+  },
+  {
+   "what": "The exit limit on held text applied to local seed pages",
+   "a": "A seed is cut to 300-character runs and the aggregate cap before it is stored [139/2.2#6]",
+   "b": "The same exit limit on a local written page was corrected as a mistake: held text may sit on a local page, and only exits refuse it [144/13#10]",
+   "recommendation": "Apply the corrected rule to seeds too: show the text locally and check at exits. Keep the letter-for-letter check.",
+   "weight": "medium"
+  },
+  {
+   "what": "What reading a summary page's body does to a span",
+   "a": "Mutating and outbound tools are stripped, and that is a ship condition [068/6.3#5, 068/10#3]",
+   "b": "Reading untrusted text no longer takes tools away; it marks what the span writes and outbound actions ask [144/2.6#2]",
+   "recommendation": "Use the later rule. The chapter keeps the taint and points to the taint chapter for its effect.",
+   "weight": "medium"
+  },
+  {
+   "what": "How a stale summary is refreshed on access",
+   "a": "No model is used, a pass is limited to four minutes, and a changed source only asks for a rewrite [068/7#5]",
+   "b": "Refresh is done by a read-only writer that rewrites the page, and refresh on access adds model cost [068/7#6, 068/7#7, 068/12#3]",
+   "recommendation": "Name two operations: renew (no model, automatic) and rewrite (writer, on request). State which one an access can queue.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether a search page needs a marker on every statement",
+   "a": "Every factual statement carries at least one inline marker [097/3#15]",
+   "b": "Not every sentence needs a citation; uncited statements pass as unchecked [057/11#3, 057/3.3#3]",
+   "recommendation": "Treat 097 as writing guidance and 057 as the check, as PAGE-28 does.",
+   "weight": "low"
+  },
+  {
+   "what": "The banner's wording",
+   "a": "One fixed banner for every page: 'Generated page. Not authoritative. ...' [057/3.1#3]; an exported topic page carries 'generated, not authoritative' [117/5#6]",
+   "b": "A topic page's banner is 'Generated, not validated' [144/13#11]",
+   "recommendation": "Use the newer wording for topic pages, exports included.",
+   "weight": "low"
+  },
+  {
+   "what": "Who writes the reference list of a search page",
+   "a": "The writer's layout ends with `## References` [097/3#18]",
+   "b": "The daemon writes the bibliography table and the writer adds no References section [139/2.3#3; page_run.rs rewrite text says the same for search pages]",
+   "recommendation": "State that the daemon writes it for every page.",
+   "weight": "low"
+  },
+  {
+   "what": "Late work held until pages pass",
+   "a": "The rebuild on a writer change is not started before half of the last ten written pages pass validation [139/4#14, 139/8#11]",
+   "b": "The code already has `pages rebuild --stale-writer`, `built_with` and the whole-skill call (pages_cmd.rs, page_run.rs, library_page_validate.rs)",
+   "recommendation": "Drop the hold sentence from PAGE-115 if the operator released it. 'Pages pass validation' also has no meaning under the marks design.",
+   "weight": "medium"
+  },
+  {
+   "what": "What passes the trial",
+   "a": "Per-arm floors with 10 to 20 topics, planted errors, validator consistency and 1.2M tokens [144/2.8]",
+   "b": "Pages with marks are measured by the operator's reading of 15 pages, at most 2 pages with a material lead error, and under 40,000 tokens a page [144/13#40]",
+   "recommendation": "Say which result turns automatic builds back on. The older floors judge a whole-page gate that no longer exists; the shorter measure looks sufficient.",
+   "weight": "medium"
+  },
+  {
+   "what": "The marks a unit can carry",
+   "a": "Four marks [144/13#13, 144/13#14, 144/13#15, 144/13#16]; a repaired unit is `supported` [144/13#18]",
+   "b": "The code has two more, `states no fact` (headings) and `supported (repaired)`, and a longer spot-check line",
+   "recommendation": "Adopt the code's two extra marks; they tell the reader more.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "PAGE-128",
+   "gate": "`delphi pages replay-failed` is refused inside an agent seat",
+   "why": "It writes no page, changes no record and, under the later text, calls no model. An agent working for the operator could read the same logged drafts with its host's own tools.",
+   "boundary_considered": "Records later trusted, other families' tokens: neither applies to a read-only estimate",
+   "recommendation": "Remove the refusal.",
+   "sources": [
+    "144/11#8",
+    "144/11#11"
+   ]
+  },
+  {
+   "rule": "PAGE-56",
+   "gate": "The daily page limit also counts pages the operator asks for by searching",
+   "why": "The operator's own host would write such a page without a limit. A cap is useful for builds nobody asked for.",
+   "boundary_considered": "Unattended work: applies only to idle and queued builds",
+   "recommendation": "Count and show operator-directed pages, and limit only unrequested ones.",
+   "sources": [
+    "057/6#2"
+   ]
+  },
+  {
+   "rule": "PAGE-112",
+   "gate": "The weekly page budget and the daily limit are applied by one function to every page build",
+   "why": "The text does not exempt a build the operator asks for with `delphi pages rebuild`, although the switches do not bind it.",
+   "boundary_considered": "Unattended work; the operator's own tokens are the operator's to spend",
+   "recommendation": "Say that a requested build runs past the budget with a notice.",
+   "sources": [
+    "139/2.3#9",
+    "144/2.7#15"
+   ]
+  },
+  {
+   "rule": "PAGE-170",
+   "gate": "Follow-up, research and rebuild from a page only put a command on the clipboard",
+   "why": "The operator is at the app and directs the work; copying a command to a terminal protects nothing.",
+   "boundary_considered": "The app's grants, covered by the request grant",
+   "recommendation": "Make the buttons the rule and drop the clipboard path once the request grant is the normal state.",
+   "sources": [
+    "117/6#3",
+    "117/6#4"
+   ]
+  },
+  {
+   "rule": "PAGE-148",
+   "gate": "At most 2,000 summary pages in a workspace",
+   "why": "It replaced a cap on agent proposals but also stops the operator's own import, which is otherwise said never to block.",
+   "boundary_considered": "Records later reloaded: import already labels them; flooding comes from proposals, not from the operator",
+   "recommendation": "Apply the cap to agent proposals only.",
+   "sources": [
+    "068/9#9",
+    "068/2#8"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Does a construct the parser cannot read (raw HTML, a descriptive image text) fail a topic page, or is it marked or removed? The hard lines do not list it, and the older text rejects it.",
+   "sources": [
+    "144/2.2#10",
+    "144/5#51",
+    "144/13#7"
+   ]
+  },
+  {
+   "question": "How does the operator ratify a page so that it becomes 'reviewed', and what happens to that state when the page is rebuilt?",
+   "sources": [
+    "144/13#23"
+   ]
+  },
+  {
+   "question": "How many repeats of a mark class make a staged note? The earlier figure was 3 of the last 10 builds under one writer pack; the trimmed text gives none.",
+   "sources": [
+    "139/11#8",
+    "139/2.7#5",
+    "139/8#10"
+   ]
+  },
+  {
+   "question": "Is the per-pack outcome history (`local/pages/history.jsonl`, pass rate by pack, the `writer-quality.md` view) dropped by the trimmed version? This chapter reads it as replaced, which also leaves unclear what the app's quality panel shows.",
+   "sources": [
+    "139/11#3",
+    "139/11#9",
+    "139/2.7#2",
+    "139/2.7#4"
+   ]
+  },
+  {
+   "question": "What mark does a heading that states no fact carry?",
+   "sources": [
+    "144/2.2#11",
+    "144/13#12"
+   ]
+  },
+  {
+   "question": "What is the per-mission cap on refreshes of summaries, and the byte, line and entry limits on agent proposals?",
+   "sources": [
+    "068/7#5",
+    "068/5#4"
+   ]
+  },
+  {
+   "question": "Where does the operator answer an attestation card, given that the console card is not built and the console is frozen?",
+   "sources": [
+    "068/6.6#2",
+    "068/9#9"
+   ]
+  },
+  {
+   "question": "What is the aggregate cap and the content threshold of `citable_text`? The chapter relies on both without a number.",
+   "sources": [
+    "139/2.2#6",
+    "144/2.1#2"
+   ]
+  },
+  {
+   "question": "When a cited source changes, is the whole topic page due for rebuild, or are only the affected units rechecked, or both?",
+   "sources": [
+    "117/2#4",
+    "139/11#7"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "057/0",
+    "057/1",
+    "057/2",
+    "057/3",
+    "057/4",
+    "057/5",
+    "057/6",
+    "057/7",
+    "057/8",
+    "057/9",
+    "057/10",
+    "057/11",
+    "057/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "068/0",
+    "068/1",
+    "068/11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "068/2#1",
+    "068/3#1",
+    "068/4#1",
+    "068/5#1",
+    "068/6",
+    "068/7#1",
+    "068/8#1",
+    "068/10#1",
+    "068/12#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "068/2#3"
+   ],
+   "why": "superseded by 068/2#8 and 068/6.1#2 (import never refuses); the shared page format is in the introduction to summary pages"
+  },
+  {
+   "ids": [
+    "068/6.7#10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "068/9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "068/10#3"
+   ],
+   "why": "superseded by 144/2.6#2"
+  },
+  {
+   "ids": [
+    "068/12#5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "097/0",
+    "097/1",
+    "097/2",
+    "097/3",
+    "097/4",
+    "097/5",
+    "097/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "117/0",
+    "117/1#",
+    "117/1.1",
+    "117/1.2",
+    "117/2#1",
+    "117/3#1",
+    "117/4#1",
+    "117/5#1",
+    "117/6#1",
+    "117/7#1",
+    "117/8#1",
+    "117/9",
+    "117/10",
+    "117/11#1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "117/12"
+   ],
+   "why": "superseded by 144/2.7#12 and 117/6#5 (first two questions); belongs to chat-and-retirement (third)"
+  },
+  {
+   "ids": [
+    "139/0",
+    "139/1#",
+    "139/1.1",
+    "139/1.2",
+    "139/1.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "139/2#1",
+    "139/2.1#1",
+    "139/2.2#1",
+    "139/2.3#1",
+    "139/2.4#1",
+    "139/2.5#1",
+    "139/2.6#1",
+    "139/3#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "139/2.7"
+   ],
+   "why": "superseded by 139/11"
+  },
+  {
+   "ids": [
+    "139/4",
+    "139/6",
+    "139/7",
+    "139/8",
+    "139/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "139/5#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "139/5#16",
+    "139/5#17"
+   ],
+   "why": "superseded by 139/11"
+  },
+  {
+   "ids": [
+    "139/10",
+    "139/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "144/0",
+    "144/1",
+    "144/2#1",
+    "144/2.1#1",
+    "144/2.2#1",
+    "144/2.3#1",
+    "144/2.4#1",
+    "144/2.5#1",
+    "144/2.6#1",
+    "144/2.7#1",
+    "144/2.8#1",
+    "144/2.9#1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "144/2.2#13",
+    "144/2.2#14",
+    "144/2.2#15",
+    "144/2.2#16",
+    "144/2.3#18",
+    "144/2.3#19",
+    "144/5#6",
+    "144/5#7",
+    "144/5#8",
+    "144/5#9",
+    "144/5#46",
+    "144/5#48",
+    "144/5#50"
+   ],
+   "why": "superseded by 144/13#6 and 144/13#17"
+  },
+  {
+   "ids": [
+    "144/2.2#17",
+    "144/2.2#18",
+    "144/2.2#19",
+    "144/2.2#20"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "144/2.3#15",
+    "144/5#18",
+    "144/5#19"
+   ],
+   "why": "superseded by 144/12#8 and 144/12#12"
+  },
+  {
+   "ids": [
+    "144/2.6#5"
+   ],
+   "why": "superseded by 144/2.6#2 (interim rule until the taint change was merged)"
+  },
+  {
+   "ids": [
+    "144/2.8#7",
+    "144/2.8#8",
+    "144/2.8#9",
+    "144/2.8#13"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "144/2.8#44"
+   ],
+   "why": "superseded by 144/13#6 (no whole-page gate, so nothing to trim)"
+  },
+  {
+   "ids": [
+    "144/3",
+    "144/4",
+    "144/5#1",
+    "144/5#20",
+    "144/5#24",
+    "144/5#28",
+    "144/5#41",
+    "144/5#52",
+    "144/6",
+    "144/7",
+    "144/8",
+    "144/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "144/5#55"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "144/10"
+   ],
+   "why": "superseded by 144/13#17 and 144/13#20 (the deletion pass and the rewrite no longer run)"
+  },
+  {
+   "ids": [
+    "144/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "144/11#10"
+   ],
+   "why": "superseded by 144/13#31"
+  },
+  {
+   "ids": [
+    "144/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "144/12#16",
+    "144/12#23"
+   ],
+   "why": "superseded by 144/13#17"
+  },
+  {
+   "ids": [
+    "144/13"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "117/1#1",
+    "117/1#10",
+    "117/1#2",
+    "117/1#3",
+    "117/1#4",
+    "117/1#5",
+    "117/1#6",
+    "117/1#7",
+    "117/1#8",
+    "117/1#9",
+    "139/1#1",
+    "139/1#10",
+    "139/1#11",
+    "139/1#12",
+    "139/1#13",
+    "139/1#2",
+    "139/1#3",
+    "139/1#4",
+    "139/1#5",
+    "139/1#6",
+    "139/1#7",
+    "139/1#8",
+    "139/1#9"
+   ],
+   "why": "heading, or an observation of the state before the spec was built (added by the orchestrator)"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

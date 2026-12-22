@@ -1,0 +1,523 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether editing governed files can ever be an app grant",
+   "a": "120/5#10: merging, releasing and editing governed files are not on the list and are not candidates (APPB-11)",
+   "b": "Code: the `ratify` grant in crates/delphi/tests/app_grants.toml previews and applies a change to a config.toml key or a governed file (citing specs/138b §19.9 and GOVERNANCE §5.7 v0.10)",
+   "recommendation": "Narrow APPB-11 to merging, releasing, specs/, pairing, grants and gate-path merges, as the ratify grant's own comment says.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether the release checksum file is signature-verified",
+   "a": "120/14#29: at approval the app reads the release's signature-verified checksum file, 'the one §13.2 already checks'",
+   "b": "120/13.2#4: the only checks are the SHA-256 against the .sha256 asset and --version; there is no attestation check in the code",
+   "recommendation": "Say 'the release's checksum file' until release signing is live, and do not call the digests authenticated.",
+   "weight": "high"
+  },
+  {
+   "what": "Who reads and records the approved digests",
+   "a": "120/14#29: 'the app' reads the checksum file at approval",
+   "b": "120/13.2#3, 120/13.2#5 and 111/2#10: the app sends no parameter, loads nothing from the network, and everything in the call is made by the daemon",
+   "recommendation": "Write that the daemon reads and records them.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether the app can answer a card",
+   "a": "120/4.2#10 and 120/7#9: the app cannot answer a card and no app method answers one",
+   "b": "Code: the `answer` grant has app.approval_resolve",
+   "recommendation": "Settled in the text as 'no request method answers a card'. Confirm that the driving chapter owns the answer rule.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether the app starts a daemon",
+   "a": "111/3.2#6: it never starts a daemon; 111/7#4: two programs and no other",
+   "b": "Code: app/src-tauri/src/start.rs runs `delphi daemon start` on the Start click (spawn_sites.toml, citing spec 138a §2.6)",
+   "recommendation": "The later rule wins. APPB-10 and APPB-17 point to the driving chapter for Start.",
+   "weight": "medium"
+  },
+  {
+   "what": "Grants given at terminal pairing",
+   "a": "120/2#6: read and request",
+   "b": "Code: TERMINAL_PAIRING_GRANTS is read, request, answer, control and review where the carrier sandbox is on",
+   "recommendation": "The driving chapter should carry the full rule; APPB-41 points to it.",
+   "weight": "medium"
+  },
+  {
+   "what": "Files the app writes under the Delphi home",
+   "a": "111/2#5: the app writes no file under the Delphi home",
+   "b": "120/12#4 puts key.json there and 120/15#4 consent.json; docs/guides/desktop-app.md also lists app/marks.json and app/exports/",
+   "recommendation": "State one rule: only <home>/app/, with one list of its files.",
+   "weight": "medium"
+  },
+  {
+   "what": "When restart_pending is set and cleared",
+   "a": "120/13.2#13: set after a successful apply, cleared when the daemon starts",
+   "b": "120/14#45: true exactly when installed and running identity differ",
+   "recommendation": "The later rule wins once section 11 is built. Until then the code follows the first.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether the old v2 file is read on re-upgrade",
+   "a": "120/15#63: the old v2 file is never read as authority again",
+   "b": "120/15#63, same clause: consent data is kept for keys still present in the legacy file, though the export holds none, so it can only come from the old v2 file",
+   "recommendation": "Decide whether consent data may be read from the exported file, or drop it and enroll again.",
+   "weight": "medium"
+  },
+  {
+   "what": "How `delphi app approve` can replace a consent credential",
+   "a": "120/15#74: replacing a credential needs `delphi app approve` for that key",
+   "b": "120/15#38: `delphi app approve` approves a pending pairing request and not a key already in the file",
+   "recommendation": "Define the replacement act, for example a re-enrollment request that approve lists.",
+   "weight": "medium"
+  },
+  {
+   "what": "The kb.get reads",
+   "a": "111/2#3: six reads, /v1/image included",
+   "b": "111/8#6: exactly five, images refused",
+   "recommendation": "Six is current; the five was the state of an earlier slice.",
+   "weight": "low"
+  },
+  {
+   "what": "Length of the pairing code",
+   "a": "120/13.1#2: 7 characters",
+   "b": "Code: CODE_LEN is 6 characters plus a dash, seven as shown",
+   "recommendation": "Say six characters, shown with a dash.",
+   "weight": "low"
+  },
+  {
+   "what": "Number of key-store writers to race in tests",
+   "a": "120/15#10 lists ten writers",
+   "b": "120/15#96: each of the six writers",
+   "recommendation": "Test every writer in the list; the chapter says 'each writer'.",
+   "weight": "low"
+  },
+  {
+   "what": "What a revoke does to a request being started",
+   "a": "120/2#9 and 120/7#11: it is cancelled or refused, never left running",
+   "b": "docs/guides/desktop-app.md: it finishes starting and its work runs",
+   "recommendation": "Fix the guide.",
+   "weight": "low"
+  },
+  {
+   "what": "Which clients may use last_used",
+   "a": "120/15#12: the field is informational, so no behaviour depends on it",
+   "b": "120/2#9: a key unused for 180 days is removed, which code reads from last_used",
+   "recommendation": "Say that no security check depends on its precision; the 180-day expiry does use it.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "APPB-78",
+   "gate": "Typing a code at a terminal for each update that the operator starts with a click in the paired app",
+   "why": "The operator's host tool, or the operator, can run `delphi update` with no question. The sources say a process running as the operator can file a request, open a pseudo-terminal and approve itself, so the code does not stop what it is there to stop. A paired key and the grant were already given at a terminal.",
+   "boundary_considered": "Delphi's own approvals and software installed on the machine. The version, channel and checks are fixed by the daemon, so the app adds no choice.",
+   "recommendation": "Ask the operator whether giving `update` should itself be the authorization (today's --auto), with the code kept as an option.",
+   "sources": [
+    "120/13.2#6",
+    "120/8#8",
+    "120/13.2#12"
+   ]
+  },
+  {
+   "rule": "APPB-81",
+   "gate": "One update an hour for each key, and an hour's wait after an install",
+   "why": "It caps something the operator directs and can do at once at a terminal. A failed update cannot be retried at once from the app.",
+   "boundary_considered": "Stolen key: only a newer stable release can be installed, so a repeat does nothing.",
+   "recommendation": "Keep only 'none while one runs' and the newer-only rule.",
+   "sources": [
+    "120/13.2#8"
+   ]
+  },
+  {
+   "rule": "APPB-66",
+   "gate": "30 requests an hour and 4 running for each key",
+   "why": "It caps research and rebuilds that the operator starts by hand. The same commands at a terminal have no such cap, and the daemon's budgets already apply.",
+   "boundary_considered": "The blast radius of a stolen key. A process that can read the key can also run the terminal command.",
+   "recommendation": "Ask the operator: raise it well above human use, or drop it and rely on the budgets.",
+   "sources": [
+    "120/4.2#11",
+    "120/8#6"
+   ]
+  },
+  {
+   "rule": "APPB-48",
+   "gate": "At most 6 pairing requests an hour and 3 pending, across all callers",
+   "why": "Any local process can use up the allowance and so stop the operator from pairing by code. That is the lockout problem that 120/3#5 removed from the proof path.",
+   "boundary_considered": "Spread of credentials: the typed code protects that, not the count.",
+   "recommendation": "Use a cost per caller, as APPB-55 does, instead of a shared cap.",
+   "sources": [
+    "120/13.1#5",
+    "120/3#5"
+   ]
+  },
+  {
+   "rule": "APPB-119",
+   "gate": "A second signing key for consent, kept in the same folder and with the same mode as the pairing key",
+   "why": "A process that can read key.json can read consent.json, so it stops only a caller that holds one file and not the other. The source calls it a confirmation, not a defence. It brings enrollment, a second factor, epochs and the store move with it.",
+   "boundary_considered": "Delphi's own approvals: an act that widens a key. It guards against a raw call that needs only the pairing key.",
+   "recommendation": "Before building, ask the operator whether `delphi app grant <name> pin` or a plain confirmation in the app is enough.",
+   "sources": [
+    "120/15#4",
+    "120/15#85"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Does a retry that the operator confirms bypass the waits of APPB-81 (10 minutes after a failure, one an hour), and where is it confirmed?",
+   "sources": [
+    "120/14#48",
+    "120/13.2#8"
+   ]
+  },
+  {
+   "question": "When does the caller want the status exit, and so set DELPHI_STATUS_EXIT=1?",
+   "sources": [
+    "120/14#7"
+   ]
+  },
+  {
+   "question": "What does enrollment in the app do on a home with no second factor set up?",
+   "sources": [
+    "120/15#4",
+    "120/15#71"
+   ]
+  },
+  {
+   "question": "Under which list or grant does app.pin_remove sit?",
+   "sources": [
+    "120/15#10",
+    "120/15#84"
+   ]
+  },
+  {
+   "question": "How many unproven connections may one peer, and the whole app socket, hold?",
+   "sources": [
+    "120/3#5"
+   ]
+  },
+  {
+   "question": "Is the app now covered by the workspace's dependency policy and CI, given that a release carries it? The source says 'until a later spec brings it into a release'.",
+   "sources": [
+    "111/3.1#2"
+   ]
+  },
+  {
+   "question": "May the merge drop an ambiguous key automatically, or should the cutover pause for the operator? Should a key paired in the gap become a pending pairing request?",
+   "sources": [
+    "120/11#15",
+    "120/15#176",
+    "120/15#180"
+   ]
+  },
+  {
+   "question": "Are `read` and `request` the right grants at terminal pairing, and is 180 days the right expiry?",
+   "sources": [
+    "120/11#2",
+    "120/11#3"
+   ]
+  },
+  {
+   "question": "Can a legacy daemon that starts while the old path is absent write something other than a plain file there?",
+   "sources": [
+    "120/11#5"
+   ]
+  },
+  {
+   "question": "Can keys-restore tell an agent seat from a terminal as reliably as the other app commands?",
+   "sources": [
+    "120/11#6"
+   ]
+  },
+  {
+   "question": "How do the cutover and the order of rmdir behave on Linux?",
+   "sources": [
+    "120/11#7"
+   ]
+  },
+  {
+   "question": "Does any reader list local/missions/<id>/ and trip on an event-ids file?",
+   "sources": [
+    "120/11#8"
+   ]
+  },
+  {
+   "question": "Can a mission be deleted while its audit entry is pending?",
+   "sources": [
+    "120/11#9"
+   ]
+  },
+  {
+   "question": "Are the NNNNNN.jsonl segment numbers claimed with create_new, and so safe against two appenders?",
+   "sources": [
+    "120/11#10"
+   ]
+  },
+  {
+   "question": "Is `.save(` the only spelling that the source scan must catch?",
+   "sources": [
+    "120/11#11"
+   ]
+  },
+  {
+   "question": "Can the log of a mission whose daemon is not running be read for the duplicate check without its lock?",
+   "sources": [
+    "120/11#13"
+   ]
+  },
+  {
+   "question": "Can a legacy revoke in the gap between the retirement and the mkdir ever succeed?",
+   "sources": [
+    "120/11#14"
+   ]
+  },
+  {
+   "question": "Is a daemon's transact called often enough to publish deferred audit promptly?",
+   "sources": [
+    "120/11#17"
+   ]
+  },
+  {
+   "question": "Do paired_at and last_used survive the merge unchanged?",
+   "sources": [
+    "120/11#18"
+   ]
+  },
+  {
+   "question": "Must the .retired* files be kept past done for forensics?",
+   "sources": [
+    "120/11#19"
+   ]
+  },
+  {
+   "question": "Can an updater print its `verified:` lines without breaking the older parse of the Installed line?",
+   "sources": [
+    "120/14#3"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "111/0",
+    "111/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "111/1.1#2"
+   ],
+   "why": "superseded by 120/2#6 (nothing that acts)"
+  },
+  {
+   "ids": [
+    "111/1.1#3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "111/1.1#4"
+   ],
+   "why": "belongs to driving-from-the-app (no conversation; the app now sends turns)"
+  },
+  {
+   "ids": [
+    "111/1.1#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "111/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "111/2#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "111/3",
+    "111/3.1#1",
+    "111/3.2#1",
+    "111/3.3#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "111/4",
+    "111/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "111/6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "111/7#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "111/8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "111/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "111/10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "120/0",
+    "120/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "120/1.1#3"
+   ],
+   "why": "belongs to driving-from-the-app and app-settings (the later grants now exist)"
+  },
+  {
+   "ids": [
+    "120/1.1#1",
+    "120/1.2#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "120/2#1",
+    "120/3#1",
+    "120/4#1",
+    "120/4.1#1",
+    "120/4.2#1",
+    "120/5#1",
+    "120/6#1",
+    "120/7#1",
+    "120/8#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "120/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "120/10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "120/11#12"
+   ],
+   "why": "superseded by 120/15#66 (no daemon-to-daemon call exists or is needed)"
+  },
+  {
+   "ids": [
+    "120/11#16"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "120/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "120/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "120/13",
+    "120/13.1#1",
+    "120/13.2#1",
+    "120/13.3#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "120/13.4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "120/14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "120/15#138",
+    "120/15#139",
+    "120/15#140"
+   ],
+   "why": "superseded by 120/15#145 (consent waiting with no file-format change)"
+  },
+  {
+   "ids": [
+    "120/15#141"
+   ],
+   "why": "superseded by 120/15#150 (the write-ahead journal)"
+  },
+  {
+   "ids": [
+    "120/15#146",
+    "120/15#147"
+   ],
+   "why": "superseded by 120/15#32 (the empty stub file became a directory)"
+  },
+  {
+   "ids": [
+    "120/15#157"
+   ],
+   "why": "superseded by 120/15#66 (the short tail check became a checkpoint)"
+  },
+  {
+   "ids": [
+    "120/15#177"
+   ],
+   "why": "superseded by 120/15#179 and 120/15#37"
+  },
+  {
+   "ids": [
+    "120/15"
+   ],
+   "why": "record"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

@@ -1,0 +1,535 @@
+{
+ "contradictions": [
+  {
+   "what": "Working on a remote machine depends on answering Red and merge cards inside tmux over ssh, where a terminal allow is now refused.",
+   "a": "Merges, Red cards and reviews are done in the console when you attach (`tmux attach`, then `delphi`) [014/8.1#6]",
+   "b": "Inside tmux, screen or ssh, `y` allows nothing; the app's button approves [058/27.3#36, 146/19.1#13]",
+   "recommendation": "Allow `tty_confirm` in tmux and ssh for ordinary cards, or say plainly that remote work needs the app. An app elsewhere is a relay answer under the charter, so today a remote-only operator may have no way to approve a merge.",
+   "weight": "high"
+  },
+  {
+   "what": "A terminal-only gate cannot be answered by the terminal, and the text sends it to the app, which by its name cannot answer it either.",
+   "a": "The broker refuses a `tty_confirm` allow that answers a terminal-only gate [058/27.3#8]",
+   "b": "E4 decisions, standing-policy entries and any terminal-only gate 'stay in the app' [058/27.2#3]",
+   "recommendation": "List the terminal-only gates and name the one path that answers each, probably a typed command rather than a card.",
+   "weight": "high"
+  },
+  {
+   "what": "The origin rules leave no place for a relay approval.",
+   "a": "Allowing a card is accepted with `app_button` or `tty_confirm` evidence, from an origin list of `app_button`, `app_composer`, `tty_confirm`, `tty_line` [058/27.3#3, 058/27.3#7]",
+   "b": "A relay may approve an Amber card, and a Red one with step-up [008/4#8, 014/3#3, 014/3#5]",
+   "recommendation": "Add a `relay` origin, with the same excluded classes as `run_policy`. The chapter states both rules as they stand.",
+   "weight": "high"
+  },
+  {
+   "what": "How often an unsandboxed command asks, and whether a permission mode can stop it.",
+   "a": "Each command shows a card unless an allow rule matches; no `/permissions` mode approves it on its own [008/4#5]",
+   "b": "The same row: sandboxless execution is approved once per task, and `mission-auto` may auto-approve Amber actions [008/4#5]",
+   "recommendation": "Keep one: once per task, and let `mission-auto` cover it.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether charter edits and ratification are cards.",
+   "a": "Edits to GOVERNANCE.md, REVIEW.md and heuristics.md, including ratifying staged proposals, are Red with a Red modal; a relay may deny such a card [008/4#6, 014/3#4]",
+   "b": "Constitution and ratification changes are not approval cards today; they go through `/ratify` [014/10#3]",
+   "recommendation": "State that they are Red and answered by `/ratify`, and drop them from the relay table.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether the app's composer words can allow a card.",
+   "a": "Allowing is accepted with `app_button` or `tty_confirm` evidence [058/27.3#7]",
+   "b": "The app composer's words form is unchanged, and `app_composer` stays an origin [058/27.3#3, 058/27.3#11]",
+   "recommendation": "Settle it in 'Driving work from the app' and correct the origin table to match.",
+   "weight": "medium"
+  },
+  {
+   "what": "Where Red cards can be approved when away.",
+   "a": "Any Red card is done in the console when you next attach [014/8.1#6]",
+   "b": "Other Red cards can be approved by reply with step-up [014/7.1#2, 014/10#3]",
+   "recommendation": "Say 'merges, and Red cards without step-up'.",
+   "weight": "low"
+  },
+  {
+   "what": "The merge boundary is called the console only, while later text gives the app's button full approval.",
+   "a": "The console is the only complete boundary; a merge card is answered only at the console [014/10#3, 014/3#6]",
+   "b": "The app's button approves where the terminal does not [058/27.3#27, 146/19.1#13]",
+   "recommendation": "Say 'the app or a terminal on this machine', in the relay's own messages too.",
+   "weight": "medium"
+  },
+  {
+   "what": "The name of a permission mode.",
+   "a": "The modes are `default`, `accept-edits` and `mission-auto` [015/7#3]",
+   "b": "A session that was in `auto` stays in `auto` [015/10#2]",
+   "recommendation": "Use the three names; confirm that `auto` meant `mission-auto`.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "CARD-35",
+   "gate": "The terminal 'yes' is refused while any process Delphi launched outside the sandbox is alive, the operator's own `!` command included.",
+   "why": "The sandbox is off by default and subscription CLIs run outside it. As written, a card raised by a live CLI seat can never be allowed at the terminal, because the asking process is itself alive. The sources also accept that a same-user process can rewrite the record, and that the client reports its own evidence. It mostly refuses honest answers.",
+   "boundary_considered": "Delphi's own approvals: it stops a tracked, live, unsandboxed child from answering a card as the console. The session secret and the ancestry check already address that child.",
+   "recommendation": "Remove the live-launch refusal and keep the secret and ancestry checks. CARD-36 and CARD-37 then go too. At the least, do not count the operator's `!` lines.",
+   "sources": [
+    "058/28.2#2",
+    "058/28.2#3",
+    "058/28.2#4",
+    "058/27.2#3"
+   ]
+  },
+  {
+   "rule": "CARD-28",
+   "gate": "No allow is accepted in tmux, screen or ssh, or with `script`, `expect` or `sshd` among the parents.",
+   "why": "The client reports this about itself, so a forger can report no relay. An honest operator who works in tmux or over ssh is refused their own approval.",
+   "boundary_considered": "Input that is not the operator's. The check cannot stop a process that already has the operator's reach, which CARD-40 accepts.",
+   "recommendation": "Accept `y` there for ordinary cards. Keep the refusal for piped stdin.",
+   "sources": [
+    "058/27.3#4",
+    "058/27.3#26",
+    "058/27.3#36",
+    "146/19.1#13"
+   ]
+  },
+  {
+   "rule": "CARD-4",
+   "gate": "A card for every unsandboxed test or build command, which no permission mode turns off.",
+   "why": "The operator directs the work, the sandbox is off by default, and a host tool lets the operator choose a mode that allows commands without asking.",
+   "boundary_considered": "Unattended work, which can keep the card; attended work crosses no kept boundary.",
+   "recommendation": "Let `mission-auto` cover these commands in attended work.",
+   "sources": [
+    "008/4#5",
+    "008/4#21"
+   ]
+  },
+  {
+   "rule": "CARD-72",
+   "gate": "The deferred card code, with its challenge, strikes, held chat and privacy rules.",
+   "why": "The sources say it adds friction without moving the boundary, and that a client can claim the evidence that unlocks it.",
+   "boundary_considered": "Delphi's own approvals; the sandbox and the session secret hold that boundary.",
+   "recommendation": "Withdraw it, delete CARD-73 to CARD-78, and keep one sentence saying why it was rejected.",
+   "sources": [
+    "058/27.1#2",
+    "058/27.1#6",
+    "058/27.3#29"
+   ]
+  },
+  {
+   "rule": "CARD-13",
+   "gate": "An `allow` rule naming a wrapper or interpreter never matches, even when the operator wrote and ratified it.",
+   "why": "The operator ratified the rule, and a host tool honours such a rule.",
+   "boundary_considered": "Ratification is already satisfied. A broad wrapper rule does allow anything, which is worth a warning.",
+   "recommendation": "Warn at `/ratify`, then honour the rule when it names an exact command.",
+   "sources": [
+    "008/4#17"
+   ]
+  },
+  {
+   "rule": "CARD-49",
+   "gate": "A relay token is given only to a peer with a controlling terminal.",
+   "why": "A script running as the same user can open its own pseudo-terminal, so this does not stop what it claims to stop. It also blocks an operator who wants to run the relay as a service.",
+   "boundary_considered": "Input that is not the operator's; the ratified `[relay]` block, card codes and step-up hold that.",
+   "recommendation": "Keep the narrow scope and method list, and drop the terminal requirement.",
+   "sources": [
+    "014/2#3"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Which gates are terminal-only, and how is each one answered?",
+   "sources": [
+    "058/27.3#8",
+    "058/27.2#3"
+   ]
+  },
+  {
+   "question": "May a relay approve an Amber card that raises trust or creates or matches a standing-policy entry? The excluded classes are given for `tty_confirm` and `run_policy` only.",
+   "sources": [
+    "058/27.3#8",
+    "058/28.2#7",
+    "014/3#3"
+   ]
+  },
+  {
+   "question": "What is a card's normal timeout, and where is it set?",
+   "sources": [
+    "014/6#3"
+   ]
+  },
+  {
+   "question": "What exactly do 'similar' and 'this session' cover, and when does each end? The sources say only that their meaning is unchanged.",
+   "sources": [
+    "146/19.1#15"
+   ]
+  },
+  {
+   "question": "After a wrong authenticator code spends the card code, can the operator still deny by reply, or get a new code?",
+   "sources": [
+    "014/7.1#6"
+   ]
+  },
+  {
+   "question": "What does the operator see when the relay's limits hold a card back? The sources say it is not sent and times out, not whether anyone is told.",
+   "sources": [
+    "014/4#7"
+   ]
+  },
+  {
+   "question": "Can provisional decisions be reviewed in the app, or only at the console and shell?",
+   "sources": [
+    "015/4#8",
+    "015/6#4"
+   ]
+  },
+  {
+   "question": "How are `/ratify`, `/decisions` and `/merge` reached once the frozen console is deleted?",
+   "sources": [
+    "014/8#5",
+    "015/6#2"
+   ]
+  },
+  {
+   "question": "How much of the live-launch check, which replaced the sticky mark built in #1365, is built? The sources approve it but do not say.",
+   "sources": [
+    "058/28.1#2",
+    "058/28.2#2"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "008/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "014/0",
+    "014/1",
+    "014/1.1",
+    "014/1.2",
+    "014/2",
+    "014/3",
+    "014/4",
+    "014/5",
+    "014/5.1",
+    "014/6",
+    "014/7",
+    "014/7.1",
+    "014/8",
+    "014/8.1",
+    "014/8.2",
+    "014/9",
+    "014/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "015/0",
+    "015/1",
+    "015/1.1",
+    "015/1.2",
+    "015/2",
+    "015/3",
+    "015/4",
+    "015/5",
+    "015/6",
+    "015/6.1",
+    "015/7",
+    "015/9",
+    "015/10",
+    "015/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "015/8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/26"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/26.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/26.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/26.3#3"
+   ],
+   "why": "superseded by 058/27.3#3"
+  },
+  {
+   "ids": [
+    "058/26.3#9"
+   ],
+   "why": "superseded by 058/27.3#7"
+  },
+  {
+   "ids": [
+    "058/26.3#11"
+   ],
+   "why": "superseded by 058/27.3#11"
+  },
+  {
+   "ids": [
+    "058/26.3#12"
+   ],
+   "why": "superseded by 058/27.3#10"
+  },
+  {
+   "ids": [
+    "058/26.3#40"
+   ],
+   "why": "superseded by 058/27.3#34"
+  },
+  {
+   "ids": [
+    "058/26.3#41"
+   ],
+   "why": "superseded by 058/27.3#35"
+  },
+  {
+   "ids": [
+    "058/26.3#42"
+   ],
+   "why": "superseded by 058/27.3#36"
+  },
+  {
+   "ids": [
+    "058/26.3#43"
+   ],
+   "why": "superseded by 058/27.3#37"
+  },
+  {
+   "ids": [
+    "058/26.3"
+   ],
+   "why": "superseded by 058/27.3#29"
+  },
+  {
+   "ids": [
+    "058/26.4#8"
+   ],
+   "why": "superseded by 058/27.4#10"
+  },
+  {
+   "ids": [
+    "058/26.4"
+   ],
+   "why": "superseded by 058/27.3#30"
+  },
+  {
+   "ids": [
+    "058/26.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/27"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/27.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/27.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/27.3#21"
+   ],
+   "why": "superseded by 058/28.2#2"
+  },
+  {
+   "ids": [
+    "058/27.3#22"
+   ],
+   "why": "superseded by 058/28.2#3"
+  },
+  {
+   "ids": [
+    "058/27.3#23"
+   ],
+   "why": "superseded by 058/28.2#5"
+  },
+  {
+   "ids": [
+    "058/27.3#24"
+   ],
+   "why": "superseded by 058/28.2#5"
+  },
+  {
+   "ids": [
+    "058/27.3#37"
+   ],
+   "why": "superseded by 058/28.2#2"
+  },
+  {
+   "ids": [
+    "058/27.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/27.4#5"
+   ],
+   "why": "superseded by 058/28.4#2"
+  },
+  {
+   "ids": [
+    "058/27.4#11"
+   ],
+   "why": "superseded by 058/28.4#3"
+  },
+  {
+   "ids": [
+    "058/27.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/27.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/28"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/28.1",
+    "058/28.2",
+    "058/28.3",
+    "058/28.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/28.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/18"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/18.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/18.2#3"
+   ],
+   "why": "superseded by 146/19.1#2"
+  },
+  {
+   "ids": [
+    "146/18.2#28",
+    "146/18.2#29",
+    "146/18.2#30",
+    "146/18.2#31",
+    "146/18.2#32",
+    "146/18.2#33"
+   ],
+   "why": "superseded by 146/19.1#15"
+  },
+  {
+   "ids": [
+    "146/18.2"
+   ],
+   "why": "superseded by 146/19.1#14"
+  },
+  {
+   "ids": [
+    "146/18.3"
+   ],
+   "why": "superseded by 146/19.1#14"
+  },
+  {
+   "ids": [
+    "146/18.4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/18.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/18.6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/19"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "146/19.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "146/19.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "146/19.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/19.4"
+   ],
+   "why": "history"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

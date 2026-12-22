@@ -1,0 +1,464 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether app methods that start or change work need the driver seat",
+   "a": "138b/2.1#5, 138b/3#20, 138b/5#3 and 138b/18.2#20: such methods are on SEAT_ONLY and FENCED, refused without the seat",
+   "b": "crates/delphi-core/src/seat.rs and crates/delphi/tests/app_grants.toml: no app.* method is on either list, citing specs/138a section 13.2 and specs/136 section 13 item 3 (the app never drives); neither text is in this chapter's sources",
+   "recommendation": "Take the no-seat rule if 138a section 13.2 is the later approved text. Then rewrite ACT-28, drop the seat column in ACT-23 and the seat check, and point to Driving work from the app.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether the app may change settings",
+   "a": "138b/2.3#2 to 138b/2.3#7 and 138b/3#5: a settings grant with app.settings_set, app.settings_accept, app.settings_dismiss and app.session_solo for narrowing moves",
+   "b": "138b/18.2#12 and 138b/18.2#8: Settings changes nothing, those rows stay at a terminal and app.setting_proposals is not built. The gate file has no settings grant, but has a ratify grant whose app.ratify_preview and app.ratify_apply change config.toml keys from the app",
+   "recommendation": "Retire the settings grant and ACT-95 to ACT-98 if ratification in the app covers the same keys; keep settings_narrow::allowed for delphi chat",
+   "weight": "high"
+  },
+  {
+   "what": "What can be pinned",
+   "a": "138b/16.1#12: pins of a passage, an Encyclopedia page and typed text are not built",
+   "b": "The comment on app.notes_pin in crates/delphi/tests/app_grants.toml says it pins a reply, a document or a passage, or typed text; app/src/screens/Pin.tsx offers only replies and documents",
+   "recommendation": "Check what the daemon accepts and correct the comment, or refuse the unbuilt forms in the daemon",
+   "weight": "medium"
+  },
+  {
+   "what": "What happens to outside links when the rejected-host list cannot be read",
+   "a": "138b/14.2#6: a failed read marks nothing and is shown in the footer; only a link to a listed host asks",
+   "b": "app/src/blocked.ts: when the list could not be read, any link asks before opening",
+   "recommendation": "State the built behaviour if it is wanted; otherwise open the link and keep the footer notice",
+   "weight": "low"
+  },
+  {
+   "what": "The trust word in a saved entry",
+   "a": "138b/18.1#47: trust field external_untrusted",
+   "b": "138b/18.1#47: the label in the same clause reads external_unvalidated, beside inclusion: ratified",
+   "recommendation": "Confirm that the label's wording is display text only and say so, or align the two words",
+   "weight": "low"
+  },
+  {
+   "what": "Whether every bound act needs a nonce",
+   "a": "138b/2.1#9: every bound act needs one, including answers, reviews, rules and settings",
+   "b": "138b/3#24 and 138b/3#25: a nonce only for set, accept and ratify, not for dismiss, reject, discard or the validator's pass",
+   "recommendation": "Keep the table: reject, discard, dismiss and pass carry no content hash, so they are not bound acts",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "ACT-19",
+   "gate": "A nonce and a 500 ms wait before new session, reopen mission, export, resume after a restart, pin and save",
+   "why": "The operator directs these acts, and the text itself says that code in the window can ask for a nonce and wait, so it cannot stop a scripted act",
+   "boundary_considered": "Input that is not the operator's; Delphi's own approvals. It has a real use against misclicks on cards, rules and ratification",
+   "recommendation": "Keep it for answers, rules and ratification; consider dropping it for the acts named here and keeping the content hash where there is one",
+   "sources": [
+    "138b/2.1#9",
+    "138b/2.5#9",
+    "138b/3#38",
+    "138b/16.1#5",
+    "138b/16.1#9",
+    "138b/16.1#10",
+    "138b/17.1#10",
+    "138b/18.1#46"
+   ]
+  },
+  {
+   "rule": "ACT-26",
+   "gate": "A separate private grant before the app shows the operator their own history, notebook, decisions, context or export",
+   "why": "The records are on the operator's own machine, and the operator can read them in other ways; without the grant six workflows stop",
+   "boundary_considered": "Spread of credentials: a key paired by code holds read, and the grant keeps private bodies from it. That may justify the split",
+   "recommendation": "Keep the split for keys paired by code; ask the operator whether a key paired at a terminal should simply hold it",
+   "sources": [
+    "138b/3#4",
+    "138b/3#7",
+    "138b/9#6",
+    "138b/12.2#18"
+   ]
+  },
+  {
+   "rule": "ACT-40",
+   "gate": "History offers no export, copy, pin or save",
+   "why": "It blocks the operator from keeping their own record, and the source gives no reason",
+   "boundary_considered": "Records later reloaded, and private text leaving through an export",
+   "recommendation": "Allow copy at least; decide pin and save with labels kept",
+   "sources": [
+    "138b/2.2#27",
+    "138b/5#7"
+   ]
+  },
+  {
+   "rule": "ACT-52",
+   "gate": "A save is refused when the reply shares 40 characters with anything the operator typed, or is private or unlabelled",
+   "why": "The operator chose to save it, and the refusal itself tells them to do the same at a terminal",
+   "boundary_considered": "Sensitivity labels: the app's read grant does not skip private entries, so a save would widen who can read it",
+   "recommendation": "Make kb.search and kb.get skip private entries for the app, then save with the private label instead of refusing",
+   "sources": [
+    "138b/2.2#46",
+    "138b/18.1#31",
+    "138b/18.1#33",
+    "138b/18.1#41"
+   ]
+  },
+  {
+   "rule": "ACT-95",
+   "gate": "The app may only narrow pace and solo mode; the widening direction needs a terminal",
+   "why": "The operator directs both directions and may do either at a terminal without a further check",
+   "boundary_considered": "Spend and review diversity; neither is a kept boundary for the operator's own change",
+   "recommendation": "Retire with the settings grant, or allow both directions",
+   "sources": [
+    "138b/2.3#3",
+    "138b/2.3#4",
+    "138b/18.2#12"
+   ]
+  },
+  {
+   "rule": "ACT-66",
+   "gate": "Lifting a quarantine only at a terminal",
+   "why": "The operator can put a role in quarantine from the app but not take it out, and no reason is given",
+   "boundary_considered": "Unattended work and trust promotion; a quarantined role may have been stopped for cause",
+   "recommendation": "Allow it from the app, or record the reason",
+   "sources": [
+    "138b/2.2#18",
+    "138b/2.2#50"
+   ]
+  },
+  {
+   "rule": "ACT-69",
+   "gate": "Resume takes every task drawn, never a subset, and is not offered above 64 tasks",
+   "why": "It stops the operator from resuming only the tasks they want, which is a more careful act; no reason is given for the subset refusal",
+   "boundary_considered": "Binding to what was shown, which a subset of drawn ids would also satisfy",
+   "recommendation": "Allow a subset of the drawn ids under the same hash",
+   "sources": [
+    "138b/17.1#8",
+    "138b/17.1#17"
+   ]
+  },
+  {
+   "rule": "ACT-109",
+   "gate": "A confirmation before stopping a workspace the app is not attached to",
+   "why": "Stopping narrows, and every other stop goes without a confirmation",
+   "boundary_considered": "None kept; it guards against stopping work in the wrong workspace",
+   "recommendation": "Drop it, or replace it with a line that says what was stopped",
+   "sources": [
+    "138b/2.5#14",
+    "138b/9#7"
+   ]
+  },
+  {
+   "rule": "ACT-92",
+   "gate": "open_url asks before opening a link to a host the operator rejected",
+   "why": "The operator clicked the link and the browser would open it without asking; the mark already warns",
+   "boundary_considered": "Input that is not the operator's: a link in untrusted text. The rejection governs Delphi's fetches, not the operator's browsing",
+   "recommendation": "Keep the mark and drop the question",
+   "sources": [
+    "138b/14.2#6",
+    "138b/14.3#3"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Are Build and Quarantine still to be built in the app? Neither method is in the gate file, and these sources record no decision to keep them at a terminal.",
+   "sources": [
+    "138b/2.2#50",
+    "138b/3#10",
+    "138b/5#11"
+   ]
+  },
+  {
+   "question": "Claim reviews also offer check and confirm, and staged notes check and promote. Which method or surface answers those from the app?",
+   "sources": [
+    "138b/15.1#5",
+    "138b/15.1#6"
+   ]
+  },
+  {
+   "question": "What deadline does a nonce have when its item has none? The code uses one hour; the text gives no value.",
+   "sources": [
+    "138b/2.5#8"
+   ]
+  },
+  {
+   "question": "What form will allow a pin of a passage, an Encyclopedia page or typed text, and what is each bound to?",
+   "sources": [
+    "138b/16.1#12"
+   ]
+  },
+  {
+   "question": "What should a timer set from the app do when the seat changes hands or the app reconnects? Timers stay out of the app until this is decided.",
+   "sources": [
+    "138b/17.2#5"
+   ]
+  },
+  {
+   "question": "Does frame-ancestors take effect in the injected policy on macOS and Linux?",
+   "sources": [
+    "138b/2.5#3",
+    "138b/8#5"
+   ]
+  },
+  {
+   "question": "May the budget display in Settings show dollars? The existing display was left as it is until a decision in spec 151.",
+   "sources": [
+    "138b/18.2#13"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "138b/0"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/1#9"
+   ],
+   "why": "belongs to chat-and-retirement"
+  },
+  {
+   "ids": [
+    "138b/1.1#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/1.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/2",
+    "138b/2.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/2.2#20",
+    "138b/2.2#53",
+    "138b/2.2#54"
+   ],
+   "why": "superseded by 138b/17.1#2"
+  },
+  {
+   "ids": [
+    "138b/2.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/2.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/2.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/2.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/2.6#3"
+   ],
+   "why": "superseded by 138b/12.2#3"
+  },
+  {
+   "ids": [
+    "138b/2.6#5"
+   ],
+   "why": "superseded by 138b/12.2#8"
+  },
+  {
+   "ids": [
+    "138b/2.6"
+   ],
+   "why": "belongs to chat-and-retirement"
+  },
+  {
+   "ids": [
+    "138b/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/4#28"
+   ],
+   "why": "superseded by 138b/12.2#13"
+  },
+  {
+   "ids": [
+    "138b/4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/6#12"
+   ],
+   "why": "superseded by 138b/12.2#3"
+  },
+  {
+   "ids": [
+    "138b/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/12.2#13"
+   ],
+   "why": "belongs to chat-and-retirement"
+  },
+  {
+   "ids": [
+    "138b/12",
+    "138b/12.1",
+    "138b/12.2",
+    "138b/12.3",
+    "138b/12.4",
+    "138b/12.5",
+    "138b/12.6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/13",
+    "138b/13.1",
+    "138b/13.2",
+    "138b/13.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/14",
+    "138b/14.1",
+    "138b/14.2",
+    "138b/14.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/15",
+    "138b/15.1",
+    "138b/15.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/16.1#3"
+   ],
+   "why": "superseded by 138b/16.1#4"
+  },
+  {
+   "ids": [
+    "138b/16.1#7"
+   ],
+   "why": "superseded by 138b/16.1#8"
+  },
+  {
+   "ids": [
+    "138b/16",
+    "138b/16.1",
+    "138b/16.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/17.1#4"
+   ],
+   "why": "superseded by 138b/17.1#5"
+  },
+  {
+   "ids": [
+    "138b/17",
+    "138b/17.1",
+    "138b/17.2",
+    "138b/17.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/18.1#3"
+   ],
+   "why": "superseded by 138b/18.1#4"
+  },
+  {
+   "ids": [
+    "138b/18",
+    "138b/18.1",
+    "138b/18.2",
+    "138b/18.3",
+    "138b/18.4"
+   ],
+   "why": "history"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

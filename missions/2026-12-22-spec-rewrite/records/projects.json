@@ -1,0 +1,528 @@
+{
+ "contradictions": [
+  {
+   "what": "Which layer applies to a host session outside every registered project",
+   "a": "Outside a registered root the home layer plus the persistent default project apply, and learning goes to the default project (058/3.2#5, 058/3.3#3, 058/12#4)",
+   "b": "The host resolution's last source is the home layer only, and admission excludes the default project (062/3.3.1#11, 062/3.3.1#23); describe() is recorded as saying 'home layer only' (058/23.1#17)",
+   "recommendation": "State one rule: either a host session outside a project uses home + default like the terminal, or say why a host gets home only. Until then PROJ-14 and PROJ-108 both stand.",
+   "weight": "medium"
+  },
+  {
+   "what": "What happens when registration cannot write the marker",
+   "a": "Registration may keep the identity centrally and report that the marker could not be written (058/3.1#5)",
+   "b": "The recorded state of the code is that a marker that cannot be written fails the registration (058/23.1#8)",
+   "recommendation": "Decide which holds. If the code is right, drop PROJ-6.",
+   "weight": "medium"
+  },
+  {
+   "what": "How a duplicated project id is resolved",
+   "a": "A copy requires `project relink` or `project clone` (058/3.1#6, 058/5#9)",
+   "b": "Relink refuses a copy in every case; only clone resolves it (058/23.2#15, 058/23.3.2#13)",
+   "recommendation": "The later rule wins. The chapter names clone alone for a live copy (PROJ-90, PROJ-93).",
+   "weight": "low"
+  },
+  {
+   "what": "Whether registration writes `_index.md`",
+   "a": "Refresh of the index occurs after registration/init (058/6.2#3)",
+   "b": "`project register` authorizes creation of the marker only (058/5#2, 058/5#6)",
+   "recommendation": "Limit the refresh to `init`; registering should not create `_index.md`.",
+   "weight": "low"
+  },
+  {
+   "what": "`delphi project list` and availability",
+   "a": "The command lists registered roots and availability (058/8#5)",
+   "b": "The code read prints id, name, root and `private`, with no availability (crates/delphi/src/project.rs, fn list)",
+   "recommendation": "Add an availability word, together with the deferred missing-project marking (PROJ-85).",
+   "weight": "low"
+  },
+  {
+   "what": "When `scope_changed` is given",
+   "a": "Only for a new request that carries an old binding (062/3.3.1#115)",
+   "b": "Also for an old resource URI, for `research_feed` on a live job, and for a mismatch between local and daemon admission (062/3.3.1#98, 062/3.3.1#101, 062/3.3.2#4)",
+   "recommendation": "Define it as: any use, other than reading a result, of a binding that is not the current one.",
+   "weight": "low"
+  },
+  {
+   "what": "Where the fallback owner is named",
+   "a": "The owning daemon is named in its presence file (062/3.3.1#73)",
+   "b": "Presence files do not name the host socket, so the session record carries `owner_socket` (062/3.3.1#76)",
+   "recommendation": "The record is the source. The chapter states only the record.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether the long relink form takes `--workspace`",
+   "a": "The usage line gives only `[--home <dir>]` (058/23.3.2#2)",
+   "b": "The copy criterion tests the long form with and without `--workspace` (058/23.7#20), and the code's usage text shows it (crates/delphi/src/project.rs)",
+   "recommendation": "Add `[--workspace <name>]` to the long form's usage.",
+   "weight": "low"
+  },
+  {
+   "what": "The command that shows project names",
+   "a": "`delphi projects` (062/3.3.3#40)",
+   "b": "`delphi project list` (058/8#5)",
+   "recommendation": "Use `delphi project list`. The chapter says 'lists the projects' without naming a command there.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "PROJ-29",
+   "gate": "`project init` asks `[y/N]` before creating the scaffold",
+   "why": "The operator typed the command that creates it. A host tool would create these folders without asking. Existing files are preserved in any case.",
+   "boundary_considered": "None of the kept boundaries: no approval, trust, egress or credential is involved.",
+   "recommendation": "Print the paths and create them; keep `--yes` as a harmless flag.",
+   "sources": [
+    "058/5#6"
+   ]
+  },
+  {
+   "rule": "PROJ-87, PROJ-101",
+   "gate": "`delphi relink` refuses without a terminal, so an operator cannot say 'relink this' in a host session or script it",
+   "why": "The spec itself says a terminal is not proof of intent and that a same-user process can open one. The copy refusal, the bounds and the checks at commit do the real work.",
+   "boundary_considered": "Input that is not the operator's (a planted marker), and the project layer that is later trusted. Both are guarded by the copy check, by R1 and by the sandbox or approval card.",
+   "recommendation": "Consider allowing a relink on the operator's word in a host session and keeping the seat refusals. The `workspace set` commands already need no TTY (PROJ-182).",
+   "sources": [
+    "058/23.2#11",
+    "058/23.2#75",
+    "058/23.3.2#4",
+    "058/23.4#7"
+   ]
+  },
+  {
+   "rule": "PROJ-102",
+   "gate": "`DELPHI_SEAT=1` makes `delphi relink` refuse",
+   "why": "The spec says a command can unset it, so it cannot stop what it is aimed at.",
+   "boundary_considered": "Unattended work and seats: the sandbox, the path guard and the approval card hold that boundary.",
+   "recommendation": "Keep only as hygiene against accidents, or drop it.",
+   "sources": [
+    "058/23.2#76"
+   ]
+  },
+  {
+   "rule": "PROJ-113",
+   "gate": "A held launch folder refuses even the operator's explicit pin to a different, healthy project",
+   "why": "The held state is by its own words an accident guard. An explicit pin names a registered project that has nothing wrong with it, so no work lands in the wrong layer. The rule states that it is not one of the operator's choices.",
+   "boundary_considered": "Trust of records later reloaded: a pin moves work to a healthy layer, so it is not at risk. For roots, which are not the operator's word, the refusal is reasonable.",
+   "recommendation": "Let an operator's pin, and perhaps `--cwd`, lift a held launch folder; keep the refusal for roots.",
+   "sources": [
+    "062/3.3.1#22",
+    "062/3.3.1#194",
+    "058/23.2#34"
+   ]
+  },
+  {
+   "rule": "PROJ-76",
+   "gate": "Work requests (`request_council`, `request_review`) are refused in a held folder, not only writes to a project layer",
+   "why": "A review or Council the operator directs does not by itself write to the wrong project's layer. The host tool would do the review without asking.",
+   "boundary_considered": "Records later reloaded, and private research. These justify refusing notes, findings, knowledge and research writes, so keep those.",
+   "recommendation": "Keep the refusal for writes; consider allowing reviews and Councils at home scope.",
+   "sources": [
+    "058/23.2#32"
+   ]
+  },
+  {
+   "rule": "PROJ-175, PROJ-176, PROJ-177",
+   "gate": "A separate `pin` grant, with a consent dialog, for an app key to choose the active project",
+   "why": "The terminal and chat do the same with no key, grant or TTY, and on an unverified profile a direct file write works too. Choosing among the operator's own registered projects raises no trust.",
+   "boundary_considered": "The spread of authority to code-paired read-only keys. That is a real but small concern: the worst a forged pointer does is bounded by admission (PROJ-187).",
+   "recommendation": "Consider placing pinning under an existing grant such as `request`, with no consent flow of its own.",
+   "sources": [
+    "062/3.3.1#158",
+    "062/3.3.1#161",
+    "062/3.3.1#164",
+    "062/3.3.1#182"
+   ]
+  },
+  {
+   "rule": "PROJ-56",
+   "gate": "Promotion is refused past 200 entries or 256 KiB",
+   "why": "It blocks an acceptance the operator has just made, and the sources give no reason for the numbers.",
+   "boundary_considered": "Records later reloaded: the size of loaded memory is a quality matter, not a trust one.",
+   "recommendation": "Warn and offer entries to retire, or record the reason for the cap.",
+   "sources": [
+    "058/7.4#4"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "The consent action that gives `pin` rests on spec 120's amendment (PR #1270), which these sources call 'proposed'. Is it approved, and is 'item 3b' of it what enrolls the credential?",
+   "sources": [
+    "062/3.3.1#158",
+    "062/3.3.1#164",
+    "062/3.3.1#192"
+   ]
+  },
+  {
+   "question": "What can the operator do when the old root exists but is unreadable? The short relink form refuses it, and the long form's list of recoverable cases does not include it.",
+   "sources": [
+    "058/23.2#17",
+    "058/23.3.2#21",
+    "058/23.7#21"
+   ]
+  },
+  {
+   "question": "What id does a `held:` stamp carry when the folder is held by a malformed marker, which has no id?",
+   "sources": [
+    "058/23.2#25",
+    "058/23.3.1#4"
+   ]
+  },
+  {
+   "question": "What does `fallback_since` do? The record lists it, but no rule reads or writes it.",
+   "sources": [
+    "062/3.3.1#38"
+   ]
+  },
+  {
+   "question": "How does a fallback open satisfy Commit's checks (lock held, `.hold` equals the pair) when the process can take no lock? The sources say only that the daemon does everything on its behalf.",
+   "sources": [
+    "062/3.3.1#54",
+    "062/3.3.1#55",
+    "062/3.3.1#75"
+   ]
+  },
+  {
+   "question": "`delphi workspace set` acts on 'the workspace the entry point is attached to'. How is a terminal attached, and what if `<dir>` belongs to a project of another workspace?",
+   "sources": [
+    "062/3.3.1#138",
+    "062/3.3.1#143"
+   ]
+  },
+  {
+   "question": "The doctor line points to '§17', a section of an old spec. What should the string point to in the rewritten set?",
+   "sources": [
+    "062/3.3.1#171"
+   ]
+  },
+  {
+   "question": "When may roots switch from project A to project B? The limit lifts when 'S13a part 5' lands, but nothing in these sources defines part 5 beyond the binding and result rules.",
+   "sources": [
+    "062/3.3.2#13",
+    "062/3.3.2#16"
+   ]
+  },
+  {
+   "question": "What exactly counts as 'the first time' for the `project init` confirmation, and does a later run that finds new missing paths ask again?",
+   "sources": [
+    "058/5#6"
+   ]
+  },
+  {
+   "question": "When is `last-seen time` updated, and what reads it?",
+   "sources": [
+    "058/3.1#3"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "058/0#1",
+    "058/0#3",
+    "058/1#1",
+    "058/1#7",
+    "058/2#1",
+    "058/2.1#1",
+    "058/2.2#1",
+    "058/3#1",
+    "058/3.1#1",
+    "058/3.2#1",
+    "058/3.3#1",
+    "058/4#1",
+    "058/4.1#1",
+    "058/4.2#1",
+    "058/4.3#1",
+    "058/5#1",
+    "058/6#1",
+    "058/6.1#1",
+    "058/6.2#1",
+    "058/6.3#1",
+    "058/7#1",
+    "058/7.1#1",
+    "058/7.2#1",
+    "058/7.3#1",
+    "058/7.4#1",
+    "058/8#1",
+    "058/8#2",
+    "058/9#1",
+    "058/11#1",
+    "058/12#1",
+    "058/15#1",
+    "058/16#1",
+    "058/21#1",
+    "058/23#1",
+    "058/23.1#1",
+    "058/23.2#1",
+    "058/23.3#1",
+    "058/23.3.1#1",
+    "058/23.3.2#1",
+    "058/23.3.3#1",
+    "058/23.4#1",
+    "058/23.5#1",
+    "058/23.6#1",
+    "058/23.7#1",
+    "058/23.8#1",
+    "058/23.9#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/1",
+    "058/2",
+    "058/2.1",
+    "058/2.2",
+    "058/3",
+    "058/3.1",
+    "058/3.2",
+    "058/3.3",
+    "058/4",
+    "058/4.1",
+    "058/4.2",
+    "058/4.3",
+    "058/5",
+    "058/6",
+    "058/6.1",
+    "058/6.2",
+    "058/6.3",
+    "058/7",
+    "058/7.1",
+    "058/7.2",
+    "058/7.3",
+    "058/7.4",
+    "058/8",
+    "058/9",
+    "058/11",
+    "058/12",
+    "058/15",
+    "058/16",
+    "058/21"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/15#5"
+   ],
+   "why": "superseded by 058/16#2"
+  },
+  {
+   "ids": [
+    "058/23#2",
+    "058/23#3",
+    "058/23#4",
+    "058/23#5",
+    "058/23#6",
+    "058/23#7",
+    "058/23#8",
+    "058/23#9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/23.1#2",
+    "058/23.1#5",
+    "058/23.1#6",
+    "058/23.1#7",
+    "058/23.1#9",
+    "058/23.1#12",
+    "058/23.1#15",
+    "058/23.1#17",
+    "058/23.1#18",
+    "058/23.1#19",
+    "058/23.1#20",
+    "058/23.1#21",
+    "058/23.1#23"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/23.2#2",
+    "058/23.2#35",
+    "058/23.2#36",
+    "058/23.2#37",
+    "058/23.2#38",
+    "058/23.2#39",
+    "058/23.2#40"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/23.3.3#6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/23.4#2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/23.5#2",
+    "058/23.5#3",
+    "058/23.5#4",
+    "058/23.5#5",
+    "058/23.5#6",
+    "058/23.5#7",
+    "058/23.5#8",
+    "058/23.5#9",
+    "058/23.5#10",
+    "058/23.5#11",
+    "058/23.5#18"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/23.7#2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/23.8#2",
+    "058/23.8#7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/23.9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "062/3.3.1#2",
+    "062/3.3.1#92"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "062/3.3.1#137",
+    "062/3.3.1#149",
+    "062/3.3.1#174",
+    "062/3.3.1#179",
+    "062/3.3.1#222",
+    "062/3.3.1#226",
+    "062/3.3.1#305"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "062/3.3.1#190",
+    "062/3.3.1#195",
+    "062/3.3.1#196",
+    "062/3.3.1#200",
+    "062/3.3.1#202",
+    "062/3.3.1#205",
+    "062/3.3.1#207",
+    "062/3.3.1#209",
+    "062/3.3.1#211",
+    "062/3.3.1#213"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "062/3.3.1#311"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "062/3.3.1#323"
+   ],
+   "why": "belongs to identity-and-display"
+  },
+  {
+   "ids": [
+    "062/3.3.1#324"
+   ],
+   "why": "belongs to chat-and-retirement"
+  },
+  {
+   "ids": [
+    "062/3.3.1#325",
+    "062/3.3.1#326",
+    "062/3.3.1#327",
+    "062/3.3.1#328",
+    "062/3.3.1#329",
+    "062/3.3.1#330",
+    "062/3.3.1#331",
+    "062/3.3.1#332",
+    "062/3.3.1#333",
+    "062/3.3.1#334",
+    "062/3.3.1#335",
+    "062/3.3.1#336",
+    "062/3.3.1#337",
+    "062/3.3.1#338",
+    "062/3.3.1#339",
+    "062/3.3.1#340",
+    "062/3.3.1#341",
+    "062/3.3.1#342",
+    "062/3.3.1#343",
+    "062/3.3.1#344",
+    "062/3.3.1#345",
+    "062/3.3.1#346",
+    "062/3.3.1#347",
+    "062/3.3.1#348",
+    "062/3.3.1#349",
+    "062/3.3.1#350",
+    "062/3.3.1#351",
+    "062/3.3.1#352",
+    "062/3.3.1#353"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "062/3.3.2#1",
+    "062/3.3.2#2",
+    "062/3.3.2#3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "062/3.3.3#1",
+    "062/3.3.3#2",
+    "062/3.3.3#3",
+    "062/3.3.3#5",
+    "062/3.3.3#8",
+    "062/3.3.3#9",
+    "062/3.3.3#10",
+    "062/3.3.3#11",
+    "062/3.3.3#12",
+    "062/3.3.3#45",
+    "062/3.3.3#47",
+    "062/3.3.3#58",
+    "062/3.3.3#59",
+    "062/3.3.3#64"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "062/3.3.3#60"
+   ],
+   "why": "belongs to messages-between-agents"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

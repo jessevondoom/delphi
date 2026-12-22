@@ -1,0 +1,611 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether connector text may go into propose_kb_entry",
+   "a": "Host content, rung 3 included, enters the library like any other and is stored private [098/7.2#5, 098/7.2#6, 098/7.3#6]",
+   "b": "What a connector returned is never put in a propose_kb_entry body [126/4#5], yet inner-ring material is 'recorded private' [126/5.4#2, 126/10#6]",
+   "recommendation": "Say which local call records a private source (the scout charter in the code uses record_research and capture_source) and limit the ban to calls that leave the machine. propose_kb_entry is a local write.",
+   "weight": "high"
+  },
+  {
+   "what": "Which tool returns host-found facts to Delphi",
+   "a": "Only propose_kb_entry [098/7.3#6, 098/7.5#9]",
+   "b": "Code read: agents/scout/AGENT.md section 2 item 4 and the scout worker file hand research over with record_research and capture_source. The same charter's section 4 still says 'only through propose_kb_entry'",
+   "recommendation": "Update SRC-49 to the current hand-over tools and fix the charter's section 4",
+   "weight": "high"
+  },
+  {
+   "what": "Whether a pre-flight refusal is recorded as fetch_failed",
+   "a": "'refused' is only for what was turned away before the network; 'fetch_failed' is only for a fetch that went out [098/20.3#4, 098/20.7#6]",
+   "b": "A URL with credentials or port 8443 is recorded as fetch_failed with word url_refused; pre-flight words are included under reason fetch_failed [006/8.2#9, 006/8.3#12]",
+   "recommendation": "Record pre-flight refusals under reason 'refused' with their word, or say that the run's status and the topic record use different meanings",
+   "weight": "medium"
+  },
+  {
+   "what": "Corroboration when the operator's list is broken",
+   "a": "Corroboration's 'rejects' still refuses on an unparseable and unreadable list, and is an inventory entry point that refuses before any request [098/22.1#16, 098/22.2#17]",
+   "b": "Code read: operator_sources::rejects falls back to the last good list and does not refuse, so that a typo cannot demote every claim",
+   "recommendation": "Adopt the code's behaviour in the text; 'rejects' sends no request",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether a host session's searches count as observations",
+   "a": "The observed set is never filled by a host's declared searches [098/7.5#11]",
+   "b": "A fetch=observed host needs the exact URL a provider returned 'in the current run or host session' [098/20.9#30]",
+   "recommendation": "Clarify that 'host session' means the daemon's own provider searches made for that session",
+   "weight": "medium"
+  },
+  {
+   "what": "How long the observed set lasts",
+   "a": "Per-run and current-run only [098/7.5#11, 098/20.9#24]",
+   "b": "research_observed.rs restores earlier session URLs as 'search:earlier' [098/20.10#61]",
+   "recommendation": "State the restoration rule and its lifetime, or remove it",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether a terminal proves an operator",
+   "a": "A TTY is not proof of a human; answers need a channel no subprocess can use; synthetic terminal input is tested [098/20.9#42, 098/20.9#44, 098/20.9#48]",
+   "b": "delphi sources at a TTY is accepted and asks nothing more, because a typed confirmation defends nothing against a process with the operator's reach [098/22.2#5]",
+   "recommendation": "Keep the later text, state the same-user limit plainly, and drop synthetic terminal input as something to be refused",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether results of an approved recall query may be fetched directly",
+   "a": "Results enter that continuation's observed set; only its results become fetchable [098/20.10#9, 098/20.10#40]",
+   "b": "A result's URLs go on the next card unless the host is trusted [098/20.10#10]",
+   "recommendation": "The operator approved the query and the engine chose the URLs, so letting them be fetched as observed fits SRC-62. Drop the second card.",
+   "weight": "medium"
+  },
+  {
+   "what": "Logging a recall query",
+   "a": "The query is logged in the search log with purpose: recall [098/20.10#17, 098/20.10#40]",
+   "b": "Recall decisions are logged as counts and provenance only; raw query text is not kept by default [098/20.10#63]",
+   "recommendation": "Keep the later text (SRC-76) and log purpose: recall without the text",
+   "weight": "low"
+  },
+  {
+   "what": "What Delphi's fetcher reaches on rung 4 inside",
+   "a": "Trusted hosts only [098/7.1#7]; reach unlisted hosts not at all [098/7.5#2]",
+   "b": "Any URL the search provider returned, approved as 7a [098/7.5#11]",
+   "recommendation": "The chapter follows 7a",
+   "weight": "low"
+  },
+  {
+   "what": "Whether spec 126 is built",
+   "a": "'Nothing here is built' [126/0#2]",
+   "b": "Code read: ecosystem/claude-code/delphi/agents/scout.md and assistant.md carry the denylists, and skills/close-source-search exists with the investigator authorized. The source text names the worker file scout-worker.md [126/2#4]; it is now scout.md",
+   "recommendation": "Treat the worker files, charters and skill as built, and only the live checks as open",
+   "weight": "low"
+  },
+  {
+   "what": "Reason words for an empty or skipped rung",
+   "a": "not_connected, not_approved, no_results, refused_by_host [098/7.4#6, 126/5.2#6]",
+   "b": "kb_empty, no_search_provider, credential_unresolved, no_results, not_connected, not_approved [098/7.5#6]",
+   "recommendation": "Use one closed list for both; the coverage report has no word for a host refusal",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "SRC-111",
+   "gate": "Every host WebFetch is denied when the source list and its snapshot are both lost",
+   "why": "The host can still fetch with curl in Bash, so the block mostly costs the operator. The source itself makes this argument against the earlier deny-all rule.",
+   "boundary_considered": "None clearly: the host's own fetch is under the host's permissions, and Delphi's own paths stay fail-closed separately. The operator chose this option on 2026-12-18.",
+   "recommendation": "Ask the operator whether a warning in the brief is enough. Not to be removed without their word.",
+   "sources": [
+    "098/22.1#9",
+    "098/22.1#18",
+    "098/22.1#2"
+   ]
+  },
+  {
+   "rule": "SRC-115",
+   "gate": "The hook denies a WebFetch of a host the operator rejected",
+   "why": "It cannot stop curl in Bash, and it is advice only in other hosts, so the reject is not really enforced in a host",
+   "boundary_considered": "It carries out the operator's own reject and states its limits; it asks nothing",
+   "recommendation": "Keep as a convenience, described as such and not as a security control",
+   "sources": [
+    "098/20.11#20",
+    "098/20.11#25",
+    "098/20.11#27"
+   ]
+  },
+  {
+   "rule": "SRC-19",
+   "gate": "Edit and Bash are denied to the scout while Write is allowed",
+   "why": "Write can replace a whole file, so denying Edit does not stop file changes",
+   "boundary_considered": "None: the host's permissions govern writes. The list is the operator's own choice.",
+   "recommendation": "Describe the list as shaping the role, not as protection",
+   "sources": [
+    "126/3.2#2",
+    "126/3.2#4"
+   ]
+  },
+  {
+   "rule": "SRC-69",
+   "gate": "A card on which the operator ticks each URL the scout named and no search returned, up to 10",
+   "why": "In a host the scout's own WebFetch may reach the same URL under the host's permissions, so the card binds only Delphi's daemon",
+   "boundary_considered": "What leaves the machine: a model-written URL can carry private text, and a daemon run may be unattended",
+   "recommendation": "Keep for daemon runs. Ask whether an attended host session should simply use the host's fetch.",
+   "sources": [
+    "098/20.10#20",
+    "098/20.2#2"
+   ]
+  },
+  {
+   "rule": "SRC-92",
+   "gate": "In list mode, the default, the app cannot write trust or reject; the operator must go to a terminal",
+   "why": "The app is the operator's main interface and may write the same change in cards mode, so the difference guards nothing",
+   "boundary_considered": "Promotion of trust: kept in cards mode by a bound app answer",
+   "recommendation": "Build the app's list-mode write with its own grant row",
+   "sources": [
+    "098/22.2#5",
+    "098/22.2#8"
+   ]
+  },
+  {
+   "rule": "SRC-90",
+   "gate": "delphi chat answers 'not now' only and prints a command for trust and reject",
+   "why": "The stated threat is a same-user process that holds the console token. Such a process could also drive delphi sources through a pseudo-terminal, so the restriction does not stop it.",
+   "boundary_considered": "Promotion of trust by input that is not the operator's. The operator chose 'Show + command'.",
+   "recommendation": "Put it to the operator again under the later same-user reasoning of 098/22.2#5",
+   "sources": [
+    "098/20.3#27",
+    "098/20.3#28",
+    "098/20.3#29"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "sources.claims needs an open source card, but the default list mode raises none. How does the operator read a pending host's claims before deciding?",
+   "sources": [
+    "098/20.11#8",
+    "098/22.2#4",
+    "098/20.3#9"
+   ]
+  },
+  {
+   "question": "The stop rule counts answered cards. How is it applied in list mode, where there are none?",
+   "sources": [
+    "098/20.7#4",
+    "098/22.2#4"
+   ]
+  },
+  {
+   "question": "What is the closed list of source kinds that trust requires? The sources only point to it (028 section 10.3).",
+   "sources": [
+    "098/20.3#14",
+    "098/20.10#29"
+   ]
+  },
+  {
+   "question": "What are the values of young_domain_days and burst_hours? The sources only point to 098 section 18.",
+   "sources": [
+    "098/7.6#7"
+   ]
+  },
+  {
+   "question": "Does [research] recall_max (default 3) still apply now that recall queries are card items in a combined list of 10? And does a recall query cost a search step?",
+   "sources": [
+    "098/20.10#17",
+    "098/20.10#6",
+    "098/20.10#12"
+   ]
+  },
+  {
+   "question": "Where may a fetch_request card be answered without the app? delphi sources has no command for it, and delphi chat's behaviour is given only for source cards.",
+   "sources": [
+    "098/20.10#21",
+    "098/20.10#24",
+    "098/20.3#27"
+   ]
+  },
+  {
+   "question": "Can an already-kept page of an observed-only host ever be rechecked on the network, given that a stored citation is not an observation? The 30-day recheck that should catch a trusted host going bad depends on it.",
+   "sources": [
+    "098/20.9#31",
+    "098/20.9#32",
+    "098/20.4#10"
+   ]
+  },
+  {
+   "question": "Which fetch word stands for a bot challenge? The run-local host stop names one, and the word list has 'cloaked' but no challenge word.",
+   "sources": [
+    "098/20.3#3",
+    "006/8.2#2"
+   ]
+  },
+  {
+   "question": "Does a plugin worker in Claude Code inherit account connectors, and does ToolSearch work there for deferred connector tools?",
+   "sources": [
+    "126/2#6",
+    "126/11#2",
+    "126/11#3"
+   ]
+  },
+  {
+   "question": "How does Copilot CLI's tools: array treat a server-wide entry or a denylist?",
+   "sources": [
+    "126/3.5#3",
+    "126/11#5"
+   ]
+  },
+  {
+   "question": "Can a session-level PreToolUse hook hold connector write tools for one worker? Left to a live check.",
+   "sources": [
+    "126/12#4",
+    "126/13#7"
+   ]
+  },
+  {
+   "question": "Do items with the 'personal' trait follow private_to_models? The same rule is applied until the operator answers.",
+   "sources": [
+    "098/7.2#2"
+   ]
+  },
+  {
+   "question": "Source health is approved, but research_health.rs does not exist and research_note.rs still names hosts that produced none. When is it built? The 2,000-record and 64 MiB bounds are guesses to be measured.",
+   "sources": [
+    "006/8.5#2",
+    "006/8.8#6"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "006/8#1",
+    "006/8#2",
+    "006/8#3",
+    "006/8#4",
+    "006/8#5",
+    "006/8#6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "006/8.1"
+   ],
+   "why": "history: code as found before the change; the live rules are in 006/8.2"
+  },
+  {
+   "ids": [
+    "006/8.2"
+   ],
+   "why": "record: headings and lead-in lines whose content is cited"
+  },
+  {
+   "ids": [
+    "006/8.3"
+   ],
+   "why": "record: headings of checks that are cited"
+  },
+  {
+   "ids": [
+    "006/8.4"
+   ],
+   "why": "record: decisions folded into the rules of 006/8.2, and where the old text lives"
+  },
+  {
+   "ids": [
+    "006/8.5"
+   ],
+   "why": "record: slices, gates and pointer errata; their content repeats 006/8.2"
+  },
+  {
+   "ids": [
+    "006/8.6"
+   ],
+   "why": "history: options considered"
+  },
+  {
+   "ids": [
+    "006/8.7"
+   ],
+   "why": "record: review findings answered in 006/8.2"
+  },
+  {
+   "ids": [
+    "006/8.8"
+   ],
+   "why": "record: build-time checks; the open one is logged as a gap"
+  },
+  {
+   "ids": [
+    "098/7.1"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "098/7.2"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "098/7.3"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "098/7.4"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "098/7.5#2"
+   ],
+   "why": "history: the state before this design; superseded by 098/7.5#4 and 098/7.5#11"
+  },
+  {
+   "ids": [
+    "098/7.5#10"
+   ],
+   "why": "record: lead-in and approval quote for 098/7.5#11 and 098/7.5#12"
+  },
+  {
+   "ids": [
+    "098/7.5"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "098/7.6#22"
+   ],
+   "why": "record: which old sections were amended"
+  },
+  {
+   "ids": [
+    "098/7.6"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "098/20#1",
+    "098/20#2",
+    "098/20#3",
+    "098/20#4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "098/20.1"
+   ],
+   "why": "history: state before the amendment; the two live facts about the trusted list are cited"
+  },
+  {
+   "ids": [
+    "098/20.2"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "098/20.3"
+   ],
+   "why": "record: headings, lead-ins and the operator's choice whose result is cited"
+  },
+  {
+   "ids": [
+    "098/20.4"
+   ],
+   "why": "record: authority summary that repeats SRC-64, SRC-66, SRC-77, SRC-79 and SRC-101"
+  },
+  {
+   "ids": [
+    "098/20.5"
+   ],
+   "why": "history: options; the live reasons are cited"
+  },
+  {
+   "ids": [
+    "098/20.6"
+   ],
+   "why": "record: slices, estimates and build notes; the live notes are cited"
+  },
+  {
+   "ids": [
+    "098/20.7"
+   ],
+   "why": "record: headings and the first slice's measurement"
+  },
+  {
+   "ids": [
+    "098/20.8"
+   ],
+   "why": "record: decisions answered as recommended and folded into the rules; OD-6 superseded by 098/20.10#4"
+  },
+  {
+   "ids": [
+    "098/20.9"
+   ],
+   "why": "record: review findings; every requirement among them is cited"
+  },
+  {
+   "ids": [
+    "098/20.10#11",
+    "098/20.10#12"
+   ],
+   "why": "record: a slice folded into another"
+  },
+  {
+   "ids": [
+    "098/20.10#17"
+   ],
+   "why": "superseded by 098/20.10#5 and 098/20.10#63; the open cap is logged as a gap"
+  },
+  {
+   "ids": [
+    "098/20.10#18"
+   ],
+   "why": "superseded by 098/20.10#9 and 098/20.10#10"
+  },
+  {
+   "ids": [
+    "098/20.10#27",
+    "098/20.10#30"
+   ],
+   "why": "record: code before the change and which slice carries it; the shapes are cited"
+  },
+  {
+   "ids": [
+    "098/20.10"
+   ],
+   "why": "record: headings, slices, order and review text"
+  },
+  {
+   "ids": [
+    "098/20.11#21"
+   ],
+   "why": "superseded by 098/22.1#4"
+  },
+  {
+   "ids": [
+    "098/20.11#36",
+    "098/20.11#37",
+    "098/20.11#38"
+   ],
+   "why": "superseded by 098/22.1#4 for the host hook; Delphi's own paths are in SRC-109"
+  },
+  {
+   "ids": [
+    "098/20.11"
+   ],
+   "why": "record: headings, status and slices"
+  },
+  {
+   "ids": [
+    "098/22#1",
+    "098/22#2",
+    "098/22#3",
+    "098/22#4",
+    "098/22#5",
+    "098/22#6"
+   ],
+   "why": "record: status, revisions and the operator's words"
+  },
+  {
+   "ids": [
+    "098/22.1#17"
+   ],
+   "why": "record: summary of SRC-108 and SRC-111"
+  },
+  {
+   "ids": [
+    "098/22.1"
+   ],
+   "why": "history: the reason for the change, and headings"
+  },
+  {
+   "ids": [
+    "098/22.2"
+   ],
+   "why": "record: headings, hours, slices and build-time checks"
+  },
+  {
+   "ids": [
+    "126/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "126/1"
+   ],
+   "why": "record: scope summary; the live parts are cited"
+  },
+  {
+   "ids": [
+    "126/2"
+   ],
+   "why": "history: observations before the change; the unverified ones are logged as gaps"
+  },
+  {
+   "ids": [
+    "126/3#1",
+    "126/3.1",
+    "126/3.2",
+    "126/3.3",
+    "126/3.4",
+    "126/3.5",
+    "126/3.6"
+   ],
+   "why": "record: headings and lead-in lines"
+  },
+  {
+   "ids": [
+    "126/4"
+   ],
+   "why": "record: heading and approval note"
+  },
+  {
+   "ids": [
+    "126/5#1",
+    "126/5.1",
+    "126/5.2",
+    "126/5.3",
+    "126/5.4",
+    "126/5.4a"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "126/6"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "126/7"
+   ],
+   "why": "record: slices"
+  },
+  {
+   "ids": [
+    "126/8"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "126/9"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "126/10"
+   ],
+   "why": "record: table heading"
+  },
+  {
+   "ids": [
+    "126/11"
+   ],
+   "why": "record: not-verified notes; the open ones are cited or logged as gaps"
+  },
+  {
+   "ids": [
+    "126/12"
+   ],
+   "why": "record: decision table headings; each decision's content is cited"
+  },
+  {
+   "ids": [
+    "126/13"
+   ],
+   "why": "history: options; the live reasons are cited"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

@@ -1,0 +1,440 @@
+{
+ "contradictions": [
+  {
+   "what": "Which second-tier evidence install.sh accepts when there is no verified attestation",
+   "a": "076/3.3#4: tier 2 runs the unpacked build's `delphi release status` and accepts `signed by`",
+   "b": "install.sh in the tree has no such tier: without gh it looks the build record up on api.github.com and reads its statement (repository, release.yml, tag) without a signature check; with no record it stops, unless DELPHI_SKIP_ATTESTATION=1; it does not run the program before a check passes",
+   "recommendation": "Rewrite INST-54 to the code's order (verified attestation, looked-up record, skip) after finding the spec that approved it; the code's version avoids running an unchecked program",
+   "weight": "high"
+  },
+  {
+   "what": "Whether an unsigned release may be installed",
+   "a": "006/2.2#5, 006/4#2, 006/3.4#4, 006/3.7#7: the installer and updater verify an Ed25519/Minisign signature and refuse unsigned builds unless --allow-unsigned-dev-build",
+   "b": "036/7#2, 036/2#6, 036/8#3: signed or not, a release from the originating repository installs; refusal is opt-in with --require-signed",
+   "recommendation": "036 is later and decided by the operator; the chapter states it. Retire .minisig and --allow-unsigned-dev-build",
+   "weight": "high"
+  },
+  {
+   "what": "Approval of a changed GOVERNANCE.md on update",
+   "a": "006/3#4 exception and 006/6#5: never fast-forwards silently, always a Red-tier approval with the diff",
+   "b": "006/3.7#3, 036/2#4: running the update, or the signed start-time refresh, ratifies it",
+   "recommendation": "Keep 3.7 and 036; retire the exception and its test, and check GOVERNANCE.md section 5.7 says the same",
+   "weight": "high"
+  },
+  {
+   "what": "Whether delphi run may cause release files to be ratified",
+   "a": "006/3.7#5: no `delphi run` can start it; A7.5 (006/9~A7-5-v4-Commit-protoco#45): ratification runs only in a manual terminal `delphi update`",
+   "b": "036/2#4, 036/2#8: in a signed build the first `delphi chat` or `delphi run` after the program changed refreshes and ratifies, while saying A6's rule is kept",
+   "recommendation": "Say that 3.7#5 and A7.5 govern the update and 036 governs the start-time refresh, and decide on purpose whether a headless or timer-started `delphi run` counts as the operator starting it",
+   "weight": "medium"
+  },
+  {
+   "what": "REVIEW.md's owner and whether an update changes it",
+   "a": "006/3#5, 006/3.7#4 and 036/7#6: REVIEW.md is a team file, seeded once, not refreshed by an update, and team files are never ratified by it",
+   "b": "006/3.7#3: the update's ratification covers REVIEW.md; 036/3#2 signs it as a release file",
+   "recommendation": "State that REVIEW.md is ratified only while its bytes equal the release's, and that an update does not rewrite the team copy",
+   "weight": "medium"
+  },
+  {
+   "what": "How delphi update treats a Homebrew install",
+   "a": "006/2.2#6: does not replace the program, merges core files and points to brew upgrade",
+   "b": "006/9~A7-7-v4-Symlink-and-ma#7 and #15: Cask and Cellar installs fall under the consent rule, so after consent the update overwrites the package manager's file, and there is no path test",
+   "recommendation": "Keep the brew upgrade behaviour for Homebrew; use consent only for other managed targets",
+   "weight": "medium"
+  },
+  {
+   "what": "When the app and console are swapped",
+   "a": "122/4#5: the app and console move before or with the program, and a failure leaves all three as they were",
+   "b": "006/9~A7-5-v4-Commit-protoco#6, #14 and #29: they are staged before the commit and swapped after it, so a swap failure leaves the program new and the app old",
+   "recommendation": "The later A7 order stands; limit 122 AC-5 to staging failures",
+   "weight": "medium"
+  },
+  {
+   "what": "The installer's handling of the app",
+   "a": "122/3#4 and 122/3#5: install.sh installs the app after the program, stops on a bad bundle, and removes the old app",
+   "b": "006/9~A7-6-v4-install-sh#2, #4, #7 and A7.5 step 10: install.sh writes to no shared target; the program's commit entry swaps the app and keeps .delphi-app.prev; nothing stops the script after the program is installed",
+   "recommendation": "A7 replaces 122 section 3 once built; make a bad bundle a refusal before the commit, as delphi update does",
+   "weight": "medium"
+  },
+  {
+   "what": "What self-install may do",
+   "a": "122/10.1#3: starts no process and never writes over a symbolic link",
+   "b": "006/9~A7-6-v4-install-sh#4 and A7.7: `self-install --commit` runs the protocol with its verification and follow-ups, and --manage-link permits a link's target",
+   "recommendation": "Say that 122's limits apply to plain `self-install` and give --commit its own rule",
+   "weight": "medium"
+  },
+  {
+   "what": "Who may start an update",
+   "a": "006/3.7#5: only the operator running the command; no daemon can start it",
+   "b": "006/9~A7-5-v4-Commit-protoco#45 and 006/9~A7-11-v2-Acceptance-cr#29 assume updates started by the daemon for the app",
+   "recommendation": "Reword INST-28: the daemon may start one on an app consent, but such a run ratifies nothing; align with the app-boundary chapter",
+   "weight": "medium"
+  },
+  {
+   "what": "Path of the new generation directory",
+   "a": "006/3.1#4: `.delphi/` in every spec means the workspace home",
+   "b": "006/9~A7-8-v4-Workspace-refr#3: `<ws>/.delphi/gen/<id>/`, which would nest a second .delphi inside the workspace home or put one in the project, breaking the clean-repo rule",
+   "recommendation": "Write `<workspace home>/gen/`, `current` and `aside/`",
+   "weight": "medium"
+  },
+  {
+   "what": "Is plain doctor offline",
+   "a": "006/5#2 and 006/3.5#8: read-only and offline",
+   "b": "006/5#10: check 7 probes each configured endpoint",
+   "recommendation": "Say that check 7 reads stored probe results and that `--fix` runs the probes",
+   "weight": "low"
+  },
+  {
+   "what": "Where the previous program is kept",
+   "a": "006/3.1#3 layout: $DELPHI_HOME/bin/delphi.prev",
+   "b": "006/4#16: delphi.prev beside the installed program",
+   "recommendation": "Keep 4#16; the chapter drops the layout entry",
+   "weight": "low"
+  },
+  {
+   "what": "Status of amendment 006-A7",
+   "a": "006/0#5 and 006/2.2#7 call it proposed",
+   "b": "006/9#1 and 006/9#2 record approval by the operator on 2026-12-16",
+   "recommendation": "Treat as approved",
+   "weight": "low"
+  },
+  {
+   "what": "Whether the dev channel is signed",
+   "a": "036/4#5 and 036/8#2: dev builds are signed with the release key",
+   "b": "036/8#3: the dev channel is unsigned by design until Q2 is settled",
+   "recommendation": "Keep signed; Q2 was decided",
+   "weight": "low"
+  },
+  {
+   "what": "The private-repository message",
+   "a": "076/5#2: `this repository is private; run \"gh auth login\" ...`",
+   "b": "install.sh and selfupdate.rs say `if the repository is private, run `gh auth login` ...`",
+   "recommendation": "Adopt the code's conditional wording; a 404 does not prove that the repository is private",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "INST-54",
+   "gate": "Tier 2: the unpacked build reports its own signature",
+   "why": "A hostile build can print the line, as the source says; it cannot stop the attacker it appears to guard against, and it runs the program before anything independent has checked it",
+   "boundary_considered": "trust in outside code",
+   "recommendation": "Drop it, as install.sh already has, or replace it with a public key the installer carries",
+   "sources": [
+    "076/3.3#4",
+    "076/8#4"
+   ]
+  },
+  {
+   "rule": "INST-54",
+   "gate": "--allow-downgrade is required even when the operator names an older version with --version",
+   "why": "The operator has already stated the older version, so a second flag asks for the same decision twice",
+   "boundary_considered": "input that is not the operator's: the guard does protect the unnamed latest release from a mirror or API answer",
+   "recommendation": "Keep the guard for the default channel; let an explicit --version count as consent. The schema guard still applies",
+   "sources": [
+    "006/4#2",
+    "036/2#9"
+   ]
+  },
+  {
+   "rule": "INST-66d",
+   "gate": "A one-time consent command before a linked or managed target is updated",
+   "why": "The operator typed `delphi update`; it guards against overwriting another tool's file, which is none of the kept boundaries",
+   "boundary_considered": "records later trusted: managed-targets.json exists only to serve this gate",
+   "recommendation": "Operator to choose: keep as protection from surprise, or replace the target with one printed line when it looks like a delphi",
+   "sources": [
+    "006/9~A7-7-v4-Symlink-and-ma#2",
+    "006/9~A7-7-v4-Symlink-and-ma#7"
+   ]
+  },
+  {
+   "rule": "INST-57a",
+   "gate": "self-install is refused inside an agent seat",
+   "why": "An agent with a shell can copy the file itself, so the refusal does not stop what it claims to, and it blocks an operator who asked an agent to install",
+   "boundary_considered": "unattended work",
+   "recommendation": "Remove, or keep for unattended seats only",
+   "sources": [
+    "122/10.1#3"
+   ]
+  },
+  {
+   "rule": "INST-58c",
+   "gate": "The update pauses and asks when a task or build is running",
+   "why": "It is a confirmation on a command the operator just typed",
+   "boundary_considered": "unattended work: it does protect running work from being cut off",
+   "recommendation": "Keep the protection, but prefer waiting for the drain with a progress line, or a flag, so that a scripted update does not hang",
+   "sources": [
+    "006/4#3"
+   ]
+  },
+  {
+   "rule": "INST-44",
+   "gate": "CODEOWNERS on trust files",
+   "why": "Without the branch rule it only requests a review, and with one maintainer it cannot bind",
+   "boundary_considered": "merges and promotion of trust: a kept boundary, but the control does not enforce it alone",
+   "recommendation": "Describe it as a marker and rely on the merge gate paths in the merging chapter",
+   "sources": [
+    "036/5#2"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Is 006-A7 built anywhere? install.sh, the header of self_install.rs and the start of selfupdate.rs do not carry it; the workspace refresh, exit handling and lock code were not read. The state note in section 9 needs a check.",
+   "sources": [
+    "006/9#2",
+    "006/9~A7-6-v4-install-sh#4"
+   ]
+  },
+  {
+   "question": "How do generations (`gen/<id>`, `current`) relate to `base/`, `core/` and `local/ratified/`? Does a generation replace `base/`, and which of them is the pack?",
+   "sources": [
+    "006/9~A7-8-v4-Workspace-refr#3",
+    "006/3.1#5"
+   ]
+  },
+  {
+   "question": "Which files are projections, at which fixed paths, and which hosts read them?",
+   "sources": [
+    "006/9~A7-8-v4-Workspace-refr#9"
+   ]
+  },
+  {
+   "question": "With --no-restart, do daemons stay stopped after the pre-flight drain, or keep running the old program?",
+   "sources": [
+    "006/3.6#4",
+    "006/4#3",
+    "006/4#24"
+   ]
+  },
+  {
+   "question": "Does `self-install --commit`, called by install.sh, drain daemons and refresh workspaces, or only replace files? If it refreshes, does it ratify, given that the operator typed the installer and not `delphi update`?",
+   "sources": [
+    "006/9~A7-6-v4-install-sh#4",
+    "006/9~A7-5-v4-Commit-protoco#45"
+   ]
+  },
+  {
+   "question": "After an install from a fork with DELPHI_REPO, which repository does `delphi update` read? The project's repository is a constant in selfupdate.rs, so a plain update would move the install to the project's releases.",
+   "sources": [
+    "006/2.2#7",
+    "076/3.2#5"
+   ]
+  },
+  {
+   "question": "Where are the Delphi config directory (managed-targets.json) and the Delphi data directory? The layout names neither.",
+   "sources": [
+    "006/9~A7-7-v4-Symlink-and-ma#7",
+    "006/9~A7-7-v4-Symlink-and-ma#14"
+   ]
+  },
+  {
+   "question": "What does the accept/keep/merge choice do with no terminal, or when the follow-up is resumed?",
+   "sources": [
+    "006/4#9"
+   ]
+  },
+  {
+   "question": "Have there been three consecutive signed releases since the key was added on 2026-12-12 (release-keys.json)? If so, the refuse-unsigned-tagged-release default is due.",
+   "sources": [
+    "036/8#3"
+   ]
+  },
+  {
+   "question": "Have #1267 and #1268 merged? If so, the interim behaviour in INST-61e should go.",
+   "sources": [
+    "006/9~A7-10-Spec-074-s-amend#5",
+    "006/9~A7-10-Spec-074-s-amend#6",
+    "006/9~A7-10-Spec-074-s-amend#7"
+   ]
+  },
+  {
+   "question": "Does any spec define the `--only-newer` flag? The sources use it but never introduce it.",
+   "sources": [
+    "006/9~A7-3-v4-Exit-matrix-th#4"
+   ]
+  },
+  {
+   "question": "Rule ids need one renumbering pass: some carry letter suffixes, INST-55 (core-file merge) sits after INST-58c, INST-60 (program backup) after INST-62c, and INST-104 has no neighbours.",
+   "sources": []
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "006/0",
+    "006/1",
+    "006/1.1",
+    "006/1.2",
+    "036/0",
+    "036/1",
+    "076/0",
+    "076/1",
+    "122/0",
+    "122/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "006/2",
+    "006/2.1",
+    "006/3",
+    "006/3.1",
+    "006/3.2",
+    "006/3.3",
+    "006/3.5",
+    "006/3.6",
+    "006/5",
+    "006/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "006/2.2#4",
+    "006/2.2#5"
+   ],
+   "why": "superseded by 036/7#2 and 076/3.3#2"
+  },
+  {
+   "ids": [
+    "006/2.2#1",
+    "006/2.2#2"
+   ],
+   "why": "superseded by 076/3.1#4"
+  },
+  {
+   "ids": [
+    "006/3.4#1",
+    "006/3.7#1",
+    "006/3.7#2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "006/3.4#4",
+    "006/3.7#7"
+   ],
+   "why": "superseded by 036/7#2"
+  },
+  {
+   "ids": [
+    "006/4#1",
+    "006/4#5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "006/6#5"
+   ],
+   "why": "superseded by 006/3.7#3"
+  },
+  {
+   "ids": [
+    "006/9",
+    "006/9~A7-1-Found-code-read-a",
+    "006/9~A7-2-v4-The-invariant",
+    "006/9~A7-13-v4-Slices-re-est",
+    "006/9~A7-16-Simpler-alternat"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "006/9~A7-3-v4-Exit-matrix-th",
+    "006/9~A7-4-The-three-status",
+    "006/9~A7-5-v4-Commit-protoco",
+    "006/9~A7-6-v4-install-sh",
+    "006/9~A7-7-v4-Symlink-and-ma",
+    "006/9~A7-8-v4-Workspace-refr",
+    "006/9~A7-9-v4-Locks",
+    "006/9~A7-10-Spec-074-s-amend",
+    "006/9~A7-11-v2-Acceptance-cr",
+    "006/9~A7-12-v2-Tests"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "006/9~A7-15-What-it-does-not"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "036/2",
+    "036/3",
+    "036/4",
+    "036/5",
+    "036/6",
+    "036/7",
+    "036/8",
+    "036/9",
+    "036/9.1",
+    "036/9.2",
+    "036/9.3",
+    "036/9.4",
+    "036/9.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "036/4#7",
+    "036/9.2#5",
+    "036/9.4#2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "076/1.1",
+    "076/2",
+    "076/3",
+    "076/3.1",
+    "076/3.2",
+    "076/3.3",
+    "076/3.4",
+    "076/4",
+    "076/5",
+    "076/6",
+    "076/7",
+    "076/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "122/1.1",
+    "122/1.2",
+    "122/2",
+    "122/3",
+    "122/4",
+    "122/5",
+    "122/6",
+    "122/7",
+    "122/8",
+    "122/9",
+    "122/10",
+    "122/10.1",
+    "122/10.2",
+    "122/10.3",
+    "122/10.4",
+    "122/10.5",
+    "122/10.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "122/9#2"
+   ],
+   "why": "superseded by 122/10.3#2"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

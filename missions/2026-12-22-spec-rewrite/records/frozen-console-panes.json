@@ -1,0 +1,1075 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether an external link to a host that is not on the operator's lists can be opened",
+   "a": "029/2#9 and 029/4#9: enter on an external link opens it in the browser with no further confirmation; 043/6.2#2: a link to anything outside the archive is opened by the system browser on request",
+   "b": "043/3.4#2: links to hosts not on the operator's allow lists render dim and cannot be followed. ui/src/archives.ts does this and answers 'seen, not read: that address is not on your list'",
+   "recommendation": "Let the operator's enter open it. Delphi fetches nothing, and the address is shown first. Keep the 'not on your list' words as information. See the theater entry.",
+   "weight": "high"
+  },
+  {
+   "what": "What 'trusted only' means by default, which decides whether untrusted text reaches the summary model",
+   "a": "028/0#3: every document shows by default and ctrl+t narrows to trusted (ui/src/archives.ts starts with trustedOnly false)",
+   "b": "043/7.2#3 and 043/11.1#9 treat trusted-only as the default that the operator widens; 043/3.6#2 offers ctrl+t to reveal untrusted matches",
+   "recommendation": "If Summarize is built anywhere, always exclude untrusted passages unless the operator opts in for that summary, and do not tie it to ctrl+t. The nothing-found hint needs the same correction.",
+   "weight": "medium"
+  },
+  {
+   "what": "What the left deck shows",
+   "a": "096/2#2 to 096/2#5: running spans and recorded changes",
+   "b": "Code and ui/README.md: the left deck is the knowledge window, and the activity log is in the desktop app. ui/src/screen.ts names the panes knowledge, chat, decisions",
+   "recommendation": "Record the knowledge window as the left deck. Check whether any activity rows are still drawn; if none are, drop FPANE-97 to FPANE-99 and keep only 'no reasoning is kept or drawn' (FPANE-96).",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether reasoning is shown",
+   "a": "ui-wireframe/1.1#4 and ui-wireframe/2.6#4: the left deck shows unfiltered thinking messages",
+   "b": "096/1#2: reasoning is no longer kept, even in memory, and not drawn",
+   "recommendation": "096 wins. The chapter follows it; the wireframe text should go.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether spec 034 is only history",
+   "a": "034/0#1: superseded as a whole by spec 111 section 10, read as history",
+   "b": "034/5#11 to 034/5#16 describe daemon events and 'delphi tools' output. crates/delphi/src/toolreport.rs still implements 'delphi tools' and its Prometheus output",
+   "recommendation": "Treat only the panes as retired. Move the counters and alerts to a living chapter (quota-and-spend, or work-records).",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether untrusted documents can be linked to",
+   "a": "029/3#6: untrusted documents are not offered, because the API never serves them",
+   "b": "028/0#3: a person at the window sees every document, untrusted ones included, and kb.get serves them there",
+   "recommendation": "State that the HTTP API never offers them and that the console opens them tagged. The reason in 029 holds only for the HTTP view.",
+   "weight": "medium"
+  },
+  {
+   "what": "The dark palette in the spec is not the one in the code",
+   "a": "073/3#5 to 073/3#13 give hex values for dark terminals",
+   "b": "ui/src/theme.ts uses the terminal's own ANSI cyan, green, yellow and red and the dim attribute on dark terminals; only auto uses the listed hex",
+   "recommendation": "Record the code as it is; it is due for deletion and follows the terminal's theme. Do not repaint it.",
+   "weight": "low"
+  },
+  {
+   "what": "The contrast test proves less than the text says",
+   "a": "073/7#3 to 073/7#8: every meaning and every role on five backgrounds, text at least 4.5:1",
+   "b": "ui/test/contrast.test.ts checks hard-coded hex values for seven light styles, no dark semantic style, and accepts 4.0:1 for light role colours",
+   "recommendation": "State what the test covers. Do not extend it for frozen code.",
+   "weight": "low"
+  },
+  {
+   "what": "The palette misses its own targets",
+   "a": "073/4#2: role colours used as label text need at least 4.5:1",
+   "b": "073/4~Role-Color-Pairings#6 gives red-team 4.1:1 on dark; 073/3#13 gives retired 4.2:1 on dark. The 4.6:1 given for light Slate-400 looks wrong: that colour on white is near 2.6:1, and the code adjusts it only to 3.0",
+   "recommendation": "Record as known exceptions.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether NO_COLOR means no escape sequences at all",
+   "a": "073/7#10: the test verifies 0 ANSI escape sequences",
+   "b": "053/3#5, 053/3#12 and 053/3#13: the no-colour forms are bold and underline, which are escape sequences; the code drops attributes only for TERM=dumb",
+   "recommendation": "Read 073 as no colour sequences. State 'none at all' only for TERM=dumb.",
+   "weight": "low"
+  },
+  {
+   "what": "What may use the alert colour",
+   "a": "053/4#5: cards are the only things in alert colour on a screen",
+   "b": "053/3#10 and 053/4#4: disproved claims and failed tools also use the alert style",
+   "recommendation": "Say cards are the only things marked 'needs you'; failures share the colour with a different glyph.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether an external link asks first",
+   "a": "029/4#4: an external link asks first",
+   "b": "029/2#9: opens with no further confirmation; 029/4#9 agrees",
+   "recommendation": "D-7 (029/2#9) wins and the chapter follows it.",
+   "weight": "low"
+  },
+  {
+   "what": "The column after the kind",
+   "a": "043/5.1#9: trust (trusted, listed, untrusted)",
+   "b": "053/4#3 wants the knowledge status and age; ui/src/archives.ts prints a status column (noted, validated, contested and so on)",
+   "recommendation": "Record the status column. It is the later vocabulary and it is what ships.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether the console may be called ready",
+   "a": "060/3#9: the real-terminal checklist is completed before the renderer is declared ready for operators",
+   "b": "ui/README.md says no real terminal program has been checked",
+   "recommendation": "The operator should waive the checklist for frozen code, or record it as a tracked limitation.",
+   "weight": "low"
+  },
+  {
+   "what": "The reader's keys are cited from the wrong section",
+   "a": "043/3.4#2: 'Keys as 029 section 7'",
+   "b": "029 section 7 is about a rejected library; the keys are in 029 section 4",
+   "recommendation": "The chapter uses section 4.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "FPANE-47",
+   "gate": "The reader refuses to follow a link to a host that is not on the operator's allow lists",
+   "why": "The operator chose the link, its address is on screen, and the operator's own browser opens it. The list decides what Delphi may read, not what a person may visit. The same address can be copied with y.",
+   "boundary_considered": "What leaves the machine: a planted link could carry data in its address. But the operator sees the full address and presses the key, and Delphi sends nothing itself.",
+   "recommendation": "Remove the refusal and keep the 'not on your list' label. As the console is frozen, apply this mainly to the app's reader if it copied the rule.",
+   "sources": [
+    "043/3.4#2",
+    "029/2#9"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Which chapter owns the parts that outlive ui/: the knowledge API, kinds and trust words, the index of PDF and media files, the browser handoff, the picture decoders, 'delphi tools' and monitor.alert? Recommended: retrieval for the first three, screens for the handoff and pictures, quota-and-spend or work-records for the last two. Until they move, deleting this chapter with ui/ would delete live rules.",
+   "sources": [
+    "028/6a#3",
+    "043/4.1#2",
+    "043/6.1#2",
+    "043/6.3#2",
+    "029/10.1#3",
+    "034/5#11"
+   ]
+  },
+  {
+   "question": "Are Summarize for me, more like this, 'o' and 'c' cancelled, or do they move to the app? ui/src/archives.ts has none of them, and the freeze forbids new keys in the console.",
+   "sources": [
+    "043/11#6",
+    "028/4#5",
+    "043/3.5#2"
+   ]
+  },
+  {
+   "question": "Is the index of PDF, DOCX, EPUB and media files built? The sources give no state for it, and the code read did not settle it.",
+   "sources": [
+    "043/11#4",
+    "043/6.1#2"
+   ]
+  },
+  {
+   "question": "Does 'delphi kb search --online' still have a purpose now that the web is reached only through expand mode? The clause that names it says online mode was not built.",
+   "sources": [
+    "028/6#3",
+    "028/0#3",
+    "043/1.1#3"
+   ]
+  },
+  {
+   "question": "Should 'memory' be a chip by default? A yes was recommended and never settled; the code shows it.",
+   "sources": [
+    "043/12#2"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "028/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "028/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "028/2#5"
+   ],
+   "why": "superseded by 111 section 10 (the narrator pane is gone; the window is the console's left deck)"
+  },
+  {
+   "ids": [
+    "028/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "028/3#4"
+   ],
+   "why": "superseded by 043/3.1#2 (no recent list, no most-used list)"
+  },
+  {
+   "ids": [
+    "028/3#5"
+   ],
+   "why": "superseded by 043/2#3 (no offline, online, both)"
+  },
+  {
+   "ids": [
+    "028/3#3"
+   ],
+   "why": "superseded by 043/3.1#2"
+  },
+  {
+   "ids": [
+    "028/3"
+   ],
+   "why": "superseded by 043/3.1#2"
+  },
+  {
+   "ids": [
+    "028/4#3"
+   ],
+   "why": "superseded by 043/5.1#2"
+  },
+  {
+   "ids": [
+    "028/4#7"
+   ],
+   "why": "superseded by 043/1.1#3"
+  },
+  {
+   "ids": [
+    "028/4"
+   ],
+   "why": "superseded by 043/3.2#2"
+  },
+  {
+   "ids": [
+    "028/5#4"
+   ],
+   "why": "superseded by 043/3.6#2"
+  },
+  {
+   "ids": [
+    "028/5#5",
+    "028/5#6"
+   ],
+   "why": "superseded by 043/1.1#3 (no online mode on this page)"
+  },
+  {
+   "ids": [
+    "028/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "028/6#4"
+   ],
+   "why": "belongs to running-research"
+  },
+  {
+   "ids": [
+    "028/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "028/6a"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "028/7#2"
+   ],
+   "why": "superseded by 043/10#2"
+  },
+  {
+   "ids": [
+    "028/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "028/8#5"
+   ],
+   "why": "superseded by 043/3.2#3"
+  },
+  {
+   "ids": [
+    "028/8#6"
+   ],
+   "why": "superseded by 111 section 10 (narrator retired)"
+  },
+  {
+   "ids": [
+    "028/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "028/9#2"
+   ],
+   "why": "belongs to running-research"
+  },
+  {
+   "ids": [
+    "028/9#4"
+   ],
+   "why": "superseded by 043/1.1#3 (no online results in the window to save)"
+  },
+  {
+   "ids": [
+    "028/9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "029/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/7"
+   ],
+   "why": "history (rejected library; the reason that still matters is kept in FPANE-35)"
+  },
+  {
+   "ids": [
+    "029/8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "029/9#3"
+   ],
+   "why": "superseded by 111 section 10 (narrator retired)"
+  },
+  {
+   "ids": [
+    "029/9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "029/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/10.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/10.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/10.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/10.4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "029/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/11.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/11.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "029/11.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "034/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "034/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "034/2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "034/3"
+   ],
+   "why": "superseded by 034/0#1 (the panes are retired)"
+  },
+  {
+   "ids": [
+    "034/4"
+   ],
+   "why": "superseded by 034/0#1"
+  },
+  {
+   "ids": [
+    "034/5"
+   ],
+   "why": "superseded by 034/0#1 (pane features)"
+  },
+  {
+   "ids": [
+    "034/6"
+   ],
+   "why": "superseded by 034/0#1"
+  },
+  {
+   "ids": [
+    "043/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "043/1.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/3.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/3.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/3.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/3.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/3.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/3.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/3.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/4.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/4.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/4.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/5.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/5.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/6.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/6.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/6.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/7.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/7.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/7.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/7.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/7.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/8.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/8.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/8.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/8.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "043/11.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "043/12#3"
+   ],
+   "why": "belongs to retrieval"
+  },
+  {
+   "ids": [
+    "043/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "053/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "053/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "053/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "053/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "053/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "053/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "053/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "053/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "053/6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "053/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "053/8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "053/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "060/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "060/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "060/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "060/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "060/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "060/5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "073/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "073/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/2~Targets"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/3.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/3.1~Performance-Invariant"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/4~Role-Color-Pairings"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/5.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "073/8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "096/0"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "096/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "096/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "096/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "096/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "ui-wireframe/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "ui-wireframe/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "ui-wireframe/1.1#4"
+   ],
+   "why": "superseded by 096/1#2"
+  },
+  {
+   "ids": [
+    "ui-wireframe/1.1"
+   ],
+   "why": "belongs to frozen-console-design"
+  },
+  {
+   "ids": [
+    "ui-wireframe/1.2"
+   ],
+   "why": "belongs to frozen-console-design"
+  },
+  {
+   "ids": [
+    "ui-wireframe/1.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.1"
+   ],
+   "why": "belongs to frozen-console-design"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.2"
+   ],
+   "why": "belongs to frozen-console-design"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.3"
+   ],
+   "why": "belongs to frozen-console-design"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.4"
+   ],
+   "why": "belongs to frozen-console-design"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.5"
+   ],
+   "why": "belongs to frozen-console-design"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.6"
+   ],
+   "why": "superseded by 096/1#2"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.7"
+   ],
+   "why": "superseded by ui-wireframe/2.7#2"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.8"
+   ],
+   "why": "superseded by ui-wireframe/2.8#2"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.9"
+   ],
+   "why": "superseded by ui-wireframe/2.9#2"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "ui-wireframe/2.12"
+   ],
+   "why": "superseded by ui-wireframe/2.12#2"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}

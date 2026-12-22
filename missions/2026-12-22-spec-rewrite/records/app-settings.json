@@ -1,0 +1,394 @@
+{
+ "contradictions": [
+  {
+   "what": "How many single keys are ratified, and whether [forge] ask_family_tools is editable",
+   "a": "138b/20.1#4 and 138b/20.6#3: PINNED_KEYS holds two keys, seats.spread and routing.max_cost_class; 138b/20.5#206 makes [forge]'s other keys `shown`",
+   "b": "crates/delphi-core/src/lock.rs: PINNED_KEYS holds three keys, the third being forge.ask_family_tools. 138b/20.5#24 and 138b/20.5#202 say every ratified key stays editable and Red",
+   "recommendation": "Say the set is whatever PINNED_KEYS holds, name all three keys, and class forge.ask_family_tools as a ratified, Red, editable key",
+   "weight": "medium"
+  },
+  {
+   "what": "The Settings footer will be false once live keys are editable",
+   "a": "138b/20.16#14: the footer reads 'other keys are set in config.toml'",
+   "b": "138b/20.5#161: listed live keys are edited from the app",
+   "recommendation": "Treat the footer as the wording until live-key editing ships, and give the wording that replaces it",
+   "weight": "low"
+  },
+  {
+   "what": "What a failed first-unlink fsync does to an app apply",
+   "a": "138b/20.5#38 and 138b/20.9#75: publish the undo record again, roll back, reply ratify_commit_failed",
+   "b": "138b/20.17.4#7 and 138b/20.17.6#25: a bound apply only ever retries forward. The erratum governs, and the chapter limits the rollback path to unbound commits",
+   "recommendation": "Confirm that ratify_commit_failed can now come only from an unbound commit, or give the case where an app request sees it",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether the working answers of the last erratum are settled",
+   "a": "138b/20.17.8#6: the orchestrator's answers 'are not an approval'",
+   "b": "138b/20#2 and 138b/20.17#2: the operator approved the erratum whole on 2026-12-18; the body (138b/20.17.5#33, 138b/20.17.3#30) uses the answers as rules",
+   "recommendation": "Ask the operator to confirm refuse-at-start, the one lost notice and the pruning policy when approving this chapter",
+   "weight": "medium"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "SET-35",
+   "gate": "A plain live key (theme.name, retrieval ranges) can be changed in the app only by a key that holds `ratify`, given at a terminal",
+   "why": "The operator can change the same key by editing the file with no ratification; the source says so itself (138b/20.8#5)",
+   "boundary_considered": "Ratification: these keys are not ratified. Input that is not the operator's: the paired key already identifies the window",
+   "recommendation": "Let plain live transitions run under a grant given at local pairing, through the same preview, apply and one writer. Reopens OD-A9-3, so it is the operator's call",
+   "sources": [
+    "138b/20.8#5",
+    "138b/20.5#160",
+    "138b/20.12#5"
+   ]
+  },
+  {
+   "rule": "SET-36",
+   "gate": "Refusals that send the operator to a terminal: history.enabled = true, mcp.session_hooks = true, mcp.allow_remote = true, workspace.name, workspace.untrusted_paths, agents.forbidden, rag.engine, budget.mission_budget_usd",
+   "why": "No reason is given for most of them, and the operator may make the same edit in the file",
+   "boundary_considered": "mcp.allow_remote may guard what leaves the machine and workspace.untrusted_paths guards taint: keep those two. History, session hooks, the workspace name, the engine and the budget guard no kept boundary that the sources name",
+   "recommendation": "Make them Red edits, or add the reason each must stay at a terminal",
+   "sources": [
+    "138b/20.5#182",
+    "138b/20.5#183",
+    "138b/20.5#196",
+    "138b/20.5#205",
+    "138b/20.3#11"
+   ]
+  },
+  {
+   "rule": "SET-31",
+   "gate": "Any live key the inventory does not name for editing is refused until a spec names it",
+   "why": "It blocks an edit the operator directs and could make in the file",
+   "boundary_considered": "A new key could widen reach, so failing closed has some value; Red would show that without refusing",
+   "recommendation": "Default an unnamed live key to Red and editable when its type is known, and keep `shown` for untyped keys",
+   "sources": [
+    "138b/20.5#18",
+    "138b/20.5#206"
+   ]
+  },
+  {
+   "rule": "SET-25",
+   "gate": "The 500 ms guard and no default focus on a Red Apply",
+   "why": "It is a delay on the operator's own click; the source calls it a confirmation",
+   "boundary_considered": "Ratification: a guard against a mistaken click on a ratified change",
+   "recommendation": "Keep it for ratified keys and governed files; drop it for Red transitions of live keys",
+   "sources": [
+    "138b/19.9#6"
+   ]
+  },
+  {
+   "rule": "SET-57",
+   "gate": "The operator's own connector names, addresses and paths are withheld from the operator's own window unless the key holds `private`",
+   "why": "The window is the operator's, and any process with that reach can read the file (138b/20.8#19)",
+   "boundary_considered": "Spread of credentials: these are not credentials. What leaves the machine: the window is local. It matters for a key paired by code, which holds `read` only",
+   "recommendation": "Keep it for keys paired by code; consider showing names to a key paired at a terminal",
+   "sources": [
+    "138b/20.2#20",
+    "138b/20.2#30",
+    "138b/20.8#17"
+   ]
+  },
+  {
+   "rule": "SET-58",
+   "gate": "The app and the bridge refuse every setting preview against a daemon that lacks ratify_preview.projected",
+   "why": "It blocks edits that work today against such a daemon",
+   "boundary_considered": "Spread of credentials: an unprojected diff can carry an unrecognised secret from the same block, so there is a real reason",
+   "recommendation": "Keep. Recorded only because it blocks work the operator directs",
+   "sources": [
+    "138b/20.2#49",
+    "138b/20.2#50"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "How does a key with `ratify` but not `private` name a target such as connectors.<name>.x, when the read gives only an ordinal and the preview takes a dotted key?",
+   "sources": [
+    "138b/20.2#30",
+    "138b/20.2#35",
+    "138b/20.16#9"
+   ]
+  },
+  {
+   "question": "Which live keys does the later erratum (E3) name? Its text is not in the sources, and the rest of the live keys stay `shown` until it exists.",
+   "sources": [
+    "138b/20.5#206",
+    "138b/20.15#11"
+   ]
+  },
+  {
+   "question": "Which are the 'named Red keys' of [research]? The table points at a row of an earlier table that is not in the sources.",
+   "sources": [
+    "138b/20.5#200"
+   ]
+  },
+  {
+   "question": "Which keys are on the `personal` list? The text extends a list it calls '§20.2's list', and that list is not given.",
+   "sources": [
+    "138b/20.2#32"
+   ]
+  },
+  {
+   "question": "Who pushes the ratify/<preview_id> branch and opens the draft pull request? The decision (OD-A8-1) is referred to but not in the sources.",
+   "sources": [
+    "138b/19.9#10",
+    "138b/20.7#9"
+   ]
+  },
+  {
+   "question": "Which commits are unbound? Every apply from the app has a request, and no source names a caller that commits without one.",
+   "sources": [
+    "138b/20.17.4#3",
+    "138b/20.17.3#10"
+   ]
+  },
+  {
+   "question": "What does a bound apply reply when its forward cleanup keeps failing, and after how many tries? ratify_indeterminate is implied but not stated.",
+   "sources": [
+    "138b/20.17.4#7",
+    "138b/20.17.6#25"
+   ]
+  },
+  {
+   "question": "Should the remedy's deferral to a running daemon now be removed? It was to be kept only until the one-writer slice merged, then removed with a test. The code for that slice is present.",
+   "sources": [
+    "138b/20.17.7#2",
+    "138b/20.17.7#3",
+    "138b/20.17.7#4",
+    "138b/20.17.8#8"
+   ]
+  },
+  {
+   "question": "Which pruning policy does the operator choose for receipts? The code uses the working answer.",
+   "sources": [
+    "138b/20.17.8#4",
+    "138b/20.17.8#11"
+   ]
+  },
+  {
+   "question": "Which live keys take effect at once and which only at the next start? The inventory's takes_effect is left to what the code does.",
+   "sources": [
+    "138b/20.13#2"
+   ]
+  },
+  {
+   "question": "Do older readers of ratified.lock ignore the validator_migration entry?",
+   "sources": [
+    "138b/20.13#8"
+   ]
+  },
+  {
+   "question": "What is the size limit past which the ledger's window counts become `unavailable`?",
+   "sources": [
+    "138b/20.13#5"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "138b/19.16"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20#1",
+    "138b/20#3",
+    "138b/20#4",
+    "138b/20#5",
+    "138b/20#6",
+    "138b/20#7",
+    "138b/20#8",
+    "138b/20#9",
+    "138b/20#10",
+    "138b/20#11",
+    "138b/20#12",
+    "138b/20#13",
+    "138b/20#14",
+    "138b/20#15",
+    "138b/20#17",
+    "138b/20#24",
+    "138b/20#25",
+    "138b/20#26",
+    "138b/20#27",
+    "138b/20#28"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.1#8"
+   ],
+   "why": "superseded by 138b/20.5#161"
+  },
+  {
+   "ids": [
+    "138b/20.1#23"
+   ],
+   "why": "superseded by 138b/20.6#9"
+  },
+  {
+   "ids": [
+    "138b/20.1#32"
+   ],
+   "why": "belongs to app-boundary-and-grants"
+  },
+  {
+   "ids": [
+    "138b/20.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/20.3#1",
+    "138b/20.3#2",
+    "138b/20.3#3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/20.5#65"
+   ],
+   "why": "superseded by 138b/20.17.1#57"
+  },
+  {
+   "ids": [
+    "138b/20.5#66"
+   ],
+   "why": "superseded by 138b/20.17.1#60"
+  },
+  {
+   "ids": [
+    "138b/20.5#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.6#1",
+    "138b/20.6#2",
+    "138b/20.6#8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.7#2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.8#1",
+    "138b/20.8#2",
+    "138b/20.8#12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.9#1",
+    "138b/20.9#66",
+    "138b/20.9#122",
+    "138b/20.9#129"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/20.12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.13"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.15"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/20.16"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.17#9"
+   ],
+   "why": "superseded by 138b/20.17#10"
+  },
+  {
+   "ids": [
+    "138b/20.17"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/20.17.1#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.17.2#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.17.3#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.17.6#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "138b/20.17.7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "138b/20.17.8"
+   ],
+   "why": "record"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": []
+}
