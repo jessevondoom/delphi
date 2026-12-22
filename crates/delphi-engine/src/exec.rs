@@ -514,6 +514,115 @@ pub struct ExecEnv {
     investigating: Arc<Mutex<HashSet<String>>>,
     /// The home's record of unsandboxed launches: written before a command runs outside the sandbox, its group right after (`specs/058` §28).
     taint: std::sync::OnceLock<Arc<crate::taint::Taint>>,
+    /// Test hook: changes the launch profile after it is built, to show what dispatch does with an incomplete or broken one.
+    #[cfg(test)]
+    pub(crate) profile_hook: Mutex<Option<ProfileHook>>,
+    /// Test hook: replaces a 6a launcher once it is built, to show what a launch does when its profile fails to apply.
+    #[cfg(test)]
+    pub(crate) kernel_hook: Mutex<Option<KernelHook>>,
+    /// Test only: every launch's sandbox setup is skipped, as when a sandbox tool on disk could not be set up.
+    #[cfg(test)]
+    pub(crate) skip_setup: std::sync::atomic::AtomicBool,
+    /// Test only: how many worktree launches were attempted (every path to a launch goes through `run_cmd`), so a retry shows.
+    #[cfg(test)]
+    pub(crate) launches: std::sync::atomic::AtomicUsize,
+    /// Test only: how many of those launches spawned a process (counted once the run returned an outcome, which it does only after a
+    /// successful `spawn`).
+    #[cfg(test)]
+    pub(crate) spawned: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(test)]
+pub(crate) type ProfileHook = Box<dyn Fn(&mut SandboxSpec) + Send>;
+/// Test only: given the line, the launcher to use in place of the one built.
+#[cfg(test)]
+pub(crate) type KernelHook = Box<dyn Fn(&str) -> std::process::Command + Send>;
+
+/// Which part of rule 6 (`specs/126` §19, §21) decided a `shell` line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Boundary {
+    /// 6a: the launch profile denies every protected path with the network off; the kernel is SafeShell's boundary.
+    Kernel,
+    /// 6b (§21): not 6a, so no line is SafeShell; it asks before it launches.
+    NotKernel,
+    /// Not 6a, but the operator's own allow rule matched the line as written: it runs as written, as on `main`.
+    AllowRule,
+}
+
+impl Boundary {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Boundary::Kernel => "6a",
+            Boundary::NotKernel => "6b",
+            Boundary::AllowRule => "6b-allow-rule",
+        }
+    }
+}
+
+/// The recorded result of setting up one launch's sandbox (`specs/126` §21 item 4). 6a is decided from this alone, never from which
+/// tools are on disk: only `Ready` carries a launcher, so a launch with no result, or any other result, is not 6a.
+#[derive(Debug)]
+pub enum Setup6a {
+    /// No sandbox for this launch: switched off, none on this machine, or its setup was skipped.
+    NoSandbox,
+    /// The profile was built but does not qualify for 6a (§19, §20.3); says why.
+    NotQualified(String),
+    /// The profile or its launcher could not be built; says why.
+    Failed(String),
+    /// The launcher, built from a profile that qualifies. It applies the profile and only then executes the line; if the profile cannot
+    /// be applied it exits without running anything.
+    Ready(Box<std::process::Command>),
+}
+
+impl Setup6a {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Setup6a::NoSandbox => "no-sandbox",
+            Setup6a::NotQualified(_) => "not-qualified",
+            Setup6a::Failed(_) => "failed",
+            Setup6a::Ready(_) => "ready",
+        }
+    }
+
+    pub fn why(&self) -> Option<&str> {
+        match self {
+            Setup6a::NotQualified(w) | Setup6a::Failed(w) => Some(w),
+            _ => None,
+        }
+    }
+}
+
+/// What dispatch does with a `shell` line on a build worktree (`specs/061` §4, `specs/126` §19 and §21).
+#[derive(Debug)]
+pub enum ShellPlan {
+    Refused(String),
+    /// 6a: no card; the launcher of this launch's `Ready` setup.
+    Kernel(Box<std::process::Command>),
+    /// An operator allow rule: no card; runs `bash -c` as on `main`.
+    Allowed(&'static str),
+    /// Not 6a, and Hard: a Red card.
+    Hard(String),
+    /// Not 6a (§21): asks as `UnsandboxedExec` whatever its class (`safe`: the class was SafeShell's); on approval runs `bash -c` as on
+    /// `main` (under the sandbox when there is one). Says why.
+    Ask { safe: bool, why: String },
+}
+
+impl ShellPlan {
+    pub fn boundary(&self) -> Boundary {
+        match self {
+            ShellPlan::Kernel(_) => Boundary::Kernel,
+            ShellPlan::Allowed(_) => Boundary::AllowRule,
+            _ => Boundary::NotKernel,
+        }
+    }
+}
+
+/// How a planned `shell` line is started.
+pub enum Launch {
+    /// 6a: the launcher of the `Ready` setup, nothing else.
+    Kernel(Box<std::process::Command>),
+    /// `bash -c <line>`, as `run` starts any command.
+    Shell(Vec<String>),
 }
 
 /// An investigation copy and its scratch space, for as long as its span runs. Dropping it deletes both, however the span ended
@@ -540,7 +649,7 @@ const INVESTIGATION_DENY: [&str; 7] = ["git push*", "git fetch*", "git pull*", "
 impl ExecEnv {
     /// `ws_dir` is the workspace home; worktrees live in `<ws>/worktrees`, scratch space in `<ws>/scratch`.
     pub fn new(ws_dir: &Path, cfg: ExecConfig, sandbox: Option<Sandbox>) -> ExecEnv {
-        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default() }
+        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] kernel_hook: Mutex::new(None), #[cfg(test)] skip_setup: Default::default(), #[cfg(test)] launches: Default::default(), #[cfg(test)] spawned: Default::default() }
     }
 
     /// Give this environment the home's taint (once): a command it runs outside the sandbox then records it first.
@@ -667,6 +776,10 @@ impl ExecEnv {
 
     /// The sandbox commands will actually use, per the configured mode.
     pub fn active_sandbox(&self) -> Option<&Sandbox> {
+        #[cfg(test)]
+        if self.skip_setup.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
         match self.cfg.sandbox {
             SandboxMode::Off => None,
             SandboxMode::Prefer | SandboxMode::Required => self.sandbox.as_ref(),
@@ -828,17 +941,116 @@ impl ExecEnv {
         }
         spec.env.entry("CARGO_TARGET_DIR".into()).or_insert_with(|| scratch.join("target").display().to_string());
         spec.env.insert(delphi_core::registry_lock::SEAT_MARKER.into(), "1".into());
-        // The governed globs (`specs/126` §16) are never writable from a command, whatever else the spec allows. No card, no prompt:
-        // the OS refuses, and `render` says the route is `propose_spec`. The zones sit beside `scratch` in the workspace directory.
-        if let Some(ws) = self.scratch_root.parent() {
-            for zone in [ws.join("team"), ws.join("local")] {
-                spec.deny_write.push(delphi_sandbox::DenyWrite::Subpath(zone.join("specs")));
-                spec.deny_write.push(delphi_sandbox::DenyWrite::NamedDirUnder { root: zone.join("missions"), name: "specs".into() });
-            }
+        // The protected paths (`specs/126` §16 and §19: the governed globs and the trust-root state) are never writable from a command,
+        // whatever else the spec allows. No card, no prompt: the OS refuses, and `render` says the route is `propose_spec`.
+        spec.deny_write.extend(self.protected_inventory());
+        #[cfg(test)]
+        if let Some(hook) = self.profile_hook.lock().unwrap().as_ref() {
+            hook(&mut spec);
         }
         Ok(spec)
     }
 
+    /// The protected-path inventory a 6a profile must deny (`specs/126` §19, 6a). A3-E1-S1's inventory does not exist yet; until it
+    /// does this is the governed globs of §16 in both zones and the trust-root state that exists on `main`: the workspace's
+    /// `local/ratified.lock` and `local/ratified/`, and the home's `operator/ratified.lock` and `operator/ratified/`. The approval store,
+    /// `approvals/**`, the legacy pin and the ratified ref (rule 1 (a)) have no paths until A2-S4.
+    pub fn protected_inventory(&self) -> Vec<delphi_sandbox::DenyWrite> {
+        use delphi_sandbox::DenyWrite;
+        let Some(ws) = self.scratch_root.parent() else { return vec![] };
+        let mut v = Vec::new();
+        for zone in [ws.join("team"), ws.join("local")] {
+            v.push(DenyWrite::Subpath(zone.join("specs")));
+            v.push(DenyWrite::NamedDirUnder { root: zone.join("missions"), name: "specs".into() });
+        }
+        v.push(DenyWrite::Subpath(ws.join("local/ratified.lock")));
+        v.push(DenyWrite::Subpath(ws.join("local/ratified")));
+        if let Some(home) = self.home_dir() {
+            v.push(DenyWrite::Subpath(home.join("operator/ratified.lock")));
+            v.push(DenyWrite::Subpath(home.join("operator/ratified")));
+        }
+        v
+    }
+
+    /// The home: the directory that holds `workspaces/<name>`, where the operator's trust-root state lives. `None` when this workspace
+    /// is not laid out that way, and then no launch is 6a (the inventory would lack the home's entries).
+    fn home_dir(&self) -> Option<PathBuf> {
+        let ws = self.scratch_root.parent()?;
+        ws.parent().filter(|p| p.file_name().is_some_and(|n| n == "workspaces")).and_then(Path::parent).map(Path::to_path_buf)
+    }
+
+    /// Rule 6a: why this launch's profile does not qualify, or `None` when it does. It qualifies when the backend is one whose profile
+    /// is proven to refuse new names for governed files (`PROVEN_6A`, AC-A3-E4-3 in CI), the network is off, the profile carries a deny
+    /// entry for every entry of the inventory, and the governed files and every directory above them and above the worktree pass
+    /// §20.3's ownership check.
+    pub fn not_6a(&self, wt: &Path, spec: &SandboxSpec) -> Option<String> {
+        let Some(sb) = self.active_sandbox() else { return Some("there is no sandbox".into()) };
+        if !PROVEN_6A.contains(&(sb.mode(), PROFILE_6A)) {
+            return Some(format!("{} has not passed AC-A3-E4-3 on profile {PROFILE_6A}", sb.mode().name()));
+        }
+        if spec.network != Network::Off {
+            return Some("the profile's network is not off".into());
+        }
+        if self.home_dir().is_none() {
+            return Some("the home that holds the operator's trust-root state cannot be found, so the inventory is incomplete".into());
+        }
+        let inventory = self.protected_inventory();
+        if inventory.is_empty() {
+            return Some("the protected-path inventory is empty".into());
+        }
+        if let Some(e) = inventory.iter().find(|e| !spec.deny_write.contains(e)) {
+            return Some(format!("the profile has no deny entry for {e:?}"));
+        }
+        governed_owners_ok(&inventory, wt).err()
+    }
+
+    /// Set up this launch's sandbox for 6a and return the result (`specs/126` §21 item 4): the profile is built and checked, then its
+    /// launcher is built from exactly that profile. The caller records the result and decides 6a from it alone.
+    pub fn setup_6a(&self, wt: &Worktree, line: &str) -> Setup6a {
+        let Some(sb) = self.active_sandbox() else { return Setup6a::NoSandbox };
+        let spec = match self.spec(&wt.path, &self.scratch_for(&wt.key)) {
+            Ok(s) => s,
+            Err(e) => return Setup6a::Failed(e.to_string()),
+        };
+        if let Some(why) = self.not_6a(&wt.path, &spec) {
+            return Setup6a::NotQualified(why);
+        }
+        match sb.command(&spec, Self::shell_program(), ["-c", line]) {
+            Ok(cmd) => {
+                #[cfg(test)]
+                if let Some(hook) = self.kernel_hook.lock().unwrap().as_ref() {
+                    return Setup6a::Ready(Box::new(hook(line)));
+                }
+                Setup6a::Ready(Box::new(cmd))
+            }
+            Err(e) => Setup6a::Failed(e.to_string()),
+        }
+    }
+
+    /// Decide a `shell` line for a build worktree from this launch's setup result (`specs/126` §19, §21): 6a only on a `Ready` setup.
+    /// Otherwise no line is SafeShell: a Hard line gets the Red card, an operator allow rule runs the line as written (as on `main`), and
+    /// every other line asks as `UnsandboxedExec`, whatever its class.
+    pub fn shell_plan(&self, wt: &Worktree, line: &str, setup: Setup6a) -> ShellPlan {
+        if let Some(why) = self.denied_line(line) {
+            return ShellPlan::Refused(why);
+        }
+        let not_6a = match setup {
+            Setup6a::Ready(cmd) => return ShellPlan::Kernel(cmd),
+            Setup6a::NoSandbox => "there is no sandbox for this launch".to_string(),
+            Setup6a::NotQualified(why) => format!("the sandbox does not qualify for 6a ({why})"),
+            Setup6a::Failed(why) => format!("the sandbox setup failed ({why})"),
+        };
+        let root = Some(wt.path.as_path());
+        let danger = crate::shellsafe::classify(line, root, &self.cfg.hard);
+        if let crate::shellsafe::Danger::Hard(why) = danger {
+            return ShellPlan::Hard(why);
+        }
+        // Only the operator's own allow rules run a line as written. The built-in read-only list is a class, not an approval.
+        if let Verdict::Allowed(why @ "allow rule") = self.verdict_line_at(line, root) {
+            return ShellPlan::Allowed(why);
+        }
+        ShellPlan::Ask { safe: danger == crate::shellsafe::Danger::Safe, why: format!("{not_6a}, so no line is SafeShell (`specs/126` §21)") }
+    }
     /// The shell a `shell` call runs: bash when there is one, else `sh`.
     pub fn shell_program() -> &'static str {
         ["/bin/bash", "/usr/bin/bash", "/usr/local/bin/bash", "/opt/homebrew/bin/bash"].into_iter().find(|p| Path::new(p).exists()).unwrap_or("/bin/sh")
@@ -890,7 +1102,7 @@ impl ExecEnv {
         self.can_run()?;
         let scratch = self.scratch_for(&wt.key);
         let sandbox = self.active_sandbox();
-        let mut cmd = match sandbox {
+        let cmd = match sandbox {
             Some(sb) => {
                 let spec = self.spec(&wt.path, &scratch)?;
                 sb.command(&spec, &argv[0], &argv[1..]).map_err(|e| ExecError::Io(e.to_string()))?
@@ -901,21 +1113,184 @@ impl ExecEnv {
                 plain_command(limits, &self.plain_env(&wt.path, &scratch), &argv[0], &argv[1..])
             }
         };
+        self.run_cmd(wt, cmd, sandbox.is_some(), &argv[0], timeout)
+    }
+
+    /// Run a planned `shell` line (`specs/126` §19, §21). Blocking. A launch that fails, is denied or times out is never retried, in
+    /// the sandbox or out of it: the error is the result.
+    pub fn run_launch(&self, wt: &Worktree, launch: Launch, timeout: Option<Duration>) -> Result<CommandReport, ExecError> {
+        self.can_run()?;
+        match launch {
+            Launch::Kernel(cmd) => self.run_cmd(wt, *cmd, true, Self::shell_program(), timeout),
+            Launch::Shell(argv) => self.run(wt, &argv, timeout),
+        }
+    }
+
+    fn run_cmd(&self, wt: &Worktree, mut cmd: std::process::Command, sandboxed: bool, program: &str, timeout: Option<Duration>) -> Result<CommandReport, ExecError> {
+        #[cfg(test)]
+        self.launches.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let scratch = self.scratch_for(&wt.key);
         cmd.current_dir(&wt.path);
         // Without the sandbox nothing stops a command writing hooks into the project's .git: watch for it.
-        let guard = sandbox.is_none().then(|| GitGuard::snapshot(&wt.git_internals()));
+        let guard = (!sandboxed).then(|| GitGuard::snapshot(&wt.git_internals()));
         let before = snapshot(&wt.path);
         let started = std::time::Instant::now();
         let opts = RunOptions { timeout: timeout.unwrap_or(self.cfg.timeout).min(self.cfg.timeout), max_output_bytes: self.cfg.max_output_bytes, quota: vec![(scratch.clone(), self.cfg.scratch_quota_bytes)], kill_over_quota: false };
-        let outcome = if sandbox.is_none() {
-            self.run_recorded(&format!("[exec] sandbox is off: `{}` ran outside it", argv[0]), cmd, &opts, &format!("`{}`", argv[0]))?
+        let outcome = if !sandboxed {
+            self.run_recorded(&format!("[exec] sandbox is off: `{}` ran outside it", program), cmd, &opts, &format!("`{}`", program))?
         } else {
-            run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start `{}`: {}", argv[0], e)))?
+            run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start `{}`: {}", program, e)))?
         };
+        // An outcome means the child was spawned (both paths return an error when `spawn` fails).
+        #[cfg(test)]
+        self.spawned.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let tampered = guard.map(|g| g.restore()).unwrap_or_default();
         let after = snapshot(&wt.path);
-        Ok(CommandReport { outcome, sandboxed: sandbox.is_some(), tampered, changed: changed(&before, &after), elapsed: started.elapsed() })
+        Ok(CommandReport { outcome, sandboxed, tampered, changed: changed(&before, &after), elapsed: started.elapsed() })
     }
+}
+
+/// The profile version the dispatcher applies for 6a. Change it whenever `spec()` or the backend's profile changes; AC-A3-E4-3 then
+/// has to pass again on the new version before it is added to [`PROVEN_6A`].
+pub const PROFILE_6A: &str = "126-a3-e4/1";
+
+/// Backends and profile versions on which AC-A3-E4-3 (`sandbox_refuses_governed_links`) passes in CI: the profile refuses `link()`
+/// from a governed file into every writable root and `rename()` of a governed file out of its place (`specs/126` §20.3).
+/// Each entry names the revision it was proven on, written out: bumping [`PROFILE_6A`] takes 6a away until a new entry is added.
+pub const PROVEN_6A: &[(delphi_sandbox::Mode, &str)] = &[(delphi_sandbox::Mode::SandboxExec, "126-a3-e4/1")];
+
+/// `specs/126` §20.3: every governed file and directory, every directory above them from `/`, and every directory above the worktree,
+/// is owned by the operator's user or by root with no group or other write (a root-owned sticky directory such as `/tmp` passes), and
+/// no governed file has more than one link. Otherwise 6a does not qualify for this launch. A place that cannot be read fails.
+pub fn governed_owners_ok(inventory: &[delphi_sandbox::DenyWrite], wt: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: `geteuid` has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    let check = |p: &Path, m: &std::fs::Metadata| -> Result<(), String> {
+        let uid = test_owner(p).unwrap_or(m.uid());
+        if uid != me && uid != 0 {
+            return Err(format!("`{}` is owned by another user", p.display()));
+        }
+        if m.file_type().is_symlink() {
+            return Ok(());
+        }
+        let sticky_root = uid == 0 && m.is_dir() && m.mode() & 0o1000 != 0;
+        if m.mode() & 0o022 != 0 && !sticky_root {
+            return Err(format!("`{}` has group or other write", p.display()));
+        }
+        if m.is_file() && m.nlink() > 1 {
+            return Err(format!("`{}` has {} links", p.display(), m.nlink()));
+        }
+        Ok(())
+    };
+    // Every component from `/`, each link resolved hop by hop (its target walked from where it points), so every directory the
+    // resolution passes through is checked. A component that does not exist yet ends the walk; any other error fails.
+    let ancestors = |p: &Path| -> Result<(), String> {
+        // Only a component that is not there yet moves the walk up; any other error fails the check.
+        let mut existing = p.to_path_buf();
+        loop {
+            match std::fs::symlink_metadata(&existing) {
+                Ok(_) => break,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => match existing.parent() {
+                    Some(up) => existing = up.to_path_buf(),
+                    None => return Ok(()),
+                },
+                Err(e) => return Err(format!("`{}`: {e}", existing.display())),
+            }
+        }
+        resolve_hops(&existing, &check).map(|_| ())
+    };
+    fn walk(p: &Path, governed: bool, name: Option<&str>, check: &dyn Fn(&Path, &std::fs::Metadata) -> Result<(), String>) -> Result<(), String> {
+        let m = match std::fs::symlink_metadata(p) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(format!("`{}`: {e}", p.display())),
+        };
+        // The profile denies by name: a link in a governed place, or anywhere a governed directory may be found, leads to a tree the
+        // deny entries do not name. It is not followed; it fails the check.
+        if m.file_type().is_symlink() {
+            return Err(format!("`{}` is a symbolic link in a governed place", p.display()));
+        }
+        if governed || m.is_dir() {
+            check(p, &m)?;
+        }
+        if m.is_dir() {
+            for e in std::fs::read_dir(p).map_err(|e| format!("`{}`: {e}", p.display()))? {
+                let e = e.map_err(|e| format!("`{}`: {e}", p.display()))?;
+                let inside = governed || name.is_some_and(|n| e.file_name() == n);
+                walk(&e.path(), inside, name, check)?;
+            }
+        }
+        Ok(())
+    }
+    // The worktree itself must be there and pass, with every component above it: it is where the line runs. Its own walk does not
+    // move up past a missing component (one that vanished after an earlier look included): "not found" fails like any other error.
+    resolve_hops(wt, &check).map_err(|e| format!("the worktree: {e}"))?;
+    for e in inventory {
+        match e {
+            delphi_sandbox::DenyWrite::Subpath(p) => {
+                ancestors(p)?;
+                walk(p, true, None, &check)?;
+            }
+            delphi_sandbox::DenyWrite::NamedDirUnder { root, name } => {
+                ancestors(root)?;
+                walk(root, false, Some(name), &check)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Tests cannot make a file another user owns: a test may name paths whose owner is treated as another user (uid 1 below them).
+#[cfg(test)]
+pub(crate) static TEST_FOREIGN_OWNED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+#[cfg(test)]
+fn test_owner(p: &Path) -> Option<u32> {
+    let real = std::fs::canonicalize(p).ok();
+    TEST_FOREIGN_OWNED.lock().unwrap().iter().any(|r| p == r || real.as_deref() == Some(r.as_path())).then_some(u32::MAX - 1)
+}
+#[cfg(not(test))]
+fn test_owner(_: &Path) -> Option<u32> {
+    None
+}
+
+/// Resolve `p` component by component as the kernel does, calling `check` on every component reached (a link with its own
+/// metadata, then each component of its target from where it points), and return the real path. Errors fail; more than 40 links fail.
+fn resolve_hops(p: &Path, check: &dyn Fn(&Path, &std::fs::Metadata) -> Result<(), String>) -> Result<PathBuf, String> {
+    fn go(p: &Path, depth: usize, check: &dyn Fn(&Path, &std::fs::Metadata) -> Result<(), String>) -> Result<PathBuf, String> {
+        if depth > 40 {
+            return Err(format!("`{}` has too many levels of links", p.display()));
+        }
+        if !p.is_absolute() {
+            return Err(format!("`{}` is not an absolute path", p.display()));
+        }
+        let mut cur = PathBuf::from("/");
+        let root = std::fs::symlink_metadata(&cur).map_err(|e| format!("`/`: {e}"))?;
+        check(&cur, &root)?;
+        for c in p.components() {
+            match c {
+                std::path::Component::RootDir | std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    cur.pop();
+                }
+                std::path::Component::Normal(n) => {
+                    let next = cur.join(n);
+                    let m = std::fs::symlink_metadata(&next).map_err(|e| format!("`{}`: {e}", next.display()))?;
+                    check(&next, &m)?;
+                    if m.file_type().is_symlink() {
+                        let t = std::fs::read_link(&next).map_err(|e| format!("`{}`: {e}", next.display()))?;
+                        let joined = if t.is_absolute() { t } else { cur.join(t) };
+                        cur = go(&joined, depth + 1, check)?;
+                    } else {
+                        cur = next;
+                    }
+                }
+                std::path::Component::Prefix(_) => return Err(format!("`{}` is not a plain path", p.display())),
+            }
+        }
+        Ok(cur)
+    }
+    go(p, 0, check)
 }
 
 /// What the model sees: the exit status and the output, tails kept when long.
@@ -1322,5 +1697,62 @@ pub(crate) mod tests {
         // An ordinary command leaves the guard silent.
         let r = f.env.run(&wt, &argv(&["/bin/sh", "-c", "echo fine > ok.txt"]), None).unwrap();
         assert!(r.tampered.is_empty() && r.outcome.success());
+    }
+
+    /// `specs/126` §19 and §20.3 (t_0173 P1): a workspace that is not `<home>/workspaces/<name>` has no home to take the operator's
+    /// trust-root entries from, so its inventory would be incomplete: no launch is 6a there, whatever the backend.
+    #[test]
+    fn six_a_fails_closed_when_the_home_cannot_be_found() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path().join("not-a-workspaces-dir/w");
+        fs::create_dir_all(&ws).unwrap();
+        let env = ExecEnv::new(&ws, ExecConfig { sandbox: SandboxMode::Required, ..ExecConfig::default() }, Sandbox::detect().ok());
+        assert!(env.home_dir().is_none());
+        let inventory = env.protected_inventory();
+        assert!(!inventory.iter().any(|e| matches!(e, delphi_sandbox::DenyWrite::Subpath(p) if p.ends_with("operator/ratified.lock"))), "no home, no operator entries");
+        let mut spec = SandboxSpec::new();
+        spec.network = Network::Off;
+        spec.deny_write.extend(inventory);
+        let why = env.not_6a(&ws, &spec).expect("never 6a");
+        if env.active_sandbox().is_some_and(|s| PROVEN_6A.contains(&(s.mode(), PROFILE_6A))) {
+            assert!(why.contains("home"), "the missing home is why: {why}");
+        }
+        // The same layout under `workspaces/` has a home.
+        let home = t.path().join("home");
+        fs::create_dir_all(home.join("workspaces/w")).unwrap();
+        let env = ExecEnv::new(&home.join("workspaces/w"), ExecConfig::default(), None);
+        assert_eq!(env.home_dir(), Some(home.clone()));
+    }
+
+    /// `specs/126` §20.3 (t_0173 P1): in the ownership check's walk above a governed path, only a component that does not exist moves the
+    /// walk up; any other error (here a directory the check cannot search) fails it, rather than passing on the ancestor it could read.
+    #[test]
+    fn the_ownership_walk_fails_on_an_error_other_than_not_found() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: `geteuid` has no preconditions.
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("SKIPPED: root can search a directory with mode 000");
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(t.path()).unwrap();
+        let wt = root.join("wt");
+        fs::create_dir_all(&wt).unwrap();
+        let locked = root.join("locked");
+        fs::create_dir_all(locked.join("ws/team/specs")).unwrap();
+        let entry = vec![delphi_sandbox::DenyWrite::Subpath(locked.join("ws/team/specs"))];
+        let open = governed_owners_ok(&entry, &wt);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let shut = governed_owners_ok(&entry, &wt);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        // The control: the same tree passes (or fails for a reason above `root`, outside this test) when it can be read.
+        if let Err(e) = &open {
+            assert!(!e.contains("locked"), "the readable tree passes its own check: {e}");
+        }
+        let e = shut.expect_err("an unsearchable ancestor fails the check");
+        assert!(e.contains("locked") && !e.contains("No such file"), "{e}");
+        // The worktree's own walk does not move up past a missing component: a worktree that is not there fails.
+        let gone = governed_owners_ok(&[], &locked.join("missing")).expect_err("a missing worktree fails");
+        assert!(gone.contains("the worktree") && gone.contains("missing"), "{gone}");
     }
 }

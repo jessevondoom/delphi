@@ -3847,7 +3847,7 @@ impl Engine {
                 sc.m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": "run_command output"}))).await?;
             }
         }
-        self.finish_command(sc, call_id, "run_command", &place, &argv, &argv.join(" "), args).await
+        self.finish_command(sc, call_id, "run_command", &place, &argv, &argv.join(" "), args, None).await
     }
 
     /// `shell` (`specs/061`): a command line through `bash -c`, judged as a whole. The gates are `run_command`'s; the
@@ -3899,6 +3899,64 @@ impl Engine {
                 }
             }
         }
+        // A build worktree is decided by rule 6 of `specs/126` (§19, §21): 6a when this launch's sandbox setup is `Ready` (its profile
+        // denies every protected path with the network off, and the kernel is the boundary); otherwise no line is SafeShell and every line
+        // asks before it launches. An investigation always runs in its own sandboxed copy (`specs/116` §8.1) and keeps the verdict it had.
+        let Place::Build(wt) = &place else {
+            return self.exec_shell_investigation(sc, call_id, args, &place, &line).await;
+        };
+        // §21 item 4: 6a is decided from this launch's own setup result, recorded before the decision. No result is not 6a.
+        let setup = if self.exec.denied_line(&line).is_some() { exec::Setup6a::NoSandbox } else { self.exec.setup_6a(wt, &line) };
+        sc.m.append(sc.ev("shell.setup", json!({"action_id": call_id, "result": setup.label(), "why": setup.why()}))).await?;
+        let plan = self.exec.shell_plan(wt, &line, setup);
+        let boundary = plan.boundary().as_str();
+        let shown: String = line.chars().take(200).collect();
+        match &plan {
+            exec::ShellPlan::Refused(why) => return Ok(tool_result_error(format!("refused by policy: {}", why))),
+            exec::ShellPlan::Kernel(_) | exec::ShellPlan::Allowed(_) => {}
+            exec::ShellPlan::Hard(why) => {
+                let payload = json!({"tool": "shell", "command": line, "cwd": cwd, "sandboxed": boxed, "danger": "hard", "why": why, "boundary": boundary, "timeout_secs": args["timeout_secs"]});
+                let summary = format!("run `{}` {}: {}{}", shown, where_, why, if boxed { "" } else { " (not sandboxed)" });
+                if let Some(denied) = self.ask(sc, ApprovalTier::Red, "shell", "shell", &summary, &payload).await? {
+                    return Ok(denied);
+                }
+            }
+            // §21 item 1: off 6a a line of a SafeShell class is not SafeShell. It asks on the `UnsandboxedExec` card, which a grant may
+            // cover; a grant authorizes running it and never raises the trust of what it reads (the taint check below runs either way).
+            exec::ShellPlan::Ask { safe, why } => {
+                let c = tools::Classified {
+                    tool: "shell".into(),
+                    tier: tools::ToolTier::Amber,
+                    kind: tools::ActionKind::UnsandboxedExec,
+                    summary: format!("run `{}` {}{}", shown, where_, if boxed { "" } else { " (not sandboxed)" }),
+                    payload: json!({"tool": "shell", "command": line, "cwd": cwd, "sandboxed": boxed, "danger": "caution", "class": if *safe { "safe" } else { "caution" }, "why": why, "boundary": boundary, "timeout_secs": args["timeout_secs"]}),
+                    pattern: place.grant_pattern(crate::shellsafe::pattern(&line)),
+                };
+                if let Need::Yes(tier) = self.broker.need(&sc.m.id, &sc.task_id, None, &c) {
+                    if let Some(denied) = self.ask(sc, tier, &c.tool, &c.pattern, &c.summary, &c.payload).await? {
+                        return Ok(denied);
+                    }
+                }
+            }
+        }
+        // What the line reads may be untrusted text (a vendored file): it taints like `read_file`, by `main`'s path rule, on every route
+        // and whether the line was approved, granted or ran under 6a.
+        let hit = crate::shellsafe::words(&line).iter().filter(|a| !a.starts_with('-')).any(|a| self.rules.untrusted(a.trim_start_matches("./")) || self.rules.untrusted(&format!("{}/x", a.trim_start_matches("./").trim_end_matches('/'))));
+        if hit && sc.span.observe_input(delphi_core::provenance::Tier::L0) {
+            sc.m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": "shell output"}))).await?;
+        }
+        let argv = vec![exec::ExecEnv::shell_program().to_string(), "-c".to_string(), line.clone()];
+        let launch = match plan {
+            exec::ShellPlan::Kernel(cmd) => exec::Launch::Kernel(cmd),
+            _ => exec::Launch::Shell(argv.clone()),
+        };
+        self.finish_command(sc, call_id, "shell", &place, &argv, &line, args, Some((launch, boundary))).await
+    }
+
+    /// `shell` in an investigation copy: always the OS sandbox (`specs/116` §8.1), with the verdict of `specs/061` §4.
+    async fn exec_shell_investigation(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, args: &Value, place: &Place, line: &str) -> Result<tools::ToolResult, EngineError> {
+        let (where_, cwd, boxed) = place.card();
+        let line = line.to_string();
         let verdict = self.exec.verdict_shell(&line, Some(place.path()));
         let shown: String = line.chars().take(200).collect();
         match verdict {
@@ -3934,14 +3992,18 @@ impl Engine {
             sc.m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": "shell output"}))).await?;
         }
         let argv = vec![exec::ExecEnv::shell_program().to_string(), "-c".to_string(), line.clone()];
-        self.finish_command(sc, call_id, "shell", &place, &argv, &line, args).await
+        self.finish_command(sc, call_id, "shell", place, &argv, &line, args, None).await
     }
 
     /// Write-ahead, run, stamp what changed and render: the tail `run_command` and `shell` share.
     #[allow(clippy::too_many_arguments)]
-    async fn finish_command(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, tool: &str, place: &Place, argv: &[String], shown: &str, args: &Value) -> Result<tools::ToolResult, EngineError> {
+    async fn finish_command(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, tool: &str, place: &Place, argv: &[String], shown: &str, args: &Value, launch: Option<(exec::Launch, &str)>) -> Result<tools::ToolResult, EngineError> {
         // Write-ahead: a crash between these two events leaves a command whose outcome is unknown.
-        sc.m.append(sc.ev("action.intent", json!({"action_id": call_id, "tool": tool, "argv": argv}))).await?;
+        let mut intent = json!({"action_id": call_id, "tool": tool, "argv": argv});
+        if let Some((_, boundary)) = &launch {
+            intent["boundary"] = json!(boundary);
+        }
+        sc.m.append(sc.ev("action.intent", intent)).await?;
         // Refuse before anything runs where the write can be predicted (`specs/126` §16, AC-A3-2): an argument or shell line that names a
         // governed path of the team or local zone, or a worktree inside one. What cannot be seen in the text (a `cd ..`, a glob, a program
         // that builds the path itself) is not seen here: a sandboxed command is refused by the OS (`delphi_sandbox::DenyWrite`, see
@@ -3957,7 +4019,12 @@ impl Engine {
         let ran = match place {
             Place::Build(wt) => {
                 let wt2 = wt.clone();
-                tokio::task::spawn_blocking(move || exec.run(&wt2, &argv2, timeout)).await
+                let launch = launch.map(|(l, _)| l);
+                tokio::task::spawn_blocking(move || match launch {
+                    Some(l) => exec.run_launch(&wt2, l, timeout),
+                    None => exec.run(&wt2, &argv2, timeout),
+                })
+                .await
             }
             // Spec 116 §8.1: always the OS sandbox, whatever `[exec] sandbox` says.
             Place::Investigate(inv) => {
@@ -4900,6 +4967,11 @@ mod tests {
     }
 
     /// The testkit project becomes a git repository so a Builder can get a worktree.
+    /// `specs/126` §19, AC-A3-E3-1 to 5 (kept in their own file).
+    mod safeshell_boundary {
+        include!("safeshell_boundary_tests.rs");
+    }
+
     fn git_project(f: &Fx) {
         crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
     }
@@ -5213,7 +5285,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn shell_auto_runs_safe_lines_without_a_card_and_still_asks_for_the_rest() {
+    async fn shell_auto_asks_for_a_safe_line_off_the_sandbox_and_for_the_rest() {
+        // Off 6a no line is SafeShell (`specs/126` §21): with the sandbox off the safe line asks too, as `UnsandboxedExec`.
         let f = builder_fixture(
             vec![Step::tool("c1", "shell", json!({"command": "ls | wc -l"})), Step::tool("c2", "shell", json!({"command": "touch made.txt"})), Step::text("done")],
             |c| c.sandbox = crate::exec::SandboxMode::Off,
@@ -5221,19 +5294,26 @@ mod tests {
         f.engine.broker.set_mode(Mode::ShellAuto);
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "builder", BUILD_PROMPT).await }) };
         let card = wait_for_card(&f).await;
-        assert!(card.summary.contains("touch made.txt"), "the safe line ran without a card: {}", card.summary);
+        assert!(card.summary.contains("ls | wc -l"), "{}", card.summary);
+        assert_eq!((card.payload["class"].as_str(), card.payload["boundary"].as_str()), (Some("safe"), Some("6b")), "{}", card.payload);
+        f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+        let card = crate::testkit::pending_card_where(&f, |c| c.summary.contains("touch made.txt")).await.expect("the touch line asks");
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
-        assert_eq!(shell_cards(&f), 1);
+        assert_eq!(shell_cards(&f), 2);
         assert!(!task_dir(&f, 0).join("made.txt").exists());
         assert!(f.model.requests()[1].body["messages"].to_string().contains("exit 0"));
     }
 
     #[tokio::test]
     async fn the_model_sees_what_a_shell_line_printed() {
+        // Off 6a the line asks (`specs/126` §21); once approved it runs through the shell as on `main`.
         let f = builder_fixture(vec![Step::tool("c1", "shell", json!({"command": "echo marker-7731 | tr a-z A-Z"})), Step::text("done")], |c| c.sandbox = crate::exec::SandboxMode::Off);
         f.engine.broker.set_mode(Mode::ShellAuto);
-        assert_eq!(f.engine.run_task(&f.m, "builder", BUILD_PROMPT).await.unwrap().status, Status::Done);
+        let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "builder", BUILD_PROMPT).await }) };
+        let card = wait_for_card(&f).await;
+        f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+        assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
         assert!(f.model.requests()[1].body["messages"].to_string().contains("MARKER-7731"));
     }
 
@@ -5272,10 +5352,17 @@ mod tests {
 
     #[tokio::test]
     async fn a_shell_line_runs_without_a_card_under_the_sandbox_and_a_switched_off_tool_is_refused() {
-        if delphi_sandbox::Sandbox::detect().is_ok() {
+        if let Ok(sb) = delphi_sandbox::Sandbox::detect() {
+            // Seatbelt qualifies for 6a (`specs/126` §19): no card. Bubblewrap does not: the line asks, and runs boxed once allowed.
             let f = builder_fixture(vec![Step::tool("c1", "shell", json!({"command": "echo boxed > b.txt && cat b.txt"})), Step::text("done")], |c| c.sandbox = crate::exec::SandboxMode::Prefer);
-            assert_eq!(f.engine.run_task(&f.m, "builder", BUILD_PROMPT).await.unwrap().status, Status::Done);
-            assert_eq!(shell_cards(&f), 0);
+            let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "builder", BUILD_PROMPT).await }) };
+            if sb.mode() != delphi_sandbox::Mode::SandboxExec {
+                let card = wait_for_card(&f).await;
+                assert_eq!(card.payload["boundary"], "6b");
+                f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
+            }
+            assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
+            assert_eq!(shell_cards(&f), usize::from(sb.mode() != delphi_sandbox::Mode::SandboxExec));
             assert!(f.model.requests()[1].body["messages"].to_string().contains("boxed"));
         }
         let f = builder_fixture(vec![Step::tool("c1", "shell", json!({"command": "ls"})), Step::text("done")], |c| c.shell = false);
