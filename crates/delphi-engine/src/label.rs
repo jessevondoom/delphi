@@ -757,10 +757,34 @@ impl<'a> Labeller<'a> {
             // with no binding of its slug; a binding whose record was not made for the topic its slug names now.
             let mut bad = !side[crate::topic_origin::PAGE_KEY].is_null() && !side[crate::topic_origin::PAGE_KEY].is_string();
             let mut ids: Vec<Option<String>> = side[crate::topic_origin::PAGE_KEY].as_str().map(|s| Some(s.to_string())).into_iter().collect();
-            match &side[crate::topic_origin::LINKS_KEY] {
-                Value::Null => {}
-                Value::Array(bs) => {
-                    let mut bound: BTreeSet<&str> = BTreeSet::new();
+            // The two lists of titles the page may copy, checked before the bindings are (the red-team reads t_0169, t_0170): the
+            // topics it links to (read from its text) and the topics its writer was shown (recorded apart from the bindings). Each is
+            // absent or an array of slugs; an explicit null, a list that is not an array, or an entry that is not a slug is every mark.
+            let own = side["slug"].as_str();
+            let mut copied: Vec<&str> = Vec::new();
+            for key in ["links", crate::topic_origin::SHOWN_KEY] {
+                match side.get(key) {
+                    None => {}
+                    Some(Value::Array(a)) => {
+                        for l in a {
+                            match l.as_str() {
+                                Some(l) if Some(l) == own => {}
+                                Some(l) => copied.push(l),
+                                None => bad = true,
+                            }
+                        }
+                    }
+                    Some(_) => bad = true,
+                }
+            }
+            let mut bound: BTreeSet<&str> = BTreeSet::new();
+            match side.get(crate::topic_origin::LINKS_KEY) {
+                None | Some(Value::Null) => {}
+                Some(Value::Array(bs)) => {
+                    // A page with bindings and no record of what its writer was shown is every mark.
+                    if !side.get(crate::topic_origin::SHOWN_KEY).is_some_and(Value::is_array) {
+                        bad = true;
+                    }
                     for b in bs {
                         let (Some(s), Some(o)) = (b["slug"].as_str(), b.get("origin")) else {
                             bad = true;
@@ -779,26 +803,11 @@ impl<'a> Labeller<'a> {
                         }
                         ids.push(o);
                     }
-                    // Every title the page may copy has its binding: the topics it links to (read from its text) and the topics its writer
-                    // was shown (recorded apart from the bindings). A page with bindings and no record of what was shown is every mark.
-                    // An entry of either list that is not a slug, or a list that is not one, is every mark: never skipped (the red-team read
-                    // t_0169).
-                    let own = side["slug"].as_str();
-                    let shown = side[crate::topic_origin::SHOWN_KEY].as_array();
-                    if shown.is_none() || !(side["links"].is_null() || side["links"].is_array()) {
-                        bad = true;
-                    }
-                    for l in side["links"].as_array().into_iter().flatten().chain(shown.into_iter().flatten()) {
-                        match l.as_str() {
-                            Some(l) if Some(l) == own => {}
-                            Some(l) if bound.contains(l) => {}
-                            _ => bad = true,
-                        }
-                    }
                 }
-                _ => bad = true,
+                Some(_) => bad = true,
             }
-            if side[crate::topic_origin::LINKS_KEY].is_null() && (!(side["links"].is_null() || side["links"].is_array()) || side["links"].as_array().is_some_and(|a| a.iter().any(|l| l.as_str().is_none_or(|l| Some(l) != side["slug"].as_str())))) {
+            // Every title the page may copy has its binding, with bindings or without: a copied title with none is every mark.
+            if copied.iter().any(|l| !bound.contains(l)) {
                 bad = true;
             }
             if bad {
