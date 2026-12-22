@@ -1,0 +1,92 @@
+{"unit": "093/0#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/0#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/1#2", "verdict": "changed", "rules": ["G-2", "G-3"], "note": "G-3 limits the statement to section 12 (dependency policy); most of spec 093 is now section 11", "severity": "low", "clause": "It adds no feature and gives no actor new power.", "fix": "G-3 should say 'The rules of sections 11 and 12 narrow or verify'."}
+{"unit": "093/1#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/1#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/1#5", "verdict": "kept", "rules": ["G-223"], "note": ""}
+{"unit": "093/1#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/1#7", "verdict": "kept", "rules": ["G-232"], "note": ""}
+{"unit": "093/1#8", "verdict": "elsewhere", "rules": [], "note": "spec 080 W1.2; named in section 15 through 093/7#2"}
+{"unit": "093/1#9", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/1#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/1#11", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/2#2", "verdict": "kept", "rules": ["G-223"], "note": ""}
+{"unit": "093/2#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/2#4", "verdict": "kept", "rules": ["G-2"], "note": ""}
+{"unit": "093/3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/3#2", "verdict": "changed", "rules": ["G-3"], "note": "scope cut to section 12, so the authority-invariant tests of section 11 fall outside it; the clause 'is a file the host executes (GOVERNANCE §5.5) and is flagged Red at merge by design' is also missing", "severity": "medium", "clause": "Every item here **narrows or verifies**. None adds a code path that acts outside the sandbox, approves its own action, or raises trust.", "fix": "G-3 should cover sections 11 and 12, and add that a `.github/workflows` change is a file the host executes (charter §5.5) and is flagged Red at merge."}
+{"unit": "093/4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/4#2", "verdict": "kept", "rules": ["G-223", "G-224", "G-225", "G-226"], "note": "six class names only in C-7; superseded by 093/9#3"}
+{"unit": "093/4#3", "verdict": "kept", "rules": ["G-225"], "note": "check 093-K1a"}
+{"unit": "093/4#4", "verdict": "kept", "rules": ["G-226"], "note": "check 093-K1b, C-7"}
+{"unit": "093/4#5", "verdict": "kept", "rules": ["G-227"], "note": "CI use of DELPHI_REQUIRE superseded by 093/9#4"}
+{"unit": "093/4#6", "verdict": "kept", "rules": ["G-227"], "note": "check 093-K2a"}
+{"unit": "093/4#7", "verdict": "kept", "rules": ["G-227"], "note": "check 093-K2b"}
+{"unit": "093/4#8", "verdict": "kept", "rules": ["G-229"], "note": ""}
+{"unit": "093/4#9", "verdict": "kept", "rules": ["G-234"], "note": "the audit report itself was a one-time task, done in 093/9#6"}
+{"unit": "093/4#10", "verdict": "kept", "rules": ["G-230"], "note": ""}
+{"unit": "093/4#11", "verdict": "kept", "rules": ["G-232"], "note": ""}
+{"unit": "093/4#12", "verdict": "kept", "rules": ["G-233"], "note": ""}
+{"unit": "093/4#13", "verdict": "kept", "rules": ["G-243", "G-244"], "note": ""}
+{"unit": "093/4#14", "verdict": "kept", "rules": ["G-235", "G-236"], "note": "the fix-if-under-100-lines condition was settled by 093/9#7"}
+{"unit": "093/4#15", "verdict": "kept", "rules": ["G-225"], "note": "table only: check 093-B1"}
+{"unit": "093/5#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/5#2", "verdict": "kept", "rules": ["G-237", "G-238", "G-239"], "note": ""}
+{"unit": "093/5#3", "verdict": "kept", "rules": ["G-241", "G-242"], "note": ""}
+{"unit": "093/6#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/6#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/6#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/6#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/6#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/6#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/7#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/7#2", "verdict": "elsewhere", "rules": [], "note": "spec 080 W1.2; named in section 15"}
+{"unit": "093/7#3", "verdict": "elsewhere", "rules": [], "note": "named in section 15"}
+{"unit": "093/7#4", "verdict": "elsewhere", "rules": [], "note": "amends spec 005c §3; named in section 15"}
+{"unit": "093/7#5", "verdict": "kept", "rules": ["G-2"], "note": "deferred and rejected list is in section 15"}
+{"unit": "093/8#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/8#2", "verdict": "kept", "rules": ["G-223"], "note": ""}
+{"unit": "093/8#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/8#4", "verdict": "kept", "rules": ["G-243"], "note": "'with the cache' left out; 093/9#8 defers caching"}
+{"unit": "093/8#5", "verdict": "elsewhere", "rules": [], "note": "spec 080 W1.2; named in section 15"}
+{"unit": "093/8#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/9#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/9#2", "verdict": "kept", "rules": ["G-17"], "note": "carried by C-8"}
+{"unit": "093/9#3", "verdict": "kept", "rules": ["G-224", "G-226"], "note": ""}
+{"unit": "093/9#4", "verdict": "kept", "rules": ["G-227", "G-228"], "note": ""}
+{"unit": "093/9#5", "verdict": "kept", "rules": ["G-229"], "note": ""}
+{"unit": "093/9#6", "verdict": "lost", "rules": ["G-230", "G-231", "G-232", "G-233"], "note": "G-224 states the cut only for the spawn-site scan; '15 are reviewed getters' is also missing; the rest of the unit is kept", "severity": "medium", "clause": "The RPC scan treats production code as ending at a `#[cfg(test)] mod`, not at the first `#[cfg(test)]`", "fix": "G-230 should state that the RPC scope scan ends production code at a `#[cfg(test)] mod`, never at the first `#[cfg(test)]`, and that every method without a scope check is a reviewed getter."}
+{"unit": "093/9#7", "verdict": "kept", "rules": ["G-235", "G-236"], "note": ""}
+{"unit": "093/9#8", "verdict": "kept", "rules": ["G-243", "G-244"], "note": "the dated IMAP exceptions (seven, review date 2026-11-21) are not repeated; deny.toml holds them"}
+{"unit": "093/9#9", "verdict": "lost", "rules": ["G-237", "G-238"], "note": "the rest of the unit is kept", "severity": "low", "clause": "the observer folds it", "fix": "G-238 should add that the observer folds the previous-release fixture."}
+{"unit": "093/9#10", "verdict": "kept", "rules": ["G-239", "G-240"], "note": ""}
+{"unit": "093/9#11", "verdict": "kept", "rules": ["G-241", "G-242"], "note": ""}
+{"unit": "093/9#12", "verdict": "elsewhere", "rules": [], "note": "spec 080 W1.2; named in section 15"}
+{"unit": "093/10#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/10#2", "verdict": "kept", "rules": ["G-225", "G-227"], "note": "check 093-K2c"}
+{"unit": "093/11#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/11#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/11.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/11.1#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/11.1#3", "verdict": "kept", "rules": ["G-245"], "note": ""}
+{"unit": "093/11.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/11.2#2", "verdict": "kept", "rules": ["G-245"], "note": ""}
+{"unit": "093/11.2#3", "verdict": "kept", "rules": ["G-250"], "note": ""}
+{"unit": "093/11.2#4", "verdict": "kept", "rules": ["G-250"], "note": ""}
+{"unit": "093/11.2#5", "verdict": "kept", "rules": ["G-247"], "note": ""}
+{"unit": "093/11.2#6", "verdict": "kept", "rules": ["G-250"], "note": ""}
+{"unit": "093/11.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/11.3#2", "verdict": "lost", "rules": ["G-249", "G-246"], "note": "the rest of the unit is kept", "severity": "low", "clause": "a fix is its own pull request", "fix": "G-249 should add that the fix for a new advisory or a passed review date is its own pull request."}
+{"unit": "093/11.4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/11.4#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/11.4#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/11.4#4", "verdict": "lost", "rules": ["G-246"], "note": "a diff on another base can miss a lockfile change and skip the advisory check", "severity": "medium", "clause": "between the test merge commit and its first parent, the base", "fix": "G-246 should state that the diff is between the test merge commit and its first parent (the base)."}
+{"unit": "093/11.4#5", "verdict": "kept", "rules": ["G-247"], "note": ""}
+{"unit": "093/11.4#6", "verdict": "kept", "rules": ["G-248", "G-245", "G-247"], "note": ""}
+{"unit": "093/11.4#7", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/11.5#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "093/11.5#2", "verdict": "kept", "rules": ["G-246", "G-248"], "note": "check 093-A1-1"}
+{"unit": "093/11.5#3", "verdict": "kept", "rules": ["G-247"], "note": "check 093-A1-2"}
+{"unit": "093/11.5#4", "verdict": "kept", "rules": ["G-247"], "note": "check 093-A1-3"}

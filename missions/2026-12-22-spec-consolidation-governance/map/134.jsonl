@@ -1,0 +1,71 @@
+{"unit": "134/0#1", "verdict": "record", "rules": [], "note": "title"}
+{"unit": "134/0#2", "verdict": "elsewhere", "rules": [], "note": "approval record; section 15 names the build contract (specs/133) and how charter text is changed (specs/094)"}
+{"unit": "134/1#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/1#2", "verdict": "record", "rules": [], "note": "problem statement"}
+{"unit": "134/1#3", "verdict": "record", "rules": [], "note": "problem statement; the unread field is in G-145"}
+{"unit": "134/1#4", "verdict": "kept", "rules": ["G-140", "G-136"], "note": ""}
+{"unit": "134/1#5", "verdict": "kept", "rules": ["G-144", "G-137"], "note": "Council history"}
+{"unit": "134/1.1#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/1.1#2", "verdict": "kept", "rules": ["G-140", "G-145"], "note": ""}
+{"unit": "134/1.1#3", "verdict": "kept", "rules": ["G-145"], "note": ""}
+{"unit": "134/1.1#4", "verdict": "kept", "rules": ["G-137"], "note": ""}
+{"unit": "134/1.2#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/1.2#2", "verdict": "record", "rules": [], "note": "rejected alternative"}
+{"unit": "134/1.2#3", "verdict": "record", "rules": [], "note": "reason for rejecting it"}
+{"unit": "134/1.3#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/1.3#2", "verdict": "record", "rules": [], "note": "table header"}
+{"unit": "134/1.3#3", "verdict": "record", "rules": [], "note": "option A; the rule is G-142"}
+{"unit": "134/1.3#4", "verdict": "record", "rules": [], "note": "option B, rejected; reason in G-142"}
+{"unit": "134/1.3#5", "verdict": "record", "rules": [], "note": "option C, rejected"}
+{"unit": "134/1.3#6", "verdict": "kept", "rules": ["G-142"], "note": ""}
+{"unit": "134/2#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/2.1#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/2.1#2", "verdict": "kept", "rules": ["G-136"], "note": ""}
+{"unit": "134/2.1#3", "verdict": "kept", "rules": ["G-137"], "note": ""}
+{"unit": "134/2.1#4", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/2.1#5", "verdict": "kept", "rules": ["G-141", "G-142", "G-143", "G-144"], "note": "the finding came from a planted fault; the real text carries the clause"}
+{"unit": "134/2.1#6", "verdict": "kept", "rules": ["G-138", "G-143", "G-147", "G-150"], "note": "the finding came from a planted fault; the real text carries the clause"}
+{"unit": "134/2.1#7", "verdict": "kept", "rules": ["G-141"], "note": "check 134-AC-1"}
+{"unit": "134/2.2#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/2.2#2", "verdict": "kept", "rules": ["G-142", "G-144", "G-145", "G-146"], "note": "the content of the closed list is judged at 134/2.1#5"}
+{"unit": "134/2.3#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/2.3#2", "verdict": "kept", "rules": ["G-139", "G-137"], "note": ""}
+{"unit": "134/2.4#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/2.4#2", "verdict": "kept", "rules": ["G-142", "G-143", "G-144"], "note": "check 134-AC-4"}
+{"unit": "134/2.5#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/2.5#2", "verdict": "kept", "rules": ["G-149", "G-140"], "note": ""}
+{"unit": "134/3#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/3#2", "verdict": "record", "rules": [], "note": "summary of 3#3 and 3#4"}
+{"unit": "134/3#3", "verdict": "kept", "rules": ["G-142", "G-144", "G-148"], "note": "the finding came from a planted fault; the real text carries the clause"}
+{"unit": "134/3#4", "verdict": "kept", "rules": ["G-137", "G-138"], "note": ""}
+{"unit": "134/4#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/4#2", "verdict": "record", "rules": [], "note": "table header"}
+{"unit": "134/4#3", "verdict": "record", "rules": [], "note": "slice"}
+{"unit": "134/4#4", "verdict": "record", "rules": [], "note": "slice"}
+{"unit": "134/4#5", "verdict": "elsewhere", "rules": [], "note": "named in section 15: charter text and the files that restate it change together"}
+{"unit": "134/5#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/5#2", "verdict": "kept", "rules": ["G-137", "G-142"], "note": "check 134-AC-1; the loss in the drift text is counted at 134/2.1#5"}
+{"unit": "134/5#3", "verdict": "kept", "rules": ["G-142", "G-144", "G-146"], "note": "check 134-AC-2"}
+{"unit": "134/5#4", "verdict": "kept", "rules": ["G-139", "G-137"], "note": "check 134-AC-3"}
+{"unit": "134/5#5", "verdict": "kept", "rules": ["G-142", "G-143"], "note": "check 134-AC-4"}
+{"unit": "134/5#6", "verdict": "kept", "rules": ["G-149", "G-140"], "note": "repaired from the source text (repairs-2.json); not independently rechecked"}
+{"unit": "134/5#7", "verdict": "kept", "rules": ["G-150"], "note": "carried by check 134-AC-6"}
+{"unit": "134/6#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/6#2", "verdict": "record", "rules": [], "note": "table header"}
+{"unit": "134/6#3", "verdict": "record", "rules": [], "note": "method: read the diff"}
+{"unit": "134/6#4", "verdict": "kept", "rules": ["G-150"], "note": "carried by check 134-V; the test command itself is not repeated"}
+{"unit": "134/6#5", "verdict": "kept", "rules": ["G-150"], "note": "carried by check 134-AC-6"}
+{"unit": "134/6#6", "verdict": "kept", "rules": ["G-150"], "note": "carried by check 134-V"}
+{"unit": "134/7#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/7#2", "verdict": "kept", "rules": ["G-140", "G-149"], "note": "section 13.3"}
+{"unit": "134/7#3", "verdict": "kept", "rules": ["G-150"], "note": "byte counts are history"}
+{"unit": "134/7#4", "verdict": "kept", "rules": ["G-150"], "note": "carried by section 13.3"}
+{"unit": "134/7#5", "verdict": "kept", "rules": ["G-148"], "note": ""}
+{"unit": "134/7#6", "verdict": "kept", "rules": ["G-138", "G-149"], "note": "repaired from the source text (repairs-2.json); not independently rechecked"}
+{"unit": "134/8#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/8#2", "verdict": "kept", "rules": ["G-138", "G-145"], "note": "approval quote"}
+{"unit": "134/8#3", "verdict": "record", "rules": [], "note": "table header"}
+{"unit": "134/8#4", "verdict": "kept", "rules": ["G-138"], "note": ""}
+{"unit": "134/8#5", "verdict": "kept", "rules": ["G-145"], "note": ""}
+{"unit": "134/9#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "134/9#2", "verdict": "kept", "rules": ["G-137", "G-138", "G-142", "G-143", "G-147", "G-148", "G-149"], "note": "the finding came from a planted fault; the real text carries the clause"}

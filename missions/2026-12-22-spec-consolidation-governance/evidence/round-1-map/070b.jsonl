@@ -1,0 +1,190 @@
+{"unit": "070/9.12#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/9.12#2", "verdict": "kept", "rules": ["G-201"], "note": ""}
+{"unit": "070/9.12#3", "verdict": "kept", "rules": ["G-202", "G-205"], "note": ""}
+{"unit": "070/9.12#4", "verdict": "kept", "rules": ["G-211", "G-212"], "note": ""}
+{"unit": "070/9.12#5", "verdict": "kept", "rules": ["G-217"], "note": ""}
+{"unit": "070/9.12#6", "verdict": "kept", "rules": ["G-201", "G-177"], "note": ""}
+{"unit": "070/9.12#7", "verdict": "kept", "rules": ["G-215", "G-222"], "note": "start condition for HB slices is in the State paragraph of section 10"}
+{"unit": "070/9.13#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/9.13#2", "verdict": "kept", "rules": ["G-202"], "note": ""}
+{"unit": "070/9.13#3", "verdict": "kept", "rules": ["G-203"], "note": ""}
+{"unit": "070/9.13#4", "verdict": "kept", "rules": ["G-203"], "note": ""}
+{"unit": "070/9.13#5", "verdict": "kept", "rules": ["G-203"], "note": ""}
+{"unit": "070/9.13#6", "verdict": "kept", "rules": ["G-203"], "note": ""}
+{"unit": "070/9.13#7", "verdict": "kept", "rules": ["G-204", "G-208", "G-221"], "note": ""}
+{"unit": "070/9.13#8", "verdict": "kept", "rules": ["G-205", "G-194"], "note": ""}
+{"unit": "070/9.13#9", "verdict": "lost", "rules": ["G-206", "G-200"], "note": "G-206 has the exit marker, the reason and the unless-condition, but not the marker shape or where its session id comes from", "severity": "medium", "clause": "it writes a marker of 105 §5's shape with `reason: mcp_exit` and the session id the daemon named for it", "fix": "The mcp_exit marker has the shape of the session-end marker of specs/105 §5 and carries the session id the daemon named for that server."}
+{"unit": "070/9.14#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/9.14#2", "verdict": "kept", "rules": ["G-207"], "note": ""}
+{"unit": "070/9.14#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/9.14#4", "verdict": "kept", "rules": ["G-208"], "note": ""}
+{"unit": "070/9.14#5", "verdict": "lost", "rules": ["G-208"], "note": "the comparison and the single reopen are kept", "severity": "low", "clause": "(`fstatat`, no follow)", "fix": "The inode comparison reads the name with fstatat and no follow."}
+{"unit": "070/9.14#6", "verdict": "kept", "rules": ["G-208"], "note": ""}
+{"unit": "070/9.14#7", "verdict": "kept", "rules": ["G-209"], "note": ""}
+{"unit": "070/9.14#8", "verdict": "kept", "rules": ["G-210", "G-208"], "note": ""}
+{"unit": "070/9.14#9", "verdict": "kept", "rules": ["G-210"], "note": "age is by mtime in the old text; NEW says only \"over 24 hours old\""}
+{"unit": "070/9.15#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/9.15#2", "verdict": "kept", "rules": ["G-211"], "note": ""}
+{"unit": "070/9.15#3", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#4", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#5", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#6", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#7", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#8", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#9", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#10", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#11", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#12", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#13", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#14", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#15", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#16", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#17", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#18", "verdict": "kept", "rules": ["G-212"], "note": ""}
+{"unit": "070/9.15#19", "verdict": "kept", "rules": ["G-213"], "note": ""}
+{"unit": "070/9.15#20", "verdict": "kept", "rules": ["G-213"], "note": ""}
+{"unit": "070/9.15#21", "verdict": "kept", "rules": ["G-213"], "note": ""}
+{"unit": "070/9.15#22", "verdict": "kept", "rules": ["G-213"], "note": ""}
+{"unit": "070/9.15#23", "verdict": "kept", "rules": ["G-213"], "note": ""}
+{"unit": "070/9.15#24", "verdict": "kept", "rules": ["G-213"], "note": ""}
+{"unit": "070/9.15#25", "verdict": "kept", "rules": ["G-214"], "note": ""}
+{"unit": "070/9.15#26", "verdict": "kept", "rules": ["G-214"], "note": ""}
+{"unit": "070/9.15#27", "verdict": "kept", "rules": ["G-214"], "note": ""}
+{"unit": "070/9.15#28", "verdict": "kept", "rules": ["G-214"], "note": ""}
+{"unit": "070/9.15#29", "verdict": "kept", "rules": ["G-214"], "note": ""}
+{"unit": "070/9.16#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/9.16#2", "verdict": "lost", "rules": ["G-215"], "note": "all other clauses kept", "severity": "low", "clause": "(for Claude Code, `prompt_id` on `PostToolUse` and on `UserPromptSubmit`)", "fix": "For Claude Code the probe compares prompt_id on PostToolUse with prompt_id on UserPromptSubmit."}
+{"unit": "070/9.16#3", "verdict": "kept", "rules": ["G-216"], "note": ""}
+{"unit": "070/9.16#4", "verdict": "kept", "rules": ["G-217"], "note": ""}
+{"unit": "070/9.16#5", "verdict": "kept", "rules": ["G-217"], "note": ""}
+{"unit": "070/9.16#6", "verdict": "kept", "rules": ["G-217"], "note": ""}
+{"unit": "070/9.16#7", "verdict": "kept", "rules": ["G-217"], "note": ""}
+{"unit": "070/9.16#8", "verdict": "kept", "rules": ["G-217"], "note": ""}
+{"unit": "070/9.16#9", "verdict": "kept", "rules": ["G-218"], "note": ""}
+{"unit": "070/9.16#10", "verdict": "kept", "rules": ["G-219"], "note": ""}
+{"unit": "070/9.16#11", "verdict": "kept", "rules": ["G-158", "G-217"], "note": "G-158 states only the Part A reading; G-217 supplies the Part B entry"}
+{"unit": "070/9.17#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/9.17#2", "verdict": "kept", "rules": ["G-189", "G-220"], "note": ""}
+{"unit": "070/9.17#3", "verdict": "kept", "rules": ["G-220"], "note": ""}
+{"unit": "070/9.17#4", "verdict": "kept", "rules": ["G-220"], "note": ""}
+{"unit": "070/9.17#5", "verdict": "kept", "rules": ["G-220"], "note": ""}
+{"unit": "070/9.17#6", "verdict": "kept", "rules": ["G-220"], "note": ""}
+{"unit": "070/9.18#1", "verdict": "record", "rules": [], "note": "heading or AC label only"}
+{"unit": "070/9.18#2", "verdict": "record", "rules": [], "note": "heading or AC label only"}
+{"unit": "070/9.18#3", "verdict": "kept", "rules": ["G-205", "G-194"], "note": "070-AC-20"}
+{"unit": "070/9.18#4", "verdict": "kept", "rules": ["G-203"], "note": "070-AC-20"}
+{"unit": "070/9.18#5", "verdict": "kept", "rules": ["G-203"], "note": "070-AC-20"}
+{"unit": "070/9.18#6", "verdict": "kept", "rules": ["G-203"], "note": "070-AC-20"}
+{"unit": "070/9.18#7", "verdict": "kept", "rules": ["G-204"], "note": "070-AC-20"}
+{"unit": "070/9.18#8", "verdict": "record", "rules": [], "note": "heading or AC label only"}
+{"unit": "070/9.18#9", "verdict": "kept", "rules": ["G-210"], "note": "070-AC-21"}
+{"unit": "070/9.18#10", "verdict": "kept", "rules": ["G-209"], "note": "070-AC-21"}
+{"unit": "070/9.18#11", "verdict": "kept", "rules": ["G-210"], "note": "070-AC-21"}
+{"unit": "070/9.18#12", "verdict": "kept", "rules": ["G-207"], "note": "070-AC-21"}
+{"unit": "070/9.18#13", "verdict": "kept", "rules": ["G-206"], "note": "070-AC-22"}
+{"unit": "070/9.18#14", "verdict": "kept", "rules": ["G-212"], "note": "070-AC-23"}
+{"unit": "070/9.18#15", "verdict": "kept", "rules": ["G-211"], "note": "070-AC-24"}
+{"unit": "070/9.18#16", "verdict": "kept", "rules": ["G-212"], "note": "070-AC-24"}
+{"unit": "070/9.18#17", "verdict": "kept", "rules": ["G-212"], "note": "070-AC-24"}
+{"unit": "070/9.18#18", "verdict": "kept", "rules": ["G-212"], "note": "070-AC-24"}
+{"unit": "070/9.18#19", "verdict": "kept", "rules": ["G-213"], "note": "070-AC-24"}
+{"unit": "070/9.18#20", "verdict": "kept", "rules": ["G-213"], "note": "070-AC-24"}
+{"unit": "070/9.18#21", "verdict": "kept", "rules": ["G-213"], "note": "070-AC-24"}
+{"unit": "070/9.18#22", "verdict": "kept", "rules": ["G-213"], "note": "070-AC-24"}
+{"unit": "070/9.18#23", "verdict": "kept", "rules": ["G-212"], "note": "070-AC-24"}
+{"unit": "070/9.18#24", "verdict": "kept", "rules": ["G-212"], "note": "070-AC-24"}
+{"unit": "070/9.18#25", "verdict": "kept", "rules": ["G-212"], "note": "070-AC-24"}
+{"unit": "070/9.18#26", "verdict": "kept", "rules": ["G-212"], "note": "070-AC-24"}
+{"unit": "070/9.18#27", "verdict": "kept", "rules": ["G-212"], "note": "070-AC-24"}
+{"unit": "070/9.18#28", "verdict": "kept", "rules": ["G-212"], "note": "070-AC-24"}
+{"unit": "070/9.18#29", "verdict": "kept", "rules": ["G-214"], "note": "070-AC-24"}
+{"unit": "070/9.18#30", "verdict": "kept", "rules": ["G-214"], "note": "070-AC-24"}
+{"unit": "070/9.18#31", "verdict": "kept", "rules": ["G-214"], "note": "070-AC-24"}
+{"unit": "070/9.18#32", "verdict": "kept", "rules": ["G-214"], "note": "070-AC-24"}
+{"unit": "070/9.18#33", "verdict": "record", "rules": [], "note": "heading or AC label only"}
+{"unit": "070/9.18#34", "verdict": "kept", "rules": ["G-215"], "note": "070-AC-25"}
+{"unit": "070/9.18#35", "verdict": "kept", "rules": ["G-217"], "note": "070-AC-25"}
+{"unit": "070/9.18#36", "verdict": "kept", "rules": ["G-216", "G-217"], "note": "070-AC-25"}
+{"unit": "070/9.18#37", "verdict": "kept", "rules": ["G-217"], "note": "070-AC-25"}
+{"unit": "070/9.18#38", "verdict": "kept", "rules": ["G-215"], "note": "070-AC-25"}
+{"unit": "070/9.18#39", "verdict": "kept", "rules": ["G-216"], "note": "070-AC-25"}
+{"unit": "070/9.18#40", "verdict": "kept", "rules": ["G-218", "G-188"], "note": "070-AC-26"}
+{"unit": "070/9.18#41", "verdict": "record", "rules": [], "note": "heading or AC label only"}
+{"unit": "070/9.18#42", "verdict": "kept", "rules": ["G-220"], "note": "070-AC-27"}
+{"unit": "070/9.18#43", "verdict": "kept", "rules": ["G-220"], "note": "070-AC-27"}
+{"unit": "070/9.18#44", "verdict": "kept", "rules": ["G-220"], "note": "070-AC-27"}
+{"unit": "070/9.18#45", "verdict": "kept", "rules": ["G-201"], "note": "070-AC-27"}
+{"unit": "070/9.19#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/9.19#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/9.19#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/9.19#4", "verdict": "kept", "rules": ["G-222"], "note": "order kept; NEW never says what this HB slice contains, though its rules and checks refer to HB slices by number"}
+{"unit": "070/9.19#5", "verdict": "kept", "rules": ["G-222"], "note": "order kept; NEW never says what this HB slice contains, though its rules and checks refer to HB slices by number"}
+{"unit": "070/9.19#6", "verdict": "kept", "rules": ["G-222"], "note": "order kept; NEW never says what this HB slice contains, though its rules and checks refer to HB slices by number"}
+{"unit": "070/9.19#7", "verdict": "kept", "rules": ["G-222"], "note": "order kept; NEW never says what this HB slice contains, though its rules and checks refer to HB slices by number"}
+{"unit": "070/9.19#8", "verdict": "kept", "rules": ["G-222"], "note": "order kept; NEW never says what this HB slice contains, though its rules and checks refer to HB slices by number"}
+{"unit": "070/9.19#9", "verdict": "kept", "rules": ["G-222"], "note": "order kept; NEW never says what this HB slice contains, though its rules and checks refer to HB slices by number"}
+{"unit": "070/9.19#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/9.19#11", "verdict": "kept", "rules": ["G-221"], "note": ""}
+{"unit": "070/10#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#2", "verdict": "kept", "rules": ["G-131"], "note": "also the State paragraph of 8.2"}
+{"unit": "070/10#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#7", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#9", "verdict": "kept", "rules": ["G-119", "G-133"], "note": ""}
+{"unit": "070/10#10", "verdict": "kept", "rules": ["G-119", "G-134"], "note": ""}
+{"unit": "070/10#11", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#12", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#13", "verdict": "kept", "rules": ["G-120", "G-121"], "note": ""}
+{"unit": "070/10#14", "verdict": "kept", "rules": ["G-121", "G-122"], "note": ""}
+{"unit": "070/10#15", "verdict": "kept", "rules": ["G-123"], "note": ""}
+{"unit": "070/10#16", "verdict": "kept", "rules": ["G-124"], "note": ""}
+{"unit": "070/10#17", "verdict": "kept", "rules": ["G-124"], "note": ""}
+{"unit": "070/10#18", "verdict": "kept", "rules": ["G-121", "G-124"], "note": ""}
+{"unit": "070/10#19", "verdict": "kept", "rules": ["G-121", "G-125"], "note": ""}
+{"unit": "070/10#20", "verdict": "kept", "rules": ["G-121", "G-113"], "note": ""}
+{"unit": "070/10#21", "verdict": "kept", "rules": ["G-121", "G-126"], "note": ""}
+{"unit": "070/10#22", "verdict": "lost", "rules": ["G-127"], "note": "the note text and the never-on-or-off rule are kept", "severity": "low", "clause": "(a `specs/` folder with a `status:` line)", "fix": "Delphi-style specs means a specs/ folder at the project root whose files have a status: line."}
+{"unit": "070/10#23", "verdict": "kept", "rules": ["G-128"], "note": ""}
+{"unit": "070/10#24", "verdict": "kept", "rules": ["G-133"], "note": ""}
+{"unit": "070/10#25", "verdict": "kept", "rules": ["G-133", "G-124", "G-131"], "note": ""}
+{"unit": "070/10#26", "verdict": "kept", "rules": ["G-129", "G-120"], "note": ""}
+{"unit": "070/10#27", "verdict": "kept", "rules": ["G-130"], "note": ""}
+{"unit": "070/10#28", "verdict": "kept", "rules": ["G-132"], "note": ""}
+{"unit": "070/10#29", "verdict": "kept", "rules": ["G-132"], "note": ""}
+{"unit": "070/10#30", "verdict": "kept", "rules": ["G-132"], "note": ""}
+{"unit": "070/10#31", "verdict": "kept", "rules": ["G-132"], "note": ""}
+{"unit": "070/10#32", "verdict": "kept", "rules": ["G-132"], "note": ""}
+{"unit": "070/10#33", "verdict": "kept", "rules": ["G-132"], "note": ""}
+{"unit": "070/10#34", "verdict": "kept", "rules": ["G-132"], "note": ""}
+{"unit": "070/10#35", "verdict": "kept", "rules": ["G-119", "G-132", "G-136"], "note": "meaning kept; the exact sentence to match (G-131) is only in the charter"}
+{"unit": "070/10#36", "verdict": "kept", "rules": ["G-132", "G-111", "G-113", "G-137"], "note": ""}
+{"unit": "070/10#37", "verdict": "kept", "rules": ["G-135"], "note": ""}
+{"unit": "070/10#38", "verdict": "kept", "rules": ["G-131"], "note": ""}
+{"unit": "070/10#39", "verdict": "kept", "rules": ["G-131"], "note": ""}
+{"unit": "070/10#40", "verdict": "kept", "rules": ["G-131"], "note": "the phrase match is replaced by the exact-rule match approved in 070/10#25"}
+{"unit": "070/10#41", "verdict": "kept", "rules": ["G-131", "G-134", "G-119"], "note": "supersession is in the State paragraph of 8.2; test name not carried"}
+{"unit": "070/10#42", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#43", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#44", "verdict": "kept", "rules": ["G-129"], "note": "070-A3-1; test function name not carried"}
+{"unit": "070/10#45", "verdict": "kept", "rules": ["G-121", "G-122", "G-127"], "note": "070-A3-2; test function name not carried"}
+{"unit": "070/10#46", "verdict": "kept", "rules": ["G-125"], "note": "070-A3-3; test function name not carried"}
+{"unit": "070/10#47", "verdict": "kept", "rules": ["G-125", "G-126", "G-120", "G-128"], "note": "070-A3-4; test function name not carried"}
+{"unit": "070/10#48", "verdict": "kept", "rules": ["G-129"], "note": "070-A3-5; test function name not carried"}
+{"unit": "070/10#49", "verdict": "kept", "rules": ["G-130"], "note": "070-A3-6; test function name not carried"}
+{"unit": "070/10#50", "verdict": "kept", "rules": ["G-132", "G-127"], "note": "070-A3-7; test function name not carried"}
+{"unit": "070/10#51", "verdict": "kept", "rules": ["G-122", "G-123", "G-124"], "note": "070-A3-8; test function name not carried"}
+{"unit": "070/10#52", "verdict": "kept", "rules": ["G-131"], "note": "070-A3-9; test function name not carried"}
+{"unit": "070/10#53", "verdict": "kept", "rules": ["G-125"], "note": "070-A3-10; test function name not carried"}
+{"unit": "070/10#54", "verdict": "kept", "rules": ["G-134"], "note": "070-A3-11; test function name not carried"}
+{"unit": "070/10#55", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#56", "verdict": "record", "rules": [], "note": ""}
+{"unit": "070/10#57", "verdict": "changed", "rules": ["G-134"], "note": "G-134 opens by stating the invariant is unmet as fact; the read-the-dispatch-path-first step is kept", "severity": "low", "clause": "I did not read the dispatch code. The finding that the daemon gate is missing comes from `context/invariant-enforcement.md` ... which may be stale", "fix": "That the dispatch guard is missing rests on context/invariant-enforcement.md, which may be stale; the dispatch code was not read, so AC-7 is not shown to hold."}
+{"unit": "070/10#58", "verdict": "kept", "rules": ["G-123"], "note": "carried in section 13.3"}
+{"unit": "070/10#59", "verdict": "kept", "rules": ["G-131"], "note": "carried in section 13.3"}
+{"unit": "070/10#60", "verdict": "kept", "rules": ["G-130"], "note": "carried in section 13.3"}
+{"unit": "070/10#61", "verdict": "kept", "rules": ["G-125"], "note": "carried in section 13.3"}
+{"unit": "070/10#62", "verdict": "kept", "rules": ["G-124"], "note": "carried in section 13.3"}
+{"unit": "070/10#63", "verdict": "kept", "rules": ["G-130"], "note": "carried in section 13.3"}

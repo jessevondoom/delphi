@@ -1,0 +1,84 @@
+{
+ "edits": [
+  {
+   "units": [
+    "093/4#6"
+   ],
+   "found_by": "edit check",
+   "old": "G-227's CI check holds, with `ci.yml` parsed.",
+   "new": "Every family the helper uses is required by at least one job in `ci.yml` (parsed), and G-227's CI check holds."
+  },
+  {
+   "units": [
+    "001/6D#3"
+   ],
+   "found_by": "edit check",
+   "old": "for display and routing, in a derived view.",
+   "new": "for display and routing, in a derived view. It is never migrated by rewriting stored records."
+  },
+  {
+   "units": [
+    "070/10#53"
+   ],
+   "found_by": "edit check",
+   "old": "G-125 holds for no entry and no copy, and for each of its three missing-state cases.",
+   "new": "G-125 holds for no entry and no copy, and, for an opted-in project, for each of its three missing-state cases."
+  },
+  {
+   "units": [
+    "070/7a#2"
+   ],
+   "found_by": "second loss check",
+   "old": "project scaffolds, `scratch/` files and other writes",
+   "new": "project scaffolds, plain files in `scratch/` and other writes"
+  },
+  {
+   "units": [
+    "134/5#6"
+   ],
+   "found_by": "second loss check",
+   "old": "The `reviewed_by` row is ◐.",
+   "new": "The `reviewed_by` row is ◐: the lint checks cited reviews, and requiring one is prompt-only."
+  },
+  {
+   "units": [
+    "134/7#6"
+   ],
+   "found_by": "second loss check",
+   "old": "An agent never writes one. No check reads it.",
+   "new": "An agent never writes one. No check reads it, and the invariant map says so."
+  },
+  {
+   "units": [
+    "070/9.9#15"
+   ],
+   "found_by": "second loss check",
+   "old": "clearing `library_private` is tested both with a Delphi-recorded source and with `inputs_unknown` alone;",
+   "new": "clearing `library_private` is refused with a Delphi-recorded source and allowed with `inputs_unknown` alone;"
+  },
+  {
+   "units": [
+    "093/9#11"
+   ],
+   "found_by": "exam",
+   "old": "A cancelled span charged at its reservation, and a call on a `cost_model = \"local\"` endpoint, are not listed.",
+   "new": "A cancelled span is not listed, because it is charged at its reservation as `estimated` on purpose; nor is a call on a `cost_model = \"local\"` endpoint, because it is free by design."
+  },
+  {
+   "units": [
+    "093/11.2#5"
+   ],
+   "found_by": "exam",
+   "old": "It opens no issue, because that would give a scheduled workflow a token that can write to the repository.",
+   "new": "It opens no issue, because that would give a scheduled workflow a token that can write to the repository. A failed run shows red in Actions, and GitHub emails the repository owner by default."
+  },
+  {
+   "units": [
+    "134/1.3#6"
+   ],
+   "found_by": "exam",
+   "old": "because letting the builder judge a departure hands the judgement to the party whose blind spot is tunnel vision.",
+   "new": "because letting the builder judge a departure, or edit the spec, hands the judgement and the pen to the party whose blind spot is tunnel vision."
+  }
+ ]
+}

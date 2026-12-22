@@ -1,0 +1,665 @@
+[
+ {
+  "id": "V01",
+  "question": "The trust record of stored files is rebuilt for each mission, so a later mission may meet a locally stored file it has no entry for. For which kinds of mission folder does such a file get a different default trust level from other local content, what is that level, and what cost is accepted for notes that clean agents wrote there?",
+  "required_facts": [
+   "The folders are a mission's research, reports and artifacts folders (all three)",
+   "The default there is the lowest level, L0 / external_untrusted (not L3)",
+   "Accepted cost: untainted notes and pages there also read as L0 in later missions until the operator ratifies them"
+  ],
+  "key_answer": "Files under missions/**/research/**, missions/**/reports/** and missions/**/artifacts/** default to L0 rather than L3. The accepted cost is that untainted work there also reads as L0 in later missions until the operator ratifies it.",
+  "answers": {
+   "A": "Files in a mission's research/, reports/ and artifacts/ folders default to L0 (external_untrusted) when they have no entry for their current hash, while other local edits default to L3. The accepted cost is that notes untainted agents wrote there also read as L0 in later missions until the operator ratifies them.",
+   "B": "Files under a mission's `research/`, `reports/` and `artifacts/` folders default to L0 (external_untrusted), while other local edits default to L3; this is because content a tainted span wrote there used to read back as L3 in later missions. The accepted cost is that untainted notes in those folders also read as L0 in later missions until the operator ratifies them.",
+   "C": "Files under a mission's research, reports and artifacts folders (missions/**/research/**, reports/**, artifacts/**) with no entry default to L0, external_untrusted, while other local content defaults to L3 (internal_generated). The accepted cost is that notes and pages untainted agents (an architect, say) wrote there also read as L0 in later missions until the operator ratifies them.",
+   "D": "Files under a mission's research, reports and artifacts folders default to external_untrusted (L0), whereas other local content defaults to internal_generated (L3). The accepted cost is that notes and pages untainted agents wrote there (an architect's, say) also read as L0 in later missions, until the operator ratifies them."
+  }
+ },
+ {
+  "id": "V02",
+  "question": "A theme's one-line voice for a role is checked by a fixed set of rules. Setting aside its limit in characters, the forbidden characters, and any match against a stored list of words or patterns, what else makes the line be rejected?",
+  "required_facts": [
+   "It contains the word 'you'",
+   "It contains a sentence break: a full stop, semicolon or colon",
+   "It has more than 10 words"
+  ],
+  "key_answer": "It is rejected if it holds 'you', holds a sentence break ('.', ';' or ':'), or is longer than 10 words.",
+  "answers": {
+   "A": "The line is also rejected if it contains the word \"you\", a sentence break (a full stop, semicolon or colon), or more than 10 words.",
+   "B": "The voice is also rejected if it holds the word \"you\", holds a sentence break (\".\", \";\" or \":\"), or has more than 10 words.",
+   "C": "It is rejected if it holds the word \"you\", contains a sentence break (`.`, `;` or `:`), or has more than 10 words.",
+   "D": "The voice is also rejected when it holds the word `you`, a sentence break (`.`, `;` or `:`), or more than 10 words."
+  }
+ },
+ {
+  "id": "V03",
+  "question": "The store of copies of files made by host sessions has grown past its total size cap. In what order are copies removed, what remains of a removed copy's record, and which combination of size settings does the daemon refuse so that this can always make room?",
+  "required_facts": [
+   "First the oldest unpinned copies that are not the newest version",
+   "Then the oldest unpinned newest versions",
+   "The record stays, marked evicted with the date",
+   "Refused: a config where the pinned-copies cap plus the maximum file size exceeds the store cap"
+  ],
+  "key_answer": "Oldest unpinned copies that are not the newest version go first, then the oldest unpinned newest versions. Records stay, marked 'evicted' with the date. A config where pinned_max_mib + max_file_mib exceeds store_max_mib is refused.",
+  "answers": {
+   "A": "The oldest unpinned copies that are not an artifact's newest version go first, then the oldest unpinned newest versions; pinned copies are not evicted. The record stays, marked `evicted` with the date (and an `artifact.removed` line goes to the audit log). The daemon refuses a config where `pinned_max_mib + max_file_mib` exceeds `store_max_mib`.",
+   "B": "The oldest unpinned copies that are not an artifact's newest version go first, then the oldest unpinned newest versions; pinned copies are not evicted. The record stays, marked `evicted` with the date (and an `artifact.removed` audit line gives id, versions and reason, no path). The daemon refuses a config where `pinned_max_mib + max_file_mib` exceeds `store_max_mib`.",
+   "C": "The oldest unpinned copies that are not an artifact's newest version go first, then the oldest unpinned newest versions; pinned copies are not evicted. The removed copy's record stays, marked `evicted` with the date. The daemon refuses a config where `pinned_max_mib + max_file_mib` exceeds `store_max_mib` (defaults 1024, 64 and 2048).",
+   "D": "Past the total cap (default 2048 MiB), the oldest unpinned copies that are not an artifact's newest version go first, then the oldest unpinned newest versions; pinned copies are not evicted. The removed copy's record stays, marked `evicted` with the date. The daemon refuses a config where pinned_max_mib + max_file_mib exceeds store_max_mib."
+  }
+ },
+ {
+  "id": "V04",
+  "question": "Before telling a host session that specs are optional, Delphi checks whether the work is in its own repository. List every condition under which that check counts as unable to run, including any time or count limit, and say what is shown and logged then.",
+  "required_facts": [
+   "git is missing",
+   "It times out: 2 seconds, or the caller's budget when shorter",
+   "It errors",
+   "git refuses the repository (safe.directory)",
+   "The clone is shallow",
+   "There are more than 8 repositories on the way up",
+   "The target cannot be read",
+   "The rule (No Spec, No Build) is shown and the reason is logged once"
+  ],
+  "key_answer": "The check cannot run when git is missing, it times out (2 s or the caller's shorter budget), it errors, git refuses the repository, the clone is shallow, there are more than 8 repositories, or the target cannot be read. The rule is then shown and the reason logged once.",
+  "answers": {
+   "A": "The check cannot run when git is missing, errors or times out (2 s, or the caller's budget if shorter); git refuses the repository; the clone is shallow; there are more than 8 repositories to check; or the target cannot be read. Then the spec rule is shown and the reason is logged once. A target in no git repository is not such a case: that check ran and did not match.",
+   "B": "The check counts as unable to run when: `git` is missing, errors or times out (2 s, or the caller's budget when shorter); git refuses the repository; the clone is shallow; there are more than 8 repositories to check (enclosing ones included); or the target cannot be read. The rule that a spec is required is then shown and the reason is logged once. A target in no git repository is not such a failure: the check ran and did not match.",
+   "C": "The check cannot run when: git is missing; it times out (2 s, or the caller's budget when shorter); it errors; git refuses the repository (`safe.directory`); the clone is shallow; there are more than 8 repositories on the walk up; or the target cannot be read. Then the No Spec, No Build rule is shown and the reason is logged once. A target in no git repository does not count: that check ran and did not match.",
+   "D": "The check cannot run when git is missing; it times out (2 s, or the caller's budget when shorter); it errors; git refuses the repository (safe.directory); the clone is shallow; there are more than 8 repositories to check; or the target cannot be read. The No Spec, No Build rule is then shown and the reason is logged once. A target in no git repository is not a failure: the check ran and did not match."
+  }
+ },
+ {
+  "id": "V05",
+  "question": "When Delphi inspects an office file that is a zipped package before keeping a copy, what is the most entries it accepts, which parts does it unpack, and what three limits apply to the unpacking?",
+  "required_facts": [
+   "At most 2,000 entries",
+   "It inflates only the parts that the file type's row (check) reads",
+   "Each part at most 1 MiB inflated",
+   "Ratio of at most 100",
+   "At most 64 MiB in all"
+  ],
+  "key_answer": "It refuses more than 2,000 entries. It inflates only the parts the type's row reads, each at most 1 MiB inflated, at a ratio of at most 100, and at most 64 MiB in total.",
+  "answers": {
+   "A": "At most 2,000 entries (ZIP64 is refused). It inflates only the parts that the file type's own check needs to read, each at most 1 MiB, at a compression ratio of at most 100, and at most 64 MiB in all.",
+   "B": "At most 2,000 entries (ZIP64 is refused). It inflates only the parts that the file type's own check reads, each at most 1 MiB inflated, at a ratio of at most 100, and at most 64 MiB in all.",
+   "C": "At most 2,000 entries (ZIP64 is refused). It unpacks only the parts that the file type's own check reads, with each part at most 1 MiB inflated, a ratio of at most 100, and at most 64 MiB inflated in all.",
+   "D": "At most 2,000 entries (more, or ZIP64, is refused). It inflates only the parts that the file type's own check needs to read, each at most 1 MiB, at a compression ratio of at most 100, and at most 64 MiB in all."
+  }
+ },
+ {
+  "id": "V06",
+  "question": "On a pull request, which dependency checks always run, which changed files also bring in the check for known vulnerabilities, and what runs if the list of changed files cannot be read?",
+  "required_facts": [
+   "Always: bans, licences and sources",
+   "The advisory check runs when Cargo.lock, deny.toml or any Cargo.toml changes",
+   "If the list cannot be read, the full check runs"
+  ],
+  "key_answer": "Bans, licences and sources always run. Advisories run only when Cargo.lock, deny.toml or a Cargo.toml changed. If the changed-file list cannot be read, the full check runs.",
+  "answers": {
+   "A": "Bans, licences and sources always run (`cargo deny --locked check bans licenses sources`), as does the test that every exception has a reason. The advisories check is added when the pull request changes `Cargo.lock`, `deny.toml` or any `Cargo.toml`. If the changed-file list cannot be read, the full check runs.",
+   "B": "The bans, licences and sources checks always run on a pull request (as does the test that every exception has a reason). The advisories check is added only when the pull request changes `Cargo.lock`, `deny.toml` or any `Cargo.toml`. If the list of changed files cannot be read, the full check runs.",
+   "C": "The bans, licences and sources checks always run (`cargo deny --locked check bans licenses sources`), as does the test that every exception has a reason. The advisories check is added when the pull request changes `Cargo.lock`, `deny.toml` or a `Cargo.toml`. If the changed-file list cannot be read, the full check runs.",
+   "D": "The bans, licences and sources checks always run (`cargo deny --locked check bans licenses sources`). The advisories check is added when the pull request changes Cargo.lock, deny.toml or any Cargo.toml. If the changed-file list cannot be read, the full check runs."
+  }
+ },
+ {
+  "id": "V07",
+  "question": "The health check that reports the quality of usage data deliberately leaves out two kinds of call that could look faulty. Which two, why is each left out, and what does the check print about the calls it does report?",
+  "required_facts": [
+   "A cancelled span, because it is charged at its reservation as 'estimated' on purpose",
+   "A call on an endpoint whose cost model is local, because it is free by design",
+   "It prints a count",
+   "It prints at most ten example rows, with ids only"
+  ],
+  "key_answer": "It leaves out cancelled spans (charged at their reservation as estimated, on purpose) and calls on cost_model 'local' endpoints (free by design). It prints a count and at most ten example rows with ids only.",
+  "answers": {
+   "A": "It leaves out a cancelled span charged at its reservation and a call on an endpoint with `cost_model = \"local\"`; the reason for each is not specified. For the calls with unknown price, model or token receipt it prints a count and at most ten example rows with ids only, and it says that the usage totals add unknown-price calls as 0, so they understate real use.",
+   "B": "It leaves out a cancelled span, because it is charged at its reservation as `estimated` on purpose, and a call on a `cost_model = \"local\"` endpoint, because it is free by design. For the calls it reports it prints a count and at most ten example rows with ids only, and says that usage and spend totals add unknown-price calls as 0 and so understate real use by an unstated amount.",
+   "C": "It leaves out a cancelled span, because it is charged at its reservation as `estimated` on purpose, and a call on an endpoint with cost_model = \"local\", because it is free by design. For the calls it reports it prints a count and at most ten example rows with ids only, and says that usage and spend totals understate real use because unknown-price calls are added as 0.",
+   "D": "It leaves out a cancelled span charged at its reservation, and a call on an endpoint with `cost_model = \"local\"`; the reason for leaving each out is not specified. For the calls it does report (unknown price, model or token receipt) it prints a count and at most ten example rows with ids only, and it says that usage totals count unknown-price calls as 0 and so understate real use."
+  }
+ },
+ {
+  "id": "V08",
+  "question": "A builder finds that the code and the approved spec differ. Exactly what kinds of difference may it carry on past, and which things must the difference not change?",
+  "required_facts": [
+   "Allowed kinds: a typo, a wording slip, or a stale path, pointer or file name",
+   "It must change no criterion",
+   "no interface",
+   "no data shape",
+   "no behaviour",
+   "no authority"
+  ],
+  "key_answer": "Only a typo, wording slip, or stale path, pointer or file name, and only if it changes no criterion, interface, data shape, behaviour or authority.",
+  "answers": {
+   "A": "Only a closed list: a typo, a wording slip, or a stale path, pointer or file name. Even then the difference must change no criterion, interface, data shape, behaviour or authority, and each must be listed under Deviations in the pull request; anything else means stop and request an amendment.",
+   "B": "Only a typo, a wording slip, or a stale path, pointer or file name may proceed, and it must be listed under Deviations for the Architect to amend. It must change no criterion, interface, data shape, behaviour or authority; everything else, including a silent spec, stops the build.",
+   "C": "Only a typo, a wording slip, or a stale path, pointer or file name. The difference must change no criterion, interface, data shape, behaviour or authority, and each must be listed under Deviations in the pull request; anything else means stop and request an amendment.",
+   "D": "Only a typo, a wording slip, or a stale path, pointer or file name may proceed, and it must be listed under Deviations for the Architect to amend. It must change no criterion, interface, data shape, behaviour or authority; everything else, including a silent spec, stops the build."
+  }
+ },
+ {
+  "id": "V09",
+  "question": "Two automated size checks limit how much text can be added to the project's charter. What does each one require, and roughly how much room did the last charter change leave under the tighter one?",
+  "required_facts": [
+   "The orchestrator's charter excerpt must stay under half the size of the charter",
+   "Each compact role pack must stay within its measured size plus 10 percent",
+   "Only about 6-7 bytes were left (10,938 of at most 10,944; the text says a 7-byte margin)"
+  ],
+  "key_answer": "The orchestrator's excerpt must stay under half the charter, and each compact pack must stay within its measured size plus 10 percent. The last change left about 7 bytes (10,938 of at most 10,944).",
+  "answers": {
+   "A": "The orchestrator's charter excerpt must stay under half the charter, and each compact pack must stay within its measured size plus 10 percent. How much room the last charter change left is not specified; the text only says an added sentence may need a cut elsewhere or a decision on that limit.",
+   "B": "The orchestrator's charter excerpt must stay under half the size of the charter, and each role's compact pack must stay within its measured size plus 10 percent. The last change left the excerpt at 10,938 of at most 10,944 bytes, stated as a 7-byte margin (the two figures themselves differ by 6), so almost no room.",
+   "C": "The orchestrator's charter excerpt must stay under half the charter, and each compact pack must stay within its measured size plus 10 percent. How much room the last charter change left is not specified.",
+   "D": "The orchestrator's charter excerpt must stay under half the size of the charter, and each role's compact pack must stay within its measured size plus 10 percent. The excerpt limit is the tighter: the last change left it at 10,938 of at most 10,944 bytes, stated as a 7-byte margin (those two figures differ by 6), so the next sentence added to the charter's first section needs a cut elsewhere or a decision on the limit."
+  }
+ },
+ {
+  "id": "V10",
+  "question": "An agent has read knowledge from an added outside bundle that the operator has not raised to a higher trust level; it read nothing else from outside. It writes a summary, and the daemon's own deterministic check on that summary passes. What trust level does the summary get, and can that agent's work be written straight into a role's lessons file?",
+  "required_facts": [
+   "The summary gets L2 / federated_verified; the passing check does not lift it to L4 because the outside input caps it",
+   "No: the write is blocked, because the agent's span is below L4 (such files change only through ratified proposals in any case)"
+  ],
+  "key_answer": "It gets L2 (federated_verified): the result is the lower of L4 and the span's ceiling. The write to the lessons file is blocked, because it needs L4 or higher, and that file changes only through a ratified proposal anyway.",
+  "answers": {
+   "A": "The summary gets L2: the unraised bundle is L2, which sets the span's ceiling, and a passing daemon check gives the lower of L4 and that ceiling. It cannot be written straight into a role's lessons file, because writes from a span below L4 are blocked there, and that file changes only through ratified proposals in any case.",
+   "B": "The summary gets L2 (`federated_verified`): an added bundle's knowledge is L2, which caps the span, and a passing daemon check gives only the lower of L4 and that ceiling. It cannot be written straight into a lessons file: writes from below L4 are blocked, and those files change only through ratified proposals in any case.",
+   "C": "The summary gets federated_verified (L2): the bundle's L2 sets the span's external ceiling, and a passing daemon check gives min(L4, ceiling), which is L2. No: a write to a role's lessons file is blocked from any span below L4, and that file changes only through ratified proposals in any case.",
+   "D": "The summary gets L2 (federated_verified): a passed daemon check gives the lower of L4 and the span's external ceiling, and the unraised bundle set that ceiling to L2. It cannot be written into a role's lessons file: the gate blocks writes there from a span below L4, and that file changes only through ratified proposals in any case."
+  }
+ },
+ {
+  "id": "V11",
+  "question": "A team's override of a role lists two skills that the built-in role does not have. One is a ratified custom skill of the team; the other ships with Delphi. Which of the two can be accepted, on what condition, and measured against which version of the role?",
+  "required_facts": [
+   "Only the ratified custom skill can be accepted; the shipped (built-in) skill is refused because built-in skills keep the plain subset rule",
+   "Condition: the skill's required permissions fit within the role's access scope",
+   "The scope used is the built-in role's default access scope, not the override's"
+  ],
+  "key_answer": "Only the ratified custom skill, and only if its required permissions are within the role's built-in default access scope. The shipped skill is refused, because built-in skills must still be a subset of the built-in role's list.",
+  "answers": {
+   "A": "Only the team's ratified custom skill can be accepted, on condition that its required_permissions fall within the default access scope of the role's built-in version (not the override's). The skill that ships with Delphi is rejected, because built-in skills must still be a plain subset of the built-in role's authorized skills.",
+   "B": "Only the team's ratified custom skill can be accepted, on condition that its `required_permissions` lie within the role's built-in `default_access_scope` (and its `authorized_agents` includes the role). The skill that ships with Delphi is refused, because for built-in skills the override's list must be a subset of the built-in role's list. Both are measured against the built-in version of the role, not the override.",
+   "C": "The ratified custom skill can be accepted, provided its `required_permissions` are within the role's `default_access_scope`, measured against the built-in version of the role (not the override). The skill that ships with Delphi cannot be added: built-in skills keep the plain rule that the override's list must be a subset of the built-in role's.",
+   "D": "Only the team's ratified custom skill can be accepted, on condition that its `required_permissions` lie within the built-in role's `default_access_scope`. The skill that ships with Delphi is refused, because built-in skills in an override must be a subset of the built-in role's own list. Both are measured against the built-in version of the role."
+  }
+ },
+ {
+  "id": "V12",
+  "question": "A user has a theme pack in the older format, and every role now has its own core working clause. The operator sets the persona switch to use the theme. Does the pack still load, what exactly goes into the persona slot, what happens to the pack's own persona line, and where is the operator told?",
+  "required_facts": [
+   "The pack still loads for display",
+   "The slot holds 'You are {name}. {persona_core}' (the name and the role's core clause, no voice)",
+   "The pack's persona string is never loaded into the slot",
+   "delphi doctor names the pack as the old format (schema 1)"
+  ],
+  "key_answer": "It loads for display. The slot holds 'You are {name}. {persona_core}', and the pack's own persona string is never loaded into it. delphi doctor names the pack as schema 1.",
+  "answers": {
+   "A": "Yes, the older (schema 1) pack still loads for display, provided it is ratified like any pack. The slot holds exactly `You are {name}. {persona_core}`; the pack's own persona string is never loaded into the slot. `delphi doctor` names the pack as schema 1.",
+   "B": "Yes, the older-format pack still loads for display (if ratified, like any user pack). The slot holds `You are {name}. {persona_core}`, that is the pack's name for the role plus the role's core working clause; the pack's own `persona` line never enters the slot. `delphi doctor` names the pack as schema 1.",
+   "C": "Yes, the older-format pack still loads for display (if ratified). The slot holds `You are {name}. {persona_core}`, and the pack's own persona string never enters it. `delphi doctor` names the pack as schema 1.",
+   "D": "Yes, the older (schema 1) pack still loads, for display. The slot holds exactly `You are {name}. {persona_core}`, with the pack's name and the role's core clause and no voice; the pack's own `persona` string is never loaded into the slot. `delphi doctor` tells the operator by naming the pack as schema 1."
+  }
+ },
+ {
+  "id": "V13",
+  "question": "A security reviewer wants to propose a new gate on an action. The evidence shows that the operator's host session is in a permissive mode, but nobody has checked a project rule that may deny the action. The gate guards none of the boundaries Delphi always keeps. How must the reviewer treat the host's policy, what do they do with the finding, and may they run the action to find out?",
+  "required_facts": [
+   "The host's policy counts as unknown (partial evidence is unknown, neither permission nor denial)",
+   "The finding is not withdrawn, and no gate is rested on it",
+   "It is reported as an open question that names the evidence that would settle it",
+   "No: the gated action is never run to learn its policy"
+  ],
+  "key_answer": "Partial evidence counts as unknown. The reviewer neither withdraws the finding nor rests a gate on it, but reports an open question naming the evidence that would settle it. The action is never run to learn its policy.",
+  "answers": {
+   "A": "The host's policy counts as unknown, because the evidence is partial; unknown is neither permission nor denial. The reviewer neither withdraws the finding nor rests a gate on it, but reports it as an open question naming the evidence that would settle it (whether the project rule denies the action). They may not run the action to learn its policy.",
+   "B": "The host's policy counts as unknown, because partial evidence is neither permission nor a denial. The reviewer does not withdraw the finding and does not rest a gate on it, but reports an open question naming the evidence that would settle it (here, whether the project rule denies the action). They may not run the action to learn the policy.",
+   "C": "The host's policy is unknown, because partial evidence counts as unknown, which is neither permission nor denial. The reviewer neither withdraws the finding nor rests a gate on it, but reports an open question naming the evidence that would settle it (whether the project rule denies the action). They may not run the action: a gated action is never run to learn its policy.",
+   "D": "The host's policy is unknown, because the evidence is partial; unknown is neither permission nor denial. The reviewer does not withdraw the finding and does not rest a gate on it, but reports an open question naming the evidence that would settle it (here, whether the project rule denies the action). They may never run the gated action to learn its policy."
+  }
+ },
+ {
+  "id": "V14",
+  "question": "The operator's ratified list of outside projects that need specs cannot be found. Case one: the lock file still names that settings section, but the ratified copy is gone. Case two: neither the lock entry nor the copy exists. How is each case read, and what happens to projects in each? Who could turn case one into case two?",
+  "required_facts": [
+   "Case one is a failed read (not first use): the rule is shown (and the reason logged once)",
+   "Case two is read as first use, a workspace never configured: there are no opt-ins",
+   "Only a process with the operator's own reach could do it (local/ is outside every agent's write scope)"
+  ],
+  "key_answer": "Case one is a failed read, so the rule is shown and the reason logged. Case two looks like first use, so there are no opt-ins. Only a process with the operator's own reach can delete both.",
+  "answers": {
+   "A": "Case one is a failed read, not first use: the No Spec, No Build rule is shown for projects, and the reason is logged once. Case two is read as a workspace never configured, so there are no opt-ins and no project is gated by this list (it may still be gated as Delphi's own repository, by Delphi-held specs for it, or by an unresolved scope). Only a process with the operator's own reach could turn one into two by deleting the lock entry as well, since `local/` is outside every agent's write scope.",
+   "B": "Case one (lock entry, no copy) is a failed read, not first use: the scope is unresolved, so the spec rule is shown for projects (they are treated as spec-gated) and the reason is logged once. Case two (neither exists) is read as a workspace never configured, with no opt-ins, so projects are not gated by the list, though the other gating conditions still apply. Only a process with the operator's own reach could turn case one into case two, by deleting the remaining lock entry.",
+   "C": "Case one is a failed read, not first use: the No Spec, No Build rule is shown for projects and the reason is logged once. Case two is read as a workspace never configured, so there are no opt-ins, and an outside project is ungated unless another gate applies (Delphi's identity, Delphi-held specs for it, or an unresolved scope). Only a process with the operator's own reach could turn one into two by deleting the lock entry as well, since that local area is outside every agent's write scope.",
+   "D": "Case one (lock entry, no copy) is a failed read, not first use: the scope is unresolved, so the spec-required rule is shown for projects and the reason is logged once. Case two (neither exists) is read as a workspace never configured, with no opt-ins: projects are not gated by the list, though Delphi's identity check, an external specs folder or another unresolved scope still gates them. Only a process with the operator's own reach could delete both and so turn case one into case two."
+  }
+ },
+ {
+  "id": "V15",
+  "question": "Capture of host-session prompts is fully built, and the host has passed its live test. The operator sends a 20 KiB prompt, and the session then writes a new image in the project. Is the prompt stored in full, cut short or not at all, and why? Is the image kept, and does it get an entry in the prompt log?",
+  "required_facts": [
+   "The prompt is not stored at all (over the 16 KiB limit)",
+   "Reason: the log holds prompts verbatim, so a cut-down prompt would not be right",
+   "The image is still kept (captured)",
+   "It gets no prompt-log entry, because its turn has no stored prompt"
+  ],
+  "key_answer": "The prompt is not stored at all: it is over 16 KiB, and the log holds prompts verbatim. The image is still captured, but it gets no prompt-log entry, since its turn has no stored prompt.",
+  "answers": {
+   "A": "The prompt is not stored at all: it is over the 16 KiB limit, and it is not cut short because the log holds prompts verbatim. The image is still kept, if it passes its type check and the normal capture rules, and the capture goes in the daemon audit log. It gets no prompt-log entry, because its turn has no stored prompt.",
+   "B": "The prompt is not stored at all: it is over the 16 KiB limit, and it is not cut short because the log holds prompts verbatim. The image is still kept, if it passes the normal type, size and location checks, and its capture is recorded in the daemon audit log. It gets no prompt-log entry, because its turn has no stored prompt.",
+   "C": "The prompt is not stored at all: it is over the 16 KiB limit, and it is not cut short because the log holds prompts verbatim. The image is still captured and kept (if it passes the normal capture checks), but it gets no prompt-log entry, because its turn has no stored prompt.",
+   "D": "The prompt is not stored at all: prompts over 16 KiB are not stored, because the log holds prompts verbatim and so never a cut version. The image is still kept, if it passes the normal type and capture checks, and is recorded in the daemon audit log. It gets no prompt-log entry, because its turn has no stored prompt."
+  }
+ },
+ {
+  "id": "V16",
+  "question": "Only the first stage of host-file capture is built. A session runs in a host whose plugin has no session-end event, and it saves one image in its handover folder and one in its project folder. Under what condition, if any, is each image kept, and why?",
+  "required_facts": [
+   "The handover-folder image is never kept (that folder is never swept)",
+   "The project-folder image is kept only when another session in that project ends (and triggers a sweep)",
+   "Reason: the sweep is triggered by a session-end marker, which this host does not write"
+  ],
+  "key_answer": "Sweeps are triggered by a session-end marker, and this host writes none. So the handover folder is never swept, and the project folder is swept only when another session there ends.",
+  "answers": {
+   "A": "The handover image is not kept: the sweep is triggered by a session-end marker, a host without that hook writes none, so its handover folder is never swept. The project image is kept only when another session in that same project ends (with a marker) and triggers a sweep of the project folder, and it passes the normal type and exclusion checks; it may then be tagged to that other session.",
+   "B": "The handover-folder image is not kept: with no session-end event no marker is written, so that folder is never swept. The project-folder image is kept only if another session in that (registered) project ends with a marker, which triggers a sweep of the project folder; it may then be tagged to that other session. Both limits last until the later stage adds a marker at the plugin server's exit.",
+   "C": "The handover image is not kept under any condition at this stage: with no session-end event no marker is written, so that session's handover folder is never swept. The project image is kept only when another session in the same project ends and triggers a sweep of that folder (and the image passes the normal checks); it may then be tagged to that other session.",
+   "D": "The handover image is not kept: with no session-end event no marker is written, so that session's handover folder is never swept. The project image is kept only if another session in that project folder later ends and triggers a sweep (and the file passes the normal checks); it may then be tagged to that other session. The later stage's marker at the MCP server's exit is what closes this gap."
+  }
+ },
+ {
+  "id": "V17",
+  "question": "A pull request only deletes one direct process start from a source file that is on the committed list of such places. The list itself is not touched. Does the test pass, and why? And what must the person do who, when building the list, finds a process start that fits none of the classes?",
+  "required_facts": [
+   "The test fails",
+   "Because the listed count is now too high: a stale entry (a listed file with fewer sites) is a failure until the list is updated",
+   "A place that cannot be classified is reported as a finding, not waved through"
+  ],
+  "key_answer": "The test fails: a listed file with fewer sites than recorded is a stale entry, and it fails until the list is updated. A site that cannot be classified is reported as a finding, not waved through.",
+  "answers": {
+   "A": "The test fails: it compares the scan with the committed list's counts and fails closed on a stale entry too, so removing a process start fails it until the list is updated. A process start that fits no class is a finding, which must be reported and not waved through.",
+   "B": "No, it fails: a listed file with fewer sites than its recorded count is a stale entry, and the test fails closed until the list is updated. A process start that cannot be classified is a finding, which must be reported and not waved through.",
+   "C": "The test fails: a listed file with fewer process starts than the list says is a stale entry, and the check fails closed until the list is updated. A process start that cannot be classified must be reported as a finding, not waved through.",
+   "D": "The test fails: the list entry is now stale (its count no longer matches), and the test fails closed until the list is updated. A process start that fits none of the classes is a finding, which must be reported and not waved through."
+  }
+ },
+ {
+  "id": "V18",
+  "question": "A session log is opened, and one line's event format version cannot be used by this build. How is the line reported when its major version is higher than the build's, when it is lower, and when the version is missing? In the higher case, what happens to the log file?",
+  "required_facts": [
+   "Higher major: a named error, NewerSchema, saying it was written by a newer Delphi (update Delphi)",
+   "Lower major: Corrupt",
+   "Missing version: Corrupt",
+   "In the higher case, open and replay refuse it and leave the file (segment) byte for byte unchanged"
+  ],
+  "key_answer": "A higher major gives LogError::NewerSchema ('written by a newer Delphi ... update Delphi'); a lower major or a missing version stays Corrupt. In the higher case, open and replay refuse, and the segment is left byte for byte unchanged.",
+  "answers": {
+   "A": "A higher major gives `LogError::NewerSchema` (\"written by a newer Delphi ... update Delphi\"); a lower major and a missing version are both reported as `Corrupt`. In the higher case open and replay refuse the log, and the segment is left byte for byte unchanged.",
+   "B": "A higher major version is reported as `LogError::NewerSchema` (\"written by a newer Delphi ... update Delphi\"); a lower major and a missing version are both reported as `Corrupt`. In the higher case, open and replay refuse the log and leave the file (segment) byte for byte unchanged.",
+   "C": "A higher major version is reported as `NewerSchema` (\"written by a newer Delphi ... update Delphi\"); a lower major version and a missing version are both reported as `Corrupt`. In the higher case, open and replay refuse the log and leave the file (segment) byte-for-byte unchanged.",
+   "D": "A higher major version is reported as `NewerSchema` (\"written by a newer Delphi ... update Delphi\"); a lower major and a missing version are both reported as `Corrupt`. In the higher case, open and replay refuse the log and leave the file (segment) byte-for-byte unchanged."
+  }
+ },
+ {
+  "id": "V19",
+  "question": "The approved spec says nothing about a behaviour the builder must choose. May the builder take the safest reading and list it as a deviation? Which field marks the outcome, and why must the builder also say it in the written report?",
+  "required_facts": [
+   "No: a silent spec stops the work (it is not on the closed list)",
+   "The field is spec_drift_detected",
+   "It must also state the stop in its report because no code reads that field yet"
+  ],
+  "key_answer": "No. A silent spec means stop. The builder sets spec_drift_detected and also states the stop in its report, because no code reads the field yet.",
+  "answers": {
+   "A": "No. A silent spec is not on the closed list of permitted deviations, so the builder must stop and request a spec amendment. The outcome is marked with `spec_drift_detected`, and the builder must also state the stop in its report because no code reads that field yet.",
+   "B": "No. A silent spec is not on the closed list of permitted deviations, so the builder must stop, report and request an amendment rather than choose a reading. The field `spec_drift_detected` marks the outcome, and the builder must also state the stop in its report because no code reads that field yet; the gap also goes under Corrections for the spec.",
+   "C": "No. A silent spec stops the build, and only the closed list of typos, wording slips and stale pointers may proceed as deviations. The outcome is marked with `spec_drift_detected`, and the builder must also state the stop in its report because no code reads that field yet.",
+   "D": "No: a silent spec stops the build, and only typos, wording slips and stale paths, pointers or file names may be listed as deviations. The builder stops, requests an amendment and sets `spec_drift_detected`. It must also state the stop in its report because no code reads that field yet."
+  }
+ },
+ {
+  "id": "V20",
+  "question": "Two approved software specs cite no review and quote no waiver. One is number 120, approved long ago; the other is number 150, approved last week. Does each still count as approved, and would the linter report the missing citation in either?",
+  "required_facts": [
+   "Number 120 still counts as approved (the rule applies only to specs numbered above 134; earlier ones are not reopened)",
+   "Number 150 does not count as approved (it needs a cited review or the operator's quoted waiver)",
+   "The linter reports neither: it checks only the reviews a spec cites, not that it cites one"
+  ],
+  "key_answer": "Number 120 stays approved, because the citation rule applies only above 134 and older specs are not reopened. Number 150 is not approved without a cited review or the operator's quoted waiver. The linter flags neither, since it checks only the citations that exist.",
+  "answers": {
+   "A": "Number 120 still counts as approved, because the citation rule applies only to specs numbered above 134 and older approvals are not reopened. Number 150 does not count as approved: a software spec above that number needs a cited review or the operator's quoted waiver. The linter reports the missing citation in neither; it only checks that reviews which are cited resolve and count.",
+   "B": "The older one (120) still counts as approved, because specs approved before the review-citation rule are not reopened. The newer one (150) does not count as approved, because it needs a cited Council or witnessed Panel review, or the operator's quoted waiver. The linter reports the missing citation in neither: it only resolves ids that are cited, and whether a review is cited at all is prompt-only.",
+   "C": "Number 120 still counts as approved: the citation rule covers only specs numbered above 134, and earlier approvals are not reopened. Number 150 does not count as approved, because it has neither a cited review nor the operator's quoted waiver. The linter would report the missing citation in neither: it checks only that the reviews a spec does cite resolve and count.",
+   "D": "Number 120 still counts as approved, because the citation rule covers only specs numbered above 134 and earlier approvals are not reopened. Number 150 does not count as approved, as it has neither a cited review nor a quoted operator waiver. The linter reports the missing citation in neither: it only resolves ids that are cited, and that a review is cited at all is prompt-only."
+  }
+ },
+ {
+  "id": "V21",
+  "question": "An imported, signed record names a role by an ID that has since been renamed. May the record be updated to the new name? When, and for what uses, does Delphi treat the old name as the new one? How long does it go on doing so?",
+  "required_facts": [
+   "No: signed bytes are never rewritten or migrated (the signature is verified against the original bytes)",
+   "The old name is read as an alias only after verification",
+   "For display and routing, in a derived view",
+   "As long as any import path can bring in an old record: permanent unless the operator closes it"
+  ],
+  "key_answer": "No, signed bytes are never rewritten. After the signature is verified against the original bytes, the old name is read as an alias, for display and routing in a derived view. That is permanent unless the operator closes it.",
+  "answers": {
+   "A": "No: signed bytes are never rewritten, and the signature is verified against the original bytes. After verification, Delphi reads the old name (`integrator`) as an alias of the new one (`messenger`), for display and routing only, in a derived view; nothing new is written with the old name. The alias stays as long as any import path can bring in an old record, which is permanent unless the operator closes it.",
+   "B": "No, signed bytes are never rewritten; the record keeps the old name and its signature is verified against those bytes. Only after verification does Delphi read the old name (`integrator`) as an alias of the new one (`messenger`), for display and routing only, in a derived view. This lasts as long as any import path can bring in an old record, which is permanent unless the operator closes it.",
+   "C": "No, the signed bytes are never rewritten and the signature is verified against them as they are. After verification, Delphi reads the old name (`integrator`) as an alias of the new one (`messenger`), for display and routing, in a derived view only. The alias stays as long as any import path can bring in an old record, which is permanent unless the operator closes it.",
+   "D": "No, signed bytes are never rewritten, and the signature is verified against the original bytes. Only after verification does Delphi read the old name (`integrator`) as an alias of the new one (`messenger`), for display and routing, in a derived view. The alias stays as long as any import path can bring in an old record, which is permanent unless the operator closes it."
+  }
+ },
+ {
+  "id": "V22",
+  "question": "The persona switch has shipped, but the roles' core working clauses and the new theme format have not. What happens at that point if the operator sets the switch to the core-only value, and what does the message name? What does the theme value put in the slot, and what check does that text pass through?",
+  "required_facts": [
+   "The core-only value is refused at load, with a message naming the missing piece of work (P1)",
+   "The theme value serves the pack's current (old-format) persona string",
+   "That string goes through the existing theme-safety lint"
+  ],
+  "key_answer": "The core value is refused at load with a message naming P1, the work still missing. The theme value serves the pack's current persona string, passed through the existing lint.",
+  "answers": {
+   "A": "Not specified for that interim stage: the text does not say what the core-only value does, what a message names, what the theme value puts in the slot or what check it passes while the core clauses and new format are missing. It gives only the finished behaviour: `core` yields `You are the {role} role. {persona_core}`, `theme` yields `You are {name}: {voice}. {persona_core}`, and only an unknown value is refused at config load, naming the key and the three values.",
+   "B": "Not specified: the text does not describe the interim state in which the switch has shipped without the core clauses and new theme format, so it gives neither the behaviour or message for the core-only value, nor the slot text or check for the theme value at that point. It gives only the finished behaviour: `core` yields `You are the {role} role. {persona_core}` and `theme` yields `You are {name}: {voice}. {persona_core}`.",
+   "C": "The core-only value (`core`) is refused when the config loads, with a message naming P1, the slice that brings the core clauses and the new theme format. The `theme` value puts the pack's current `persona` string in the slot, passed through the existing deterministic voice-only theme lint (400-character cap, forbidden characters, and directive-language patterns).",
+   "D": "`core` is refused when the config loads, with a message naming P1, the slice that brings the core clauses and the new theme format. `theme` puts the pack's current `persona` string in the slot, after it passes the existing deterministic voice-only lint (length, required roles, and directive keywords and patterns)."
+  }
+ },
+ {
+  "id": "V23",
+  "question": "The operator has approved the change that makes specs optional for outside projects in host sessions. What else must happen before any session sees the new advice, which copy of which document does the program check at run time, and what do all projects get until then?",
+  "required_facts": [
+   "The operator must also ratify the new charter text (GOVERNANCE.md §1.3)",
+   "At run time it reads the ratified copy of GOVERNANCE.md, verified against the lock (ratified.lock), for the new text",
+   "Until then every project gets the old rule lines (No Spec, No Build)"
+  ],
+  "key_answer": "The operator must also ratify the new GOVERNANCE.md §1.3 text. The program reads the ratified copy of GOVERNANCE.md, verified against ratified.lock, and looks for the new text. Until it is there, every project gets today's No Spec, No Build line.",
+  "answers": {
+   "A": "The slice must be built and merge only after the status line on `main` says approved, with its pull request's merge record quoting that approval, and the operator must ratify the new charter text. At run time the program checks the ratified copy of `GOVERNANCE.md`, verified against `ratified.lock`, for the exact ratified rule. Until then every project gets the old strings (the old spec rule), and the reason is logged once.",
+   "B": "The operator must also ratify the new charter text (the No Spec, No Build rule in GOVERNANCE.md) and merge it at a terminal, and the code itself merges only after the amendment reads approved on main, with that approval quoted in the merge record. At run time the program checks the ratified copy of GOVERNANCE.md that the pack loader serves, verified against ratified.lock, for the new text (the text says both that it is recognised by a phrase and that the build should match the exact rule instead). Until then every project gets today's rule line and `rule` string, with the reason logged once.",
+   "C": "The change must be built and merged, which may happen only after the status line on `main` says approved, with the merge record quoting that approval; and the operator must ratify the new charter text. At run time the program checks the workspace's ratified copy of `GOVERNANCE.md`, verified against `ratified.lock`, for the exact ratified rule. Until then (or if that copy is missing, unreadable, lacks the text or fails its hash) every project gets the old strings saying a spec is required, with the reason logged once.",
+   "D": "The operator must also ratify the new charter text (the first sentence of the No Spec, No Build rule in `GOVERNANCE.md`), merged at a terminal, and the code slice must merge after the approval is on `main`. At run time the program checks the ratified copy of `GOVERNANCE.md` that the pack loader serves, verified against `ratified.lock`, for that new text (one passage says by a key phrase, another says the build uses an exact match of the rule instead). Until then every project gets today's No Spec, No Build line and rule string, with no note."
+  }
+ },
+ {
+  "id": "V24",
+  "question": "The original rule for the operator-prompt log says that it does not capture edits made outside Delphi. In the first stage of host-file capture, what is kept or logged for a deck a host session with Delphi's plugin writes as a valid, simple PDF, what is not logged, and why not?",
+  "required_facts": [
+   "A local copy of the file is kept",
+   "The capture is logged in the daemon audit log",
+   "No prompt-log entry is written",
+   "Reason: the sweep sees files, not turns, and no prompt is stored, so none may be made up or reconstructed"
+  ],
+  "key_answer": "A local copy is kept and the capture is logged in the daemon audit log, but there is no prompt-log entry. The sweep sees files, not turns, and no host prompt is stored, so no prompt is made up or reconstructed.",
+  "answers": {
+   "A": "If the deck is in the session's registered project folder or handover folder, the sweep at session end keeps a local copy as a version with its record, labelled Private, and writes an `artifact.captured` line (without the path) to the daemon audit log. No operator-prompt log entry is written, because a sweep sees files, not turns, and no prompt is stored; none is made up or reconstructed.",
+   "B": "When the session ends, the sweep keeps a local copy of the PDF (a version with its `artifact.json` record) without asking, and writes an `artifact.captured` line without the path to the daemon audit log. This applies if the file is in the session's project or handover folder. No prompt-log entry is written, because a sweep sees files, not turns, no prompt is stored, and none is made up or reconstructed.",
+   "C": "When the session ends, the daemon sweeps the folder and keeps a local copy of the PDF with a privacy label (Private at first), and writes `artifact.captured` to the daemon audit log, without the path. No operator-prompt log entry is written, because a sweep sees files and not turns, the host hook stores no prompt at this stage, and no prompt may be made up or reconstructed.",
+   "D": "When the session ends, a local copy of the PDF is kept as a version with its record (hash, session, privacy label starting Private), and `artifact.captured` is written to the daemon audit log without the path. No prompt-log entry is written, because the sweep sees files, not turns, and no host prompt is stored at that stage; no prompt is made up or reconstructed."
+  }
+ },
+ {
+  "id": "V25",
+  "question": "Every place in the code that starts a process is put in a class. Which class alone may run arguments chosen by a model or agent, and, as finally built, what makes sure of that?",
+  "required_facts": [
+   "Only the sandbox / sandboxed class",
+   "It is only documented in the list file; the test does not enforce it"
+  ],
+  "key_answer": "Only the sandboxed class ('sandbox' in the built file). As built, that rule is documented in the spawn list file and is not enforced by the test.",
+  "answers": {
+   "A": "Only the sandboxed class (`sandboxed` in the design, `sandbox` as built) may run model- or agent-chosen arguments. As finally built, nothing enforces that: it is documented in the committed list file, not enforced by the test.",
+   "B": "Only the sandbox class, named `sandbox` as built (an earlier text calls it `sandboxed`). As finally built, nothing enforces it: the class file documents the limit, but the test does not enforce it.",
+   "C": "Only the sandbox class (`sandboxed` in the design, `sandbox` as built) may run model- or agent-chosen arguments. As finally built, no test enforces this: the rule is only documented in the committed list file `spawn_sites.toml`; the test checks only the files, counts and entries.",
+   "D": "Only the `sandbox` class (an earlier text calls it `sandboxed`). As finally built nothing enforces this: the limit is only documented in the list file, and the test does not check it; the test checks only files, counts and classes listed. Whether a test should enforce it is left for the operator to decide."
+  }
+ },
+ {
+  "id": "V26",
+  "question": "An audit left one finding open: the check for running inside an agent seat only reads an environment variable. How was the finding later closed, what does the check count as against a process with the operator's own reach, and what is the real, enforced boundary for a seat that has only Delphi's tools?",
+  "required_facts": [
+   "It was closed by classification, not by a code change",
+   "Against such a process it is a confirmation that catches a mistake; Delphi does not defend against such a process",
+   "The boundary is the scope check on the RPC methods and the bridge's tool list"
+  ],
+  "key_answer": "It was closed by classification, not code. Against a process with the operator's reach the check is a confirmation that catches mistakes, not a defence. The enforced boundary for a Delphi-tools-only seat is the scope check on RPC methods plus the bridge's tool list.",
+  "answers": {
+   "A": "It was closed by classification, not by code. Against a process with the operator's own reach the check counts as a confirmation, which catches a mistake, and Delphi does not defend against such a process. The enforced boundary for a seat with only Delphi's tools is the scope check on the RPC methods plus the bridge's tool list.",
+   "B": "It was settled by stating what the check is, not by making it stronger: an environment-variable check that serves as a courtesy message and a confirmation that catches a mistake, not the boundary. Against a process with the operator's own reach it is no defence, and Delphi does not defend against such a process. For a seat with only Delphi's tools, the enforced boundary is the scope check on the RPC methods and the bridge's tool list. The text does not describe the original audit finding itself.",
+   "C": "It was closed by stating what the check is, not by strengthening it: a courtesy message and a confirmation that catches a mistake, not the boundary. Against a process with the operator's own reach it counts as no defence, and Delphi does not defend against such a process. For a seat with only Delphi's tools, the enforced boundary is the scope check on the RPC methods plus the bridge's tool list.",
+   "D": "It was closed by classification, not by code. Against a process with the operator's own reach the check counts as a confirmation, which catches a mistake, and Delphi does not defend against such a process. The enforced (broker) boundary for a seat with only Delphi's tools is the scope check on the RPC methods and the bridge's tool list."
+  }
+ },
+ {
+  "id": "V27",
+  "question": "In a task's linked worktree, `.git` is an ordinary file rather than a folder. An agent's write rules cover the whole worktree. May it write to that file, how deep in the tree does the answer hold, and what is the reason?",
+  "required_facts": [
+   "No, never, whatever its write globs say",
+   "It holds for any path segment named .git at any depth, file or directory",
+   "Reason: rewriting the file redirects the daemon's own git calls"
+  ],
+  "key_answer": "No. Any path segment named .git, file or directory and at any depth, is never writable whatever the globs say. Rewriting the file would redirect the daemon's own git calls.",
+  "answers": {
+   "A": "No. Any path segment named `.git`, file or directory, is never writable by any agent at any depth, whatever its write rules say. The reason is that in a linked worktree the file points to the git directory, and rewriting it would redirect the daemon's own git calls.",
+   "B": "No. No agent may ever write any path segment named `.git`, file or directory, at any depth, whatever its write globs say. The reason is that in a linked worktree `.git` is a file, and rewriting it redirects the daemon's own git calls.",
+   "C": "No. No agent may ever write any path segment named `.git`, file or directory, at any depth, whatever its write rules say. The reason is that rewriting the `.git` file in a linked worktree redirects the daemon's own git calls.",
+   "D": "No. Any path segment named `.git`, file or directory, is never writable by any agent at any depth, whatever its write globs say. In a linked worktree that file holds a `gitdir:` pointer, and rewriting it would redirect the daemon's own git calls."
+  }
+ },
+ {
+  "id": "V28",
+  "question": "An agent has read an untrusted chat thread and wants to post a reply through a built-in connector. Is that refused, allowed or gated, does the answer change with how trusted its inputs are, what exactly does the operator approve, and why was this rule chosen?",
+  "required_facts": [
+   "It is a Red gate: it always needs the operator's approval, and is never refused outright",
+   "The same at every taint level",
+   "The operator approves the exact payload, shown in full and bound to its hash (synchronously)",
+   "Reason: an agent that has read a thread must still be able to propose a reply; the control is the approval, not a refusal"
+  ],
+  "key_answer": "It is a Red gate at every taint level, never a refusal. The operator synchronously approves the exact payload, shown in full and bound to its hash. An agent that has read a thread must still be able to propose a reply, so approval is the control, not refusal.",
+  "answers": {
+   "A": "It is gated: a Red gate that is never a refusal, and it is the same at every taint level. The operator synchronously approves the exact payload, shown in full and bound to its hash. The reason is that an agent that has read a chat thread must still be able to propose a reply, so the control is the operator's approval, not a refusal.",
+   "B": "It is gated: a connector write takes a Red gate at every trust level and is never refused for taint, so the answer does not change with how trusted the inputs are. The operator synchronously approves the exact payload, shown in full and bound to its hash. The rule was chosen because an agent that has read an untrusted thread must still be able to propose a reply; the control is the operator's approval, not a refusal.",
+   "C": "It is gated: a write through a built-in connector takes a Red gate at every taint level and is never refused outright, so the answer does not change with how trusted the inputs are. The operator synchronously approves the exact payload, shown in full and bound to its hash. The rule was chosen because a span that read an outside thread must still be able to propose a reply.",
+   "D": "It is gated: a write through a native connector takes a Red gate at every taint level and is never refused outright, so the answer does not change with the trust of its inputs. The operator synchronously approves the exact payload, shown in full and bound to its hash. The rule was chosen because a span that read an outside thread must still be able to propose a reply."
+  }
+ },
+ {
+  "id": "V29",
+  "question": "Delphi's own path for a force-push normally asks the operator with a confirmation card required by the charter. What must it do when the host session's policy denies force-pushes, and what when the host allows them without asking? Give the reason in each case.",
+  "required_facts": [
+   "Host denies: Delphi refuses too and offers no card",
+   "Reason: a Delphi confirmation never replaces an effective host denial (a host denial always controls)",
+   "Host allows: the card is still required",
+   "Reason: it is a charter-required confirmation (§5.4) that confirms intent, so it holds whatever the host allows"
+  ],
+  "key_answer": "If the host denies it, Delphi refuses and offers no card, because a Delphi confirmation never replaces a host denial. If the host allows it, the card is still required: it is a confirmation the charter requires, there to confirm intent, and it stands whatever the host allows.",
+  "answers": {
+   "A": "If the host denies force-pushes, Delphi must refuse too, with no card, because a host denial always controls and a Delphi confirmation never replaces it. If the host allows them, the card is still required, because the charter requires that confirmation, whatever the host allows; the charter's parity rule says such a confirmation confirms intent, not that it is optional.",
+   "B": "If the host denies it, Delphi's path must refuse and offer no card, because a host denial always controls and a Delphi confirmation never replaces it. If the host allows it without asking, the confirmation card is still required, because the charter requires it to confirm intent rather than as a defence, so the host's permission does not make it optional.",
+   "C": "If the host denies force-pushes, Delphi's path must refuse too, with no card, because a host denial always controls and a Delphi confirmation never replaces it. If the host allows them without asking, the card is still required, because the charter requires that confirmation: it confirms intent and is not optional, whatever the host allows.",
+   "D": "If the host denies it, Delphi must refuse it and offer no card, because a host denial always controls and a Delphi confirmation never replaces it. If the host allows it without asking, Delphi's confirmation card is still required, because the charter requires it and it confirms the operator's intent rather than defending against anything."
+  }
+ },
+ {
+  "id": "V30",
+  "question": "The operator wants to remove the 'private library' mark from a captured host file, but Delphi recorded that the session read a marked library source. Does the command do it, and what does it tell the operator? And if every mark on a file has been removed, can a file quoting a long passage of a held source then be exported, and why?",
+  "required_facts": [
+   "The command refuses",
+   "It names the source, where the operator must clear the mark",
+   "Export is still refused after every mark is cleared",
+   "Reason: held text is found by its block index whatever the output's records or labels say"
+  ],
+  "key_answer": "The command refuses and names the source, which is where the operator clears it. Even with every mark cleared, export is still refused, because the held-source check finds held text by its block index whatever the records say.",
+  "answers": {
+   "A": "No: the command refuses and names the source, telling the operator that the mark is to be cleared there; on a captured host file that mark clears only when the sole recorded reason is `inputs_unknown`. Even with every mark removed, exporting a file that quotes a long passage of a held source is still refused, because the held-source check finds held text by its block index, whatever the records say (held text inside an image is not found).",
+   "B": "No: the command prints the label's reason first, then refuses and names the marked source, which is where the operator must clear the mark; it clears only when the reason is unknown inputs alone. Even with every mark cleared, export of a file quoting a long held passage is still refused, because a separate held-source check finds held text by its block index whatever the labels say (it covers only text the daemon can extract, not text inside an image).",
+   "C": "No. The command refuses, because the mark clears only when the recorded reason for it is `inputs_unknown` alone, and it names the source, where the operator must clear it. Even with every mark removed, exporting a file that quotes a long passage of a held source is still refused, because the held-source check (`body_may_leave`) finds held text by its block index, whatever the records say.",
+   "D": "No. The command prints the label's reasons first, then refuses and names the recorded source, which is where the operator must clear the mark. Even with every mark removed, export of the file is still refused, because the held-source check finds held text by its block index whatever the file's records say (it covers only text the daemon can extract, so not text inside an image)."
+  }
+ },
+ {
+  "id": "V31",
+  "question": "A client's key lacks the grant for private material, and a captured host file still has its starting label. Which facts about the file may the client see in the list of outputs, which may it see in the history view, and what is the one mark that, if it were the only one on the file, would not trigger this hiding?",
+  "required_facts": [
+   "Outputs list: only id, type, date and session tag, marked 'Private'",
+   "History: only kind and time (never title or file name)",
+   "The mark is 'internal'"
+  ],
+  "key_answer": "In the outputs list it sees only the id, type, date and session tag, marked 'Private'. In History it sees only kind and time. A label holding only the 'internal' mark does not trigger this.",
+  "answers": {
+   "A": "In the outputs list the client sees only the id, type, date and session tag, marked \"Private\"; it gets no body, title, path, file name or preview. In the history view it sees only the kind and time. The mark that alone would not trigger the hiding is `internal`.",
+   "B": "In the outputs list the client sees only the id, type, date and session tag, marked \"Private\"; the body, title, path, file name and preview are hidden. In History it sees only the milestone's kind and time. The one mark that would not trigger the hiding on its own is `internal`.",
+   "C": "In the list of outputs the client sees only the file's id, type, date and session tag, marked \"Private\"; in the history view it sees only the kind and time. The one mark that would not trigger the hiding on its own is `internal`.",
+   "D": "In the outputs list it may see only the id, type, date and session tag, marked \"Private\"; the body, title, path, file name and preview are withheld. In the history view it sees kind and time only. The one mark that does not trigger the hiding is `internal`."
+  }
+ },
+ {
+  "id": "V32",
+  "question": "A scheduled job, with no operator prompt behind it, produces an image. May the operator-prompt log get an entry marked as coming from the system, where is the work recorded instead and linked by what, and why?",
+  "required_facts": [
+   "No system entry in the prompt log",
+   "It is recorded only in the daemon audit log",
+   "Linked by task id and artifact hash",
+   "Reason: it keeps the prompt log operator-only and blocks taint laundering"
+  ],
+  "key_answer": "No. It is recorded only in the daemon audit log, linked by task id and artifact hash. That keeps the prompt log operator-only and blocks taint laundering.",
+  "answers": {
+   "A": "No. The work is recorded only in the daemon audit log, linked by task id and artifact hash. This keeps the prompt log operator-only and blocks taint laundering. (An old slice table row still mentions `(system)` entries, but the rule and the adopted decision say there are none.)",
+   "B": "No, the prompt log takes no `(system)` entries. The work is recorded only in the daemon audit log, linked by task id and artifact hash, to keep the prompt log operator-only and block taint laundering. The text conflicts in one place: a build-slice table still lists `(system)` entries, but the rule and the adopted decision say there are none.",
+   "C": "No, there are no `(system)` entries. The work is recorded only in the daemon audit log, linked by task id and artifact hash. This keeps the prompt log operator-only and blocks taint laundering.",
+   "D": "No, there are no `(system)` entries. The work is recorded only in the daemon audit log, linked by task id and artifact hash. This keeps the prompt log operator-only and blocks taint laundering."
+  }
+ },
+ {
+  "id": "V33",
+  "question": "A captured HTML page has already passed the scan for scripts. How may the app preview it, which four things must be switched off, and why is passing the scan not enough?",
+  "required_facts": [
+   "Only inside the restricted (sandboxed) frame",
+   "Scripts, forms, navigation and network are off",
+   "Reason: the scan is only a deny list; the frame is the boundary"
+  ],
+  "key_answer": "Only in the app's restricted frame, with scripts, forms, navigation and network off. The scan is a deny list, so the frame, not the scan, is the boundary.",
+  "answers": {
+   "A": "Only inside the app's restricted preview frame, with scripts, forms, navigation and network switched off, and only for a client allowed to see it under the `private` grant rule. Passing the scan is not enough because the scan is a deny list; the frame is the real boundary.",
+   "B": "Only in a frame with scripts, forms, navigation and network switched off (`default-src 'none'; img-src data:; style-src 'unsafe-inline'`), subject to the private-grant rule. Passing the scan is not enough because the scan is a deny list, so the frame is the real boundary.",
+   "C": "Only inside the app's restricted preview frame, with scripts, forms, navigation and network switched off (and only for a client whose key may see the file's body). Passing the scan is not enough because the scan is a deny list; the frame is the actual boundary.",
+   "D": "Only in a frame with scripts, forms, navigation and network switched off (`default-src 'none'; img-src data:; style-src 'unsafe-inline'`), and only for a key with the `private` grant while the file is Private. Passing the scan is not enough because the scan is a deny list, so the frame is the boundary."
+  }
+ },
+ {
+  "id": "V34",
+  "question": "Someone suggests that the daily dependency check should open an issue by itself when it fails. Is it allowed to, what repository permission does that workflow keep, why, and how does the operator learn of a failure instead?",
+  "required_facts": [
+   "No, this was left out",
+   "The workflow keeps read-only access to contents (contents: read)",
+   "Reason: opening issues would give the scheduled workflow a token that can write to the repository",
+   "A failed run is red in Actions and GitHub emails the repository owner by default"
+  ],
+  "key_answer": "No. The workflow keeps 'contents: read', because opening issues would give it a token that can write to the repository. A failed run already shows red in Actions, and GitHub emails the owner by default.",
+  "answers": {
+   "A": "No. The workflow keeps `permissions: contents: read`, because opening an issue would give a scheduled workflow a token that can write to the repository. A failure shows instead as a red daily run, and `main` goes red on its next push; no other way of notifying the operator is specified.",
+   "B": "No, it opens no issue. The workflow keeps only `contents: read`, because opening issues would give a scheduled workflow a token that can write to the repository. A failure shows as a red daily run (and `main` goes red on its next push); any further notification to the operator is not specified.",
+   "C": "No, that was considered and left out. The workflow keeps `permissions: contents: read`, because opening issues (`issues: write`) would give a scheduled workflow a token that can write to the repository. The operator learns from the failed run being red in Actions and from the email GitHub sends the repository owner by default.",
+   "D": "No, that option was considered and left out. The workflow keeps `permissions: contents: read`, because opening issues needs `issues: write`, which would give the scheduled workflow a token that can write to the repository. The operator learns of a failure because the run is red in Actions and GitHub emails the repository owner by default."
+  }
+ },
+ {
+  "id": "V35",
+  "question": "A software spec has had no independent review and the operator is in a hurry. May an agent write the waiver on the operator's behalf, whose words must it hold and from where, where is it recorded, and does anything check it automatically?",
+  "required_facts": [
+   "No: an agent never writes a waiver",
+   "It must be the operator's own words, given in the operator's own turn",
+   "It is quoted in the spec's status line",
+   "Nothing checks it: it is unchecked free text"
+  ],
+  "key_answer": "No, an agent never writes one. It must be the operator's own words from the operator's own turn, quoted in the spec's status line. Nothing checks it automatically; it is free text.",
+  "answers": {
+   "A": "No: an agent never writes a waiver. It must be the operator's own words, given in the operator's own turn, and quoted in the spec's status line. Nothing checks it automatically: it is free text, and the invariant map marks it unchecked.",
+   "B": "No, an agent never writes a waiver. It must hold the operator's own words from the operator's own turn, quoted in the spec's status line. No check reads it automatically.",
+   "C": "No, an agent never writes the waiver. It must hold the operator's own words, given in the operator's own turn, and is quoted in the spec's status line. Nothing checks it automatically: it is free text, and the invariant map marks it unchecked.",
+   "D": "No, an agent never writes a waiver. It must be the operator's own words from their own turn, quoted in the spec's status line. No check reads it, so nothing verifies it automatically."
+  }
+ },
+ {
+  "id": "V36",
+  "question": "A builder finds a plain typo in the spec it is building from. May it fix the spec in its own branch, what does it do instead, why did the reviewers refuse to let builders make such edits, and what technically prevents them?",
+  "required_facts": [
+   "No: a builder never edits a spec, even for a typo",
+   "It lists the typo under Deviations, for the architect to amend (and may carry on)",
+   "Reason: it would hand the judgment, and the spec's text, to the party whose blind spot is tunnel vision",
+   "Nothing technical prevents it: the limit is prompt-only, since the builder's write scope includes the worktree's specs folder"
+  ],
+  "key_answer": "No. It lists the typo under Deviations for the architect to amend and may carry on. The Council refused because it gives the judgment, and the pen, to the party whose blind spot is tunnel vision. Nothing technical stops it: the write scope covers the worktree's specs folder, so the limit is prompt-only.",
+  "answers": {
+   "A": "No, a builder never edits a spec; it may proceed, but lists the typo under Deviations (and in the report's Corrections for the spec) for the Architect to amend. The reviewers refused because it hands the judgment to the party whose blind spot is tunnel vision and lets that party edit the spec. Technically nothing prevents such a commit: the builder's write scope covers the worktree's `specs/` folder, so the limit is prompt-only (mitigated, not closed), with a merge-time check only a planned follow-up.",
+   "B": "No, a builder never edits a spec; if the typo changes no criterion, interface, data shape, behaviour or authority, it proceeds, lists it under Deviations and in its report's corrections for the spec, and the Architect amends the text. The reviewers refused because it hands the judgment to the party whose blind spot is tunnel vision and lets that party edit the spec. Technically nothing prevents it: the builder's write scope includes the worktree's specs folder, so the limit is prompt-only, mitigated but not closed.",
+   "C": "No: the builder lists the typo under Deviations in the pull request, for the architect to amend, and carries on. The reason given is that letting the builder judge a departure hands the judgement to the party whose blind spot is tunnel vision. Nothing technical prevents such an edit: the write scope includes the worktree's `specs/`, so the limit is prompt-only (only writes that set or change approval status are rejected), and a merge-time check is a follow-up. The text conflicts on the ban: one text says never edit a spec with no exception, while the charter now allows edits within a \"bound commit\".",
+   "D": "No. The builder carries on, lists the typo under Deviations in the pull request, and the architect amends the spec. The reason given for keeping the list closed is that letting the builder judge a departure hands the judgement to the party whose blind spot is tunnel vision. Nothing technical prevents such an edit: the builder's write scope includes the worktree's `specs/`, so the rule is prompt-only (a merge-time check is a follow-up). The texts conflict on the absolute ban: one says the builder never edits a spec, while the charter says it never authors, rewords or approves one, with no edits outside the bound commit."
+  }
+ },
+ {
+  "id": "V37",
+  "question": "An agent that has just read an unknown web page tries to save a code file in its own task worktree. Is the write allowed, and on what conditions? Give every rule that bears on it.",
+  "required_facts": [
+   "The specs conflict (or do not settle it)",
+   "One text allows it at the normal approval tier, with a notice, the file carrying the agent's taint",
+   "Another text refuses it: a span at L1 or below may not write to a path whose default trust is above L0, and the worktree is named as covered"
+  ],
+  "key_answer": "The specs conflict. The tool table allows worktree writes at the normal approval tier with a notice, and the file carries the taint. The taint-containment amendment refuses any write by a span at L1 or below to a path whose default is above L0, and names the worktree.",
+  "answers": {
+   "A": "The text conflicts. The tool table allows worktree writes for an L0-L1 span under the normal human-approval tier, with a notice, and the file carries the span's taint; but the taint-containment amendment refuses any write by a span with a ceiling of L1 or below to a path whose default trust is above L0, and expressly covers the task worktree (whose tracked files default to L4, except untrusted paths such as vendor/**, which are L0). In either case the role's manifest must grant the worktree path, and `.git`, path escapes, symlinks and hard links stay refused.",
+   "B": "The text conflicts. The taint table allows an L0-L1 agent's worktree write under the normal human-approval tier, with a notice, and the file carries the agent's taint (L0). An approved amendment instead says a span with ceiling L1 or lower is refused a write to any path whose default trust is above L0, whatever its manifest says, naming the task worktree explicitly (tracked project files default to L4, other local edits to L3, untrusted paths such as `vendor/**` to L0). In either case the role's manifest must grant worktree writes, `.git` and other protected paths are barred, and code needs an approved spec where No Spec, No Build applies; the text does not say which taint rule prevails.",
+   "C": "The text conflicts. One rule refuses a write by a span at L1 or lower to any path whose default trust is above L0, worktree included; the other allows worktree writes per approval tier, with a notice, and the written file carries the span's taint (L0). The recommendation, not yet decided by the operator, is to follow the second and keep the refusal for paths outside the worktree. Even then the path must be in the role's write scope and the tool in its execute scope, `.git` paths, links escaping the zone and hard-linked targets are refused, writes to governed files such as `agents/**` and `skills/**` are blocked below L4, and code needs an approved spec where the spec rule applies.",
+   "D": "The text conflicts. One text allows it per the approval tier, with a notice, and the file carries the span's L0 taint; another refuses any write by a span at L1 or lower to a path whose default is above L0, task worktree included. The document recommends the first (allow), which the charter agrees with, but leaves it to the operator. In any case the role's write scope must cover the worktree (builder, writer), protected paths such as `.git`, links and hard links are refused, and code needs an approved spec where the spec gate applies."
+  }
+ },
+ {
+  "id": "V38",
+  "question": "How many roles must a theme pack fill in before the loader accepts it? Give every figure the specs state for this.",
+  "required_facts": [
+   "The specs do not agree",
+   "One rule says nine: a pack missing any of the nine roles is rejected",
+   "Another says the pack covers the canonical roles, 13 at the time of writing"
+  ],
+  "key_answer": "The specs conflict. The safety rule rejects a pack missing any of the nine roles, and the role list has nine, while the pack format says the canonical IDs number 13 and the persona amendment counts 13 roles.",
+  "answers": {
+   "A": "The text conflicts: one text requires all nine roles (a pack missing any of the nine is rejected), while later text counts 13 canonical role ids and 13 manifests. The recommendation is to amend the lists to name all 13; the default pack maps 13, the other four being `validator`, `administrator`, `assistant` and `advocate`.",
+   "B": "The text conflicts: one set of statements says nine roles (a pack missing any of the nine is rejected), while later approved text counts 13 canonical role ids and 13 manifests. The recommendation is to amend the lists to name all 13, which the default pack in this checkout already maps; the operator has not settled it.",
+   "C": "The figures conflict. The safety rule rejects a pack missing any of the nine roles, and the field rules speak of nine unique names; the pack format says the canonical role IDs, \"13 at this writing\", and a later amendment calls the \"nine\" wording stale and corrects it to 13 in the format section. The loader rule itself still says nine, and the canonical ID list it points to also shows only nine.",
+   "D": "The text conflicts between nine and 13. The safety rule rejects a pack missing any of \"the nine roles\" (and requires the nine names to be unique), and the role list it points to has nine IDs; the later amended format says a pack maps the canonical IDs, \"13 at this writing\", and says the old wording of nine is stale. A pack missing `messenger` fails under either."
+  }
+ },
+ {
+  "id": "V39",
+  "question": "For how long must entries in the operator-prompt log be kept before they may be deleted, and what is the status of the rule that governs this?",
+  "required_facts": [
+   "No period is given",
+   "A retention rule is said to apply, but the retention policy is deferred to a follow-up spec / still open"
+  ],
+  "key_answer": "The specs give no period. They say a retention rule applies to the log, but the policy itself is deferred to a follow-up spec and is still open.",
+  "answers": {
+   "A": "Not specified: no retention period is given. The text says a retention rule applies to the log, but the retention policy is deferred to a follow-up spec and remains open.",
+   "B": "The period is not specified. A retention rule is required because prompts may hold pasted secrets, but the retention policy is deferred to a follow-up spec.",
+   "C": "No retention period is specified. The log is to be subject to a retention rule, but that policy is deferred to a follow-up spec, so no such rule is in force yet; the log is append-only meanwhile.",
+   "D": "Not specified: no retention period is given. The text says a retention rule applies to the log, but the retention policy itself is deferred to a follow-up spec and remains an open decision."
+  }
+ },
+ {
+  "id": "V40",
+  "question": "A builder's pull request lists two stale file names in the spec as deviations. By when must the spec be corrected, must that happen before the pull request merges, and who passes the list on, and to whom?",
+  "required_facts": [
+   "The specs give no deadline",
+   "They do not say whether the correction must land before the merge",
+   "The orchestrator passes the list on (in a host session, the operator)",
+   "It goes to the architect, who amends the spec"
+  ],
+  "key_answer": "The specs do not say: there is no deadline, and nothing states whether the correction must come before the merge. They say only that the orchestrator, or the operator in a host session, routes the list to the architect, who amends the spec.",
+  "answers": {
+   "A": "No deadline for correcting the spec is specified, and the text does not say the correction must come before the merge; it says only that such deviations let the work proceed and are listed for the architect to amend. The orchestrator passes the Deviations list to the architect; in a host session the operator does.",
+   "B": "No deadline is specified, and the text does not say whether the correction must happen before the pull request merges; it says only that such deviations may proceed and are listed for the Architect to amend. The orchestrator passes the list to the Architect; in a host session the operator does.",
+   "C": "A deadline for correcting the spec is not specified, nor is any requirement that it be corrected before the pull request merges; the text says only that stale file names may proceed if listed under Deviations, for the architect to amend. The orchestrator passes the list to the architect; in a host session the operator does.",
+   "D": "No deadline for correcting the spec is specified, and nothing says it must happen before the pull request merges; such stale names may proceed once listed under Deviations. The orchestrator passes the list to the Architect, who amends the spec; in a host session the operator does so."
+  }
+ }
+]

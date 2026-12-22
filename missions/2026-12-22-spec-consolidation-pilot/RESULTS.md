@@ -16,6 +16,8 @@ tags: [pilot, specs, daemon]
 
 Nothing here is approved. The eight source specs remain the authority.
 
+**Update, 2026-12-22:** the second trial area, governance, failed two of its five pass marks. Its recommendation replaces the one below: [`RESULTS.md`](../2026-12-22-spec-consolidation-governance/RESULTS.md).
+
 ## Against the criteria
 
 | # | Result | Evidence |

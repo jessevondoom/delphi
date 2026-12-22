@@ -2,7 +2,7 @@
 id: pilot-spec-consolidation-governance-method
 title: "Spec consolidation, second trial area: governance"
 author: orchestrator
-timestamp: 2026-12-22T20:20:00Z
+timestamp: 2026-12-22T20:13:00Z
 source_type: internal_generated
 confidence: medium
 status: draft
@@ -15,6 +15,8 @@ tags: [pilot, specs, governance]
 A feasibility test. Nothing here is an approved spec or permission to build. The source specs remain the authority.
 
 The operator, 2026-12-22, after the daemon pilot (`missions/2026-12-22-spec-consolidation-pilot/RESULTS.md`): "i think we should try building a second area and if that still shows we can succeed we can go ahead and build the rest".
+
+Results: [`RESULTS.md`](RESULTS.md). The trial failed.
 
 ## Why this area
 
