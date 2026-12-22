@@ -1,6 +1,6 @@
 ---
 name: investigator
-description: "Delphi investigator (Precision Researcher, Bug Tracker & Benchmark Specialist). Use when the user addresses @investigator or its themed name, or when work fits this role and deserves its own context."
+description: "Delphi investigator (Investigator: Root Causes, Diagnosis, Probes & Benchmarks). Use when the user addresses @investigator or its themed name, or when work fits this role and deserves its own context."
 color: blue
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: delphi-builder-worker
-description: "Delphi builder (Lead Engineer, Builder & Verification Specialist). Use when the user addresses @builder or its themed name, or when work fits this role and deserves its own context."
+description: "Delphi builder (Lead Engineer: Builds, Fixes Bugs, Runs Gates & PRs). Use when the user addresses @builder or its themed name, or when work fits this role and deserves its own context."
 subagent: true
 mainAgent: false
 inheritMcp: true

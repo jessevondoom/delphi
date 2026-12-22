@@ -110,6 +110,7 @@ fn entries() -> Vec<RegEntry> {
             summary: summary.to_string(),
             tags: tags.iter().map(|t| t.to_string()).collect(),
             not_for: vec![],
+            weighted: vec![],
         })
         .collect()
 }

@@ -115,6 +115,19 @@ fn fm_str(fm: &Option<serde_yaml::Value>, key: &str) -> Option<String> {
     fm.as_ref()?.get(key)?.as_str().map(String::from)
 }
 
+/// A manifest's `dispatch_when` (one line, at most 100 characters) and its `not_for` words (at most 8, each a lowercase tag that
+/// passes the registry's tag check; anything else is left out).
+pub(crate) fn routing_of(fm: &Option<serde_yaml::Value>) -> (String, Vec<String>) {
+    let dispatch_when = fm_str(fm, "dispatch_when").map(|t| one_line(&t, 100)).unwrap_or_default();
+    let not_for = fm
+        .as_ref()
+        .and_then(|f| f.get("not_for"))
+        .and_then(|v| v.as_sequence())
+        .map(|s| s.iter().filter_map(|x| x.as_str()).filter(|n| delphi_bundle::registry::tag_problem(n).is_none()).take(8).map(String::from).collect())
+        .unwrap_or_default();
+    (dispatch_when, not_for)
+}
+
 /// The `locus` a manifest declares (spec 098 §3.2): `host`, `inside` or `either`. Absent means `either`. A value that is none
 /// of the three means `inside`: an unreadable declaration fails toward not running the thing in the host, as `host_servable` does.
 /// `delphi lint` rejects such a value before it ships.
@@ -364,6 +377,12 @@ impl Packs {
             return Err(format!("unknown role `{}`: call list_roles for the roles this workspace has", one_line(role, 64)));
         }
         self.ws.ratified_workspace(&format!("agents/{}/AGENT.md", role)).map_err(|e| e.to_string())
+    }
+
+    /// The routing words of a role's manifest (`specs/041` S4): its `dispatch_when` line and its `not_for` words. The ranking
+    /// reads them ([`crate::route_any::role_rows`]); they grant nothing.
+    pub fn role_routing(&self, role: &str) -> Result<(String, Vec<String>), String> {
+        Ok(routing_of(&split_frontmatter(&self.role_text(role)?).0))
     }
 
     /// `host_servable` in the manifest: absent means servable; a value that is not a boolean means not servable.

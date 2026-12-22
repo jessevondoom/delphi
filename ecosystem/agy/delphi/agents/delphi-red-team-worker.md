@@ -1,6 +1,6 @@
 ---
 name: delphi-red-team-worker
-description: "Delphi red-team (Red Team, Adversarial Critic, Threat Modeler & PR Security Auditor). Use when the user addresses @red-team or its themed name, or when work fits this role and deserves its own context."
+description: "Delphi red-team (Red Team: Attacks Plans, PRs & Findings; Threat & Security Audits). Use when the user addresses @red-team or its themed name, or when work fits this role and deserves its own context."
 subagent: true
 mainAgent: false
 inheritMcp: true

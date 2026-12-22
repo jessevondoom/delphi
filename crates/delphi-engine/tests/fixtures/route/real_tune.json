@@ -1,0 +1,305 @@
+{
+ "note": "specs/041 S4: the tune split of the operator's real routing tasks (75 of 155; split by sha256 of the task id, fixed before any diagnosis), with the reviewed label. Tune only: the holdout waits for the operator's labels and is not in the repository. Ranking was developed against this set, so a recall floor here guards against regression; it is not an unbiased estimate.",
+ "tasks": [
+  {
+   "task": "Fix the daemon reporting its version as 0.1.0 when the service manager starts it.",
+   "label": "builder"
+  },
+  {
+   "task": "Prepare the release pull request now that every piece of the release is on main.",
+   "label": "builder"
+  },
+  {
+   "task": "Make the desktop app's visual check fail when a screen does not conform to the prototype.",
+   "label": "builder"
+  },
+  {
+   "task": "Main is red: find out why the knowledge-base eval baseline test fails and fix it honestly.",
+   "label": "builder"
+  },
+  {
+   "task": "Build the daemon methods the app's Ratify tab needs for staged proposals.",
+   "label": "builder"
+  },
+  {
+   "task": "Bring the desktop app's Decisions screen to the prototype design, including a real Ratify tab.",
+   "label": "builder"
+  },
+  {
+   "task": "Investigate why the builder's pack-size budget test fails, then fix it if a spec allows.",
+   "label": "investigator"
+  },
+  {
+   "task": "Build the runner for a small agent game and test it with fake players.",
+   "label": "builder"
+  },
+  {
+   "task": "Retry flaky tests once with nextest, and record each flake.",
+   "label": "builder"
+  },
+  {
+   "task": "Make the macOS CI job faster.",
+   "label": "builder"
+  },
+  {
+   "task": "Build the line-mode delphi chat with inline cards, stop and Ctrl+C.",
+   "label": "builder"
+  },
+  {
+   "task": "Fix the chat refusal caused by library claims so the code conforms to the spec.",
+   "label": "builder"
+  },
+  {
+   "task": "sccache is installed; start using it for our builds.",
+   "label": "builder"
+  },
+  {
+   "task": "Make sure every setting in config.toml appears in the app's Settings tab.",
+   "label": "builder"
+  },
+  {
+   "task": "The app's style is far off the new visual spec; correct the screens to match it.",
+   "label": "builder"
+  },
+  {
+   "task": "Draft a spec amendment for host artifact capture.",
+   "label": "architect"
+  },
+  {
+   "task": "Help me sharpen the design of a game or simulation for agents.",
+   "label": "architect"
+  },
+  {
+   "task": "Design cheaper tests based on pitch sampling and puzzle solving.",
+   "label": "architect"
+  },
+  {
+   "task": "Core skills should not need ratification on updates; explain how that isn't security theater.",
+   "label": "red-team"
+  },
+  {
+   "task": "Reassess the knowledge-base work's goals after the page test failures.",
+   "label": "strategist"
+  },
+  {
+   "task": "Design a live indicator for running Councils in the app sidebar.",
+   "label": "architect"
+  },
+  {
+   "task": "Audit the prototype screens against the specs and list what no spec covers.",
+   "label": "architect"
+  },
+  {
+   "task": "Can we trim an agent's pack by moving capabilities into the binary or just-in-time context?",
+   "label": "architect"
+  },
+  {
+   "task": "I'd like a mutual-teaching concept where the operator tells an agent to remember a skill; think it through.",
+   "label": "architect"
+  },
+  {
+   "task": "Should builders in the forge get the host's code tools?",
+   "label": "architect"
+  },
+  {
+   "task": "Challenge the findings of an open-inquiry research run.",
+   "label": "red-team"
+  },
+  {
+   "task": "Attack the agent game's build spec before it is implemented.",
+   "label": "red-team"
+  },
+  {
+   "task": "Security review of a pull request that changes a gate, read only.",
+   "label": "red-team"
+  },
+  {
+   "task": "Get a second-family red-team review of this draft.",
+   "label": "red-team"
+  },
+  {
+   "task": "Give a short holistic review: what does our security posture look like, and where does friction lie?",
+   "label": "red-team"
+  },
+  {
+   "task": "Write a strategy memo on the role of orchestration in improving quality and token efficiency together.",
+   "label": "strategist"
+  },
+  {
+   "task": "Do a scope read of a draft spec.",
+   "label": "strategist"
+  },
+  {
+   "task": "Converge on finalists in a strategy evaluation of Delphi itself.",
+   "label": "strategist"
+  },
+  {
+   "task": "Delphi's differentiator seems to be strategy and research; should we lean into that?",
+   "label": "strategist"
+  },
+  {
+   "task": "What are the most impactful slices left?",
+   "label": "strategist"
+  },
+  {
+   "task": "The proposed amendments seem overly limiting; suggest only the prioritized changes.",
+   "label": "strategist"
+  },
+  {
+   "task": "Merge controls are becoming as big a bottleneck as the CI gate was; what should change?",
+   "label": "strategist"
+  },
+  {
+   "task": "Should we change bundling to land up to 5 slices and 1600 lines per pull request?",
+   "label": "strategist"
+  },
+  {
+   "task": "Map exactly what is left before the old terminal console can be deleted, and propose the shortest slice plan.",
+   "label": "strategist"
+  },
+  {
+   "task": "Inventory every config.toml setting and whether the app's Settings tab covers it.",
+   "label": "scout"
+  },
+  {
+   "task": "Design, but do not run, an experiment on the persona slot.",
+   "label": "investigator"
+  },
+  {
+   "task": "Diagnose the root causes of load-sensitive flaky tests without changing code.",
+   "label": "investigator"
+  },
+  {
+   "task": "delphi merge claims the macOS test failed though it shows green on GitHub; why?",
+   "label": "investigator"
+  },
+  {
+   "task": "Test and probe every model available through Copilot and teach Delphi their capabilities.",
+   "label": "investigator"
+  },
+  {
+   "task": "Research explicit social cognition in people and language models, as an open inquiry.",
+   "label": "scout"
+  },
+  {
+   "task": "Scout prior art for code-mode and execute-style tools.",
+   "label": "scout"
+  },
+  {
+   "task": "Do a market scan for a strategy evaluation of Delphi.",
+   "label": "scout"
+  },
+  {
+   "task": "Read Google's open-source Werewolf Arena and see whether it fits our game.",
+   "label": "scout"
+  },
+  {
+   "task": "Find open-source clones of the original Basic D&D rules and a compatible module.",
+   "label": "scout"
+  },
+  {
+   "task": "Draft an operator guide for live verification.",
+   "label": "writer"
+  },
+  {
+   "task": "Write the missing release-note fragments for every user-visible change since the last tag.",
+   "label": "writer"
+  },
+  {
+   "task": "Describe the research process start to finish and how it helps agents and the operator.",
+   "label": "writer"
+  },
+  {
+   "task": "Write a builder skill for an agentic-development CI/CD strategy.",
+   "label": "writer"
+  },
+  {
+   "task": "Audit the knowledge pages that failed their check and the labels on their claims.",
+   "label": "validator"
+  },
+  {
+   "task": "Extract verbatim quotes from papers on LLM-as-judge to support our claims.",
+   "label": "scout"
+  },
+  {
+   "task": "We'll invite more testers soon; what areas besides the app are worth working on for them?",
+   "label": "advocate"
+  },
+  {
+   "task": "Look at this design and make sure it doesn't add undue friction for the operator.",
+   "label": "advocate"
+  },
+  {
+   "task": "Pairing the preview is a pain and a poor experience for testing the app; what should change?",
+   "label": "advocate"
+  },
+  {
+   "task": "The update script's step-by-step y/n ratify is better than the chat's; why isn't it the default?",
+   "label": "advocate"
+  },
+  {
+   "task": "Tell the Copilot session to wind down building and transfer its backlog to you.",
+   "label": "messenger"
+  },
+  {
+   "task": "Read the file written by the Copilot session and write a reply.",
+   "label": "messenger"
+  },
+  {
+   "task": "Let the other thread know before you start, so it can finish its two prioritized slices.",
+   "label": "messenger"
+  },
+  {
+   "task": "Clear all leftover temp folders that haven't been touched in the last week.",
+   "label": "administrator"
+  },
+  {
+   "task": "Clean up any remaining merged branches and worktrees.",
+   "label": "builder"
+  },
+  {
+   "task": "Remove the local model server from my instance's usable endpoints.",
+   "label": "administrator"
+  },
+  {
+   "task": "Walk me through setting up a release signing key.",
+   "label": "administrator"
+  },
+  {
+   "task": "Write a handoff prompt for a new thread and include the orphaned prompts from the stuck subthread.",
+   "label": "writer"
+  },
+  {
+   "task": "Give me the same table, but explain features instead of spec numbers.",
+   "label": "assistant"
+  },
+  {
+   "task": "What does the next release's changelog look like?",
+   "label": "writer"
+  },
+  {
+   "task": "Compare your learnings from this session with the Copilot session's; what overlaps?",
+   "label": "assistant"
+  },
+  {
+   "task": "What pull requests should I merge, and in what order?",
+   "label": "orchestrator"
+  },
+  {
+   "task": "Keep the three threads coordinating and moving, and tell me of any decisions I need to make.",
+   "label": "orchestrator"
+  },
+  {
+   "task": "Schedule work with the other threads so heavy-CPU periods do API work instead.",
+   "label": "orchestrator"
+  },
+  {
+   "task": "Help me design a game for agents; dispatch the appropriate agents to design it.",
+   "label": "orchestrator"
+  },
+  {
+   "task": "Teach the architect to challenge the premise and compare an alternate path regularly.",
+   "label": "orchestrator"
+  }
+ ]
+}

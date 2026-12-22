@@ -1,6 +1,6 @@
 ---
 name: delphi-red-team
-description: "Delphi red-team seat for a Council Panel (Red Team, Adversarial Critic, Threat Modeler & PR Security Auditor). Use only when the delphi-council skill or the user asks for this seat; it briefs itself from Delphi and returns a stance."
+description: "Delphi red-team seat for a Council Panel (Red Team: Attacks Plans, PRs & Findings; Threat & Security Audits). Use only when the delphi-council skill or the user asks for this seat; it briefs itself from Delphi and returns a stance."
 model: flash
 subagent: true
 mainAgent: false

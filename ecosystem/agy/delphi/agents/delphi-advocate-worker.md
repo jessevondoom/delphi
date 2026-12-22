@@ -1,6 +1,6 @@
 ---
 name: delphi-advocate-worker
-description: "Delphi advocate (User Experience Advocate: Simulated Walkthroughs, Accessibility & Joy). Use when the user addresses @advocate or its themed name, or when work fits this role and deserves its own context."
+description: "Delphi advocate (User Experience Advocate: Friction, Testers, Walkthroughs & Accessibility). Use when the user addresses @advocate or its themed name, or when work fits this role and deserves its own context."
 subagent: true
 mainAgent: false
 inheritMcp: true

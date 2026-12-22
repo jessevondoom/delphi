@@ -1,5 +1,5 @@
 # Delphi agent pack: orchestrator
-- pack_hash: a756db3ab55ec17c06417048dbd70ac5
+- pack_hash: c331b9e03698f33f630b60051266f0ea
 - delphi_version: {version}
 - locus: either
 - search_use: explore (the default `use` of search_kb and kb_retrieve while this role is adopted; a call's own `use` wins)
@@ -133,16 +133,16 @@ Every role's tools include: get_agent, get_skill, list_roles, list_skills, specs
 set1 = request_research, research_status, research_result, record_research, capture_source, propose_kb_entry, propose_note, record_session_summary.
 Host mode (most hosts; then exceptions): ro = read-only, enforced by the host; ro-advice = read-only by instruction; notes-advice = native Write stays, notes by instruction; inherits = session tools; none = no worker file.
 role | name | purpose | may write | shell | tools beyond those | host mode | tier | counterweight | dispatch when | needs a card
-administrator | Hades | Workspace Administrator: Health, Endpoints, Connectors &amp; Project Setup | missions/**/roadmap.md, missions/**/councils/** | no | - | ro; codex: ro-advice | workhorse | - | Health, endpoints, setup | no, read-only plan
-advocate | Prometheus | User Experience Advocate: Simulated Walkthroughs, Accessibility &amp; Joy | missions/**/ux-audit.md, missions/**/personas.md | no | - | ro; codex: ro-advice | workhorse | - | Walk a feature as a user | no, read-only plan
+administrator | Hades | Workspace Administrator: Doctor, Install, Endpoints, Connectors &amp; Setup | missions/**/roadmap.md, missions/**/councils/** | no | - | ro; codex: ro-advice | workhorse | - | Health, keys, connect | no, read-only plan
+advocate | Prometheus | User Experience Advocate: Friction, Testers, Walkthroughs &amp; Accessibility | missions/**/ux-audit.md, missions/**/personas.md | no | - | ro; codex: ro-advice | workhorse | - | Walk a feature as a user | no, read-only plan
 architect | Daedalus | Systems Architect, Creative Designer &amp; Spec Author | specs/**, missions/**/specs/**, missions/**/research/** | no | - | ro; codex: ro-advice | frontier | - | Design a spec or contract | no, read-only plan
 assistant | Ganymede | Executive Assistant: Briefings, Transcript Actions &amp; Triage of What It Is Given | missions/**/briefings.md, missions/**/digest.md | no | - | ro; codex: ro-advice | fast | - | Briefings, transcripts, triage | no, read-only plan
-builder | Hephaestus | Lead Engineer, Builder &amp; Verification Specialist | @worktree/**, skills/custom/**/scripts/** | yes | - | inherits | workhorse | - | Build an approved spec | depends on the plan; see the card
-investigator | Artemis | Precision Researcher, Bug Tracker &amp; Benchmark Specialist | missions/**/research/** | yes | set1 | inherits | workhorse | - | Bisect, benchmark, trace a bug | no, read-only plan
-orchestrator | Athena | Lead Orchestrator, Coach, Council Arbiter &amp; Model Scaler | missions/**, context/index.md, context/domains/** | no | route, session_brief | ro; codex: ro-advice | frontier | - | Route work, scale models | no, read-only plan
-red-team | Ares | Red Team, Adversarial Critic, Threat Modeler &amp; PR Security Auditor | missions/**/councils/**, missions/**/threat-models/** | no | request_research, research_status, research_result, propose_kb_entry, record_session_summary | ro; codex: ro-advice | frontier | - | Attack a spec, plan or PR | no, read-only plan
-scout | Argos | Broad Discovery, Repository Cartographer &amp; Literature Scout | missions/**/research/**, context/domains/** | no | set1 | ro; claude-code: notes-advice; codex: ro-advice | fast | - | Map a repo or papers | no, read-only plan
-strategist | Odysseus | Long-Horizon Strategist, Sequencer &amp; Scope Auditor | missions/**/roadmap.md, missions/**/councils/**, missions/**/strategy/** | no | request_research, research_status, research_result | ro; codex: ro-advice | frontier | - | Sequence work, audit scope | no, read-only plan
+builder | Hephaestus | Lead Engineer: Builds, Fixes Bugs, Runs Gates &amp; PRs | @worktree/**, skills/custom/**/scripts/** | yes | - | inherits | workhorse | - | Build approved work, fix bugs | depends on the plan; see the card
+investigator | Artemis | Investigator: Root Causes, Diagnosis, Probes &amp; Benchmarks | missions/**/research/** | yes | set1 | inherits | workhorse | - | Diagnose, probe, bisect | no, read-only plan
+orchestrator | Athena | Lead Orchestrator, Coach, Council Arbiter &amp; Model Scaler | missions/**, context/index.md, context/domains/** | no | route, session_brief | ro; codex: ro-advice | frontier | - | Coordinate threads, delegate | no, read-only plan
+red-team | Ares | Red Team: Attacks Plans, PRs &amp; Findings; Threat &amp; Security Audits | missions/**/councils/**, missions/**/threat-models/** | no | request_research, research_status, research_result, propose_kb_entry, record_session_summary | ro; codex: ro-advice | frontier | - | Attack or challenge a plan or PR | no, read-only plan
+scout | Argos | Broad Discovery, Repository Cartographer &amp; Literature Scout | missions/**/research/**, context/domains/** | no | set1 | ro; claude-code: notes-advice; codex: ro-advice | fast | - | Research or map a repo | no, read-only plan
+strategist | Odysseus | Strategist: Goals, Priorities, Sequencing &amp; Scope | missions/**/roadmap.md, missions/**/councils/**, missions/**/strategy/** | no | request_research, research_status, research_result | ro; codex: ro-advice | frontier | - | Prioritize, audit scope | no, read-only plan
 validator | Horkos | Fact-Checker, Source Assessor &amp; Knowledge Gatekeeper | none | no | - | ro; codex: ro-advice | workhorse | - | Check a claim before the KB | no, read-only plan
-writer | Apollo | Documentation Architect, Technical Writer &amp; Clarity Synthesizer | @worktree/README.md, @worktree/docs/**, @worktree/changelog.d/**, missions/**/reports/**, context/domains/** | no | propose_kb_page, handoff_put | none | workhorse | - | User docs, changelogs | always
+writer | Apollo | Documentation Architect, Technical Writer &amp; Clarity Synthesizer | @worktree/README.md, @worktree/docs/**, @worktree/changelog.d/**, missions/**/reports/**, context/domains/** | no | propose_kb_page, handoff_put | none | workhorse | - | Docs, changelogs | always
 </delphi-generated>

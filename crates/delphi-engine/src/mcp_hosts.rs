@@ -351,17 +351,17 @@ pub const COUNCIL_ROLES: &[&str] = &["architect", "red-team", "strategist", "bui
 /// table drifts.
 const ROLE_LINES: &[(&str, &str)] = &[
     ("architect", "Systems Architect, Creative Designer & Spec Author"),
-    ("red-team", "Red Team, Adversarial Critic, Threat Modeler & PR Security Auditor"),
-    ("strategist", "Long-Horizon Strategist, Sequencer & Scope Auditor"),
-    ("builder", "Lead Engineer, Builder & Verification Specialist"),
+    ("red-team", "Red Team: Attacks Plans, PRs & Findings; Threat & Security Audits"),
+    ("strategist", "Strategist: Goals, Priorities, Sequencing & Scope"),
+    ("builder", "Lead Engineer: Builds, Fixes Bugs, Runs Gates & PRs"),
     ("orchestrator", "Lead Orchestrator, Coach, Council Arbiter & Model Scaler"),
     ("scout", "Broad Discovery, Repository Cartographer & Literature Scout"),
-    ("investigator", "Precision Researcher, Bug Tracker & Benchmark Specialist"),
+    ("investigator", "Investigator: Root Causes, Diagnosis, Probes & Benchmarks"),
     ("writer", "Documentation Architect, Technical Writer & Clarity Synthesizer"),
     ("validator", "Fact-Checker, Source Assessor & Knowledge Gatekeeper"),
-    ("administrator", "Workspace Administrator: Health, Endpoints, Connectors & Project Setup"),
+    ("administrator", "Workspace Administrator: Doctor, Install, Endpoints, Connectors & Setup"),
     ("assistant", "Executive Assistant: Briefings, Transcript Actions & Triage of What It Is Given"),
-    ("advocate", "User Experience Advocate: Simulated Walkthroughs, Accessibility & Joy"),
+    ("advocate", "User Experience Advocate: Friction, Testers, Walkthroughs & Accessibility"),
 ];
 
 /// The roles that get a worker subagent file (spec 106 §4 item 1): every servable role whose locus is `host` or `either`, and whether
@@ -2244,6 +2244,16 @@ mod tests {
         }
     }
 
+    /// The role lines `specs/041` S4 rewrote for routing: (before, after).
+    const S4_ROLE_LINES: &[(&str, &str)] = &[
+        ("Red Team, Adversarial Critic, Threat Modeler & PR Security Auditor", "Red Team: Attacks Plans, PRs & Findings; Threat & Security Audits"),
+        ("Long-Horizon Strategist, Sequencer & Scope Auditor", "Strategist: Goals, Priorities, Sequencing & Scope"),
+        ("Lead Engineer, Builder & Verification Specialist", "Lead Engineer: Builds, Fixes Bugs, Runs Gates & PRs"),
+        ("Precision Researcher, Bug Tracker & Benchmark Specialist", "Investigator: Root Causes, Diagnosis, Probes & Benchmarks"),
+        ("Workspace Administrator: Health, Endpoints, Connectors & Project Setup", "Workspace Administrator: Doctor, Install, Endpoints, Connectors & Setup"),
+        ("User Experience Advocate: Simulated Walkthroughs, Accessibility & Joy", "User Experience Advocate: Friction, Testers, Walkthroughs & Accessibility"),
+    ];
+
     /// Spec 106 §13 A6-AC2: apart from the `name` line and the path, each Claude Code file is byte for byte what the release
     /// generated before A6 (a fixture of the committed files then), so the rename widens and narrows nothing.
     #[test]
@@ -2271,8 +2281,11 @@ mod tests {
             assert_eq!(before.matches(&old_line).count(), 1, "{old_name}");
             // `specs/107` §12.3 added one tool, which every denylist worker denies under both server names; that entry is not the rename.
             // `specs/116` §5 item 10 added another to every role's list (allowed, or no longer denied); it is left out of both sides.
+            // `specs/041` S4 rewrote six role lines for routing; a description carries its role's line, so the line is put back as
+            // it was before S4 on this side (the description line only).
             let plain = |text: &str| -> String {
                 text.split('\n')
+                    .map(|l| if l.starts_with("description: ") { S4_ROLE_LINES.iter().fold(l.to_string(), |l, (old, new)| l.replace(new, old)) } else { l.to_string() })
                     .map(|l| l.replace(", mcp__plugin_delphi_delphi__record_finding", "").replace(", mcp__delphi__record_finding", ""))
                     .map(|l| if l.starts_with("disallowedTools: ") { l.replace(", mcp__plugin_delphi_delphi__propose_kb_page", "").replace(", mcp__delphi__propose_kb_page", "") } else { l })
                     .collect::<Vec<_>>()
