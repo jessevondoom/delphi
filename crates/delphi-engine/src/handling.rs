@@ -363,9 +363,12 @@ impl Handling {
         let _g = LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let mut items = store.items()?;
         let mut rec = items.get(item).cloned().unwrap_or_else(|| json!({"item": item, "traits": []}));
+        let before = set_of_record(&rec);
         if !f(&mut rec)? {
             return Ok(false);
         }
+        // `specs/141` §11 item 3: a trait removed is a lowering, and every lowering advances the lowering epoch.
+        let lowered = !before.is_subset(&set_of_record(&rec));
         let empty = rec["traits"].as_array().is_none_or(|a| a.is_empty()) && rec["cleared"].as_array().is_none_or(|a| a.is_empty()) && rec["may_rest_on"].as_array().is_none_or(|a| a.is_empty()) && rec["says"].as_array().is_none_or(|a| a.is_empty());
         if empty {
             items.remove(item);
@@ -373,6 +376,9 @@ impl Handling {
             items.insert(item.to_string(), rec);
         }
         store.write(&items)?;
+        if lowered {
+            advance_lowering_epoch(&store.dir)?;
+        }
         Ok(true)
     }
 
@@ -663,6 +669,23 @@ pub fn item_in_ws(ws_dir: &Path, path: &Path) -> Option<String> {
     let rel = path.strip_prefix(ws_dir).ok()?;
     let item = normal(&rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/"));
     item_ok(&item).then_some(item)
+}
+
+/// The file of a store's lowering epoch (`specs/141` §11 item 3), in the store's folder.
+const LOWERING_EPOCH: &str = "lowering-epoch";
+
+/// The lowering epoch of the handling store in `store_dir` ([`dir`] for a workspace, [`library_dir`] for the library): it advances
+/// whenever a trait is removed from an item, and never when one is added. 0 when none was ever removed.
+pub fn lowering_epoch(store_dir: &Path) -> u64 {
+    std::fs::read_to_string(store_dir.join(LOWERING_EPOCH)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+
+fn advance_lowering_epoch(store_dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(store_dir).map_err(|e| e.to_string())?;
+    let p = store_dir.join(LOWERING_EPOCH);
+    let tmp = store_dir.join(format!("{LOWERING_EPOCH}.tmp-{}", std::process::id()));
+    std::fs::write(&tmp, (lowering_epoch(store_dir) + 1).to_string()).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
 }
 
 /// Where the library's records live: inside the library, which no workspace zone reaches.

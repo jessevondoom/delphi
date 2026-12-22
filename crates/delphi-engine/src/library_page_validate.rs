@@ -1366,7 +1366,7 @@ impl Library {
                     // Every verdict, not only the failing ones, and the model that gave them: a failed draft can be read in full and each
                     // rejection classified (the architect's review of the live proof, 2026-11-27). The log is local and never leaves.
                     let verdicts: Vec<Value> = r.iter().map(|a| json!({"text": a.text, "judgement": a.judgement.as_str(), "record": a.record, "result": a.result})).collect();
-                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone()), "private_brief": topic_page.map(|t| t.gathered.brief_private || self.gathered_holds_private(t.gathered)), "topic_slug": topic_page.map(|t| t.gathered.brief_slug.clone()).filter(|s| !s.is_empty()), "origin_record": topic_page.and_then(|t| t.gathered.origin_record.clone()), "brief_items": topic_page.map(|t| crate::topic_origin::brief_items(t.gathered)), "brief_prints": topic_page.map(|t| crate::topic_origin::prints(self, self.workspace(), &crate::topic_origin::brief_items(t.gathered))), "nav_origins": topic_page.map(|t| t.gathered.nav_origins.iter().map(|(_, o)| o.clone()).collect::<Vec<_>>())}));
+                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone()), "private_brief": topic_page.map(|t| t.gathered.brief_private || self.gathered_holds_private(t.gathered)), "topic_slug": topic_page.map(|t| t.gathered.brief_slug.clone()).filter(|s| !s.is_empty()), "origin_record": topic_page.and_then(|t| t.gathered.origin_record.clone()), "brief_items": topic_page.map(|t| crate::topic_origin::brief_items(t.gathered)), "brief_label": topic_page.map(|t| t.gathered.brief_label.to_stored("brief")), "origin_records": topic_page.map(|t| std::iter::once(t.gathered.origin_record.clone()).chain(t.gathered.nav_origins.iter().map(|(_, o)| o.clone())).collect::<Vec<_>>())}));
                     if reply.is_some() {
                         last_reply = reply;
                     }
@@ -1546,25 +1546,23 @@ impl Library {
             if d["topic_slug"].as_str().is_none_or(str::is_empty) {
                 return refused("the log does not name the draft's topic by its id");
             }
-            let Some(origin) = d["origin_record"].as_str().filter(|o| !o.is_empty()) else {
+            if d["origin_record"].as_str().is_none_or(str::is_empty) {
                 return refused("the log does not name the origin the draft's title came from");
-            };
-            if !crate::topic_origin::resolve(self, self.workspace(), Some(origin)).is_empty() {
-                return refused("the draft's title, slug or question comes from a labelled origin");
             }
+            // §11 item 4: the labels taken when the writer's brief was built, the origin records of its title and of the topic titles
+            // it showed resolved now, and its direct items' labels now, under one lowering epoch. An entry with no stored labels (one
+            // logged before 141-E2 included) is every mark.
             let Some(items) = d["brief_items"].as_array().and_then(|a| a.iter().map(|x| x.as_str().map(String::from)).collect::<Option<Vec<_>>>()) else {
                 return refused("the log does not name what the draft's brief held");
             };
-            // Each item bound to the version the draft was written from: one changed since, or with no saved fingerprint, is every mark.
-            if !crate::topic_origin::items_label_at(self, self.workspace(), &items, &d["brief_prints"]).is_empty() {
-                return refused("the draft's brief held a labelled item, or one that is not the version the draft was written from");
-            }
-            // The other topics' titles the writer was shown, each under the origin it was read with.
-            let Some(nav) = d["nav_origins"].as_array() else {
-                return refused("the log does not name the origins of the topics the writer was shown");
+            let Some(origins) = d["origin_records"].as_array() else {
+                return refused("the log does not name the origin records of the draft's brief");
             };
-            if nav.iter().any(|o| !crate::topic_origin::resolve(self, self.workspace(), o.as_str()).is_empty()) {
-                return refused("the writer was shown a topic title from a labelled origin");
+            if d["brief_label"].is_null() {
+                return refused("the log holds no labels taken with the draft's brief");
+            }
+            if !crate::topic_origin::replay_label(self, self.workspace(), &d["brief_label"], origins, &items).is_empty() {
+                return refused("the draft's brief, its title's origin or a topic title it showed is labelled");
             }
             // What the draft itself cites, read now: a claim or source that cannot be read is not known to be public (every mark). A
             // passage's marker names a record of the brief, and the brief's items were read above.

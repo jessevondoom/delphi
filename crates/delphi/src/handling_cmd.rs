@@ -12,7 +12,7 @@ use std::path::Path;
 use delphi_engine::handling::{self, Handling, Trait};
 use delphi_engine::handling_reconcile;
 
-pub const USAGE: &str = "usage: delphi handling status [--json]\n       delphi handling set <item> <private|internal|confidential>\n       delphi handling clear <item> <private|internal|confidential>\n       delphi handling reconcile [--dry-run | --apply] [--json]\n       delphi handling relabel [--json]\n       delphi handling check <path>... | --staged | --range <a>..<b> [--remote <url>]\n       delphi handling hook [--install]\n(each takes [--workspace <name>] [--home <dir>])";
+pub const USAGE: &str = "usage: delphi handling status [--json]\n       delphi handling set <item> <private|internal|confidential>\n       delphi handling clear <item> <private|internal|confidential>\n       delphi handling reconcile [--dry-run | --apply] [--json]\n       delphi handling relabel [--json]\n       delphi handling relabel --topic <slug> [--record <origin id> [--drop-dependency <origin id>]...] [--json]\n       delphi handling check <path>... | --staged | --range <a>..<b> [--remote <url>]\n       delphi handling hook [--install]\n(each takes [--workspace <name>] [--home <dir>])";
 
 /// The marker of a reconciliation that was applied: until there is one, `reconcile` with no flag is a dry run (§3 item 7).
 const APPLIED: &str = "reconciled";
@@ -205,6 +205,7 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path) -> i32 {
                 }
             }
         }
+        Some("relabel") if args.iter().any(|a| a == "--topic") => relabel_topic(args, home, ws_dir, json),
         Some("relabel") => relabel(home, ws_dir, json),
         Some("check") => {
             let dir = std::env::current_dir().unwrap_or_else(|_| ".".into());
@@ -217,6 +218,53 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path) -> i32 {
         _ => {
             eprintln!("{USAGE}");
             2
+        }
+    }
+}
+
+/// `delphi handling relabel --topic <slug>` (`specs/141` §11 item 3). Without `--record` it shows the preview: the topic's title, slug
+/// and question, its origin record and that record's label and dependencies, and lowers nothing. With `--record` (the id the preview
+/// showed) it writes a new origin record with an empty stored label (less any `--drop-dependency`) and points the topic at it; it is
+/// refused, with a fresh preview, if the topic points at another record by then. Only the operator's terminal reaches it.
+fn relabel_topic(args: &[String], home: &Path, ws_dir: &Path, json: bool) -> i32 {
+    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let Some(slug) = value("--topic") else {
+        eprintln!("{USAGE}");
+        return 2;
+    };
+    let drop: Vec<String> = args.windows(2).filter(|w| w[0] == "--drop-dependency").map(|w| w[1].clone()).collect();
+    let lib = delphi_engine::library::Library::in_home(home).with_workspace(ws_dir);
+    let show = |lib: &delphi_engine::library::Library| match delphi_engine::topic_origin::preview(lib, &slug) {
+        Ok(p) => {
+            if json {
+                println!("{p}");
+            } else {
+                println!("topic: {}\ntitle: {}\nquestion: {}\norigin record: {}\nlabel: {}\ndependencies: {}", p["slug"].as_str().unwrap_or(""), p["title"].as_str().unwrap_or(""), p["question"].as_str().unwrap_or(""), p["origin_record"].as_str().unwrap_or("(none)"), p["label"], p["dependencies"]);
+                println!("to lower its own marks: delphi handling relabel --topic {slug} --record {}", p["origin_record"].as_str().unwrap_or("<id>"));
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("delphi handling relabel: {e}");
+            1
+        }
+    };
+    let Some(record) = value("--record") else { return show(&lib) };
+    match delphi_engine::topic_origin::relabel_topic(&lib, &slug, &record, &drop) {
+        Ok(id) => {
+            if json {
+                println!("{}", serde_json::json!({"topic": slug, "from": record, "origin_record": id}));
+            } else {
+                println!("the topic `{slug}` now has the origin record {id} (was {record}); its marks from items and dependencies come back at its next use");
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("delphi handling relabel: {e}");
+            if e.starts_with("refused: the topic") {
+                show(&lib);
+            }
+            1
         }
     }
 }

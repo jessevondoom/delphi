@@ -83,6 +83,9 @@ pub struct Gathered {
     /// The other topics a topic page's writer was shown (`TOPICS`, the hatnote, "See also"), as `(slug, origin record id)`: each title
     /// is bound to the origin it was read with.
     pub nav_origins: Vec<(String, Option<String>)>,
+    /// The labels of a topic page's brief, taken as the brief was built (`specs/141` §11 item 1): kept with a writer's title and with a
+    /// failed draft.
+    pub brief_label: crate::label::Label,
 }
 
 /// The heading the writer's brief lists sources without citable text under (`specs/144` §2.1 item 2).

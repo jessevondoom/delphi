@@ -1,20 +1,18 @@
-//! A topic's origin (`specs/141` §10, erratum 141-E1): the items a topic's title, slug and question were derived from, and the label
-//! they had, kept apart from the page so that a rebuild never loses it.
+//! A topic's origin (`specs/141` §10, as erratum 141-E2, §11, replaces its checks): the items a topic's title, slug and question were
+//! made from, the labels captured for them, and the other origin records they depend on, kept apart from the page so that a rebuild
+//! never loses them.
 //!
-//! * **Origin record.** Each is a file of its own, `library/topic-origins/<id>.json`, written once (`create_new`) and never overwritten
-//!   with a different origin: a new origin (a research record named again, a writer's title, a rebuild from a new origin) is a new
-//!   record, and the old one stays, so a copy made under it (a brief, a failed-draft log entry, a kept version of the sidecar) always
-//!   resolves to the origin it came from. A record holds no text of the title, slug or question, only their hashes and the ids of the
-//!   items, each with its fingerprint.
-//! * **Item fingerprint.** For an origin item the fingerprint is the item's *identity*: what the title was derived from (a research
-//!   record's id, question and creation time; a claim's id and text; a source's id, type and address; a record's path). It holds no
-//!   mark-bearing fact, so the operator lowering a mark leaves it equal and `relabel` may lower the stored label; an item *replaced*
-//!   under the same key (a new question under the same research id) has a new fingerprint and gives every mark (item 2).
-//! * **Sticky.** [`resolve`] joins the stored label with the label of the items read now, and writes any new mark back as an atomic union
-//!   under the topic's lock (§10 item 2). Only [`relabel`] lowers it, and only when every item's fingerprint is the stored one.
-//! * **The lock.** One per topic (its `topic_key`, the slug it was created with, kept across renames): `flock` on
-//!   `library/topic-origins/locks/<key>.lock`, re-entrant within a thread. A capture of a topic's title, slug, question and origin
-//!   record id ([`capture`]), a resolution, a relabel and a rebuild's publish take it.
+//! * **Origin record.** A file of its own, `library/topic-origins/<id>.json`, written once (`create_new`). It holds no text of the
+//!   title, slug or question, only their hashes; the ids of its items; its stored label, the union of the labels captured for those
+//!   items in the read that produced the text (§11 item 1); its **dependencies**, the exact origin record ids of the peer topics whose
+//!   text it used and of the record it replaced when any old text is kept (§11 item 2); and `slug_from` for a kept slug (§11 item 5).
+//!   A record only ever gains marks ([`union_into`]); nothing else of it changes, and relabel writes a new record (§11 item 3).
+//! * **Effective label.** [`resolve`] is the union, over every record reachable through dependencies and `slug_from`, of its stored
+//!   label and the current labels of its items, under one lowering epoch: a resolution during which any lowering happened starts again.
+//!   A new mark is written back into the resolved record's stored label. A missing or corrupt record, or a cycle, is every mark.
+//! * **No versions.** Nothing is fingerprinted or verified later: a label taken with the text can only gain marks.
+//! * **Locks.** One per topic (its `topic_key`), `flock` on `library/topic-origins/locks/<key>.lock`; a task holds at most one. A
+//!   record's write-back takes only that record's own short lock, which is never held while any other lock is taken.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -34,19 +32,20 @@ pub const SIDE_KEY: &str = "origin_record";
 /// The sidecar key that names the origin record the stored page was rendered under, when it differs from the topic's current one (a
 /// rebuild from a new origin has not rendered the page again yet): its label joins the page's until the page is rebuilt.
 pub const PAGE_KEY: &str = "page_origin_record";
-/// The sidecar key of the origin records of the topics a stored page links to by title (hatnote, "See also", `page:` links).
+/// The sidecar key of the origin records of the topics a stored page names by title (hatnote, "See also", `page:` links).
 pub const LINKS_KEY: &str = "link_origin_records";
 /// The sidecar key of the topic's lock key (the slug it was created with).
 pub const TOPIC_KEY: &str = "topic_key";
-/// Where every mark came from when a copy names no origin record, or one that does not exist.
+/// Where every mark came from when a copy names no origin record, or one that is missing, corrupt or in a cycle.
 pub const NO_ORIGIN: &str = "(no origin record)";
-/// Where every mark came from when an origin item was replaced, cannot be read, or changed during the use.
-pub const REPLACED: &str = "(origin item replaced or unreadable)";
-/// How many times a use is tried again when an origin item changes during it.
-const TRIES: usize = 3;
-/// The fingerprint of an item a record was made without a workspace to read it in: it never matches, so the record is every mark until
-/// a rebuild from a new origin read from a verified snapshot ([`Library::topic_reorigin`]).
-const PENDING: &str = "pending";
+/// Where every mark came from when an origin item cannot be read.
+pub const UNREADABLE: &str = "(origin item unreadable)";
+/// How many times a resolution starts again when a lowering happens during it, before it fails closed.
+const TRIES: usize = 8;
+/// How deep dependencies are followed before the resolution fails closed.
+const MAX_DEPTH: usize = 64;
+/// The file of the relabel part of the lowering epoch, in [`DIR`].
+const EPOCH_FILE: &str = "lowering-epoch";
 
 fn dir(lib: &Library) -> PathBuf {
     lib.root().join(DIR)
@@ -75,8 +74,9 @@ thread_local! {
     static HELD: RefCell<HashMap<String, (usize, Option<std::fs::File>)>> = RefCell::new(HashMap::new());
 }
 
-/// A topic's lock, held until dropped. Re-entrant within one thread, so a use that resolves an origin while its topic is locked does
-/// not wait on itself.
+/// A topic's lock, held until dropped. Re-entrant within one thread for the same topic; a thread that holds one topic's lock is
+/// refused another's (`specs/141` §11 item 6).
+#[derive(Debug)]
 pub struct TopicLock {
     key: String,
 }
@@ -121,6 +121,10 @@ pub fn lock(lib: &Library, key: &str) -> Result<TopicLock, String> {
     if again {
         return Ok(TopicLock { key });
     }
+    // `specs/141` §11 item 6: a task holds at most one topic lock at a time, so no two tasks can wait on each other's.
+    if let Some(other) = HELD.with(|h| h.borrow().keys().find(|k| **k != key).cloned()) {
+        return Err(format!("refused: this task already holds the lock of the topic `{}`, and a task holds one topic lock at a time", other.rsplit('|').next().unwrap_or("_")));
+    }
     let locks = dir(lib).join("locks");
     std::fs::create_dir_all(&locks).map_err(|e| format!("the topic's lock folder could not be made: {e}"))?;
     let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(locks.join(format!("{}.lock", clean_key(key.rsplit('|').next().unwrap_or("_"))))).map_err(|e| format!("the topic could not be locked: {e}"))?;
@@ -141,77 +145,104 @@ pub fn key_of(side: &Value) -> String {
     side[TOPIC_KEY].as_str().or_else(|| side["slug"].as_str()).unwrap_or("_").to_string()
 }
 
+// ---- the lowering epoch (§11 item 3) -----------------------------------------------------------------------------------------------
+
+/// The lowering epoch: it advances on every lowering, an item's mark lowered (the library's and the workspace's handling records) or a
+/// topic relabelled, and never on a raise. A resolution reads it before and after, and starts again if it moved.
+pub fn epoch(lib: &Library, ws: Option<&Path>) -> (u64, u64, u64) {
+    let read = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
+    (read(dir(lib).join(EPOCH_FILE)), crate::handling::lowering_epoch(&lib.root().join("handling")), ws.map(|w| crate::handling::lowering_epoch(&crate::handling::dir(w))).unwrap_or(0))
+}
+
+fn advance_epoch(lib: &Library) -> Result<(), String> {
+    std::fs::create_dir_all(dir(lib)).map_err(|e| e.to_string())?;
+    let _g = leaf_lock(lib, EPOCH_FILE)?;
+    let p = dir(lib).join(EPOCH_FILE);
+    let n = std::fs::read_to_string(&p).ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0) + 1;
+    let tmp = p.with_extension(format!("tmp-{}", std::process::id()));
+    std::fs::write(&tmp, n.to_string()).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
+}
+
+/// A short lock of one file under [`DIR`] (a record's write-back, the epoch): never held while another lock is taken.
+fn leaf_lock(lib: &Library, name: &str) -> Result<std::fs::File, String> {
+    let locks = dir(lib).join("locks");
+    std::fs::create_dir_all(&locks).map_err(|e| e.to_string())?;
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(locks.join(format!("leaf-{}.lock", clean_key(name)))).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        // SAFETY: flock on an open descriptor has no other preconditions; the lock is released when `file` is closed.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
+            return Err("the origin record could not be locked".into());
+        }
+    }
+    Ok(file)
+}
+
 // ---- reading an origin item --------------------------------------------------------------------------------------------------------
 
-/// One read of an origin item.
+/// One read of an origin item's label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemRead {
-    /// Its label now and its fingerprint, from one versioned read.
-    Read(Label, String),
-    /// It cannot be read (gone, no workspace to read it in, a record that does not parse).
+    /// Its label now.
+    Read(Label),
+    /// It cannot be read (gone, a record that does not parse, an id of no known kind): every mark.
     Unreadable,
-    /// Its version changed while it was read.
-    Changed,
-    /// This reader cannot know: it has no workspace to read a research record in. Every mark for the use, and nothing written back.
+    /// This reader has no workspace to read a research record in: every mark for the use, and nothing written back.
     NoWorkspace,
 }
 
-fn item_fingerprint(lib: &Library, ws: Option<&Path>, item: &str) -> Option<String> {
-    if let Some(id) = item.strip_prefix("research/topics/") {
-        let rec = crate::research_record::find(ws?, id)?.read().ok()?;
-        return Some(research_fp(id, &rec));
-    }
-    if let Some(id) = item.strip_prefix("claim/") {
-        let c = lib.claim(id)?;
-        return Some(hash(&["claim", id, c["text"].as_str().unwrap_or("")]));
-    }
-    if let Some(id) = item.strip_prefix("source/") {
-        let m = lib.read_meta(id)?;
-        return Some(hash(&["source", id, m["type"].as_str().unwrap_or(""), m["url"].as_str().unwrap_or(""), m["content_hash"].as_str().unwrap_or("")]));
-    }
-    item.strip_prefix("record/").map(|rel| hash(&["record", rel]))
-}
-
-fn research_fp(id: &str, rec: &Value) -> String {
-    hash(&["research", id, rec["question"].as_str().unwrap_or(""), &rec["subject"].to_string(), &rec["created"].to_string()])
-}
-
-/// Hook for tests: called between an item's label and its second fingerprint read, so a test can replace the item during a use.
+/// Hook for tests: called after each item's label is read during a resolution.
 pub type DuringRead<'a> = &'a dyn Fn(&str);
 
-/// Read `item` once, versioned: its label and its fingerprint come from the same version of it. A research record is one read of its
-/// file; any other item is read between two reads of its fingerprint, and a difference is [`ItemRead::Changed`].
-pub fn read_item(lib: &Library, ws: Option<&Path>, item: &str, during: Option<DuringRead<'_>>) -> ItemRead {
+/// The label of a research record read as `rec`: the label taken in the same read as its question and subject.
+pub fn research_label(item: &str, rec: &Value) -> Label {
+    if rec["private"] != false {
+        Label::none().with(Mark::LibraryPrivate, item)
+    } else {
+        Label::none()
+    }
+}
+
+/// Read `item`'s label now: `research/topics/<id>`, `claim/<id>`, `source/<id>` or `record/<path>`.
+pub fn read_item(lib: &Library, ws: Option<&Path>, item: &str) -> ItemRead {
     if let Some(id) = item.strip_prefix("research/topics/") {
         let Some(ws) = ws else { return ItemRead::NoWorkspace };
-        let Some(rec) = crate::research_record::find(ws, id).and_then(|t| t.read().ok()) else { return ItemRead::Unreadable };
-        if let Some(f) = during {
-            f(item);
-        }
-        let label = if rec["private"] != false { Label::none().with(Mark::LibraryPrivate, item) } else { Label::none() };
-        let fp = research_fp(id, &rec);
-        // The record is read once, so label and fingerprint are of one version; a change after it is caught by the use's own check.
-        return ItemRead::Read(label, fp);
+        return match crate::research_record::find(ws, id).and_then(|t| t.read().ok()) {
+            Some(rec) => ItemRead::Read(research_label(item, &rec)),
+            None => ItemRead::Unreadable,
+        };
     }
-    let Some(before) = item_fingerprint(lib, ws, item) else { return ItemRead::Unreadable };
     let labeller = Labeller::new(Some(lib), ws);
-    let label = if let Some(id) = item.strip_prefix("claim/") {
-        labeller.claim(id).label
-    } else if let Some(id) = item.strip_prefix("source/") {
-        labeller.source(id).label
-    } else if let Some(rel) = item.strip_prefix("record/") {
-        labeller.path("", rel).label
-    } else {
-        return ItemRead::Unreadable;
-    };
-    if let Some(f) = during {
-        f(item);
+    if let Some(id) = item.strip_prefix("claim/") {
+        if lib.claim(id).is_none() {
+            return ItemRead::Unreadable;
+        }
+        return ItemRead::Read(labeller.claim(id).label);
     }
-    match item_fingerprint(lib, ws, item) {
-        Some(after) if after == before => ItemRead::Read(label, before),
-        Some(_) => ItemRead::Changed,
-        None => ItemRead::Unreadable,
+    if let Some(id) = item.strip_prefix("source/") {
+        if lib.read_meta(id).is_none() {
+            return ItemRead::Unreadable;
+        }
+        return ItemRead::Read(labeller.source(id).label);
     }
+    if let Some(rel) = item.strip_prefix("record/") {
+        return ItemRead::Read(labeller.path("", rel).label);
+    }
+    ItemRead::Unreadable
+}
+
+/// The label of `items` read now: an item that cannot be read is every mark.
+pub fn items_label(lib: &Library, ws: Option<&Path>, items: &[String]) -> Label {
+    let mut label = Label::none();
+    for item in items {
+        match read_item(lib, ws, item) {
+            ItemRead::Read(l) => label = label.join(&l),
+            _ => label = label.join(&Label::every(UNREADABLE)),
+        }
+    }
+    label
 }
 
 // ---- the record --------------------------------------------------------------------------------------------------------------------
@@ -221,13 +252,13 @@ pub fn read_item(lib: &Library, ws: Option<&Path>, item: &str, during: Option<Du
 pub struct OriginRecord {
     pub id: String,
     pub topic_key: String,
-    /// The items and the fingerprint each had when the record was made.
-    pub items: Vec<(String, String)>,
+    pub items: Vec<String>,
+    /// The union of the labels captured for its items, and of every mark written back since.
     pub label: Label,
-    /// A record whose slug was kept from an earlier origin names it: the slug keeps that origin's label.
+    /// The origin records whose text it used: peer topics' and the one it replaced when old text was kept.
+    pub deps: Vec<String>,
+    /// The record whose slug it kept (§11 item 5).
     pub slug_from: Option<String>,
-    /// Marks no relabel lowers.
-    pub floor: Label,
     raw: Value,
 }
 
@@ -237,10 +268,17 @@ pub fn read(lib: &Library, id: &str) -> Option<OriginRecord> {
     if v["kind"] != KIND || v["id"] != id {
         return None;
     }
-    let items = v["items"].as_array()?.iter().map(|i| Some((i["item"].as_str()?.to_string(), i["fingerprint"].as_str()?.to_string()))).collect::<Option<Vec<_>>>()?;
-    let label = Label::from_stored_marks(&v["label"])?;
-    let floor = if v["floor"].is_null() { Label::none() } else { Label::from_stored_marks(&v["floor"])? };
-    Some(OriginRecord { id: id.to_string(), topic_key: v[TOPIC_KEY].as_str().unwrap_or("_").to_string(), items, label, slug_from: v["slug_from"].as_str().map(String::from), floor, raw: v })
+    // A record of 141-E1 held each item with a fingerprint, and a floor: the item is kept, the floor joins the label.
+    let items = v["items"].as_array()?.iter().map(|i| i.as_str().or_else(|| i["item"].as_str()).map(String::from)).collect::<Option<Vec<_>>>()?;
+    let mut label = Label::from_stored_marks(&v["label"])?;
+    if !v["floor"].is_null() {
+        label = label.join(&Label::from_stored_marks(&v["floor"])?);
+    }
+    let deps = match &v["deps"] {
+        Value::Null => Vec::new(),
+        d => d.as_array()?.iter().map(|x| x.as_str().map(String::from)).collect::<Option<Vec<_>>>()?,
+    };
+    Some(OriginRecord { id: id.to_string(), topic_key: v[TOPIC_KEY].as_str().unwrap_or("_").to_string(), items, label, deps, slug_from: v["slug_from"].as_str().map(String::from), raw: v })
 }
 
 fn write_atomic(path: &Path, v: &Value) -> Result<(), String> {
@@ -255,76 +293,44 @@ pub struct NewOrigin<'a> {
     pub title: &'a str,
     pub slug: &'a str,
     pub query: &'a str,
-    /// The items the title, slug and question were derived from: `research/topics/<id>`, `claim/<id>`, `source/<id>`, `record/<path>`.
+    /// The items the title, slug and question were made from: `research/topics/<id>`, `claim/<id>`, `source/<id>`, `record/<path>`.
     pub items: &'a [String],
-    /// Marks the new record starts with besides its items' (an earlier origin's, when the title was derived from it too).
-    pub base: &'a Label,
-    /// Marks no relabel lowers (a topic made before origins were recorded keeps its page's stored label here).
-    pub floor: &'a Label,
+    /// The labels the caller captured for those items in the read that produced the text (§11 item 1).
+    pub captured: &'a Label,
+    /// The origin records whose text it used, each read in the same snapshot as that text (§11 item 2).
+    pub deps: &'a [String],
     pub slug_from: Option<&'a str>,
     pub now: u64,
-    /// The workspace the items are read in.
+    /// The workspace the items are read in, now, besides what was captured (it only adds).
     pub ws: Option<&'a Path>,
-    /// The research records, as `(item, record)`, that the title, slug and question were derived from, read once by the caller: the record
-    /// is bound to that version (its label joins, and an item whose version now differs gives every mark).
-    pub snapshot: &'a [(String, Value)],
 }
 
-/// The fingerprint and label of a research record read as `rec`.
-pub fn research_snapshot(item: &str, rec: &Value) -> (String, Label) {
-    let id = item.strip_prefix("research/topics/").unwrap_or(item);
-    let label = if rec["private"] != false { Label::none().with(Mark::LibraryPrivate, item) } else { Label::none() };
-    (research_fp(id, rec), label)
-}
-
-/// Make a new origin record under the topic's lock and return its id. Each item is read once now: its label joins the record's, and an
-/// item that cannot be read, or changes while it is read, gives every mark.
+/// Write a new origin record and return its id. Its stored label is what was captured, joined with its items' labels read now (which
+/// only adds; an item that cannot be read, or a research record with no workspace to read it in, is every mark). A dependency must be
+/// a published record; one that is not is refused.
 pub fn create(lib: &Library, n: &NewOrigin<'_>) -> Result<String, String> {
-    let _g = lock(lib, n.topic_key)?;
-    let ws = n.ws;
-    let mut label = n.base.clone().join(n.floor);
-    let mut items: Vec<Value> = Vec::new();
-    let mut seen: Vec<&String> = Vec::new();
-    for item in n.items {
-        if seen.contains(&item) {
-            continue;
+    let mut items: Vec<String> = Vec::new();
+    for i in n.items {
+        if !items.contains(i) {
+            items.push(i.clone());
         }
-        seen.push(item);
-        let snap = n.snapshot.iter().find(|(i, _)| i == item).map(|(_, rec)| research_snapshot(item, rec));
-        if let Some((_, l)) = &snap {
-            label = label.join(l);
-        }
-        let fp = match read_item(lib, ws, item, None) {
-            ItemRead::Read(l, fp) => {
-                label = label.join(&l);
-                // The text came from the snapshot: the record keeps the snapshot's fingerprint, so a record that is not that version now
-                // is replaced at every later use, and no relabel lowers it (no live fingerprint is ever stored in its place).
-                match snap.as_ref() {
-                    Some((sfp, _)) if *sfp != fp => {
-                        label = label.join(&Label::every(REPLACED));
-                        sfp.clone()
-                    }
-                    _ => fp,
-                }
-            }
-            // A record no workspace can be read for: every mark, and no later read adopts a version for this text.
-            ItemRead::NoWorkspace => {
-                label = label.join(&Label::every(REPLACED));
-                PENDING.to_string()
-            }
-            ItemRead::Unreadable | ItemRead::Changed => {
-                label = label.join(&Label::every(REPLACED));
-                "unreadable".to_string()
-            }
-        };
-        items.push(json!({"item": item, "fingerprint": fp}));
     }
+    let mut deps: Vec<String> = Vec::new();
+    for d in n.deps.iter().chain(n.slug_from.map(String::from).iter()) {
+        if read(lib, d).is_none() {
+            return Err(format!("the origin record `{d}` a new record depends on is not published"));
+        }
+        if !deps.contains(d) && Some(d.as_str()) != n.slug_from {
+            deps.push(d.clone());
+        }
+    }
+    let label = n.captured.clone().join(&items_label(lib, n.ws, &items));
     std::fs::create_dir_all(dir(lib)).map_err(|e| e.to_string())?;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     for attempt in 0..100u32 {
-        let id = format!("o-{}", &hash(&[n.topic_key, n.title, n.slug, n.query, &json!(items).to_string(), &n.now.to_string(), &nanos.to_string(), &attempt.to_string()])[..24]);
+        let id = format!("o-{}", &hash(&[n.topic_key, n.title, n.slug, n.query, &json!(items).to_string(), &json!(deps).to_string(), &n.now.to_string(), &nanos.to_string(), &attempt.to_string()])[..24]);
         let path = dir(lib).join(format!("{id}.json"));
-        let v = json!({"kind": KIND, "id": id, TOPIC_KEY: n.topic_key, "title_hash": hash(&[n.title]), "slug_hash": hash(&[n.slug]), "query_hash": hash(&[n.query]), "items": items, "label": label.to_stored("origin"), "floor": n.floor.to_stored("origin"), "slug_from": n.slug_from, "created": n.now});
+        let v = json!({"kind": KIND, "id": id, TOPIC_KEY: n.topic_key, "title_hash": hash(&[n.title]), "slug_hash": hash(&[n.slug]), "query_hash": hash(&[n.query]), "items": items, "label": label.to_stored("origin"), "deps": deps, "slug_from": n.slug_from, "created": n.now});
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut f) => {
                 use std::io::Write;
@@ -338,159 +344,151 @@ pub fn create(lib: &Library, n: &NewOrigin<'_>) -> Result<String, String> {
     Err("no free id for the topic's origin record".into())
 }
 
-/// The origin label of the record `id`, for one use (§10 items 2 and 3): the stored label joined with the label of its items read now,
-/// under the topic's lock; a mark the stored label lacks is written back (an atomic union) before it is returned. An item that cannot
-/// be read, or whose fingerprint is not the stored one, gives every mark; an item that changes during the use makes it start again, and
-/// after [`TRIES`] it fails closed. No record, or an unknown one: every mark.
-pub fn resolve(lib: &Library, ws: Option<&Path>, id: Option<&str>) -> Label {
-    resolve_with(lib, ws, id, None)
-}
-
-/// [`resolve`] with a hook called during each item's read (tests).
-pub fn resolve_with(lib: &Library, ws: Option<&Path>, id: Option<&str>, during: Option<DuringRead<'_>>) -> Label {
-    resolve_depth(lib, ws, id, during, 0)
-}
-
-fn resolve_depth(lib: &Library, ws: Option<&Path>, id: Option<&str>, during: Option<DuringRead<'_>>, depth: usize) -> Label {
-    let Some(id) = id.filter(|i| valid_id(i)) else { return Label::every(NO_ORIGIN) };
-    let Some(first) = read(lib, id) else { return Label::every(NO_ORIGIN) };
-    if depth > 16 {
-        return Label::every(NO_ORIGIN);
-    }
-    let Ok(_g) = lock(lib, &first.topic_key) else { return Label::every(REPLACED) };
-    for _ in 0..TRIES {
-        // One snapshot of the record, under the lock.
-        let Some(rec) = read(lib, id) else { return Label::every(NO_ORIGIN) };
-        let mut now = Label::none();
-        let mut changed = false;
-        // What this reader cannot know is every mark for this use and is not written back.
-        let mut unknown = false;
-        let mut seen: Vec<(String, String)> = Vec::new();
-        for (item, stored_fp) in &rec.items {
-            match read_item(lib, ws, item, during) {
-                ItemRead::Read(l, fp) => {
-                    if &fp == stored_fp {
-                        now = now.join(&l);
-                    } else {
-                        now = now.join(&Label::every(REPLACED));
-                    }
-                    seen.push((item.clone(), fp));
-                }
-                ItemRead::Unreadable => now = now.join(&Label::every(REPLACED)),
-                ItemRead::Changed => changed = true,
-                ItemRead::NoWorkspace => unknown = true,
-            }
-        }
-        if let Some(from) = &rec.slug_from {
-            now = now.join(&resolve_depth(lib, ws, Some(from), during, depth + 1));
-        }
-        if changed {
-            continue;
-        }
-        let total = rec.label.clone().join(&now);
-        if total != rec.label {
-            let mut v = rec.raw.clone();
-            v["label"] = total.to_stored("origin");
-            if let Some(p) = record_path(lib, id) {
-                if write_atomic(&p, &v).is_err() {
-                    return Label::every(REPLACED);
-                }
-            }
-        }
-        // The use's last check: every item read again, still at the version it was read at and carrying no mark the total lacks (a
-        // change of label alone, with the same identity, is caught here too); else it starts again.
-        let still = seen.iter().all(|(item, fp)| match read_item(lib, ws, item, None) {
-            ItemRead::Read(l, f) => &f == fp && total.clone().join(&l) == total,
-            _ => false,
-        });
-        if still {
-            return if unknown { total.join(&Label::every(REPLACED)) } else { total };
-        }
-    }
-    Label::every(REPLACED)
-}
-
-/// Join `marks` into the stored label of the record `id`, under its topic's lock (an atomic union; nothing is lowered). A record that
-/// cannot be read or written is an error.
-pub fn raise(lib: &Library, id: &str, marks: &Label) -> Result<(), String> {
-    let first = read(lib, id).ok_or_else(|| format!("no origin record `{id}`"))?;
-    let _g = lock(lib, &first.topic_key)?;
+/// Join `marks` into the stored label of the record `id` (an atomic union under the record's own short lock; nothing is lowered).
+pub fn union_into(lib: &Library, id: &str, marks: &Label) -> Result<(), String> {
+    let path = record_path(lib, id).ok_or("not an origin record id")?;
+    let _g = leaf_lock(lib, id)?;
     let rec = read(lib, id).ok_or_else(|| format!("no origin record `{id}`"))?;
     let total = rec.label.clone().join(marks);
-    if total == rec.label {
+    if total.names() == rec.label.names() {
         return Ok(());
     }
     let mut v = rec.raw.clone();
     v["label"] = total.to_stored("origin");
-    write_atomic(&record_path(lib, id).ok_or("no origin record path")?, &v)
+    v.as_object_mut().map(|o| o.remove("floor"));
+    write_atomic(&path, &v)
 }
 
-/// The fingerprint of each of `items` now, as `{item: fingerprint}`; an item that cannot be read has none. Saved with a failed draft so
-/// that a replay knows each item is still the version the draft was written from.
-pub fn prints(lib: &Library, ws: Option<&Path>, items: &[String]) -> Value {
-    let mut m = serde_json::Map::new();
-    for item in items {
-        if let ItemRead::Read(_, fp) = read_item(lib, ws, item, None) {
-            m.insert(item.clone(), json!(fp));
-        }
-    }
-    Value::Object(m)
+// ---- resolving (§11 item 2) --------------------------------------------------------------------------------------------------------
+
+/// The effective origin label of the record `id`, for one use: the union, over every record reachable from it through dependencies
+/// and `slug_from`, of its stored label and its items' current labels, under one lowering epoch. A new mark is written back into
+/// `id`'s stored label. No record, an unknown, missing, corrupt or cyclic one: every mark. Takes no topic lock.
+pub fn resolve(lib: &Library, ws: Option<&Path>, id: Option<&str>) -> Label {
+    resolve_with(lib, ws, id, None)
 }
 
-/// The label of `items` read now, each bound to the fingerprint `prints` holds for it: an item with no saved fingerprint, one that is
-/// not that version now, or one that cannot be read is every mark.
-pub fn items_label_at(lib: &Library, ws: Option<&Path>, items: &[String], prints: &Value) -> Label {
-    let mut label = Label::none();
-    for item in items {
-        match (read_item(lib, ws, item, None), prints[item.as_str()].as_str()) {
-            (ItemRead::Read(l, fp), Some(saved)) if fp == saved => label = label.join(&l),
-            _ => label = label.join(&Label::every(REPLACED)),
-        }
-    }
-    label
-}
-
-/// Is any item of the record `id` replaced (its fingerprint not the stored one) or unreadable? Such an origin can be left only by a
-/// rebuild from a new origin ([`Library::topic_reorigin`]).
-pub fn replaced(lib: &Library, ws: Option<&Path>, id: &str) -> bool {
-    let Some(rec) = read(lib, id) else { return true };
-    rec.items.iter().any(|(item, fp)| item_fingerprint(lib, ws, item).as_deref() != Some(fp.as_str()))
-}
-
-/// `delphi handling relabel` for origin records (§10 item 2, "Lowering"): the stored label of a record whose every item is read and has
-/// its stored fingerprint becomes the label of its items now, so a mark the operator lowered on the item itself is lowered here too. A
-/// record with any item replaced or unreadable is left as it is. Returns the records read and the records changed.
-pub fn relabel(lib: &Library, ws: Option<&Path>) -> (usize, usize) {
-    let Ok(rd) = std::fs::read_dir(dir(lib)) else { return (0, 0) };
-    let mut ids: Vec<String> = rd.flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".json")).map(String::from)).filter(|i| valid_id(i)).collect();
-    ids.sort();
-    let (mut read_n, mut changed) = (0, 0);
-    for id in ids {
-        let Some(first) = read(lib, &id) else { continue };
-        let Ok(_g) = lock(lib, &first.topic_key) else { continue };
-        let Some(rec) = read(lib, &id) else { continue };
-        read_n += 1;
-        let mut now = rec.floor.clone();
-        let mut same = true;
-        for (item, stored_fp) in &rec.items {
-            match read_item(lib, ws, item, None) {
-                ItemRead::Read(l, fp) if &fp == stored_fp => now = now.join(&l),
-                _ => same = false,
-            }
-        }
-        if !same || now == rec.label {
+/// [`resolve`] with a hook called after each item's label is read (tests).
+pub fn resolve_with(lib: &Library, ws: Option<&Path>, id: Option<&str>, during: Option<DuringRead<'_>>) -> Label {
+    let Some(id) = id.filter(|i| valid_id(i)) else { return Label::every(NO_ORIGIN) };
+    for _ in 0..TRIES {
+        let e0 = epoch(lib, ws);
+        let mut unknown = false;
+        let total = walk(lib, ws, id, during, &mut Vec::new(), &mut Vec::new(), &mut unknown);
+        if epoch(lib, ws) != e0 {
             continue;
         }
-        let mut v = rec.raw.clone();
-        v["label"] = now.to_stored("origin");
-        if let Some(p) = record_path(lib, &id) {
-            if write_atomic(&p, &v).is_ok() {
-                changed += 1;
+        if let Some(rec) = read(lib, id) {
+            if !total.names().iter().all(|m| rec.label.names().contains(m)) && union_into(lib, id, &total).is_err() {
+                return Label::every(NO_ORIGIN);
             }
         }
+        return if unknown { total.join(&Label::every(UNREADABLE)) } else { total };
     }
-    (read_n, changed)
+    Label::every(NO_ORIGIN)
 }
+
+/// The union under `id`. `path` holds the records being walked (a record met again on it is a cycle); `done`, the records walked.
+fn walk(lib: &Library, ws: Option<&Path>, id: &str, during: Option<DuringRead<'_>>, path: &mut Vec<String>, done: &mut Vec<String>, unknown: &mut bool) -> Label {
+    if path.iter().any(|p| p == id) || path.len() >= MAX_DEPTH {
+        return Label::every(NO_ORIGIN);
+    }
+    if done.iter().any(|d| d == id) {
+        return Label::none();
+    }
+    let Some(rec) = read(lib, id) else { return Label::every(NO_ORIGIN) };
+    let mut total = rec.label.clone();
+    for item in &rec.items {
+        match read_item(lib, ws, item) {
+            ItemRead::Read(l) => total = total.join(&l),
+            ItemRead::Unreadable => total = total.join(&Label::every(UNREADABLE)),
+            ItemRead::NoWorkspace => *unknown = true,
+        }
+        if let Some(f) = during {
+            f(item);
+        }
+    }
+    path.push(id.to_string());
+    for d in rec.deps.iter().chain(rec.slug_from.iter()) {
+        total = total.join(&walk(lib, ws, d, during, path, done, unknown));
+    }
+    path.pop();
+    done.push(id.to_string());
+    total
+}
+
+/// The label of a failed draft's payload for a replay (§11 item 4): the labels stored with it, the effective labels of its origin
+/// records resolved now and the current labels of its direct items, under one lowering epoch. Stored labels that are missing or not
+/// a label, or an origin record id that is not a string: every mark.
+pub fn replay_label(lib: &Library, ws: Option<&Path>, stored: &Value, origins: &[Value], items: &[String]) -> Label {
+    let Some(base) = Label::from_stored_marks(stored) else { return Label::every(NO_ORIGIN) };
+    for _ in 0..TRIES {
+        let e0 = epoch(lib, ws);
+        let mut total = base.clone();
+        for o in origins {
+            total = total.join(&match o.as_str() {
+                Some(o) => resolve(lib, ws, Some(o)),
+                None => Label::every(NO_ORIGIN),
+            });
+        }
+        total = total.join(&items_label(lib, ws, items));
+        if epoch(lib, ws) == e0 {
+            return total;
+        }
+    }
+    Label::every(NO_ORIGIN)
+}
+
+// ---- relabel (§11 item 3) ----------------------------------------------------------------------------------------------------------
+
+/// What the operator is shown before `delphi handling relabel --topic`: the topic's title, slug and question, its origin record and
+/// that record's effective label and dependencies.
+pub fn preview(lib: &Library, slug: &str) -> Result<Value, String> {
+    let side = lib.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+    let id = side[SIDE_KEY].as_str().map(String::from);
+    let label = resolve(lib, lib.workspace(), id.as_deref());
+    let rec = id.as_deref().and_then(|i| read(lib, i));
+    Ok(json!({
+        "slug": slug, "title": side["title"], "question": side["query"], "origin_record": id,
+        "label": label.names(), "stored": rec.as_ref().map(|r| r.label.names()),
+        "dependencies": rec.as_ref().map(|r| r.deps.clone()).unwrap_or_default(), "slug_from": rec.as_ref().and_then(|r| r.slug_from.clone()),
+    }))
+}
+
+/// `delphi handling relabel --topic <slug> --record <id> [--drop-dependency <id>]...`: the operator lowers the topic's own stored marks
+/// after seeing its title, slug and question. A **new** record is written with the same items and dependencies (less the dropped
+/// ones) and an empty stored label, and the topic points at it in one write; the old record is kept and only ever gains marks. Refused
+/// when the topic no longer points at `record` (it changed since the preview), or a dropped id is not a dependency. Advances the
+/// lowering epoch. Returns the new record's id.
+pub fn relabel_topic(lib: &Library, slug: &str, record: &str, drop: &[String]) -> Result<String, String> {
+    let side = lib.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+    let key = key_of(&side);
+    let _g = lock(lib, if key == "_" { slug } else { &key })?;
+    let mut side = lib.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+    if side[SIDE_KEY].as_str() != Some(record) {
+        return Err(format!("refused: the topic `{slug}` now points at the origin record `{}`, not `{record}`; look at the preview again", side[SIDE_KEY].as_str().unwrap_or("(none)")));
+    }
+    let rec = read(lib, record).ok_or_else(|| format!("the origin record `{record}` cannot be read"))?;
+    for d in drop {
+        if !rec.deps.contains(d) && rec.slug_from.as_deref() != Some(d.as_str()) {
+            return Err(format!("refused: `{d}` is not a dependency of `{record}`"));
+        }
+    }
+    let deps: Vec<String> = rec.deps.iter().filter(|d| !drop.contains(d)).cloned().collect();
+    let slug_from = rec.slug_from.as_deref().filter(|s| !drop.iter().any(|d| d == s));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let title = side["title"].as_str().unwrap_or("").to_string();
+    let query = side["query"].as_str().unwrap_or("").to_string();
+    // The new record's items are read when it is made, so a mark an item still carries is back at once.
+    let id = create(lib, &NewOrigin { topic_key: &rec.topic_key, title: &title, slug, query: &query, items: &rec.items, captured: &Label::none(), deps: &deps, slug_from, now, ws: lib.workspace() })?;
+    side[SIDE_KEY] = json!(id);
+    lib.write_topic_side(slug, &side)?;
+    advance_epoch(lib)?;
+    lib.log("topic_origin_relabelled", json!({"slug": slug, "from": record, "to": id, "dropped": drop}));
+    Ok(id)
+}
+
+// ---- capture -----------------------------------------------------------------------------------------------------------------------
 
 /// One snapshot of a topic for a copy that carries its title away (§10 item 3): title, slug, question and origin record id, read
 /// together from the topic's record under its lock, with the origin label resolved for this use.
@@ -520,7 +518,6 @@ pub fn title_matches(lib: &Library, id: &str, title: &str) -> bool {
 }
 
 /// Every item a topic page's brief `g` gives a model, as origin items: its claims, sources, passages, outline spans and evidence packs.
-/// Saved with a failed draft, so that a replay classifies the payload again from the items themselves (§10 item 4).
 pub fn brief_items(g: &crate::library::page_search::Gathered) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     out.extend(g.claims.iter().filter_map(|c| c["id"].as_str()).map(|id| format!("claim/{id}")));
@@ -532,16 +529,4 @@ pub fn brief_items(g: &crate::library::page_search::Gathered) -> Vec<String> {
     out.sort();
     out.dedup();
     out
-}
-
-/// The label of `items` read now, each once: an item that cannot be read, or changes while it is read, is every mark.
-pub fn items_label(lib: &Library, ws: Option<&Path>, items: &[String]) -> Label {
-    let mut label = Label::none();
-    for item in items {
-        match read_item(lib, ws, item, None) {
-            ItemRead::Read(l, _) => label = label.join(&l),
-            _ => label = label.join(&Label::every(REPLACED)),
-        }
-    }
-    label
 }

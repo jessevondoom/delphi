@@ -1,4 +1,5 @@
-//! `specs/141` §10, erratum 141-E1: a topic's title and slug keep their origin's label (AC-141-E1-1 to 7, slice F).
+//! `specs/141` §10 and §11, errata 141-E1 and 141-E2: a topic's title and slug keep their origin's label, captured with the text
+//! (AC-141-E1-1 to 7, AC-141-E2-1 to 5, slice F).
 
 use super::*;
 use crate::label::{at_sink, decide, Mark, Sink};
@@ -10,6 +11,49 @@ use crate::topic_origin;
 use delphi_adapter::config::PrivateToModels::{self, All, Allow, Deny};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Mutex;
+
+// ---- hooks the production code calls under `cfg(test)` ----------------------------------------------------------------------------
+
+type PublishHook = Option<Box<dyn Fn() -> Result<(), String>>>;
+
+std::thread_local! {
+    /// Run just before a title is published with its new origin record (`topic_set_title`, `topic_reorigin`): an `Err` is the failure
+    /// injected between writing the origin record and writing the topic's record (AC-141-E2-5); anything else it does happens in that
+    /// window (AC-141-E2-1).
+    static PUBLISH: std::cell::RefCell<PublishHook> = std::cell::RefCell::new(None);
+    /// Where a first-time creator waits after it found no sidecar and before it takes the lock (AC-141-E2-5).
+    static CREATOR: std::cell::RefCell<Option<std::sync::Arc<std::sync::Barrier>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn publish_may_fail() -> Result<(), String> {
+    PUBLISH.with(|p| p.borrow().as_ref().map(|f| f()).unwrap_or(Ok(())))
+}
+
+pub(super) fn creator_paused() {
+    if let Some(b) = CREATOR.with(|c| c.borrow().clone()) {
+        b.wait();
+    }
+}
+
+fn on_publish(f: impl Fn() -> Result<(), String> + 'static) {
+    PUBLISH.with(|p| *p.borrow_mut() = Some(Box::new(f)));
+}
+
+fn no_publish_hook() {
+    PUBLISH.with(|p| *p.borrow_mut() = None);
+}
+
+/// A new origin record with these items, captured label and dependencies (a test's own).
+fn record(l: &Library, ws: &Path, key: &str, items: &[String], captured: &Label, deps: &[String]) -> String {
+    topic_origin::create(l, &topic_origin::NewOrigin { topic_key: key, title: key, slug: key, query: key, items, captured, deps, slug_from: None, now: 1, ws: Some(ws) }).unwrap()
+}
+
+/// Point the topic `slug` at the origin record `id`.
+fn point(l: &Library, slug: &str, id: &str) {
+    let mut side = l.topic_side(slug).unwrap();
+    side[topic_origin::SIDE_KEY] = json!(id);
+    l.write_topic_side(slug, &side).unwrap();
+}
 
 /// The private question's canary: a word that only the question holds.
 const CANARY: &str = "zarquon";
@@ -201,7 +245,7 @@ fn title_origin_survives_rebuild() {
         assert!(err.contains("refused") && err.contains("private"), "{mode:?}: {err}");
         // Without its origin the same page is public: its material alone carries no mark.
         let mut bare = side.clone();
-        let o = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "bare", title: "t", slug: "bare", query: "q", items: &[], base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws), snapshot: &[] }).unwrap();
+        let o = record(&l, &f.ws, "bare", &[], &Label::none(), &[]);
         bare[topic_origin::SIDE_KEY] = json!(o);
         assert!(crate::label::Labeller::new(Some(&l), Some(&f.ws)).page(&bare).0.is_empty(), "{mode:?}: only the origin carries the mark");
         // Back to following the record, for the next mode.
@@ -308,7 +352,7 @@ fn replay_reads_origin() {
     assert_eq!(entry["origin_record"], json!(f.origin()), "the entry names the origin it was captured under");
     let g = public_material(&l, &f.home);
     assert_eq!(decide_and_replay(&l, &entry, &g), (false, 0), "a private-origin title is refused before any validator call");
-    assert!(l.replay_target(&entry, true).unwrap_err().contains("labelled origin"), "refused for the logged origin itself");
+    assert!(l.replay_target(&entry, true).unwrap_err().contains("is labelled"), "refused for the logged origin itself");
     // a legacy entry: no origin record, falsely marked public
     let mut legacy = entry.clone();
     legacy.as_object_mut().unwrap().remove("origin_record");
@@ -334,30 +378,26 @@ fn replay_reads_origin() {
     let mut held = control.clone();
     held["brief_items"] = json!([format!("research/topics/{}", f.topic.id)]);
     assert_eq!(decide_and_replay(&l, &held, &g), (false, 0), "the brief's own items are read again");
-    // an item not at the version the draft was written from (here: no saved fingerprint) is every mark
-    let mut stale = control.clone();
-    stale["brief_items"] = json!([format!("claim/{}", bad.0)]);
-    stale["brief_prints"] = json!({});
-    assert_eq!(decide_and_replay(&l, &stale, &g), (false, 0), "an unbound brief item is refused");
-    // a topic title the writer was shown, from a labelled origin, and an entry that does not name them
+    // a topic title the writer was shown, from a labelled origin, and an entry that does not name its origin records
     let mut shown = control.clone();
-    shown["nav_origins"] = json!([f.origin()]);
-    assert!(l.replay_target(&shown, true).unwrap_err().contains("topic title"), "a labelled navigation origin is refused");
+    shown["origin_records"].as_array_mut().unwrap().push(json!(f.origin()));
+    assert!(l.replay_target(&shown, true).unwrap_err().contains("is labelled"), "a labelled navigation origin is refused");
     let mut unnamed = control.clone();
-    unnamed.as_object_mut().unwrap().remove("nav_origins");
-    assert_eq!(decide_and_replay(&l, &unnamed, &g), (false, 0), "an entry with no navigation origins is refused");
+    unnamed.as_object_mut().unwrap().remove("origin_records");
+    assert_eq!(decide_and_replay(&l, &unnamed, &g), (false, 0), "an entry with no origin records is refused");
     // under `all` the private entry is admitted
     assert!(f.lib(All).replay_target(&entry, false).is_ok());
 }
 
-/// AC-141-E1-5: changing `private_to_models` or rebuilding never lowers an origin label; the operator's lowering of the origin item's own
-/// mark, followed by `delphi handling relabel`, does. A public origin item later marked private masks the title under `deny` and is
-/// refused at export on the next use, with no rebuild, and still after a later clean read with no relabel. An origin that was unreadable
-/// once stays at every mark after it becomes readable again, until the operator relabels. Two concurrent uses that observe different new
-/// marks leave both marks stored.
+/// AC-141-E1-5, as 141-E2 (§11 item 3) replaces its lowering: changing `private_to_models`, rebuilding or a clean read never lowers an
+/// origin label, and neither does the operator lowering the origin item's own mark followed by a plain `delphi handling relabel`; only
+/// `delphi handling relabel --topic --record` does. A public origin item later marked private masks the title under `deny` and is refused
+/// at export on the next use, with no rebuild, and still after a later clean read. An origin that was unreadable once stays at every
+/// mark after it becomes readable again, until the operator relabels the topic. Two concurrent uses that observe different new marks
+/// leave both marks stored (an interleaving test).
 #[test]
 fn origin_lowered_only_by_operator() {
-    // 1. Neither the setting nor a rebuild lowers it; the operator's own lowering and a relabel do.
+    // 1. Neither the setting, a rebuild, a clean read nor a plain relabel lowers it; the operator's relabel of the topic does.
     let f = fx(true);
     for mode in [All, Deny, Allow] {
         rebuild(&f.lib(mode), &f, &Keeps::new());
@@ -368,7 +408,10 @@ fn origin_lowered_only_by_operator() {
     rebuild(&f.lib(All), &f, &Keeps::new());
     assert!(f.origin_label().has(Mark::LibraryPrivate), "a rebuild does not lower it");
     crate::label::relabel(&f.home, &f.ws, None).unwrap();
-    assert!(f.origin_label().is_empty(), "the operator lowered the record and relabelled: {:?}", f.origin_label().names());
+    assert!(f.origin_label().has(Mark::LibraryPrivate), "a plain relabel does not lower it");
+    let l = f.lib(All);
+    topic_origin::relabel_topic(&l, &f.slug, &f.origin(), &[]).unwrap();
+    assert!(f.origin_label().is_empty(), "the operator relabelled the topic: {:?}", f.origin_label().names());
 
     // 2. A public origin item later marked private: masked and refused on the next use, with no rebuild, and after a clean read.
     let f = fx(false);
@@ -385,7 +428,7 @@ fn origin_lowered_only_by_operator() {
     rebuild(&f.lib(Deny), &f, &w);
     assert_masked(&w.briefs(), &f, &title, "deny after the mark was added");
 
-    // 3. Unreadable once: every mark, kept after it is readable again, until a relabel.
+    // 3. Unreadable once: every mark, kept after it is readable again, until the operator relabels the topic.
     let f = fx(false);
     assert!(f.origin_label().is_empty());
     let dir = f.topic.dir.clone();
@@ -395,17 +438,18 @@ fn origin_lowered_only_by_operator() {
     std::fs::rename(&away, &dir).unwrap();
     assert!(every(&f.origin_label()), "and stays so once it is readable again");
     crate::label::relabel(&f.home, &f.ws, None).unwrap();
-    assert!(f.origin_label().is_empty(), "until the operator relabels");
+    assert!(every(&f.origin_label()), "a plain relabel does not lower it");
+    topic_origin::relabel_topic(&f.lib(All), &f.slug, &f.origin(), &[]).unwrap();
+    assert!(f.origin_label().is_empty(), "the operator's relabel of the topic does");
 
     // 4. Two concurrent uses that observe different new marks both keep theirs. The origin holds a research record and a claim; use 1
-    //    reads the record private and the claim plain, then, while it is paused inside the use, the record turns public and the claim
-    //    `personal`; use 2 waits on the lock and observes only the claim's mark. Use 1's last check reads the claim again and finds a
-    //    mark its total lacks (a change of label with the same identity), so it starts again and returns that mark too.
+    //    reads the record private, then, paused inside the use, the record turns public and the claim `personal`; use 2 runs whole and
+    //    observes only the claim's mark. Both write back: the stored label holds both.
     let f = fx(false);
     let l = f.lib(All);
     let cid = public_material(&l, &f.home).claims[0]["id"].as_str().unwrap().to_string();
     let items = vec![format!("research/topics/{}", f.topic.id), format!("claim/{cid}")];
-    let id = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "race", title: "t", slug: "race", query: "q", items: &items, base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws), snapshot: &[] }).unwrap();
+    let id = record(&l, &f.ws, "race", &items, &Label::none(), &[]);
     f.set_private(true);
     let (home, ws) = (f.home.clone(), f.ws.clone());
     let paused = std::sync::Arc::new(std::sync::Barrier::new(2));
@@ -423,28 +467,22 @@ fn origin_lowered_only_by_operator() {
         topic_origin::resolve_with(&l, Some(&w1), Some(&id1), Some(&hook))
     });
     paused.wait();
-    // use 1 holds the lock: use 2 starts now and waits for it
-    let (id2, h2, w2) = (id.clone(), home.clone(), ws.clone());
-    let second = std::thread::spawn(move || {
-        let l = Library::in_home(&h2).with_workspace(&w2);
-        topic_origin::resolve(&l, Some(&w2), Some(&id2))
-    });
-    std::thread::sleep(std::time::Duration::from_millis(100));
     f.set_private(false);
     crate::handling::Handling::of(&ws, &home).operator_set(&crate::handling::claim_item(&cid), crate::handling::Trait::Personal).unwrap();
+    let two = topic_origin::resolve(&l, Some(&ws), Some(&id));
     go.wait();
     let one = first.join().unwrap();
-    let two = second.join().unwrap();
-    assert!(one.has(Mark::LibraryPrivate) && one.has(Mark::Personal), "use 1 kept the record's mark and its last check caught the claim's: {:?}", one.names());
+    assert!(one.has(Mark::LibraryPrivate), "use 1 observed the record's mark: {:?}", one.names());
     assert!(two.has(Mark::Personal), "use 2 observed the claim's mark: {:?}", two.names());
     let stored = topic_origin::read(&l, &id).unwrap().label;
     assert!(stored.has(Mark::LibraryPrivate) && stored.has(Mark::Personal), "both marks are stored: {:?}", stored.names());
 }
 
-/// AC-141-E1-6: copies made before an origin item is replaced resolve to the origin they came from, and are refused or masked as every
-/// mark after it; a copy with no topic id, or with a topic id and no origin record id, is every mark; relabel does not lower a replaced
-/// origin, and only a rebuild from the new origin gives a public title; a rebuild waits for a use that holds the lock; a captured brief
-/// carries one consistent pair; an origin item replaced during a use makes that use fail closed.
+/// AC-141-E1-6, as 141-E2 replaces its version checks: a queued export and a brief made before an origin item is replaced by a private
+/// version are refused or masked when used after it; a copy with no topic id, or with a topic id and no origin record id, is every mark;
+/// after a private origin item is replaced by public content under the same key and a plain relabel, the old title keeps its mark, and
+/// only a rebuild from the new origin gives a public title; a rebuild waits for a use that holds the lock; a captured brief carries one
+/// consistent pair.
 #[test]
 fn detached_copy_resolves_origin() {
     let f = fx(false);
@@ -454,11 +492,15 @@ fn detached_copy_resolves_origin() {
     let queued = l.topic_side(&f.slug).unwrap();
     let brief = topic_origin::capture(&l, &f.slug).unwrap();
     assert!(brief.origin_label.is_empty() && decide(&at_sink(&l, Some(&f.ws), &queued), Sink::PageExport).kind != crate::label::Kind::Refuse, "public before the replacement");
-    // the origin item is replaced: the same research id, a new question
-    f.topic.amend(|r| r["question"] = json!("What does the harbour master eat for lunch?")).unwrap();
-    assert!(every(&at_sink(&l, Some(&f.ws), &queued)), "the queued export is every mark");
+    // the origin item is replaced by a private version under the same research id
+    f.topic.amend(|r| {
+        r["question"] = json!("What does the harbour master keep in the zarquon drawer?");
+        r["private"] = json!(true);
+    })
+    .unwrap();
+    assert!(at_sink(&l, Some(&f.ws), &queued).has(Mark::LibraryPrivate), "the queued export carries the new mark");
     assert!(f.export().is_err());
-    assert!(every(&topic_origin::resolve(&l, Some(&f.ws), brief.origin_record.as_deref())), "the brief's origin is every mark");
+    assert!(topic_origin::resolve(&l, Some(&f.ws), brief.origin_record.as_deref()).has(Mark::LibraryPrivate), "the brief's origin carries it");
     assert!(l.title_is_private(&brief.side), "and its title is masked");
     // a copy with no topic id, and one with a topic id but no origin record id
     for strip in [vec!["slug", topic_origin::SIDE_KEY, topic_origin::TOPIC_KEY], vec![topic_origin::SIDE_KEY]] {
@@ -471,8 +513,8 @@ fn detached_copy_resolves_origin() {
     assert!(every(&topic_origin::resolve(&l, Some(&f.ws), None)));
     assert!(every(&topic_origin::resolve(&l, Some(&f.ws), Some("o-ffffffffffffffffffffffff"))), "an unknown origin record");
 
-    // A private origin replaced by public content under the same key, then relabelled: the old title stays at every mark; only a
-    // rebuild from the new origin gives a public title (a topic with no writer's page, which may still take a new slug).
+    // A private origin replaced by public content under the same key, then a plain relabel: the old title keeps its mark (captured
+    // with its text); only a rebuild from the new origin gives a public title (a topic with no writer's page takes a new slug).
     let g = fx(true);
     let gl = g.lib(Deny);
     let old_id = g.origin();
@@ -483,7 +525,7 @@ fn detached_copy_resolves_origin() {
     })
     .unwrap();
     crate::label::relabel(&g.home, &g.ws, None).unwrap();
-    assert!(every(&topic_origin::resolve(&gl, Some(&g.ws), Some(&old_id))), "relabel does not lower a replaced origin");
+    assert!(topic_origin::resolve(&gl, Some(&g.ws), Some(&old_id)).has(Mark::LibraryPrivate), "a plain relabel does not lower it");
     assert!(gl.title_is_private(&gl.topic_side(&g.slug).unwrap()), "the old title is still masked");
     // a rebuild from the new origin waits for a use holding the topic's lock
     let held = std::sync::Arc::new(std::sync::Barrier::new(2));
@@ -501,17 +543,13 @@ fn detached_copy_resolves_origin() {
     let released = holder.join().unwrap();
     assert!(made && after >= released, "the rebuild from a new origin waited for the lock");
     let new_side = gl.topic_side(&new_slug).unwrap();
+    assert_ne!(new_slug, g.slug, "a topic with no writer's page takes the new slug");
     assert_ne!(new_side["title"].as_str().unwrap(), old_title);
     assert_ne!(new_side[topic_origin::SIDE_KEY].as_str().unwrap(), old_id, "a new origin record");
     assert!(topic_origin::read(&gl, &old_id).is_some(), "the old one is kept");
-    // raised for good before the rename published the new title: its stored label, not only a resolution, is every mark
-    assert!(every(&topic_origin::read(&gl, &old_id).unwrap().label), "the old origin's stored label is every mark");
     assert!(gl.origin_label(&new_side).is_empty(), "the new origin is public: {:?}", gl.origin_label(&new_side).names());
     assert!(!gl.title_is_private(&new_side), "only the rebuild from the new origin gives a public title");
-    // the page as rendered stays bound to the old origin until it is rendered again
-    assert_eq!(new_side[topic_origin::PAGE_KEY].as_str(), Some(old_id.as_str()));
-    assert!(every(&at_sink(&gl, Some(&g.ws), &new_side)), "the old rendering is every mark");
-    assert!(every(&topic_origin::resolve(&gl, Some(&g.ws), Some(&old_id))), "a copy of the old title is still refused");
+    assert!(topic_origin::resolve(&gl, Some(&g.ws), Some(&old_id)).has(Mark::LibraryPrivate), "a copy of the old title is still refused");
 
     // A brief captured while a rebuild publishes a new origin carries one consistent pair.
     let p = fx(false);
@@ -526,7 +564,7 @@ fn detached_copy_resolves_origin() {
         let _lock = topic_origin::lock(&l, &k2).unwrap();
         s2.wait();
         let mut side = l.topic_side(&slug).unwrap();
-        let id = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: &k2, title: "New harbour title", slug: &slug, query: "q", items: &[], base: &Label::none(), floor: &Label::none(), slug_from: None, now: 9, ws: Some(&ww), snapshot: &[] }).unwrap();
+        let id = record(&l, &ww, &k2, &[], &Label::none(), &[]);
         // the title first, the record id a moment later: a reader without the lock could see the new title with the old id
         side["title"] = json!("New harbour title");
         l.write_topic_side(&slug, &side).unwrap();
@@ -538,17 +576,8 @@ fn detached_copy_resolves_origin() {
     started.wait();
     let cap = topic_origin::capture(&pl, &p.slug).unwrap();
     let new_id = publisher.join().unwrap();
-    assert_eq!((cap.title.as_str(), cap.origin_record.as_deref()), ("New harbour title", Some(new_id.as_str())), "one consistent pair");
-    assert!(topic_origin::title_matches(&pl, &new_id, &cap.title));
-
-    // An origin item replaced during a use makes that use fail closed.
-    let r = fx(false);
-    let rl = r.lib(All);
-    let hook = |_: &str| {
-        let _ = r.topic.amend(|x| x["question"] = json!("A different question, swapped in mid-use?"));
-    };
-    let used = topic_origin::resolve_with(&rl, Some(&r.ws), Some(&r.origin()), Some(&hook));
-    assert!(every(&used), "the use failed closed");
+    assert_eq!(cap.title.as_str(), "New harbour title", "one consistent pair");
+    assert_eq!(cap.origin_record.as_deref(), Some(new_id.as_str()), "one consistent pair");
 }
 
 /// AC-141-E1-7: for one private-origin title, the model-facing brief masks it under `deny` and under `allow` on a route `allow` excludes,
@@ -578,9 +607,9 @@ fn policy_matrix() {
     }
 }
 
-/// AC-141-E1-6 (creation): an origin made without a workspace to read its research record is every mark, and no later read adopts a
-/// version for it; an origin is bound to the version of the record its text came from, so a record replaced between the read that gave
-/// the title and the origin's own read is every mark.
+/// AC-141-E1-6 (creation): an origin made without a workspace to read its research record is every mark, and neither a read with a
+/// workspace nor a plain relabel lowers it; an origin keeps the label taken in the read its text came from, so a record that turns
+/// public between that read and the origin's own keeps its mark.
 #[test]
 fn detached_copy_resolves_origin_at_creation() {
     let f = fx(false);
@@ -589,21 +618,389 @@ fn detached_copy_resolves_origin_at_creation() {
     let side = bare.topic_side(&slug).unwrap();
     let l = f.lib(All);
     assert!(every(&l.origin_label(&side)), "recorded with no workspace: every mark");
-    assert!(every(&l.origin_label(&side)), "and a read with a workspace does not adopt the record");
+    assert!(every(&l.origin_label(&side)), "and a read with a workspace does not lower it");
     crate::label::relabel(&f.home, &f.ws, None).unwrap();
-    assert!(every(&l.origin_label(&l.topic_side(&slug).unwrap())), "nor does a relabel");
-    // the snapshot: the text was derived from a private version, the record is public by the time the origin reads it
-    let rec = f.topic.read().unwrap();
-    let mut private = rec.clone();
-    private["private"] = json!(true);
-    private["question"] = json!("A private question that gave the title?");
+    assert!(every(&l.origin_label(&l.topic_side(&slug).unwrap())), "nor does a plain relabel");
+    // the text was read from a private version; the record is public by the time the origin is made
     let item = format!("research/topics/{}", f.topic.id);
-    let id = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "snap", title: "t", slug: "snap", query: "q", items: std::slice::from_ref(&item), base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws), snapshot: &[(item.clone(), private)] }).unwrap();
-    assert!(every(&topic_origin::resolve(&l, Some(&f.ws), Some(&id))), "a replaced snapshot is every mark");
-    // the record holds the snapshot's version, not the live one, so a relabel never lowers it (the red-team read t_0133)
-    assert_eq!(topic_origin::relabel(&l, Some(&f.ws)).1, 0, "nothing lowered");
-    assert!(every(&topic_origin::resolve(&l, Some(&f.ws), Some(&id))), "still every mark after a relabel");
-    assert!(topic_origin::replaced(&l, Some(&f.ws), &id), "and it reads as replaced, so a rebuild makes a new origin");
-    let ok = topic_origin::create(&l, &topic_origin::NewOrigin { topic_key: "snap2", title: "t", slug: "snap2", query: "q", items: std::slice::from_ref(&item), base: &Label::none(), floor: &Label::none(), slug_from: None, now: 1, ws: Some(&f.ws), snapshot: &[(item.clone(), rec)] }).unwrap();
-    assert!(topic_origin::resolve(&l, Some(&f.ws), Some(&ok)).is_empty(), "the same version is its own label");
+    let mut private = f.topic.read().unwrap();
+    private["private"] = json!(true);
+    let id = record(&l, &f.ws, "snap", std::slice::from_ref(&item), &topic_origin::research_label(&item, &private), &[]);
+    assert!(topic_origin::resolve(&l, Some(&f.ws), Some(&id)).has(Mark::LibraryPrivate), "the label taken with the text is kept");
+    let id = record(&l, &f.ws, "snap2", std::slice::from_ref(&item), &Label::none(), &[]);
+    assert!(topic_origin::resolve(&l, Some(&f.ws), Some(&id)).is_empty(), "a public read is public");
+}
+
+// ---- 141-E2 (§11) ------------------------------------------------------------------------------------------------------------------
+
+/// Writes [`Keeps`]'s draft (or [`Bad`]'s, citing `bad`), proposes `title`, and runs `during` while it writes: after the brief was built,
+/// before the page and its title are published.
+struct During {
+    title: Option<String>,
+    bad: Option<String>,
+    during: Box<dyn Fn() + Send + Sync>,
+}
+impl PageWriter for During {
+    fn write<'a>(&'a self, b: &'a str) -> WriterFuture<'a> {
+        (self.during)();
+        let b = b.to_string();
+        Box::pin(async move {
+            let mut d = match &self.bad {
+                Some(c) => Bad(c.clone()).write(&b).await?,
+                None => Keeps::new().write(&b).await?,
+            };
+            if let Some(t) = &self.title {
+                d.push_str(&format!("\n<!-- page: kind=article; volatility=low; days=90; reason=settled; title={t} -->"));
+            }
+            Ok(d)
+        })
+    }
+    fn rewrite<'a>(&'a self, d: &'a str, _f: &'a [String]) -> WriterFuture<'a> {
+        let d = d.to_string();
+        Box::pin(async move { Ok(d) })
+    }
+}
+
+/// A passage of the knowledge base at `rel_path`, as the index gathers one for a topic page.
+fn passage(rel_path: &str) -> crate::library::page_check::KbRecord {
+    crate::library::page_check::KbRecord { label: "s-kb-00000000000000a1".into(), kind: "passage".into(), title: "Ledger notes".into(), locator: format!("{rel_path}#L1-L2"), origin: "library (internal_generated)".into(), status: "○ not validated".into(), text: "The ledger notes are kept with the keeper.".into(), hash: "h".into(), rel_path: rel_path.into(), start_line: 1 }
+}
+
+/// The handling item of a workspace passage at `knowledge/<name>`.
+const PASSAGE: &str = "knowledge/ledger.md";
+const PASSAGE_ITEM: &str = "local/knowledge/ledger.md";
+
+/// Rebuild `slug` with the public claim and the passage [`PASSAGE`] in its material.
+fn rebuild_with_passage(l: &Library, f: &Fx, slug: &str, w: &dyn PageWriter) -> Result<TopicEntry, String> {
+    let side = l.topic_side(slug).unwrap();
+    let mut gathered = public_material(l, &f.home);
+    gathered.records = vec![passage(PASSAGE)];
+    let seed = crate::topic_seed::of_material(&gathered);
+    let lib = Library::in_home(&f.home).with_workspace(&f.ws).with_private_to_models(l.private_to_models()).with_records(gathered.records.clone());
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let _ = side;
+    rt.block_on(lib.topic_rebuild(TopicRequest { slug, now: 10, settings: &cfg, style: bib::Format::Plain, gathered, gaps: vec![], seed, held: &crate::topic_seed::NoHeldText, cancel: None }, w, &pass(), &TokenLedger::new(1_000_000), &|| Ok(())))
+}
+
+fn handling(f: &Fx) -> crate::handling::Handling {
+    crate::handling::Handling::of(&f.ws, &f.home)
+}
+
+/// AC-141-E2-1: an evidence item is replaced by a public version after the writer's brief is built and before the title is published;
+/// the published title's origin label keeps the private mark. Once with a `research/` item (a rebuild from a new origin, the record
+/// turning public between its read and the publish) and once with a `record/` item lowered in place while the writer writes.
+#[test]
+fn label_captured_with_brief() {
+    // `record/`: a passage marked `personal` is in the brief; while the writer writes, it is made public in place.
+    let f = fx(false);
+    let l = f.lib(All);
+    handling(&f).operator_set(PASSAGE_ITEM, crate::handling::Trait::Personal).unwrap();
+    let (h, w) = (f.home.clone(), f.ws.clone());
+    let writer = During { title: Some("Zarquon ledger".into()), bad: None, during: Box::new(move || {
+        crate::handling::Handling::of(&w, &h).operator_clear(PASSAGE_ITEM, crate::handling::Trait::Personal).unwrap();
+    }) };
+    let e = rebuild_with_passage(&l, &f, &f.slug, &writer).unwrap();
+    let side = l.topic_side(&e.slug).unwrap();
+    assert_eq!((side["title"].as_str(), side["title_source"].as_str()), (Some("Zarquon ledger"), Some("writer")), "the writer's title is published");
+    assert!(topic_origin::items_label(&l, Some(&f.ws), &[format!("record/{PASSAGE}")]).is_empty(), "the passage is public now");
+    let origin = l.origin_label(&side);
+    assert!(origin.has(Mark::Personal), "the title keeps the mark taken with the brief: {:?}", origin.names());
+    let rec = topic_origin::read(&l, side[topic_origin::SIDE_KEY].as_str().unwrap()).unwrap();
+    assert!(rec.items.contains(&format!("record/{PASSAGE}")) && rec.slug_from.is_some(), "the record holds the brief's items and keeps the slug's origin");
+
+    // `research/`: the record gives a new question while private; it turns public between the read and the publish.
+    let g = fx(true);
+    let gl = g.lib(All);
+    g.topic.amend(|r| r["question"] = json!("How does the harbour keeper count the boats?")).unwrap();
+    let t = g.topic.clone();
+    on_publish(move || {
+        t.amend(|r| r["private"] = json!(false)).map(|_| ())
+    });
+    let (new_slug, made) = gl.topic_reorigin(&g.slug, 50).unwrap();
+    no_publish_hook();
+    assert!(made);
+    assert_eq!(g.topic.read().unwrap()["private"], json!(false), "the record is public by the time the title is published");
+    let side = gl.topic_side(&new_slug).unwrap();
+    assert!(side["title"].as_str().unwrap().to_lowercase().contains("boats"), "the new title: {}", side["title"]);
+    assert!(gl.origin_label(&side).has(Mark::LibraryPrivate), "the title keeps the mark taken in the read: {:?}", gl.origin_label(&side).names());
+}
+
+/// AC-141-E2-2: A's title depends on peer B's origin record. With no rebuild of either: a mark added to an item under B masks A on A's
+/// first use, B never resolved; a mark added to B's origin label masks A on its next use. A renamed (new slug, question kept) still
+/// resolves B's marks. A missing or corrupt dependency is every mark. A resolution during which one item is raised and another lowered
+/// starts again and never returns a label without the raised mark.
+#[test]
+fn peer_raise_propagates() {
+    let b = fx(false);
+    let l = b.lib(Deny);
+    let a = l.topic_create("Harbour gauges", Origin::Operator, 1).unwrap().slug;
+    let b_origin = b.origin();
+    let a_origin = record(&l, &b.ws, "harbour-gauges", &[], &Label::none(), std::slice::from_ref(&b_origin));
+    point(&l, &a, &a_origin);
+    assert!(!l.title_is_private(&l.topic_side(&a).unwrap()), "public at first");
+    // an item under B gains `library_private`: A's first use masks it; B's record was never resolved
+    b.set_private(true);
+    assert!(l.title_is_private(&l.topic_side(&a).unwrap()), "A's first use sees the mark under B");
+    assert!(topic_origin::read(&l, &b_origin).unwrap().label.is_empty(), "B was never resolved (its stored label is untouched)");
+    b.set_private(false);
+    let a_label = topic_origin::read(&l, &a_origin).unwrap().label;
+    assert!(a_label.has(Mark::LibraryPrivate), "the mark was written back into A's record");
+
+    // B's origin label gains a mark: A's next use masks the title
+    let b2 = fx(false);
+    let l2 = b2.lib(Deny);
+    let a2 = l2.topic_create("Harbour gauges", Origin::Operator, 1).unwrap().slug;
+    let a2_origin = record(&l2, &b2.ws, "harbour-gauges", &[], &Label::none(), &[b2.origin()]);
+    point(&l2, &a2, &a2_origin);
+    assert!(!l2.title_is_private(&l2.topic_side(&a2).unwrap()));
+    topic_origin::union_into(&l2, &b2.origin(), &Label::none().with(Mark::Confidential, "test")).unwrap();
+    assert!(l2.origin_label(&l2.topic_side(&a2).unwrap()).has(Mark::Confidential), "A's next use carries B's new mark");
+    // A renamed, its slug changed and its question kept: it still resolves B's marks
+    let renamed = l2.topic_rename(&a2, "Quay gauge readings").unwrap();
+    assert_ne!(renamed.slug, a2, "the slug changed");
+    let side = l2.topic_side(&renamed.slug).unwrap();
+    assert_eq!(side["query"].as_str(), Some("Harbour gauges"), "the question is kept");
+    assert!(l2.origin_label(&side).has(Mark::Confidential), "the renamed topic still carries B's mark");
+
+    // a missing or a corrupt dependency
+    let d = record(&l2, &b2.ws, "dep", &[], &Label::none(), &[]);
+    let c = record(&l2, &b2.ws, "child", &[], &Label::none(), std::slice::from_ref(&d));
+    assert!(topic_origin::resolve(&l2, Some(&b2.ws), Some(&c)).is_empty());
+    let dp = l2.root().join(topic_origin::DIR).join(format!("{d}.json"));
+    std::fs::write(&dp, "not json").unwrap();
+    assert!(every(&topic_origin::resolve(&l2, Some(&b2.ws), Some(&c))), "a corrupt dependency is every mark");
+    std::fs::remove_file(&dp).unwrap();
+    assert!(every(&topic_origin::resolve(&l2, Some(&b2.ws), Some(&c))), "a missing dependency is every mark");
+
+    // the interleaving: after the research item is read public, it is raised and a claim of the same record is lowered
+    let f = fx(false);
+    let fl = f.lib(Deny);
+    let cid = public_material(&fl, &f.home).claims[0]["id"].as_str().unwrap().to_string();
+    handling(&f).operator_set(&crate::handling::claim_item(&cid), crate::handling::Trait::Personal).unwrap();
+    let items = vec![format!("research/topics/{}", f.topic.id), format!("claim/{cid}")];
+    let id = record(&fl, &f.ws, "inter", &items, &Label::none(), &[]);
+    // its stored label holds `personal` from creation: the test is that the raised mark is never missed, so start from a relabelled one
+    let bare = record(&fl, &f.ws, "inter2", &items[..1], &Label::none(), &[]);
+    let _ = id;
+    let once = std::sync::atomic::AtomicBool::new(false);
+    let (t, h, w) = (f.topic.clone(), f.home.clone(), f.ws.clone());
+    let hook = |item: &str| {
+        if item.starts_with("research/") && !once.swap(true, SeqCst) {
+            t.amend(|r| r["private"] = json!(true)).unwrap();
+            crate::handling::Handling::of(&w, &h).operator_clear(&crate::handling::claim_item(&cid), crate::handling::Trait::Personal).unwrap();
+        }
+    };
+    let got = topic_origin::resolve_with(&fl, Some(&f.ws), Some(&bare), Some(&hook));
+    assert!(once.load(SeqCst), "the hook ran");
+    assert!(got.has(Mark::LibraryPrivate), "the resolver started again after the lowering and saw the raise: {:?}", got.names());
+}
+
+/// AC-141-E2-3: an item replaced by a public version between the writer receiving its brief and the failed draft being logged, and one
+/// replaced after logging: replay under `deny` rejects both before any validator call. A direct brief item captured public and raised
+/// before replay makes the gate reject the entry. An entry with no stored labels is rejected.
+#[test]
+fn replay_uses_captured_labels() {
+    let f = fx(false);
+    let l = f.lib(All);
+    let deny = f.lib(Deny);
+    let wid = add(&l, &f.home, "wind.md", "# Wind\n\nThe quay keeper logs the wind each day.\n");
+    let a = AnchorSpec { source_id: wid, locator: Some("§1".into()), quote: "logs the wind".into(), ..Default::default() };
+    let other = l.add_claim("The quay keeper logs the wind.", &ClaimOpts::default(), &[a]).unwrap()["id"].as_str().unwrap().to_string();
+    let logged = |slug: &str| l.failed_drafts(None).iter().rev().find(|e| e["data"]["topic_slug"] == slug).map(|e| e["data"].clone()).expect("the failed draft is logged");
+
+    // replaced between the brief and the log: the passage is lowered while the writer writes
+    handling(&f).operator_set(PASSAGE_ITEM, crate::handling::Trait::Personal).unwrap();
+    let (h, w) = (f.home.clone(), f.ws.clone());
+    let lowers = During { title: None, bad: Some(other.clone()), during: Box::new(move || {
+        crate::handling::Handling::of(&w, &h).operator_clear(PASSAGE_ITEM, crate::handling::Trait::Personal).unwrap();
+    }) };
+    let _ = rebuild_with_passage(&l, &f, &f.slug, &lowers);
+    let entry = logged(&f.slug);
+    assert!(Label::from_stored_marks(&entry["brief_label"]).unwrap().has(Mark::Personal), "the brief's label was taken before the writer wrote: {}", entry["brief_label"]);
+    assert!(topic_origin::items_label(&l, Some(&f.ws), &[format!("record/{PASSAGE}")]).is_empty(), "the passage is public now");
+    assert!(deny.replay_target(&entry, true).is_err(), "rejected: the label was taken with the brief");
+
+    // replaced after the log: logged while private, lowered afterwards
+    let g = fx(false);
+    let gl = g.lib(All);
+    let gid = add(&gl, &g.home, "wind.md", "# Wind\n\nThe quay keeper logs the wind each day.\n");
+    let a = AnchorSpec { source_id: gid, locator: Some("§1".into()), quote: "logs the wind".into(), ..Default::default() };
+    let gother = gl.add_claim("The quay keeper logs the wind.", &ClaimOpts::default(), &[a]).unwrap()["id"].as_str().unwrap().to_string();
+    handling(&g).operator_set(PASSAGE_ITEM, crate::handling::Trait::Personal).unwrap();
+    let _ = rebuild_with_passage(&gl, &g, &g.slug, &During { title: None, bad: Some(gother.clone()), during: Box::new(|| {}) });
+    let entry = gl.failed_drafts(None).iter().rev().find(|e| e["data"]["topic_slug"] == g.slug.as_str()).map(|e| e["data"].clone()).unwrap();
+    handling(&g).operator_clear(PASSAGE_ITEM, crate::handling::Trait::Personal).unwrap();
+    assert!(g.lib(Deny).replay_target(&entry, true).is_err(), "rejected after the item was lowered");
+
+    // a direct item captured public, raised before the replay
+    let p = fx(false);
+    let pl = p.lib(All);
+    let pid = add(&pl, &p.home, "wind.md", "# Wind\n\nThe quay keeper logs the wind each day.\n");
+    let a = AnchorSpec { source_id: pid, locator: Some("§1".into()), quote: "logs the wind".into(), ..Default::default() };
+    let pother = pl.add_claim("The quay keeper logs the wind.", &ClaimOpts::default(), &[a]).unwrap()["id"].as_str().unwrap().to_string();
+    let _ = rebuild_with(&pl, &p, &p.slug, &Bad(pother), &pass());
+    let entry = pl.failed_drafts(None).iter().rev().find(|e| e["data"]["topic_slug"] == p.slug.as_str()).map(|e| e["data"].clone()).unwrap();
+    assert!(p.lib(Deny).replay_target(&entry, true).is_ok(), "the public control is admitted: {:?}", p.lib(Deny).replay_target(&entry, true));
+    let direct = entry["brief_items"].as_array().unwrap().iter().filter_map(Value::as_str).find(|i| i.starts_with("claim/")).unwrap().to_string();
+    handling(&p).operator_set(&crate::handling::claim_item(direct.strip_prefix("claim/").unwrap()), crate::handling::Trait::Personal).unwrap();
+    assert!(p.lib(Deny).replay_target(&entry, true).is_err(), "a direct item raised since is read now");
+    // no stored labels
+    let mut legacy = entry.clone();
+    legacy.as_object_mut().unwrap().remove("brief_label");
+    assert!(p.lib(Deny).replay_target(&legacy, true).unwrap_err().contains("no labels"), "an entry with no stored labels is rejected");
+}
+
+/// AC-141-E2-4: lowering an item's mark does not lower the topic's origin label; `relabel --topic` does, by a new record. A resolver
+/// writing back into the old record afterwards does not raise the relabelled topic. A dependency's mark comes back after relabelling A
+/// and after relabelling B, and goes only with `--drop-dependency`. A relabel whose `--record` no longer matches is refused. A rebuild
+/// that keeps the slug keeps the old origin's marks.
+#[test]
+fn relabel_is_per_topic() {
+    let f = fx(true);
+    let l = f.lib(All);
+    let old = f.origin();
+    f.set_private(false);
+    assert!(f.origin_label().has(Mark::LibraryPrivate), "lowering the item does not lower the topic");
+    let new = topic_origin::relabel_topic(&l, &f.slug, &old, &[]).unwrap();
+    assert_ne!(new, old, "a new record");
+    assert!(f.origin_label().is_empty(), "the operator's relabel lowered it");
+    assert!(topic_origin::read(&l, &old).unwrap().label.has(Mark::LibraryPrivate), "the old record is kept as it was");
+    // a resolver that read the old record before the relabel writes back after it: the topic is not raised
+    topic_origin::union_into(&l, &old, &Label::every("late write-back")).unwrap();
+    assert!(f.origin_label().is_empty(), "a write-back into the old record does not reach the topic");
+    // a stale preview
+    let err = topic_origin::relabel_topic(&l, &f.slug, &old, &[]).unwrap_err();
+    assert!(err.starts_with("refused") && err.contains(&new), "{err}");
+
+    // a dependency's mark
+    let b = fx(false);
+    let bl = b.lib(All);
+    topic_origin::union_into(&bl, &b.origin(), &Label::none().with(Mark::Confidential, "test")).unwrap();
+    let b_pinned = b.origin();
+    let a = bl.topic_create("Harbour gauges", Origin::Operator, 1).unwrap().slug;
+    let a_origin = record(&bl, &b.ws, "harbour-gauges", &[], &Label::none(), std::slice::from_ref(&b_pinned));
+    point(&bl, &a, &a_origin);
+    let a_label = |l: &Library| l.origin_label(&l.topic_side(&a).unwrap());
+    assert!(a_label(&bl).has(Mark::Confidential));
+    let a1 = topic_origin::relabel_topic(&bl, &a, &a_origin, &[]).unwrap();
+    assert!(a_label(&bl).has(Mark::Confidential), "back after relabelling A");
+    topic_origin::relabel_topic(&bl, &b.slug, &b_pinned, &[]).unwrap();
+    assert!(b.origin_label().is_empty(), "B itself is lowered");
+    assert!(a_label(&bl).has(Mark::Confidential), "back after relabelling B: A is pinned to the record it used");
+    let err = topic_origin::relabel_topic(&bl, &a, &a1, &["o-000000000000000000000000".into()]).unwrap_err();
+    assert!(err.contains("not a dependency"), "{err}");
+    topic_origin::relabel_topic(&bl, &a, &a1, std::slice::from_ref(&b_pinned)).unwrap();
+    assert!(a_label(&bl).is_empty(), "gone only with --drop-dependency");
+
+    // a rebuild that keeps the slug (a topic with a writer's page) keeps the old origin's marks
+    let k = fx(true);
+    let kl = k.lib(All);
+    rebuild(&kl, &k, &Keeps::new());
+    let before = k.origin();
+    k.topic.amend(|r| {
+        r["question"] = json!("How are tidal gauges at the public quay read?");
+        r["private"] = json!(false);
+    })
+    .unwrap();
+    let (slug, made) = kl.topic_reorigin(&k.slug, 60).unwrap();
+    assert!(made && slug == k.slug, "the slug is kept: {slug}");
+    let side = kl.topic_side(&slug).unwrap();
+    assert_ne!(side[topic_origin::SIDE_KEY].as_str(), Some(before.as_str()));
+    assert_eq!(topic_origin::read(&kl, side[topic_origin::SIDE_KEY].as_str().unwrap()).unwrap().slug_from.as_deref(), Some(before.as_str()));
+    assert!(kl.origin_label(&side).has(Mark::LibraryPrivate), "the kept slug keeps the old origin's mark");
+}
+
+/// AC-141-E2-5: a failure injected between writing the origin record and writing the topic's record leaves the old title with the old
+/// origin. Two concurrent publications whose titles use each other's topics both finish. Two concurrent first-time creators of a sidecar,
+/// both driven past the first absence check before either takes the lock, both keep their research association. A task holds one topic
+/// lock at a time.
+#[test]
+fn publish_atomic_no_deadlock() {
+    // the injected failure, on a rename and on a rebuild from a new origin
+    let f = fx(false);
+    let l = f.lib(All);
+    let (title, origin) = (f.title(), f.origin());
+    on_publish(|| Err("injected".into()));
+    assert!(l.topic_rename(&f.slug, "Harbour lantern ledger").unwrap_err().contains("injected"));
+    f.topic.amend(|r| r["question"] = json!("How does the quay keeper log lanterns?")).unwrap();
+    assert!(l.topic_reorigin(&f.slug, 50).unwrap_err().contains("injected"));
+    no_publish_hook();
+    let side = l.topic_side(&f.slug).unwrap();
+    assert_eq!((side["title"].as_str(), side[topic_origin::SIDE_KEY].as_str()), (Some(title.as_str()), Some(origin.as_str())), "the old title with the old origin");
+
+    // two publications whose titles use each other's topics
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().to_path_buf();
+    let ws = home.join("workspaces/w");
+    std::fs::create_dir_all(ws.join("local")).unwrap();
+    let base = Library::in_home(&home).with_workspace(&ws);
+    for (n, q) in [("r-1", "Where is the zarquon ledger kept?"), ("r-2", "How do harbour tides turn?")] {
+        let t = Topic::begin(&ws, &Begin { question: q, asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: n }).unwrap();
+        t.finish(n, "done", Some(&json!({"answer": "Notes.", "claims": []})), &[], None, 0).unwrap();
+        t.amend(|r| r["private"] = json!(false)).unwrap();
+    }
+    let mut slugs = base.topics_from_research(&ws, 1);
+    slugs.sort();
+    assert_eq!(slugs.len(), 2);
+    let claim = public_material(&base, &home).claims.remove(0);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let go = std::sync::Arc::new(std::sync::Barrier::new(2));
+    for (slug, title) in [(slugs[0].clone(), "Harbour tides"), (slugs[1].clone(), "Zarquon ledger")] {
+        let (tx, go, home, ws, claim) = (tx.clone(), go.clone(), home.clone(), ws.clone(), claim.clone());
+        std::thread::spawn(move || {
+            let l = Library::in_home(&home).with_workspace(&ws);
+            let gathered = Gathered { claims: vec![claim], ..Default::default() };
+            let seed = crate::topic_seed::of_material(&gathered);
+            let cfg = PagesConfig::default();
+            let w = During { title: Some(title.into()), bad: None, during: Box::new(|| {}) };
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            go.wait();
+            let r = rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 10, settings: &cfg, style: bib::Format::Plain, gathered, gaps: vec![], seed, held: &crate::topic_seed::NoHeldText, cancel: None }, &w, &pass(), &TokenLedger::new(1_000_000), &|| Ok(()))).map(|e| e.slug);
+            let _ = tx.send((slug, r));
+        });
+    }
+    drop(tx);
+    let mut done = Vec::new();
+    for _ in 0..2 {
+        done.push(rx.recv_timeout(std::time::Duration::from_secs(60)).expect("both publications finish (no deadlock)"));
+    }
+    for (slug, r) in &done {
+        assert!(r.is_ok(), "{slug}: {r:?}");
+    }
+    let deps_of = |slug: &str| topic_origin::read(&base, base.topic_side(slug).unwrap()[topic_origin::SIDE_KEY].as_str().unwrap()).unwrap().deps;
+    assert!(!deps_of(&slugs[0]).is_empty() || !deps_of(&slugs[1]).is_empty(), "a writer's title depends on the topic it was shown");
+
+    // two first-time creators past the absence check before either locks
+    let c = fx(false);
+    let mut ids = Vec::new();
+    for (n, q) in [("r-a", "What do lantern keepers log?"), ("r-b", "What do lantern keepers note?")] {
+        let t = Topic::begin(&c.ws, &Begin { question: q, asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: n }).unwrap();
+        t.amend(|r| r["private"] = json!(false)).unwrap();
+        ids.push(t.id.clone());
+    }
+    let both = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let handles: Vec<_> = ids
+        .iter()
+        .cloned()
+        .map(|id| {
+            let (both, home, ws) = (both.clone(), c.home.clone(), c.ws.clone());
+            std::thread::spawn(move || {
+                CREATOR.with(|cr| *cr.borrow_mut() = Some(both));
+                let l = Library::in_home(&home).with_workspace(&ws);
+                l.topic_create_titled("Lantern keeper logs", TitleSource::Derived, "What do lantern keepers log?", Origin::Research(id), 5).map(|e| e.slug)
+            })
+        })
+        .collect();
+    let made: Vec<String> = handles.into_iter().map(|h| h.join().unwrap().unwrap()).collect();
+    assert_eq!(made[0], made[1], "one topic");
+    let side = c.lib(All).topic_side(&made[0]).unwrap();
+    let followed: Vec<&str> = side["research_topics"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(ids.iter().all(|i| followed.contains(&i.as_str())), "both creators kept their research association: {followed:?}");
+
+    // one topic lock at a time
+    let _one = topic_origin::lock(&l, "one").unwrap();
+    let again = topic_origin::lock(&l, "one");
+    assert!(again.is_ok(), "the same topic again is allowed");
+    assert!(topic_origin::lock(&l, "two").unwrap_err().contains("one topic lock at a time"));
 }

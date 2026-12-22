@@ -582,7 +582,7 @@ impl Library {
         std::fs::metadata(self.source_dir(id).join("source.md")).map(|m| m.len()).unwrap_or(0)
     }
 
-    fn log(&self, event: &str, data: Value) {
+    pub(crate) fn log(&self, event: &str, data: Value) {
         use std::io::Write;
         if self.quiet {
             return;

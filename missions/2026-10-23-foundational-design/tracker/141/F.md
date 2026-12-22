@@ -103,3 +103,29 @@ Built against `specs/141` §10 (approved, revision 1e), which replaces the per-p
 - P1 creation race (open): two creators that both see no sidecar serialise on the lock and the second overwrites the first.
 - P1 deadlock (open): concurrent writer-title publications of A and B each hold their own topic lock and resolve the other's origin.
 - Closed in round 3: navigation origins captured with the titles; the vanished-sidecar restore; a label-only change at a use's last check; fallback lead masking on the rebuild path.
+
+## Erratum 141-E2 (§11, approved 2026-12-22 at `21e9c697e`): labels captured with the text
+
+§11 replaces §10's fingerprints and version checks. The slice now carries AC-141-E2-1 to 5 beside AC-141-E1-1 to 7.
+
+| Criterion | Test |
+|---|---|
+| AC-141-E2-1 | `library::topics::origin_tests::label_captured_with_brief` (a `record/` passage lowered in place while the writer writes; a `research/` record turned public between its read and the publish) |
+| AC-141-E2-2 | `library::topics::origin_tests::peer_raise_propagates` |
+| AC-141-E2-3 | `library::topics::origin_tests::replay_uses_captured_labels` |
+| AC-141-E2-4 | `library::topics::origin_tests::relabel_is_per_topic` |
+| AC-141-E2-5 | `library::topics::origin_tests::publish_atomic_no_deadlock` |
+| AC-141-E1-5, E1-6 | rewritten to §11: lowering is `relabel --topic --record` only; a replaced item no longer reads as every mark by version, the captured label stays |
+
+- **`topic_origin.rs`, rewritten.** A record holds items (ids only), the stored label (the union captured with the text, plus write-backs), `deps` (exact peer origin record ids read with their text; the replaced record when old text is kept) and `slug_from`. No fingerprint. `resolve` walks every reachable record (deps and `slug_from`), joining stored labels and current item labels, between two reads of the lowering epoch, and starts over if it moved; missing, corrupt or cyclic records are every mark; new marks are written back into the root record only, under that record's own short leaf lock (no topic lock). `relabel_topic` (`delphi handling relabel --topic <slug> [--record <id> [--drop-dependency <id>]...]`) writes a new record with an empty stored label, refuses a stale `--record`, and advances the epoch. `replay_label` unions the stored brief label, the effective labels of the brief's origin records and its direct items' current labels under one epoch.
+- **Lowering epoch:** three counters read together: `topic-origins/lowering-epoch` (relabel), and a `lowering-epoch` file in each handling store (library and workspace), advanced whenever `Handling::change` removes a trait.
+- **Capture.** `topics_from_research` passes the label read with the question; `topic_rebuild` sets `Gathered::brief_label` from the brief's items (and `brief_private`) when the brief is built, before the writer is called; the writer's title record takes that label, `brief_items`, the navigation origins as deps and the old record as `slug_from`.
+- **Publish.** Rename (`topic_rename`), retitle and `topic_reorigin` write the complete new record first, then title, slug, question, origin id (and `page_origin_record`) in one atomic sidecar write (`write_topic_side` is now temp + rename). `topic_reorigin` fires when a research-derived title's record now gives a different title or question.
+- **Locks.** `topic_origin::lock` refuses a second, different topic lock in the same thread; `resolve` takes no topic lock. A first-time creator locks the slug and looks again under the lock; one that finds a sidecar follows it.
+
+### Choices made (E2)
+
+1. Write-back takes a per-record leaf lock rather than the topic lock (§11 item 6 says "only the lock of the topic being written"): it is held for one read-union-rename and never while any other lock is taken, so a publication holding its own topic lock can write back into a peer's record without taking the peer's topic lock.
+2. The research record's own `private` flag has no lowering path in production (only a raise); the epoch counts handling-trait removals and topic relabels. A test that lowers a research record by editing it does not advance the epoch.
+3. The captured brief label is read when the brief is built (after gathering), joined with `brief_private` classified when the material was read; a record's label is its handling traits, which have no content version.
+4. A writer's title is still refused when the brief is private at publish time (slice F's earlier rule); one accepted after an item was lowered keeps the captured mark.

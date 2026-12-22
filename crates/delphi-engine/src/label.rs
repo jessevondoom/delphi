@@ -829,9 +829,8 @@ pub fn relabel(home: &Path, ws: &Path, kb: Option<&mut crate::kb::Kb>) -> Result
     let lib = Library::in_home(home).with_workspace(ws);
     let mut out = Relabelled::default();
     let pages = lib.pages_dir();
-    // `specs/141` §10: a topic made before origins were recorded gets its origin record, and an origin record is lowered where the
-    // operator lowered a mark of its items themselves, before any page's label is computed from it.
-    crate::topic_origin::relabel(&lib, Some(ws));
+    // `specs/141` §11 item 3: this never lowers a topic's origin label (only `relabel --topic` does, by a new record); a topic made
+    // before origins were recorded gets its origin record below.
     let mut sides: Vec<PathBuf> = std::fs::read_dir(&pages).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect()).unwrap_or_default();
     sides.sort();
     let labeller = Labeller::new(Some(&lib), Some(ws));
