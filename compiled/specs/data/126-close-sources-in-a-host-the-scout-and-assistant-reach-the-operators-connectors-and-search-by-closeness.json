@@ -214,25 +214,25 @@
     },
     {
       "level": 3,
-      "line": 528,
+      "line": 530,
       "number": "19.1",
       "title": "Acceptance criteria (slice A2-S3b carries them)"
     },
     {
       "level": 3,
-      "line": 536,
+      "line": 538,
       "number": "19.2",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 542,
+      "line": 544,
       "number": "19.3",
       "title": "Verification plan"
     },
     {
       "level": 3,
-      "line": 546,
+      "line": 548,
       "number": "19.4",
       "title": "Not verified"
     }
@@ -240,7 +240,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "730d386d69cb6c507664b1becf821caceae59db91df2d6e49a55eb8f4db5e1d8"
+    "sha256": "e6b1bd339b28ea54a515b406cb4c331dfca0c8ed20360a30fb9cd57ade9563ea"
   },
   "source_status_at_hash": {
     "line": {
@@ -253,7 +253,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "730d386d69cb6c507664b1becf821caceae59db91df2d6e49a55eb8f4db5e1d8",
+    "sha256": "e6b1bd339b28ea54a515b406cb4c331dfca0c8ed20360a30fb9cd57ade9563ea",
     "word": "approved"
   },
   "spec": {
