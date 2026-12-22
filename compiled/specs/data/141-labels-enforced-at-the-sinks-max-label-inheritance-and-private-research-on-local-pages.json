@@ -156,7 +156,7 @@
       "level": 2,
       "line": 364,
       "number": "11",
-      "title": "Erratum 141-E2 (draft, 2026-12-22): capture labels when the text is read; never verify versions"
+      "title": "Erratum 141-E2 (approved 2026-12-22, revision 1b): capture labels when the text is read; never verify versions"
     },
     {
       "level": 3,
@@ -180,7 +180,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/141-labels-enforced-at-the-sinks-max-label-inheritance-and-private-research-on-local-pages.md",
-    "sha256": "7db1c0978bcb9a45e5ffcda113f513c42678fc2797d83b17ecc2c1cba516e3bb"
+    "sha256": "3ca524d92a61c242aa43650247edccc35cae179451b1d883d18fe242652f3128"
   },
   "source_status_at_hash": {
     "line": {
@@ -193,7 +193,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-25: \"approve 139–143 as recommended, waive §1.3\". The words are the operator's, as relayed by the coordinating session to the architect agent that wrote this line; the approval takes effect when the operator merges the pull request that carries it. \"As recommended\" settles every open decision of section 8 at its recommended value. \"waive §1.3\" is the operator's own waiver of the review GOVERNANCE §1.3 asks for, and it is needed: no independent review of this text exists. Council t_0003 read an earlier draft with its context cut, and its red-team seat (the one seat of a second family) gave no readable final critique; Panel t_0004 read the text whole, with a red-team seat, on one model family only, the family that wrote the spec, so it does not count as an independent review and cannot be cited in reviewed_by. The findings of both, and of the Panel's recheck, are applied (section 9)."
     },
-    "sha256": "7db1c0978bcb9a45e5ffcda113f513c42678fc2797d83b17ecc2c1cba516e3bb",
+    "sha256": "3ca524d92a61c242aa43650247edccc35cae179451b1d883d18fe242652f3128",
     "word": "approved"
   },
   "spec": {
