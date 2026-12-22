@@ -549,3 +549,64 @@ AC-A3-E3-1 runs in the sandbox CI job on each 6a backend (macOS on the macOS run
 
 - Linux could join 6a if bubblewrap denied new governed directories, for example with an overlay or a seccomp check on `mkdir` and `open`. That is not designed here.
 - `cargo` and other tools still run repository code (`build.rs`, tests): under 6a as SafeShell, inside the sandbox; under 6b only after approval, never as SafeShell. Under 6a that is residual (i), host parity, and unchanged.
+
+## 20. Amendment A3, erratum E4 (draft, 2026-12-22): what 6b's launch and program identity mean, and the 6a alias window
+
+**Status: draft.** This erratum answers the three gaps the build of A2-S3b (#1408, head `007e39326`) found in §19, and the red-team read `t_0130` on it. §19's rules stand. This section says what three of its phrases mean.
+
+### 20.1 Rule 6b: "launches the opened file"
+
+Delphi can launch the file it opened and checked only where the platform runs a program from an open descriptor (`execveat` or `fexecve`) and no sandbox tool starts the program by path. Today that is **Linux with no sandbox tool**.
+
+- **Elsewhere, a 6b line is not SafeShell.** That covers macOS with no sandbox, any bubblewrap route, and any route where the profile is not applied. Delphi still resolves and classifies the line, and shows the result on the `UnsandboxedExec` card, but the line asks.
+- **On macOS, a SafeShell line runs with no card only under 6a.** §19 already intended this; here it is stated.
+- **Cards.** No new card. Lines that asked on `main` still ask. The only lines that leave SafeShell are 6b lines on routes that cannot launch by descriptor, and those already ask under §19's "Anywhere else". This is the stricter reading.
+
+### 20.2 Rule 6b: "the final executable" includes its loader
+
+Under 6b, program identity covers the code the program loads at startup, as well as the executable file itself. A Direct line is SafeShell only when all of the following hold:
+
+- (i) **The executable is a native binary, not a script**, and it passes §19's checks: outside the worktree, outside every place the span can write, and not writable by the span.
+- (ii) **The executable's program interpreter, and each directory the loader searches for its libraries, are owned by root and not writable by the span's user.** On Linux, the program interpreter is `PT_INTERP`; the search path is the binary's `RPATH` or `RUNPATH`, then the system's default library directories.
+- (iii) **The binary's `RPATH` and `RUNPATH` contain no `$ORIGIN`, and no relative entry.**
+- (iv) **The environment is cleared** of `LD_*` and `DYLD_*`, as §19 says.
+
+A program that fails any of (i)–(iv) asks as `UnsandboxedExec`. The check runs on the opened file. A library loaded later with `dlopen` from a path the program chose itself is outside this check; for a read-and-print tool from the system's own directories, that is host parity, residual (i).
+
+### 20.3 Rule 6a: hard-link aliases created after the check
+
+6a builds its deny list, including the hard-link aliases of governed files, just before launch. An alias created after that check is not on the list. This rule says who could create one, and what each case means.
+
+- **A process inside one of Delphi's sandboxes cannot create one.** The same profile refuses making a link to a governed file: macOS seatbelt refuses `link()` to a file under a denied write subpath. AC-A3-E4-3 tests this, so a concurrent Delphi span cannot open the window.
+- **A process outside Delphi's sandboxes can create one.** That means the operator, or a host CLI running unsandboxed. This is residual (i), host parity: that process could write the governed file directly.
+- **A governed file with more than one link fails the check.** If a governed file already has more than one link when the deny list is built, and any of those links lies in a writable root, 6a does not qualify for that launch, and the line goes to 6b.
+
+### 20.4 Acceptance criteria (slice A2-S3b carries them)
+
+- **AC-A3-E4-1** (`direct_needs_descriptor_launch`): on macOS with no sandbox, and on the bubblewrap route, a SafeShell-eligible 6b line asks as `UnsandboxedExec` and does not launch before approval. On Linux with no sandbox tool, the same line launches the opened file. A test swaps the pathname between resolution and launch, and asserts that the originally opened file is what runs.
+- **AC-A3-E4-2** (`direct_checks_the_loader`): under 6b, each of the following asks:
+  - a binary whose `RUNPATH` holds `$ORIGIN`;
+  - a binary whose `RUNPATH` holds a span-writable directory;
+  - a binary whose program interpreter is span-writable (fixtures built in the test).
+  A system read-and-print tool runs.
+- **AC-A3-E4-3** (`sandbox_refuses_governed_links`): under the 6a profile, `ln` from a governed file to a path in a writable root is refused, and the governed file's link count is unchanged. A launch with a governed file that already has a second link in a writable root goes to 6b.
+
+### 20.5 Options considered
+
+1. **Conventional: under 6b, ask for every line (drop SafeShell outside 6a).**
+   - Tested by any 6b line asking.
+   - Not chosen: on Linux with no sandbox tool, read-and-print tools can be run exactly and safely. Asking would add cards there for no safety gain.
+2. **Removes a named constraint ("6b launches the opened file everywhere").**
+   - Replaced by 20.1, because no platform API supports it on macOS or under a sandbox tool. Tested by AC-A3-E4-1.
+   - **Chosen.**
+3. **By a named method: check the loader chain on the opened file (20.2), and refuse links inside the sandbox (20.3).**
+   - Tested by AC-A3-E4-2 and AC-A3-E4-3.
+   - **Chosen.**
+
+### 20.6 Verification plan
+
+- **Where the criteria run:**
+  - AC-A3-E4-1 runs in two places. The macOS half runs in the dispatcher tests on the macOS runner. The Linux half runs in the Linux CI job with no sandbox tool installed for that test.
+  - AC-A3-E4-2 runs on Linux, with ELF fixtures built in the test.
+  - AC-A3-E4-3 runs on macOS seatbelt, in the sandbox CI job.
+- **Red-team:** a read of #1408 against §19 and §20. It must say that `t_0130` findings 2 and 4 are closed.

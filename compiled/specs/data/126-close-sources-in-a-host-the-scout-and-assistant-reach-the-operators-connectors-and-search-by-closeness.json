@@ -235,12 +235,54 @@
       "line": 548,
       "number": "19.4",
       "title": "Not verified"
+    },
+    {
+      "level": 2,
+      "line": 553,
+      "number": "20",
+      "title": "Amendment A3, erratum E4 (draft, 2026-12-22): what 6b's launch and program identity mean, and the 6a alias window"
+    },
+    {
+      "level": 3,
+      "line": 557,
+      "number": "20.1",
+      "title": "Rule 6b: \"launches the opened file\""
+    },
+    {
+      "level": 3,
+      "line": 565,
+      "number": "20.2",
+      "title": "Rule 6b: \"the final executable\" includes its loader"
+    },
+    {
+      "level": 3,
+      "line": 576,
+      "number": "20.3",
+      "title": "Rule 6a: hard-link aliases created after the check"
+    },
+    {
+      "level": 3,
+      "line": 584,
+      "number": "20.4",
+      "title": "Acceptance criteria (slice A2-S3b carries them)"
+    },
+    {
+      "level": 3,
+      "line": 594,
+      "number": "20.5",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 606,
+      "number": "20.6",
+      "title": "Verification plan"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "535d9ca66226576f472437821e9cd62cc6b6baa5fe5d7dc5c9e01b1274e3f84a"
+    "sha256": "e539b4cad6a6f86a59f4039e719cb3f5a5acebcda86568f85f6ec55e2ad9c81b"
   },
   "source_status_at_hash": {
     "line": {
@@ -253,7 +295,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "535d9ca66226576f472437821e9cd62cc6b6baa5fe5d7dc5c9e01b1274e3f84a",
+    "sha256": "e539b4cad6a6f86a59f4039e719cb3f5a5acebcda86568f85f6ec55e2ad9c81b",
     "word": "approved"
   },
   "spec": {
