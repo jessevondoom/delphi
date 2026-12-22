@@ -517,10 +517,15 @@ pub struct ExecEnv {
     /// Test hook: changes the launch profile after it is built, to show what dispatch does with an incomplete or broken one.
     #[cfg(test)]
     pub(crate) profile_hook: Mutex<Option<ProfileHook>>,
+    #[cfg(test)]
+    pub(crate) launch_hook: Mutex<Option<LaunchHook>>,
 }
 
 #[cfg(test)]
 pub(crate) type ProfileHook = Box<dyn Fn(&mut SandboxSpec) + Send>;
+/// Test only: runs between a 6b Direct plan (program resolved and opened) and its launch, with the resolved path.
+#[cfg(test)]
+pub(crate) type LaunchHook = Box<dyn Fn(&Path) + Send>;
 
 /// Which part of rule 6 (`specs/126` §19) decided a `shell` line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -547,9 +552,19 @@ impl Boundary {
 /// environment and the opened executable.
 #[derive(Debug)]
 pub struct Direct {
+    /// The program as the line named it (a read-and-print tool), before resolution.
+    pub name: String,
     pub argv: Vec<String>,
     pub env: BTreeMap<String, String>,
     pub pinned: crate::shell6b::Pinned,
+}
+
+/// Why a line is not a 6b Direct launch.
+enum NotDirect {
+    /// The evaluated line is Hard: a Red card.
+    Hard(String),
+    /// Not SafeShell, with the reason: asks.
+    Ask(String),
 }
 
 /// What dispatch does with a `shell` line on a build worktree (`specs/061` §4, `specs/126` §19).
@@ -611,7 +626,7 @@ const INVESTIGATION_DENY: [&str; 7] = ["git push*", "git fetch*", "git pull*", "
 impl ExecEnv {
     /// `ws_dir` is the workspace home; worktrees live in `<ws>/worktrees`, scratch space in `<ws>/scratch`.
     pub fn new(ws_dir: &Path, cfg: ExecConfig, sandbox: Option<Sandbox>) -> ExecEnv {
-        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None) }
+        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] launch_hook: Mutex::new(None) }
     }
 
     /// Give this environment the home's taint (once): a command it runs outside the sandbox then records it first.
@@ -986,34 +1001,40 @@ impl ExecEnv {
                 }
                 ShellPlan::Direct(Box::new(d))
             }
-            Err(why) => ShellPlan::Ask(why),
+            // A line that is Hard only once its words are evaluated keeps the Red card.
+            Err(NotDirect::Hard(why)) => ShellPlan::Hard(why),
+            Err(NotDirect::Ask(why)) => ShellPlan::Ask(why),
         }
     }
 
     /// Rule 6b for one line: expand it, classify that exact argument list, and pin its program; or say why it is not SafeShell.
-    fn direct_plan(&self, wt: &Worktree, scratch: &Path, line: &str, sandboxed: bool) -> Result<Direct, String> {
-        let env = self.span_env(&wt.path, scratch, sandboxed).map_err(|e| e.to_string())?;
+    fn direct_plan(&self, wt: &Worktree, scratch: &Path, line: &str, sandboxed: bool) -> Result<Direct, NotDirect> {
+        let env = self.span_env(&wt.path, scratch, sandboxed).map_err(|e| NotDirect::Ask(e.to_string()))?;
+        let mut argv = crate::shell6b::expand(line, &env, &wt.path).map_err(NotDirect::Ask)?;
+        let Some(prog) = argv.first().cloned() else { return Err(NotDirect::Ask("an empty line".into())) };
+        // The evaluated argument list is classified first, before any check that only says "not SafeShell": a Hard match found
+        // only after expansion is Red, never an Ask.
+        match crate::shellsafe::classify(&crate::shell6b::quote_line(&argv), Some(&wt.path), &self.cfg.hard) {
+            crate::shellsafe::Danger::Hard(why) => return Err(NotDirect::Hard(format!("{why} (after evaluating the line: `{}`)", crate::shell6b::quote_line(&argv)))),
+            crate::shellsafe::Danger::Safe => {}
+            _ => return Err(NotDirect::Ask("the expanded arguments are not in a SafeShell class".into())),
+        }
         if let Some(k) = crate::shell6b::selects_code(&env) {
-            return Err(format!("`{k}` is set, and it chooses code the program loads"));
+            return Err(NotDirect::Ask(format!("`{k}` is set, and it chooses code the program loads")));
         }
-        let mut argv = crate::shell6b::expand(line, &env, &wt.path)?;
-        let Some(prog) = argv.first().cloned() else { return Err("an empty line".into()) };
         if !crate::shell6b::READ_AND_PRINT.contains(&prog.as_str()) {
-            return Err(format!("`{prog}` is not a read-and-print tool, and only those are SafeShell without the sandbox boundary"));
-        }
-        if crate::shellsafe::classify(&crate::shell6b::quote_line(&argv), Some(&wt.path), &self.cfg.hard) != crate::shellsafe::Danger::Safe {
-            return Err("the expanded arguments are not in a SafeShell class".into());
+            return Err(NotDirect::Ask(format!("`{prog}` is not a read-and-print tool, and only those are SafeShell without the sandbox boundary")));
         }
         let roots = [wt.path.clone(), self.scratch_root.parent().map(Path::to_path_buf).unwrap_or_else(|| self.scratch_root.clone())];
-        let pinned = crate::shell6b::resolve(&prog, env.get("PATH").map(String::as_str).unwrap_or(""), &roots)?;
+        let pinned = crate::shell6b::resolve(&prog, env.get("PATH").map(String::as_str).unwrap_or(""), &roots).map_err(NotDirect::Ask)?;
         // §19 6b: Delphi launches the opened file. Only Linux without a sandbox can (`execveat` on the descriptor). A sandbox tool
         // starts its program by path in its own view, and macOS has no `fexecve`, so on those routes the line is not SafeShell.
         if !Self::launches_opened_file(sandboxed) {
-            return Err(format!("`{}` was resolved and checked, but this route ({}) cannot launch the opened file, so the line is not SafeShell", pinned.path.display(), if sandboxed { "under a sandbox tool" } else { "no fexecve on this system" }));
+            return Err(NotDirect::Ask(format!("`{}` was resolved and checked, but this route ({}) cannot launch the opened file, so the line is not SafeShell", pinned.path.display(), if sandboxed { "under a sandbox tool" } else { "no fexecve on this system" })));
         }
         argv[0] = pinned.path.display().to_string();
         let env = crate::shell6b::cleared_env(&env, pinned.path.parent().unwrap_or(Path::new("/")));
-        Ok(Direct { argv, env, pinned })
+        Ok(Direct { name: prog, argv, env, pinned })
     }
 
     /// Whether a 6b line can be started from its opened executable on this route.
@@ -1101,13 +1122,17 @@ impl ExecEnv {
             Launch::Shell(argv) => self.run(wt, &argv, timeout),
             Launch::Direct(d) => {
                 let scratch = self.scratch_for(&wt.key);
-                let Direct { argv, env, pinned } = *d;
+                let Direct { argv, env, pinned, .. } = *d;
                 match self.active_sandbox() {
                     // `direct_plan` never makes a sandboxed Direct plan (the opened file cannot be handed through a sandbox tool).
                     Some(_) => Err(ExecError::Io("a 6b line cannot launch its opened file under a sandbox tool".into())),
                     None => {
                         std::fs::create_dir_all(&scratch).map_err(|e| ExecError::Io(e.to_string()))?;
                         let limits = delphi_sandbox::Limits { cpu_secs: Some(self.cfg.cpu_secs), ..Default::default() };
+                        #[cfg(test)]
+                        if let Some(hook) = self.launch_hook.lock().unwrap().as_ref() {
+                            hook(&pinned.path);
+                        }
                         let mut cmd = plain_command(limits, &env, &argv[0], &argv[1..]);
                         launch_pinned(&mut cmd, pinned, &argv, &env)?;
                         self.run_cmd(wt, cmd, false, &argv[0], timeout)

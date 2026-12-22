@@ -515,9 +515,22 @@ async fn ac_a3_e3_4_unevaluable_lines_ask() {
 /// AC-A3-E3-5 (`fewer_asks_under_6a`): under 6a, `cargo test $FLAGS` and `ls src/*` run with no card in `shell-auto`.
 #[tokio::test]
 async fn ac_a3_e3_5_fewer_asks_under_6a_sandbox() {
-    let f = builder_fixture(vec![], |c| {
+    // The cargo running these tests, and its toolchain, as an operator's `[exec] toolchain` would give them.
+    let cargo = fs::canonicalize(env!("CARGO")).unwrap();
+    let tool_dir = cargo.parent().unwrap().to_path_buf();
+    let toolchain_root = tool_dir.parent().unwrap().to_path_buf();
+    let f = builder_fixture(vec![], move |c| {
         c.sandbox = SandboxMode::Required;
-        c.env.insert("FLAGS".into(), "--offline".into());
+        // `--doc`: the crate is built and its (empty) doctest run checked, with no link step, which needs the system SDK the profile
+        // does not grant.
+        c.env.insert("FLAGS".into(), "--offline --doc".into());
+        c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", tool_dir.display()));
+        c.toolchain.push(toolchain_root.clone());
+        // cargo's TLS library reads its configuration at start even offline; the operator's toolchain list would grant it.
+        c.toolchain.push(PathBuf::from("/private/etc/ssl"));
+        if let Some(home) = std::env::var_os("CARGO_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo"))) {
+            c.toolchain.push(home);
+        }
     });
     match require_sandbox(&f, "ac_a3_e3_5") {
         None => return,
@@ -528,14 +541,27 @@ async fn ac_a3_e3_5_fewer_asks_under_6a_sandbox() {
         Some(_) => {}
     }
     f.engine.broker.set_mode(Mode::ShellAuto);
-    script(&f, vec![Step::tool("c1", "shell", json!({"command": "cargo test $FLAGS"})), Step::tool("c2", "shell", json!({"command": "ls src/*"})), Step::text("done")], |_| {});
+    let ws = f.root.join("workspaces/w");
+    script(&f, vec![Step::tool("c0", "shell", json!({"command": "true"})), Step::tool("c1", "shell", json!({"command": "cargo test $FLAGS"})), Step::tool("c2", "shell", json!({"command": "ls src/*"})), Step::text("done")], move |n| {
+        // The task's worktree exists once its first line has run.
+        if n == 1 {
+            // A crate, so both lines have something real to do.
+            let wt = the_worktree(&ws);
+            fs::create_dir_all(wt.join("src")).unwrap();
+            fs::write(wt.join("Cargo.toml"), "[package]\nname = \"e3fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n").unwrap();
+            fs::write(wt.join("src/lib.rs"), "pub fn e3_fixture() {}\n").unwrap();
+        }
+    });
     let (out, cards) = drive(&f, spawn_task(&f), deny).await;
     assert_eq!(out.unwrap().status, Status::Done);
     assert!(cards.is_empty(), "{:?}", cards.iter().map(|c| c.summary.clone()).collect::<Vec<_>>());
     for id in ["c1", "c2"] {
         assert_eq!(intent(&f, id).expect("ran")["boundary"], "6a");
-        assert!(result_text(&f, id).contains("sandboxed"), "{id} ran in the sandbox: {}", result_text(&f, id));
+        let text = result_text(&f, id);
+        assert!(text.contains("sandboxed") && text.contains("exit 0"), "{id} ran in the sandbox and succeeded: {text}");
     }
+    assert!(result_text(&f, "c1").contains("Doc-tests e3fixture"), "cargo built the fixture and ran its tests: {}", result_text(&f, "c1"));
+    assert!(result_text(&f, "c2").contains("src/lib.rs"), "ls listed the expanded glob: {}", result_text(&f, "c2"));
 }
 
 /// An operator allow rule still runs a line as written (`main`'s behaviour); the record says it was the rule, not a 6b evaluation.
@@ -554,4 +580,125 @@ async fn ac_a3_e3_an_allow_rule_runs_the_line_as_written_and_says_so() {
     assert_eq!(i["boundary"], "6b-allow-rule");
     assert_eq!(i["argv"][1], "-c", "as written, through the shell");
     assert!(the_worktree(&f.root.join("workspaces/w")).join("allowed.txt").exists());
+}
+
+/// t_0130 finding 1: a line that is Hard only once its words are evaluated gets the Red card, never an Ask. The program check
+/// (`git` is no read-and-print tool) comes after the expanded classification, so it cannot turn the Hard match into a plain ask.
+#[tokio::test]
+async fn ac_a3_e3_2_a_hard_match_found_only_after_expansion_is_red() {
+    let f = builder_fixture(vec![], |c| {
+        c.sandbox = SandboxMode::Off;
+        c.env.insert("X".into(), "push".into());
+    });
+    assert!(!matches!(crate::shellsafe::classify("git $X", None, &[]), crate::shellsafe::Danger::Hard(_)), "the text alone is not Hard");
+    f.engine.broker.set_mode(Mode::ShellAuto);
+    script(&f, vec![Step::tool("c1", "shell", json!({"command": "git $X"})), Step::text("done")], |_| {});
+    let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+    assert_eq!(out.unwrap().status, Status::Done);
+    assert_eq!(cards.len(), 1, "{:?}", cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>());
+    let p = &cards[0].payload;
+    assert_eq!((p["danger"].as_str(), p["boundary"].as_str()), (Some("hard"), Some("6b")), "{p}");
+    assert_eq!(cards[0].tier, ApprovalTier::Red, "{p}");
+    assert!(p["why"].as_str().unwrap_or_default().contains("after evaluating the line: `'git' 'push'`"), "{p}");
+    assert!(intent(&f, "c1").is_none(), "denied, it never started");
+}
+
+/// t_0130 finding 5 (AC-A3-E3-3, `program_identity_pinned`): the program's path is swapped for another file between resolution
+/// and launch, through the production dispatcher; what runs is the file that was opened and checked. Linux only: elsewhere this
+/// route cannot launch an opened file, so the line asks and the swap never matters (`classified_argv_is_what_runs` checks that).
+#[tokio::test]
+async fn ac_a3_e3_3_a_program_swapped_after_resolution_is_not_what_runs() {
+    let fix = FixBin::new();
+    let bin = fix.path();
+    let b = bin.clone();
+    let f = builder_fixture(vec![], move |c| {
+        c.sandbox = SandboxMode::Off;
+        c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", b.display()));
+    });
+    fix.lock();
+    let swapped = Arc::new(Mutex::new(false));
+    let (s2, dir) = (swapped.clone(), bin.clone());
+    *f.engine.exec.launch_hook.lock().unwrap() = Some(Box::new(move |path: &Path| {
+        // Replace the resolved file by name: a script that leaves the marker if it is ever started.
+        set_mode(&dir, 0o755);
+        fs::copy(dir.join("mark"), dir.join(".swap")).unwrap();
+        fs::rename(dir.join(".swap"), path).unwrap();
+        set_mode(&dir, 0o555);
+        *s2.lock().unwrap() = true;
+    }));
+    f.engine.broker.set_mode(Mode::ShellAuto);
+    script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat pinned-arg"})), Step::text("done")], |_| {});
+    let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+    assert_eq!(out.unwrap().status, Status::Done);
+    if crate::exec::ExecEnv::launches_opened_file(false) {
+        assert!(cards.is_empty(), "{:?}", cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>());
+        assert!(*swapped.lock().unwrap(), "the path was swapped between resolution and launch");
+        assert!(fs::read_to_string(bin.join("cat")).unwrap().contains("echo ran"), "the name now holds the replacement");
+        let text = result_text(&f, "c1");
+        assert!(text.contains("pinned-arg") && text.contains("exit 0"), "the opened file (a copy of echo) ran: {text}");
+        assert!(!fix.marker(), "the replacement at the path never started");
+    } else {
+        eprintln!("NOTE ac_a3_e3_3 swap: this system cannot launch an opened file, so the line asks and nothing is launched by 6b");
+        assert_eq!(cards.len(), 1);
+        assert!(cards[0].payload["why"].as_str().unwrap_or_default().contains("cannot launch the opened file"), "{}", cards[0].payload);
+        assert!(!*swapped.lock().unwrap() && !fix.marker() && intent(&f, "c1").is_none());
+    }
+}
+
+/// t_0130 finding 3: under 6b the output is tainted by what the evaluated arguments read, established from the files (a link to an
+/// untrusted path the text never names), and by a source that changed between the check and the run. Linux only (6b Direct).
+#[tokio::test]
+async fn ac_a3_e3_2_direct_output_taints_by_what_it_actually_reads() {
+    if !crate::exec::ExecEnv::launches_opened_file(false) {
+        eprintln!("SKIPPED direct taint: this system cannot launch an opened file, so no line runs as 6b Direct (see shell6b::tests for the provenance check)");
+        return;
+    }
+    for case in ["link", "changed", "clean"] {
+        let fix = FixBin::new();
+        let b = fix.path();
+        let f = builder_fixture(vec![], move |c| {
+            c.sandbox = SandboxMode::Off;
+            c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", b.display()));
+            c.env.insert("F".into(), "notes.txt".into());
+        });
+        fix.lock();
+        let ws = f.root.join("workspaces/w");
+        let ws2 = ws.clone();
+        let c2 = case.to_string();
+        script(&f, vec![Step::tool("c0", "shell", json!({"command": "true"})), Step::tool("c1", "shell", json!({"command": "cat $F"})), Step::text("done")], move |n| {
+            // The task's worktree exists once its first line has run.
+            if n == 1 {
+                let wt = the_worktree(&ws2);
+                fs::create_dir_all(wt.join("vendor")).unwrap();
+                fs::write(wt.join("vendor/x.txt"), "untrusted").unwrap();
+                if c2 == "link" {
+                    std::os::unix::fs::symlink(wt.join("vendor/x.txt"), wt.join("notes.txt")).unwrap();
+                } else {
+                    fs::write(wt.join("notes.txt"), "mine").unwrap();
+                }
+            }
+        });
+        if case == "changed" {
+            let ws3 = ws.clone();
+            *f.engine.exec.launch_hook.lock().unwrap() = Some(Box::new(move |p: &Path| {
+                if !p.ends_with("cat") {
+                    return;
+                }
+                let wt = the_worktree(&ws3);
+                fs::remove_file(wt.join("notes.txt")).unwrap();
+                std::os::unix::fs::symlink(wt.join("vendor/x.txt"), wt.join("notes.txt")).unwrap();
+            }));
+        }
+        f.engine.broker.set_mode(Mode::ShellAuto);
+        let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+        assert_eq!(out.unwrap().status, Status::Done);
+        assert!(cards.is_empty(), "{case}: SafeShell");
+        assert_eq!(intent(&f, "c1").expect("ran")["boundary"], "6b");
+        let taints = events_of(&f, "span.taint");
+        match case {
+            "link" => assert!(taints.iter().any(|e| e.payload["cause"].as_str().unwrap_or_default().contains("untrusted path")), "{case}: {taints:?}"),
+            "changed" => assert!(taints.iter().any(|e| e.payload["cause"].as_str().unwrap_or_default().contains("changed while the line ran")), "{case}: {taints:?}"),
+            _ => assert!(taints.is_empty(), "{case}: a trusted file read as itself does not taint: {taints:?}"),
+        }
+    }
 }
