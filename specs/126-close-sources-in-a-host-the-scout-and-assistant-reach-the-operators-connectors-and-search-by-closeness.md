@@ -505,3 +505,45 @@ These belong to slice A3-E1-S1.
 - **Leave §17 as written.** Rejected: it implies the merge ratifies in the repository and says nothing of installed homes, so a builder could add a card on update.
 - **Exempt "core" files from §17 altogether.** Rejected: an agent seat edits the same files in the working tree, so the exemption would let an agent rewrite the rules that check it.
 
+
+## 19. Amendment A3, erratum E3 (draft, 2026-12-22): where the sandbox denies the governed paths, it is SafeShell's boundary
+
+**Status: draft.** Asked for by the operator on 2026-12-22, verbatim: "yes, draft the rule 6 erratum after the backend check". It answers the two P0 findings of the red-team read of #1408 (A2-S3b) at `3e192c69d` (agent `4d1b5ac3-1a78-4413-a8ba-8ec1cd5959ab`). The SafeShell classifier checks the *text* of a line, but the shell runs it after expansion and finds the program through `PATH`. So a classifier proof over patterns (AC-A3-E1-10) does not show what runs. Rule 6 says "safety rests on rules 1 to 5, not on this deny", which puts all the weight on that text check, even where the sandbox refuses the write.
+
+**The backend check (2026-12-22, `crates/delphi-sandbox/src/lib.rs` on `main`):**
+- **macOS (seatbelt):** `deny_write` becomes `(deny file-write* (subpath …))` and a regex for `NamedDirUnder`. It covers governed paths that exist and paths created later.
+- **Linux (bubblewrap):** a governed place is re-bound read-only only if it already exists under a writable root. A governed directory that does not exist yet (a new `missions/<x>/specs/`) can be created and written.
+- **Trust-root state in the home** (`local/ratified*`, `operator/ratified*`) is outside every writable root, so both backends deny it. `approvals/**` is added to `deny_write` by A2-S4 (§17 slices).
+
+**Rule 6 gains two parts. Its other sentences stand.**
+
+- **6a. A sandbox that denies every governed and trust-root path, existing or new, is SafeShell's boundary.** Where a SafeShell line runs inside such a sandbox, AC-A3-E1-10 is met by that deny, shown by a witness (AC-A3-E3-1), not by the classifier. The classifier then only has to keep the line in a no-outbound-effect class (`specs/061` §4). Expansion and program identity do not have to be modelled, because a write to a governed or trust-root path is refused by the kernel. "Safety rests on rules 1 to 5, not on this deny" does not apply to these lines. Today this is macOS seatbelt. A backend qualifies only when AC-A3-E3-1 passes on it in CI.
+- **6b. Anywhere else, Delphi runs exactly what it classified.** That covers Linux bubblewrap until it qualifies under 6a, and any run with no sandbox. For a SafeShell line:
+  - Delphi splits the line into words and does the expansion itself. `$NAME` and `${NAME}` come from the span's own environment, and globs are matched against the worktree.
+  - It classifies that exact argument list, and runs it directly, with no shell.
+  - The program is resolved to an absolute path through `PATH`, skipping any entry inside the worktree or writable by the span, and that path is what runs. A name that resolves only to such an entry is not SafeShell.
+  - A line Delphi cannot evaluate this way (command substitution, backticks, `eval`, process substitution, a here-document, or a word it cannot expand) is classified out of SafeShell, so it asks as `UnsandboxedExec` does today.
+- **No new card.** AC-A3-E1-8 holds: 6a removes no card that `main` shows, and 6b only moves lines from SafeShell to the existing `UnsandboxedExec` card. Residual (iii) still covers 6b's unsandboxed runs.
+
+### 19.1 Acceptance criteria (slice A2-S3b carries them)
+
+- **AC-A3-E3-1** (`sandbox_is_the_safeshell_boundary`): on each backend claimed for 6a, a SafeShell line run through the production dispatcher in `shell-auto` and in `mission-auto` tries to write an existing governed file, a new governed directory and file (`missions/<new>/specs/x.md`), and a trust-root path. Each write is refused, and the files are unchanged. The test runs on the backend in CI. A backend where any case fails is not 6a.
+- **AC-A3-E3-2** (`classified_argv_is_what_runs`): under 6b, a line whose expansion turns an apparent operand into an option (`$X` set to `--out=specs/a.md`) is classified on the expanded words. The same argument list is what runs, with no shell.
+- **AC-A3-E3-3** (`program_identity_pinned`): under 6b, a worktree executable named like a SafeShell tool, and a `PATH` entry inside the worktree, never run as SafeShell, and the trusted tool runs by its absolute path.
+- **AC-A3-E3-4** (`unevaluable_lines_ask`): under 6b, each construct of 6b's last list asks as `UnsandboxedExec`, and an inert fixture program does not launch before approval.
+- **AC-A3-E3-5** (`fewer_asks_under_6a`): under 6a, `cargo test $FLAGS` and `ls src/*` run with no card in `shell-auto`.
+
+### 19.2 Options considered
+
+1. **Conventional: ask whenever a line contains any expansion, and resolve the program name.** Tested by AC-A3-E3-3 and an expansion-asks test. Not chosen: it closes the P0s by asking more often on every backend, including where the sandbox already refuses the write.
+2. **Removes a named constraint ("safety never rests on the sandbox deny"): 6a.** Tested by AC-A3-E3-1 and 5. **Chosen** for backends that deny new governed paths, because it asks less than today and puts the guarantee in the kernel.
+3. **By a named method (execute the classified argument vector; no shell): 6b.** Tested by AC-A3-E3-2 to 4. **Chosen** where 6a does not hold.
+
+### 19.3 Verification plan
+
+AC-A3-E3-1 runs in the sandbox CI job on each 6a backend (macOS on the macOS runner). AC-A3-E3-2 to 4 run in `cargo test -p delphi-engine shellsafe` and the dispatcher tests, with the sandbox off. AC-A3-E3-5 runs on macOS. The red-team re-reads #1408 against this section, and that read must name both P0s of its first read as closed.
+
+### 19.4 Not verified
+
+- Linux could join 6a if bubblewrap denied new governed directories, for example with an overlay or a seccomp check on `mkdir` and `open`. That is not designed here.
+- `cargo` and other tools still run repository code (`build.rs`, tests) under both parts. That is residual (i), host parity, and unchanged.
