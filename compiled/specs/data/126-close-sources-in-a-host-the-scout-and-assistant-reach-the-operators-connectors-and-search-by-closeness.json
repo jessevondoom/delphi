@@ -210,7 +210,7 @@
       "level": 2,
       "line": 509,
       "number": "19",
-      "title": "Amendment A3, erratum E3 (draft, 2026-12-22): where the sandbox denies the governed paths, it is SafeShell's boundary"
+      "title": "Amendment A3, erratum E3 (approved 2026-12-22, revision 1c): where the sandbox denies the governed paths, it is SafeShell's boundary"
     },
     {
       "level": 3,
@@ -240,7 +240,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "5d82871dead52fb80c1711adb03865dbcb19025be25ead86d31c209f559c20cb"
+    "sha256": "535d9ca66226576f472437821e9cd62cc6b6baa5fe5d7dc5c9e01b1274e3f84a"
   },
   "source_status_at_hash": {
     "line": {
@@ -253,7 +253,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "5d82871dead52fb80c1711adb03865dbcb19025be25ead86d31c209f559c20cb",
+    "sha256": "535d9ca66226576f472437821e9cd62cc6b6baa5fe5d7dc5c9e01b1274e3f84a",
     "word": "approved"
   },
   "spec": {
@@ -268,10 +268,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3021,
+      "end": 3213,
       "end_line": 25,
       "line": 25,
-      "start": 2777
+      "start": 2969
     },
     "text": "The operator's goal: **the scout must be able to use the operator's storage, communication and social tools whenever its host has them**, because they are vital research tools. The assistant needs the same reach for email, chat and transcripts."
   }
