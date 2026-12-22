@@ -547,6 +547,19 @@ pub struct Engine {
     /// The plan hash a dispatched child's start must still match, by `<mission id>/<handoff id>` (`specs/058` §24.14, E3-1): what the
     /// card named, or what `decide` judged. The child's own start builds its plan again and refuses to start on any difference.
     pub(crate) launch_plans: Mutex<HashMap<String, String>>,
+    /// The starts the talk-only dispatch judged with `plan::launch_gate` (same key as `launch_plans`): their start runs the gate again
+    /// (`specs/058` §24.20.2 item 10), here and at `StartLocks::begin`.
+    pub(crate) gated_launches: Mutex<HashSet<String>>,
+    /// The display block of each launch card the talk-only dispatch showed (same key): the API-to-Claude fallback's replacement card
+    /// keeps its objective, source names, tiers and pointer ids, and recomputes only the grants from the replacement plan (§24.20.3).
+    pub(crate) launch_displays: Mutex<HashMap<String, serde_json::Value>>,
+    /// Test seam (#1403 round 3): a config applied just before the API-to-Claude fallback re-evaluates the span, so a test can make the
+    /// replacement plan differ from the first without a race.
+    #[cfg(test)]
+    pub(crate) fallback_cfg: Mutex<Option<delphi_adapter::config::Config>>,
+    /// Test seam: each plan the fallback re-evaluated for the Claude seat, before the gate and any card.
+    #[cfg(test)]
+    pub(crate) fallback_plans: Mutex<Vec<crate::plan::Plan>>,
     /// The one plan object of each span that has started, by `<mission id>/<handoff id>`: built where the span starts, checked there
     /// against the hash `launch_plans` holds, and carried to the launcher (a harness seat) and the API path, which both build only
     /// from it (`specs/058` §24.14, E3-1 items 2 and 5).
@@ -691,6 +704,10 @@ pub(crate) struct SpanCtx {
     pub(crate) council_seat: bool,
     /// The objective and constraints of its handoff, without the conversation: the head copy of a budgeted carrier's prompt (`specs/131` S3).
     pub(crate) task: String,
+    /// The handoff's own objective, exactly (`task` adds the constraints and expected-output text), and the display block of the launch
+    /// card that carded it, if any (`Engine::launch_displays`).
+    pub(crate) objective: String,
+    pub(crate) launch_display: Option<serde_json::Value>,
     /// A seat of the above read a `noted` entry a host or the web left in the knowledge base: for the rest of the span it has no tools
     /// and cannot dispatch, as for peer text (`specs/098` §12 item 13, `specs/086` §4.3).
     pub(crate) read_noted: bool,
@@ -764,6 +781,12 @@ impl Engine {
         self.launch_plans.lock().unwrap().insert(readonly_key(mission, handoff_id), plan_hash);
     }
 
+    /// [`Engine::expect_plan`] for a launch the talk-only dispatch judged with [`crate::plan::launch_gate`]: the start gates it again.
+    pub(crate) fn expect_gated_plan(&self, mission: &str, handoff_id: &str, plan_hash: String) {
+        self.gated_launches.lock().unwrap().insert(readonly_key(mission, handoff_id));
+        self.expect_plan(mission, handoff_id, plan_hash);
+    }
+
     /// The bundle agent a span runs as, as its start loads it: one that cannot be loaded gets an agent with no tools, never the host role's.
     pub(crate) fn bundle_of(&self, handoff: &HandoffEnvelope, role: &str) -> Option<crate::bundle_load::LoadedAgent> {
         let t = handoff.bundle_agent.as_ref()?;
@@ -777,7 +800,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn span_ctx(&self, m: &Arc<MissionState>, task_id: &str, span_id: &str, depth: u32, span: Span, handoff: &HandoffEnvelope, manifest: AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, history: &[Turn], tier: String, family: String, thinking: u32) -> SpanCtx {
         let seat_readonly = self.readonly_handoffs.lock().unwrap().contains(&readonly_key(&m.id, &handoff.handoff_id));
-        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, ceiling_unverified: false, investigate_in: None, investigation: None, plan: None }
+        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), objective: handoff.objective.clone(), launch_display: self.launch_displays.lock().unwrap().get(&readonly_key(&m.id, &handoff.handoff_id)).cloned(), read_noted: false, ceiling_unverified: false, investigate_in: None, investigation: None, plan: None }
     }
 
     /// The CLI's own tools a carrier could give this span: the ceiling of what a launch may hold natively. A Builder's is the standard set of
@@ -1055,7 +1078,16 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn settle_plan(&self, m: &Arc<MissionState>, task_id: &str, depth: u32, handoff: &HandoffEnvelope, manifest: &AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, start: delphi_core::provenance::Tier) -> Result<(), EngineError> {
         let key = readonly_key(&m.id, &handoff.handoff_id);
-        let plan = self.plan_of_child(m, task_id, depth, handoff, manifest, bundle_agent, start).await?;
+        let mut plan = self.plan_of_child(m, task_id, depth, handoff, manifest, bundle_agent, start).await?;
+        // A launch the talk-only dispatch judged: the same gate again where the start is settled, and carried on the plan so the final
+        // start (`StartLocks::begin`) runs it once more, before `span.begun`.
+        if self.gated_launches.lock().unwrap().remove(&key) {
+            if let Err(why) = crate::plan::launch_gate(&plan) {
+                self.launch_plans.lock().unwrap().remove(&key);
+                return Err(EngineError::Invalid(format!("{} ({why})", crate::plan::GATE_REFUSED_PREFIX)));
+            }
+            plan = plan.with_launch_gate();
+        }
         if let Some(expected) = self.launch_plans.lock().unwrap().remove(&key) {
             let now = plan.hash();
             if now != expected {
@@ -2203,12 +2235,27 @@ impl Engine {
                                 let claude = hep.harness.as_deref() == Some("claude");
                                 if claude {
                                     *sc.connector_seat.lock().unwrap() = Some(hep.id.clone());
+                                    // Round 2 (#1403): a launch the talk-only dispatch gated stays gated across this replacement. The re-evaluated
+                                    // plan is checked by the same `launch_gate` before its card is offered, and carries the gate to the start.
+                                    let previous = sc.plan.clone();
+                                    #[cfg(test)]
+                                    if let Some(c) = self.fallback_cfg.lock().unwrap().take() {
+                                        self.cfg.set(c);
+                                    }
                                     if let Ok(again_plan) = Box::pin(self.span_plan(&sc)).await {
+                                        #[cfg(test)]
+                                        self.fallback_plans.lock().unwrap().push(again_plan.clone());
+                                        let again_plan = match crate::plan::carry_launch_gate(previous.as_ref(), again_plan) {
+                                            Ok(p) => p,
+                                            Err(why) => break Err(Escalate(format!("{}; {} {} ({why})", esc.0, crate::plan::GATE_REFUSED_PREFIX, hep.id))),
+                                        };
                                         // A task root launches its fallback plan directly, as main does (every per-call approval is kept); the
                                         // fresh-plan card applies only to a dispatched child (round 8 P2).
                                         let mut approved = sc.depth == 0;
                                         if sc.depth > 0 && crate::plan::fallback_needs_card(&again_plan) {
-                                            let payload = json!({"tool": "dispatch_agent", "role": sc.role, "plan_hash": again_plan.hash(), "grant_set_hash": again_plan.grant_set_hash(), "start_tier": again_plan.start_tier().as_str(), "api_fallback": true});
+                                            // §24.20.3: the replacement card shows what the first card shows: the objective and the grants with their reasons.
+                                            let display = crate::talk_only::fallback_display(&sc.role, &sc.objective, &again_plan, sc.launch_display.as_ref());
+                                            let payload = json!({"tool": "dispatch_agent", "role": sc.role, "objective": sc.objective, "display": display, "plan_hash": again_plan.hash(), "grant_set_hash": again_plan.grant_set_hash(), "start_tier": again_plan.start_tier().as_str(), "api_fallback": true});
                                             let summary = format!("the API path for `{}` failed; the Claude seat `{}` would run it with the account's connectors, a plan that needs its own launch card", sc.role, hep.id);
                                             approved = self.ask(&sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await?.is_none();
                                         }
@@ -6484,6 +6531,26 @@ mod tests {
         // A hash that names some other plan.
         f.engine.expect_plan(&f.m.id, &handoff.handoff_id, "0".repeat(64));
         assert!(refused(f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, tier).await));
+    }
+
+    /// spec 058 AC-E7-4: a gated launch whose tier fails the launch gate is refused at `settle_plan` with the gate's words, leaves no plan
+    /// for the launcher, and consumes its expectation, so no span opens and no model is called.
+    #[tokio::test]
+    async fn spec_058_ac_e7_4_a_gated_launch_refused_by_the_tier_gate_carries_no_plan_to_the_launcher() {
+        let f = setup(vec![Step::text("never")], 5.0, |_| {});
+        let tier = delphi_core::provenance::Tier::L0;
+        let manifest = f.engine.ws.load_manifest("builder").unwrap();
+        let handoff = HandoffEnvelope::root(&f.m.id, "t1", "builder", "Build", vec![]);
+        let plan = f.engine.plan_of_child(&f.m, "t1", 1, &handoff, &manifest, None, tier).await.unwrap();
+        assert!(crate::plan::launch_gate(&plan).is_err(), "the fixture is refused at L0");
+        f.engine.expect_gated_plan(&f.m.id, &handoff.handoff_id, plan.hash());
+        let r = f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, tier).await;
+        assert!(matches!(&r, Err(EngineError::Invalid(e)) if e.starts_with(crate::plan::GATE_REFUSED_PREFIX)), "{r:?}");
+        assert!(f.engine.span_plans.lock().unwrap().is_empty() && f.engine.launch_plans.lock().unwrap().is_empty());
+        assert!(events_of(&f, "dag.node.added").is_empty() && f.model.requests().is_empty());
+        // The same plan on the ordinary path (not gated) is not refused by the gate.
+        f.engine.expect_plan(&f.m.id, &handoff.handoff_id, plan.hash());
+        f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, tier).await.unwrap();
     }
 
     /// A start with a hash that does not match its plan starts nothing: no span is opened and no model is called.

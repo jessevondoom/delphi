@@ -183,8 +183,15 @@ impl Broker {
     /// An approving answer through the gate. `kind` is the client the daemon's own channel check established. Refused answers leave
     /// the card pending; the broker's bound check still runs last, so a card answered or ended first reports who won.
     pub fn resolve_gated(&self, kind: ClientKind, form: Form, evidence: Option<Evidence>, a: &Asked<'_>, answer: Answer, by: &str) -> Result<Resolution, GateError> {
+        self.resolve_gated_edited(kind, form, evidence, a, None, answer, by)
+    }
+
+    /// [`Broker::resolve_gated`] for a client that sends an edit (`(text, hash)`). A launch card (`dispatch_agent`) takes none (`specs/058`
+    /// §24.20.2 item 4, AC-A12-5b): an answer to it that carries one is refused, the card stays pending and nothing starts.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_gated_edited(&self, kind: ClientKind, form: Form, evidence: Option<Evidence>, a: &Asked<'_>, edit: Option<(&str, &str)>, answer: Answer, by: &str) -> Result<Resolution, GateError> {
         let who = self.gate.who(kind, true).map_err(GateError::Refused)?;
-        let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance: a.instance.into(), edit: None, form, evidence };
+        let s = Submission { workspace: a.workspace.into(), card_id: a.id.into(), card_hash: a.hash.into(), plan_hash: a.plan_hash.into(), instance: a.instance.into(), edit: edit.map(|(t, h)| (t.to_string(), h.to_string())), form, evidence };
         // Run under the broker's lock after its own checks: the ledger's token is spent only for an answer that will commit, and the
         // audit record is stored with the winning resolution (a refused answer leaves the card pending; a loser leaves no record).
         let action = match answer {
@@ -194,6 +201,9 @@ impl Broker {
         };
         let mut step = |card: &Request| -> Result<Value, Refusal> {
             let now = Instant::now();
+            if card.tool == "dispatch_agent" && s.edit.is_some() {
+                return Err(Refusal::EditOnLaunchCard);
+            }
             let token = self.gate.ledger.answer_for(&who, &s, action, now)?;
             self.gate.ledger.consume_action(&token, &plan_hash_of(card), action, now)?;
             let mut rec = Ledger::record(&token);
@@ -293,7 +303,9 @@ impl Broker {
     /// merge, withheld details, Red without step-up) must pass. A non-Red tier alone does not make a card relay-eligible.
     pub fn resolve_relay_allow(&self, a: &Asked<'_>, by: &str, refuse: &dyn Fn(&Request) -> bool) -> Result<Resolution, GateError> {
         let mut step = |card: &Request| -> Result<Value, Refusal> {
-            if terminal_refused(card) || refuse(card) {
+            // §24.20.2 item 5: a launch card is the operator's own, answered at the console or the app with the card's evidence; a relay
+            // reply (a mailbox or chat account) never allows one. Checked here, under the broker's lock, on the card as it is then.
+            if card.tool == "dispatch_agent" || terminal_refused(card) || refuse(card) {
                 return Err(Refusal::ScopeRefused);
             }
             Ok(json!({"origin": "relay", "by": by}))
@@ -570,6 +582,22 @@ mod tests {
         assert!(b.take_origin(&red_id).is_none());
         assert!(b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&rc), Answer::Allow, "app:k").is_ok(), "the card is still answerable through the gate");
         assert!(b.take_origin(&red_id).is_some());
+    }
+
+    #[tokio::test]
+    async fn ac_a12_5b_launch_card_refuses_edit() {
+        // §24.20.2 item 4: a launch card takes no edit. An answer that carries an edit hash is refused, the card stays pending, nothing starts.
+        let b = Broker::new("ap_");
+        let w = b.request(Request { tier: Tier::Red, tool: "dispatch_agent".into(), payload: json!({"tool": "dispatch_agent", "plan_hash": "ph1"}), ..b.get(&card(&b, "t1").approval_id).unwrap() });
+        let r = b.get(&w.approval_id).unwrap();
+        let shown = b.card(&r);
+        let edited = ("my own objective", crate::approval_input::hash_text("my own objective"));
+        for edit in [edited.clone(), ("my own objective", "not-its-hash".to_string())] {
+            let res = b.resolve_gated_edited(ClientKind::App, Form::BoundAction, button(), &asked(&shown), Some((edit.0, edit.1.as_str())), Answer::Allow, "app:k");
+            assert!(matches!(res, Err(GateError::Refused(Refusal::EditOnLaunchCard))), "{res:?}");
+        }
+        assert!(b.take_origin(&r.approval_id).is_none(), "no approval was recorded for the refused answers");
+        assert!(b.resolve_gated(ClientKind::App, Form::BoundAction, button(), &asked(&shown), Answer::Allow, "app:k").is_ok(), "the card is still answerable, without an edit");
     }
 
     #[tokio::test]

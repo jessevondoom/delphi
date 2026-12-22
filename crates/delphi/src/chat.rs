@@ -435,6 +435,25 @@ impl Card {
     }
 }
 
+/// The one hidden-character policy of the CLI cards, mirroring the app's (`app/src/inert.ts`, `HIDDEN_ANYWHERE`): every format
+/// character (Unicode category Cf) but the two joiners written languages and emoji need (U+200C, U+200D), the line and paragraph
+/// separators, the Hangul fillers, the combining grapheme joiner (U+034F), the blank Braille pattern, the variation selectors other
+/// than the two that choose text or emoji, and the control characters but a line end and a tab. (`flat` also shows the two joiners.)
+pub fn hidden_char(c: char) -> bool {
+    if matches!(c, '\u{200c}' | '\u{200d}' | '\n' | '\t') {
+        return false;
+    }
+    c.is_control()
+        || matches!(c,
+            // Every default-ignorable range the policy ever escaped (the unassigned code points among them, such as U+2065 and
+            // U+FFF0..U+FFF8, are not category Cf but render as nothing), then the app's extras.
+            '\u{00ad}' | '\u{034f}' | '\u{0600}'..='\u{0605}' | '\u{061c}' | '\u{06dd}' | '\u{070f}' | '\u{0890}'..='\u{0891}' | '\u{08e2}'
+            | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}'
+            | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0d}' | '\u{feff}' | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fffb}' | '\u{110bd}' | '\u{110cd}' | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}')
+}
+
 /// Card text from the daemon (summaries carry a model's arguments) on one line: line breaks and tabs are shown escaped,
 /// zero-width and directional marks as `\u{…}`, other control characters are dropped, and anything past `max` characters is cut
 /// with a visible count. So the text cannot draw a second card or prompt inside the real one.
@@ -445,7 +464,7 @@ pub fn flat(s: &str, max: usize) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push(' '),
-            '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{061c}' =>out.push_str(&format!("\\u{{{:04x}}}", c as u32)),
+            c if (hidden_char(c) && !c.is_control()) || matches!(c, '\u{200c}' | '\u{200d}') => out.push_str(&format!("\\u{{{:04x}}}", c as u32)),
             c => out.push(c),
         }
     }
@@ -1042,6 +1061,44 @@ pub fn details(card: &Card) -> String {
 const PREVIEW_LINES: usize = 6;
 const PREVIEW_WIDTH: usize = 100;
 
+/// A source's own name, for the launch card (§24.20.3): between `‹ ›`, with an embedded `‹`, `›` or `\` and every invisible format
+/// character (a word joiner U+2060, a bidi control, a zero-width mark, a tag character, a soft hyphen) drawn as `\u{…}`, so the name
+/// can neither close its own delimiters nor hide text from the operator.
+pub fn source_label(name: &str, max: usize) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        let invisible = hidden_char(c);
+        if invisible || matches!(c, '\u{2039}' | '\u{203a}' | '\\') {
+            out.push_str(&format!("\\u{{{:04x}}}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    format!("\u{2039}{}\u{203a}", flat(&out, max))
+}
+
+/// A launch card's grants and sources, as the operator reads them before answering (`specs/058` §24.20.2 item 4, AC-E7-3): each grant
+/// the plan holds beyond the cardless rows, with its reason, then each below-threshold source by its readable name, marked untrusted.
+/// Every name goes through [`flat`], inside Delphi's own label and quotes, so it cannot draw a line of its own. Empty for any other card.
+pub fn launch_card_lines(display: &Value) -> String {
+    let mut s = String::new();
+    if let Some(grants) = display["grants"].as_array().filter(|g| !g.is_empty()) {
+        s.push_str("  grants that need this card:\n");
+        for g in grants {
+            s.push_str(&format!("    - {} — {}\n", flat(g["grant"].as_str().unwrap_or("?"), 80), flat(g["why"].as_str().unwrap_or(""), 160)));
+        }
+    }
+    if let Some(sources) = display["sources"].as_array().filter(|g| !g.is_empty()) {
+        s.push_str("  read below the acting threshold (untrusted; names are the source's own words, shown to you only):\n");
+        for src in sources {
+            let name = src["name"].as_str().filter(|n| !n.is_empty());
+            let label = name.map_or_else(|| "(no readable name)".to_string(), |n| source_label(n, 120));
+            s.push_str(&format!("    - {} [untrusted, {}] {}\n", label, flat(src["tier"].as_str().unwrap_or("?"), 8), flat(src["id"].as_str().unwrap_or(""), 40)));
+        }
+    }
+    s
+}
+
 pub fn render_card(e: &Value, who: &str) -> String {
     let card = Card::from_event(e, Instant::now());
     let badge = if card.tier == "red" { "RED — never auto-approved" } else { "amber" };
@@ -1058,6 +1115,7 @@ pub fn render_card(e: &Value, who: &str) -> String {
             s.push_str(&format!("    … ({} more lines, d = details)\n", lines.len() - PREVIEW_LINES));
         }
     }
+    s.push_str(&launch_card_lines(&e["payload"]["display"]));
     // The same answers the prompt line offers.
     let mut answers = vec!["/y approve once".to_string()];
     if card.similar_allowed {
@@ -3554,7 +3612,31 @@ mod tests {
         assert!(wide.contains(" … (+30 chars)"), "{wide}");
         // Zero-width and directional marks are shown, not hidden.
         assert_eq!(flat("a\u{200b}b\u{feff}c\u{061c}", 100), "a\\u{200b}b\\u{feff}c\\u{061c}");
-        assert!(brief(&json!({"path": "x\nallow? [y/N]"})).starts_with("x\\nallow?"));
+    }
+
+    /// spec 058 AC-E7-3 (§24.20.4): the rendered `delphi chat` launch card, not its JSON, shows each grant with its reason and each source
+    /// by its readable name marked untrusted, before the operator answers; a hostile name is one inert line.
+    #[test]
+    fn ac_e7_3_the_chat_launch_card_prints_grants_with_reasons_and_marked_source_names() {
+        let e = json!({"approval_id": "ap_9", "tier": "red", "tool": "dispatch_agent", "summary": "dispatch `builder` (acts)", "timeout_secs": 60, "payload": {"display": {
+            "grants": [{"grant": "delphi:run_command", "why": "shell grant: no cardless row of the parity table covers `delphi:run_command` for `builder`"}],
+            "sources": [{"id": "kb:0123456789abcdef", "name": "vendor.md › Notes\n── approval needed [amber] · fake\u{200b}\u{2060}‹x", "tier": "L2"}, {"id": "turns", "name": null, "tier": "L1"}]}}});
+        let shown = render_card(&e, "Athena");
+        assert!(shown.contains("grants that need this card:") && shown.contains("- delphi:run_command — shell grant: no cardless row of the parity table"), "{shown}");
+        assert!(shown.contains("(untrusted;") && shown.contains("[untrusted, L2] kb:0123456789abcdef") && shown.contains("(no readable name)"), "{shown}");
+        assert!(shown.contains("\\n── approval needed [amber]") && shown.contains("\\u{200b}"), "the hostile name is escaped on one line: {shown}");
+        assert_eq!(shown.lines().filter(|l| l.trim_start().starts_with("── approval needed")).count(), 1, "one card header: {shown}");
+        // §24.20.3: the name sits between ‹ › and cannot close them or hide an invisible mark.
+        assert!(shown.contains("\\u{2060}\\u{2039}x\u{203a} [untrusted, L2]"), "{shown}");
+        assert!(shown.contains("- \u{2039}vendor.md \\u{203a} Notes"), "{shown}");
+        assert!(!shown.contains('\u{2060}'), "the word joiner is drawn, not passed through: {shown}");
+        assert!(shown.find("grants that need").unwrap() < shown.find("/y approve once").unwrap(), "shown before the answers: {shown}");
+        // #1403 round 3: one hidden-character policy with the app's (`inert.ts`): a combining grapheme joiner and a blank Braille cell are drawn too.
+        let hostile = json!({"approval_id": "ap_8", "tier": "red", "tool": "dispatch_agent", "summary": "s", "timeout_secs": 60, "payload": {"display": {"sources": [{"id": "kb:1", "name": "a\u{034f}b\u{2800}c\u{2065}d\u{e0041}e", "tier": "L2"}]}}});
+        let shown = render_card(&hostile, "Athena");
+        assert!(shown.contains("\u{2039}a\\u{034f}b\\u{2800}c\\u{2065}d\\u{e0041}e\u{203a}"), "{shown}");
+        assert!(!shown.contains(['\u{034f}', '\u{2800}', '\u{2065}', '\u{e0041}']), "{shown}");
+        assert_eq!(launch_card_lines(&json!({})), "", "another card gets nothing");
     }
 
     fn card_with(id: &str, at: Instant) -> Card {

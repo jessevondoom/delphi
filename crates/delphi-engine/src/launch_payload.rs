@@ -225,7 +225,8 @@ pub struct Display {
     start_tier: Tier,
     note: Option<DisplayNote>,
     sources: Vec<(String, Option<SourceName>, Tier)>,
-    grants: Vec<String>,
+    /// `(grant, why it needs the card)`, from the evaluated plan.
+    grants: Vec<(String, String)>,
 }
 
 /// The display-side inputs, from the evaluated plan and the reader.
@@ -237,7 +238,8 @@ pub struct DisplayParts {
     pub note: Option<DisplayNote>,
     /// `(source id, readable name when known, tier)` for the below-threshold sources the turn read.
     pub sources: Vec<(String, Option<SourceName>, Tier)>,
-    pub grants: Vec<String>,
+    /// `(grant, why it needs the card)`: the grants the plan holds that no cardless row covers, each with its reason.
+    pub grants: Vec<(String, String)>,
 }
 
 impl Display {
@@ -274,7 +276,7 @@ impl Display {
     pub fn source_names(&self) -> Vec<String> {
         self.sources.iter().map(|(id, name, _)| name.as_ref().map(|n| n.as_str().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| id.clone())).collect()
     }
-    pub fn grants(&self) -> &[String] {
+    pub fn grants(&self) -> &[(String, String)] {
         &self.grants
     }
     pub fn note(&self) -> Option<&str> {
@@ -290,7 +292,7 @@ impl Display {
             "start_tier": self.start_tier.as_str(),
             "pointers": self.pointer_ids,
             "sources": self.sources.iter().map(|(id, name, t)| json!({"id": id, "name": name.as_ref().map(SourceName::as_str), "tier": t.as_str()})).collect::<Vec<_>>(),
-            "grants": self.grants,
+            "grants": self.grants.iter().map(|(g, why)| json!({"grant": g, "why": why})).collect::<Vec<_>>(),
             "note": self.note().map(|n| json!({"text": n, "label": NOTE_LABEL, "untrusted": true})),
         })
     }
@@ -325,7 +327,7 @@ mod tests {
     #[test]
     fn the_display_shows_the_childs_exact_objective_and_labels_the_note() {
         let (p, note) = payload("a note\nwith lines");
-        let d = Display::new(&p, DisplayParts { scope: "acts".into(), start_tier: Tier::L2, note: Some(note), sources: vec![("kb:0123456789abcdef".into(), Some(SourceName::untrusted("evil\u{1b}[2J\nname")), Tier::L0), ("turns".into(), None, Tier::L1)], grants: vec!["shell".into()] });
+        let d = Display::new(&p, DisplayParts { scope: "acts".into(), start_tier: Tier::L2, note: Some(note), sources: vec![("kb:0123456789abcdef".into(), Some(SourceName::untrusted("evil\u{1b}[2J\nname")), Tier::L0), ("turns".into(), None, Tier::L1)], grants: vec![("shell".into(), "a shell grant".into())] });
         assert_eq!(d.objective(), p.objective(), "character for character");
         assert_eq!(d.scope_line(), "builder (acts)");
         assert_eq!(d.start_tier(), Tier::L2);
