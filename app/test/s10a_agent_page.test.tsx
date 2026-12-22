@@ -26,7 +26,7 @@ test('specs/151 §11.5 row 9 (S10a): the fixed-key reader reads the five keys of
     for (const k of ['job', 'tier', 'budget', 'skills', 'read', 'write', 'execute'] as const) assert.ok(m[k] !== undefined, `${role}: ${k}`);
   }
   const b = manifestFacts(readFileSync(new URL('agents/builder/AGENT.md', repo), 'utf8'));
-  assert.equal(b.job, 'Lead Engineer, Builder & Verification Specialist');
+  assert.equal(b.job, 'Lead Engineer: Builds, Fixes Bugs, Runs Gates & PRs');
   assert.equal(b.tier, 'workhorse');
   assert.equal(b.budget, 40);
   assert.deepEqual(b.write, ['@worktree/**', 'skills/custom/**/scripts/**'], 'a trailing comment is cut');
