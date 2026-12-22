@@ -803,16 +803,32 @@ fn a_replayed_draft_with_private_evidence_reaches_no_validator_under_deny() {
             Pass.validate(q)
         }
     }
-    let (_t, home, ws, _l, _slug) = private_topic(All);
-    let g = Gathered { sources: vec![("x".into(), json!({"private": true}), String::new())], ..Default::default() };
-    for (mode, refused) in [(Deny, true), (All, false)] {
+    let (_t, home, ws, l, _slug) = private_topic(All);
+    // an eligible logged entry (a public topic, a whole manifest with no labels), the same in both arms: only the gathered evidence
+    // differs, so the refusal tested is the evidence's (the red-team read t_0168)
+    let slug = l.topic_create("Harbour gauges", Origin::Operator, 1).unwrap().slug;
+    let cid = public_material(&l, &home).claims[0]["id"].as_str().unwrap().to_string();
+    let mut side = l.topic_side(&slug).unwrap();
+    side["material"] = json!([{"id": cid}]);
+    l.write_topic_side(&slug, &side).unwrap();
+    let origin = side[crate::topic_origin::SIDE_KEY].clone();
+    let manifest = crate::topic_origin::manifest_digest::<Value>(&[], std::slice::from_ref(&origin), &json!({"marks": []}));
+    let entry = json!({"topic": "Harbour gauges", "topic_slug": slug, "draft": "Tidal gauges at the public quay are read every morning.", "origin_record": origin, "brief_items": [], "brief_label": {"marks": []}, "origin_records": [origin], "brief_manifest": manifest});
+    let public = Gathered::default();
+    let private = Gathered { sources: vec![("x".into(), json!({"private": true}), String::new())], ..Default::default() };
+    for (mode, g, refused) in [(Deny, &private, true), (Deny, &public, false), (All, &private, false)] {
         let lib = Library::in_home(&home).with_workspace(&ws).with_private_to_models(mode).quiet();
+        assert!(mode == All || lib.replay_target(&entry, true).is_ok(), "{mode:?}: the entry itself is eligible: {:?}", lib.replay_target(&entry, true));
         let v = Counts(Default::default());
-        let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
+        let t = crate::library::page_validate::TopicPage { gathered: g, hatnote: None, see_also: Vec::new() };
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let r = rt.block_on(lib.replay_topic_draft(&serde_json::json!({"topic": "Harbour", "draft": "Text [c-1]."}), &v, &TokenLedger::new(1_000_000), &t));
+        let r = rt.block_on(lib.replay_topic_draft(&entry, &v, &TokenLedger::new(1_000_000), &t));
+        let calls = v.0.load(std::sync::atomic::Ordering::SeqCst);
         if refused {
-            assert_eq!((r.outcome, v.0.load(std::sync::atomic::Ordering::SeqCst)), (crate::library::page_validate::REPLAY_NOT_JUDGED, 0), "{mode:?}: {r:?}");
+            assert_eq!((r.outcome, calls), (crate::library::page_validate::REPLAY_NOT_JUDGED, 0), "{mode:?}: {r:?}");
+            assert!(r.reasons.iter().any(|x| x.contains("the evidence holds private text")), "{mode:?}: refused for the evidence: {:?}", r.reasons);
+        } else {
+            assert!(!r.reasons.iter().any(|x| x.contains("private")), "{mode:?}: not refused for privacy: {:?}", r.reasons);
         }
     }
 }

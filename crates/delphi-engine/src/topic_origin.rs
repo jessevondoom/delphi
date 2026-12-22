@@ -34,6 +34,8 @@ pub const SIDE_KEY: &str = "origin_record";
 pub const PAGE_KEY: &str = "page_origin_record";
 /// The sidecar key of the origin records of the topics a stored page names by title (hatnote, "See also", `page:` links).
 pub const LINKS_KEY: &str = "link_origin_records";
+/// The topic record's key for the slugs of the topics whose titles its page's writer was shown (`specs/141` §10 item 4).
+pub const SHOWN_KEY: &str = "shown_topics";
 /// The sidecar key of the topic's lock key (the slug it was created with).
 pub const TOPIC_KEY: &str = "topic_key";
 /// Where every mark came from when a copy names no origin record, or one that is missing, corrupt or in a cycle.

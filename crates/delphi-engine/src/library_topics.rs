@@ -888,11 +888,6 @@ impl Library {
         self.root().join(crate::topic_origin::DIR).join("slug-reservations").join(slug)
     }
 
-    /// Whether `slug` is reserved for a topic other than the one keyed `key`.
-    fn slug_reserved_by_other(&self, slug: &str, key: &str) -> bool {
-        std::fs::read_to_string(self.slug_reservation(slug)).is_ok_and(|k| k.trim() != key)
-    }
-
     /// Reserve `slug` for the topic keyed `key` (`specs/141` §11 item 6): made with `create_new`, so of two topics that want it one
     /// gets it; `Err` with [`TAKEN`] when another topic has it.
     fn reserve_slug(&self, slug: &str, key: &str) -> Result<(), String> {
@@ -900,18 +895,20 @@ impl Library {
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
         }
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-            Ok(mut f) => {
-                use std::io::Write;
-                f.write_all(key.as_bytes()).map_err(|e| e.to_string())
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                if self.slug_reserved_by_other(slug, key) {
-                    Err(format!("{TAKEN}: `{slug}` is reserved for another topic"))
-                } else {
-                    Ok(())
-                }
-            }
+        // Written whole to a temporary file and hard-linked into place, so a reservation is never seen empty or part written.
+        let tmp = p.with_extension(format!("new-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')', ' '], ""));
+        std::fs::write(&tmp, key.as_bytes()).map_err(|e| format!("{}: {}", tmp.display(), e))?;
+        let linked = std::fs::hard_link(&tmp, &p);
+        let _ = std::fs::remove_file(&tmp);
+        match linked {
+            Ok(()) => Ok(()),
+            // Only a reservation read and found to be this topic's lets it publish (the red-team read t_0168); one of another topic, or
+            // one that cannot be read, does not.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => match std::fs::read_to_string(&p) {
+                Ok(k) if k.trim() == key => Ok(()),
+                Ok(_) => Err(format!("{TAKEN}: `{slug}` is reserved for another topic")),
+                Err(e) => Err(format!("{}: the slug's reservation cannot be read ({e}); nothing is published", p.display())),
+            },
             Err(e) => Err(format!("{}: {}", p.display(), e)),
         }
     }
@@ -2306,6 +2303,8 @@ impl Library {
             linked.push(json!({"slug": s, "origin": o}));
         }
         side[crate::topic_origin::LINKS_KEY] = json!(linked);
+        // The topics whose titles the writer was shown, linked or not: each must have its binding (§10 item 4).
+        side[crate::topic_origin::SHOWN_KEY] = json!(g.nav_origins.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>());
         let parts = sections_json(page_meta::strip(&md));
         for k in ["key_terms", "start_here", "see_also"] {
             side[k] = parts[k].clone();

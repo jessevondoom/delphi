@@ -834,7 +834,7 @@ fn lowering_in_progress_is_never_read_as_stable() {
 }
 
 /// The red-team reads t_0162, t_0163 of 141-E2 (§10 item 4): each title a page may copy is matched to its own binding by slug. A
-/// binding missing for one linked topic, two bindings of one slug standing in for two titles, a binding whose record was made for
+/// binding missing for one linked or shown topic, two bindings of one slug standing in for two titles, a binding whose record was made for
 /// another topic, and a binding not of its form each make the page every mark; the matched bindings leave a public page public.
 #[test]
 fn link_bindings_match_each_title() {
@@ -847,7 +847,8 @@ fn link_bindings_match_each_title() {
     let (ob, oc) = (origin_of(&b), origin_of(&c));
     let mut side = l.topic_side(&f.slug).unwrap();
     side[topic_origin::SIDE_KEY] = json!(record(&l, &f.ws, &f.slug, &[], &Label::none(), &[]));
-    side["links"] = json!([b, c]);
+    side["links"] = json!([b]);
+    side[topic_origin::SHOWN_KEY] = json!([c]);
     let page = |side: &Value| crate::label::Labeller::new(Some(&l), Some(&f.ws)).page(side).0;
     let every = |x: &Label| x.marks().len() == Label::every("x").marks().len();
     side[topic_origin::LINKS_KEY] = json!([{"slug": b, "origin": ob}, {"slug": c, "origin": oc}]);
@@ -857,7 +858,16 @@ fn link_bindings_match_each_title() {
     side[topic_origin::LINKS_KEY] = json!([{"slug": b, "origin": ob}, {"slug": c, "origin": ob}]);
     assert!(every(&page(&side)), "a binding whose record was made for another topic");
     side[topic_origin::LINKS_KEY] = json!([{"slug": b, "origin": ob}]);
+    assert!(every(&page(&side)), "a title the writer was shown, not linked, with no binding");
+    side[topic_origin::LINKS_KEY] = json!([{"slug": c, "origin": oc}]);
     assert!(every(&page(&side)), "a linked title with no binding");
+    side[topic_origin::LINKS_KEY] = json!([{"slug": b, "origin": ob}, {"slug": c, "origin": oc}]);
+    let mut unshown = side.clone();
+    unshown.as_object_mut().unwrap().remove(topic_origin::SHOWN_KEY);
+    assert!(every(&page(&unshown)), "bindings with no record of the titles shown");
+    let mut gone = side.clone();
+    gone[topic_origin::LINKS_KEY] = json!([{"slug": b, "origin": ob}, {"slug": c, "origin": oc}, {"slug": "no-such-topic", "origin": ob}]);
+    assert!(every(&page(&gone)), "a binding whose slug names no topic now");
     side[topic_origin::LINKS_KEY] = json!([ob, oc]);
     assert!(every(&page(&side)), "a binding not of its form (the count-only form)");
     side[topic_origin::LINKS_KEY] = Value::Null;

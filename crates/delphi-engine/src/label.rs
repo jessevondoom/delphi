@@ -768,17 +768,26 @@ impl<'a> Labeller<'a> {
                         };
                         bound.insert(s);
                         let o = o.as_str().map(String::from);
+                        // The record must be shown to have been made for the topic the slug names: a slug that names no topic now, or
+                        // a record that cannot be read, does not show it (the red-team read t_0168).
                         if let (Some(lib), Some(id)) = (self.lib, o.as_deref()) {
                             let key = lib.topic_resolve(s).and_then(|t| lib.topic_side(&t)).map(|t| crate::topic_origin::key_of(&t));
                             let made_for = crate::topic_origin::read(lib, id).map(|r| r.topic_key);
-                            if key.is_some() && made_for.is_some() && key != made_for {
+                            if key.is_none() || made_for.is_none() || key != made_for {
                                 bad = true;
                             }
                         }
                         ids.push(o);
                     }
+                    // Every title the page may copy has its binding: the topics it links to (read from its text) and the topics its writer
+                    // was shown (recorded apart from the bindings). A page with bindings and no record of what was shown is every mark.
                     let own = side["slug"].as_str();
-                    if side["links"].as_array().is_some_and(|a| a.iter().filter_map(Value::as_str).any(|l| Some(l) != own && !bound.contains(l))) {
+                    let shown = side[crate::topic_origin::SHOWN_KEY].as_array();
+                    if shown.is_none() {
+                        bad = true;
+                    }
+                    let copied = side["links"].as_array().into_iter().flatten().chain(shown.into_iter().flatten()).filter_map(Value::as_str);
+                    if copied.filter(|l| Some(*l) != own).any(|l| !bound.contains(l)) {
                         bad = true;
                     }
                 }
