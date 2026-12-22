@@ -552,7 +552,7 @@ AC-A3-E3-1 runs in the sandbox CI job on each 6a backend (macOS on the macOS run
 
 ## 20. Amendment A3, erratum E4 (draft, 2026-12-22): what 6b's launch and program identity mean, and the 6a alias window
 
-**Status: draft, revision 1a** (answers red-team read t_0131: the full loader chain, resolved by Delphi; 6a conditional on the profile refusing aliases; the no-sandbox route separated from a failed setup). This erratum answers the three gaps the build of A2-S3b (#1408, head `007e39326`) found in §19, and the red-team read `t_0130` on it. §19's rules stand. This section says what three of its phrases mean.
+**Status: draft, revision 1b** (answers red-team reads t_0131 and t_0132: no `RPATH`, `RUNPATH`, audit or filter tags in the chain, and every searched directory fixed, misses included; 6a requires governed directories owned by the operator's user, with no group or other write; the full loader chain, resolved by Delphi; 6a conditional on the profile refusing aliases; the no-sandbox route separated from a failed setup). This erratum answers the three gaps the build of A2-S3b (#1408, head `007e39326`) found in §19, and the red-team read `t_0130` on it. §19's rules stand. This section says what three of its phrases mean.
 
 ### 20.1 Rule 6b: "launches the opened file"
 
@@ -579,7 +579,14 @@ Under 6b, program identity covers everything the loader reads at startup, as wel
   - the loader's inputs: `/etc/ld.so.cache`, `/etc/ld.so.preload` (which must be absent or empty), and the files `/etc/ld.so.conf` includes.
 
   Every component of each file's path, from `/`, must be root-owned with no group or other write. A symlink counts as the file it points to, and its own path is checked too.
-- (iii) **No `RPATH` or `RUNPATH` in the chain holds `$ORIGIN` or a relative entry**, and every `DT_NEEDED` name resolves.
+- (iii) **The chain uses only the plain loader features, so the search is fixed.**
+  - No object in the chain has an `RPATH` or `RUNPATH` at all, so the search is the loader cache and then the default directories.
+  - No object has an audit tag (`DT_AUDIT`, `DT_DEPAUDIT`) or a filter tag (`DT_FILTER`, `DT_AUXILIARY`).
+  - Every `DT_NEEDED` name resolves.
+  - Every directory in the search, including any searched before the match where nothing was found, is root-owned with no group or other write, along with its path from `/`. A miss in such a directory therefore stays a miss through launch.
+  - Any other load-affecting metadata Delphi does not recognise makes the line ask.
+
+  System read-and-print tools from the distribution's packages meet this. A binary that does not is not SafeShell under 6b.
 - (iv) **The environment is cleared** of `LD_*` and `DYLD_*`, as §19 says.
 
 If any of (i) to (iv) fails, or Delphi cannot resolve the chain with certainty, the line asks as `UnsandboxedExec`. The executable is checked through the file Delphi opened. The rest of the chain is checked by path just before launch. Between that check and launch, only a process that can already write root-owned system files could change it, which is residual (i). A library loaded later with `dlopen` from a path the program chose itself is outside this check; for a read-and-print tool from the system's own directories, that is host parity, residual (i).
@@ -589,7 +596,7 @@ If any of (i) to (iv) fails, or Delphi cannot resolve the chain with certainty, 
 6a builds its deny list, including the hard-link aliases of governed files, just before launch. An alias created after that check is not on the list. This rule says who could create one, and what each case means.
 
 - **6a needs proof that the sandbox profile blocks the alias.** A backend qualifies for 6a only when AC-A3-E4-3 passes on it in CI: the profile Delphi applies must refuse creating a new name for a governed file. That covers a hard link from every writable root kind the profile grants (the worktree, scratch, and the span's temporary directory), and a rename of a governed file out of its denied place. The link count is only a second check. It never establishes 6a by itself. If the test has not passed for the backend and profile in use, or Delphi cannot tell which profile is in use, the line goes to 6b.
-- **A process outside Delphi's sandboxes can create one only if it can already write the file.** That means the operator, or a host CLI running unsandboxed, both of which can already write the governed file directly. This is residual (i), host parity. A writer without that direct reach is not covered by residual (i): it must be inside a Delphi sandbox, so the profile refuses it, as above.
+- **Outside Delphi's sandboxes, only the operator's own user can create one.** Giving a file a new name takes write permission on the directories that hold it, not on the file. So 6a also requires, at the scan, that every governed file and every directory from the worktree root down to it is owned by the operator's user and has no group or other write. If any of them fails, 6a does not qualify for that launch. Then the only principals outside a Delphi sandbox who could create the alias run as the operator's user: the operator, and host CLIs running unsandboxed. Both can already write the governed file directly, so this is residual (i), host parity.
 - **A governed file with more than one link fails the check.** If a governed file has more than one link when the deny list is built, 6a does not qualify for that launch, and the line goes to 6b.
 
 ### 20.4 Acceptance criteria (slice A2-S3b carries them)
@@ -601,10 +608,13 @@ If any of (i) to (iv) fails, or Delphi cannot resolve the chain with certainty, 
   - a binary whose program interpreter is span-writable;
   - a binary whose library sits in an acceptable root-owned directory but is a symlink to a span-writable file;
   - a binary with a transitive `DT_NEEDED` that does not resolve;
-  - a non-empty `/etc/ld.so.preload`, simulated through a test-injected loader root.
+  - a non-empty `/etc/ld.so.preload`, simulated through a test-injected loader root;
+  - any `RPATH` or `RUNPATH`;
+  - an audit or filter tag;
+  - a writable, empty default directory ahead of the trusted library, simulated through the same injected loader root.
 
   The fixtures are built in the test. A system read-and-print tool runs.
-- **AC-A3-E4-3** (`sandbox_refuses_governed_links`): under the exact profile the dispatcher applies for 6a, for each writable root kind and each protected-inventory entry, `link()` from a governed file into that root is refused, and so is `rename()` of a governed file out of its place. The governed file's link count is unchanged. A launch with a governed file that already has a second link goes to 6b, and so does a launch on a backend or profile this test has not passed on.
+- **AC-A3-E4-3** (`sandbox_refuses_governed_links`): a governed directory with group write, or owned by another user, sends the launch to 6b. Under the exact profile the dispatcher applies for 6a, for each writable root kind and each protected-inventory entry, `link()` from a governed file into that root is refused, and so is `rename()` of a governed file out of its place. The governed file's link count is unchanged. A launch with a governed file that already has a second link goes to 6b, and so does a launch on a backend or profile this test has not passed on.
 
 ### 20.5 Options considered
 
@@ -621,7 +631,7 @@ If any of (i) to (iv) fails, or Delphi cannot resolve the chain with certainty, 
 ### 20.6 Verification plan
 
 - **Where the criteria run:**
-  - AC-A3-E4-1 runs in two places. The macOS half runs in the dispatcher tests on the macOS runner. The Linux half runs in the Linux CI job with no sandbox tool installed for that test, and also covers the bubblewrap route and a forced sandbox-setup failure.
+  - AC-A3-E4-1 runs in two places. The macOS half runs in the dispatcher tests on the macOS runner. The Linux half runs in the Linux CI job with no sandbox tool installed for that test, and also covers the bubblewrap route, a forced sandbox-setup failure and a skipped setup. Each asserts that nothing launches before approval.
   - AC-A3-E4-2 runs on Linux, with ELF fixtures built in the test.
   - AC-A3-E4-3 runs on macOS seatbelt, in the sandbox CI job.
 - **Red-team:** a read of #1408 against §19 and §20 records, for each of `t_0130` findings 2 and 4, whether it is closed and on what evidence.
