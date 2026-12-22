@@ -277,44 +277,17 @@ pub fn canonical(logical: &str) -> Result<String, Denied> {
     Ok(parts.join("/"))
 }
 
-fn seg_match(p: &[u8], s: &[u8]) -> bool {
-    match (p.first(), s.first()) {
-        (None, None) => true,
-        (Some(b'*'), _) => seg_match(&p[1..], s) || (!s.is_empty() && seg_match(p, &s[1..])),
-        (Some(b'?'), Some(_)) => seg_match(&p[1..], &s[1..]),
-        (Some(a), Some(b)) if a == b => seg_match(&p[1..], &s[1..]),
-        _ => false,
-    }
-}
-
-/// Whether `glob` could match `dir` itself or some path under it, whatever files exist (`specs/126` §20.4: a walk of `dir` is decided
-/// from the rules). `dir` is relative, `""` or `"."` for the root. Same syntax as [`glob_match`].
-pub fn glob_could_match_under(glob: &str, dir: &str) -> bool {
-    // Each (glob segment, directory segment) position is decided once.
-    fn go(g: &[&str], d: &[&str], gi: usize, di: usize, memo: &mut [Option<bool>], width: usize) -> bool {
-        if let Some(v) = memo[gi * width + di] {
-            return v;
-        }
-        let v = match (g.get(gi), d.get(di)) {
-            // The directory is used up: it matches itself (nothing left), or a path under it can be chosen to match what is left.
-            (_, None) => true,
-            (None, Some(_)) => false,
-            (Some(&"**"), Some(_)) => go(g, d, gi + 1, di, memo, width) || go(g, d, gi, di + 1, memo, width),
-            // A segment too costly to match is taken as matching: the answer only ever makes a walk untrusted.
-            (Some(seg), Some(s)) => (s.len() > 255 || seg.matches('*').count() > 8 || seg_match(seg.as_bytes(), s.as_bytes())) && go(g, d, gi + 1, di + 1, memo, width),
-        };
-        memo[gi * width + di] = Some(v);
-        v
-    }
-    let g: Vec<&str> = glob.split('/').collect();
-    let d: Vec<&str> = dir.split('/').filter(|s| !s.is_empty() && *s != ".").collect();
-    let width = d.len() + 1;
-    let mut memo = vec![None; (g.len() + 1) * width];
-    go(&g, &d, 0, 0, &mut memo, width)
-}
-
 /// Minimal glob: `*` and `?` within a segment, `**` across segments. Case-sensitive; callers fold.
 pub fn glob_match(glob: &str, path: &str) -> bool {
+    fn seg_match(p: &[u8], s: &[u8]) -> bool {
+        match (p.first(), s.first()) {
+            (None, None) => true,
+            (Some(b'*'), _) => seg_match(&p[1..], s) || (!s.is_empty() && seg_match(p, &s[1..])),
+            (Some(b'?'), Some(_)) => seg_match(&p[1..], &s[1..]),
+            (Some(a), Some(b)) if a == b => seg_match(&p[1..], &s[1..]),
+            _ => false,
+        }
+    }
     fn go(g: &[&str], p: &[&str]) -> bool {
         match g.first() {
             None => p.is_empty(),
@@ -842,24 +815,6 @@ mod tests {
     }
 
     use super::*;
-
-    #[test]
-    fn a_walk_is_untrusted_where_the_glob_could_match_under_it() {
-        assert!(glob_could_match_under("vendor/**", ""));
-        assert!(glob_could_match_under("vendor/**", "."));
-        assert!(glob_could_match_under("vendor/**", "vendor"));
-        assert!(glob_could_match_under("vendor/**", "vendor/a/b"));
-        assert!(!glob_could_match_under("vendor/**", "src"));
-        assert!(glob_could_match_under("**/node_modules/**", "src/a"));
-        assert!(glob_could_match_under("src/*/gen/**", "src"));
-        assert!(!glob_could_match_under("src/*/gen/**", "lib"));
-        assert!(glob_could_match_under("v*/**", "vx"));
-        // A long near miss is decided quickly.
-        let deep = vec!["a"; 400].join("/");
-        let start = std::time::Instant::now();
-        let _ = glob_could_match_under(&format!("{}zz", "**/".repeat(30)), &deep);
-        assert!(start.elapsed() < std::time::Duration::from_secs(2));
-    }
     use std::fs;
     use std::os::unix::fs::{symlink, MetadataExt};
 

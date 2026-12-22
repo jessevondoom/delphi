@@ -517,30 +517,28 @@ pub struct ExecEnv {
     /// Test hook: changes the launch profile after it is built, to show what dispatch does with an incomplete or broken one.
     #[cfg(test)]
     pub(crate) profile_hook: Mutex<Option<ProfileHook>>,
+    /// Test hook: replaces a 6a launcher once it is built, to show what a launch does when its profile fails to apply.
     #[cfg(test)]
-    pub(crate) launch_hook: Mutex<Option<LaunchHook>>,
-    /// A sandbox was asked for (`prefer`) and a sandbox tool is installed, but it could not be set up: the route did not choose to
-    /// run unsandboxed, so it is never a 6b descriptor route (`specs/126` §20.1).
-    pub(crate) setup_skipped: std::sync::atomic::AtomicBool,
-    /// Test only: the loader root the startup chain is checked against (`/` otherwise).
+    pub(crate) kernel_hook: Mutex<Option<KernelHook>>,
+    /// Test only: every launch's sandbox setup is skipped, as when a sandbox tool on disk could not be set up.
     #[cfg(test)]
-    pub(crate) loader_root: Mutex<Option<PathBuf>>,
+    pub(crate) skip_setup: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(test)]
 pub(crate) type ProfileHook = Box<dyn Fn(&mut SandboxSpec) + Send>;
-/// Test only: runs between a 6b Direct plan (program resolved and opened) and its launch, with the resolved path.
+/// Test only: given the line, the launcher to use in place of the one built.
 #[cfg(test)]
-pub(crate) type LaunchHook = Box<dyn Fn(&Path) + Send>;
+pub(crate) type KernelHook = Box<dyn Fn(&str) -> std::process::Command + Send>;
 
-/// Which part of rule 6 (`specs/126` §19) decided a `shell` line.
+/// Which part of rule 6 (`specs/126` §19, §21) decided a `shell` line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Boundary {
     /// 6a: the launch profile denies every protected path with the network off; the kernel is SafeShell's boundary.
     Kernel,
-    /// 6b: Delphi runs exactly what it classified.
-    Classified,
-    /// 6b, but the operator's own allow rule matched the line as written: it runs as written, as on `main`.
+    /// 6b (§21): not 6a, so no line is SafeShell; it asks before it launches.
+    NotKernel,
+    /// Not 6a, but the operator's own allow rule matched the line as written: it runs as written, as on `main`.
     AllowRule,
 }
 
@@ -548,45 +546,58 @@ impl Boundary {
     pub fn as_str(self) -> &'static str {
         match self {
             Boundary::Kernel => "6a",
-            Boundary::Classified => "6b",
+            Boundary::NotKernel => "6b",
             Boundary::AllowRule => "6b-allow-rule",
         }
     }
 }
 
-/// A 6b SafeShell line, ready to run: the exact classified argument list (its first word the resolved absolute path), the cleared
-/// environment and the opened executable.
+/// The recorded result of setting up one launch's sandbox (`specs/126` §21 item 4). 6a is decided from this alone, never from which
+/// tools are on disk: only `Ready` carries a launcher, so a launch with no result, or any other result, is not 6a.
 #[derive(Debug)]
-pub struct Direct {
-    /// The program as the line named it (a read-and-print tool), before resolution.
-    pub name: String,
-    pub argv: Vec<String>,
-    pub env: BTreeMap<String, String>,
-    pub pinned: crate::shell6b::Pinned,
+pub enum Setup6a {
+    /// No sandbox for this launch: switched off, none on this machine, or its setup was skipped.
+    NoSandbox,
+    /// The profile was built but does not qualify for 6a (§19, §20.3); says why.
+    NotQualified(String),
+    /// The profile or its launcher could not be built; says why.
+    Failed(String),
+    /// The launcher, built from a profile that qualifies. It applies the profile and only then executes the line; if the profile cannot
+    /// be applied it exits without running anything.
+    Ready(Box<std::process::Command>),
 }
 
-/// Why a line is not a 6b Direct launch.
-enum NotDirect {
-    /// The evaluated line is Hard: a Red card.
-    Hard(String),
-    /// Not SafeShell, with the reason: asks.
-    Ask(String),
+impl Setup6a {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Setup6a::NoSandbox => "no-sandbox",
+            Setup6a::NotQualified(_) => "not-qualified",
+            Setup6a::Failed(_) => "failed",
+            Setup6a::Ready(_) => "ready",
+        }
+    }
+
+    pub fn why(&self) -> Option<&str> {
+        match self {
+            Setup6a::NotQualified(w) | Setup6a::Failed(w) => Some(w),
+            _ => None,
+        }
+    }
 }
 
-/// What dispatch does with a `shell` line on a build worktree (`specs/061` §4, `specs/126` §19).
+/// What dispatch does with a `shell` line on a build worktree (`specs/061` §4, `specs/126` §19 and §21).
 #[derive(Debug)]
 pub enum ShellPlan {
     Refused(String),
-    /// 6a: no card; runs `bash -c` under exactly this profile.
-    Kernel(Box<SandboxSpec>),
-    /// An operator allow rule (6b): no card; runs `bash -c` as on `main`.
+    /// 6a: no card; the launcher of this launch's `Ready` setup.
+    Kernel(Box<std::process::Command>),
+    /// An operator allow rule: no card; runs `bash -c` as on `main`.
     Allowed(&'static str),
-    /// 6b: always a Red card.
+    /// Not 6a, and Hard: a Red card.
     Hard(String),
-    /// 6b SafeShell: `shell-auto` and `mission-auto` run it without a card, directly, with no shell.
-    Direct(Box<Direct>),
-    /// 6b, not SafeShell: asks as `UnsandboxedExec`; on approval runs `bash -c` (under the sandbox when there is one). Says why.
-    Ask(String),
+    /// Not 6a (§21): asks as `UnsandboxedExec` whatever its class (`safe`: the class was SafeShell's); on approval runs `bash -c` as on
+    /// `main` (under the sandbox when there is one). Says why.
+    Ask { safe: bool, why: String },
 }
 
 impl ShellPlan {
@@ -594,16 +605,15 @@ impl ShellPlan {
         match self {
             ShellPlan::Kernel(_) => Boundary::Kernel,
             ShellPlan::Allowed(_) => Boundary::AllowRule,
-            _ => Boundary::Classified,
+            _ => Boundary::NotKernel,
         }
     }
 }
 
 /// How a planned `shell` line is started.
 pub enum Launch {
-    /// 6a: the sandbox command, built from the checked profile before anything else happened.
-    Kernel(std::process::Command),
-    Direct(Box<Direct>),
+    /// 6a: the launcher of the `Ready` setup, nothing else.
+    Kernel(Box<std::process::Command>),
     /// `bash -c <line>`, as `run` starts any command.
     Shell(Vec<String>),
 }
@@ -632,8 +642,7 @@ const INVESTIGATION_DENY: [&str; 7] = ["git push*", "git fetch*", "git pull*", "
 impl ExecEnv {
     /// `ws_dir` is the workspace home; worktrees live in `<ws>/worktrees`, scratch space in `<ws>/scratch`.
     pub fn new(ws_dir: &Path, cfg: ExecConfig, sandbox: Option<Sandbox>) -> ExecEnv {
-        let skipped = cfg.sandbox != SandboxMode::Off && sandbox.is_none() && sandbox_tool_installed();
-        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] launch_hook: Mutex::new(None), setup_skipped: std::sync::atomic::AtomicBool::new(skipped), #[cfg(test)] loader_root: Mutex::new(None) }
+        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None), #[cfg(test)] kernel_hook: Mutex::new(None), #[cfg(test)] skip_setup: Default::default() }
     }
 
     /// Give this environment the home's taint (once): a command it runs outside the sandbox then records it first.
@@ -760,6 +769,10 @@ impl ExecEnv {
 
     /// The sandbox commands will actually use, per the configured mode.
     pub fn active_sandbox(&self) -> Option<&Sandbox> {
+        #[cfg(test)]
+        if self.skip_setup.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
         match self.cfg.sandbox {
             SandboxMode::Off => None,
             SandboxMode::Prefer | SandboxMode::Required => self.sandbox.as_ref(),
@@ -953,141 +966,75 @@ impl ExecEnv {
         v
     }
 
-    /// Rule 6a: the backend is one whose profile is proven to refuse new names for governed files (`PROVEN_6A`, AC-A3-E4-3 in CI), the
-    /// network is off, the profile carries a deny entry for every entry of the inventory, and the governed files and every directory
-    /// above them and above the worktree pass §20.3's ownership check. Checked on the profile of this launch.
-    pub fn qualifies_6a(&self, wt: &Path, spec: &SandboxSpec) -> bool {
+    /// Rule 6a: why this launch's profile does not qualify, or `None` when it does. It qualifies when the backend is one whose profile
+    /// is proven to refuse new names for governed files (`PROVEN_6A`, AC-A3-E4-3 in CI), the network is off, the profile carries a deny
+    /// entry for every entry of the inventory, and the governed files and every directory above them and above the worktree pass
+    /// §20.3's ownership check.
+    pub fn not_6a(&self, wt: &Path, spec: &SandboxSpec) -> Option<String> {
+        let Some(sb) = self.active_sandbox() else { return Some("there is no sandbox".into()) };
+        if !PROVEN_6A.contains(&(sb.mode(), PROFILE_6A)) {
+            return Some(format!("{} has not passed AC-A3-E4-3 on profile {PROFILE_6A}", sb.mode().name()));
+        }
+        if spec.network != Network::Off {
+            return Some("the profile's network is not off".into());
+        }
         let inventory = self.protected_inventory();
-        self.active_sandbox().is_some_and(|s| PROVEN_6A.contains(&(s.mode(), PROFILE_6A))) && spec.network == Network::Off && !inventory.is_empty() && inventory.iter().all(|e| spec.deny_write.contains(e)) && governed_owners_ok(&inventory, wt).is_ok()
+        if inventory.is_empty() {
+            return Some("the protected-path inventory is empty".into());
+        }
+        if let Some(e) = inventory.iter().find(|e| !spec.deny_write.contains(e)) {
+            return Some(format!("the profile has no deny entry for {e:?}"));
+        }
+        governed_owners_ok(&inventory, wt).err()
     }
 
-    /// The environment a line's words are expanded in and its program resolved through: the one the command would run with.
-    fn span_env(&self, wt: &Path, scratch: &Path, sandboxed: bool) -> Result<BTreeMap<String, String>, ExecError> {
-        if sandboxed {
-            let mut env = self.spec(wt, scratch)?.env;
-            env.entry("PATH".into()).or_insert_with(|| "/usr/bin:/bin:/usr/sbin:/sbin".into());
-            Ok(env)
-        } else {
-            Ok(self.plain_env(wt, scratch))
+    /// Set up this launch's sandbox for 6a and return the result (`specs/126` §21 item 4): the profile is built and checked, then its
+    /// launcher is built from exactly that profile. The caller records the result and decides 6a from it alone.
+    pub fn setup_6a(&self, wt: &Worktree, line: &str) -> Setup6a {
+        let Some(sb) = self.active_sandbox() else { return Setup6a::NoSandbox };
+        let spec = match self.spec(&wt.path, &self.scratch_for(&wt.key)) {
+            Ok(s) => s,
+            Err(e) => return Setup6a::Failed(e.to_string()),
+        };
+        if let Some(why) = self.not_6a(&wt.path, &spec) {
+            return Setup6a::NotQualified(why);
+        }
+        match sb.command(&spec, Self::shell_program(), ["-c", line]) {
+            Ok(cmd) => {
+                #[cfg(test)]
+                if let Some(hook) = self.kernel_hook.lock().unwrap().as_ref() {
+                    return Setup6a::Ready(Box::new(hook(line)));
+                }
+                Setup6a::Ready(Box::new(cmd))
+            }
+            Err(e) => Setup6a::Failed(e.to_string()),
         }
     }
 
-    /// Decide a `shell` line for a build worktree (`specs/126` §19). With `kernel_ok`, a launch whose profile qualifies is 6a;
-    /// otherwise, or without it (its setup failed), the line is decided under 6b.
-    pub fn shell_plan(&self, wt: &Worktree, line: &str, kernel_ok: bool) -> ShellPlan {
+    /// Decide a `shell` line for a build worktree from this launch's setup result (`specs/126` §19, §21): 6a only on a `Ready` setup.
+    /// Otherwise no line is SafeShell: a Hard line gets the Red card, an operator allow rule runs the line as written (as on `main`), and
+    /// every other line asks as `UnsandboxedExec`, whatever its class.
+    pub fn shell_plan(&self, wt: &Worktree, line: &str, setup: Setup6a) -> ShellPlan {
         if let Some(why) = self.denied_line(line) {
             return ShellPlan::Refused(why);
         }
-        let scratch = self.scratch_for(&wt.key);
-        let sandboxed = self.active_sandbox().is_some();
-        if kernel_ok && sandboxed {
-            match self.spec(&wt.path, &scratch) {
-                Ok(spec) if self.qualifies_6a(&wt.path, &spec) => return ShellPlan::Kernel(Box::new(spec)),
-                Ok(_) => {}
-                // Not 6a; the line is classified below like any other, so a Hard line keeps its Red card.
-                Err(_) => {}
-            }
-        }
+        let not_6a = match setup {
+            Setup6a::Ready(cmd) => return ShellPlan::Kernel(cmd),
+            Setup6a::NoSandbox => "there is no sandbox for this launch".to_string(),
+            Setup6a::NotQualified(why) => format!("the sandbox does not qualify for 6a ({why})"),
+            Setup6a::Failed(why) => format!("the sandbox setup failed ({why})"),
+        };
         let root = Some(wt.path.as_path());
-        if let crate::shellsafe::Danger::Hard(why) = crate::shellsafe::classify(line, root, &self.cfg.hard) {
+        let danger = crate::shellsafe::classify(line, root, &self.cfg.hard);
+        if let crate::shellsafe::Danger::Hard(why) = danger {
             return ShellPlan::Hard(why);
         }
-        // Only the operator's own allow rules run a line as written. The built-in read-only list is a classification, not an approval:
-        // under 6b it goes through the evaluation below, so a program named like a listed tool is resolved and pinned first.
+        // Only the operator's own allow rules run a line as written. The built-in read-only list is a class, not an approval.
         if let Verdict::Allowed(why @ "allow rule") = self.verdict_line_at(line, root) {
             return ShellPlan::Allowed(why);
         }
-        match self.direct_plan(wt, &scratch, line, sandboxed, kernel_ok) {
-            Ok(d) => {
-                if let Some(why) = self.denied(&d.argv, &d.argv.join(" ")) {
-                    return ShellPlan::Refused(why);
-                }
-                ShellPlan::Direct(Box::new(d))
-            }
-            // A line that is Hard only once its words are evaluated keeps the Red card.
-            Err(NotDirect::Hard(why)) => ShellPlan::Hard(why),
-            Err(NotDirect::Ask(why)) => ShellPlan::Ask(why),
-        }
+        ShellPlan::Ask { safe: danger == crate::shellsafe::Danger::Safe, why: format!("{not_6a}, so no line is SafeShell (`specs/126` §21)") }
     }
-
-    /// Rule 6b for one line: expand it, classify that exact argument list, and pin its program; or say why it is not SafeShell.
-    fn direct_plan(&self, wt: &Worktree, scratch: &Path, line: &str, sandboxed: bool, kernel_ok: bool) -> Result<Direct, NotDirect> {
-        let env = self.span_env(&wt.path, scratch, sandboxed).map_err(|e| NotDirect::Ask(e.to_string()))?;
-        let mut argv = crate::shell6b::expand(line, &env, &wt.path).map_err(NotDirect::Ask)?;
-        let Some(prog) = argv.first().cloned() else { return Err(NotDirect::Ask("an empty line".into())) };
-        // The evaluated argument list is classified first, before any check that only says "not SafeShell": a Hard match found
-        // only after expansion is Red, never an Ask.
-        match crate::shellsafe::classify(&crate::shell6b::quote_line(&argv), Some(&wt.path), &self.cfg.hard) {
-            crate::shellsafe::Danger::Hard(why) => return Err(NotDirect::Hard(format!("{why} (after evaluating the line: `{}`)", crate::shell6b::quote_line(&argv)))),
-            crate::shellsafe::Danger::Safe => {}
-            _ => return Err(NotDirect::Ask("the expanded arguments are not in a SafeShell class".into())),
-        }
-        if let Some(k) = crate::shell6b::selects_code(&env) {
-            return Err(NotDirect::Ask(format!("`{k}` is set, and it chooses code the program loads")));
-        }
-        if !crate::shell6b::READ_AND_PRINT.contains(&prog.as_str()) {
-            return Err(NotDirect::Ask(format!("`{prog}` is not a read-and-print tool, and only those are SafeShell without the sandbox boundary")));
-        }
-        if let Some(why) = crate::shell6b::leaves_its_root(&argv) {
-            return Err(NotDirect::Ask(format!("{why}, so the walk can leave its root (`specs/126` §20.4)")));
-        }
-        let roots = [wt.path.clone(), self.scratch_root.parent().map(Path::to_path_buf).unwrap_or_else(|| self.scratch_root.clone())];
-        let pinned = crate::shell6b::resolve(&prog, env.get("PATH").map(String::as_str).unwrap_or(""), &roots).map_err(NotDirect::Ask)?;
-        // §20.1: Delphi launches the opened file, so only a route that chose to run unsandboxed on a system that can launch a descriptor
-        // (Linux) is SafeShell under 6b. A sandbox tool starts its program by path, macOS has no `fexecve`, and a failed or skipped
-        // sandbox setup is never such a route.
-        if let Err(why) = self.direct_route(sandboxed, kernel_ok) {
-            return Err(NotDirect::Ask(format!("`{}` was resolved and checked, but {why}, so the line is not SafeShell", pinned.path.display())));
-        }
-        // §20.2: the whole startup chain, from the ELF headers.
-        crate::elfchain::check(&pinned.path, &pinned.file, &self.loader_root()).map_err(|why| NotDirect::Ask(format!("`{}`'s startup chain is not fixed: {why}", pinned.path.display())))?;
-        argv[0] = pinned.path.display().to_string();
-        let env = crate::shell6b::cleared_env(&env, pinned.path.parent().unwrap_or(Path::new("/")));
-        Ok(Direct { name: prog, argv, env, pinned })
-    }
-
-    /// The loader root the startup chain is checked against: `/`, or a tree a test built.
-    fn loader_root(&self) -> PathBuf {
-        #[cfg(test)]
-        if let Some(r) = self.loader_root.lock().unwrap().clone() {
-            return r;
-        }
-        PathBuf::from("/")
-    }
-
-    /// Whether a 6b line can be started from its opened executable on this route.
-    pub fn launches_opened_file(sandboxed: bool) -> bool {
-        cfg!(target_os = "linux") && !sandboxed
-    }
-
-    /// `specs/126` §20.1: a 6b Direct launch needs a route chosen to run with no sandbox (`sandbox = "off"`, or `prefer` where no
-    /// sandbox tool is installed), not a failed or skipped setup, on a system that launches a descriptor. Says why not.
-    pub fn direct_route(&self, sandboxed: bool, kernel_ok: bool) -> Result<(), String> {
-        if sandboxed {
-            return Err("a sandbox tool starts its program by path".into());
-        }
-        if !kernel_ok {
-            return Err("the sandbox setup failed, which is not a route chosen to run unsandboxed".into());
-        }
-        if self.setup_skipped.load(std::sync::atomic::Ordering::Relaxed) {
-            return Err("a sandbox tool is installed but was not set up, which is not a route chosen to run unsandboxed".into());
-        }
-        if self.cfg.sandbox == SandboxMode::Required {
-            return Err("this route requires a sandbox".into());
-        }
-        if !Self::launches_opened_file(false) {
-            return Err("this system cannot launch an opened file (no `fexecve`)".into());
-        }
-        Ok(())
-    }
-
-    /// Build the 6a command from the checked profile. An error is a setup failure: nothing has started, and the caller decides the
-    /// line again under 6b (no retry without confinement).
-    pub fn prepare_kernel(&self, spec: &SandboxSpec, line: &str) -> Result<std::process::Command, ExecError> {
-        let sb = self.active_sandbox().ok_or(ExecError::NoSandbox)?;
-        sb.command(spec, Self::shell_program(), ["-c", line]).map_err(|e| ExecError::Io(e.to_string()))
-    }
-
     /// The shell a `shell` call runs: bash when there is one, else `sh`.
     pub fn shell_program() -> &'static str {
         ["/bin/bash", "/usr/bin/bash", "/usr/local/bin/bash", "/opt/homebrew/bin/bash"].into_iter().find(|p| Path::new(p).exists()).unwrap_or("/bin/sh")
@@ -1153,33 +1100,13 @@ impl ExecEnv {
         self.run_cmd(wt, cmd, sandbox.is_some(), &argv[0], timeout)
     }
 
-    /// Run a planned `shell` line (`specs/126` §19). Blocking.
+    /// Run a planned `shell` line (`specs/126` §19, §21). Blocking. A launch that fails, is denied or times out is never retried, in
+    /// the sandbox or out of it: the error is the result.
     pub fn run_launch(&self, wt: &Worktree, launch: Launch, timeout: Option<Duration>) -> Result<CommandReport, ExecError> {
         self.can_run()?;
         match launch {
-            Launch::Kernel(cmd) => self.run_cmd(wt, cmd, true, Self::shell_program(), timeout),
+            Launch::Kernel(cmd) => self.run_cmd(wt, *cmd, true, Self::shell_program(), timeout),
             Launch::Shell(argv) => self.run(wt, &argv, timeout),
-            Launch::Direct(d) => {
-                let scratch = self.scratch_for(&wt.key);
-                let Direct { argv, env, pinned, .. } = *d;
-                match self.active_sandbox() {
-                    // `direct_plan` never makes a sandboxed Direct plan (the opened file cannot be handed through a sandbox tool).
-                    Some(_) => Err(ExecError::Io("a 6b line cannot launch its opened file under a sandbox tool".into())),
-                    None => {
-                        std::fs::create_dir_all(&scratch).map_err(|e| ExecError::Io(e.to_string()))?;
-                        let limits = delphi_sandbox::Limits { cpu_secs: Some(self.cfg.cpu_secs), ..Default::default() };
-                        // §20.2: the chain is checked again by path just before launch (the executable through the opened file).
-                        crate::elfchain::check(&pinned.path, &pinned.file, &self.loader_root()).map_err(|why| ExecError::Io(format!("`{}`'s startup chain changed: {why}", pinned.path.display())))?;
-                        #[cfg(test)]
-                        if let Some(hook) = self.launch_hook.lock().unwrap().as_ref() {
-                            hook(&pinned.path);
-                        }
-                        let mut cmd = plain_command(limits, &env, &argv[0], &argv[1..]);
-                        launch_pinned(&mut cmd, pinned, &argv, &env)?;
-                        self.run_cmd(wt, cmd, false, &argv[0], timeout)
-                    }
-                }
-            }
         }
     }
 
@@ -1210,12 +1137,6 @@ pub const PROFILE_6A: &str = "126-a3-e4/1";
 /// from a governed file into every writable root and `rename()` of a governed file out of its place (`specs/126` §20.3).
 /// Each entry names the revision it was proven on, written out: bumping [`PROFILE_6A`] takes 6a away until a new entry is added.
 pub const PROVEN_6A: &[(delphi_sandbox::Mode, &str)] = &[(delphi_sandbox::Mode::SandboxExec, "126-a3-e4/1")];
-
-/// Whether a sandbox tool is installed on this machine, whether or not it could be set up.
-fn sandbox_tool_installed() -> bool {
-    let candidates: &[&str] = if cfg!(target_os = "macos") { &["/usr/bin/sandbox-exec"] } else { &["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"] };
-    candidates.iter().any(|p| Path::new(p).exists())
-}
 
 /// `specs/126` §20.3: every governed file and directory, every directory above them from `/`, and every directory above the worktree,
 /// is owned by the operator's user or by root with no group or other write (a root-owned sticky directory such as `/tmp` passes), and
@@ -1251,7 +1172,7 @@ pub fn governed_owners_ok(inventory: &[delphi_sandbox::DenyWrite], wt: &Path) ->
                 None => return Ok(()),
             }
         }
-        crate::shell6b::resolve_hops(&existing, &check).map(|_| ())
+        resolve_hops(&existing, &check).map(|_| ())
     };
     fn walk(p: &Path, governed: bool, name: Option<&str>, check: &dyn Fn(&Path, &std::fs::Metadata) -> Result<(), String>) -> Result<(), String> {
         let m = match std::fs::symlink_metadata(p) {
@@ -1305,43 +1226,43 @@ fn test_owner(_: &Path) -> Option<u32> {
     None
 }
 
-/// Start the opened executable, so what was checked is what runs (`specs/126` §19, 6b): the child executes the open file itself
-/// (`execveat` with `AT_EMPTY_PATH`). Only Linux has that; elsewhere this refuses (and `direct_plan` makes no such plan there).
-fn launch_pinned(cmd: &mut std::process::Command, pinned: crate::shell6b::Pinned, argv: &[String], env: &BTreeMap<String, String>) -> Result<(), ExecError> {
-    use std::ffi::CString;
-    let nul = |e: std::ffi::NulError| ExecError::Io(format!("a NUL byte in the command: {e}"));
-    let cargv: Vec<CString> = argv.iter().map(|a| CString::new(a.as_bytes())).collect::<Result<_, _>>().map_err(nul)?;
-    let cenv: Vec<CString> = env.iter().map(|(k, v)| CString::new(format!("{k}={v}"))).collect::<Result<_, _>>().map_err(nul)?;
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::fd::AsRawFd;
-        use std::os::unix::process::CommandExt;
-        // The pointer arrays are built here, before the fork: nothing may allocate in the child. Moving the vectors into the closure
-        // does not move their heap buffers, so the addresses stay valid.
-        let argp: Vec<usize> = cargv.iter().map(|c| c.as_ptr() as usize).chain([0]).collect();
-        let envp: Vec<usize> = cenv.iter().map(|c| c.as_ptr() as usize).chain([0]).collect();
-        let file = pinned.file;
-        // SAFETY: only async-signal-safe calls (`fcntl`, `execveat`) run between fork and exec; the buffers outlive the child's use.
-        unsafe {
-            cmd.pre_exec(move || {
-                let _keep = (&cargv, &cenv);
-                let fd = file.as_raw_fd();
-                // A script's interpreter reopens the file through `/dev/fd/N`, so the descriptor must survive the exec.
-                if libc::fcntl(fd, libc::F_SETFD, 0) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                libc::syscall(libc::SYS_execveat, fd, c"".as_ptr(), argp.as_ptr(), envp.as_ptr(), libc::AT_EMPTY_PATH);
-                Err(std::io::Error::last_os_error())
-            });
+/// Resolve `p` component by component as the kernel does, calling `check` on every component reached (a link with its own
+/// metadata, then each component of its target from where it points), and return the real path. Errors fail; more than 40 links fail.
+fn resolve_hops(p: &Path, check: &dyn Fn(&Path, &std::fs::Metadata) -> Result<(), String>) -> Result<PathBuf, String> {
+    fn go(p: &Path, depth: usize, check: &dyn Fn(&Path, &std::fs::Metadata) -> Result<(), String>) -> Result<PathBuf, String> {
+        if depth > 40 {
+            return Err(format!("`{}` has too many levels of links", p.display()));
         }
-        Ok(())
+        if !p.is_absolute() {
+            return Err(format!("`{}` is not an absolute path", p.display()));
+        }
+        let mut cur = PathBuf::from("/");
+        let root = std::fs::symlink_metadata(&cur).map_err(|e| format!("`/`: {e}"))?;
+        check(&cur, &root)?;
+        for c in p.components() {
+            match c {
+                std::path::Component::RootDir | std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    cur.pop();
+                }
+                std::path::Component::Normal(n) => {
+                    let next = cur.join(n);
+                    let m = std::fs::symlink_metadata(&next).map_err(|e| format!("`{}`: {e}", next.display()))?;
+                    check(&next, &m)?;
+                    if m.file_type().is_symlink() {
+                        let t = std::fs::read_link(&next).map_err(|e| format!("`{}`: {e}", next.display()))?;
+                        let joined = if t.is_absolute() { t } else { cur.join(t) };
+                        cur = go(&joined, depth + 1, check)?;
+                    } else {
+                        cur = next;
+                    }
+                }
+                std::path::Component::Prefix(_) => return Err(format!("`{}` is not a plain path", p.display())),
+            }
+        }
+        Ok(cur)
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        // `direct_plan` makes no Direct plan here (`launches_opened_file`); refuse rather than start a program by path.
-        let _ = (cmd, pinned, cargv, cenv);
-        Err(ExecError::Io("this system cannot launch an opened file".into()))
-    }
+    go(p, 0, check)
 }
 
 /// What the model sees: the exit status and the output, tails kept when long.

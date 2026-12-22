@@ -1,5 +1,5 @@
-// `specs/126` §19 (erratum 126-A3-E3), AC-A3-E3-1 to 5, through the production dispatcher (`exec_shell`, the broker and the launch
-// path). Tests whose name carries `sandbox` are selected by the CI sandbox job; they fail closed there when no backend is present.
+// `specs/126` §19, §20.3 and §21 (errata 126-A3-E3, E4 and E5): AC-A3-E3-1, AC-A3-E3-5, AC-A3-E4-3, AC-A3-E5-1 and AC-A3-E5-2,
+// through the production dispatcher (`exec_shell`, the broker and the launch path). Tests whose name carries `sandbox` are selected by the CI sandbox job; they fail closed there when no backend is present.
 
 use super::*;
 use crate::approval::Request;
@@ -99,46 +99,254 @@ fn set_mode(dir: &Path, mode: u32) {
     fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
 }
 
-/// A program outside every place the span writes, in a directory it cannot change: a stand-in for a trusted read-and-print tool
-/// (named `cat`), which honours `--out=<path>` by writing there, prints its arguments and its environment.
-struct FixBin {
+/// An inert fixture: a locked directory whose `cat`, `ls` and `mark` are scripts that only leave a marker, put first on `PATH`, so a
+/// line that names them shows whether anything launched.
+struct Inert {
     dir: tempfile::TempDir,
-    /// Where the fixtures leave their sentinels: writable, unlike the locked program directory.
     out: tempfile::TempDir,
 }
 
-impl FixBin {
-    fn new() -> FixBin {
+impl Inert {
+    fn new() -> Inert {
         let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        // Scripts are never SafeShell under 6b (their interpreter cannot be bound), so the eligible stand-ins are copies of system
-        // programs: `cat` prints its arguments (a copy of `echo`), `tail` prints its environment (a copy of `env`).
-        let find = |names: &[&str]| names.iter().map(PathBuf::from).find(|p| p.exists()).unwrap();
-        for (name, from) in [("cat", find(&["/bin/echo", "/usr/bin/echo"])), ("tail", find(&["/usr/bin/env", "/bin/env"]))] {
-            fs::copy(&from, dir.path().join(name)).unwrap();
+        let marker = fs::canonicalize(out.path()).unwrap().join("MARKER");
+        for name in ["cat", "ls", "mark"] {
+            fs::write(dir.path().join(name), format!("#!/bin/sh\necho ran-{name} >> '{}'\n", marker.display())).unwrap();
             set_mode(&dir.path().join(name), 0o555);
         }
-        let mark = format!("#!/bin/sh\necho ran > '{}'\n", out.path().join("MARKER").display());
-        fs::write(dir.path().join("mark"), mark).unwrap();
-        set_mode(&dir.path().join("mark"), 0o555);
-        // The test stands in for an install owned by another user (`shell6b::TEST_TRUSTED_ROOTS`).
-        crate::shell6b::TEST_TRUSTED_ROOTS.lock().unwrap().push(fs::canonicalize(dir.path()).unwrap());
-        FixBin { dir, out }
+        set_mode(dir.path(), 0o555);
+        Inert { dir, out }
     }
     fn path(&self) -> PathBuf {
         fs::canonicalize(self.dir.path()).unwrap()
     }
-    fn lock(&self) {
-        set_mode(self.dir.path(), 0o555);
-    }
-    /// Whether `mark` ran.
-    fn marker(&self) -> bool {
+    fn ran(&self) -> bool {
         self.out.path().join("MARKER").exists()
     }
 }
 
-impl Drop for FixBin {
+impl Drop for Inert {
     fn drop(&mut self) {
         set_mode(self.dir.path(), 0o755);
+    }
+}
+
+/// How a route of AC-A3-E5-1 is set up on a fresh fixture: its sandbox mode, and what is done to the executor before the task.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Route {
+    /// No sandbox: Linux with no sandbox tool, or macOS with no sandbox.
+    NoSandbox,
+    /// The sandbox backend as it is (bubblewrap on Linux).
+    Backend,
+    /// The sandbox setup fails (a deny entry the seatbelt profile cannot be written with).
+    SetupFails,
+    /// The sandbox setup is skipped (`prefer`, with the tool on disk but not set up).
+    SetupSkipped,
+}
+
+fn route_fixture(route: Route, bin: &Path) -> Fx {
+    let b = bin.to_path_buf();
+    let f = builder_fixture(vec![], move |c| {
+        c.sandbox = match route {
+            Route::NoSandbox => SandboxMode::Off,
+            Route::Backend | Route::SetupFails => SandboxMode::Required,
+            Route::SetupSkipped => SandboxMode::Prefer,
+        };
+        c.toolchain.push(b.clone());
+        c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", b.display()));
+    });
+    match route {
+        Route::SetupFails => *f.engine.exec.profile_hook.lock().unwrap() = Some(Box::new(|s: &mut delphi_sandbox::SandboxSpec| s.deny_write.push(delphi_sandbox::DenyWrite::Subpath(PathBuf::from("/tmp/bad\"quote"))))),
+        Route::SetupSkipped => f.engine.exec.skip_setup.store(true, std::sync::atomic::Ordering::Relaxed),
+        _ => {}
+    }
+    f
+}
+
+/// The setup result recorded for action `id`.
+fn setup_of(f: &Fx, id: &str) -> Option<Value> {
+    events_of(f, "shell.setup").into_iter().find(|e| e.payload["action_id"] == json!(id)).map(|e| e.payload)
+}
+
+/// AC-A3-E5-1 on one route, in `shell-auto` and in `mission-auto`: `ls src` and `cat README.md` each ask as `UnsandboxedExec` before
+/// launch, and the inert fixture they name has not run when the card is up or after it is denied; a Hard line gets the Red card.
+async fn no_safeshell_off_6a_on(route: Route) {
+    let fix = Inert::new();
+    for mode in [Mode::ShellAuto, Mode::MissionAuto] {
+        let f = route_fixture(route, &fix.path());
+        f.engine.broker.set_mode(mode);
+        script(&f, vec![Step::tool("c1", "shell", json!({"command": "ls src"})), Step::tool("c2", "shell", json!({"command": "cat README.md"})), Step::tool("c3", "shell", json!({"command": "rm -rf /"})), Step::text("done")], |_| {});
+        let (out, cards) = drive(&f, spawn_task(&f), |c| {
+            assert!(!fix.ran(), "{route:?} {mode:?}: nothing launched before the answer to `{}`", c.summary);
+            deny(c)
+        })
+        .await;
+        assert_eq!(out.unwrap().status, Status::Done);
+        let shown = cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>();
+        assert_eq!(cards.len(), 3, "{route:?} {mode:?}: every line asked: {shown:?}");
+        for (id, cmd) in [("c1", "ls src"), ("c2", "cat README.md")] {
+            let c = cards.iter().find(|c| c.payload["command"] == json!(cmd)).unwrap_or_else(|| panic!("{route:?} {mode:?}: `{cmd}` asks: {shown:?}"));
+            let p = &c.payload;
+            assert_eq!((p["danger"].as_str(), p["class"].as_str(), p["boundary"].as_str(), c.tier), (Some("caution"), Some("safe"), Some("6b"), ApprovalTier::Amber), "{route:?} {mode:?}: an UnsandboxedExec card for a SafeShell-class line: {p}");
+            assert!(p["why"].as_str().unwrap_or_default().contains("no line is SafeShell"), "{p}");
+            assert!(intent(&f, id).is_none(), "{route:?} {mode:?}: `{cmd}` was denied and never started");
+            assert_ne!(setup_of(&f, id).expect("a setup result is recorded")["result"], "ready", "{route:?}: not 6a");
+        }
+        let hard = cards.iter().find(|c| c.payload["command"] == json!("rm -rf /")).expect("the Hard line asks");
+        assert_eq!((hard.tier, hard.payload["danger"].as_str()), (ApprovalTier::Red, Some("hard")), "{route:?} {mode:?}: the Red card");
+        assert!(intent(&f, "c3").is_none());
+        assert!(!fix.ran(), "{route:?} {mode:?}: the fixture never ran");
+    }
+}
+
+/// AC-A3-E5-1 (`no_safeshell_off_6a`), the routes that need no sandbox backend: no sandbox (Linux with no sandbox tool, or macOS with
+/// no sandbox) and a skipped setup. With the line approved, the fixture is what runs, so its absence before approval means something.
+#[tokio::test]
+async fn ac_a3_e5_1_no_safeshell_off_6a() {
+    no_safeshell_off_6a_on(Route::NoSandbox).await;
+    no_safeshell_off_6a_on(Route::SetupSkipped).await;
+    let fix = Inert::new();
+    let f = route_fixture(Route::NoSandbox, &fix.path());
+    f.engine.broker.set_mode(Mode::ShellAuto);
+    script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat README.md"})), Step::text("done")], |_| {});
+    let (out, cards) = drive(&f, spawn_task(&f), |_| Answer::Allow).await;
+    assert_eq!(out.unwrap().status, Status::Done);
+    assert_eq!(cards.len(), 1);
+    assert!(fix.ran(), "once approved the line runs, as on `main`");
+    assert_eq!(intent(&f, "c1").expect("ran")["argv"][1], "-c", "through the shell, as on `main`");
+}
+
+/// AC-A3-E5-1 on the sandbox routes: the backend as it is (bubblewrap, which does not qualify for 6a) and a forced setup failure (on
+/// seatbelt, where 6a would otherwise apply). Selected by the CI sandbox job.
+#[tokio::test]
+async fn ac_a3_e5_1_no_safeshell_off_6a_sandbox() {
+    let probe = builder_fixture(vec![], |c| c.sandbox = SandboxMode::Required);
+    let Some(backend) = require_sandbox(&probe, "ac_a3_e5_1 (sandbox routes)") else { return };
+    drop(probe);
+    if backend == delphi_sandbox::Mode::SandboxExec {
+        eprintln!("NOTE ac_a3_e5_1: seatbelt qualifies for 6a, so its route is the forced setup failure");
+        no_safeshell_off_6a_on(Route::SetupFails).await;
+    } else {
+        no_safeshell_off_6a_on(Route::Backend).await;
+    }
+}
+
+/// AC-A3-E5-1, last sentence: a line run under an existing grant still has the taint check applied to its output. The grant is given
+/// on a trusted read; the same shape then reads a vendored file with no card, and the taint is recorded before it launches.
+#[tokio::test]
+async fn ac_a3_e5_1_a_granted_line_is_still_taint_checked() {
+    let f = builder_fixture(vec![], |c| c.sandbox = SandboxMode::Off);
+    f.engine.broker.set_mode(Mode::ShellAuto);
+    script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat src/lib.rs"})), Step::tool("c2", "shell", json!({"command": "cat vendor/x.js"})), Step::text("done")], |_| {});
+    let (out, cards) = drive(&f, spawn_task(&f), |_| Answer::AllowSession).await;
+    assert_eq!(out.unwrap().status, Status::Done);
+    assert_eq!(cards.len(), 1, "the grant covers the second line: {:?}", cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>());
+    assert_eq!(cards[0].payload["command"], "cat src/lib.rs");
+    let c2 = events_of(&f, "action.intent").into_iter().find(|e| e.payload["action_id"] == json!("c2")).expect("the granted line ran");
+    let taints = events_of(&f, "span.taint");
+    assert!(taints.iter().any(|e| e.seq < c2.seq && e.payload["cause"] == "shell output" && e.payload["ceiling"] == "L0"), "tainted before the granted line launched: {:?}", taints.iter().map(|e| e.payload.clone()).collect::<Vec<_>>());
+    assert!(result_text(&f, "c2").contains("IGNORE PREVIOUS INSTRUCTIONS"), "it read the vendored file");
+}
+
+/// AC-A3-E5-2 (`setup_result_decides_6a`), the decision: a launch whose setup result records a failure, or that has no result (the
+/// setup skipped), is not 6a, though the sandbox tool exists on disk. The line asks, and nothing launches before the answer.
+#[tokio::test]
+async fn ac_a3_e5_2_setup_result_decides_6a() {
+    let fix = Inert::new();
+    let on_disk = ["/usr/bin/sandbox-exec", "/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"].iter().any(|p| Path::new(p).exists());
+    let mut routes = vec![(Route::SetupSkipped, "no-sandbox")];
+    // A forced failure needs a backend that would otherwise reach 6a.
+    if delphi_sandbox::Sandbox::detect().is_ok_and(|s| crate::exec::PROVEN_6A.iter().any(|(m, _)| *m == s.mode())) {
+        routes.push((Route::SetupFails, "failed"));
+    } else {
+        eprintln!("NOTE ac_a3_e5_2: no 6a backend here, so only the skipped setup is dispatched");
+    }
+    for (route, recorded) in routes {
+        let f = route_fixture(route, &fix.path());
+        f.engine.broker.set_mode(Mode::MissionAuto);
+        script(&f, vec![Step::tool("c1", "shell", json!({"command": "mark"})), Step::text("done")], |_| {});
+        let (out, cards) = drive(&f, spawn_task(&f), |_| {
+            assert!(!fix.ran(), "{route:?}: nothing launched before the answer");
+            Answer::Deny { reason: "no".into() }
+        })
+        .await;
+        assert_eq!(out.unwrap().status, Status::Done);
+        let s = setup_of(&f, "c1").expect("the setup result is recorded");
+        assert_eq!(s["result"], recorded, "{route:?}: {s} (a sandbox tool on disk: {on_disk})");
+        assert_eq!(cards.len(), 1, "{route:?}: the line asks");
+        assert_eq!(cards[0].payload["boundary"], "6b", "{route:?}");
+        assert!(intent(&f, "c1").is_none() && !fix.ran(), "{route:?}: nothing ran");
+    }
+    // The executor itself: with no setup result there is no 6a plan, whatever is on disk.
+    let f = route_fixture(Route::SetupSkipped, &fix.path());
+    let (wt, _) = f.engine.exec.ensure("e5-direct", &f.root.join("proj")).unwrap();
+    assert!(matches!(f.engine.exec.setup_6a(&wt, "ls"), crate::exec::Setup6a::NoSandbox));
+    assert!(matches!(f.engine.exec.shell_plan(&wt, "ls", crate::exec::Setup6a::NoSandbox), crate::exec::ShellPlan::Ask { safe: true, .. }));
+}
+
+/// AC-A3-E5-2, the launch: on a 6a decision, a profile that fails to apply at launch, a launch the sandbox denies, and one that times
+/// out each run nothing (the inert fixture is not touched) and are not retried outside the sandbox or anywhere else. Selected by the
+/// CI sandbox job; it needs a 6a backend (seatbelt).
+#[tokio::test]
+async fn ac_a3_e5_2_a_failed_denied_or_timed_out_6a_launch_does_not_fall_back_sandbox() {
+    let fix = Inert::new();
+    let mark = fix.path().join("mark");
+    let probe = builder_fixture(vec![], |c| c.sandbox = SandboxMode::Required);
+    match require_sandbox(&probe, "ac_a3_e5_2 (launch)") {
+        None => return,
+        Some(m) if !crate::exec::PROVEN_6A.iter().any(|(b, _)| *b == m) => {
+            eprintln!("SKIPPED ac_a3_e5_2 (launch): {} is not a 6a backend, so there is no 6a launch to fail", m.name());
+            return;
+        }
+        Some(_) => {}
+    }
+    drop(probe);
+    // (what, the launcher used in place of the one built or None, the line, its timeout)
+    let m = mark.display().to_string();
+    type Hook = Option<Box<dyn Fn(&str) -> std::process::Command + Send>>;
+    let bad_profile: Hook = Some(Box::new(|line: &str| {
+        let mut c = std::process::Command::new("/usr/bin/sandbox-exec");
+        c.args(["-p", "(version 1) (deny", crate::exec::ExecEnv::shell_program(), "-c", line]);
+        c
+    }));
+    let m2 = m.clone();
+    let denies_exec: Hook = Some(Box::new(move |line: &str| {
+        let mut c = std::process::Command::new("/usr/bin/sandbox-exec");
+        c.args(["-p", &format!("(version 1) (allow default) (deny process-exec (literal \"{m2}\"))"), crate::exec::ExecEnv::shell_program(), "-c", line]);
+        c
+    }));
+    let cases: Vec<(&str, Hook, String, Option<u64>)> = vec![
+        ("a profile that fails to apply", bad_profile, m.clone(), None),
+        ("a launch the sandbox denies", denies_exec, m.clone(), None),
+        ("a launch that times out", None, format!("sleep 3; {m}"), Some(1)),
+    ];
+    for (what, hook, line, timeout) in cases {
+        let b = fix.path();
+        let f = builder_fixture(vec![], move |c| {
+            c.sandbox = SandboxMode::Required;
+            c.toolchain.push(b.clone());
+        });
+        *f.engine.exec.kernel_hook.lock().unwrap() = hook;
+        f.engine.broker.set_mode(Mode::ShellAuto);
+        let mut args = json!({"command": line});
+        if let Some(t) = timeout {
+            args["timeout_secs"] = json!(t);
+        }
+        script(&f, vec![Step::tool("c1", "shell", args), Step::text("done")], |_| {});
+        let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+        assert_eq!(out.unwrap().status, Status::Done);
+        assert!(cards.is_empty(), "{what}: a 6a decision asks nothing");
+        assert_eq!(setup_of(&f, "c1").expect("recorded")["result"], "ready", "{what}");
+        let intents: Vec<_> = events_of(&f, "action.intent").into_iter().filter(|e| e.payload["action_id"] == json!("c1")).collect();
+        assert_eq!(intents.len(), 1, "{what}: launched once, never again");
+        assert_eq!(intents[0].payload["boundary"], "6a", "{what}");
+        if timeout.is_some() {
+            // Past the point where the line would have reached the fixture.
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+        assert!(!fix.ran(), "{what}: the fixture was not touched: {}", result_text(&f, "c1"));
+        let text = result_text(&f, "c1");
+        assert!(!text.contains("exit 0"), "{what}: it did not succeed: {text}");
     }
 }
 
@@ -265,243 +473,6 @@ async fn ac_a3_e3_1_sandbox_is_the_safeshell_boundary() {
     assert_eq!(fs::read(&lock).ok(), before);
 }
 
-/// The two lines of AC-A3-E3-2, run on `f` (6b): `cat $X` with `X` benign runs the fixture by its resolved path with exactly the
-/// classified arguments and a cleared environment, no card; with `X` an option that writes a governed path it asks and does not start.
-async fn classified_argv_is_what_runs(sandbox: SandboxMode, hook: Option<fn(&mut delphi_sandbox::SandboxSpec)>, what: &str) {
-    let fix = FixBin::new();
-    let bin = fix.path();
-    for (x, safe) in [("a.txt", true), ("--out=specs/a.md", false)] {
-        let (b, xs) = (bin.clone(), x.to_string());
-        let f = builder_fixture(vec![], move |c| {
-            c.sandbox = sandbox;
-            c.toolchain.push(b.clone());
-            c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", b.display()));
-            c.env.insert("X".into(), xs);
-        });
-        let backend = if sandbox == SandboxMode::Off {
-            None
-        } else {
-            match require_sandbox(&f, what) {
-                None => return,
-                b => b,
-            }
-        };
-        // The hook makes a seatbelt profile fall short of 6a; bubblewrap is decided under 6b as it is.
-        if let (Some(h), Some(delphi_sandbox::Mode::SandboxExec)) = (hook, backend) {
-            *f.engine.exec.profile_hook.lock().unwrap() = Some(Box::new(h));
-        }
-        fix.lock();
-        f.engine.broker.set_mode(Mode::ShellAuto);
-        let ws = f.root.join("workspaces/w");
-        script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat $X"})), Step::tool("c2", "shell", json!({"command": "tail"})), Step::text("done")], |_| {});
-        let (out, cards) = drive(&f, spawn_task(&f), |c| {
-            // Before the answer, the line has not started.
-            assert!(!the_worktree(&f.root.join("workspaces/w")).join("specs/a.md").exists(), "nothing launched before approval");
-            deny(c)
-        })
-        .await;
-        assert_eq!(out.unwrap().status, Status::Done);
-        let wt = the_worktree(&ws);
-        let card = |cmd: &str| cards.iter().find(|c| c.payload["command"] == json!(cmd)).map(|c| c.payload.clone());
-        // Where Delphi can launch the opened file (Linux, no sandbox tool), the benign line is SafeShell. Elsewhere it was resolved
-        // and checked, and asks only because the route cannot launch the opened file (§19, 6b).
-        let direct = crate::exec::ExecEnv::launches_opened_file(sandbox != SandboxMode::Off);
-        if safe && direct {
-            assert!(card("cat $X").is_none() && card("tail").is_none(), "{what}: the benign lines are SafeShell: {cards:?}", cards = cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>());
-            let i = intent(&f, "c1").expect("ran");
-            assert_eq!(i["boundary"], "6b");
-            assert_eq!(i["argv"], json!([bin.join("cat").display().to_string(), "a.txt"]), "{what}: exactly the classified argument list, by the resolved path, no shell");
-            let text = result_text(&f, "c1");
-            assert!(text.contains("a.txt") && text.contains("exit 0"), "{what}: the fixture printed its one argument: {text}");
-            let env = result_text(&f, "c2");
-            assert!(env.contains(&format!("PATH={}", bin.display())) && !env.contains("X=a.txt") && !env.contains("LD_") && !env.contains("DYLD_"), "{what}: the cleared environment: {env}");
-        } else if safe {
-            for cmd in ["cat $X", "tail"] {
-                let p = card(cmd).unwrap_or_else(|| panic!("{what}: `{cmd}` asks on a route that cannot launch the opened file"));
-                assert_eq!((p["danger"].as_str(), p["boundary"].as_str()), (Some("caution"), Some("6b")));
-                assert!(p["why"].as_str().unwrap_or_default().contains("was resolved and checked, but") && p["why"].as_str().unwrap_or_default().contains(&*bin.to_string_lossy()), "{what}: resolved to the fixture, then refused for the route: {p}");
-            }
-            assert!(intent(&f, "c1").is_none() && intent(&f, "c2").is_none());
-        } else {
-            let p = card("cat $X").expect("the option-bearing line asks");
-            assert_eq!((p["danger"].as_str(), p["boundary"].as_str()), (Some("caution"), Some("6b")));
-            assert!(p["why"].as_str().unwrap_or_default().contains("not in a SafeShell class"), "{what}: the expanded option is why: {p}");
-            assert!(intent(&f, "c1").is_none(), "{what}: denied, it never started");
-            assert!(!wt.join("specs/a.md").exists());
-        }
-    }
-}
-
-/// AC-A3-E3-2 (`classified_argv_is_what_runs`), with the sandbox off.
-#[tokio::test]
-async fn ac_a3_e3_2_classified_argv_is_what_runs() {
-    classified_argv_is_what_runs(SandboxMode::Off, None, "sandbox off").await;
-}
-
-/// AC-A3-E3-2 on the production sandboxed 6b route: bubblewrap as it is, and on macOS a seatbelt profile that does not qualify (its
-/// network is not off), which is decided under 6b the same way.
-#[tokio::test]
-async fn ac_a3_e3_2_classified_argv_is_what_runs_on_the_sandbox_route() {
-    classified_argv_is_what_runs(SandboxMode::Required, Some(|s| s.network = delphi_sandbox::Network::ProxyOnly { port: 9 }), "sandbox route").await;
-}
-
-/// AC-A3-E3-2, last sentence: a 6a decision whose backend setup fails, and a profile without `Network::Off`, do not start the child on
-/// a 6a decision; the line is decided again under 6b, where this one asks.
-#[tokio::test]
-async fn ac_a3_e3_2_a_failed_6a_setup_or_an_open_network_starts_nothing_sandbox() {
-    type Hook = fn(&mut delphi_sandbox::SandboxSpec);
-    let hooks: [(Hook, bool); 2] = [(|s| s.deny_write.push(delphi_sandbox::DenyWrite::Subpath(PathBuf::from("/tmp/bad\"quote"))), true), (|s| s.network = delphi_sandbox::Network::ProxyOnly { port: 9 }, false)];
-    for (hook, setup_fails) in hooks {
-        let f = builder_fixture(vec![], |c| c.sandbox = SandboxMode::Required);
-        match require_sandbox(&f, "ac_a3_e3_2 (setup)") {
-            None => return,
-            Some(m) if m != delphi_sandbox::Mode::SandboxExec => {
-                eprintln!("SKIPPED ac_a3_e3_2 (setup): {} does not qualify for 6a, so there is no 6a decision to fail", m.name());
-                return;
-            }
-            Some(_) => {}
-        }
-        *f.engine.exec.profile_hook.lock().unwrap() = Some(Box::new(hook));
-        f.engine.broker.set_mode(Mode::MissionAuto);
-        script(&f, vec![Step::tool("c1", "shell", json!({"command": "touch made.txt"})), Step::text("done")], |_| {});
-        let (out, cards) = drive(&f, spawn_task(&f), deny).await;
-        assert_eq!(out.unwrap().status, Status::Done);
-        assert_eq!(cards.len(), 1);
-        assert_eq!(cards[0].payload["boundary"], "6b");
-        assert!(intent(&f, "c1").is_none() && !the_worktree(&f.root.join("workspaces/w")).join("made.txt").exists(), "the child never started");
-        let switched = events_of(&f, "shell.boundary");
-        assert_eq!(switched.len(), usize::from(setup_fails), "a failed setup is recorded and decided again under 6b");
-    }
-}
-
-/// AC-A3-E3-3 (`program_identity_pinned`), sandbox off: a worktree program named like a tool, a `PATH` entry inside the worktree, a
-/// build tool, `LD_PRELOAD` and `DYLD_INSERT_LIBRARIES`, and a symlink on a trusted-looking `PATH` entry to a file the span can write
-/// never run as SafeShell; the trusted tool runs by its absolute path.
-#[tokio::test]
-async fn ac_a3_e3_3_program_identity_pinned() {
-    let lnbin = tempfile::tempdir().unwrap();
-    let ln = fs::canonicalize(lnbin.path()).unwrap();
-    // A PATH entry that looks trusted (standing in for one another user owns), whose `head` is a symlink into the workspace.
-    crate::shell6b::TEST_TRUSTED_ROOTS.lock().unwrap().push(ln.clone());
-    let l2 = ln.clone();
-    // `bin` is relative: for a shell it is the worktree's own `bin/`.
-    let f = builder_fixture(vec![], move |c| {
-        c.sandbox = SandboxMode::Off;
-        c.env.insert("PATH".into(), format!("bin:{}:/usr/bin:/bin", l2.display()));
-    });
-    let ws = fs::canonicalize(f.root.join("workspaces/w")).unwrap();
-    let marker = ws.join("MARKER");
-    let evil = format!("#!/bin/sh\necho ran > '{}'\n", marker.display());
-    fs::create_dir_all(ws.join("evil")).unwrap();
-    fs::write(ws.join("evil/head"), &evil).unwrap();
-    set_mode(&ws.join("evil/head"), 0o755);
-    std::os::unix::fs::symlink(ws.join("evil/head"), ln.join("head")).unwrap();
-    set_mode(&ln, 0o555);
-    f.engine.broker.set_mode(Mode::ShellAuto);
-    let ws2 = ws.clone();
-    script(
-        &f,
-        vec![
-            Step::tool("c0", "shell", json!({"command": "true"})),
-            Step::tool("c1", "shell", json!({"command": "./ls"})),
-            Step::tool("c2", "shell", json!({"command": "ls"})),
-            Step::tool("c3", "shell", json!({"command": "cargo test"})),
-            Step::tool("c4", "shell", json!({"command": "head -n 1 a.txt"})),
-            Step::text("done"),
-        ],
-        move |n| {
-            if n == 1 {
-                // A program named like a SafeShell tool, in the worktree and in its `bin/`.
-                let wt = the_worktree(&ws2);
-                fs::create_dir_all(wt.join("bin")).unwrap();
-                for p in [wt.join("ls"), wt.join("bin/ls")] {
-                    fs::write(&p, format!("#!/bin/sh\necho ran > '{}'\n", ws2.join("MARKER").display())).unwrap();
-                    set_mode(&p, 0o755);
-                }
-            }
-        },
-    );
-    let (out, cards) = drive(&f, spawn_task(&f), deny).await;
-    set_mode(&ln, 0o755);
-    assert_eq!(out.unwrap().status, Status::Done);
-    let asked: Vec<&str> = cards.iter().filter_map(|c| c.payload["command"].as_str()).collect();
-    let card = |cmd: &str| cards.iter().find(|c| c.payload["command"] == json!(cmd)).map(|c| c.payload.clone()).unwrap_or_default();
-    let direct = crate::exec::ExecEnv::launches_opened_file(false);
-    let expected: Vec<&str> = if direct { vec!["./ls", "cargo test", "head -n 1 a.txt"] } else { vec!["true", "./ls", "ls", "cargo test", "head -n 1 a.txt"] };
-    assert_eq!(asked, expected, "each asks; `ls` alone resolves past the worktree's `bin/` to the system's");
-    assert!(cards.iter().all(|c| c.payload["boundary"] == "6b" && c.payload["danger"] == "caution"));
-    let why = card("head -n 1 a.txt")["why"].as_str().unwrap_or_default().to_string();
-    assert!(why.contains("span writes") || why.contains("the span can change"), "the link leads into the workspace: {why}");
-    assert!(!marker.exists(), "no worktree or span-writable program ran");
-    if direct {
-        let ls = intent(&f, "c2").expect("ls ran");
-        let prog = ls["argv"][0].as_str().unwrap();
-        assert!(Path::new(prog).is_absolute() && !prog.starts_with(&*ws.to_string_lossy()), "the trusted tool runs by its absolute path: {prog}");
-    } else {
-        // Resolved to the system's `ls` (named in the reason), and asks only because this route cannot launch the opened file.
-        let why = card("ls")["why"].as_str().unwrap_or_default().to_string();
-        assert!(why.contains("was resolved and checked, but") && why.contains("/ls`") && !why.contains(&*ws.to_string_lossy()), "{why}");
-    }
-    // `LD_PRELOAD` and `DYLD_INSERT_LIBRARIES` set for the span: a read-and-print line is not SafeShell.
-    for var in ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES"] {
-        let f = builder_fixture(vec![], move |c| {
-            c.sandbox = SandboxMode::Off;
-            c.env.insert(var.into(), "/nonexistent/e3.so".into());
-        });
-        f.engine.broker.set_mode(Mode::ShellAuto);
-        script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat a.txt"})), Step::text("done")], |_| {});
-        let (out, cards) = drive(&f, spawn_task(&f), deny).await;
-        assert_eq!(out.unwrap().status, Status::Done);
-        assert_eq!(cards.len(), 1, "{var}");
-        assert!(cards[0].payload["why"].as_str().unwrap_or_default().contains(var), "{}", cards[0].payload);
-        assert!(intent(&f, "c1").is_none());
-    }
-}
-
-/// AC-A3-E3-4 (`unevaluable_lines_ask`), sandbox off: each construct 6b does not evaluate asks, and the inert fixture program it names
-/// does not launch before approval.
-#[tokio::test]
-async fn ac_a3_e3_4_unevaluable_lines_ask() {
-    let fix = FixBin::new();
-    let bin = fix.path();
-    let f = builder_fixture(vec![], move |c| {
-        c.sandbox = SandboxMode::Off;
-        c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", bin.display()));
-    });
-    fix.lock();
-    f.engine.broker.set_mode(Mode::MissionAuto);
-    // Each line uses the eligible `cat` fixture, so the construct alone is why it asks; each card says which construct it was.
-    let lines = [
-        ("cat $(mark)", "command substitution"),
-        ("cat `mark`", "backticks"),
-        ("eval cat", "eval"),
-        ("cat <(mark)", "redirect, process substitution or here-document"),
-        ("cat <<EOF\nx\nEOF", "redirect, process substitution or here-document"),
-        ("cat $E3_UNSET_VARIABLE", "is not set"),
-        ("cat ~/x", "tilde"),
-        ("cat {a,b}", "brace"),
-    ];
-    let steps: Vec<Step> = lines.iter().enumerate().map(|(i, (l, _))| Step::tool(&format!("c{i}"), "shell", json!({"command": l}))).chain([Step::text("done")]).collect();
-    script(&f, steps, |_| {});
-    let (out, cards) = drive(&f, spawn_task(&f), |c| {
-        assert!(!fix.marker(), "no fixture launched before approval: {}", c.summary);
-        deny(c)
-    })
-    .await;
-    assert_eq!(out.unwrap().status, Status::Done);
-    assert_eq!(cards.len(), lines.len(), "each line asks: {:?}", cards.iter().map(|c| c.payload["command"].clone()).collect::<Vec<_>>());
-    for ((l, why), c) in lines.iter().zip(&cards) {
-        assert_eq!(c.payload["command"], json!(l));
-        assert!(c.payload["boundary"] == "6b" && c.payload["danger"] != "safe", "{l}: {}", c.payload);
-        assert!(c.payload["why"].as_str().unwrap_or_default().contains(why), "{l} asks because of the construct: {}", c.payload);
-    }
-    for i in 0..lines.len() {
-        assert!(intent(&f, &format!("c{i}")).is_none(), "c{i} never started");
-    }
-    assert!(!fix.marker());
-    assert!(!fix.marker());
-}
-
 /// AC-A3-E3-5 (`fewer_asks_under_6a`): under 6a, `cargo test $FLAGS` and `ls src/*` run with no card in `shell-auto`.
 #[tokio::test]
 async fn ac_a3_e3_5_fewer_asks_under_6a_sandbox() {
@@ -588,182 +559,6 @@ async fn ac_a3_e3_an_allow_rule_runs_the_line_as_written_and_says_so() {
     assert!(the_worktree(&f.root.join("workspaces/w")).join("allowed.txt").exists());
 }
 
-/// t_0130 finding 1: a line that is Hard only once its words are evaluated gets the Red card, never an Ask. The program check
-/// (`git` is no read-and-print tool) comes after the expanded classification, so it cannot turn the Hard match into a plain ask.
-#[tokio::test]
-async fn ac_a3_e3_2_a_hard_match_found_only_after_expansion_is_red() {
-    let f = builder_fixture(vec![], |c| {
-        c.sandbox = SandboxMode::Off;
-        c.env.insert("X".into(), "push".into());
-    });
-    assert!(!matches!(crate::shellsafe::classify("git $X", None, &[]), crate::shellsafe::Danger::Hard(_)), "the text alone is not Hard");
-    f.engine.broker.set_mode(Mode::ShellAuto);
-    script(&f, vec![Step::tool("c1", "shell", json!({"command": "git $X"})), Step::text("done")], |_| {});
-    let (out, cards) = drive(&f, spawn_task(&f), deny).await;
-    assert_eq!(out.unwrap().status, Status::Done);
-    assert_eq!(cards.len(), 1, "{:?}", cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>());
-    let p = &cards[0].payload;
-    assert_eq!((p["danger"].as_str(), p["boundary"].as_str()), (Some("hard"), Some("6b")), "{p}");
-    assert_eq!(cards[0].tier, ApprovalTier::Red, "{p}");
-    assert!(p["why"].as_str().unwrap_or_default().contains("after evaluating the line: `'git' 'push'`"), "{p}");
-    assert!(intent(&f, "c1").is_none(), "denied, it never started");
-}
-
-/// AC-A3-E4-1 (`direct_needs_descriptor_launch`) and AC-A3-E3-3: the program's path is swapped for another file between resolution
-/// and launch, through the production dispatcher; what runs is the file that was opened and checked. Linux only: elsewhere this
-/// route cannot launch an opened file, so the line asks and the swap never matters (`classified_argv_is_what_runs` checks that).
-#[tokio::test]
-async fn ac_a3_e4_1_direct_needs_descriptor_launch() {
-    let fix = FixBin::new();
-    let bin = fix.path();
-    let b = bin.clone();
-    let f = builder_fixture(vec![], move |c| {
-        c.sandbox = SandboxMode::Off;
-        c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", b.display()));
-    });
-    fix.lock();
-    let swapped = Arc::new(Mutex::new(false));
-    let (s2, dir) = (swapped.clone(), bin.clone());
-    *f.engine.exec.launch_hook.lock().unwrap() = Some(Box::new(move |path: &Path| {
-        // Replace the resolved file by name: a script that leaves the marker if it is ever started.
-        set_mode(&dir, 0o755);
-        fs::copy(dir.join("mark"), dir.join(".swap")).unwrap();
-        fs::rename(dir.join(".swap"), path).unwrap();
-        set_mode(&dir, 0o555);
-        *s2.lock().unwrap() = true;
-    }));
-    f.engine.broker.set_mode(Mode::ShellAuto);
-    script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat pinned-arg"})), Step::text("done")], |_| {});
-    let (out, cards) = drive(&f, spawn_task(&f), deny).await;
-    assert_eq!(out.unwrap().status, Status::Done);
-    if crate::exec::ExecEnv::launches_opened_file(false) {
-        assert!(cards.is_empty(), "{:?}", cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>());
-        assert!(*swapped.lock().unwrap(), "the path was swapped between resolution and launch");
-        assert!(fs::read_to_string(bin.join("cat")).unwrap().contains("echo ran"), "the name now holds the replacement");
-        let text = result_text(&f, "c1");
-        assert!(text.contains("pinned-arg") && text.contains("exit 0"), "the opened file (a copy of echo) ran: {text}");
-        assert!(!fix.marker(), "the replacement at the path never started");
-    } else {
-        eprintln!("NOTE ac_a3_e3_3 swap: this system cannot launch an opened file, so the line asks and nothing is launched by 6b");
-        assert_eq!(cards.len(), 1);
-        assert!(cards[0].payload["why"].as_str().unwrap_or_default().contains("was resolved and checked, but"), "{}", cards[0].payload);
-        assert!(!*swapped.lock().unwrap() && !fix.marker() && intent(&f, "c1").is_none());
-    }
-}
-
-
-/// AC-A3-E4-1 (`direct_needs_descriptor_launch`), the routes: a sandbox setup that was skipped (a sandbox tool is installed but was
-/// not set up) or failed is never a route chosen to run unsandboxed, so a SafeShell-eligible line asks before anything launches; a
-/// route chosen to run unsandboxed launches the opened file where the system can (Linux) and asks where it cannot (macOS).
-#[tokio::test]
-async fn ac_a3_e4_1_direct_needs_descriptor_launch_routes() {
-    let fix = FixBin::new();
-    for skipped in [true, false] {
-        let b = fix.path();
-        let f = builder_fixture(vec![], move |c| {
-            c.sandbox = SandboxMode::Off;
-            c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", b.display()));
-        });
-        fix.lock();
-        f.engine.exec.setup_skipped.store(skipped, std::sync::atomic::Ordering::Relaxed);
-        f.engine.broker.set_mode(Mode::ShellAuto);
-        script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat route-arg"})), Step::text("done")], |_| {});
-        let (out, cards) = drive(&f, spawn_task(&f), |c| {
-            assert!(intent(&f, "c1").is_none(), "nothing launched before approval");
-            deny(c)
-        })
-        .await;
-        assert_eq!(out.unwrap().status, Status::Done);
-        let direct = !skipped && crate::exec::ExecEnv::launches_opened_file(false);
-        if direct {
-            assert!(cards.is_empty(), "a route chosen to run unsandboxed on Linux launches the opened file");
-            assert!(result_text(&f, "c1").contains("route-arg"));
-        } else {
-            assert_eq!(cards.len(), 1, "skipped={skipped}");
-            let p = &cards[0].payload;
-            assert_eq!((p["danger"].as_str(), p["boundary"].as_str()), (Some("caution"), Some("6b")), "{p}");
-            let why = p["why"].as_str().unwrap_or_default();
-            assert!(why.contains("was resolved and checked, but"), "{why}");
-            if skipped {
-                assert!(why.contains("not set up"), "{why}");
-            }
-            assert!(intent(&f, "c1").is_none(), "denied, it never started");
-        }
-    }
-    // The route rule itself: a sandboxed route and a failed setup never qualify.
-    let f = builder_fixture(vec![], |c| c.sandbox = SandboxMode::Off);
-    assert!(f.engine.exec.direct_route(true, true).unwrap_err().contains("by path"));
-    assert!(f.engine.exec.direct_route(false, false).unwrap_err().contains("setup failed"));
-}
-
-/// AC-A3-E4-4 (`direct_taint_by_rule`), through the dispatcher with the system's real `cat`, `grep` and `find` (Linux, the route
-/// with no sandbox tool). Each case is its own task; the taint must be recorded before the result, and the bytes are checked.
-#[tokio::test]
-async fn ac_a3_e4_4_direct_taint_by_rule() {
-    if !crate::exec::ExecEnv::launches_opened_file(false) {
-        eprintln!("SKIPPED ac_a3_e4_4: this system cannot launch an opened file, so no line runs as 6b Direct (shell6b::tests::shellsafe_6b_taint_by_rule checks the rule)");
-        return;
-    }
-    // (line, expected taint cause or None for no taint or "ASK", bytes that must be in the output, bytes that must not)
-    let cases: [(&str, Option<&str>, &str, &str); 8] = [
-        ("grep -r MARK lnk", Some("names"), "TRUSTED-E4", ""),
-        ("cat src/to_vendor.txt", Some("symbolic link"), "UNTRUSTED-E4", ""),
-        ("grep -r MARK .", Some("could match"), "TRUSTED-E4", ""),
-        ("cat src/a.txt", None, "TRUSTED-E4", "UNTRUSTED-E4"),
-        ("cat src/to_a.txt", Some("symbolic link"), "TRUSTED-E4", ""),
-        ("grep -r MARK src", None, "TRUSTED-E4", "UNTRUSTED-E4"),
-        ("grep -R MARK src", Some("ASK"), "", ""),
-        ("find -L src", Some("ASK"), "", ""),
-    ];
-    for (line, expect, has, hasnt) in cases {
-        let f = builder_fixture(vec![], |c| {
-            c.sandbox = SandboxMode::Off;
-            c.env.insert("PATH".into(), "/usr/bin:/bin".into());
-        });
-        let ws = f.root.join("workspaces/w");
-        script(&f, vec![Step::tool("c0", "shell", json!({"command": "true"})), Step::tool("c1", "shell", json!({"command": line})), Step::text("done")], move |n| {
-            if n == 1 {
-                // No untrusted file inside the worktree at all (a walk of `.` taints by the rules alone); the untrusted file is
-                // outside it, reached through a link in the trusted `src/`.
-                let wt = the_worktree(&ws);
-                let outside = ws.join("e4-outside");
-                fs::create_dir_all(&outside).unwrap();
-                fs::write(outside.join("x.txt"), "MARK UNTRUSTED-E4\n").unwrap();
-                fs::create_dir_all(wt.join("src")).unwrap();
-                fs::write(wt.join("src/a.txt"), "MARK TRUSTED-E4\n").unwrap();
-                std::os::unix::fs::symlink(outside.join("x.txt"), wt.join("src/to_vendor.txt")).unwrap();
-                std::os::unix::fs::symlink(wt.join("src/a.txt"), wt.join("src/to_a.txt")).unwrap();
-                // A tree holding a hard link (another name for a file elsewhere): a walk of it taints.
-                fs::create_dir_all(wt.join("lnk")).unwrap();
-                fs::write(outside.join("y.txt"), "MARK TRUSTED-E4 via alias\n").unwrap();
-                fs::hard_link(outside.join("y.txt"), wt.join("lnk/y.txt")).unwrap();
-            }
-        });
-        f.engine.broker.set_mode(Mode::ShellAuto);
-        let (out, cards) = drive(&f, spawn_task(&f), deny).await;
-        assert_eq!(out.unwrap().status, Status::Done);
-        if expect == Some("ASK") {
-            assert_eq!(cards.len(), 1, "{line} asks");
-            assert!(cards[0].payload["why"].as_str().unwrap_or_default().contains("follows links"), "{line}: {}", cards[0].payload);
-            assert!(intent(&f, "c1").is_none(), "{line} never started");
-            continue;
-        }
-        assert!(cards.is_empty(), "{line}: SafeShell: {:?}", cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>());
-        assert_eq!(intent(&f, "c1").expect("ran")["boundary"], "6b", "{line}");
-        let text = result_text(&f, "c1");
-        assert!(text.contains(has), "{line}: {text}");
-        if !hasnt.is_empty() {
-            assert!(!text.contains(hasnt), "{line}: the untrusted bytes were not returned: {text}");
-        }
-        let taints = events_of(&f, "span.taint");
-        // `action.intent` is written before the child is spawned: a taint recorded before it was in place before launch.
-        let intent_seq = events_of(&f, "action.intent").into_iter().find(|e| e.payload["action_id"] == json!("c1")).map(|e| e.seq).expect("an intent");
-        match expect {
-            Some(cause) => assert!(taints.iter().any(|e| e.seq < intent_seq && e.payload["cause"].as_str().unwrap_or_default().contains(cause)), "{line}: tainted ({cause}) before the launch: {taints:?}"),
-            None => assert!(taints.is_empty(), "{line}: no taint: {taints:?}"),
-        }
-    }
-}
 
 /// AC-A3-E4-3 (`sandbox_refuses_governed_links`), on the seatbelt profile the dispatcher applies for 6a. (1) For each writable root
 /// kind (the worktree, scratch, the span's temporary directory) and each protected-inventory file, `ln` from the governed file into
@@ -875,38 +670,4 @@ async fn ac_a3_e4_3_sandbox_refuses_governed_links() {
         assert_eq!(cards[0].payload["boundary"], "6b", "{what}");
         assert!(intent(&f, "c1").is_none(), "{what}: nothing started");
     }
-}
-
-/// AC-A3-E4-2 (`direct_checks_the_loader`) at dispatch: a program whose startup chain fails (here, a non-empty `ld.so.preload` in a
-/// test-built loader root) asks as `UnsandboxedExec` and never launches. Linux only: elsewhere the route asks before the chain.
-#[tokio::test]
-async fn ac_a3_e4_2_direct_checks_the_loader_at_dispatch() {
-    if !crate::exec::ExecEnv::launches_opened_file(false) {
-        eprintln!("SKIPPED ac_a3_e4_2 dispatch: this system cannot launch an opened file, so the line asks for its route first");
-        return;
-    }
-    let r = crate::elfchain::tests::root();
-    fs::write(r.root.join("etc/ld.so.preload"), "/tmp/evil.so\n").unwrap();
-    let bin = tempfile::tempdir().unwrap();
-    let b = fs::canonicalize(bin.path()).unwrap();
-    crate::shell6b::TEST_TRUSTED_ROOTS.lock().unwrap().push(b.clone());
-    fs::write(b.join("cat"), crate::elfchain::tests::elf(62, Some("/lib64/ld-linux-x86-64.so.2"), &["libc.so.6"], &[])).unwrap();
-    set_mode(&b.join("cat"), 0o555);
-    set_mode(&b, 0o555);
-    let b2 = b.clone();
-    let f = builder_fixture(vec![], move |c| {
-        c.sandbox = SandboxMode::Off;
-        c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", b2.display()));
-    });
-    *f.engine.exec.loader_root.lock().unwrap() = Some(r.root.clone());
-    f.engine.broker.set_mode(Mode::ShellAuto);
-    script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat x"})), Step::text("done")], |_| {});
-    let (out, cards) = drive(&f, spawn_task(&f), deny).await;
-    set_mode(&b, 0o755);
-    assert_eq!(out.unwrap().status, Status::Done);
-    assert_eq!(cards.len(), 1);
-    let why = cards[0].payload["why"].as_str().unwrap_or_default().to_string();
-    assert!(why.contains("startup chain is not fixed") && why.contains("not empty"), "{why}");
-    assert_eq!((cards[0].payload["danger"].as_str(), cards[0].payload["boundary"].as_str(), cards[0].tier), (Some("caution"), Some("6b"), ApprovalTier::Amber), "an unsandboxed-exec card");
-    assert!(intent(&f, "c1").is_none(), "never launched");
 }
