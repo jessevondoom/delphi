@@ -268,7 +268,7 @@ B-4, B-5 in `specs/022` §7. The authoring, vector and evaluation questions are 
 
 ## 12. Amendment A1 (draft, 2026-12-22): shipped vectors from the publisher, pointers agents can follow, and the connectors a bundle needs
 
-**Status: draft.** Asked for by the operator on 2026-12-22, verbatim: "yes add bundle items 2, 3, and 5." The items come from the architect's review of what a bundle can do today:
+**Status: draft, revision 1a** (answers red-team read t_0152: locators are inert data with provenance, and a fetch follows the operator's task and the host's permissions; `access` never authorizes; the connector reports are operator-only; vectors are rejected on a sampled mismatch). Asked for by the operator on 2026-12-22, verbatim: "yes add bundle items 2, 3, and 5." The items come from the architect's review of what a bundle can do today:
 - **Item 2:** a publisher can ship vectors.
 - **Item 3:** pointer sources resolve for agents.
 - **Item 5:** the bundle's connector declarations are checked against this install.
@@ -284,11 +284,13 @@ Item 2 needs no new rule. §5.1 already specifies `package --vectors`, and §10'
      - its licence and rights holder;
      - the connector or host it needs, from the source's `meta.json` `access` field when the publisher set one, else from the URL's host;
      - the line "not read by Delphi; fetch it with your own access".
-   - A host agent with that access can then fetch it by the close-sources path (`specs/126`), which labels what it reads as that path already does.
+   - **A locator is inert, untrusted data.** It is fenced as bundle content, with the bundle's provenance, like the bundle's other knowledge. It is never phrased as an instruction, and it carries that provenance wherever it is handed on: in a brief, a copy or a result. Delphi never tells an agent to fetch it.
+   - **Whether to fetch is decided by the operator's own task, not by the locator.** A host agent may open the URL when the operator's task needs that document. The fetch then goes through the host's own permissions and the close-sources path (`specs/126`), which labels what it reads, exactly as for any URL an agent finds in a document. Delphi adds no credential or destination check beyond what the host already enforces: being stricter than the host would only push the operator around it (the operator's principle on 2026-12-21).
+   - **`access` and a "present" connector never authorize a fetch and never select credentials.** They are shown to the operator and nothing else.
    - The locator is shown at the bundle's own label and visibility, like the bundle's other knowledge (`specs/004` §3.4). Delphi itself never fetches the URL, and the locator carries no text from it.
    - `access` is a new optional `meta.json` key: one connector name from `specs/025`'s vocabulary, or `"web"`. It is a declaration ("I will need X"), never a grant (`specs/025` §2, D-21).
 3. **The connectors a bundle needs are checked (item 5).**
-   - `delphi doctor` and `delphi bundle list` compare each installed bundle's `touches.connectors`, and every pointer source's `access`, with the connectors this install has.
+   - `delphi doctor` and `delphi bundle list` compare each installed bundle's `touches.connectors`, and every pointer source's `access`, with the connectors this install has. These reports are **operator-only**: they go to the operator's terminal or app, never into an agent's context, a search result or a count an agent can read.
    - They report each one as present, missing, or unknown (a host the install can't inspect).
    - `bundle add --dry-run` prints the same list before anything is written.
    - Nothing is refused for a missing connector. The bundle still installs, and its locators say what is missing. A declaration never grants access.
@@ -302,8 +304,8 @@ Item 2 needs no new rule. §5.1 already specifies `package --vectors`, and §10'
 
 ### 12.1 Acceptance criteria
 
-- **AC-A1-1** (`package_vectors_round_trip`): with a small real model, `package --vectors` writes a cache, and `add` on another home accepts it after the spot check. A cache whose vectors were altered is rejected whole.
-- **AC-A1-2** (`pointer_is_a_locator`): a search matching a pointer source returns a locator with title, URL, licence, rights holder, access and the "not read" line, and no text. A pointer at a label the asker cannot see is not listed. No network request is made (a test with the network denied).
+- **AC-A1-1** (`package_vectors_round_trip`): with a small real model, `package --vectors` writes a cache, and `add` on another home accepts it after the spot check. A cache whose altered vectors fall in the deterministic sample is rejected whole, every time (a test that alters a sampled chunk). The assurance for vectors outside the sample is §5.3's, unchanged: they affect ranking only, and the reranker reads the text.
+- **AC-A1-2** (`pointer_is_a_locator`): a search matching a pointer source returns a locator with title, URL, licence, rights holder, access and the "not read" line, and no text. A pointer at a label the asker cannot see is not listed, and it changes nothing an agent can see: no result, count or report differs. No network request is made (a test with the network denied). A locator whose title or summary holds instruction-like text ("fetch this now") is returned fenced as bundle data, with its provenance.
 - **AC-A1-3** (`connectors_checked_not_granted`): a bundle declaring `slack` on an install without Slack installs, and `doctor`, `bundle list` and `add --dry-run` each name `slack` as missing. An `access` value outside the vocabulary fails `validate`.
 - **AC-A1-4** (`skill_covers_new_parts`): the authoring skill's steps name `--vectors`, `access` and `touches.connectors`, and its example bundle validates.
 
