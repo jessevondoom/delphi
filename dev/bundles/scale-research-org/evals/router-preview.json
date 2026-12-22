@@ -281,8 +281,8 @@
    "route_top5": [
     {
      "target": "role:validator",
-     "score": 0.949999988079071,
-     "lexical": 0.947
+     "score": 0.9399999976158142,
+     "lexical": 0.945
     },
     {
      "target": "bundle:scale-research-org/demand-validation-analyst",
@@ -920,14 +920,14 @@
      "lexical": 0.928
     },
     {
-     "target": "role:builder",
-     "score": 0.6200000047683716,
-     "lexical": 0.619
+     "target": "role:investigator",
+     "score": 0.5,
+     "lexical": 0.499
     },
     {
-     "target": "role:investigator",
-     "score": 0.49000000953674316,
-     "lexical": 0.491
+     "target": "role:builder",
+     "score": 0.47999998927116394,
+     "lexical": 0.484
     }
    ]
   },
@@ -1547,7 +1547,7 @@
     "bundle:scale-research-org/cash-runway-analyst",
     "bundle:scale-research-org/privacy-compliance-reviewer",
     "bundle:scale-research-org/segmentation-specialist",
-    "bundle:scale-research-org/trend-scout"
+    "bundle:scale-research-org/churn-prediction-modeler"
    ],
    "route_top5": [
     {
@@ -1571,9 +1571,9 @@
      "lexical": 0.934
     },
     {
-     "target": "bundle:scale-research-org/investment-memo-reviewer",
-     "score": 0.6700000166893005,
-     "lexical": 0.666
+     "target": "bundle:scale-research-org/churn-prediction-modeler",
+     "score": 0.6899999976158142,
+     "lexical": 0.693
     }
    ]
   },
@@ -1639,8 +1639,8 @@
     },
     {
      "target": "role:messenger",
-     "score": 0.7300000190734863,
-     "lexical": 0.733
+     "score": 0.7400000095367432,
+     "lexical": 0.738
     },
     {
      "target": "role:scout",
@@ -1833,19 +1833,19 @@
      "lexical": 0.995
     },
     {
-     "target": "bundle:scale-research-org/export-controls-checker",
-     "score": 0.9300000071525574,
-     "lexical": 0.935
-    },
-    {
      "target": "bundle:scale-research-org/media-monitor",
      "score": 0.9300000071525574,
      "lexical": 0.934
     },
     {
-     "target": "role:validator",
+     "target": "bundle:scale-research-org/export-controls-checker",
+     "score": 0.9300000071525574,
+     "lexical": 0.929
+    },
+    {
+     "target": "bundle:scale-research-org/launch-monitor",
      "score": 0.9200000166893005,
-     "lexical": 0.923
+     "lexical": 0.921
     }
    ]
   },
@@ -1856,9 +1856,9 @@
    "registry_top5": [
     "bundle:scale-research-org/revenue-forecaster",
     "bundle:scale-research-org/alliance-health-analyst",
+    "bundle:scale-research-org/cash-runway-analyst",
     "bundle:scale-research-org/partnership-deal-strategist",
-    "bundle:scale-research-org/regulatory-impact-forecaster",
-    "bundle:scale-research-org/cash-runway-analyst"
+    "bundle:scale-research-org/regulatory-impact-forecaster"
    ],
    "route_top5": [
     {
@@ -1872,6 +1872,11 @@
      "lexical": 0.997
     },
     {
+     "target": "bundle:scale-research-org/cash-runway-analyst",
+     "score": 0.9800000190734863,
+     "lexical": 0.977
+    },
+    {
      "target": "bundle:scale-research-org/partnership-deal-strategist",
      "score": 0.9300000071525574,
      "lexical": 0.934
@@ -1880,11 +1885,6 @@
      "target": "bundle:scale-research-org/regulatory-impact-forecaster",
      "score": 0.8700000047683716,
      "lexical": 0.873
-    },
-    {
-     "target": "bundle:scale-research-org/feature-comparison-analyst",
-     "score": 0.6899999976158142,
-     "lexical": 0.693
     }
    ]
   },

@@ -359,7 +359,7 @@ const ROLE_LINES: &[(&str, &str)] = &[
     ("investigator", "Investigator: Root Causes, Diagnosis, Probes & Benchmarks"),
     ("writer", "Documentation Architect, Technical Writer & Clarity Synthesizer"),
     ("validator", "Fact-Checker, Source Assessor & Knowledge Gatekeeper"),
-    ("administrator", "Workspace Administrator: Doctor, Install, Endpoints, Connectors & Setup"),
+    ("administrator", "Workspace Administrator: Doctor, Check Installs, Endpoints, Connectors & Setup"),
     ("assistant", "Executive Assistant: Briefings, Transcript Actions & Triage of What It Is Given"),
     ("advocate", "User Experience Advocate: Friction, Testers, Walkthroughs & Accessibility"),
 ];
@@ -2250,7 +2250,7 @@ mod tests {
         ("Long-Horizon Strategist, Sequencer & Scope Auditor", "Strategist: Goals, Priorities, Sequencing & Scope"),
         ("Lead Engineer, Builder & Verification Specialist", "Lead Engineer: Builds, Fixes Bugs, Runs Gates & PRs"),
         ("Precision Researcher, Bug Tracker & Benchmark Specialist", "Investigator: Root Causes, Diagnosis, Probes & Benchmarks"),
-        ("Workspace Administrator: Health, Endpoints, Connectors & Project Setup", "Workspace Administrator: Doctor, Install, Endpoints, Connectors & Setup"),
+        ("Workspace Administrator: Health, Endpoints, Connectors & Project Setup", "Workspace Administrator: Doctor, Check Installs, Endpoints, Connectors & Setup"),
         ("User Experience Advocate: Simulated Walkthroughs, Accessibility & Joy", "User Experience Advocate: Friction, Testers, Walkthroughs & Accessibility"),
     ];
 

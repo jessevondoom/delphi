@@ -179,6 +179,17 @@ fn ac_6_not_for_lowers_a_candidate_and_never_raises_one() {
     assert!(after < before, "{} -> {}", before, after);
 }
 
+/// `specs/041` S4: a multi-word `not_for` applies only as a phrase, its words next to each other and in order.
+#[test]
+fn a_multi_word_not_for_applies_only_as_a_phrase() {
+    let mut es = entries();
+    es.iter_mut().find(|e| e.agent == "lit-reviewer").unwrap().not_for = vec!["list-price".into()];
+    let penalty = |text: &str| rank(&es, &Query { text, limit: 5, ..Default::default() }, None).iter().find(|c| c.entry.agent == "lit-reviewer").map(|c| c.penalty);
+    assert_eq!(penalty("survey papers on the list price of journals"), Some(0.3));
+    assert_eq!(penalty("survey papers on price, then list them"), Some(0.0), "both words, not as the phrase");
+    assert_eq!(penalty("survey papers on the price of journals"), Some(0.0), "one word of the phrase");
+}
+
 #[test]
 fn filters_narrow_by_domain_and_role() {
     let es = entries();

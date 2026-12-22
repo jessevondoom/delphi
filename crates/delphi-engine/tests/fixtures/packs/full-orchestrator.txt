@@ -1,5 +1,5 @@
 # Delphi agent pack: orchestrator
-- pack_hash: c331b9e03698f33f630b60051266f0ea
+- pack_hash: 403dbc1d71ba9ef36e74c2e094f50edb
 - delphi_version: {version}
 - locus: either
 - search_use: explore (the default `use` of search_kb and kb_retrieve while this role is adopted; a call's own `use` wins)
@@ -133,13 +133,13 @@ Every role's tools include: get_agent, get_skill, list_roles, list_skills, specs
 set1 = request_research, research_status, research_result, record_research, capture_source, propose_kb_entry, propose_note, record_session_summary.
 Host mode (most hosts; then exceptions): ro = read-only, enforced by the host; ro-advice = read-only by instruction; notes-advice = native Write stays, notes by instruction; inherits = session tools; none = no worker file.
 role | name | purpose | may write | shell | tools beyond those | host mode | tier | counterweight | dispatch when | needs a card
-administrator | Hades | Workspace Administrator: Doctor, Install, Endpoints, Connectors &amp; Setup | missions/**/roadmap.md, missions/**/councils/** | no | - | ro; codex: ro-advice | workhorse | - | Health, keys, connect | no, read-only plan
+administrator | Hades | Workspace Administrator: Doctor, Check Installs, Endpoints, Connectors &amp; Setup | missions/**/roadmap.md, missions/**/councils/** | no | - | ro; codex: ro-advice | workhorse | - | Health, keys, connect | no, read-only plan
 advocate | Prometheus | User Experience Advocate: Friction, Testers, Walkthroughs &amp; Accessibility | missions/**/ux-audit.md, missions/**/personas.md | no | - | ro; codex: ro-advice | workhorse | - | Walk a feature as a user | no, read-only plan
 architect | Daedalus | Systems Architect, Creative Designer &amp; Spec Author | specs/**, missions/**/specs/**, missions/**/research/** | no | - | ro; codex: ro-advice | frontier | - | Design a spec or contract | no, read-only plan
 assistant | Ganymede | Executive Assistant: Briefings, Transcript Actions &amp; Triage of What It Is Given | missions/**/briefings.md, missions/**/digest.md | no | - | ro; codex: ro-advice | fast | - | Briefings, transcripts, triage | no, read-only plan
-builder | Hephaestus | Lead Engineer: Builds, Fixes Bugs, Runs Gates &amp; PRs | @worktree/**, skills/custom/**/scripts/** | yes | - | inherits | workhorse | - | Build approved work, fix bugs | depends on the plan; see the card
+builder | Hephaestus | Lead Engineer: Builds, Fixes Bugs, Runs Gates &amp; PRs | @worktree/**, skills/custom/**/scripts/** | yes | - | inherits | workhorse | - | Build or fix against an approved spec | depends on the plan; see the card
 investigator | Artemis | Investigator: Root Causes, Diagnosis, Probes &amp; Benchmarks | missions/**/research/** | yes | set1 | inherits | workhorse | - | Diagnose, probe, bisect | no, read-only plan
-orchestrator | Athena | Lead Orchestrator, Coach, Council Arbiter &amp; Model Scaler | missions/**, context/index.md, context/domains/** | no | route, session_brief | ro; codex: ro-advice | frontier | - | Coordinate threads, delegate | no, read-only plan
+orchestrator | Athena | Lead Orchestrator, Coach, Council Arbiter &amp; Model Scaler | missions/**, context/index.md, context/domains/** | no | route, session_brief | ro; codex: ro-advice | frontier | - | Coordinate, delegate | no, read-only plan
 red-team | Ares | Red Team: Attacks Plans, PRs &amp; Findings; Threat &amp; Security Audits | missions/**/councils/**, missions/**/threat-models/** | no | request_research, research_status, research_result, propose_kb_entry, record_session_summary | ro; codex: ro-advice | frontier | - | Attack or challenge a plan or PR | no, read-only plan
 scout | Argos | Broad Discovery, Repository Cartographer &amp; Literature Scout | missions/**/research/**, context/domains/** | no | set1 | ro; claude-code: notes-advice; codex: ro-advice | fast | - | Research or map a repo | no, read-only plan
 strategist | Odysseus | Strategist: Goals, Priorities, Sequencing &amp; Scope | missions/**/roadmap.md, missions/**/councils/**, missions/**/strategy/** | no | request_research, research_status, research_result | ro; codex: ro-advice | frontier | - | Prioritize, audit scope | no, read-only plan

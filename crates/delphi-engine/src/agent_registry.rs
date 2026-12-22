@@ -192,11 +192,17 @@ fn length_factor(len: usize, avg: f32) -> f32 {
     (1.0 - LENGTH_B + LENGTH_B * len as f32 / avg.max(1.0)).max(1.0)
 }
 
-/// Whether a `not_for` entry applies to the query: every word of it is in the query, so `list-price` lowers an agent for a task
-/// about the list price and not for every task that says `price`.
-fn not_for_hits(entry: &str, qt: &[String]) -> bool {
+/// The query's words in order, filler left out and each stemmed as [`tokens`] does, repeats kept: what a phrase is matched against.
+fn token_seq(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 2 && !STOP.contains(w)).map(stem).collect()
+}
+
+/// Whether a `not_for` entry applies to the query: its words appear in the query as a phrase, next to each other and in order (filler
+/// between them aside), so `list-price` lowers an agent for a task about the list price and not for every task that says `price`,
+/// nor for one that says `list` in one clause and `price` in another.
+fn not_for_hits(entry: &str, seq: &[String]) -> bool {
     let t = tokens(entry);
-    !t.is_empty() && t.iter().all(|x| qt.contains(x))
+    !t.is_empty() && seq.windows(t.len()).any(|w| w == t.as_slice())
 }
 
 /// One ranked candidate with the parts of its score (`delphi route` prints them).
@@ -230,6 +236,7 @@ pub fn rank(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>) -> Vec<
 /// target name decide (spec 098 §8: the lexical score, then the role order in the roster, then the target name).
 pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, tie: &dyn Fn(&RegEntry) -> usize) -> Vec<Candidate> {
     let qt = tokens(q.text);
+    let seq = token_seq(q.text);
     let pool: Vec<&RegEntry> = entries
         .iter()
         .filter(|e| q.domain.is_none_or(|d| e.domain == d || e.domain.rsplit('/').next() == Some(d)))
@@ -266,7 +273,7 @@ pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, ti
                 }
                 _ => None,
             };
-            let hits = e.not_for.iter().filter(|t| not_for_hits(t, &qt)).count();
+            let hits = e.not_for.iter().filter(|t| not_for_hits(t, &seq)).count();
             let penalty = (PENALTY * hits as f32).min(2.0 * PENALTY);
             let base = vector.map_or(lexical, |v| 0.5 * lexical + 0.5 * v);
             Candidate { entry: (*e).clone(), lexical, vector, penalty, score: (base - penalty).max(0.0) }

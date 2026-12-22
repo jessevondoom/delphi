@@ -713,9 +713,9 @@ pub(crate) mod tests {
     // summaries: 20 of 40 name a role. The one case that moved, "is the claim that the library is thread safe actually true"
     // (labeled validator), named the builder on main (0.58, a wrong role) and now falls below the adopt bar to the orchestrator alone.
     // Counted again for `specs/041` S4 (dispatch_when and role lines read, skill names weighed less, length-normalised, new role
-    // lines): 15 of 40 name a role (20 before). Scores of long roles are lower, so fewer reach the adopt bar; adopt precision on this
+    // lines): 16 of 40 name a role (20 before). Scores of long roles are lower, so fewer reach the adopt bar; adopt precision on this
     // set still meets its bar (`adopt_meets_the_precision_bar_…`).
-    const BRIEFING_COUNTS: &str = "40 cases: {\"council_open\": 1, \"get_agent\": 15, \"request_help\": 1, \"roster: 1 role(s)\": 15, \"roster: orchestrator alone\": 25}";
+    const BRIEFING_COUNTS: &str = "40 cases: {\"council_open\": 1, \"get_agent\": 16, \"request_help\": 1, \"roster: 1 role(s)\": 16, \"roster: orchestrator alone\": 24}";
 
     fn q(text: &str) -> Query<'_> {
         Query { text, domain: None, role: None, limit: 3 }
@@ -1263,7 +1263,7 @@ pub(crate) mod tests {
     }
 
     /// `specs/041` S4: recall@3 of the full pipeline on the tune split of the operator's real tasks (`real_tune.json`, label only)
-    /// holds at the value S4 reached, less 0.03. Measured 0.667 at S4 (0.547 before it); the floor is 0.63.
+    /// holds at the value S4 reached, less 0.03. Measured 0.667 at S4's first cut and 0.653 after its wording pass (0.547 before S4); the floor stays 0.63.
     #[test]
     fn recall_at_three_on_the_real_tune_split_holds() {
         let v: Value = serde_json::from_str(include_str!("../tests/fixtures/route/real_tune.json")).unwrap();
@@ -1366,5 +1366,43 @@ pub(crate) mod tests {
             let raw: f32 = hits.iter().map(|(_, w, i)| w * i).sum::<f32>() / norm;
             println!("{target} raw {raw:.2} norm {norm:.2} {:?}", hits.iter().map(|(t, w, i)| format!("{t}:{w}x{i:.2}")).collect::<Vec<_>>());
         }
+    }
+
+    /// `specs/041` S4: end-to-end and rank-only recall, and adopt coverage, on a split of the reviewed labels (a file outside the
+    /// repository): `DELPHI_ROUTE_LABELS=<file> DELPHI_ROUTE_SPLIT=<split> cargo test -p delphi-engine --lib s4_split_measure -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement over a file outside the repository"]
+    fn s4_split_measure() {
+        let path = std::env::var("DELPHI_ROUTE_LABELS").expect("DELPHI_ROUTE_LABELS");
+        let split = std::env::var("DELPHI_ROUTE_SPLIT").expect("DELPHI_ROUTE_SPLIT");
+        let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let roles = real_roles();
+        let (mut n, mut e2e, mut rank, mut adopted, mut adopted_ok) = (0usize, [0usize; 3], [0usize; 3], 0usize, 0usize);
+        for r in all.iter().filter(|r| r["split"] == split.as_str()) {
+            let task = r["task"].as_str().unwrap();
+            let label = r["label"].as_str().unwrap();
+            let also: Vec<&str> = r["also_ok"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+            n += 1;
+            let ranked = route(&[], &roles, &Query { text: task, domain: None, role: None, limit: 5 }, DEFAULT_ADOPT_THRESHOLD, None);
+            let mut full = ranked.clone();
+            name_roles(&mut full, &roles, &named_in(task, &roles, None), task, None);
+            for (hits, rr) in [(&mut e2e, &full), (&mut rank, &ranked)] {
+                let got: Vec<&str> = rr.candidates.iter().map(|c| c.role.as_str()).collect();
+                let ok = |g: &&str| *g == label || also.contains(g);
+                hits[0] += usize::from(got.first() == Some(&label));
+                hits[1] += usize::from(got.iter().take(3).any(ok));
+                hits[2] += usize::from(got.iter().take(5).any(ok));
+            }
+            if let Some(c) = full.candidates.first().filter(|c| c.adopt) {
+                adopted += 1;
+                adopted_ok += usize::from(c.role == label);
+            }
+        }
+        let f = |x: usize| x as f64 / n as f64;
+        let precision = if adopted == 0 { 1.0 } else { adopted_ok as f64 / adopted as f64 };
+        println!(
+            "S4MEASURE split {split} n {n} | end-to-end @1 {:.3} @3 {:.3} @5 {:.3} | rank-only @1 {:.3} @3 {:.3} @5 {:.3} | adopt coverage {:.3} ({adopted}) precision {precision:.3}",
+            f(e2e[0]), f(e2e[1]), f(e2e[2]), f(rank[0]), f(rank[1]), f(rank[2]), f(adopted)
+        );
     }
 }
