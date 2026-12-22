@@ -159,12 +159,18 @@ fn glob(word: &[Ch], cwd: &Path) -> Result<Vec<String>, String> {
     if segs.iter().any(|s| s.is_empty() || s.iter().map(|c| c.c).collect::<String>() == "..") {
         return Err(format!("`{shown}` is a glob this reader does not evaluate"));
     }
+    // A directory the glob walks through must stay inside the worktree, through every symlink.
+    let top = std::fs::canonicalize(cwd).map_err(|e| e.to_string())?;
+    let inside = |rel: &str| std::fs::canonicalize(cwd.join(rel)).is_ok_and(|r| r.starts_with(&top));
     let mut found: Vec<String> = vec![String::new()];
     for (n, seg) in segs.iter().enumerate() {
         let last = n + 1 == segs.len();
         let pattern = seg.iter().any(|c| c.active && matches!(c.c, '*' | '?' | '['));
         let mut next = Vec::new();
         for base in &found {
+            if !base.is_empty() && !inside(base) {
+                return Err(format!("`{shown}` walks out of the worktree through `{base}`"));
+            }
             let join = |name: &str| if base.is_empty() { name.to_string() } else { format!("{base}/{name}") };
             if pattern {
                 let Ok(rd) = std::fs::read_dir(if base.is_empty() { cwd.to_path_buf() } else { cwd.join(base) }) else { continue };
@@ -246,22 +252,67 @@ pub struct Pinned {
     pub ino: u64,
 }
 
-/// Whether the span could change a file or directory with this metadata: writable by group or others, writable by its owner when
-/// that is the daemon's user, or anything at all when the daemon runs as root.
-fn span_can_write(m: &std::fs::Metadata) -> bool {
+/// Whether the span could change the file or directory at `p`: anything when the daemon runs as root; anything the daemon's user
+/// owns (an owner can `chmod` it back to writable); anything writable by group or others; and anything `access(W_OK)` says the user
+/// may write (which also counts ACLs).
+fn span_can_write(p: &Path, m: &std::fs::Metadata) -> bool {
+    use std::os::unix::ffi::OsStrExt;
     // SAFETY: `getuid` has no preconditions.
     let uid = unsafe { libc::getuid() };
-    uid == 0 || m.mode() & 0o022 != 0 || (m.uid() == uid && m.mode() & 0o200 != 0)
+    if uid == 0 || m.mode() & 0o022 != 0 {
+        return true;
+    }
+    if test_owned_as_trusted(p) {
+        // Treated as another user's: the owner and ACL checks below are the daemon user's, so they do not apply.
+        return false;
+    }
+    if m.uid() == uid {
+        return true;
+    }
+    let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return true };
+    // SAFETY: a valid NUL-terminated path.
+    unsafe { libc::access(c.as_ptr(), libc::W_OK) == 0 }
+}
+
+/// Tests cannot make a file another user owns. A test may name directories whose own files it treats as installed by another
+/// user (still checked for mode bits, ACLs and every other rule); production code has no such list.
+#[cfg(test)]
+pub(crate) static TEST_TRUSTED_ROOTS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn test_owned_as_trusted(p: &Path) -> bool {
+    TEST_TRUSTED_ROOTS.lock().unwrap().iter().any(|r| p.starts_with(r) || r.starts_with(p))
+}
+
+#[cfg(not(test))]
+fn test_owned_as_trusted(_: &Path) -> bool {
+    false
 }
 
 fn under(p: &Path, roots: &[PathBuf]) -> bool {
     roots.iter().any(|r| p.starts_with(r))
 }
 
+/// The file at `fin` and every directory above it, up to `/`, may not be changed by the span, and none lies in `roots`.
+fn trusted_chain(fin: &Path, roots: &[PathBuf]) -> Result<(), String> {
+    if under(fin, roots) {
+        return Err(format!("`{}` is in a place the span writes", fin.display()));
+    }
+    let mut cur = fin.parent();
+    while let Some(d) = cur {
+        let m = std::fs::metadata(d).map_err(|e| format!("`{}`: {e}", d.display()))?;
+        if span_can_write(d, &m) {
+            return Err(format!("`{}` is a directory the span can change", d.display()));
+        }
+        cur = d.parent();
+    }
+    Ok(())
+}
+
 /// Resolve `name` through `path_var` (§19, 6b). Entries that are relative, inside the worktree or a place the span writes, or
-/// writable by the span are skipped. The first entry that has `name` decides: its final executable, after every symlink, must lie
-/// outside those places and be writable by neither the span nor (its directory) be replaceable by it; otherwise the name is not
-/// SafeShell. `roots` are the worktree and every place the span can write.
+/// changeable by the span are skipped. The first entry that has `name` decides: its final executable, after every symlink, must lie
+/// outside those places, and neither it nor any directory above it may be changeable by the span; a script's interpreter is held to
+/// the same rule. Otherwise the name is not SafeShell. `roots` are the worktree and every place the span can write.
 pub fn resolve(name: &str, path_var: &str, roots: &[PathBuf]) -> Result<Pinned, String> {
     if name.is_empty() || name.contains('/') {
         return Err(format!("`{name}` is given by path, not resolved through PATH"));
@@ -273,7 +324,7 @@ pub fn resolve(name: &str, path_var: &str, roots: &[PathBuf]) -> Result<Pinned, 
             continue;
         }
         let Ok(real) = std::fs::canonicalize(d) else { continue };
-        if under(d, &roots) || under(&real, &roots) || std::fs::metadata(&real).map(|m| span_can_write(&m)).unwrap_or(true) {
+        if under(d, &roots) || under(&real, &roots) || std::fs::metadata(&real).map(|m| span_can_write(&real, &m)).unwrap_or(true) {
             continue;
         }
         let cand = real.join(name);
@@ -281,20 +332,31 @@ pub fn resolve(name: &str, path_var: &str, roots: &[PathBuf]) -> Result<Pinned, 
             continue;
         }
         let fin = std::fs::canonicalize(&cand).map_err(|e| format!("`{}` does not resolve: {e}", cand.display()))?;
-        if under(&fin, &roots) {
-            return Err(format!("`{name}` resolves to `{}`, a place the span writes", fin.display()));
-        }
-        let parent = fin.parent().ok_or("no parent directory")?;
-        if std::fs::metadata(parent).map(|m| span_can_write(&m)).unwrap_or(true) {
-            return Err(format!("`{name}` resolves into `{}`, a directory the span can change", parent.display()));
-        }
+        trusted_chain(&fin, &roots).map_err(|why| format!("`{name}` resolves to `{}`: {why}, a place the span writes or can change", fin.display()))?;
         let file = std::fs::File::open(&fin).map_err(|e| format!("`{}` cannot be opened: {e}", fin.display()))?;
         let m = file.metadata().map_err(|e| e.to_string())?;
         if !m.is_file() || m.mode() & 0o111 == 0 {
             return Err(format!("`{}` is not an executable file", fin.display()));
         }
-        if span_can_write(&m) {
+        if span_can_write(&fin, &m) {
             return Err(format!("`{name}` resolves to `{}`, which the span can write", fin.display()));
+        }
+        // A script runs its interpreter: that file is checked the same way.
+        let mut head = [0u8; 256];
+        let n = std::io::Read::read(&mut &file, &mut head).unwrap_or(0);
+        if head[..n].starts_with(b"#!") {
+            let line = String::from_utf8_lossy(&head[2..n]);
+            let interp = line.lines().next().unwrap_or("").split_whitespace().next().unwrap_or("");
+            let ip = Path::new(interp);
+            if !ip.is_absolute() {
+                return Err(format!("`{}` names an interpreter that is not an absolute path", fin.display()));
+            }
+            let ireal = std::fs::canonicalize(ip).map_err(|e| format!("interpreter `{interp}`: {e}"))?;
+            trusted_chain(&ireal, &roots).map_err(|why| format!("the interpreter of `{name}`: {why}"))?;
+            let im = std::fs::metadata(&ireal).map_err(|e| e.to_string())?;
+            if span_can_write(&ireal, &im) {
+                return Err(format!("the interpreter of `{name}` can be changed by the span"));
+            }
         }
         return Ok(Pinned { path: fin, dev: m.dev(), ino: m.ino(), file });
     }
@@ -369,6 +431,11 @@ mod tests {
         std::fs::set_permissions(&trusted, std::fs::Permissions::from_mode(0o555)).unwrap();
         std::fs::set_permissions(&links, std::fs::Permissions::from_mode(0o555)).unwrap();
         let roots = [wt.clone(), root.join("ws")];
+        // A directory the daemon's user owns is one the span can change (an owner can `chmod`): with no test exemption, `trusted`
+        // and `links` are skipped and the system's tools are found instead.
+        assert_ne!(resolve("cat", &format!("{}:/bin", trusted.display()), &roots).unwrap().path, trusted.join("cat"));
+        // The test stands in for an install owned by another user.
+        TEST_TRUSTED_ROOTS.lock().unwrap().extend([trusted.clone(), links.clone()]);
         // A PATH entry inside the worktree is skipped, so `ls` falls through to the system's.
         let ls = resolve("ls", &format!("{}:/bin:/usr/bin", wt.display()), &roots).unwrap();
         assert!(!ls.path.starts_with(&root), "{}", ls.path.display());

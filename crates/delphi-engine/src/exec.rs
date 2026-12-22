@@ -529,6 +529,8 @@ pub enum Boundary {
     Kernel,
     /// 6b: Delphi runs exactly what it classified.
     Classified,
+    /// 6b, but the operator's own allow rule matched the line as written: it runs as written, as on `main`.
+    AllowRule,
 }
 
 impl Boundary {
@@ -536,6 +538,7 @@ impl Boundary {
         match self {
             Boundary::Kernel => "6a",
             Boundary::Classified => "6b",
+            Boundary::AllowRule => "6b-allow-rule",
         }
     }
 }
@@ -567,10 +570,10 @@ pub enum ShellPlan {
 
 impl ShellPlan {
     pub fn boundary(&self) -> Boundary {
-        if matches!(self, ShellPlan::Kernel(_)) {
-            Boundary::Kernel
-        } else {
-            Boundary::Classified
+        match self {
+            ShellPlan::Kernel(_) => Boundary::Kernel,
+            ShellPlan::Allowed(_) => Boundary::AllowRule,
+            _ => Boundary::Classified,
         }
     }
 }
@@ -901,7 +904,7 @@ impl ExecEnv {
         let inventory = self.protected_inventory();
         // A hard link made beforehand inside a writable root is another name for a protected file, and the profile matches by name: each
         // such name is denied too (§19, AC-A3-E3-1). A new link cannot be made from inside the sandbox (the target is not readable).
-        let aliases = hard_link_aliases(&inventory, &[wt.to_path_buf(), scratch.clone()]);
+        let aliases = hard_link_aliases(&inventory, &[wt.to_path_buf(), scratch.clone()]).map_err(|e| ExecError::Io(format!("the protected paths' hard links could not be checked, so nothing runs on this profile: {e}")))?;
         spec.deny_write.extend(inventory);
         spec.deny_write.extend(aliases.into_iter().map(delphi_sandbox::DenyWrite::Subpath));
         #[cfg(test)]
@@ -1093,7 +1096,11 @@ impl ExecEnv {
                         // The bubblewrap route (or a profile that did not qualify): the resolved file, under the sandbox, cleared env.
                         let mut spec = self.spec(&wt.path, &scratch)?;
                         spec.env = env;
-                        let cmd = sb.command(&spec, &argv[0], &argv[1..]).map_err(|e| ExecError::Io(e.to_string()))?;
+                        let mut cmd = sb.command(&spec, &argv[0], &argv[1..]).map_err(|e| ExecError::Io(e.to_string()))?;
+                        // The sandbox tool starts the program by its path, so the descriptor cannot be handed through: the child checks,
+                        // right before the sandbox tool starts, that the path still names the pinned file. The file and every directory
+                        // above it are not changeable by the span (`shell6b::resolve`), and inside the sandbox they are read-only.
+                        check_pinned(&mut cmd, pinned)?;
                         self.run_cmd(wt, cmd, true, &argv[0], timeout)
                     }
                     None => {
@@ -1127,47 +1134,81 @@ impl ExecEnv {
     }
 }
 
-/// Every name inside `roots` that is a hard link to a regular file of the inventory. Only inventory files with more than one link are
-/// looked for, so the usual case walks nothing but the inventory.
-fn hard_link_aliases(inventory: &[delphi_sandbox::DenyWrite], roots: &[PathBuf]) -> Vec<PathBuf> {
+/// Every name inside `roots` (the profile's writable roots) that is a hard link to a regular file of the inventory. Only inventory
+/// files with more than one link are looked for, so the usual case walks nothing but the inventory. A place that cannot be read is an
+/// error, not an empty answer: the caller fails closed (a missing inventory place is simply absent).
+fn hard_link_aliases(inventory: &[delphi_sandbox::DenyWrite], roots: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     use std::os::unix::fs::MetadataExt;
-    fn walk(p: &Path, under_name: Option<&str>, inside: bool, out: &mut HashSet<(u64, u64)>) {
-        let Ok(m) = std::fs::symlink_metadata(p) else { return };
+    let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    fn entries(p: &Path) -> Result<Vec<std::fs::DirEntry>, String> {
+        std::fs::read_dir(p).and_then(|rd| rd.collect::<Result<Vec<_>, _>>()).map_err(|e| format!("`{}`: {e}", p.display()))
+    }
+    fn walk(p: &Path, under_name: Option<&str>, inside: bool, out: &mut HashSet<(u64, u64)>) -> Result<(), String> {
+        let m = match std::fs::symlink_metadata(p) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(format!("`{}`: {e}", p.display())),
+        };
         if m.is_dir() {
-            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
-                let child = e.path();
+            for e in entries(p)? {
                 let hit = inside || under_name.is_some_and(|n| e.file_name() == n);
-                walk(&child, under_name, hit, out);
+                walk(&e.path(), under_name, hit, out)?;
             }
         } else if m.is_file() && inside && m.nlink() > 1 {
             out.insert((m.dev(), m.ino()));
         }
+        Ok(())
     }
     let mut linked = HashSet::new();
     for e in inventory {
         match e {
-            delphi_sandbox::DenyWrite::Subpath(p) => walk(p, None, true, &mut linked),
-            delphi_sandbox::DenyWrite::NamedDirUnder { root, name } => walk(root, Some(name), false, &mut linked),
+            delphi_sandbox::DenyWrite::Subpath(p) => walk(p, None, true, &mut linked)?,
+            delphi_sandbox::DenyWrite::NamedDirUnder { root, name } => walk(root, Some(name), false, &mut linked)?,
         }
     }
     if linked.is_empty() {
-        return vec![];
+        return Ok(vec![]);
     }
-    fn find(p: &Path, linked: &HashSet<(u64, u64)>, out: &mut Vec<PathBuf>) {
-        let Ok(m) = std::fs::symlink_metadata(p) else { return };
+    fn find(p: &Path, linked: &HashSet<(u64, u64)>, out: &mut Vec<PathBuf>) -> Result<(), String> {
+        let m = std::fs::symlink_metadata(p).map_err(|e| format!("`{}`: {e}", p.display()))?;
         if m.is_dir() {
-            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
-                find(&e.path(), linked, out);
+            for e in entries(p)? {
+                find(&e.path(), linked, out)?;
             }
         } else if m.is_file() && m.nlink() > 1 && linked.contains(&(m.dev(), m.ino())) {
             out.push(std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()));
         }
+        Ok(())
     }
     let mut out = Vec::new();
     for r in roots {
-        find(r, &linked, &mut out);
+        match std::fs::symlink_metadata(r) {
+            Err(e) if gone(&e) => continue,
+            _ => find(r, &linked, &mut out)?,
+        }
     }
-    out
+    Ok(out)
+}
+
+/// In the child, right before `exec`: the path still names the pinned file (same device and inode), or nothing starts.
+fn check_pinned(cmd: &mut std::process::Command, pinned: crate::shell6b::Pinned) -> Result<(), ExecError> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::process::CommandExt;
+    let path = std::ffi::CString::new(pinned.path.as_os_str().as_bytes()).map_err(|e| ExecError::Io(e.to_string()))?;
+    // The open file travels with the command, so its inode cannot be reused before the child has started.
+    let (dev, ino, file) = (pinned.dev, pinned.ino, pinned.file);
+    // SAFETY: only `stat`, async-signal-safe, runs between fork and exec, on a path built before the fork.
+    unsafe {
+        cmd.pre_exec(move || {
+            let _keep = &file;
+            let mut st: libc::stat = std::mem::zeroed();
+            if libc::stat(path.as_ptr(), &mut st) != 0 || st.st_dev as u64 != dev || st.st_ino as u64 != ino {
+                return Err(std::io::Error::from_raw_os_error(libc::ESTALE));
+            }
+            Ok(())
+        });
+    }
+    Ok(())
 }
 
 /// Start the opened executable, so what was checked is what runs (`specs/126` §19, 6b). On Linux the child executes the open file
@@ -1176,13 +1217,13 @@ fn hard_link_aliases(inventory: &[delphi_sandbox::DenyWrite], roots: &[PathBuf])
 /// re-pointed in between.
 fn launch_pinned(cmd: &mut std::process::Command, pinned: crate::shell6b::Pinned, argv: &[String], env: &BTreeMap<String, String>) -> Result<(), ExecError> {
     use std::ffi::CString;
-    use std::os::unix::process::CommandExt;
     let nul = |e: std::ffi::NulError| ExecError::Io(format!("a NUL byte in the command: {e}"));
     let cargv: Vec<CString> = argv.iter().map(|a| CString::new(a.as_bytes())).collect::<Result<_, _>>().map_err(nul)?;
     let cenv: Vec<CString> = env.iter().map(|(k, v)| CString::new(format!("{k}={v}"))).collect::<Result<_, _>>().map_err(nul)?;
     #[cfg(target_os = "linux")]
     {
         use std::os::fd::AsRawFd;
+        use std::os::unix::process::CommandExt;
         // The pointer arrays are built here, before the fork: nothing may allocate in the child. Moving the vectors into the closure
         // does not move their heap buffers, so the addresses stay valid.
         let argp: Vec<usize> = cargv.iter().map(|c| c.as_ptr() as usize).chain([0]).collect();
@@ -1204,21 +1245,8 @@ fn launch_pinned(cmd: &mut std::process::Command, pinned: crate::shell6b::Pinned
     }
     #[cfg(not(target_os = "linux"))]
     {
-        use std::os::unix::ffi::OsStrExt;
-        let path = CString::new(pinned.path.as_os_str().as_bytes()).map_err(nul)?;
-        let (dev, ino, file) = (pinned.dev, pinned.ino, pinned.file);
         let _ = (cargv, cenv);
-        // SAFETY: only `stat`, async-signal-safe, runs between fork and exec, on a path built before the fork.
-        unsafe {
-            cmd.pre_exec(move || {
-                let _keep = &file;
-                let mut st: libc::stat = std::mem::zeroed();
-                if libc::stat(path.as_ptr(), &mut st) != 0 || st.st_dev as u64 != dev || st.st_ino as u64 != ino {
-                    return Err(std::io::Error::from_raw_os_error(libc::ESTALE));
-                }
-                Ok(())
-            });
-        }
+        check_pinned(cmd, pinned)?;
     }
     Ok(())
 }

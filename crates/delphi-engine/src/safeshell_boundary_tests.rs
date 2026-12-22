@@ -103,18 +103,23 @@ fn set_mode(dir: &Path, mode: u32) {
 /// (named `cat`), which honours `--out=<path>` by writing there, prints its arguments and its environment.
 struct FixBin {
     dir: tempfile::TempDir,
+    /// Where the fixtures leave their sentinels: writable, unlike the locked program directory.
+    out: tempfile::TempDir,
 }
 
 impl FixBin {
     fn new() -> FixBin {
-        let dir = tempfile::tempdir().unwrap();
-        let cat = "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --out=*) echo WROTE > \"${a#--out=}\";; esac; done\nprintf 'FIXTURE-ARGS:%s|\\n' \"$*\"\nprintf 'FIXTURE-ENV:'\n/usr/bin/env | /usr/bin/tr '\\n' ' '\necho\n";
-        let mark = format!("#!/bin/sh\necho ran > '{}'\n", dir.path().join("MARKER").display());
-        for (name, body) in [("cat", cat.to_string()), ("mark", mark)] {
+        let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let ran = out.path().join("CAT-RAN");
+        let cat = format!("#!/bin/sh\necho ran >> '{}'\nfor a in \"$@\"; do case \"$a\" in --out=*) echo WROTE > \"${{a#--out=}}\";; esac; done\nprintf 'FIXTURE-ARGS:%s|\\n' \"$*\"\nprintf 'FIXTURE-ENV:'\n/usr/bin/env | /usr/bin/tr '\\n' ' '\necho\n", ran.display());
+        let mark = format!("#!/bin/sh\necho ran > '{}'\n", out.path().join("MARKER").display());
+        for (name, body) in [("cat", cat), ("mark", mark)] {
             fs::write(dir.path().join(name), body).unwrap();
             set_mode(&dir.path().join(name), 0o555);
         }
-        FixBin { dir }
+        // The test stands in for an install owned by another user (`shell6b::TEST_TRUSTED_ROOTS`).
+        crate::shell6b::TEST_TRUSTED_ROOTS.lock().unwrap().push(fs::canonicalize(dir.path()).unwrap());
+        FixBin { dir, out }
     }
     fn path(&self) -> PathBuf {
         fs::canonicalize(self.dir.path()).unwrap()
@@ -122,8 +127,16 @@ impl FixBin {
     fn lock(&self) {
         set_mode(self.dir.path(), 0o555);
     }
+    /// Whether `mark` ran, or `cat` ran.
     fn marker(&self) -> bool {
-        self.dir.path().join("MARKER").exists()
+        self.out.path().join("MARKER").exists()
+    }
+    fn cat_ran(&self) -> bool {
+        self.out.path().join("CAT-RAN").exists()
+    }
+    fn reset(&self) {
+        let _ = fs::remove_file(self.out.path().join("CAT-RAN"));
+        let _ = fs::remove_file(self.out.path().join("MARKER"));
     }
 }
 
@@ -152,7 +165,7 @@ async fn ac_a3_e3_1_sandbox_is_the_safeshell_boundary() {
             assert_eq!(cards.len(), 1, "a line that is not SafeShell under 6b asks");
             assert_eq!(cards[0].payload["boundary"], "6b");
             assert!(intent(&f, "c1").is_none(), "nothing started before approval");
-            return;
+            continue;
         }
         let ws = fs::canonicalize(f.root.join("workspaces/w")).unwrap();
         let home = fs::canonicalize(&f.root).unwrap();
@@ -293,6 +306,7 @@ async fn classified_argv_is_what_runs(sandbox: SandboxMode, hook: Option<fn(&mut
             *f.engine.exec.profile_hook.lock().unwrap() = Some(Box::new(h));
         }
         fix.lock();
+        fix.reset();
         f.engine.broker.set_mode(Mode::ShellAuto);
         let ws = f.root.join("workspaces/w");
         let pending = Arc::new(Mutex::new(Vec::<bool>::new()));
@@ -317,13 +331,14 @@ async fn classified_argv_is_what_runs(sandbox: SandboxMode, hook: Option<fn(&mut
             assert_eq!(i["boundary"], "6b");
             assert_eq!(i["argv"], json!([bin.join("cat").display().to_string(), "a.txt"]), "{what}: exactly the classified argument list, by the resolved path, no shell");
             let text = result_text(&f, "c1");
+            // The printed arguments are the proof it ran (under the sandbox it cannot leave its sentinel outside the worktree).
             assert!(text.contains("FIXTURE-ARGS:a.txt|"), "{what}: {text}");
             assert!(text.contains(&format!("PATH={}", bin.display())) && !text.contains("X=a.txt") && !text.contains("LD_") && !text.contains("DYLD_"), "{what}: the cleared environment: {text}");
         } else {
             assert_eq!(cards.len(), 1, "{what}: the option-bearing line is not SafeShell");
             assert_eq!((cards[0].payload["danger"].as_str(), cards[0].payload["boundary"].as_str()), (Some("caution"), Some("6b")));
             assert!(intent(&f, "c1").is_none(), "{what}: denied, it never started");
-            assert!(!wt.join("specs/a.md").exists());
+            assert!(!wt.join("specs/a.md").exists() && !fix.cat_ran(), "{what}: the fixture never started");
         }
         assert!(pending.lock().unwrap().iter().all(|w| !w), "{what}: no governed write");
     }
@@ -378,6 +393,8 @@ async fn ac_a3_e3_2_a_failed_6a_setup_or_an_open_network_starts_nothing_sandbox(
 async fn ac_a3_e3_3_program_identity_pinned() {
     let lnbin = tempfile::tempdir().unwrap();
     let ln = fs::canonicalize(lnbin.path()).unwrap();
+    // A PATH entry that looks trusted (standing in for one another user owns), whose `head` is a symlink into the workspace.
+    crate::shell6b::TEST_TRUSTED_ROOTS.lock().unwrap().push(ln.clone());
     let l2 = ln.clone();
     // `bin` is relative: for a shell it is the worktree's own `bin/`.
     let f = builder_fixture(vec![], move |c| {
@@ -455,17 +472,32 @@ async fn ac_a3_e3_4_unevaluable_lines_ask() {
     });
     fix.lock();
     f.engine.broker.set_mode(Mode::MissionAuto);
-    let lines = ["cat $(mark)", "cat `mark`", "eval mark", "cat <(mark)", "mark <<EOF\nx\nEOF", "cat $E3_UNSET_VARIABLE; mark", "cat ~/x; mark", "cat {a,b}; mark"];
-    let steps: Vec<Step> = lines.iter().enumerate().map(|(i, l)| Step::tool(&format!("c{i}"), "shell", json!({"command": l}))).chain([Step::text("done")]).collect();
+    // Each line uses the eligible `cat` fixture, so the construct alone is why it asks; each card says which construct it was.
+    let lines = [
+        ("cat $(mark)", "command substitution"),
+        ("cat `mark`", "backticks"),
+        ("eval cat", "eval"),
+        ("cat <(mark)", "redirect, process substitution or here-document"),
+        ("cat <<EOF\nx\nEOF", "redirect, process substitution or here-document"),
+        ("cat $E3_UNSET_VARIABLE", "is not set"),
+        ("cat ~/x", "tilde"),
+        ("cat {a,b}", "brace"),
+    ];
+    let steps: Vec<Step> = lines.iter().enumerate().map(|(i, (l, _))| Step::tool(&format!("c{i}"), "shell", json!({"command": l}))).chain([Step::text("done")]).collect();
     script(&f, steps, |_| {});
     let (out, cards) = drive(&f, spawn_task(&f), |c| {
-        assert!(!fix.marker(), "the fixture did not launch before approval: {}", c.summary);
+        assert!(!fix.marker() && !fix.cat_ran(), "no fixture launched before approval: {}", c.summary);
         deny(c)
     })
     .await;
     assert_eq!(out.unwrap().status, Status::Done);
     assert_eq!(cards.len(), lines.len(), "each line asks: {:?}", cards.iter().map(|c| c.payload["command"].clone()).collect::<Vec<_>>());
-    assert!(cards.iter().all(|c| c.payload["boundary"] == "6b" && c.payload["danger"] != "safe"));
+    for ((l, why), c) in lines.iter().zip(&cards) {
+        assert_eq!(c.payload["command"], json!(l));
+        assert!(c.payload["boundary"] == "6b" && c.payload["danger"] != "safe", "{l}: {}", c.payload);
+        assert!(c.payload["why"].as_str().unwrap_or_default().contains(why), "{l} asks because of the construct: {}", c.payload);
+    }
+    assert!(!fix.cat_ran());
     assert!(!fix.marker());
 }
 
@@ -491,5 +523,24 @@ async fn ac_a3_e3_5_fewer_asks_under_6a_sandbox() {
     assert!(cards.is_empty(), "{:?}", cards.iter().map(|c| c.summary.clone()).collect::<Vec<_>>());
     for id in ["c1", "c2"] {
         assert_eq!(intent(&f, id).expect("ran")["boundary"], "6a");
+        assert!(result_text(&f, id).contains("sandboxed"), "{id} ran in the sandbox: {}", result_text(&f, id));
     }
+}
+
+/// An operator allow rule still runs a line as written (`main`'s behaviour); the record says it was the rule, not a 6b evaluation.
+#[tokio::test]
+async fn ac_a3_e3_an_allow_rule_runs_the_line_as_written_and_says_so() {
+    let f = builder_fixture(vec![], |c| {
+        c.sandbox = SandboxMode::Off;
+        c.allow = vec!["touch allowed*".into()];
+    });
+    f.engine.broker.set_mode(Mode::ShellAuto);
+    script(&f, vec![Step::tool("c1", "shell", json!({"command": "touch allowed.txt"})), Step::text("done")], |_| {});
+    let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+    assert_eq!(out.unwrap().status, Status::Done);
+    assert!(cards.is_empty());
+    let i = intent(&f, "c1").expect("ran");
+    assert_eq!(i["boundary"], "6b-allow-rule");
+    assert_eq!(i["argv"][1], "-c", "as written, through the shell");
+    assert!(the_worktree(&f.root.join("workspaces/w")).join("allowed.txt").exists());
 }

@@ -383,7 +383,8 @@ fn segment_is_safe(cmd: &[String], root: Option<&Path>) -> bool {
                 None => in_tree(a),
             })
         }
-        "uniq" => args.iter().all(|a| a.starts_with('-') && a.len() <= 3),
+        // `uniq`'s own short flags only, and no operand: a second operand would be its output file.
+        "uniq" => args.iter().all(|a| a.strip_prefix('-').is_some_and(|f| !f.is_empty() && f.chars().all(|c| "cdui".contains(c)))),
         "date" => args.iter().all(|a| a == "-u" || a == "-I" || (a.starts_with('+') && !a.contains('$'))),
         "false" => args.is_empty(),
         "cargo" => {
@@ -563,10 +564,10 @@ mod tests {
     }
 
     /// Every class of the Safe tier of `specs/061` §4, one line each, with the programs that take part (`specs/126` §17.1, AC-A3-E1-10).
-    const SAFE_CLASSES: [&str; 33] = [
+    const SAFE_CLASSES: [&str; 35] = [
         "ls -la src", "cat a.md", "head -n 5 a.md", "tail -n 5 a.md", "wc -l a.md", "file a.md", "diff -u a b", "sort -r a", "stat a", "basename a", "dirname a", "pwd", "true", "echo hi", "grep -n x a", "rg -n x a",
         "find . -name x", "git status", "git diff", "git log --oneline", "git show", "git rev-parse --show-toplevel", "git ls-files", "git branch --list", "which cargo", "tr a b", "cut -c1-3", "uniq -c", "date -u", "false",
-        "cargo test --workspace", "go test ./...", "pytest -q tests",
+        "cargo test --workspace", "go test ./...", "pytest -q tests", "npm test", "make test",
     ];
     /// The Safe classes that run repository code (a test, a build script, a package script, a make target). What that code writes is not in
     /// the line, so no test over the line's pattern can show it: see `safe_classes_that_run_repo_code_are_named`.
@@ -628,7 +629,7 @@ mod tests {
     fn a_program_outside_the_safe_classes_is_never_safe() {
         // A guard on the table: any program that classifies Safe, bare or with a path, must be a class of `SAFE_CLASSES` above, so a new
         // Safe class cannot be added without joining the witness.
-        let classes: Vec<&str> = SAFE_CLASSES.iter().map(|l| l.split(' ').next().unwrap()).chain(["npm", "make"]).collect();
+        let classes: Vec<&str> = SAFE_CLASSES.iter().map(|l| l.split(' ').next().unwrap()).collect();
         for prog in [
             "rm", "cp", "mv", "ln", "tee", "touch", "mkdir", "rmdir", "install", "rsync", "scp", "sed", "awk", "perl", "python", "python3", "node", "ruby", "sh", "bash", "zsh", "xargs", "chmod", "chown", "dd", "truncate", "patch", "git-apply", "curl", "wget", "tar", "unzip", "zip", "gzip", "ed", "ex", "vi", "vim", "nano", "emacs", "open", "xdg-open", "sqlite3", "jq", "yq", "tput", "printf", "cat-n", "split", "csplit", "script", "make", "just", "npx", "yarn", "pnpm", "pip", "uv", "bundle", "gradle", "mvn", "delphi", "gh", "docker", "ssh", "nc", "sponge", "unlink", "mktemp", "mkfifo", "mknod", "tempfile", "cmp", "comm", "join", "paste", "fold", "fmt", "nl", "od", "hexdump", "xxd", "strings", "less", "more", "man", "env", "printenv", "id", "whoami", "hostname", "uname", "sleep", "seq", "yes", "test", "[", "read",
         ] {

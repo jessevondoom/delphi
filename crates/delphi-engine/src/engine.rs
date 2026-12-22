@@ -3953,8 +3953,13 @@ impl Engine {
                 }
             }
         }
-        // What the line reads may be untrusted text (a vendored file): it taints like `read_file`.
-        let hit = crate::shellsafe::words(&line).iter().filter(|a| !a.starts_with('-')).any(|a| self.rules.untrusted(a.trim_start_matches("./")) || self.rules.untrusted(&format!("{}/x", a.trim_start_matches("./").trim_end_matches('/'))));
+        // What the line reads may be untrusted text (a vendored file): it taints like `read_file`. Under 6b the evaluated arguments
+        // are what runs, so they are checked too (a variable or a glob can name a file the text does not).
+        let mut read_words = crate::shellsafe::words(&line);
+        if let exec::ShellPlan::Direct(d) = &plan {
+            read_words.extend(d.argv[1..].iter().cloned());
+        }
+        let hit = read_words.iter().filter(|a| !a.starts_with('-')).any(|a| self.rules.untrusted(a.trim_start_matches("./")) || self.rules.untrusted(&format!("{}/x", a.trim_start_matches("./").trim_end_matches('/'))));
         if hit && sc.span.observe_input(delphi_core::provenance::Tier::L0) {
             sc.m.append(sc.ev("span.taint", json!({"ceiling": sc.span.ceiling().as_str(), "cause": "shell output"}))).await?;
         }
