@@ -225,7 +225,8 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path) -> i32 {
 /// `delphi handling relabel --topic <slug>` (`specs/141` §11 item 3). Without `--record` it shows the preview: the topic's title, slug
 /// and question, its origin record and that record's label and dependencies, and lowers nothing. With `--record` (the id the preview
 /// showed) it writes a new origin record with an empty stored label (less any `--drop-dependency`) and points the topic at it; it is
-/// refused, with a fresh preview, if the topic points at another record by then. Only the operator's terminal reaches it.
+/// refused, with a fresh preview, if the topic points at another record by then. The lowering step is refused inside an agent seat and
+/// without a terminal (`refused_unless_operator`, as `clear`).
 fn relabel_topic(args: &[String], home: &Path, ws_dir: &Path, json: bool) -> i32 {
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
     let Some(slug) = value("--topic") else {
@@ -250,6 +251,10 @@ fn relabel_topic(args: &[String], home: &Path, ws_dir: &Path, json: bool) -> i32
         }
     };
     let Some(record) = value("--record") else { return show(&lib) };
+    // Lowering is the operator's alone, as `clear` is: refused inside an agent seat and without a terminal (the red-team read t_0148).
+    if let Some(code) = refused_unless_operator("relabel --topic --record") {
+        return code;
+    }
     match delphi_engine::topic_origin::relabel_topic(&lib, &slug, &record, &drop) {
         Ok(id) => {
             if json {

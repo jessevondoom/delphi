@@ -641,9 +641,23 @@ impl Engine {
             let (hatnote, see_also) = crate::library::topics::navigation(&slug, title, &others);
             let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote, see_also };
             // `specs/141` §11 item 4: the logged provenance is judged again here, after the material was gathered, just before the
-            // validator is called.
-            if let Err(why) = lib.replay_target(d, strip) {
-                row["skipped"] = json!(why);
+            // validator is called, against the topic as it is now: a topic changed meanwhile, or a stricter `[library] private_to_models`
+            // set meanwhile, is not sent (the red-team read t_0157).
+            match lib.replay_target(d, strip) {
+                Err(why) => {
+                    row["skipped"] = json!(why);
+                    skipped.push(row);
+                    continue;
+                }
+                Ok((s2, side2)) if s2 != slug || side2[crate::topic_origin::SIDE_KEY] != side[crate::topic_origin::SIDE_KEY] || side2["version"] != side["version"] => {
+                    row["skipped"] = json!("the topic changed while the draft's material was gathered: it is not given to a validator");
+                    skipped.push(row);
+                    continue;
+                }
+                Ok(_) => {}
+            }
+            if self.private_policy() != policy {
+                row["skipped"] = json!(format!("[library] private_to_models changed while the draft's material was gathered (it was `{}`): it is not given to a validator", policy.as_str()));
                 skipped.push(row);
                 continue;
             }
@@ -740,6 +754,14 @@ impl Engine {
         let g = base.topic_writer_material(&seed, gathered, &side, &title);
         let page_lib = base.with_more_records(&g.records);
         let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
+        // The policy and the page are judged again after the material was gathered (the red-team read t_0157): a stricter setting or a
+        // page that came to hold private text meanwhile is not sent.
+        if self.private_policy() != policy {
+            return Err(format!("[library] private_to_models changed while the page's material was gathered (it was `{}`): its units are not given to a validator", policy.as_str()));
+        }
+        if strip && lib.topic_side(slug).is_none_or(|s| lib.page_holds_private(&s)) {
+            return Err(format!("the page may hold private text and [library] private_to_models is `{}`: its units are not given to a validator", policy.as_str()));
+        }
         let writer = self.writer_key();
         let validator = EnginePageValidator { engine: self.clone(), writer_family: writer.as_ref().map(|k| k.family.clone()), writer_model: writer.as_ref().map(|k| k.model_id.clone()) };
         let ledger = crate::fact_judge::TokenLedger::new(settings.week_tokens.max(page_reserve(crate::library::page_meta::Depth::Long)));

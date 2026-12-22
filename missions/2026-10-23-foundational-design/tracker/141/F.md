@@ -140,3 +140,15 @@ Built against `specs/141` §10 (approved, revision 1e), which replaces the per-p
 - A topic page that names other topics with no binding, or holds a malformed binding, is every mark.
 - Tests: E2-1 checks the passage reached the writer and moves the reorigin change to after the read and before the record; E2-2 resolves the two-item origin and counts the restart; E2-3 asserts the refusal reason and an eligible control; E2-5 checks each failure on its own fixture with no destination published, both writers inside the write at once with exact peer origin ids, and both creators at the hook.
 - Not changed: a seat's start retrieval treats a missing config as `all` (the shipped default; a daemon with no config runs `all` too).
+
+### 141-E2 red-team round 2 (t_0156, t_0157, t_0158, t_0159) and what changed
+
+- A lowering makes its epoch odd, under the epoch file's lock, from before its write until after (`handling::begin_lowering`, `Lowering::end`); a reader treats an odd epoch as in progress and starts over (up to 40 tries, 25 ms apart, then every mark); an odd epoch whose lock nobody holds (a lowering that stopped part way) is settled by the next reader. Test `lowering_in_progress_is_never_read_as_stable`.
+- A first-time creator looks for an alias of its slug again under the lock.
+- A relabel keeps an already rendered page bound to the record it was rendered under (`page_origin_record`) until the page is built again.
+- A page with fewer link bindings than links to other topics is every mark.
+- Replay: the second provenance check must see the same topic (slug, origin record, version) as the first, and the policy must be unchanged, or the draft is not sent; unit judging re-checks the policy and the page after gathering.
+- `delphi handling relabel --topic --record` is refused inside an agent seat and without a terminal, as `clear` is.
+- Seed rows 2-4 reached only through a private followed record are private spans.
+- Tests: the publication race now meets at a barrier after each publication holds its own topic lock; creators finish within a bounded wait; the missing-dependency case uses a fresh child; the private index export is checked by vector key.
+- Accepted as recorded, not changed: a missing workspace config means `all` at start retrieval (the shipped default); `topic_create`/`topic_create_titled` with a research origin read its label when called (their production caller, `topics_from_research`, passes the label from its own read; the others are tests); AC-11's two-family request test is not run; replay and unit judging are tested at `replay_target` and through the page tests, not through a validator spy on the idle loop.

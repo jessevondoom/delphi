@@ -367,12 +367,11 @@ impl Handling {
         if !f(&mut rec)? {
             return Ok(false);
         }
-        // `specs/141` §11 item 3: a trait removed is a lowering, and every lowering advances the lowering epoch, before the lowered
-        // record is written and again after, so a reader that saw any part of it starts over.
+        // `specs/141` §11 item 3: a trait removed is a lowering, and every lowering moves the lowering epoch: odd from before the
+        // lowered record is written until after it, under a lock no other lowering of this store can hold meanwhile, so a reader that
+        // overlaps any part of it sees an odd or a different epoch and starts over.
         let lowered = !before.is_subset(&set_of_record(&rec));
-        if lowered {
-            advance_lowering_epoch(&store.dir)?;
-        }
+        let _lowering = if lowered { Some(begin_lowering(&store.dir.join(LOWERING_EPOCH))?) } else { None };
         let empty = rec["traits"].as_array().is_none_or(|a| a.is_empty()) && rec["cleared"].as_array().is_none_or(|a| a.is_empty()) && rec["may_rest_on"].as_array().is_none_or(|a| a.is_empty()) && rec["says"].as_array().is_none_or(|a| a.is_empty());
         if empty {
             items.remove(item);
@@ -380,8 +379,8 @@ impl Handling {
             items.insert(item.to_string(), rec);
         }
         store.write(&items)?;
-        if lowered {
-            advance_lowering_epoch(&store.dir)?;
+        if let Some(l) = _lowering {
+            l.end()?;
         }
         Ok(true)
     }
@@ -685,8 +684,23 @@ pub fn lowering_epoch(store_dir: &Path) -> Option<u64> {
     read_epoch_file(&store_dir.join(LOWERING_EPOCH))
 }
 
-/// An epoch file: 0 when it does not exist, `None` when it exists and is not a number.
+/// An epoch file, read as a stable value: 0 when it does not exist; `None` when it exists and is not a number, or when it is odd (a
+/// lowering is in progress: the caller starts over or fails closed). An odd epoch whose lowering lock no one holds is a lowering that
+/// stopped part way (its process ended): it is settled to the next even value, which lowers nothing, and read as in progress once.
 pub fn read_epoch_file(p: &Path) -> Option<u64> {
+    let n = raw_epoch(p)?;
+    if n % 2 == 0 {
+        return Some(n);
+    }
+    if let Some(_g) = epoch_lock(p, false) {
+        if raw_epoch(p) == Some(n) {
+            let _ = write_epoch(p, n + 1);
+        }
+    }
+    None
+}
+
+fn raw_epoch(p: &Path) -> Option<u64> {
     match std::fs::read_to_string(p) {
         Ok(s) => s.trim().parse().ok(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(0),
@@ -694,13 +708,55 @@ pub fn read_epoch_file(p: &Path) -> Option<u64> {
     }
 }
 
-fn advance_lowering_epoch(store_dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(store_dir).map_err(|e| e.to_string())?;
-    let p = store_dir.join(LOWERING_EPOCH);
-    let tmp = store_dir.join(format!("{LOWERING_EPOCH}.tmp-{}", std::process::id()));
-    let n = lowering_epoch(store_dir).ok_or("the lowering epoch cannot be read; nothing is lowered")? + 1;
+fn write_epoch(p: &Path, n: u64) -> Result<(), String> {
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    let tmp = p.with_extension(format!("tmp-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')', ' '], ""));
     std::fs::write(&tmp, n.to_string()).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
+    std::fs::rename(&tmp, p).map_err(|e| e.to_string())
+}
+
+/// The lock of an epoch file's lowerings (`<file>.lock`): `blocking` waits for it, otherwise `None` when another holds it.
+fn epoch_lock(p: &Path, blocking: bool) -> Option<std::fs::File> {
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).ok()?;
+    }
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(p.with_extension("lock")).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        let op = if blocking { libc::LOCK_EX } else { libc::LOCK_EX | libc::LOCK_NB };
+        // SAFETY: flock on an open descriptor has no other preconditions; the lock is released when `file` is closed.
+        if unsafe { libc::flock(file.as_raw_fd(), op) } != 0 {
+            return None;
+        }
+    }
+    Some(file)
+}
+
+/// A lowering in progress on one epoch file (`specs/141` §11 item 3): the file is odd and its lock held from [`begin_lowering`] to
+/// [`Lowering::end`]. Dropped without `end` (an error part way), the epoch stays odd until the next reader settles it.
+pub struct Lowering {
+    path: PathBuf,
+    n: u64,
+    _lock: std::fs::File,
+}
+
+/// Start a lowering on the epoch file `p`: take its lock and make it odd.
+pub fn begin_lowering(p: &Path) -> Result<Lowering, String> {
+    let lock = epoch_lock(p, true).ok_or("the lowering epoch cannot be locked; nothing is lowered")?;
+    let n = raw_epoch(p).ok_or("the lowering epoch cannot be read; nothing is lowered")?;
+    let n = if n % 2 == 0 { n + 1 } else { n + 2 };
+    write_epoch(p, n)?;
+    Ok(Lowering { path: p.to_path_buf(), n, _lock: lock })
+}
+
+impl Lowering {
+    /// The lowered state is written: the epoch is even again, past every value a reader saw before.
+    pub fn end(self) -> Result<(), String> {
+        write_epoch(&self.path, self.n + 1)
+    }
 }
 
 /// Where the library's records live: inside the library, which no workspace zone reaches.

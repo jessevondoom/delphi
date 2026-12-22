@@ -41,7 +41,7 @@ pub const NO_ORIGIN: &str = "(no origin record)";
 /// Where every mark came from when an origin item cannot be read.
 pub const UNREADABLE: &str = "(origin item unreadable)";
 /// How many times a resolution starts again when a lowering happens during it, before it fails closed.
-const TRIES: usize = 8;
+const TRIES: usize = 40;
 /// How deep dependencies are followed before the resolution fails closed.
 const MAX_DEPTH: usize = 64;
 /// The file of the relabel part of the lowering epoch, in [`DIR`].
@@ -150,7 +150,8 @@ pub fn key_of(side: &Value) -> String {
 /// The lowering epoch: it advances on every lowering, an item's mark lowered (the library's and the workspace's handling records) or a
 /// topic relabelled, and never on a raise; each lowering advances it before and again after the lowered state is written, so a reader
 /// that saw any part of a lowering sees a different epoch. A resolution reads it before and after, and starts again if it moved.
-/// `None`: one of its files exists and cannot be read as a number (the caller fails closed).
+/// `None`: one of its files cannot be read as a number, or a lowering is in progress (odd): the caller starts over, and fails closed
+/// if it never settles.
 pub fn epoch(lib: &Library, ws: Option<&Path>) -> Option<(u64, u64, u64)> {
     let own = crate::handling::read_epoch_file(&dir(lib).join(EPOCH_FILE))?;
     let library = crate::handling::lowering_epoch(&lib.root().join("handling"))?;
@@ -161,14 +162,10 @@ pub fn epoch(lib: &Library, ws: Option<&Path>) -> Option<(u64, u64, u64)> {
     Some((own, library, workspace))
 }
 
-fn advance_epoch(lib: &Library) -> Result<(), String> {
-    std::fs::create_dir_all(dir(lib)).map_err(|e| e.to_string())?;
-    let _g = leaf_lock(lib, EPOCH_FILE)?;
-    let p = dir(lib).join(EPOCH_FILE);
-    let n = crate::handling::read_epoch_file(&p).ok_or("the lowering epoch cannot be read")? + 1;
-    let tmp = p.with_extension(format!("tmp-{}", std::process::id()));
-    std::fs::write(&tmp, n.to_string()).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
+
+/// A pause before a resolution starts over after a lowering in progress.
+fn settle_wait() {
+    std::thread::sleep(std::time::Duration::from_millis(25));
 }
 
 /// A short lock of one file under [`DIR`] (a record's write-back, the epoch): never held while another lock is taken.
@@ -385,10 +382,14 @@ pub fn resolve(lib: &Library, ws: Option<&Path>, id: Option<&str>) -> Label {
 pub fn resolve_with(lib: &Library, ws: Option<&Path>, id: Option<&str>, during: Option<DuringRead<'_>>) -> Label {
     let Some(id) = id.filter(|i| valid_id(i)) else { return Label::every(NO_ORIGIN) };
     for _ in 0..TRIES {
-        let Some(e0) = epoch(lib, ws) else { return Label::every(NO_ORIGIN) };
+        let Some(e0) = epoch(lib, ws) else {
+            settle_wait();
+            continue;
+        };
         let mut unknown = false;
         let total = walk(lib, ws, id, during, &mut Vec::new(), &mut Vec::new(), &mut unknown);
         if epoch(lib, ws) != Some(e0) {
+            settle_wait();
             continue;
         }
         if let Some(rec) = read(lib, id) {
@@ -436,7 +437,10 @@ fn walk(lib: &Library, ws: Option<&Path>, id: &str, during: Option<DuringRead<'_
 pub fn replay_label(lib: &Library, ws: Option<&Path>, stored: &Value, origins: &[Value], items: &[String]) -> Label {
     let Some(base) = Label::from_stored_marks(stored) else { return Label::every(NO_ORIGIN) };
     for _ in 0..TRIES {
-        let Some(e0) = epoch(lib, ws) else { return Label::every(NO_ORIGIN) };
+        let Some(e0) = epoch(lib, ws) else {
+            settle_wait();
+            continue;
+        };
         let mut total = base.clone();
         for o in origins {
             total = total.join(&match o.as_str() {
@@ -448,6 +452,7 @@ pub fn replay_label(lib: &Library, ws: Option<&Path>, stored: &Value, origins: &
         if epoch(lib, ws) == Some(e0) {
             return total;
         }
+        settle_wait();
     }
     Label::every(NO_ORIGIN)
 }
@@ -495,10 +500,15 @@ pub fn relabel_topic(lib: &Library, slug: &str, record: &str, drop: &[String]) -
     // The new record's items are read when it is made, so a mark an item still carries is back at once.
     let id = create(lib, &NewOrigin { topic_key: &rec.topic_key, title: &title, slug, query: &query, items: &rec.items, captured: &Label::none(), deps: &deps, slug_from, now, ws: lib.workspace() })?;
     side[SIDE_KEY] = json!(id);
-    // The epoch moves before the lowered record is published and again after it: a reader that saw either side of it starts over.
-    advance_epoch(lib)?;
+    // A page already rendered stays bound to the record it was rendered under, until it is built again (the red-team read t_0156):
+    // the relabel lowers the topic's title, slug and question, not text the page already holds.
+    if side[PAGE_KEY].is_null() && lib.topic_file(slug).exists() {
+        side[PAGE_KEY] = json!(record);
+    }
+    // The epoch is odd, under its lock, from before the lowered record is published until after: a reader that overlaps it starts over.
+    let lowering = crate::handling::begin_lowering(&dir(lib).join(EPOCH_FILE))?;
     lib.write_topic_side(slug, &side)?;
-    advance_epoch(lib)?;
+    lowering.end()?;
     lib.log("topic_origin_relabelled", json!({"slug": slug, "from": record, "to": id, "dropped": drop}));
     Ok(id)
 }

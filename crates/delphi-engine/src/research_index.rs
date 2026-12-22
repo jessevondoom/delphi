@@ -755,6 +755,16 @@ mod tests {
         let out = crate::embed::vectors::VecCache::parse(&bytes).unwrap();
         assert!(left_out >= rows.len(), "every private row had a chunk left out ({left_out})");
         assert!(out.len() < all.len(), "the export holds fewer vectors than the index");
+        // by key: no vector of a filed-apart row is in the export, and every vector of the other rows is (the red-team read t_0158)
+        let private_only = crate::embed::vectors::VecCache::parse(&kb.export_vectors_except(&|p| !p.starts_with(PRIVATE_PREFIX)).unwrap()).unwrap();
+        let public_only = crate::embed::vectors::VecCache::parse(&kb.export_vectors_except(&|p| p.starts_with(PRIVATE_PREFIX)).unwrap()).unwrap();
+        assert!(!private_only.is_empty() && !public_only.is_empty(), "both kinds of row have vectors");
+        for (k, _) in private_only.entries() {
+            assert!(out.get(k).is_none() || public_only.get(k).is_some(), "a filed-apart row's vector is in the export");
+        }
+        for (k, _) in public_only.entries() {
+            assert!(out.get(k).is_some(), "a public row's vector is missing from the export");
+        }
     }
 
     /// `specs/116` §4 item 3: the zone is among those a span starts from. A mission whose objective matches a topic's answer is

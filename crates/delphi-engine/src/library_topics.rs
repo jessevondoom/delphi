@@ -923,6 +923,12 @@ impl Library {
                 // Made by another creator meanwhile: follow it, under its own lock (this one is let go first: one lock at a time).
                 continue;
             }
+            // A topic moved away from this slug meanwhile keeps it as an alias (published with its new record, before its old one is
+            // removed): looked at again here, under the lock, so the slug it keeps is not taken.
+            if self.alias_owner(&slug).is_some() {
+                slug = self.free_slug(&slug)?;
+                continue;
+            }
             let research: Vec<String> = match &origin {
                 Origin::Research(id) => vec![id.clone()],
                 Origin::Operator => vec![],
@@ -2056,6 +2062,8 @@ impl Library {
         // `specs/141` §10 item 3: the page is published under the topic's lock, and only under the origin it was built for: a rebuild from
         // a new origin that published meanwhile wins, and this page, made under the old title, is not stored over it.
         let _g = crate::topic_origin::lock(self, &crate::topic_origin::key_of(&old))?;
+        #[cfg(test)]
+        origin_tests::store_locked();
         match self.topic_side(slug) {
             Some(now_side) if now_side[crate::topic_origin::SIDE_KEY] != old[crate::topic_origin::SIDE_KEY] => {
                 return Err("the topic's origin changed while its page was built; it is not stored, and the next build uses the new origin".into());

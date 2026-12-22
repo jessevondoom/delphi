@@ -270,6 +270,7 @@ pub struct Assemble<'a> {
 }
 
 /// A followed research topic, as the seed reads it.
+#[derive(Clone)]
 struct Followed {
     topic: crate::research_record::Topic,
     rec: Value,
@@ -770,6 +771,19 @@ pub fn assemble(lib: &Library, home: &Path, ws: &Path, side: &Value, a: &Assembl
     rows.push(row_sources(lib, &read_ids, &mask, &mut seed.named_sources));
     rows.push(row_findings(ws, &sessions_of(ws, &fs), &mask));
     rows.push(row_summary_pages(ws, &read_ids, &read_urls, &mask));
+    // Rows 2 to 4 reached only through a private followed record (the sources it read, its sessions' findings, their summary pages)
+    // are private spans too (the red-team read t_0157): what the public records reach alone is not.
+    if fs.iter().any(|f| f.private) {
+        let public: Vec<Followed> = fs.iter().filter(|f| !f.private).cloned().collect();
+        let (pub_ids, pub_urls) = read_by(&public);
+        let mut pub_labels: BTreeSet<String> = BTreeSet::new();
+        pub_labels.extend(row_sources(lib, &pub_ids, &mask, &mut Vec::new()).into_iter().map(|s| s.label));
+        pub_labels.extend(row_findings(ws, &sessions_of(ws, &public), &mask).into_iter().map(|s| s.label));
+        pub_labels.extend(row_summary_pages(ws, &pub_ids, &pub_urls, &mask).into_iter().map(|s| s.label));
+        for row in &rows[1..4] {
+            private.extend(row.iter().filter(|s| !pub_labels.contains(&s.label)).map(|s| s.label.clone()));
+        }
+    }
     rows.push(row_ingest(lib, &fs, &mask, &mut private));
     rows.push(if a.search { row_search(lib, home, ws, side, &fs, &mask, &mut private) } else { Vec::new() });
     let claims = row_claims(lib, side, ws, &mask);

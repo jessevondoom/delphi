@@ -754,9 +754,15 @@ impl<'a> Labeller<'a> {
             facts.insert(format!("origin {}", id.unwrap_or("-")), Facts { label: origin, line });
             // A page that names other topics but holds no binding for them, or a binding that is not of its form: every mark (the
             // red-team read t_0148 of 141-E2).
-            let links_named = side["links"].as_array().is_some_and(|a| a.iter().any(|l| l.as_str().is_some_and(|l| Some(l) != side["slug"].as_str())));
+            // A page binds one origin for each link it holds to another topic (and one for each title its hatnote and "See also" may
+            // copy): fewer bindings than links is a page whose copies are not all bound.
+            let links_named = side["links"].as_array().map_or(0, |a| a.iter().filter(|l| l.as_str().is_some_and(|l| Some(l) != side["slug"].as_str())).count());
+            let bound = side[crate::topic_origin::LINKS_KEY].as_array().map(Vec::len);
             let bad_page = !side[crate::topic_origin::PAGE_KEY].is_null() && !side[crate::topic_origin::PAGE_KEY].is_string();
-            let bad_links = (!side[crate::topic_origin::LINKS_KEY].is_null() || links_named) && !side[crate::topic_origin::LINKS_KEY].is_array();
+            let bad_links = match bound {
+                Some(n) => n < links_named,
+                None => !side[crate::topic_origin::LINKS_KEY].is_null() || links_named > 0,
+            };
             if bad_page || bad_links {
                 facts.insert("bound origins".into(), Facts { label: Label::every(crate::topic_origin::NO_ORIGIN), line: "bound origins=unreadable".into() });
             }

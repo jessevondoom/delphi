@@ -25,6 +25,14 @@ std::thread_local! {
     static CREATOR: std::cell::RefCell<Option<std::sync::Arc<std::sync::Barrier>>> = const { std::cell::RefCell::new(None) };
     /// Run by a rebuild from a new origin after it read the research records and before it makes the new origin record (AC-141-E2-1).
     static AFTER_READ: std::cell::RefCell<Option<Box<dyn Fn()>>> = std::cell::RefCell::new(None);
+    /// Where a page's publication waits once it holds its own topic's lock, before it reads anything of another topic (AC-141-E2-5).
+    static STORE_LOCKED: std::cell::RefCell<Option<std::sync::Arc<std::sync::Barrier>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn store_locked() {
+    if let Some(b) = STORE_LOCKED.with(|c| c.borrow().clone()) {
+        b.wait();
+    }
 }
 
 /// How many first-time creators reached the point between the absence check and the lock.
@@ -752,6 +760,37 @@ fn label_captured_with_brief() {
 /// first use, B never resolved; a mark added to B's origin label masks A on its next use. A renamed (new slug, question kept) still
 /// resolves B's marks. A missing or corrupt dependency is every mark. A resolution during which one item is raised and another lowered
 /// starts again and never returns a label without the raised mark.
+/// AC-141-E2-2 (the red-team read t_0159): a resolution that overlaps a lowering never reads it as stable. While a lowering is in
+/// progress the epoch is odd and no resolution returns an unmarked label from it; it waits for the lowering's end and then reads the
+/// lowered state; a lowering that stopped part way is settled by the next reader.
+#[test]
+fn lowering_in_progress_is_never_read_as_stable() {
+    let f = fx(false);
+    let l = f.lib(All);
+    let id = record(&l, &f.ws, "inprog", &[], &Label::none(), &[]);
+    let before = topic_origin::resolve(&l, Some(&f.ws), Some(&id));
+    assert!(before.is_empty(), "an origin of no items is unmarked: {:?}", before.names());
+    let epoch_file = crate::handling::dir(&f.ws).join("lowering-epoch");
+    let held = crate::handling::begin_lowering(&epoch_file).unwrap();
+    assert!(topic_origin::epoch(&l, Some(&f.ws)).is_none(), "odd while the lowering runs");
+    let (home, ws, id2) = (f.home.clone(), f.ws.clone(), id.clone());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let l = Library::in_home(&home).with_workspace(&ws);
+        tx.send(topic_origin::resolve(&l, Some(&ws), Some(&id2))).unwrap();
+    });
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    assert!(rx.try_recv().is_err(), "no resolution returns while the lowering is in progress");
+    held.end().unwrap();
+    let got = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+    assert_eq!(got.names(), before.names(), "after the end it reads the state as it is, as before the lowering began");
+    assert!(topic_origin::epoch(&l, Some(&f.ws)).is_some(), "even again");
+    // one that stopped part way (dropped without its end) is settled by the next reader, never left odd
+    drop(crate::handling::begin_lowering(&epoch_file).unwrap());
+    assert!(topic_origin::epoch(&l, Some(&f.ws)).is_none(), "read as in progress once");
+    assert!(topic_origin::epoch(&l, Some(&f.ws)).is_some(), "then settled");
+}
+
 #[test]
 fn peer_raise_propagates() {
     let b = fx(false);
@@ -792,8 +831,12 @@ fn peer_raise_propagates() {
     let dp = l2.root().join(topic_origin::DIR).join(format!("{d}.json"));
     std::fs::write(&dp, "not json").unwrap();
     assert!(every(&topic_origin::resolve(&l2, Some(&b2.ws), Some(&c))), "a corrupt dependency is every mark");
-    std::fs::remove_file(&dp).unwrap();
-    assert!(every(&topic_origin::resolve(&l2, Some(&b2.ws), Some(&c))), "a missing dependency is every mark");
+    // a fresh child for the missing one, so a mark the corrupt case wrote back cannot stand in for it
+    let d2 = record(&l2, &b2.ws, "dep2", &[], &Label::none(), &[]);
+    let c2 = record(&l2, &b2.ws, "child2", &[], &Label::none(), std::slice::from_ref(&d2));
+    assert!(topic_origin::resolve(&l2, Some(&b2.ws), Some(&c2)).is_empty());
+    std::fs::remove_file(l2.root().join(topic_origin::DIR).join(format!("{d2}.json"))).unwrap();
+    assert!(every(&topic_origin::resolve(&l2, Some(&b2.ws), Some(&c2))), "a missing dependency is every mark");
 
     // the interleaving: after the research item is read public, it is raised and a claim of the same record is lowered
     let f = fx(false);
@@ -985,7 +1028,7 @@ fn publish_atomic_no_deadlock() {
     let claim = public_material(&base, &home).claims.remove(0);
     let first: Vec<String> = slugs.iter().map(|s| base.topic_side(s).unwrap()[topic_origin::SIDE_KEY].as_str().unwrap().to_string()).collect();
     let (tx, rx) = std::sync::mpsc::channel();
-    // both writers are inside their write at once, so both publications run together
+    // both publications hold their own topic's lock at once, then each reads the other topic's origin
     let go = std::sync::Arc::new(std::sync::Barrier::new(2));
     for (slug, title) in [(slugs[0].clone(), "Harbour tides"), (slugs[1].clone(), "Zarquon ledger")] {
         let (tx, go, home, ws, claim) = (tx.clone(), go.clone(), home.clone(), ws.clone(), claim.clone());
@@ -994,9 +1037,8 @@ fn publish_atomic_no_deadlock() {
             let gathered = Gathered { claims: vec![claim], ..Default::default() };
             let seed = crate::topic_seed::of_material(&gathered);
             let cfg = PagesConfig::default();
-            let w = during(Some(title), None, move || {
-                go.wait();
-            });
+            STORE_LOCKED.with(|c| *c.borrow_mut() = Some(go));
+            let w = during(Some(title), None, || {});
             let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
             let r = rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 10, settings: &cfg, style: bib::Format::Plain, gathered, gaps: vec![], seed, held: &crate::topic_seed::NoHeldText, cancel: None }, &w, &pass(), &TokenLedger::new(1_000_000), &|| Ok(()))).map(|e| e.slug);
             let _ = tx.send((slug, r));
@@ -1026,19 +1068,16 @@ fn publish_atomic_no_deadlock() {
         ids.push(t.id.clone());
     }
     let both = std::sync::Arc::new(std::sync::Barrier::new(2));
-    let handles: Vec<_> = ids
-        .iter()
-        .cloned()
-        .map(|id| {
-            let (both, home, ws) = (both.clone(), c.home.clone(), c.ws.clone());
-            std::thread::spawn(move || {
-                CREATOR.with(|cr| *cr.borrow_mut() = Some(both));
-                let l = Library::in_home(&home).with_workspace(&ws);
-                l.topic_create_titled("Lantern keeper logs", TitleSource::Derived, "What do lantern keepers log?", Origin::Research(id), 5).map(|e| e.slug)
-            })
-        })
-        .collect();
-    let made: Vec<String> = handles.into_iter().map(|h| h.join().unwrap().unwrap()).collect();
+    let (ctx, crx) = std::sync::mpsc::channel();
+    for id in ids.iter().cloned() {
+        let (both, home, ws, ctx) = (both.clone(), c.home.clone(), c.ws.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            CREATOR.with(|cr| *cr.borrow_mut() = Some(both));
+            let l = Library::in_home(&home).with_workspace(&ws);
+            let _ = ctx.send(l.topic_create_titled("Lantern keeper logs", TitleSource::Derived, "What do lantern keepers log?", Origin::Research(id), 5).map(|e| e.slug));
+        });
+    }
+    let made: Vec<String> = (0..2).map(|_| crx.recv_timeout(std::time::Duration::from_secs(60)).expect("both creators finish").unwrap()).collect();
     assert_eq!(CREATORS_PAUSED.load(SeqCst), 2, "both creators passed the absence check before either took the lock");
     assert_eq!(made[0], made[1], "one topic");
     let side = c.lib(All).topic_side(&made[0]).unwrap();
