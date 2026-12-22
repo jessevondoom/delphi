@@ -432,13 +432,15 @@ fn closed_flags(args: &[String], flags: &[&str], valued: &[&str]) -> bool {
             }
         } else if a == "--" {
         } else if a.starts_with('-') {
-            if let Some((k, v)) = a.split_once('=') {
+            // An exact listed flag first, so a fixed flag that contains `=` (`go test -vet=off`) is not read as a value flag.
+            if flags.contains(&a.as_str()) {
+            } else if let Some((k, v)) = a.split_once('=') {
                 if !(valued.contains(&k) && plain_word(v)) {
                     return false;
                 }
             } else if valued.contains(&a.as_str()) {
                 value_next = true;
-            } else if !flags.contains(&a.as_str()) {
+            } else {
                 return false;
             }
         } else if !crate::exec::in_tree(a) {
@@ -649,7 +651,7 @@ mod tests {
             assert_ne!(c(l), Danger::Safe, "`{l}`");
         }
         // The plain forms stay Safe.
-        for l in ["cargo test -p delphi-engine --locked", "cargo clippy --workspace --all-targets --locked -- -D warnings", "cargo test --package=delphi-core", "go test -run=TestX -count=1 ./...", "go test -v -race ./pkg", "pytest -q -k name tests", "pytest -x --maxfail=2 tests/a_test.py"] {
+        for l in ["go test -vet=off ./...", "go vet -vet=off ./pkg", "cargo test -p delphi-engine --locked", "cargo clippy --workspace --all-targets --locked -- -D warnings", "cargo test --package=delphi-core", "go test -run=TestX -count=1 ./...", "go test -v -race ./pkg", "pytest -q -k name tests", "pytest -x --maxfail=2 tests/a_test.py"] {
             assert_eq!(c(l), Danger::Safe, "`{l}`");
         }
     }

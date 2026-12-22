@@ -14,6 +14,7 @@ pub mod route_any;
 pub mod host_guidance;
 pub mod host_install;
 pub mod approval;
+pub mod shell6b;
 pub mod shellsafe;
 pub mod assign;
 pub mod corroboration;

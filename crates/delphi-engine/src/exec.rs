@@ -514,6 +514,74 @@ pub struct ExecEnv {
     investigating: Arc<Mutex<HashSet<String>>>,
     /// The home's record of unsandboxed launches: written before a command runs outside the sandbox, its group right after (`specs/058` §28).
     taint: std::sync::OnceLock<Arc<crate::taint::Taint>>,
+    /// Test hook: changes the launch profile after it is built, to show what dispatch does with an incomplete or broken one.
+    #[cfg(test)]
+    pub(crate) profile_hook: Mutex<Option<ProfileHook>>,
+}
+
+#[cfg(test)]
+pub(crate) type ProfileHook = Box<dyn Fn(&mut SandboxSpec) + Send>;
+
+/// Which part of rule 6 (`specs/126` §19) decided a `shell` line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Boundary {
+    /// 6a: the launch profile denies every protected path with the network off; the kernel is SafeShell's boundary.
+    Kernel,
+    /// 6b: Delphi runs exactly what it classified.
+    Classified,
+}
+
+impl Boundary {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Boundary::Kernel => "6a",
+            Boundary::Classified => "6b",
+        }
+    }
+}
+
+/// A 6b SafeShell line, ready to run: the exact classified argument list (its first word the resolved absolute path), the cleared
+/// environment and the opened executable.
+#[derive(Debug)]
+pub struct Direct {
+    pub argv: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    pub pinned: crate::shell6b::Pinned,
+}
+
+/// What dispatch does with a `shell` line on a build worktree (`specs/061` §4, `specs/126` §19).
+#[derive(Debug)]
+pub enum ShellPlan {
+    Refused(String),
+    /// 6a: no card; runs `bash -c` under exactly this profile.
+    Kernel(Box<SandboxSpec>),
+    /// An operator allow rule (6b): no card; runs `bash -c` as on `main`.
+    Allowed(&'static str),
+    /// 6b: always a Red card.
+    Hard(String),
+    /// 6b SafeShell: `shell-auto` and `mission-auto` run it without a card, directly, with no shell.
+    Direct(Box<Direct>),
+    /// 6b, not SafeShell: asks as `UnsandboxedExec`; on approval runs `bash -c` (under the sandbox when there is one). Says why.
+    Ask(String),
+}
+
+impl ShellPlan {
+    pub fn boundary(&self) -> Boundary {
+        if matches!(self, ShellPlan::Kernel(_)) {
+            Boundary::Kernel
+        } else {
+            Boundary::Classified
+        }
+    }
+}
+
+/// How a planned `shell` line is started.
+pub enum Launch {
+    /// 6a: the sandbox command, built from the checked profile before anything else happened.
+    Kernel(std::process::Command),
+    Direct(Box<Direct>),
+    /// `bash -c <line>`, as `run` starts any command.
+    Shell(Vec<String>),
 }
 
 /// An investigation copy and its scratch space, for as long as its span runs. Dropping it deletes both, however the span ended
@@ -540,7 +608,7 @@ const INVESTIGATION_DENY: [&str; 7] = ["git push*", "git fetch*", "git pull*", "
 impl ExecEnv {
     /// `ws_dir` is the workspace home; worktrees live in `<ws>/worktrees`, scratch space in `<ws>/scratch`.
     pub fn new(ws_dir: &Path, cfg: ExecConfig, sandbox: Option<Sandbox>) -> ExecEnv {
-        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default() }
+        ExecEnv { sandbox, cfg, worktrees: Worktrees::new(&ws_dir.join("worktrees")), scratch_root: ws_dir.join("scratch"), live: Mutex::new(HashMap::new()), investigating: Default::default(), taint: Default::default(), #[cfg(test)] profile_hook: Mutex::new(None) }
     }
 
     /// Give this environment the home's taint (once): a command it runs outside the sandbox then records it first.
@@ -828,15 +896,122 @@ impl ExecEnv {
         }
         spec.env.entry("CARGO_TARGET_DIR".into()).or_insert_with(|| scratch.join("target").display().to_string());
         spec.env.insert(delphi_core::registry_lock::SEAT_MARKER.into(), "1".into());
-        // The governed globs (`specs/126` §16) are never writable from a command, whatever else the spec allows. No card, no prompt:
-        // the OS refuses, and `render` says the route is `propose_spec`. The zones sit beside `scratch` in the workspace directory.
-        if let Some(ws) = self.scratch_root.parent() {
-            for zone in [ws.join("team"), ws.join("local")] {
-                spec.deny_write.push(delphi_sandbox::DenyWrite::Subpath(zone.join("specs")));
-                spec.deny_write.push(delphi_sandbox::DenyWrite::NamedDirUnder { root: zone.join("missions"), name: "specs".into() });
-            }
+        // The protected paths (`specs/126` §16 and §19: the governed globs and the trust-root state) are never writable from a command,
+        // whatever else the spec allows. No card, no prompt: the OS refuses, and `render` says the route is `propose_spec`.
+        let inventory = self.protected_inventory();
+        // A hard link made beforehand inside a writable root is another name for a protected file, and the profile matches by name: each
+        // such name is denied too (§19, AC-A3-E3-1). A new link cannot be made from inside the sandbox (the target is not readable).
+        let aliases = hard_link_aliases(&inventory, &[wt.to_path_buf(), scratch.clone()]);
+        spec.deny_write.extend(inventory);
+        spec.deny_write.extend(aliases.into_iter().map(delphi_sandbox::DenyWrite::Subpath));
+        #[cfg(test)]
+        if let Some(hook) = self.profile_hook.lock().unwrap().as_ref() {
+            hook(&mut spec);
         }
         Ok(spec)
+    }
+
+    /// The protected-path inventory a 6a profile must deny (`specs/126` §19, 6a). A3-E1-S1's inventory does not exist yet; until it
+    /// does this is the governed globs of §16 in both zones and the trust-root state that exists on `main`: the workspace's
+    /// `local/ratified.lock` and `local/ratified/`, and the home's `operator/ratified.lock` and `operator/ratified/`. The approval store,
+    /// `approvals/**`, the legacy pin and the ratified ref (rule 1 (a)) have no paths until A2-S4.
+    pub fn protected_inventory(&self) -> Vec<delphi_sandbox::DenyWrite> {
+        use delphi_sandbox::DenyWrite;
+        let Some(ws) = self.scratch_root.parent() else { return vec![] };
+        let mut v = Vec::new();
+        for zone in [ws.join("team"), ws.join("local")] {
+            v.push(DenyWrite::Subpath(zone.join("specs")));
+            v.push(DenyWrite::NamedDirUnder { root: zone.join("missions"), name: "specs".into() });
+        }
+        v.push(DenyWrite::Subpath(ws.join("local/ratified.lock")));
+        v.push(DenyWrite::Subpath(ws.join("local/ratified")));
+        // The home is the directory that holds `workspaces/<name>`.
+        if let Some(home) = ws.parent().filter(|p| p.file_name().is_some_and(|n| n == "workspaces")).and_then(Path::parent) {
+            v.push(DenyWrite::Subpath(home.join("operator/ratified.lock")));
+            v.push(DenyWrite::Subpath(home.join("operator/ratified")));
+        }
+        v
+    }
+
+    /// Rule 6a: the backend is one that qualifies (macOS seatbelt; AC-A3-E3-1 runs on it in CI), the network is off, and the profile
+    /// carries a deny entry for every entry of the inventory. Checked on the profile of this launch.
+    pub fn qualifies_6a(&self, spec: &SandboxSpec) -> bool {
+        let inventory = self.protected_inventory();
+        self.active_sandbox().is_some_and(|s| s.mode() == delphi_sandbox::Mode::SandboxExec) && spec.network == Network::Off && !inventory.is_empty() && inventory.iter().all(|e| spec.deny_write.contains(e))
+    }
+
+    /// The environment a line's words are expanded in and its program resolved through: the one the command would run with.
+    fn span_env(&self, wt: &Path, scratch: &Path, sandboxed: bool) -> Result<BTreeMap<String, String>, ExecError> {
+        if sandboxed {
+            let mut env = self.spec(wt, scratch)?.env;
+            env.entry("PATH".into()).or_insert_with(|| "/usr/bin:/bin:/usr/sbin:/sbin".into());
+            Ok(env)
+        } else {
+            Ok(self.plain_env(wt, scratch))
+        }
+    }
+
+    /// Decide a `shell` line for a build worktree (`specs/126` §19). With `kernel_ok`, a launch whose profile qualifies is 6a;
+    /// otherwise, or without it (its setup failed), the line is decided under 6b.
+    pub fn shell_plan(&self, wt: &Worktree, line: &str, kernel_ok: bool) -> ShellPlan {
+        if let Some(why) = self.denied_line(line) {
+            return ShellPlan::Refused(why);
+        }
+        let scratch = self.scratch_for(&wt.key);
+        let sandboxed = self.active_sandbox().is_some();
+        if kernel_ok && sandboxed {
+            match self.spec(&wt.path, &scratch) {
+                Ok(spec) if self.qualifies_6a(&spec) => return ShellPlan::Kernel(Box::new(spec)),
+                Ok(_) => {}
+                Err(e) => return ShellPlan::Ask(format!("the launch profile could not be built: {e}")),
+            }
+        }
+        let root = Some(wt.path.as_path());
+        if let crate::shellsafe::Danger::Hard(why) = crate::shellsafe::classify(line, root, &self.cfg.hard) {
+            return ShellPlan::Hard(why);
+        }
+        // Only the operator's own allow rules run a line as written. The built-in read-only list is a classification, not an approval:
+        // under 6b it goes through the evaluation below, so a program named like a listed tool is resolved and pinned first.
+        if let Verdict::Allowed(why @ "allow rule") = self.verdict_line_at(line, root) {
+            return ShellPlan::Allowed(why);
+        }
+        match self.direct_plan(wt, &scratch, line, sandboxed) {
+            Ok(d) => {
+                if let Some(why) = self.denied(&d.argv, &d.argv.join(" ")) {
+                    return ShellPlan::Refused(why);
+                }
+                ShellPlan::Direct(Box::new(d))
+            }
+            Err(why) => ShellPlan::Ask(why),
+        }
+    }
+
+    /// Rule 6b for one line: expand it, classify that exact argument list, and pin its program; or say why it is not SafeShell.
+    fn direct_plan(&self, wt: &Worktree, scratch: &Path, line: &str, sandboxed: bool) -> Result<Direct, String> {
+        let env = self.span_env(&wt.path, scratch, sandboxed).map_err(|e| e.to_string())?;
+        if let Some(k) = crate::shell6b::selects_code(&env) {
+            return Err(format!("`{k}` is set, and it chooses code the program loads"));
+        }
+        let mut argv = crate::shell6b::expand(line, &env, &wt.path)?;
+        let Some(prog) = argv.first().cloned() else { return Err("an empty line".into()) };
+        if !crate::shell6b::READ_AND_PRINT.contains(&prog.as_str()) {
+            return Err(format!("`{prog}` is not a read-and-print tool, and only those are SafeShell without the sandbox boundary"));
+        }
+        if crate::shellsafe::classify(&crate::shell6b::quote_line(&argv), Some(&wt.path), &self.cfg.hard) != crate::shellsafe::Danger::Safe {
+            return Err("the expanded arguments are not in a SafeShell class".into());
+        }
+        let roots = [wt.path.clone(), self.scratch_root.parent().map(Path::to_path_buf).unwrap_or_else(|| self.scratch_root.clone())];
+        let pinned = crate::shell6b::resolve(&prog, env.get("PATH").map(String::as_str).unwrap_or(""), &roots)?;
+        argv[0] = pinned.path.display().to_string();
+        let env = crate::shell6b::cleared_env(&env, pinned.path.parent().unwrap_or(Path::new("/")));
+        Ok(Direct { argv, env, pinned })
+    }
+
+    /// Build the 6a command from the checked profile. An error is a setup failure: nothing has started, and the caller decides the
+    /// line again under 6b (no retry without confinement).
+    pub fn prepare_kernel(&self, spec: &SandboxSpec, line: &str) -> Result<std::process::Command, ExecError> {
+        let sb = self.active_sandbox().ok_or(ExecError::NoSandbox)?;
+        sb.command(spec, Self::shell_program(), ["-c", line]).map_err(|e| ExecError::Io(e.to_string()))
     }
 
     /// The shell a `shell` call runs: bash when there is one, else `sh`.
@@ -890,7 +1065,7 @@ impl ExecEnv {
         self.can_run()?;
         let scratch = self.scratch_for(&wt.key);
         let sandbox = self.active_sandbox();
-        let mut cmd = match sandbox {
+        let cmd = match sandbox {
             Some(sb) => {
                 let spec = self.spec(&wt.path, &scratch)?;
                 sb.command(&spec, &argv[0], &argv[1..]).map_err(|e| ExecError::Io(e.to_string()))?
@@ -901,21 +1076,151 @@ impl ExecEnv {
                 plain_command(limits, &self.plain_env(&wt.path, &scratch), &argv[0], &argv[1..])
             }
         };
+        self.run_cmd(wt, cmd, sandbox.is_some(), &argv[0], timeout)
+    }
+
+    /// Run a planned `shell` line (`specs/126` §19). Blocking.
+    pub fn run_launch(&self, wt: &Worktree, launch: Launch, timeout: Option<Duration>) -> Result<CommandReport, ExecError> {
+        self.can_run()?;
+        match launch {
+            Launch::Kernel(cmd) => self.run_cmd(wt, cmd, true, Self::shell_program(), timeout),
+            Launch::Shell(argv) => self.run(wt, &argv, timeout),
+            Launch::Direct(d) => {
+                let scratch = self.scratch_for(&wt.key);
+                let Direct { argv, env, pinned } = *d;
+                match self.active_sandbox() {
+                    Some(sb) => {
+                        // The bubblewrap route (or a profile that did not qualify): the resolved file, under the sandbox, cleared env.
+                        let mut spec = self.spec(&wt.path, &scratch)?;
+                        spec.env = env;
+                        let cmd = sb.command(&spec, &argv[0], &argv[1..]).map_err(|e| ExecError::Io(e.to_string()))?;
+                        self.run_cmd(wt, cmd, true, &argv[0], timeout)
+                    }
+                    None => {
+                        std::fs::create_dir_all(&scratch).map_err(|e| ExecError::Io(e.to_string()))?;
+                        let limits = delphi_sandbox::Limits { cpu_secs: Some(self.cfg.cpu_secs), ..Default::default() };
+                        let mut cmd = plain_command(limits, &env, &argv[0], &argv[1..]);
+                        launch_pinned(&mut cmd, pinned, &argv, &env)?;
+                        self.run_cmd(wt, cmd, false, &argv[0], timeout)
+                    }
+                }
+            }
+        }
+    }
+
+    fn run_cmd(&self, wt: &Worktree, mut cmd: std::process::Command, sandboxed: bool, program: &str, timeout: Option<Duration>) -> Result<CommandReport, ExecError> {
+        let scratch = self.scratch_for(&wt.key);
         cmd.current_dir(&wt.path);
         // Without the sandbox nothing stops a command writing hooks into the project's .git: watch for it.
-        let guard = sandbox.is_none().then(|| GitGuard::snapshot(&wt.git_internals()));
+        let guard = (!sandboxed).then(|| GitGuard::snapshot(&wt.git_internals()));
         let before = snapshot(&wt.path);
         let started = std::time::Instant::now();
         let opts = RunOptions { timeout: timeout.unwrap_or(self.cfg.timeout).min(self.cfg.timeout), max_output_bytes: self.cfg.max_output_bytes, quota: vec![(scratch.clone(), self.cfg.scratch_quota_bytes)], kill_over_quota: false };
-        let outcome = if sandbox.is_none() {
-            self.run_recorded(&format!("[exec] sandbox is off: `{}` ran outside it", argv[0]), cmd, &opts, &format!("`{}`", argv[0]))?
+        let outcome = if !sandboxed {
+            self.run_recorded(&format!("[exec] sandbox is off: `{}` ran outside it", program), cmd, &opts, &format!("`{}`", program))?
         } else {
-            run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start `{}`: {}", argv[0], e)))?
+            run_bounded(cmd, &opts).map_err(|e| ExecError::Io(format!("could not start `{}`: {}", program, e)))?
         };
         let tampered = guard.map(|g| g.restore()).unwrap_or_default();
         let after = snapshot(&wt.path);
-        Ok(CommandReport { outcome, sandboxed: sandbox.is_some(), tampered, changed: changed(&before, &after), elapsed: started.elapsed() })
+        Ok(CommandReport { outcome, sandboxed, tampered, changed: changed(&before, &after), elapsed: started.elapsed() })
     }
+}
+
+/// Every name inside `roots` that is a hard link to a regular file of the inventory. Only inventory files with more than one link are
+/// looked for, so the usual case walks nothing but the inventory.
+fn hard_link_aliases(inventory: &[delphi_sandbox::DenyWrite], roots: &[PathBuf]) -> Vec<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    fn walk(p: &Path, under_name: Option<&str>, inside: bool, out: &mut HashSet<(u64, u64)>) {
+        let Ok(m) = std::fs::symlink_metadata(p) else { return };
+        if m.is_dir() {
+            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+                let child = e.path();
+                let hit = inside || under_name.is_some_and(|n| e.file_name() == n);
+                walk(&child, under_name, hit, out);
+            }
+        } else if m.is_file() && inside && m.nlink() > 1 {
+            out.insert((m.dev(), m.ino()));
+        }
+    }
+    let mut linked = HashSet::new();
+    for e in inventory {
+        match e {
+            delphi_sandbox::DenyWrite::Subpath(p) => walk(p, None, true, &mut linked),
+            delphi_sandbox::DenyWrite::NamedDirUnder { root, name } => walk(root, Some(name), false, &mut linked),
+        }
+    }
+    if linked.is_empty() {
+        return vec![];
+    }
+    fn find(p: &Path, linked: &HashSet<(u64, u64)>, out: &mut Vec<PathBuf>) {
+        let Ok(m) = std::fs::symlink_metadata(p) else { return };
+        if m.is_dir() {
+            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+                find(&e.path(), linked, out);
+            }
+        } else if m.is_file() && m.nlink() > 1 && linked.contains(&(m.dev(), m.ino())) {
+            out.push(std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()));
+        }
+    }
+    let mut out = Vec::new();
+    for r in roots {
+        find(r, &linked, &mut out);
+    }
+    out
+}
+
+/// Start the opened executable, so what was checked is what runs (`specs/126` §19, 6b). On Linux the child executes the open file
+/// itself (`execveat` with `AT_EMPTY_PATH`). macOS has no such call: the child checks, immediately before `exec`, that the path still
+/// names the opened file (same device and inode); the file and its directory are not writable by the span, so the name cannot be
+/// re-pointed in between.
+fn launch_pinned(cmd: &mut std::process::Command, pinned: crate::shell6b::Pinned, argv: &[String], env: &BTreeMap<String, String>) -> Result<(), ExecError> {
+    use std::ffi::CString;
+    use std::os::unix::process::CommandExt;
+    let nul = |e: std::ffi::NulError| ExecError::Io(format!("a NUL byte in the command: {e}"));
+    let cargv: Vec<CString> = argv.iter().map(|a| CString::new(a.as_bytes())).collect::<Result<_, _>>().map_err(nul)?;
+    let cenv: Vec<CString> = env.iter().map(|(k, v)| CString::new(format!("{k}={v}"))).collect::<Result<_, _>>().map_err(nul)?;
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        // The pointer arrays are built here, before the fork: nothing may allocate in the child. Moving the vectors into the closure
+        // does not move their heap buffers, so the addresses stay valid.
+        let argp: Vec<usize> = cargv.iter().map(|c| c.as_ptr() as usize).chain([0]).collect();
+        let envp: Vec<usize> = cenv.iter().map(|c| c.as_ptr() as usize).chain([0]).collect();
+        let file = pinned.file;
+        // SAFETY: only async-signal-safe calls (`fcntl`, `execveat`) run between fork and exec; the buffers outlive the child's use.
+        unsafe {
+            cmd.pre_exec(move || {
+                let _keep = (&cargv, &cenv);
+                let fd = file.as_raw_fd();
+                // A script's interpreter reopens the file through `/dev/fd/N`, so the descriptor must survive the exec.
+                if libc::fcntl(fd, libc::F_SETFD, 0) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                libc::syscall(libc::SYS_execveat, fd, c"".as_ptr(), argp.as_ptr(), envp.as_ptr(), libc::AT_EMPTY_PATH);
+                Err(std::io::Error::last_os_error())
+            });
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let path = CString::new(pinned.path.as_os_str().as_bytes()).map_err(nul)?;
+        let (dev, ino, file) = (pinned.dev, pinned.ino, pinned.file);
+        let _ = (cargv, cenv);
+        // SAFETY: only `stat`, async-signal-safe, runs between fork and exec, on a path built before the fork.
+        unsafe {
+            cmd.pre_exec(move || {
+                let _keep = &file;
+                let mut st: libc::stat = std::mem::zeroed();
+                if libc::stat(path.as_ptr(), &mut st) != 0 || st.st_dev as u64 != dev || st.st_ino as u64 != ino {
+                    return Err(std::io::Error::from_raw_os_error(libc::ESTALE));
+                }
+                Ok(())
+            });
+        }
+    }
+    Ok(())
 }
 
 /// What the model sees: the exit status and the output, tails kept when long.

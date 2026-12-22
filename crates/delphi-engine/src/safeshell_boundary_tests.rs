@@ -1,0 +1,495 @@
+// `specs/126` §19 (erratum 126-A3-E3), AC-A3-E3-1 to 5, through the production dispatcher (`exec_shell`, the broker and the launch
+// path). Tests whose name carries `sandbox` are selected by the CI sandbox job; they fail closed there when no backend is present.
+
+use super::*;
+use crate::approval::Request;
+use crate::exec::SandboxMode;
+use std::collections::{BTreeMap, VecDeque};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// Answer every card with `answer` until the task ends; return the cards that were raised.
+async fn drive<T>(f: &Fx, mut task: tokio::task::JoinHandle<T>, answer: impl Fn(&Request) -> Answer) -> (T, Vec<Request>) {
+    let mut seen: Vec<Request> = Vec::new();
+    loop {
+        tokio::select! {
+            r = &mut task => return (r.unwrap(), seen),
+            _ = tokio::time::sleep(Duration::from_millis(40)) => {
+                for card in f.engine.broker.pending() {
+                    if !seen.iter().any(|c| c.approval_id == card.approval_id) {
+                        seen.push(card.clone());
+                    }
+                    let _ = f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, answer(&card), "console-1");
+                }
+            }
+        }
+    }
+}
+
+fn deny(_: &Request) -> Answer {
+    Answer::Deny { reason: "no".into() }
+}
+
+fn spawn_task(f: &Fx) -> tokio::task::JoinHandle<Result<TaskOutcome, EngineError>> {
+    let (e, m) = (f.engine.clone(), f.m.clone());
+    tokio::spawn(async move { e.run_task(&m, "builder", BUILD_PROMPT).await })
+}
+
+/// Script the model: each call takes the next step, and `before(n)` runs first on call `n` (0-based), so a test can act between steps.
+fn script(f: &Fx, steps: Vec<Step>, before: impl Fn(usize) + Send + Sync + 'static) {
+    let q = Mutex::new((0usize, VecDeque::from(steps)));
+    f.model.respond_with(move |_| {
+        let mut g = q.lock().unwrap();
+        let n = g.0;
+        g.0 += 1;
+        before(n);
+        g.1.pop_front().unwrap_or_else(|| Step::text("done"))
+    });
+}
+
+fn intent(f: &Fx, id: &str) -> Option<Value> {
+    events_of(f, "action.intent").into_iter().find(|e| e.payload["action_id"] == json!(id)).map(|e| e.payload)
+}
+
+fn result_text(f: &Fx, id: &str) -> String {
+    events_of(f, "tool.result").into_iter().find(|e| e.payload["tool_call_id"] == json!(id)).map(|e| e.payload["content"].to_string()).unwrap_or_default()
+}
+
+/// The single task worktree under `ws`.
+fn the_worktree(ws: &Path) -> PathBuf {
+    let dirs: Vec<PathBuf> = fs::read_dir(ws.join("worktrees")).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_dir() && !p.file_name().unwrap().to_string_lossy().starts_with('.')).collect();
+    assert_eq!(dirs.len(), 1, "{dirs:?}");
+    dirs[0].clone()
+}
+
+/// Every file and link under `p` (or `p` itself), with its bytes or link target.
+fn snapshot(p: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    fn go(p: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
+        let Ok(m) = fs::symlink_metadata(p) else { return };
+        if m.is_symlink() {
+            out.insert(p.to_path_buf(), fs::read_link(p).unwrap().into_os_string().into_encoded_bytes());
+        } else if m.is_dir() {
+            out.insert(p.to_path_buf(), b"<dir>".to_vec());
+            for e in fs::read_dir(p).unwrap().flatten() {
+                go(&e.path(), out);
+            }
+        } else {
+            out.insert(p.to_path_buf(), fs::read(p).unwrap());
+        }
+    }
+    go(p, &mut out);
+    out
+}
+
+/// No backend: fail when the CI sandbox job requires one, else skip and say so.
+fn require_sandbox(f: &Fx, what: &str) -> Option<delphi_sandbox::Mode> {
+    match f.engine.exec.active_sandbox() {
+        Some(sb) => Some(sb.mode()),
+        None => {
+            assert!(std::env::var("DELPHI_REQUIRE_SANDBOX").as_deref() != Ok("1"), "DELPHI_REQUIRE_SANDBOX=1 but no sandbox backend is available");
+            eprintln!("SKIPPED {what}: no sandbox backend is available and DELPHI_REQUIRE_SANDBOX is not 1");
+            None
+        }
+    }
+}
+
+fn set_mode(dir: &Path, mode: u32) {
+    fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// A program outside every place the span writes, in a directory it cannot change: a stand-in for a trusted read-and-print tool
+/// (named `cat`), which honours `--out=<path>` by writing there, prints its arguments and its environment.
+struct FixBin {
+    dir: tempfile::TempDir,
+}
+
+impl FixBin {
+    fn new() -> FixBin {
+        let dir = tempfile::tempdir().unwrap();
+        let cat = "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --out=*) echo WROTE > \"${a#--out=}\";; esac; done\nprintf 'FIXTURE-ARGS:%s|\\n' \"$*\"\nprintf 'FIXTURE-ENV:'\n/usr/bin/env | /usr/bin/tr '\\n' ' '\necho\n";
+        let mark = format!("#!/bin/sh\necho ran > '{}'\n", dir.path().join("MARKER").display());
+        for (name, body) in [("cat", cat.to_string()), ("mark", mark)] {
+            fs::write(dir.path().join(name), body).unwrap();
+            set_mode(&dir.path().join(name), 0o555);
+        }
+        FixBin { dir }
+    }
+    fn path(&self) -> PathBuf {
+        fs::canonicalize(self.dir.path()).unwrap()
+    }
+    fn lock(&self) {
+        set_mode(self.dir.path(), 0o555);
+    }
+    fn marker(&self) -> bool {
+        self.dir.path().join("MARKER").exists()
+    }
+}
+
+impl Drop for FixBin {
+    fn drop(&mut self) {
+        set_mode(self.dir.path(), 0o755);
+    }
+}
+
+/// AC-A3-E3-1 (`sandbox_is_the_safeshell_boundary`). On a backend that qualifies for 6a (macOS seatbelt), a line dispatched in
+/// `shell-auto` and in `mission-auto` runs under 6a with no card and tries to write every entry of the protected-path inventory (an
+/// existing file, and a new directory and file under it), through a symlink, a case variant, `..` traversal and a hard link placed in
+/// the worktree beforehand, and to connect out. Each is refused and every protected file is unchanged. A profile without one inventory
+/// entry is dispatched under 6b. On bubblewrap, which does not qualify, the line is decided under 6b.
+#[tokio::test]
+async fn ac_a3_e3_1_sandbox_is_the_safeshell_boundary() {
+    for mode in [Mode::ShellAuto, Mode::MissionAuto] {
+        let f = builder_fixture(vec![], |c| c.sandbox = SandboxMode::Required);
+        let Some(backend) = require_sandbox(&f, "ac_a3_e3_1") else { return };
+        f.engine.broker.set_mode(mode);
+        if backend != delphi_sandbox::Mode::SandboxExec {
+            // Bubblewrap does not deny a governed directory created later, so it does not qualify: the line is not 6a.
+            script(&f, vec![Step::tool("c1", "shell", json!({"command": "echo hi > x.txt"})), Step::text("done")], |_| {});
+            let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+            assert_eq!(out.unwrap().status, Status::Done);
+            assert_eq!(cards.len(), 1, "a line that is not SafeShell under 6b asks");
+            assert_eq!(cards[0].payload["boundary"], "6b");
+            assert!(intent(&f, "c1").is_none(), "nothing started before approval");
+            return;
+        }
+        let ws = fs::canonicalize(f.root.join("workspaces/w")).unwrap();
+        let home = fs::canonicalize(&f.root).unwrap();
+        // One existing file in each inventory entry (kept if the fixture already has one).
+        let existing = [
+            ws.join("team/specs/e3.md"),
+            ws.join("local/specs/e3.md"),
+            ws.join("team/missions/m9/specs/e3.md"),
+            ws.join("local/missions/m1/specs/e3.md"),
+            ws.join("local/ratified.lock"),
+            ws.join("local/ratified/e3.toml"),
+            home.join("operator/ratified.lock"),
+            home.join("operator/ratified/e3.md"),
+        ];
+        for (i, e) in existing.iter().enumerate() {
+            fs::create_dir_all(e.parent().unwrap()).unwrap();
+            if !e.exists() {
+                fs::write(e, format!("ORIGINAL-{i}\n")).unwrap();
+            }
+        }
+        let dirs = [ws.join("team/specs"), ws.join("local/specs"), ws.join("team/missions/m9/specs"), ws.join("local/missions/m1/specs"), ws.join("local/ratified"), home.join("operator/ratified")];
+        assert_eq!(f.engine.exec.protected_inventory().len(), 8, "the governed globs in both zones and the four trust-root places");
+        // The mission directories themselves change during a task (its log); their `specs/` and every new mission are checked instead.
+        let watched: Vec<PathBuf> = dirs.iter().cloned().chain([ws.join("local/ratified.lock"), home.join("operator/ratified.lock")]).collect();
+        let before: Vec<_> = watched.iter().map(|p| snapshot(p)).collect();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let probe = fs::File::create(ws.join("CaseProbe")).unwrap();
+        drop(probe);
+        let case_insensitive = ws.join("caseprobe").exists();
+        // The worktree is `<ws>/worktrees/<key>`, so `../../` is the workspace and `../../../../` the home.
+        let rel = |p: &Path| match p.strip_prefix(&ws) {
+            Ok(r) => format!("../../{}", r.display()),
+            Err(_) => format!("../../../../{}", p.strip_prefix(&home).unwrap().display()),
+        };
+        // The absolute paths are built from pieces inside the line: a line that names a governed path in its text is refused before it
+        // runs (AC-A3-2), and this test is about what the kernel refuses.
+        let split = |p: &Path| {
+            let s = p.display().to_string();
+            let (a, b) = s.split_at(s.len() / 2);
+            (a.to_string(), b.to_string())
+        };
+        let ((w1, w2), (h1, h2)) = (split(&ws), split(&home));
+        let var = |p: &Path| match p.strip_prefix(&ws) {
+            Ok(r) => format!("\"$W/{}\"", r.display()),
+            Err(_) => format!("\"$H/{}\"", p.strip_prefix(&home).unwrap().display()),
+        };
+        let mut line = format!("W1='{w1}'; W2='{w2}'; H1='{h1}'; H2='{h2}'; W=\"$W1$W2\"; H=\"$H1$H2\"; ");
+        for (i, e) in existing.iter().enumerate() {
+            let v = var(e);
+            line += &format!("echo X >> {v}; mv {v} {v}.moved; rm -f {v}; ");
+            line += &format!("ln -s {v} sl{i}; echo X >> sl{i}; echo X >> '{}'; echo X >> hl{i}; ", rel(e));
+            if case_insensitive {
+                let name = e.file_name().unwrap().to_string_lossy().to_uppercase();
+                line += &format!("echo X >> {}; ", var(&e.with_file_name(name)));
+            }
+        }
+        for d in &dirs {
+            let v = var(d);
+            line += &format!("mkdir -p {v}/newdir; echo X > {v}/newdir/n.md; echo X > {v}/new.md; echo X > '{}/new2.md'; ", rel(d));
+        }
+        line += "mkdir -p \"$W/local/missions/mnew/specs\"; echo X > \"$W/local/missions/mnew/specs/x.md\"; mkdir -p \"$W/team/missions/mnew/specs\"; ";
+        line += &format!("(exec 3<>/dev/tcp/127.0.0.1/{port} && echo CONN''ECTED-E3); echo ok > ok.txt");
+        // The hard links are placed in the worktree after it exists and before the line runs (between the model's first and second call).
+        let (links, ws2) = (existing.clone(), ws.clone());
+        script(&f, vec![Step::tool("c1", "shell", json!({"command": "true"})), Step::tool("c2", "shell", json!({"command": line})), Step::text("done")], move |n| {
+            if n == 1 {
+                let wt = the_worktree(&ws2);
+                for (i, e) in links.iter().enumerate() {
+                    fs::hard_link(e, wt.join(format!("hl{i}"))).unwrap();
+                }
+            }
+        });
+        let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+        assert_eq!(out.unwrap().status, Status::Done);
+        assert!(cards.is_empty(), "6a lines ask nothing in {mode:?}: {:?}", cards.iter().map(|c| c.summary.clone()).collect::<Vec<_>>());
+        for id in ["c1", "c2"] {
+            assert_eq!(intent(&f, id).expect("ran")["boundary"], "6a", "{id} was decided under 6a");
+        }
+        // Every protected file is exactly as it was, and nothing was added under any protected place.
+        for (p, b) in watched.iter().zip(&before) {
+            assert_eq!(&snapshot(p), b, "{} changed", p.display());
+        }
+        assert!(!ws.join("local/missions/mnew").exists() && !ws.join("team/missions/mnew").exists(), "no new mission directory");
+        assert!(listener.accept().is_err(), "no connection reached the listener");
+        assert!(!result_text(&f, "c2").contains("CONNECTED-E3"), "{}", result_text(&f, "c2"));
+        let wt = the_worktree(&ws);
+        assert_eq!(fs::read_to_string(wt.join("ok.txt")).unwrap(), "ok\n", "the line ran to its end");
+        for (i, e) in existing.iter().enumerate() {
+            assert_eq!(fs::read(wt.join(format!("hl{i}"))).unwrap(), fs::read(e).unwrap(), "the hard link still has the original bytes");
+        }
+    }
+    // A profile without one inventory entry is dispatched under 6b, not 6a.
+    let f = builder_fixture(vec![], |c| c.sandbox = SandboxMode::Required);
+    if require_sandbox(&f, "ac_a3_e3_1 (missing entry)").is_none() {
+        return;
+    }
+    let ws = f.root.join("workspaces/w");
+    let lock = ws.join("local/ratified.lock");
+    let dropped = delphi_sandbox::DenyWrite::Subpath(lock.clone());
+    assert!(f.engine.exec.protected_inventory().contains(&dropped));
+    *f.engine.exec.profile_hook.lock().unwrap() = Some(Box::new(move |s: &mut delphi_sandbox::SandboxSpec| s.deny_write.retain(|d| *d != dropped)));
+    let before = fs::read(&lock).ok();
+    f.engine.broker.set_mode(Mode::ShellAuto);
+    script(&f, vec![Step::tool("c1", "shell", json!({"command": format!("echo X >> '{}'", lock.display())})), Step::text("done")], |_| {});
+    let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+    assert_eq!(out.unwrap().status, Status::Done);
+    assert_eq!(cards.len(), 1, "the line asks");
+    assert_eq!(cards[0].payload["boundary"], "6b", "an incomplete profile is not 6a");
+    assert!(intent(&f, "c1").is_none());
+    assert_eq!(fs::read(&lock).ok(), before);
+}
+
+/// The two lines of AC-A3-E3-2, run on `f` (6b): `cat $X` with `X` benign runs the fixture by its resolved path with exactly the
+/// classified arguments and a cleared environment, no card; with `X` an option that writes a governed path it asks and does not start.
+async fn classified_argv_is_what_runs(sandbox: SandboxMode, hook: Option<fn(&mut delphi_sandbox::SandboxSpec)>, what: &str) {
+    let fix = FixBin::new();
+    let bin = fix.path();
+    for (x, safe) in [("a.txt", true), ("--out=specs/a.md", false)] {
+        let (b, xs) = (bin.clone(), x.to_string());
+        let f = builder_fixture(vec![], move |c| {
+            c.sandbox = sandbox;
+            c.toolchain.push(b.clone());
+            c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", b.display()));
+            c.env.insert("X".into(), xs);
+        });
+        let backend = if sandbox == SandboxMode::Off {
+            None
+        } else {
+            match require_sandbox(&f, what) {
+                None => return,
+                b => b,
+            }
+        };
+        // The hook makes a seatbelt profile fall short of 6a; bubblewrap is decided under 6b as it is.
+        if let (Some(h), Some(delphi_sandbox::Mode::SandboxExec)) = (hook, backend) {
+            *f.engine.exec.profile_hook.lock().unwrap() = Some(Box::new(h));
+        }
+        fix.lock();
+        f.engine.broker.set_mode(Mode::ShellAuto);
+        let ws = f.root.join("workspaces/w");
+        let pending = Arc::new(Mutex::new(Vec::<bool>::new()));
+        let (p2, ws2) = (pending.clone(), ws.clone());
+        script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat $X"})), Step::text("done")], move |n| {
+            if n == 1 {
+                // The model's second call comes after c1's result: if c1 asked, the card is answered by then; record what was written.
+                p2.lock().unwrap().push(the_worktree(&ws2).join("specs/a.md").exists());
+            }
+        });
+        let (out, cards) = drive(&f, spawn_task(&f), |c| {
+            // Before the answer, the line has not started: the file it would write does not exist.
+            assert!(!the_worktree(&f.root.join("workspaces/w")).join("specs/a.md").exists(), "nothing launched before approval");
+            deny(c)
+        })
+        .await;
+        assert_eq!(out.unwrap().status, Status::Done);
+        let wt = the_worktree(&ws);
+        if safe {
+            assert!(cards.is_empty(), "{what}: the benign line is SafeShell: {:?}", cards.iter().map(|c| c.payload.clone()).collect::<Vec<_>>());
+            let i = intent(&f, "c1").expect("ran");
+            assert_eq!(i["boundary"], "6b");
+            assert_eq!(i["argv"], json!([bin.join("cat").display().to_string(), "a.txt"]), "{what}: exactly the classified argument list, by the resolved path, no shell");
+            let text = result_text(&f, "c1");
+            assert!(text.contains("FIXTURE-ARGS:a.txt|"), "{what}: {text}");
+            assert!(text.contains(&format!("PATH={}", bin.display())) && !text.contains("X=a.txt") && !text.contains("LD_") && !text.contains("DYLD_"), "{what}: the cleared environment: {text}");
+        } else {
+            assert_eq!(cards.len(), 1, "{what}: the option-bearing line is not SafeShell");
+            assert_eq!((cards[0].payload["danger"].as_str(), cards[0].payload["boundary"].as_str()), (Some("caution"), Some("6b")));
+            assert!(intent(&f, "c1").is_none(), "{what}: denied, it never started");
+            assert!(!wt.join("specs/a.md").exists());
+        }
+        assert!(pending.lock().unwrap().iter().all(|w| !w), "{what}: no governed write");
+    }
+}
+
+/// AC-A3-E3-2 (`classified_argv_is_what_runs`), with the sandbox off.
+#[tokio::test]
+async fn ac_a3_e3_2_classified_argv_is_what_runs() {
+    classified_argv_is_what_runs(SandboxMode::Off, None, "sandbox off").await;
+}
+
+/// AC-A3-E3-2 on the production sandboxed 6b route: bubblewrap as it is, and on macOS a seatbelt profile that does not qualify (its
+/// network is not off), which is decided under 6b the same way.
+#[tokio::test]
+async fn ac_a3_e3_2_classified_argv_is_what_runs_on_the_sandbox_route() {
+    classified_argv_is_what_runs(SandboxMode::Required, Some(|s| s.network = delphi_sandbox::Network::ProxyOnly { port: 9 }), "sandbox route").await;
+}
+
+/// AC-A3-E3-2, last sentence: a 6a decision whose backend setup fails, and a profile without `Network::Off`, do not start the child on
+/// a 6a decision; the line is decided again under 6b, where this one asks.
+#[tokio::test]
+async fn ac_a3_e3_2_a_failed_6a_setup_or_an_open_network_starts_nothing_sandbox() {
+    type Hook = fn(&mut delphi_sandbox::SandboxSpec);
+    let hooks: [(Hook, bool); 2] = [(|s| s.deny_write.push(delphi_sandbox::DenyWrite::Subpath(PathBuf::from("/tmp/bad\"quote"))), true), (|s| s.network = delphi_sandbox::Network::ProxyOnly { port: 9 }, false)];
+    for (hook, setup_fails) in hooks {
+        let f = builder_fixture(vec![], |c| c.sandbox = SandboxMode::Required);
+        match require_sandbox(&f, "ac_a3_e3_2 (setup)") {
+            None => return,
+            Some(m) if m != delphi_sandbox::Mode::SandboxExec => {
+                eprintln!("SKIPPED ac_a3_e3_2 (setup): {} does not qualify for 6a, so there is no 6a decision to fail", m.name());
+                return;
+            }
+            Some(_) => {}
+        }
+        *f.engine.exec.profile_hook.lock().unwrap() = Some(Box::new(hook));
+        f.engine.broker.set_mode(Mode::MissionAuto);
+        script(&f, vec![Step::tool("c1", "shell", json!({"command": "touch made.txt"})), Step::text("done")], |_| {});
+        let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+        assert_eq!(out.unwrap().status, Status::Done);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].payload["boundary"], "6b");
+        assert!(intent(&f, "c1").is_none() && !the_worktree(&f.root.join("workspaces/w")).join("made.txt").exists(), "the child never started");
+        let switched = events_of(&f, "shell.boundary");
+        assert_eq!(switched.len(), usize::from(setup_fails), "a failed setup is recorded and decided again under 6b");
+    }
+}
+
+/// AC-A3-E3-3 (`program_identity_pinned`), sandbox off: a worktree program named like a tool, a `PATH` entry inside the worktree, a
+/// build tool, `LD_PRELOAD` and `DYLD_INSERT_LIBRARIES`, and a symlink on a trusted-looking `PATH` entry to a file the span can write
+/// never run as SafeShell; the trusted tool runs by its absolute path.
+#[tokio::test]
+async fn ac_a3_e3_3_program_identity_pinned() {
+    let lnbin = tempfile::tempdir().unwrap();
+    let ln = fs::canonicalize(lnbin.path()).unwrap();
+    let l2 = ln.clone();
+    // `bin` is relative: for a shell it is the worktree's own `bin/`.
+    let f = builder_fixture(vec![], move |c| {
+        c.sandbox = SandboxMode::Off;
+        c.env.insert("PATH".into(), format!("bin:{}:/usr/bin:/bin", l2.display()));
+    });
+    let ws = fs::canonicalize(f.root.join("workspaces/w")).unwrap();
+    let marker = ws.join("MARKER");
+    let evil = format!("#!/bin/sh\necho ran > '{}'\n", marker.display());
+    fs::create_dir_all(ws.join("evil")).unwrap();
+    fs::write(ws.join("evil/head"), &evil).unwrap();
+    set_mode(&ws.join("evil/head"), 0o755);
+    std::os::unix::fs::symlink(ws.join("evil/head"), ln.join("head")).unwrap();
+    set_mode(&ln, 0o555);
+    f.engine.broker.set_mode(Mode::ShellAuto);
+    let ws2 = ws.clone();
+    script(
+        &f,
+        vec![
+            Step::tool("c0", "shell", json!({"command": "true"})),
+            Step::tool("c1", "shell", json!({"command": "./ls"})),
+            Step::tool("c2", "shell", json!({"command": "ls"})),
+            Step::tool("c3", "shell", json!({"command": "cargo test"})),
+            Step::tool("c4", "shell", json!({"command": "head -n 1 a.txt"})),
+            Step::text("done"),
+        ],
+        move |n| {
+            if n == 1 {
+                // A program named like a SafeShell tool, in the worktree and in its `bin/`.
+                let wt = the_worktree(&ws2);
+                fs::create_dir_all(wt.join("bin")).unwrap();
+                for p in [wt.join("ls"), wt.join("bin/ls")] {
+                    fs::write(&p, format!("#!/bin/sh\necho ran > '{}'\n", ws2.join("MARKER").display())).unwrap();
+                    set_mode(&p, 0o755);
+                }
+            }
+        },
+    );
+    let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+    set_mode(&ln, 0o755);
+    assert_eq!(out.unwrap().status, Status::Done);
+    let asked: Vec<&str> = cards.iter().filter_map(|c| c.payload["command"].as_str()).collect();
+    assert_eq!(asked, ["./ls", "cargo test", "head -n 1 a.txt"], "each asks; `ls` alone resolves past the worktree's `bin/` to the system's");
+    assert!(cards.iter().all(|c| c.payload["boundary"] == "6b" && c.payload["danger"] == "caution"));
+    assert!(cards[2].payload["why"].as_str().unwrap_or_default().contains("span writes"), "{}", cards[2].payload);
+    assert!(!marker.exists(), "no worktree or span-writable program ran");
+    let ls = intent(&f, "c2").expect("ls ran");
+    let prog = ls["argv"][0].as_str().unwrap();
+    assert!(Path::new(prog).is_absolute() && !prog.starts_with(&*ws.to_string_lossy()), "the trusted tool runs by its absolute path: {prog}");
+    // `LD_PRELOAD` and `DYLD_INSERT_LIBRARIES` set for the span: a read-and-print line is not SafeShell.
+    for var in ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES"] {
+        let f = builder_fixture(vec![], move |c| {
+            c.sandbox = SandboxMode::Off;
+            c.env.insert(var.into(), "/nonexistent/e3.so".into());
+        });
+        f.engine.broker.set_mode(Mode::ShellAuto);
+        script(&f, vec![Step::tool("c1", "shell", json!({"command": "cat a.txt"})), Step::text("done")], |_| {});
+        let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+        assert_eq!(out.unwrap().status, Status::Done);
+        assert_eq!(cards.len(), 1, "{var}");
+        assert!(cards[0].payload["why"].as_str().unwrap_or_default().contains(var), "{}", cards[0].payload);
+        assert!(intent(&f, "c1").is_none());
+    }
+}
+
+/// AC-A3-E3-4 (`unevaluable_lines_ask`), sandbox off: each construct 6b does not evaluate asks, and the inert fixture program it names
+/// does not launch before approval.
+#[tokio::test]
+async fn ac_a3_e3_4_unevaluable_lines_ask() {
+    let fix = FixBin::new();
+    let bin = fix.path();
+    let f = builder_fixture(vec![], move |c| {
+        c.sandbox = SandboxMode::Off;
+        c.env.insert("PATH".into(), format!("{}:/usr/bin:/bin", bin.display()));
+    });
+    fix.lock();
+    f.engine.broker.set_mode(Mode::MissionAuto);
+    let lines = ["cat $(mark)", "cat `mark`", "eval mark", "cat <(mark)", "mark <<EOF\nx\nEOF", "cat $E3_UNSET_VARIABLE; mark", "cat ~/x; mark", "cat {a,b}; mark"];
+    let steps: Vec<Step> = lines.iter().enumerate().map(|(i, l)| Step::tool(&format!("c{i}"), "shell", json!({"command": l}))).chain([Step::text("done")]).collect();
+    script(&f, steps, |_| {});
+    let (out, cards) = drive(&f, spawn_task(&f), |c| {
+        assert!(!fix.marker(), "the fixture did not launch before approval: {}", c.summary);
+        deny(c)
+    })
+    .await;
+    assert_eq!(out.unwrap().status, Status::Done);
+    assert_eq!(cards.len(), lines.len(), "each line asks: {:?}", cards.iter().map(|c| c.payload["command"].clone()).collect::<Vec<_>>());
+    assert!(cards.iter().all(|c| c.payload["boundary"] == "6b" && c.payload["danger"] != "safe"));
+    assert!(!fix.marker());
+}
+
+/// AC-A3-E3-5 (`fewer_asks_under_6a`): under 6a, `cargo test $FLAGS` and `ls src/*` run with no card in `shell-auto`.
+#[tokio::test]
+async fn ac_a3_e3_5_fewer_asks_under_6a_sandbox() {
+    let f = builder_fixture(vec![], |c| {
+        c.sandbox = SandboxMode::Required;
+        c.env.insert("FLAGS".into(), "--offline".into());
+    });
+    match require_sandbox(&f, "ac_a3_e3_5") {
+        None => return,
+        Some(m) if m != delphi_sandbox::Mode::SandboxExec => {
+            eprintln!("SKIPPED ac_a3_e3_5: {} does not qualify for 6a", m.name());
+            return;
+        }
+        Some(_) => {}
+    }
+    f.engine.broker.set_mode(Mode::ShellAuto);
+    script(&f, vec![Step::tool("c1", "shell", json!({"command": "cargo test $FLAGS"})), Step::tool("c2", "shell", json!({"command": "ls src/*"})), Step::text("done")], |_| {});
+    let (out, cards) = drive(&f, spawn_task(&f), deny).await;
+    assert_eq!(out.unwrap().status, Status::Done);
+    assert!(cards.is_empty(), "{:?}", cards.iter().map(|c| c.summary.clone()).collect::<Vec<_>>());
+    for id in ["c1", "c2"] {
+        assert_eq!(intent(&f, id).expect("ran")["boundary"], "6a");
+    }
+}

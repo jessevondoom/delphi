@@ -1,7 +1,7 @@
 ---
 state: built
-date: 2026-12-21
-title: "126-A2-S3b: SafeShell classes exclude governed writes (AC-A3-E1-10)"
+date: 2026-12-22
+title: "126-A2-S3b: SafeShell classes exclude governed writes (AC-A3-E1-10) and the sandbox boundary of erratum E3"
 ---
 
 Spec 126 §16 erratum 126-A3-E1 (revision 3d), slice A2-S3b, follow-up to A2-S3 (#1325).
@@ -10,9 +10,26 @@ partial: rule 1 (a) trust-root denials and AC-A3-E1-5 move to A2-S4, where those
 
 | Slice | Content | State |
 | :-- | :-- | :-- |
-| A2-S3b | AC-A3-E1-10 (`safeshell_classes_exclude_governed_writes`, the release gate for A2-S3): `shellsafe.rs` tests over the Safe classes of `specs/061` §4 show that no redirect, tee or output flag naming a governed path (or `local/ratified*`, `operator/ratified*`) leaves a line Safe. The classifier is tightened where the test found a hole: `cargo`, `go` and `pytest` take flags from closed lists (`closed_flags`), so `-coverprofile`, `--junitxml`, `--basetemp`, `--artifact-dir`, `-o` and the like are Caution; `tr` and `cut` take only their own short flags. | built (2026-12-21): tests in `shellsafe::tests`. Partial against the erratum's slice text: the trust-root half is not built |
+| A2-S3b (E1) | AC-A3-E1-10 (`safeshell_classes_exclude_governed_writes`, the release gate for A2-S3): `shellsafe.rs` tests over the Safe classes of `specs/061` §4 show that no redirect, tee or output flag naming a governed path (or `local/ratified*`, `operator/ratified*`) leaves a line Safe. The classifier is tightened where the test found a hole: `cargo`, `go` and `pytest` take flags from closed lists (`closed_flags`), so `-coverprofile`, `--junitxml`, `--basetemp`, `--artifact-dir`, `-o` and the like are Caution; `tr` and `cut` take only their own short flags. | built (2026-12-21): tests in `shellsafe::tests`. Partial against the erratum's slice text: the trust-root half is not built |
+| A2-S3b (E3) | Erratum 126-A3-E3 (§19, rule 6a/6b), AC-A3-E3-1 to 5, and the P2 of the #1408 read (`go test -vet=off`). See the contract below. | built (2026-12-22) |
+
+Slice contract (criteria to tests):
+
+| Criterion | Test | Where it runs |
+| :-- | :-- | :-- |
+| AC-A3-E3-1 `sandbox_is_the_safeshell_boundary` | `engine::tests::safeshell_boundary::ac_a3_e3_1_sandbox_is_the_safeshell_boundary` | macOS seatbelt (6a, both auto modes, every inventory entry, symlink, case variant, `..`, a hard link placed beforehand, one outbound connection, a profile missing one entry goes to 6b); Linux bubblewrap asserts the line is decided under 6b |
+| AC-A3-E3-2 `classified_argv_is_what_runs` | `ac_a3_e3_2_classified_argv_is_what_runs` (sandbox off), `ac_a3_e3_2_classified_argv_is_what_runs_on_the_sandbox_route` (bubblewrap, and a seatbelt profile that does not qualify), `ac_a3_e3_2_a_failed_6a_setup_or_an_open_network_starts_nothing_sandbox` (seatbelt) | all; the bwrap route in the Linux sandbox job |
+| AC-A3-E3-3 `program_identity_pinned` | `ac_a3_e3_3_program_identity_pinned`, `shell6b::tests::shellsafe_6b_resolves_outside_the_worktree_and_refuses_what_the_span_can_write`, `shellsafe_6b_clears_what_selects_code` | all |
+| AC-A3-E3-4 `unevaluable_lines_ask` | `ac_a3_e3_4_unevaluable_lines_ask`, `shell6b::tests::shellsafe_6b_expands_variables_quotes_and_globs_as_a_shell_does` | all |
+| AC-A3-E3-5 `fewer_asks_under_6a` | `ac_a3_e3_5_fewer_asks_under_6a_sandbox` | macOS seatbelt |
+| AC-A3-E1-10 | `shellsafe::tests::safeshell_classes_exclude_governed_writes` and the four tests beside it (unchanged), plus `shell6b::tests::shellsafe_6b_quoted_words_reach_the_classifier_unchanged` | all |
+| P2 (#1408 read) `-vet=off` | `shellsafe::tests::build_and_test_tools_take_no_flag_that_names_an_output_place` (positive witness) | all |
 
 Notes:
+
+- **Protected-path inventory used for 6a.** A3-E1-S1's inventory does not exist yet. `ExecEnv::protected_inventory` is the governed globs of §16 in both zones (`team/specs`, `team/missions/**/specs`, `local/specs`, `local/missions/**/specs`) and the trust-root state that exists on `main`: the workspace's `local/ratified.lock` and `local/ratified/`, and the home's `operator/ratified.lock` and `operator/ratified/`. The approval store, `approvals/**`, the legacy pin and the ratified ref have no paths before A2-S4 and are not in it.
+- **6b is stricter than `main` on purpose.** One command, no pipes or redirects; only read-and-print tools; the operator's own allow rules still run a line as written; the built-in read-only list no longer approves a line by itself. Investigation copies keep their old verdict (always sandboxed, `specs/116` §8.1).
+- **macOS without the sandbox cannot exec an open file.** There the child checks, right before `exec`, that the path still names the opened file (device and inode). Linux uses `execveat` on the open descriptor.
 
 - **Not built, waits on A2-S4.** Rule 1 (a) names four trust-root destinations: the approval store, `approvals/**`, the legacy pin and the ratified ref. Only `approvals/ledger.jsonl` has a path in the spec (rule 8), and `approvals/` is not on `main`. The store, the pin and the ref have no defined path or name. No name was guessed. AC-A3-E1-5 (a denial witness for each) and the dispatcher classification move to A2-S4 or a slice after it. `local/ratified*` and `operator/ratified*` in the new test are existing `pathguard` coverage (`never_readable`, `never_writable`), not new coverage.
 - **The 0.7.6 gate is half met.** The erratum puts both halves before the release. AC-A3-E1-10 is done at the line level; the trust-root half is not.
