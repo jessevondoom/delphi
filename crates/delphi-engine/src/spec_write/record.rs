@@ -17,6 +17,9 @@ use std::time::Instant;
 pub const RECORD_FILE: &str = "local/provenance-spec-writes.jsonl";
 /// Where the per-path lock files are kept, relative to the workspace directory.
 pub const LOCK_DIR: &str = "local/provenance-spec-locks";
+/// The longest a caller waits for a per-path lock when it names no deadline of its own. The lock fails closed: a holder that never
+/// lets go yields an error, never a wait without end.
+pub const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// The tier of everything the tool writes: Delphi cannot see what a host model read (rule 9).
 pub const TIER: &str = "external_untrusted";
 
@@ -56,6 +59,13 @@ pub enum Trust {
     Mismatch,
 }
 
+/// The one spelling a path is recorded and looked up under: canonical (`.` and empty segments dropped, NFC) and case-folded, the
+/// way the path guard resolves it. `specs/./A.md`, `./Specs/a.md` and `specs//a.md` are one file, so one record (rule 9); a path
+/// that is not a logical path keeps its own spelling and matches no other.
+pub fn resolved(path: &str) -> String {
+    delphi_core::pathguard::canonical(path).map(|p| p.to_lowercase()).unwrap_or_else(|_| path.to_string())
+}
+
 /// The daemon's store of records and locks for one workspace.
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -69,6 +79,7 @@ impl Store {
 
     /// Append `r` and flush it to disk (file and directory) before returning.
     pub fn append(&self, r: &Record) -> std::io::Result<()> {
+        let r = &Record { path: resolved(&r.path), revises: r.revises.as_deref().map(resolved), ..r.clone() };
         let path = self.ws_dir.join(RECORD_FILE);
         let dir = path.parent().expect("the record file has a parent");
         std::fs::create_dir_all(dir)?;
@@ -88,10 +99,12 @@ impl Store {
 
     /// The latest record for `path` in `project`.
     pub fn latest(&self, project: &str, path: &str) -> Option<Record> {
-        self.records().into_iter().rev().find(|r| r.project == project && r.path == path)
+        let path = resolved(path);
+        self.records().into_iter().rev().find(|r| r.project == project && resolved(&r.path) == path)
     }
 
-    /// What the records say about `bytes` at `path` (rule 9). Only the latest record for the path counts.
+    /// What the records say about `bytes` at `path` (rule 9). Only the latest record for the path counts, and the path is looked up
+    /// by [`resolved`], not by the caller's spelling.
     pub fn trust(&self, project: &str, path: &str, bytes: &[u8]) -> Trust {
         match self.latest(project, path) {
             None => Trust::NoRecord,
@@ -100,12 +113,22 @@ impl Store {
         }
     }
 
-    /// Take the per-path lock for `path` in `project`, waiting for a holder to release it until `deadline`. Delphi's own
+    /// Whether `bytes` at `path` read back as `external_untrusted`: always, whatever the records say (rule 9). A file with no record
+    /// and one whose bytes differ from its record are untrusted because Delphi cannot see who wrote them; a recorded file is
+    /// untrusted because the tool cannot see what its writer read. No outcome of [`Store::trust`] raises a governed file's tier.
+    pub fn tier(&self, project: &str, path: &str, bytes: &[u8]) -> &'static str {
+        match self.trust(project, path, bytes) {
+            Trust::NoRecord | Trust::Mismatch | Trust::Recorded(_) => TIER,
+        }
+    }
+
+    /// Take the per-path lock for `path` in `project`, waiting for a holder to release it until `deadline`, or [`LOCK_WAIT`] when there is none. Delphi's own
     /// promotion commands take the same lock (rule 5), so the daemon's writers of one path are serialized.
     pub fn lock(&self, project: &str, path: &str, deadline: Option<Instant>) -> std::io::Result<PathLock> {
         let dir = self.ws_dir.join(LOCK_DIR);
         std::fs::create_dir_all(&dir)?;
-        let name = blake3::hash(format!("{}\n{}", project, path).as_bytes()).to_hex().to_string();
+        let deadline = deadline.or_else(|| Some(Instant::now() + LOCK_WAIT));
+        let name = blake3::hash(format!("{}\n{}", project, resolved(path)).as_bytes()).to_hex().to_string();
         let file = OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(dir.join(name))?;
         loop {
             // SAFETY: flock on a descriptor this function owns; it is released when the file is closed.

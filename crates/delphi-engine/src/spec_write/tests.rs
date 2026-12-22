@@ -40,7 +40,7 @@ impl Fx {
         self.b.project_root.join(rel)
     }
     fn leftovers(&self, dir: &str) -> Vec<String> {
-        fs::read_dir(self.file(dir)).map(|rd| rd.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.contains("delphi-spec-tmp")).collect()).unwrap_or_default()
+        fs::read_dir(self.file(dir)).map(|rd| rd.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.starts_with(".dsw-")).collect()).unwrap_or_default()
     }
 }
 
@@ -246,12 +246,62 @@ fn ac_a2_5_a_timeout_leaves_no_partial_file() {
 }
 
 #[test]
-fn ac_a2_5_a_temporary_file_left_by_a_crash_is_removed_by_the_next_writer() {
+fn ac_a2_5_a_file_a_crashed_writer_left_neither_blocks_nor_is_shared_with_the_next_writer() {
     let f = fx();
-    fs::write(f.file("specs/.999-x.md.delphi-spec-tmp"), "half").unwrap();
+    // A crashed writer's temporary file stays where it is: each call stages in a private name of its own.
+    fs::write(f.file("specs/.dsw-0-0.tmp"), "half").unwrap();
     f.put("specs/999-x.md", &draft("t"), &Kind::NewSpec).unwrap();
-    assert!(f.leftovers("specs").is_empty());
     assert_eq!(fs::read_to_string(f.file("specs/999-x.md")).unwrap(), draft("t"));
+    assert_eq!(fs::read_to_string(f.file("specs/.dsw-0-0.tmp")).unwrap(), "half", "another writer's file is not touched");
+}
+
+#[test]
+fn ac_a2_5_publication_takes_the_destination_lock_itself() {
+    let f = fx();
+    // Called straight, with no lock of the caller's, the publication API waits on a held lock and then publishes.
+    let held = f.store.lock("p", "specs/998-y.md", None).unwrap();
+    let soon = Some(Instant::now() + Duration::from_millis(100));
+    let e = publish(&f.store, "p", &f.b.project_root, "specs/998-y.md", b"x", soon, || Ok(()), None).unwrap_err();
+    assert!(e.to_string().contains("lock"), "{e}");
+    assert!(!f.file("specs/998-y.md").exists());
+    drop(held);
+    // Eight writers of one name: one publishes, the rest find it taken, and none leaves a temporary file or a torn one.
+    let root = f.b.project_root.clone();
+    let wins: Vec<bool> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..8).map(|i| sc.spawn({ let (store, root) = (f.store.clone(), root.clone()); move || publish(&store, "p", &root, "specs/998-y.md", format!("writer {i}\n").as_bytes(), None, || Ok(()), None).is_ok() })).collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert_eq!(wins.iter().filter(|w| **w).count(), 1);
+    assert!(fs::read_to_string(f.file("specs/998-y.md")).unwrap().starts_with("writer "));
+    assert!(f.leftovers("specs").is_empty(), "{:?}", f.leftovers("specs"));
+}
+
+#[test]
+fn ac_a2_9_the_record_is_written_before_the_file_is_published_and_read_back_by_any_spelling() {
+    let f = fx();
+    let content = draft("t");
+    let mut rec = None;
+    {
+        let (store, root) = (f.store.clone(), f.b.project_root.clone());
+        let (path, digest) = ("specs/997-z.md", sha256(content.as_bytes()));
+        publish(&f.store, "p", &root, path, content.as_bytes(), None, || {
+            assert!(!root.join(path).exists(), "the record comes first");
+            let r = Record { project: "p".into(), path: "./Specs//997-Z.md".into(), sha256: digest.clone(), tier: record::TIER.into(), capability: "c".into(), invocation: "i".into(), kind: "new_spec".into(), amends: None, revises: None, base_sha256: None, policy: "h".into(), at: "t".into() };
+            rec = Some(r.clone());
+            store.append(&r).map_err(|e| e.to_string())
+        }, None)
+        .unwrap();
+    }
+    assert!(rec.is_some());
+    for spelling in ["specs/997-z.md", "./specs/997-z.md", "Specs/997-Z.md", "specs//997-z.md", "specs/./997-z.md"] {
+        assert!(matches!(f.store.trust("p", spelling, content.as_bytes()), Trust::Recorded(_)), "{spelling}");
+        assert!(matches!(f.store.trust("p", spelling, b"other"), Trust::Mismatch), "{spelling}");
+        assert_eq!(f.store.tier("p", spelling, content.as_bytes()), "external_untrusted");
+        assert_eq!(f.store.tier("p", spelling, b"other"), "external_untrusted", "a mismatch reads as external_untrusted");
+    }
+    assert!(matches!(f.store.trust("p", "specs/996-none.md", b"x"), Trust::NoRecord));
+    assert_eq!(f.store.tier("p", "specs/996-none.md", b"x"), "external_untrusted", "no record reads as external_untrusted");
+    assert_eq!(f.store.tier("other", "specs/997-z.md", content.as_bytes()), "external_untrusted");
 }
 
 #[test]
@@ -424,7 +474,9 @@ fn propose_spec_is_not_registered_while_the_read_side_of_rule_9_is_unbuilt() {
                 stack.push(p);
             } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
                 let text = fs::read_to_string(&p).unwrap();
-                assert!(!non_test_code(&text).contains("\"propose_spec\""), "{} names propose_spec before rule 9's read side is built", p.display());
+                // The route table (`specs/126` §16, AC-A3-3) names the route so that a dispatcher route no class holds is refused; it registers nothing.
+                let code: String = non_test_code(&text).lines().filter(|l| !l.trim_start().starts_with("r(\"propose_spec\"")).collect::<Vec<_>>().join("\n");
+                assert!(!code.contains("\"propose_spec\""), "{} names propose_spec before rule 9's read side is built", p.display());
             }
         }
     }

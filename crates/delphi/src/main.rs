@@ -356,7 +356,7 @@ fn main() {
             let _ = std::env::set_current_dir(d);
         }
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if args.first().map(|s| s.as_str()) != Some("__core") {
         if let Some(code) = help_requested(&args) {
             exit(code);
@@ -365,6 +365,18 @@ fn main() {
     // Flags may come before the command; the command's own handler reads them from anywhere.
     let ci = command_index(&args);
     let cmd = ci.map(|i| args[i].clone());
+    // A non-UTF-8 argument is never rewritten (a lossy `\u{FFFD}` path would name a different folder). The one place that reads one raw is the
+    // value of the effective `--cwd` (the first) of `delphi mcp` in a mode that reads it (startup and `--check`), which detection refuses; any
+    // other non-UTF-8 argument, a later `--cwd` included, is rejected here, before a command runs.
+    {
+        let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        let reads_cwd = cmd.as_deref() == Some("mcp") && mcp_mode(&args).reads_cwd();
+        let exempt = if reads_cwd { effective_cwd_slot(&raw) } else { None };
+        if let Some(i) = raw.iter().enumerate().position(|(i, a)| a.to_str().is_none() && Some(i) != exempt) {
+            eprintln!("delphi: argument {} is not valid UTF-8, and a path is never rewritten; give a UTF-8 path", i + 1);
+            exit(2);
+        }
+    }
     let rest: Vec<String> = match ci {
         Some(i) => args.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, a)| a.clone()).collect(),
         None => args.clone(),
@@ -1205,33 +1217,70 @@ pub(crate) fn launchable_now(home: &std::path::Path) -> delphi_engine::mcp_check
     }
 }
 
+/// What `delphi mcp` does for these arguments: the first flag below that is present, in this order. Dispatch in [`cmd_mcp`] and the UTF-8
+/// guard in `main` both read it, so they cannot disagree about which flags a mode reads.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum McpMode {
+    Hook,
+    Statusline,
+    Hooks,
+    Enable,
+    Install,
+    Check,
+    PrintClaudeMd,
+    PrintConfig,
+    Serve,
+}
+
+fn mcp_mode(args: &[String]) -> McpMode {
+    const ORDER: [(&str, McpMode); 8] = [
+        ("--hook", McpMode::Hook),
+        ("--statusline", McpMode::Statusline),
+        ("--hooks", McpMode::Hooks),
+        ("--enable", McpMode::Enable),
+        ("--install", McpMode::Install),
+        ("--check", McpMode::Check),
+        ("--print-claude-md", McpMode::PrintClaudeMd),
+        ("--print-config", McpMode::PrintConfig),
+    ];
+    ORDER.iter().find(|(f, _)| args.iter().any(|a| a == f)).map_or(McpMode::Serve, |(_, m)| *m)
+}
+
+impl McpMode {
+    /// Only startup and `--check` read `--cwd` (and so may take it as a non-UTF-8 value).
+    fn reads_cwd(self) -> bool {
+        matches!(self, McpMode::Serve | McpMode::Check)
+    }
+}
+
 /// `delphi mcp`: Delphi for host agents on stdio (`specs/062`). A folder with no workspace still starts, with the defaults.
 fn cmd_mcp(args: &[String]) -> i32 {
     // Spec 105: a host's session hook. Exits 0 and prints nothing on any error (no message: stderr is the host's too).
-    if let Some(i) = args.iter().position(|a| a == "--hook") {
+    let mode = mcp_mode(args);
+    if let (McpMode::Hook, Some(i)) = (mode, args.iter().position(|a| a == "--hook")) {
         return hook_cmd::run_hook(args, args.get(i + 1).map(String::as_str));
     }
     // Spec 106 §12 G6: a host's status line. Exits 0 and prints nothing on any error, like a hook.
-    if args.iter().any(|a| a == "--statusline") {
+    if mode == McpMode::Statusline {
         return hook_cmd::run_statusline(args);
     }
-    if let Some(i) = args.iter().position(|a| a == "--hooks") {
+    if let (McpMode::Hooks, Some(i)) = (mode, args.iter().position(|a| a == "--hooks")) {
         return match resolve_ws("mcp", args) {
             Ok((_, ws)) => hook_cmd::switch(args.get(i + 1).map(String::as_str), &ws.dir),
             Err(code) => code,
         };
     }
     // Spec 146 §17.1 item 2 (row 67): the console's `/mcp on|off`, through the running daemon's `mcp.set` only.
-    if let Some(i) = args.iter().position(|a| a == "--enable") {
+    if let (McpMode::Enable, Some(i)) = (mode, args.iter().position(|a| a == "--enable")) {
         return match resolve_ws("mcp", args) {
             Ok((home, ws)) => host_tools_cmd::run(&home, &ws.dir, args.get(i + 1).map(String::as_str)),
             Err(code) => code,
         };
     }
-    if let Some(i) = args.iter().position(|a| a == "--install") {
+    if let (McpMode::Install, Some(i)) = (mode, args.iter().position(|a| a == "--install")) {
         return cmd_mcp_install(args, args.get(i + 1).map(String::as_str));
     }
-    if let Some(i) = args.iter().position(|a| a == "--check") {
+    if let (McpMode::Check, Some(i)) = (mode, args.iter().position(|a| a == "--check")) {
         let Some(host) = args.get(i + 1) else {
             eprintln!("delphi mcp --check: name a host: {}", delphi_engine::mcp_hosts::HOSTS.join(", "));
             return 2;
@@ -1278,6 +1327,10 @@ fn cmd_mcp(args: &[String]) -> i32 {
                     // Spec 106 §12 G6 item 2: read, never written.
                     println!("{host}: status line: {}", connect_cmd::sanitize(&delphi_engine::mcp_check::check_statusline(std::path::Path::new(&home))));
                 }
+                // Spec 062 §3.3.3 Rule 3: the project the server would resolve. Diagnostic only: fixed labels and codes, no name or path; the exit code is unchanged.
+                for l in mcp_check_project_lines(args, host) {
+                    println!("{l}");
+                }
                 if let Some(fix) = c.fix {
                     // Spec 074 §11: a host connected to another source is told to add that one, not this build's own.
                     let source = connect_run::recorded_source(&home::delphi_home(None), host).unwrap_or_default();
@@ -1295,12 +1348,12 @@ fn cmd_mcp(args: &[String]) -> i32 {
             }
         };
     }
-    if args.iter().any(|a| a == "--print-claude-md") {
+    if mode == McpMode::PrintClaudeMd {
         // Spec 098 S5: a section for the project's CLAUDE.md. Printed, never written.
         print!("{}", delphi_engine::host_guidance::claude_md_template());
         return 0;
     }
-    if let Some(i) = args.iter().position(|a| a == "--print-config") {
+    if let (McpMode::PrintConfig, Some(i)) = (mode, args.iter().position(|a| a == "--print-config")) {
         let Some(host) = args.get(i + 1) else {
             eprintln!("delphi mcp --print-config: name a host: {}", delphi_engine::mcp_hosts::HOSTS.join(", "));
             return 2;
@@ -1327,23 +1380,13 @@ fn cmd_mcp(args: &[String]) -> i32 {
             }
         };
     }
-    // `--cwd` supplied with no value is supplied-but-empty: invalid, never absent (`specs/062` §3.3.1 Rule 2).
-    let cwd_flag: Option<std::ffi::OsString> = if args.iter().any(|a| a == "--cwd") { Some(flag(args, "--cwd").unwrap_or_default().into()) } else { None };
-    // Read as the operating system gives it: a value that is not valid UTF-8 is refused by detection before any path lookup.
-    let env_dir = std::env::var_os("DELPHI_PROJECT_DIR");
-    // The named source is honoured first: the workspace is resolved from it when it names an existing absolute folder that a workspace
-    // registers; otherwise from the launch folder, and detection then refuses the named source (home layer, source-specific note).
-    // Startup refusals print no folder path.
-    let named = cwd_flag.as_ref().or(env_dir.as_ref()).and_then(|v| v.to_str()).map(PathBuf::from).filter(|p| p.is_absolute()).and_then(|p| std::fs::canonicalize(p).ok()).filter(|p| p.is_dir());
-    let resolved = match named.and_then(|folder| resolve_ws_msg(args, folder, true).ok()) {
-        Some(found) => Ok(found),
-        None => match cwd_for_resolution(args) {
-            Ok(d) => resolve_ws_at("mcp", args, d, true),
-            Err(e) => {
-                eprintln!("delphi mcp: {}", e);
-                Err(2)
-            }
-        },
+    let (cwd_flag, env_dir) = mcp_named_inputs(args);
+    let resolved = match mcp_workspace(args, cwd_flag.as_deref(), env_dir.as_deref()) {
+        Ok(found) => Ok(found),
+        Err(e) => {
+            eprintln!("delphi mcp: {e}");
+            Err(2)
+        }
     };
     match resolved {
         Ok((_, ws)) => delphi_engine::mcp_host::run_with(Some(&ws.dir), cwd_flag.as_deref(), env_dir.as_deref()),
@@ -1352,6 +1395,44 @@ fn cmd_mcp(args: &[String]) -> i32 {
             delphi_engine::mcp_host::run(None)
         }
     }
+}
+
+/// The named sources of `delphi mcp`, shared by startup and `--check` (spec 062 §3.3.3 Rule 3: no second resolver). `--cwd` supplied with no
+/// value is supplied-but-empty: invalid, never absent (§3.3.1 Rule 2). Both are read as the operating system gives them: a value that is not
+/// valid UTF-8 is refused by detection before any path lookup.
+/// The index of the value of the effective `--cwd` (the first one), if it has one: the only argument slot `delphi mcp` reads raw.
+fn effective_cwd_slot(raw: &[std::ffi::OsString]) -> Option<usize> {
+    raw.iter().position(|a| a == "--cwd").map(|i| i + 1).filter(|i| *i < raw.len())
+}
+
+fn mcp_named_inputs(_args: &[String]) -> (Option<std::ffi::OsString>, Option<std::ffi::OsString>) {
+    // Read from the raw OS arguments: a non-UTF-8 `--cwd` value is kept as given (and refused by detection), never lossily rewritten.
+    let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let cwd_flag = raw.iter().any(|a| a == "--cwd").then(|| effective_cwd_slot(&raw).map(|j| raw[j].clone()).unwrap_or_default());
+    (cwd_flag, std::env::var_os("DELPHI_PROJECT_DIR"))
+}
+
+/// The workspace `delphi mcp` serves from, shared by startup and `--check`. The named source is honoured first: the workspace is resolved from
+/// it when it names an existing absolute folder that a workspace registers; otherwise from the launch folder, and detection then refuses the
+/// named source (home layer, source-specific note). The message carries no folder path.
+fn mcp_workspace(args: &[String], cwd_flag: Option<&std::ffi::OsStr>, env_dir: Option<&std::ffi::OsStr>) -> Result<(PathBuf, home::Workspace), String> {
+    let named = cwd_flag.or(env_dir).and_then(|v| v.to_str()).map(PathBuf::from).filter(|p| p.is_absolute()).and_then(|p| std::fs::canonicalize(p).ok()).filter(|p| p.is_dir());
+    match named.and_then(|folder| resolve_ws_msg(args, folder, true).ok()) {
+        Some(found) => Ok(found),
+        None => resolve_ws_msg(args, cwd_for_resolution(args)?, true),
+    }
+}
+
+/// The `project:` block of `delphi mcp --check <host>` (spec 062 §3.3.3 Rule 3), from this terminal's folder, `--cwd` and `DELPHI_PROJECT_DIR`,
+/// through the inputs and the workspace choice startup uses.
+fn mcp_check_project_lines(args: &[String], host: &str) -> Vec<String> {
+    let (cwd_flag, env_dir) = mcp_named_inputs(args);
+    let Ok((_, ws)) = mcp_workspace(args, cwd_flag.as_deref(), env_dir.as_deref()) else { return vec!["project:".into(), "  server: unknown (no workspace is found, so the server would serve the defaults)".into()] };
+    let Ok(launch) = cwd_for_resolution(args) else { return vec!["project:".into(), "  server: unknown (this folder cannot be read)".into()] };
+    let var = delphi_engine::mcp_hosts::project_arg(host);
+    let pass = delphi_engine::mcp_detect::HostPass { var, set_here: var.is_some_and(|v| std::env::var_os(v).is_some()) };
+    let hooks_ws = hook_cmd::workspace_for(args, &launch);
+    delphi_engine::mcp_detect::check_block_os(&ws.dir, &launch, cwd_flag.as_deref(), env_dir.as_deref(), Some(pass), hooks_ws.as_deref())
 }
 
 /// The operator's `[host.models.<host>]` from the workspace's config.toml, quietly: no workspace or no table means no mapping. A mapping

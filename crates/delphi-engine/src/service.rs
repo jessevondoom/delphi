@@ -6103,6 +6103,7 @@ impl EngineService {
 
     fn approval_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
+        self.refuse_edit_on_launch_card(&p)?;
         let approving_decision = matches!(p["decision"].as_str(), Some("allow" | "allow_similar" | "allow_session"));
         match p["origin"]["kind"].as_str() {
             Some("tty_confirm") => return self.resolve_tty_confirm(&p, ctx),
@@ -6114,6 +6115,20 @@ impl EngineService {
             _ => {}
         }
         self.resolve_card(&p, &format!("console-{}", ctx.client_id), ClientKind::Chat)
+    }
+
+    /// `specs/058` §24.20.2 item 4, AC-A12-5b: a launch card (`dispatch_agent`) takes no edit. An answer to it, of any decision and from any
+    /// client, that carries a non-empty `edit_hash` or `edit` is refused here, at the one boundary every answer passes (`approval.resolve`
+    /// and `app.approval_resolve`), before the origin check or the ledger. The card stays pending and nothing starts.
+    fn refuse_edit_on_launch_card(&self, p: &Value) -> Result<(), RpcError> {
+        let carries = |k: &str| p[k].as_str().is_some_and(|s| !s.is_empty());
+        if !(carries("edit_hash") || carries("edit")) {
+            return Ok(());
+        }
+        match p["approval_id"].as_str().and_then(|id| self.engine.broker.get(id)) {
+            Some(card) if card.tool == "dispatch_agent" => Err(Self::refused(Refusal::EditOnLaunchCard)),
+            _ => Ok(()),
+        }
     }
 
     /// A card answered by `by` (`console-<id>`, or `app:<key name>` for the app's `app.approval_resolve`, `specs/138a` §2.2): the same
@@ -6128,6 +6143,7 @@ impl EngineService {
     ///
     /// A denial is never gated.
     pub(crate) fn resolve_card(&self, p: &Value, by: &str, client: ClientKind) -> RpcOutcome {
+        self.refuse_edit_on_launch_card(p)?;
         // Bound to the card, its workspace and the exact action shown (`specs/137` AC-20).
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
@@ -6184,6 +6200,8 @@ impl EngineService {
         if ctx.scope != Scope::Relay {
             return Err(err(code::FORBIDDEN, "this method is for the relay scope; the console uses approval.resolve"));
         }
+        // An edit-bearing answer to a launch card is refused before anything is consumed (`specs/058` §24.20.2 items 4 and 5).
+        self.refuse_edit_on_launch_card(&p)?;
         // Bound like a console answer: card, workspace and exact action (`specs/137` section 2 item 4).
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
@@ -8392,6 +8410,55 @@ mod tests {
     use super::*;
     use crate::model::Step;
     use crate::testkit::{events_of, setup, Fx};
+
+    /// spec 058 AC-A12-5b (§24.20.2 item 4), through the production RPCs: an answer to a launch card (`dispatch_agent`) that carries an
+    /// edit hash, by `approval.resolve` or `app.approval_resolve`, of any decision, is refused at the shared boundary. The card stays
+    /// pending and nothing starts. A card of another tool is not touched by this rule.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_ac_a12_5b_an_edit_on_a_launch_card_is_refused_by_both_production_rpcs_and_the_card_stays_pending() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let raise = |tool: &str| {
+            let w = f.engine.broker.request(crate::approval::Request {
+                approval_id: String::new(),
+                mission_id: f.m.id.clone(),
+                task_id: "t1".into(),
+                span_id: "s".into(),
+                role: "builder".into(),
+                tier: crate::approval::Tier::Amber,
+                tool: tool.into(),
+                pattern: format!("{tool} x"),
+                worktree: None,
+                summary: "s".into(),
+                payload: json!({"tool": tool, "plan_hash": "ph1"}),
+                payload_blake3: String::new(),
+                timeout: Duration::from_secs(60),
+                workspace: String::new(),
+            });
+            (f.engine.broker.get(&w.approval_id).unwrap(), w)
+        };
+        let (card, _held) = raise("dispatch_agent");
+        let console = CallContext { scope: Scope::Console, client_id: 3 };
+        let shown = f.engine.broker.card(&card);
+        for decision in ["allow", "deny"] {
+            let mut p = json!({"approval_id": card.approval_id, "decision": decision, "edit_hash": "ab".repeat(16), "payload_blake3": card.payload_blake3,
+                "origin": {"kind": "tty_confirm"}, "workspace": shown["workspace"], "instance": shown["instance"], "plan_hash": shown["plan_hash"],
+                "trusted": true, "on_button": true, "past_guard": true});
+            let e = svc.approval_resolve(p.clone(), console).unwrap_err();
+            assert!(format!("{e:?}").to_lowercase().contains("edit"), "console {decision}: {e:?}");
+            p["edit"] = json!("a different command");
+            p.as_object_mut().unwrap().remove("edit_hash");
+            let e = svc.resolve_card(&p, "app:k", ClientKind::App).unwrap_err();
+            assert!(format!("{e:?}").to_lowercase().contains("edit"), "app {decision}: {e:?}");
+            assert!(f.engine.broker.get(&card.approval_id).is_some() && f.engine.broker.pending().iter().any(|c| c.approval_id == card.approval_id), "the card is still pending after {decision}");
+        }
+        assert!(events_of(&f, "talk_only.dispatch").is_empty() && events_of(&f, "dag.node.added").is_empty() && events_of(&f, "approval.resolved").is_empty(), "nothing started and nothing was answered");
+        // The rule is about the launch card only: another card's edit is not refused by it.
+        let (other, _held2) = raise("write_file");
+        let p = json!({"approval_id": other.approval_id, "edit_hash": "ab".repeat(16)});
+        assert!(svc.refuse_edit_on_launch_card(&p).is_ok());
+    }
 
     /// `specs/140` §2.5 items 2 and 3 (slice E): the daemon's tick opens the search reader outside any search, so the first search
     /// after it is not cold; it runs again only after five seconds, and then appends the searches' modes to the record that
@@ -13232,7 +13299,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_relay_is_sent_cards_and_outcomes_but_never_what_an_agent_says() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-relay.md", "content": "# Relay\nbody"})), Step::text("A very private model reply.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-relay.json", "content": "# Relay\nbody"})), Step::text("A very private model reply.")], 5.0, |_| {});
         let s = serve(&f).await;
         let (c_sock, r_sock, c_tok, r_tok) = (s.sock.clone(), s.relay_sock.clone(), s.console.clone(), s.relay.clone());
         let kinds = blocking(move || {
@@ -13272,7 +13339,7 @@ mod tests {
             assert!(delphi_core::hub::RELAY_EVENTS.contains(&k.as_str()), "a relay was sent `{}`", k);
         }
         assert!(kinds.contains(&"approval.requested".to_string()) && kinds.contains(&"approval.resolved".to_string()) && kinds.contains(&"task.completed".to_string()), "{:?}", kinds);
-        assert!(f.root.join("workspaces/w/team/specs/009-relay.md").exists(), "the relay's answer approved the write");
+        assert!(f.root.join("workspaces/w/local/missions/m1/research/009-relay.json").exists(), "the relay's answer approved the write");
         let resolved = events_of(&f, "approval.resolved");
         assert_eq!(resolved[0].payload["by"], "relay:email:me@example.com", "the log says who answered: {}", resolved[0].payload);
     }
@@ -13282,7 +13349,7 @@ mod tests {
     /// relay can deny it but not allow it.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_marked_tasks_relay_events_carry_no_agent_written_text() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-relay.md", "content": "# Relay\nbody"})), Step::text("A very private model reply.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-relay.json", "content": "# Relay\nbody"})), Step::text("A very private model reply.")], 5.0, |_| {});
         crate::private_read::mark(&f.engine.ws.dir, "t_0001", "entry-1", 100).unwrap();
         let s = serve(&f).await;
         let (c_sock, r_sock, c_tok, r_tok) = (s.sock.clone(), s.relay_sock.clone(), s.console.clone(), s.relay.clone());
@@ -13325,7 +13392,7 @@ mod tests {
         assert!(denied, "denying stays open");
         let cards = listed.as_array().unwrap();
         assert!(cards.iter().all(|c| c["summary"] == crate::private_read::RELAY_PHRASE && c["withheld"] == true), "the relay's card list agrees with its stream: {listed}");
-        assert!(!f.root.join("workspaces/w/team/specs/009-relay.md").exists(), "nothing was written: the relay denied it");
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-relay.json").exists(), "nothing was written: the relay denied it");
         let logged = events_of(&f, "approval.requested");
         assert!(logged[0].payload["summary"].as_str().unwrap().contains("009-relay"), "the log keeps the real card: {}", logged[0].payload);
     }
@@ -14733,7 +14800,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn approval_cards_are_answered_over_rpc_with_bound_payloads_and_first_answer_wins() {
         // Also specs/137 AC-20 over the console socket: workspace-bound, action-bound, one answer commits.
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
         let s = serve(&f).await;
         let (sock, tok) = (s.sock.clone(), s.console.clone());
         let (wrong, a, b, final_text) = blocking(move || {
@@ -14778,13 +14845,13 @@ mod tests {
         assert_eq!(a.unwrap()["resolution"], "approved");
         assert_eq!(rpc_code(b), Some(code::NOT_FOUND), "the second answer arrives too late");
         assert_eq!(final_text, "Drafted.");
-        assert!(f.root.join("workspaces/w/team/specs/009-new.md").exists());
+        assert!(f.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists());
         assert_eq!(events_of(&f, "approval.resolved").len(), 1);
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn cancelling_a_task_waiting_on_an_approval_ends_it_cleanly_and_it_is_never_offered_again() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
         let s = serve(&f).await;
         let (sock, tok) = (s.sock.clone(), s.console.clone());
         let (cancelled, again, snap) = blocking(move || {
@@ -14820,7 +14887,7 @@ mod tests {
         let resolved = events_of(&f, "approval.resolved");
         assert_eq!((resolved.len(), resolved[0].payload["resolution"].as_str()), (1, Some("expired")));
         assert!(events_of(&f, "task.output").is_empty(), "no reply is produced after a cancel");
-        assert!(!f.root.join("workspaces/w/team/specs/009-new.md").exists(), "the action that was waiting never ran");
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists(), "the action that was waiting never ran");
         let rec = crate::recovery::rebuild_with(&f.m.replay().unwrap(), &|_| None);
         assert!(rec.tasks.values().all(|t| t.completed), "recovery never offers a cancelled task");
     }
@@ -15473,7 +15540,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn permissions_round_trip_and_the_snapshot_reports_pending_work() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "x"})), Step::text("done")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "x"})), Step::text("done")], 5.0, |_| {});
         let s = serve(&f).await;
         let (sock, tok) = (s.sock.clone(), s.console.clone());
         let snap = blocking(move || {
@@ -20711,6 +20778,34 @@ mod tests {
             }
         }
         assert!(matches!(w.wait().await, crate::approval::Resolution::Approved { similar: false }));
+    }
+
+    /// spec 058 §24.20.2 items 4 and 5 (#1403 round 2), through `approval.relay_resolve`: a relay never allows a launch card
+    /// (`scope_refused`, checked under the broker's lock) and an edit-bearing relay answer is refused first; in both the card stays
+    /// pending (not consumed), and a plain relay deny still works.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_058_e7_a_relay_cannot_allow_or_edit_a_launch_card_but_can_deny_it() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let relay = CallContext { scope: Scope::Relay, client_id: 9 };
+        let (w, card) = tty_card(&f, T::Amber, "dispatch_agent", json!({"tool": "dispatch_agent", "plan_hash": "ph1"}));
+        let id = card["approval_id"].as_str().unwrap().to_string();
+        let ans = |decision: &str| json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": decision, "channel": "email", "sender": "me@example.com"});
+        let e = svc.approval_relay_resolve(ans("allow"), relay).unwrap_err();
+        assert!(format!("{e:?}").contains("scope_refused") || format!("{e:?}").to_lowercase().contains("scope"), "allow: {e:?}");
+        assert!(f.engine.broker.get(&id).is_some(), "the card is still pending after a relay allow");
+        for decision in ["allow", "deny"] {
+            let mut p = ans(decision);
+            p["edit_hash"] = json!("ab".repeat(16));
+            let e = svc.approval_relay_resolve(p, relay).unwrap_err();
+            assert!(format!("{e:?}").to_lowercase().contains("edit"), "{decision}: {e:?}");
+            assert!(f.engine.broker.get(&id).is_some(), "the card is still pending after an edit-bearing {decision}");
+        }
+        assert!(events_of(&f, "talk_only.dispatch").is_empty() && events_of(&f, "dag.node.added").is_empty());
+        svc.approval_relay_resolve(ans("deny"), relay).expect("a plain relay deny still works");
+        assert!(matches!(w.wait().await, crate::approval::Resolution::Denied { .. }));
     }
 
     /// Red-team round 5: starter ownership through the real start RPCs (no seeded map): only the console connection that called

@@ -187,12 +187,60 @@
       "line": 449,
       "number": "17.2",
       "title": "Simpler alternatives considered"
+    },
+    {
+      "level": 2,
+      "line": 472,
+      "number": "18",
+      "title": "Amendment A3, erratum E2 (approved 2026-12-21, revision 2k): the merge or the update is the ratification; no other step"
+    },
+    {
+      "level": 3,
+      "line": 489,
+      "number": "18.1",
+      "title": "Verification plan"
+    },
+    {
+      "level": 3,
+      "line": 503,
+      "number": "18.2",
+      "title": "Simpler alternatives considered"
+    },
+    {
+      "level": 2,
+      "line": 509,
+      "number": "19",
+      "title": "Amendment A3, erratum E3 (approved 2026-12-22, revision 1c): where the sandbox denies the governed paths, it is SafeShell's boundary"
+    },
+    {
+      "level": 3,
+      "line": 530,
+      "number": "19.1",
+      "title": "Acceptance criteria (slice A2-S3b carries them)"
+    },
+    {
+      "level": 3,
+      "line": 538,
+      "number": "19.2",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 544,
+      "number": "19.3",
+      "title": "Verification plan"
+    },
+    {
+      "level": 3,
+      "line": 548,
+      "number": "19.4",
+      "title": "Not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "17ea88731dbb420372955c83824cdc6ba0fe147ca92cf903df1714328982f340"
+    "sha256": "535d9ca66226576f472437821e9cd62cc6b6baa5fe5d7dc5c9e01b1274e3f84a"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +253,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "17ea88731dbb420372955c83824cdc6ba0fe147ca92cf903df1714328982f340",
+    "sha256": "535d9ca66226576f472437821e9cd62cc6b6baa5fe5d7dc5c9e01b1274e3f84a",
     "word": "approved"
   },
   "spec": {
@@ -220,10 +268,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2809,
+      "end": 3213,
       "end_line": 25,
       "line": 25,
-      "start": 2565
+      "start": 2969
     },
     "text": "The operator's goal: **the scout must be able to use the operator's storage, communication and social tools whenever its host has them**, because they are vital research tools. The assistant needs the same reach for email, chat and transcripts."
   }

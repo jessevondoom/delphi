@@ -27,6 +27,8 @@ pub enum Denied {
     GitSegment,
     NeverReadable(String),
     NeverWritable(String),
+    /// A governed spec path (`specs/126` §15 rule 7): written only through `propose_spec`'s validator and rooted writer.
+    Governed(String),
     NotInScope,
     NoZone,
     Escapes,
@@ -39,6 +41,7 @@ pub enum Denied {
 }
 
 /// Physical roots of one workspace (`specs/006` §3.1).
+#[derive(Clone)]
 pub struct Zones {
     pub local: PathBuf,
     pub team: PathBuf,
@@ -234,6 +237,22 @@ pub fn never_writable(key: &str) -> Option<String> {
     None
 }
 
+/// The governed globs (`specs/126` §15 rule 7): `specs/**` and `missions/**/specs/**`. A write to one is made only by the validator and
+/// rooted writer of `propose_spec`; every Delphi-run write tool that goes through this guard is denied it.
+pub const GOVERNED_GLOBS: [&str; 2] = ["specs/**", "missions/**/specs/**"];
+
+/// Whether a case-folded logical path is governed.
+pub fn is_governed(key: &str) -> bool {
+    GOVERNED_GLOBS.iter().any(|g| glob_match(g, key))
+}
+
+/// Why a governed path may not be written through the guard (rule 7), or `None`. The guard is the one gate every Delphi-run file
+/// write tool goes through (`write_file`, the artifact tools), so it denies the path whatever the role's write globs say, the architect's included; `propose_spec`
+/// writes through its own rooted writer, never through the guard. An approved spec is not rewritten in place by any tool.
+pub fn governed_write(key: &str) -> Option<String> {
+    is_governed(key).then(|| "`specs/**` and `missions/**/specs/**` are governed: they are written only through the `propose_spec` tool (its validator and rooted writer), which no role holds yet, and no tool rewrites an approved spec in place".to_string())
+}
+
 /// NFC-normalize, reject absolute/`..`/empty, and drop `.` segments. Returns the path in its
 /// original case; policy is applied to `to_lowercase()` of it.
 pub fn canonical(logical: &str) -> Result<String, Denied> {
@@ -282,6 +301,13 @@ pub fn glob_match(glob: &str, path: &str) -> bool {
 }
 
 impl Guard {
+    /// The same guard with no write capability at all: no write glob, so no write to any file (scratch included; `in_scope` grants
+    /// scratch writes only to a guard that holds a write glob). A route that is classed as a non-writer (`specs/126` §16, AC-A3-3) runs
+    /// with this, so a writer mislabeled as a non-writer is refused at the capability, not only by its label.
+    pub fn read_only(&self) -> Guard {
+        Guard { zones: self.zones.clone(), role: self.role.clone(), read_globs: self.read_globs.clone(), write_globs: Vec::new(), protected: self.protected.clone() }
+    }
+
     /// Does the role's own scope allow `access` to this case-folded path? Any role that may write at all may write
     /// scratch notes (`specs/064` §6).
     fn in_scope(&self, key: &str, access: Access) -> bool {
@@ -391,6 +417,9 @@ impl Guard {
         if access == Access::Write {
             if let Some(why) = never_writable(&key) {
                 return Err(Denied::NeverWritable(why));
+            }
+            if let Some(why) = governed_write(&key) {
+                return Err(Denied::Governed(why));
             }
         }
         if !self.in_scope(&key, access) {
@@ -530,6 +559,9 @@ impl Guard {
         if access == Access::Write {
             if let Some(why) = never_writable(&key) {
                 return Err(Denied::NeverWritable(why));
+            }
+            if let Some(why) = governed_write(&key) {
+                return Err(Denied::Governed(why));
             }
         }
         if !self.in_scope(&key, access) {

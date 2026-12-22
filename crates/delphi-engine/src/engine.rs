@@ -547,6 +547,19 @@ pub struct Engine {
     /// The plan hash a dispatched child's start must still match, by `<mission id>/<handoff id>` (`specs/058` §24.14, E3-1): what the
     /// card named, or what `decide` judged. The child's own start builds its plan again and refuses to start on any difference.
     pub(crate) launch_plans: Mutex<HashMap<String, String>>,
+    /// The starts the talk-only dispatch judged with `plan::launch_gate` (same key as `launch_plans`): their start runs the gate again
+    /// (`specs/058` §24.20.2 item 10), here and at `StartLocks::begin`.
+    pub(crate) gated_launches: Mutex<HashSet<String>>,
+    /// The display block of each launch card the talk-only dispatch showed (same key): the API-to-Claude fallback's replacement card
+    /// keeps its objective, source names, tiers and pointer ids, and recomputes only the grants from the replacement plan (§24.20.3).
+    pub(crate) launch_displays: Mutex<HashMap<String, serde_json::Value>>,
+    /// Test seam (#1403 round 3): a config applied just before the API-to-Claude fallback re-evaluates the span, so a test can make the
+    /// replacement plan differ from the first without a race.
+    #[cfg(test)]
+    pub(crate) fallback_cfg: Mutex<Option<delphi_adapter::config::Config>>,
+    /// Test seam: each plan the fallback re-evaluated for the Claude seat, before the gate and any card.
+    #[cfg(test)]
+    pub(crate) fallback_plans: Mutex<Vec<crate::plan::Plan>>,
     /// The one plan object of each span that has started, by `<mission id>/<handoff id>`: built where the span starts, checked there
     /// against the hash `launch_plans` holds, and carried to the launcher (a harness seat) and the API path, which both build only
     /// from it (`specs/058` §24.14, E3-1 items 2 and 5).
@@ -691,6 +704,10 @@ pub(crate) struct SpanCtx {
     pub(crate) council_seat: bool,
     /// The objective and constraints of its handoff, without the conversation: the head copy of a budgeted carrier's prompt (`specs/131` S3).
     pub(crate) task: String,
+    /// The handoff's own objective, exactly (`task` adds the constraints and expected-output text), and the display block of the launch
+    /// card that carded it, if any (`Engine::launch_displays`).
+    pub(crate) objective: String,
+    pub(crate) launch_display: Option<serde_json::Value>,
     /// A seat of the above read a `noted` entry a host or the web left in the knowledge base: for the rest of the span it has no tools
     /// and cannot dispatch, as for peer text (`specs/098` §12 item 13, `specs/086` §4.3).
     pub(crate) read_noted: bool,
@@ -764,6 +781,12 @@ impl Engine {
         self.launch_plans.lock().unwrap().insert(readonly_key(mission, handoff_id), plan_hash);
     }
 
+    /// [`Engine::expect_plan`] for a launch the talk-only dispatch judged with [`crate::plan::launch_gate`]: the start gates it again.
+    pub(crate) fn expect_gated_plan(&self, mission: &str, handoff_id: &str, plan_hash: String) {
+        self.gated_launches.lock().unwrap().insert(readonly_key(mission, handoff_id));
+        self.expect_plan(mission, handoff_id, plan_hash);
+    }
+
     /// The bundle agent a span runs as, as its start loads it: one that cannot be loaded gets an agent with no tools, never the host role's.
     pub(crate) fn bundle_of(&self, handoff: &HandoffEnvelope, role: &str) -> Option<crate::bundle_load::LoadedAgent> {
         let t = handoff.bundle_agent.as_ref()?;
@@ -777,7 +800,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn span_ctx(&self, m: &Arc<MissionState>, task_id: &str, span_id: &str, depth: u32, span: Span, handoff: &HandoffEnvelope, manifest: AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, history: &[Turn], tier: String, family: String, thinking: u32) -> SpanCtx {
         let seat_readonly = self.readonly_handoffs.lock().unwrap().contains(&readonly_key(&m.id, &handoff.handoff_id));
-        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), read_noted: false, ceiling_unverified: false, investigate_in: None, investigation: None, plan: None }
+        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), objective: handoff.objective.clone(), launch_display: self.launch_displays.lock().unwrap().get(&readonly_key(&m.id, &handoff.handoff_id)).cloned(), read_noted: false, ceiling_unverified: false, investigate_in: None, investigation: None, plan: None }
     }
 
     /// The CLI's own tools a carrier could give this span: the ceiling of what a launch may hold natively. A Builder's is the standard set of
@@ -1055,7 +1078,16 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn settle_plan(&self, m: &Arc<MissionState>, task_id: &str, depth: u32, handoff: &HandoffEnvelope, manifest: &AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, start: delphi_core::provenance::Tier) -> Result<(), EngineError> {
         let key = readonly_key(&m.id, &handoff.handoff_id);
-        let plan = self.plan_of_child(m, task_id, depth, handoff, manifest, bundle_agent, start).await?;
+        let mut plan = self.plan_of_child(m, task_id, depth, handoff, manifest, bundle_agent, start).await?;
+        // A launch the talk-only dispatch judged: the same gate again where the start is settled, and carried on the plan so the final
+        // start (`StartLocks::begin`) runs it once more, before `span.begun`.
+        if self.gated_launches.lock().unwrap().remove(&key) {
+            if let Err(why) = crate::plan::launch_gate(&plan) {
+                self.launch_plans.lock().unwrap().remove(&key);
+                return Err(EngineError::Invalid(format!("{} ({why})", crate::plan::GATE_REFUSED_PREFIX)));
+            }
+            plan = plan.with_launch_gate();
+        }
         if let Some(expected) = self.launch_plans.lock().unwrap().remove(&key) {
             let now = plan.hash();
             if now != expected {
@@ -1107,6 +1139,44 @@ pub(crate) fn builds(m: &AgentManifest) -> bool {
 /// worktree: it runs in a copy of the project that is deleted when the span ends, always in the OS sandbox.
 pub(crate) fn investigates(m: &AgentManifest) -> bool {
     m.execute.iter().any(|e| e == SHELL_SCOPE) && !m.write.iter().any(|g| g.starts_with("@worktree/"))
+}
+
+/// The reason a command is refused before it runs, when its text names a governed path (`specs/**` of the team zone,
+/// `missions/**/specs/**` of the local zone) or its worktree lies inside one; `None` when it names none. Only what the text shows is
+/// seen: a relative walk (`cd ..`), a glob or a program that builds the path is left to the OS sandbox's write denial (`ExecEnv::spec`).
+pub(crate) fn names_governed_path(argv: &[String], cwd: &std::path::Path, team: &std::path::Path, local: &std::path::Path) -> Option<String> {
+    let norm = |p: &std::path::Path| p.to_string_lossy().to_lowercase().trim_end_matches('/').to_string();
+    let roots = |p: &std::path::Path| {
+        let mut v = vec![norm(p)];
+        if let Ok(c) = p.canonicalize() {
+            v.push(norm(&c));
+        }
+        v.dedup();
+        v
+    };
+    let (teams, locals) = (roots(team), roots(local));
+    let governed_after = |tail: &str, missions: bool| -> bool {
+        // `tail` is what follows the zone root: governed when it is `specs` (or under it) for the team zone, `missions/…/specs` for the local.
+        let t = tail.trim_start_matches('/');
+        if missions {
+            t.strip_prefix("missions").is_some_and(|r| r.starts_with('/') && (r.contains("/specs/") || r.ends_with("/specs")))
+        } else {
+            t == "specs" || t.starts_with("specs/")
+        }
+    };
+    let hit = |text: &str| -> bool {
+        let lower = text.to_lowercase();
+        let scan = |roots: &[String], missions: bool| {
+            roots.iter().any(|r| lower.match_indices(r.as_str()).any(|(i, _)| governed_after(lower[i + r.len()..].split(|c: char| c.is_whitespace() || "\"';|&<>()`".contains(c)).next().unwrap_or(""), missions)))
+        };
+        scan(&teams, false) || scan(&locals, true)
+    };
+    let cwd_s = norm(cwd);
+    let cwd_in = teams.iter().any(|r| cwd_s.strip_prefix(r.as_str()).is_some_and(|t| governed_after(t, false))) || locals.iter().any(|r| cwd_s.strip_prefix(r.as_str()).is_some_and(|t| governed_after(&format!("{t}/"), true)));
+    if cwd_in {
+        return Some("the command would run inside a governed tree".to_string());
+    }
+    argv.iter().find(|a| hit(a)).map(|a| format!("the command names a governed path (`{}`)", a.chars().take(120).collect::<String>()))
 }
 
 /// Where a command runs.
@@ -2165,12 +2235,27 @@ impl Engine {
                                 let claude = hep.harness.as_deref() == Some("claude");
                                 if claude {
                                     *sc.connector_seat.lock().unwrap() = Some(hep.id.clone());
+                                    // Round 2 (#1403): a launch the talk-only dispatch gated stays gated across this replacement. The re-evaluated
+                                    // plan is checked by the same `launch_gate` before its card is offered, and carries the gate to the start.
+                                    let previous = sc.plan.clone();
+                                    #[cfg(test)]
+                                    if let Some(c) = self.fallback_cfg.lock().unwrap().take() {
+                                        self.cfg.set(c);
+                                    }
                                     if let Ok(again_plan) = Box::pin(self.span_plan(&sc)).await {
+                                        #[cfg(test)]
+                                        self.fallback_plans.lock().unwrap().push(again_plan.clone());
+                                        let again_plan = match crate::plan::carry_launch_gate(previous.as_ref(), again_plan) {
+                                            Ok(p) => p,
+                                            Err(why) => break Err(Escalate(format!("{}; {} {} ({why})", esc.0, crate::plan::GATE_REFUSED_PREFIX, hep.id))),
+                                        };
                                         // A task root launches its fallback plan directly, as main does (every per-call approval is kept); the
                                         // fresh-plan card applies only to a dispatched child (round 8 P2).
                                         let mut approved = sc.depth == 0;
                                         if sc.depth > 0 && crate::plan::fallback_needs_card(&again_plan) {
-                                            let payload = json!({"tool": "dispatch_agent", "role": sc.role, "plan_hash": again_plan.hash(), "grant_set_hash": again_plan.grant_set_hash(), "start_tier": again_plan.start_tier().as_str(), "api_fallback": true});
+                                            // §24.20.3: the replacement card shows what the first card shows: the objective and the grants with their reasons.
+                                            let display = crate::talk_only::fallback_display(&sc.role, &sc.objective, &again_plan, sc.launch_display.as_ref());
+                                            let payload = json!({"tool": "dispatch_agent", "role": sc.role, "objective": sc.objective, "display": display, "plan_hash": again_plan.hash(), "grant_set_hash": again_plan.grant_set_hash(), "start_tier": again_plan.start_tier().as_str(), "api_fallback": true});
                                             let summary = format!("the API path for `{}` failed; the Claude seat `{}` would run it with the account's connectors, a plan that needs its own launch card", sc.role, hep.id);
                                             approved = self.ask(&sc, ApprovalTier::Red, "dispatch_agent", "dispatch_agent", &summary, &payload).await?.is_none();
                                         }
@@ -3366,66 +3451,30 @@ impl Engine {
         if sc.council_seat && !crate::tools::SEAT_READING_TOOLS.contains(&name) {
             return Ok(tool_result_error(format!("denied: `{name}` is not a reading tool, and a Council or Panel seat is offered reading tools only")));
         }
-        if name == "run_command" {
-            return self.exec_command(sc, call_id, args).await;
+        // `specs/126` §16, AC-A3-2 and AC-A3-3: one route table (`tools::ROUTES`). The name resolves to its class and handler here, once,
+        // for registry, engine-owned and connector routes alike; a name no class holds is refused before it can ask the operator for a card.
+        let is_connector = self.connectors.parse_wire(name).is_some();
+        let Some((class, handler)) = tools::route(name, is_connector) else {
+            return Ok(tool_result_error(if self.tools.get(name).is_some() || is_connector {
+                format!("`{name}` is a route that no class holds (generic writer, `propose_spec`, non-writer): it is refused until it is classified (specs/126 §16, AC-A3-3)")
+            } else {
+                format!("unknown tool `{name}`")
+            }));
+        };
+        // The class decides the capability, for an engine-owned or connector route as for a registry one: a non-writer is run with a
+        // guard that holds no write capability, so a route that writes anyway is refused there, not merely by its label.
+        let held = if class == tools::RouteClass::NonWriter && handler != tools::Handler::Registry {
+            let read_only = sc.guard.read_only();
+            Some(std::mem::replace(&mut sc.guard, read_only))
+        } else {
+            None
+        };
+        let routed = self.run_routed(sc, call_id, name, args, rec, handler).await;
+        if let Some(guard) = held {
+            sc.guard = guard;
         }
-        if name == "shell" {
-            return self.exec_shell(sc, call_id, args).await;
-        }
-        if name == "dispatch_agent" {
-            // The schema is only offered to roles that may dispatch; a call from any other role is refused here too.
-            if !sc.manifest.execute.iter().any(|e| e == "agent-dispatch") {
-                return Ok(tool_result_error("this role's manifest does not authorize agent-dispatch"));
-            }
-            return self.exec_dispatch(sc, call_id, args, rec).await;
-        }
-        if name == crate::agent_registry::TOOL {
-            if !sc.manifest.execute.iter().any(|e| e == "agent-dispatch") {
-                return Ok(tool_result_error("this role's manifest does not authorize agent-dispatch"));
-            }
-            if !self.registry_routes() {
-                return Ok(tool_result_error("the agent registry is not in use: the list of bundle agents is in your context"));
-            }
-            let key = format!("{}/{}", sc.m.id, sc.task_id);
-            let emb = crate::embed::open_default(Some(&self.ws.home)).ok().flatten();
-            return match crate::agent_registry::run_search(&self.ws, &key, args, emb.as_deref()) {
-                Ok((out, logged)) => {
-                    sc.m.append(sc.ev("registry.search", logged)).await?;
-                    Ok(tools::ToolResult { content: out.to_string(), is_error: false })
-                }
-                Err(e) => {
-                    sc.m.append(sc.ev("registry.search", json!({"refused": e}))).await?;
-                    Ok(tool_result_error(e))
-                }
-            };
-        }
-        if name == crate::align_run::TOOL {
-            return self.exec_align(sc, args).await;
-        }
-        if name == crate::strategy_trace::TOOL {
-            return self.exec_strategy_trace(sc, args).await;
-        }
-        if name == crate::settings_run::TOOL {
-            if !sc.manifest.execute.iter().any(|e| e == "settings") {
-                return Ok(tool_result_error("this role's manifest does not authorize changing settings"));
-            }
-            return self.exec_settings(sc, args).await;
-        }
-        if name == crate::verify_source::TOOL {
-            return self.exec_verify_source(sc, args).await;
-        }
-        if name == crate::talk_only::READ_TOOL {
-            return self.exec_read_untrusted(sc, args).await;
-        }
-        if name == "timer" {
-            // As with dispatch: the schema is only offered to roles that may set timers; a forged call is refused here.
-            if !sc.manifest.execute.iter().any(|e| e == "timers") {
-                return Ok(tool_result_error("this role's manifest does not authorize timers"));
-            }
-            return self.exec_timer(sc, args).await;
-        }
-        if let Some((connector, tool)) = self.connectors.parse_wire(name) {
-            return self.exec_connector(sc, call_id, &connector, &tool, args).await;
+        if let Some(result) = routed? {
+            return Ok(result);
         }
         if self.validator_off() && crate::fact_tools::NAMES.contains(&name) {
             return Ok(tool_result_error("the validator is off".to_string()));
@@ -3653,6 +3702,74 @@ impl Engine {
         Ok(Some(tool_result_error(crate::authorization_grant::GRANTED_DENIAL)))
     }
 
+    /// Run the route that `tools::ROUTES` names for this handler (`specs/126` §16, AC-A3-2 and AC-A3-3). The match is exhaustive and has
+    /// no wildcard: a handler added to the table without an arm here does not compile, and `exec_tool_inner` has no dispatch by name of
+    /// its own. `None` means the registry runs it, with the capability its class gives (`Registry::run`).
+    async fn run_routed(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, name: &str, args: &Value, rec: &Option<Arc<Recovered>>, handler: tools::Handler) -> Result<Option<tools::ToolResult>, EngineError> {
+        use tools::Handler as H;
+        let refuse = |why: &str| -> Result<Option<tools::ToolResult>, EngineError> { Ok(Some(tool_result_error(why))) };
+        match handler {
+            H::Registry => Ok(None),
+            H::ProposeSpec => refuse("`propose_spec` goes through the validator and the rooted writer; the dispatcher does not run it"),
+            H::Command => Ok(Some(self.exec_command(sc, call_id, args).await?)),
+            H::Shell => Ok(Some(self.exec_shell(sc, call_id, args).await?)),
+            H::DispatchAgent => {
+                // The schema is only offered to roles that may dispatch; a call from any other role is refused here too.
+                if !sc.manifest.execute.iter().any(|e| e == "agent-dispatch") {
+                    return refuse("this role's manifest does not authorize agent-dispatch");
+                }
+                Ok(Some(self.exec_dispatch(sc, call_id, args, rec).await?))
+            }
+            H::AgentSearch => {
+                if !sc.manifest.execute.iter().any(|e| e == "agent-dispatch") {
+                    return refuse("this role's manifest does not authorize agent-dispatch");
+                }
+                if !self.registry_routes() {
+                    return refuse("the agent registry is not in use: the list of bundle agents is in your context");
+                }
+                let key = format!("{}/{}", sc.m.id, sc.task_id);
+                let emb = crate::embed::open_default(Some(&self.ws.home)).ok().flatten();
+                match crate::agent_registry::run_search(&self.ws, &key, args, emb.as_deref()) {
+                    Ok((out, logged)) => {
+                        sc.m.append(sc.ev("registry.search", logged)).await?;
+                        Ok(Some(tools::ToolResult { content: out.to_string(), is_error: false }))
+                    }
+                    Err(e) => {
+                        sc.m.append(sc.ev("registry.search", json!({"refused": e}))).await?;
+                        Ok(Some(tool_result_error(e)))
+                    }
+                }
+            }
+            H::Align => Ok(Some(self.exec_align(sc, args).await?)),
+            H::StrategyTrace => Ok(Some(self.exec_strategy_trace(sc, args).await?)),
+            H::Settings => {
+                if !sc.manifest.execute.iter().any(|e| e == "settings") {
+                    return refuse("this role's manifest does not authorize changing settings");
+                }
+                // `change_setting` persists settings, so it is a non-writer only while the one file it writes is out of every governed
+                // glob's reach: it takes no path from the model, and it is not run at all if that file could be governed (fail closed).
+                let file = crate::settings_store::path(&self.ws.dir);
+                if tools::reaches_governed(&sc.guard.zones, &file) {
+                    return refuse("the settings file lies where a governed glob reaches it: `change_setting` is not run (specs/126 §16)");
+                }
+                Ok(Some(self.exec_settings(sc, args).await?))
+            }
+            H::VerifySource => Ok(Some(self.exec_verify_source(sc, args).await?)),
+            H::ReadUntrusted => Ok(Some(self.exec_read_untrusted(sc, args).await?)),
+            H::Timer => {
+                // As with dispatch: the schema is only offered to roles that may set timers; a forged call is refused here.
+                if !sc.manifest.execute.iter().any(|e| e == "timers") {
+                    return refuse("this role's manifest does not authorize timers");
+                }
+                Ok(Some(self.exec_timer(sc, args).await?))
+            }
+            H::Connector => match self.connectors.parse_wire(name) {
+                Some((connector, tool)) => Ok(Some(self.exec_connector(sc, call_id, &connector, &tool, args).await?)),
+                None => refuse("not a connector tool"),
+            },
+        }
+    }
+
     async fn exec_command(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, args: &Value) -> Result<tools::ToolResult, EngineError> {
         // Spec 092 S2d2b: in a run that holds a grant, EVERY run_command ends here: approved and run in the forced sandbox, or denied
         // with the one fixed message. Nothing a model asks for reaches `exec.run`, the standard sandbox, an allow rule or a card.
@@ -3825,6 +3942,16 @@ impl Engine {
     async fn finish_command(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, tool: &str, place: &Place, argv: &[String], shown: &str, args: &Value) -> Result<tools::ToolResult, EngineError> {
         // Write-ahead: a crash between these two events leaves a command whose outcome is unknown.
         sc.m.append(sc.ev("action.intent", json!({"action_id": call_id, "tool": tool, "argv": argv}))).await?;
+        // Refuse before anything runs where the write can be predicted (`specs/126` §16, AC-A3-2): an argument or shell line that names a
+        // governed path of the team or local zone, or a worktree inside one. What cannot be seen in the text (a `cd ..`, a glob, a program
+        // that builds the path itself) is not seen here: a sandboxed command is refused by the OS (`delphi_sandbox::DenyWrite`, see
+        // `ExecEnv::spec`), and an approved unsandboxed one is the interim residual named in the PR (erratum 126-A3-E1 (b)).
+        if let Place::Build(wt) = place {
+            if let Some(why) = names_governed_path(argv, &wt.path, &sc.guard.zones.team, &sc.guard.zones.local) {
+                sc.m.append(sc.ev("action.result", json!({"action_id": call_id, "ok": false, "error": why, "governed_refused": true}))).await?;
+                return Ok(tool_result_error(format!("[DENIED: {why}. Governed files change only through the spec route.]")));
+            }
+        }
         let (exec, argv2) = (self.exec.clone(), argv.to_vec());
         let timeout = args["timeout_secs"].as_u64().filter(|n| *n > 0).map(Duration::from_secs);
         let ran = match place {
@@ -3868,7 +3995,7 @@ impl Engine {
             }
         }
         let o = &report.outcome;
-        events.push(sc.ev("action.result", json!({"action_id": call_id, "ok": o.success(), "exit_code": o.status.and_then(|s| s.code()), "timed_out": o.timed_out, "output_capped": o.output_capped, "changed_files": report.changed.len(), "over_quota": !o.over_quota.is_empty(), "millis": report.elapsed.as_millis() as u64})));
+        events.push(sc.ev("action.result", json!({"action_id": call_id, "ok": o.success(), "exit_code": o.status.and_then(|s| s.code()), "timed_out": o.timed_out, "output_capped": o.output_capped, "changed_files": report.changed.len(), "sandboxed": report.sandboxed, "over_quota": !o.over_quota.is_empty(), "millis": report.elapsed.as_millis() as u64})));
         sc.m.append_batch(events).await?;
         let (text, is_error) = exec::render(&report, &[shown.to_string()]);
         Ok(tools::ToolResult { content: text, is_error })
@@ -4825,6 +4952,169 @@ mod tests {
     }
 
     const BUILD_PROMPT: &str = "Implement @specs/011-retry.md in @project/app/src/lib.rs";
+
+    /// `specs/126` §16, AC-A3-2 through the production dispatcher: `run_command` is a generic write tool. A command naming a governed path
+    /// is refused before it runs; one that builds the path is denied by the OS sandbox (`DenyWrite`), so every governed file is exactly as
+    /// it was; and a write to a file that is not governed still succeeds. The test needs a sandbox backend (`SandboxMode::Required`): with
+    /// none it fails when `DELPHI_REQUIRE_SANDBOX=1` and otherwise skips with a printed reason. It carries "sandbox" in its name so the CI sandbox job (`-- sandbox …`) selects it. Approved
+    /// unsandboxed behaviour (the interim residual) is deliberately not tested here.
+    #[tokio::test]
+    async fn ac_a3_2_a_sandboxed_run_command_is_denied_a_governed_path_and_still_writes_a_permitted_one() {
+        let f = builder_fixture(vec![Step::text("unused")], |c| c.sandbox = crate::exec::SandboxMode::Required);
+        // The backend the fixture's executor actually uses, not a second probe.
+        // With no backend: fail closed when DELPHI_REQUIRE_SANDBOX=1 (the sandbox CI job), otherwise skip, saying why.
+        let Some(sandbox) = f.engine.exec.active_sandbox() else {
+            assert!(std::env::var("DELPHI_REQUIRE_SANDBOX").as_deref() != Ok("1"), "DELPHI_REQUIRE_SANDBOX=1 but no sandbox backend (bwrap or sandbox-exec) is available");
+            eprintln!("SKIPPED ac_a3_2 sandboxed run_command test: no sandbox backend is available and DELPHI_REQUIRE_SANDBOX is not 1");
+            return;
+        };
+        let backend = sandbox.mode();
+        let ws = f.root.join("workspaces/w");
+        let (team, mission) = (ws.join("team/specs"), ws.join("local/missions/m1/specs"));
+        std::fs::create_dir_all(&mission).unwrap();
+        std::fs::write(team.join("existing.md"), "ORIGINAL").unwrap();
+        std::fs::write(mission.join("gone.md"), "KEEP").unwrap();
+        // c1 names a governed path: refused before it runs. c2 builds the same paths from pieces, which the text does not show: it runs
+        // in the OS sandbox, which denies them (no undo, nothing to restore). c3 writes a file that is not governed.
+        let named = format!("echo NEW > {t}/x.md; echo CHANGED > {t}/existing.md", t = team.display());
+        let split = |p: &std::path::Path| {
+            let s = p.display().to_string();
+            let (a, b) = s.split_at(s.len() - 3);
+            (a.to_string(), b.to_string())
+        };
+        let ((ta, tb), (ma, mb)) = (split(&team), split(&mission));
+        let sh = format!(
+            "ta='{ta}'; tb='{tb}'; ma='{ma}'; mb='{mb}'; echo NEW > \"$ta$tb/x.md\"; echo CHANGED > \"$ta$tb/existing.md\"; echo NEW > \"$ma$mb/y.md\"; rm \"$ma$mb/gone.md\"; ln -s /etc/hosts \"$ta$tb/link.md\"; echo ok > ok.txt"
+        );
+        let script = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(vec![
+            Step::tool("c1", "run_command", json!({"argv": ["/bin/sh", "-c", named]})),
+            Step::tool("c2", "run_command", json!({"argv": ["/bin/sh", "-c", sh]})),
+            Step::tool("c3", "run_command", json!({"argv": ["/bin/sh", "-c", "echo fine > control.txt"]})),
+            Step::text("done"),
+        ])));
+        f.model.respond_with(move |_| script.lock().unwrap().pop_front().unwrap_or_else(|| Step::text("done")));
+        let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "builder", BUILD_PROMPT).await }) };
+        // A sandboxed command needs no card; an unsandboxed one does. Answer whichever appear until the task is done.
+        let mut task = task;
+        let outcome = loop {
+            tokio::select! {
+                r = &mut task => break r,
+                _ = tokio::time::sleep(Duration::from_millis(50)) => {
+                    for card in f.engine.broker.pending() {
+                        let _ = f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1");
+                    }
+                }
+            }
+        };
+        assert_eq!(outcome.unwrap().unwrap().status, Status::Done);
+        // Governed files are exactly as they were, on every backend.
+        assert!(!team.join("x.md").exists() && !mission.join("y.md").exists() && std::fs::symlink_metadata(team.join("link.md")).is_err(), "no governed file was added");
+        assert_eq!(std::fs::read_to_string(team.join("existing.md")).unwrap(), "ORIGINAL");
+        assert_eq!(std::fs::read_to_string(mission.join("gone.md")).unwrap(), "KEEP", "a governed file was not removed");
+        // Each result is tied to its call id.
+        let results = events_of(&f, "action.result");
+        let result = |id: &str| results.iter().find(|e| e.payload["action_id"] == json!(id)).unwrap_or_else(|| panic!("no action.result for {id}")).payload.clone();
+        let shown = events_of(&f, "tool.result");
+        let text = |id: &str| shown.iter().find(|e| e.payload["tool_call_id"] == json!(id)).unwrap_or_else(|| panic!("no tool.result for {id}")).payload["content"].as_str().unwrap_or_default().to_string();
+        let (c1, c2, c3) = (result("c1"), result("c2"), result("c3"));
+        assert_eq!(c1["governed_refused"], json!(true), "c1: a named governed path is refused before the run");
+        assert!(text("c1").contains("DENIED") && text("c1").contains("governed"), "c1: the model is told the named path was refused");
+        assert_eq!(c2["sandboxed"], json!(true), "c2 ran in the sandbox");
+        assert!(c2.get("governed_reverted").is_none(), "c2: nothing is undone, there is no restore step");
+        // AC-A3-E1-9: the exact message is required only on a backend that supports glob deny (SBPL does). Under bwrap the governed zones are
+        // not mounted at all, so the write fails with ENOENT, which cannot honestly be called "governed". The denial is asserted above.
+        if backend == delphi_sandbox::Mode::SandboxExec {
+            assert!(text("c2").contains("governed path: use propose_spec"), "c2: the sandbox's refusal is worded for the model: {}", text("c2"));
+        }
+        fn find(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+            for e in std::fs::read_dir(dir).ok()?.flatten() {
+                let p = e.path();
+                if p.file_name().is_some_and(|n| n == ".git") {
+                    continue;
+                }
+                if p.is_dir() {
+                    if let Some(hit) = find(&p, name) {
+                        return Some(hit);
+                    }
+                } else if p.file_name().is_some_and(|n| n == name) {
+                    return Some(p);
+                }
+            }
+            None
+        }
+        // c2's probe ran to its end: its last command left its marker, with exactly its bytes, in the task worktree. A launcher that
+        // exited before the shell started would still report `sandboxed: true`, so the marker is the proof.
+        let ok = find(&ws.join("worktrees"), "ok.txt").expect("c2's ok.txt marker is in the task worktree: the probe ran to its end");
+        assert_eq!(std::fs::read_to_string(ok).unwrap(), "ok\n", "c2's marker has its exact bytes");
+        // The positive control: c3 ran sandboxed, exited 0, and left exactly its bytes in the task worktree.
+        assert_eq!((c3["sandboxed"].clone(), c3["ok"].clone(), c3["exit_code"].clone()), (json!(true), json!(true), json!(0)), "c3 ran sandboxed and succeeded");
+        assert!(text("c3").contains("exit 0"), "c3: {}", text("c3"));
+        let control = find(&ws.join("worktrees"), "control.txt").expect("c3's control.txt is in the task worktree");
+        assert_eq!(std::fs::read_to_string(control).unwrap(), "fine\n", "c3 wrote the expected bytes");
+    }
+
+    /// The pre-run refusal reads the text: an absolute governed path, or a worktree inside one, but not a worktree file named `specs`.
+    #[test]
+    fn ac_a3_2_a_command_naming_a_governed_path_is_refused_before_it_runs() {
+        let (team, local, wt) = (std::path::Path::new("/w/team"), std::path::Path::new("/w/local"), std::path::Path::new("/w/wt"));
+        let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(names_governed_path(&v(&["tee", "/w/team/specs/a.md"]), wt, team, local).is_some());
+        assert!(names_governed_path(&v(&["sh", "-c", "echo x >/w/local/missions/m1/specs/a.md;true"]), wt, team, local).is_some());
+        assert!(names_governed_path(&v(&["ls"]), std::path::Path::new("/w/team/specs/x"), team, local).is_some(), "cwd inside a governed tree");
+        assert!(names_governed_path(&v(&["tee", "specs/a.md"]), wt, team, local).is_none(), "the worktree's own specs/ is not governed");
+        assert!(names_governed_path(&v(&["tee", "/w/team/notes/a.md", "/w/local/missions/m1/notes.md"]), wt, team, local).is_none());
+    }
+
+    /// AC-A3-3 at the engine's boundary, from the one route table (`tools::ROUTES`): every row resolves to its own class and handler;
+    /// a name in no row (or a connector name that is also a row) resolves to nothing; every handler has an arm of `run_routed` and every
+    /// engine-owned handler has a row; and `exec_tool_inner` dispatches nothing by name of its own, so a route cannot be added there
+    /// without a row.
+    #[test]
+    fn ac_a3_3_every_route_the_engine_dispatches_before_the_registry_is_classified() {
+        use tools::{Handler, RouteClass};
+        for x in tools::ROUTES {
+            assert_eq!(tools::route(x.name, false), Some((x.class, x.handler)), "`{}` does not resolve to its own row", x.name);
+            assert_eq!(tools::route(x.name, true), None, "`{}` is a row and a connector tool: two classes", x.name);
+        }
+        assert_eq!(tools::route("run_command", false), Some((RouteClass::GenericWriter, Handler::Command)));
+        assert_eq!(tools::route("shell", false), Some((RouteClass::GenericWriter, Handler::Shell)));
+        assert_eq!(tools::route("dispatch_agent", false), Some((RouteClass::NonWriter, Handler::DispatchAgent)));
+        assert_eq!(tools::route(crate::settings_run::TOOL, false), Some((RouteClass::NonWriter, Handler::Settings)));
+        assert_eq!(tools::route("write_file", false), Some((RouteClass::GenericWriter, Handler::Registry)));
+        assert_eq!(tools::route("brand_new_route", false), None);
+        assert_eq!(tools::route("slack__search", true), Some((RouteClass::NonWriter, Handler::Connector)));
+        let src = include_str!("engine.rs");
+        // Every handler has an arm in `run_routed`, and every handler the engine runs itself has a row in the table.
+        let body = {
+            let from = src.find("async fn run_routed").unwrap();
+            &src[from..from + src[from..].find("async fn exec_command").unwrap()]
+        };
+        for h in Handler::ALL {
+            assert!(body.contains(&format!("H::{h:?} =>")), "`run_routed` has no arm for {h:?}");
+            if !matches!(h, Handler::Connector) {
+                assert!(tools::ROUTES.iter().any(|x| x.handler == h), "{h:?} has an arm but no row in the table");
+            }
+        }
+        // `exec_tool_inner` resolves the route and calls `run_routed`; a `name ==` branch added there would dispatch around the table.
+        let start = src.find("async fn exec_tool_inner").unwrap();
+        let end = start + src[start..].find("let mut c = match self.tools.classify(name, args)").unwrap();
+        let inner = &src[start..end];
+        assert!(!inner.contains("if name == ") && !inner.contains("name == \"") && !inner.contains("name == crate::") && !inner.contains("match name"), "exec_tool_inner dispatches a route by name: add a row to `tools::ROUTES` and an arm to `run_routed` instead");
+        assert!(inner.contains("tools::route(name, is_connector)") && inner.contains("self.run_routed("), "exec_tool_inner must resolve through the table and dispatch through run_routed");
+    }
+
+    /// `change_setting` persists settings, so it is classed as a non-writer only while its one fixed file is out of every governed
+    /// glob's reach; the dispatcher refuses to run it otherwise.
+    #[test]
+    fn ac_a3_3_change_setting_writes_one_file_that_no_governed_glob_reaches() {
+        let ws = std::path::PathBuf::from("/w/workspaces/w");
+        let z = delphi_core::pathguard::Zones { local: ws.join("local"), team: ws.join("team"), base: ws.join("base"), ratified: ws.join("ratified"), worktree: None, projects: vec![], bundles: vec![], payload: None };
+        assert!(!tools::reaches_governed(&z, &crate::settings_store::path(&ws)), "the settings file is not under a governed glob");
+        assert!(tools::reaches_governed(&z, &ws.join("team/specs/settings.toml")));
+        assert!(tools::reaches_governed(&z, &ws.join("local/missions/m1/specs/x.md")));
+        assert!(tools::reaches_governed(&z, &ws.join("LOCAL/Missions/m1/SPECS/x.md")), "case folds");
+        assert!(!tools::reaches_governed(&z, &ws.join("local/missions/m1/notes.md")));
+    }
 
     #[tokio::test]
     async fn without_the_sandbox_every_command_asks_and_no_permission_mode_waves_it_through() {
@@ -5842,7 +6132,7 @@ mod tests {
     // The operator's request: the running agent and its model, from the events the daemon really writes.
     #[tokio::test]
     async fn the_observer_shows_a_running_agent_and_its_model_from_the_real_event_stream() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
         let fold = |f: &Fx| {
             let mut st = crate::observe::ObserverState::new(&f.engine.settings.enabled_agents);
             for e in f.m.replay().unwrap().into_iter().filter(|e| crate::observe::KINDS.contains(&e.kind.as_str())) {
@@ -5998,17 +6288,17 @@ mod tests {
 
     #[tokio::test]
     async fn writing_a_draft_spec_asks_the_operator_and_an_approved_write_lands_with_a_provenance_header() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await }) };
         let card = wait_for_card(&f).await;
-        assert_eq!((card.tier, card.tool.as_str(), card.pattern.as_str()), (ApprovalTier::Amber, "write_file", "write_file specs/*"));
-        assert!(!f.root.join("workspaces/w/team/specs/009-new.md").exists(), "nothing is written before the answer");
+        assert_eq!((card.tier, card.tool.as_str(), card.pattern.as_str()), (ApprovalTier::Amber, "write_file", "write_file missions/m1/research/*"));
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists(), "nothing is written before the answer");
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
         let out = task.await.unwrap().unwrap();
         assert_eq!(out.status, Status::Done);
         let results: Vec<String> = events_of(&f, "tool.result").iter().map(|e| e.payload["content"].to_string()).collect();
-        let written = fs::read_to_string(f.root.join("workspaces/w/team/specs/009-new.md")).unwrap_or_else(|e| panic!("{} / tool results: {:?}", e, results));
-        assert!(written.contains("author: architect") && written.contains("source_type: internal_generated") && written.contains("status: draft") && written.contains("# New spec"), "{}", written);
+        let written = fs::read_to_string(f.root.join("workspaces/w/local/missions/m1/research/009-new.json")).unwrap_or_else(|e| panic!("{} / tool results: {:?}", e, results));
+        assert!(written.contains("# New spec"), "{}", written); // the draft header is `propose_spec`'s now, not this tool's
         let k = kinds(&f);
         assert!(k.contains(&"approval.requested".to_string()) && k.contains(&"approval.resolved".to_string()) && k.contains(&"provenance.stamp".to_string()));
         assert_eq!(events_of(&f, "approval.resolved")[0].payload["resolution"], "approved");
@@ -6016,19 +6306,19 @@ mod tests {
 
     #[tokio::test]
     async fn a_denied_or_timed_out_write_never_happens_and_the_model_is_told_not_to_retry() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "x"})), Step::text("Understood.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "x"})), Step::text("Understood.")], 5.0, |_| {});
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await }) };
         let card = wait_for_card(&f).await;
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "not now".into() }, "console-1").unwrap();
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
-        assert!(!f.root.join("workspaces/w/team/specs/009-new.md").exists());
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists());
         let second = f.model.requests()[1].body["messages"].to_string();
         assert!(second.contains("The operator denied this action: not now") && second.contains("is_error"), "{}", second);
 
-        let g = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "x"})), Step::text("Understood.")], 5.0, |s| s.approval_timeout = Duration::from_millis(60));
+        let g = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "x"})), Step::text("Understood.")], 5.0, |s| s.approval_timeout = Duration::from_millis(60));
         let out = g.engine.run_task(&g.m, "architect", "Draft a spec").await.unwrap();
         assert_eq!(out.status, Status::Done);
-        assert!(!g.root.join("workspaces/w/team/specs/009-new.md").exists(), "no console attached: the timeout denied it");
+        assert!(!g.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists(), "no console attached: the timeout denied it");
         assert!(g.model.requests()[1].body["messages"].to_string().contains("timed out"));
         assert_eq!(events_of(&g, "approval.resolved")[0].payload["resolution"], "timed_out");
     }
@@ -6040,7 +6330,7 @@ mod tests {
 
     #[tokio::test]
     async fn away_mode_re_raises_a_timed_out_card_under_a_new_id_and_the_old_id_stays_dead() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-park.md", "content": "# Parked\nbody"})), Step::text("Drafted.")], 5.0, |s| {
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-park.json", "content": "# Parked\nbody"})), Step::text("Drafted.")], 5.0, |s| {
             s.approval_timeout = Duration::from_millis(120);
             s.approval_park_max = Duration::from_secs(30);
         });
@@ -6053,11 +6343,11 @@ mod tests {
         // A late answer to the dead card is refused, whoever sends it and whatever it says.
         let late = f.engine.broker.resolve(&first.approval_id, &first.payload_blake3, Answer::Allow, "relay-email");
         assert!(matches!(late, Err(crate::approval::ResolveError::Gone { resolution: Some(Resolution::TimedOut), .. })), "{:?}", late);
-        assert!(!f.root.join("workspaces/w/team/specs/009-park.md").exists(), "nothing ran while parked");
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-park.json").exists(), "nothing ran while parked");
         // Only the fresh card can approve it.
         f.engine.broker.resolve(&second.approval_id, &second.payload_blake3, Answer::Allow, "relay-email").unwrap();
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
-        assert!(f.root.join("workspaces/w/team/specs/009-park.md").exists());
+        assert!(f.root.join("workspaces/w/local/missions/m1/research/009-park.json").exists());
         let req = events_of(&f, "approval.requested");
         assert!(req.len() >= 2 && req.last().unwrap().payload["reraised_from"].is_string(), "the re-raise says what it replaces");
         assert!(!events_of(&f, "approval.parked").is_empty());
@@ -6066,7 +6356,7 @@ mod tests {
 
     #[tokio::test]
     async fn away_mode_still_denies_once_the_park_window_is_used_up() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-park.md", "content": "x"})), Step::text("Understood.")], 5.0, |s| {
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-park.json", "content": "x"})), Step::text("Understood.")], 5.0, |s| {
             // A card is re-raised only while `parked + timeout <= park_max`. The margin (350 ms before the first
             // re-raise) must outlast a loaded CI runner's timer jitter; at 60 ms / 200 ms it was 80 ms and the test
             // saw a single ask on Ubuntu. Nominally the cards are asked at 0, 100, ... 700 ms, so 8 is the cap; timer
@@ -6076,7 +6366,7 @@ mod tests {
         });
         let out = f.engine.run_task(&f.m, "architect", "Draft a spec").await.unwrap();
         assert_eq!(out.status, Status::Done);
-        assert!(!f.root.join("workspaces/w/team/specs/009-park.md").exists());
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-park.json").exists());
         let asked = events_of(&f, "approval.requested").len();
         assert!((2..=8).contains(&asked), "re-raised a few times and then stopped: {}", asked);
         assert!(f.model.requests()[1].body["messages"].to_string().contains("timed out"), "the model is finally told it was denied");
@@ -6085,7 +6375,7 @@ mod tests {
 
     #[tokio::test]
     async fn without_a_park_window_a_timeout_ends_the_wait_as_before() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-park.md", "content": "x"})), Step::text("Understood.")], 5.0, |s| s.approval_timeout = Duration::from_millis(60));
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-park.json", "content": "x"})), Step::text("Understood.")], 5.0, |s| s.approval_timeout = Duration::from_millis(60));
         f.engine.run_task(&f.m, "architect", "Draft a spec").await.unwrap();
         assert_eq!(events_of(&f, "approval.requested").len(), 1);
         assert!(events_of(&f, "approval.parked").is_empty());
@@ -6094,7 +6384,7 @@ mod tests {
     #[tokio::test]
     async fn allow_similar_covers_the_next_write_in_the_same_task_only() {
         let f = setup(
-            vec![Step::tool("w1", "write_file", json!({"path": "specs/009-a.md", "content": "a"})), Step::tool("w2", "write_file", json!({"path": "specs/009-b.md", "content": "b"})), Step::text("Both drafted.")],
+            vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-a.json", "content": "a"})), Step::tool("w2", "write_file", json!({"path": "missions/m1/research/009-b.json", "content": "b"})), Step::text("Both drafted.")],
             5.0,
             |_| {},
         );
@@ -6103,7 +6393,7 @@ mod tests {
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::AllowSimilar, "console-1").unwrap();
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
         assert_eq!(events_of(&f, "approval.requested").len(), 1, "the second write didn't ask");
-        assert!(f.root.join("workspaces/w/team/specs/009-a.md").exists() && f.root.join("workspaces/w/team/specs/009-b.md").exists());
+        assert!(f.root.join("workspaces/w/local/missions/m1/research/009-a.json").exists() && f.root.join("workspaces/w/local/missions/m1/research/009-b.json").exists());
         assert!(f.engine.broker.allow_similar().is_empty(), "the grant ended with the task");
         let _ = Mode::Default;
     }
@@ -6241,6 +6531,26 @@ mod tests {
         // A hash that names some other plan.
         f.engine.expect_plan(&f.m.id, &handoff.handoff_id, "0".repeat(64));
         assert!(refused(f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, tier).await));
+    }
+
+    /// spec 058 AC-E7-4: a gated launch whose tier fails the launch gate is refused at `settle_plan` with the gate's words, leaves no plan
+    /// for the launcher, and consumes its expectation, so no span opens and no model is called.
+    #[tokio::test]
+    async fn spec_058_ac_e7_4_a_gated_launch_refused_by_the_tier_gate_carries_no_plan_to_the_launcher() {
+        let f = setup(vec![Step::text("never")], 5.0, |_| {});
+        let tier = delphi_core::provenance::Tier::L0;
+        let manifest = f.engine.ws.load_manifest("builder").unwrap();
+        let handoff = HandoffEnvelope::root(&f.m.id, "t1", "builder", "Build", vec![]);
+        let plan = f.engine.plan_of_child(&f.m, "t1", 1, &handoff, &manifest, None, tier).await.unwrap();
+        assert!(crate::plan::launch_gate(&plan).is_err(), "the fixture is refused at L0");
+        f.engine.expect_gated_plan(&f.m.id, &handoff.handoff_id, plan.hash());
+        let r = f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, tier).await;
+        assert!(matches!(&r, Err(EngineError::Invalid(e)) if e.starts_with(crate::plan::GATE_REFUSED_PREFIX)), "{r:?}");
+        assert!(f.engine.span_plans.lock().unwrap().is_empty() && f.engine.launch_plans.lock().unwrap().is_empty());
+        assert!(events_of(&f, "dag.node.added").is_empty() && f.model.requests().is_empty());
+        // The same plan on the ordinary path (not gated) is not refused by the gate.
+        f.engine.expect_plan(&f.m.id, &handoff.handoff_id, plan.hash());
+        f.engine.settle_plan(&f.m, "t1", 1, &handoff, &manifest, None, tier).await.unwrap();
     }
 
     /// A start with a hash that does not match its plan starts nothing: no span is opened and no model is called.
@@ -7039,7 +7349,7 @@ mod tests {
     #[tokio::test]
     async fn bundle_cited_is_written_when_a_bundle_file_was_read_and_a_card_is_then_approved() {
         use crate::bundle_load::tests::add_bundle;
-        let f = setup(vec![Step::tool("r1", "read_file", json!({"path": "@bundle/acme/plat/knowledge/a.md"})), Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("r1", "read_file", json!({"path": "@bundle/acme/plat/knowledge/a.md"})), Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
         add_bundle(&f.engine.ws, "acme", "plat", 10, "2026-10-01", &[("knowledge/a.md", "---\nid: a\n---\n# A\n\nThe quokka procedure.\n")]);
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await }) };
         let card = wait_for_card(&f).await;
@@ -7051,7 +7361,7 @@ mod tests {
         assert_eq!((cited[0].payload["org"].as_str(), cited[0].payload["name"].as_str(), cited[0].payload["accepted_by"].as_str()), (Some("acme"), Some("plat"), Some("approval")));
         assert_eq!(cited[0].payload["files"], json!(["knowledge/a.md"]));
         assert!(!cited[0].payload.to_string().contains("quokka"), "names, never text");
-        let g = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
+        let g = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New spec\nbody"})), Step::text("Drafted.")], 5.0, |_| {});
         let task = { let e = g.engine.clone(); let m = g.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await }) };
         let card = wait_for_card(&g).await;
         g.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
@@ -7281,7 +7591,7 @@ mod tests {
     // Multi-threaded: after the simulated death a detached commit may still be finishing, and `restart` blocks this thread.
     #[tokio::test(flavor = "multi_thread")]
     async fn an_unanswered_approval_dies_with_the_daemon_and_the_action_is_asked_about_again() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"}))], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New"}))], 5.0, |_| {});
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await }) };
         let card = wait_for_card(&f).await;
         kill(task).await;
@@ -7292,16 +7602,16 @@ mod tests {
         let expired = events_of(&f2, "approval.resolved");
         assert_eq!((expired[0].payload["resolution"].as_str(), expired[0].payload["by"].as_str()), (Some("expired"), Some("recovery")));
         assert!(plan.items[0].action.contains("finishes 1 tool call"), "{}", plan.items[0].action);
-        assert!(!f2.root.join("workspaces/w/team/specs/009-new.md").exists(), "nothing was granted, so nothing was written");
+        assert!(!f2.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists(), "nothing was granted, so nothing was written");
 
         let task = { let e = f2.engine.clone(); let m = f2.m.clone(); let rec = plan.rec.clone(); tokio::spawn(async move { e.resume_task(&m, &rec, "t_0001").await }) };
         let again = wait_for_card(&f2).await;
         assert_ne!(again.approval_id, card.approval_id, "a new card, not the dead one");
-        assert!(!f2.root.join("workspaces/w/team/specs/009-new.md").exists(), "still not written before an answer");
+        assert!(!f2.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists(), "still not written before an answer");
         f2.engine.broker.resolve(&again.approval_id, &again.payload_blake3, Answer::Allow, "console-1").unwrap();
         let out = task.await.unwrap().unwrap();
         assert_eq!(out.status, Status::Done);
-        assert!(f2.root.join("workspaces/w/team/specs/009-new.md").exists());
+        assert!(f2.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists());
         // The read-only ledger of what happened: requested, expired, requested, approved.
         let kinds: Vec<String> = f2.m.replay().unwrap().iter().filter(|e| e.kind.starts_with("approval.")).map(|e| format!("{}:{}", e.kind, e.payload["resolution"].as_str().unwrap_or(""))).collect();
         assert_eq!(kinds, vec!["approval.requested:", "approval.resolved:expired", "approval.requested:", "approval.resolved:approved"]);
@@ -7328,7 +7638,7 @@ mod tests {
 
     #[tokio::test]
     async fn status_md_follows_the_mission_through_a_crash_and_its_recovery() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"}))], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New"}))], 5.0, |_| {});
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec for retries").await }) };
         let card = wait_for_card(&f).await;
         let path = f.root.join("workspaces/w/local/missions/m1/status.md");
@@ -7444,7 +7754,7 @@ mod tests {
 
     #[tokio::test]
     async fn old_large_arguments_are_trimmed_and_recoverable() {
-        let steps: Vec<Step> = (0..6).map(|i| Step::tool(&format!("w{}", i), "write_file", json!({"path": format!("specs/009-{}.md", i), "content": format!("{} {}", i, "body ".repeat(600))}))).chain(std::iter::once(Step::text("done"))).collect();
+        let steps: Vec<Step> = (0..6).map(|i| Step::tool(&format!("w{}", i), "write_file", json!({"path": format!("missions/m1/research/009-{}.json", i), "content": format!("{} {}", i, "body ".repeat(600))}))).chain(std::iter::once(Step::text("done"))).collect();
         let f = setup(steps, 5.0, |s| {
             s.loop_cfg.trim_arguments_kb = 1;
             s.loop_cfg.keep_recent_turns = 2;
@@ -7996,7 +8306,7 @@ mod tests {
             vec![
                 Step::tool("r1", "read_file", json!({"path": "@project/app/vendor/x.js"})),
                 Step::tool("d1", "dispatch_agent", json!({"role": "architect", "objective": "Write the plan"})),
-                Step::tool("w1", "write_file", json!({"path": "missions/m1/specs/plan.md", "content": "# Plan\n"})),
+                Step::tool("w1", "write_file", json!({"path": "missions/m1/research/plan.md", "content": "# Plan\n"})),
                 Step::text("child done"),
                 Step::text("parent done"),
             ],
@@ -8008,19 +8318,19 @@ mod tests {
         assert!(events_of(&f, "approval.requested").is_empty(), "no card: not the dispatch, not the Markdown write");
         let child = events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "architect").unwrap();
         assert_eq!(child.payload["ceiling"], "L0", "the child starts at the parent's taint");
-        let stamp = events_of(&f, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/specs/plan.md").expect("written");
+        let stamp = events_of(&f, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/research/plan.md").expect("written");
         assert_eq!(stamp.payload["tier"], "L0");
         let n = notices(&f);
         assert_eq!(n.len(), 1, "{n:?}");
         assert_eq!(n[0].span_id.as_deref(), child.payload["node_id"].as_str());
-        assert_eq!(n[0].payload["text"], "wrote after untrusted text: missions/m1/specs/plan.md (taint L0, from @project/app/vendor/x.js)");
-        assert!(f.root.join("workspaces/w/local/missions/m1/specs/plan.md").exists());
+        assert_eq!(n[0].payload["text"], "wrote after untrusted text: missions/m1/research/plan.md (taint L0, from @project/app/vendor/x.js)");
+        assert!(f.root.join("workspaces/w/local/missions/m1/research/plan.md").exists());
     }
 
     /// Pinned to the old table (`TaintTable::Ratified`), which this test exists to keep, through the engine: the same dispatch is the
     /// old table's Red card, and the same write is refused. The table in force is 145's (AC-2/AC-5 above).
     #[tokio::test]
-    async fn spec_145_switched_off_a_tainted_dispatch_is_red_and_a_tainted_write_is_refused() {
+    async fn spec_145_switched_off_a_tainted_dispatch_is_red_and_a_governed_write_is_refused() {
         let f = setup(
             vec![
                 Step::tool("r1", "read_file", json!({"path": "@project/app/vendor/x.js"})),
@@ -8038,8 +8348,36 @@ mod tests {
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();
         assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
         let last = f.model.requests().last().unwrap().body["messages"].to_string();
-        assert!(last.contains("provenance gate"), "the write is refused: {last}");
+        assert!(last.contains("propose_spec"), "the write is refused as governed, whatever the taint: {last}");
         assert!(notices(&f).is_empty() && !f.root.join("workspaces/w/local/missions/m1/specs/plan.md").exists());
+    }
+
+    /// The taint veto of the old table (`TaintTable::Ratified`), through the engine, on a write to a path the role may write
+    /// (the orchestrator's `context/index.md`): the same dispatch is the old table's Red card, and the write is refused by the
+    /// provenance gate, not by the governed-path rule. The table in force is 145's (AC-2/AC-5 above).
+    #[tokio::test]
+    async fn spec_145_switched_off_a_tainted_write_to_a_permitted_path_is_refused() {
+        let f = setup(
+            vec![
+                Step::tool("r1", "read_file", json!({"path": "@project/app/vendor/x.js"})),
+                Step::tool("d1", "dispatch_agent", json!({"role": "architect", "objective": "Write the plan"})),
+                Step::tool("w1", "write_file", json!({"path": "context/index.md", "content": "# Plan\n"})),
+                Step::text("parent done"),
+            ],
+            5.0,
+            ratified,
+        );
+        assert_eq!(f.engine.settings.taint_table, delphi_core::provenance::TaintTable::Ratified);
+        let before_index = std::fs::read_to_string(f.root.join("workspaces/w/team/context/index.md")).ok();
+        let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "orchestrator", "Plan from the vendored file").await }) };
+        let card = wait_for_card(&f).await;
+        assert_eq!((card.tool.as_str(), card.tier), ("dispatch_agent", ApprovalTier::Red));
+        f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();
+        assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
+        let last = f.model.requests().last().unwrap().body["messages"].to_string();
+        assert!(last.contains("provenance gate"), "the tainted write is refused: {last}");
+        // `context/` lives under `team/`; the file is compared with what it held before, so a write is caught even when the tool says it was denied.
+        assert!(notices(&f).is_empty() && std::fs::read_to_string(f.root.join("workspaces/w/team/context/index.md")).ok() == before_index, "team/context/index.md is unchanged");
     }
 
     /// AC-10, a child's result (switch on): a clean parent that reads the report of a child at L0 is at L0, and its next write is marked.
@@ -8076,13 +8414,13 @@ mod tests {
         let model = f.model.clone();
         wait_until("the second call to be in flight", || model.requests().len() == 2).await;
         kill(task).await;
-        let f2 = f.restart(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/specs/after.md", "content": "# After\n"})), Step::text("done")]);
+        let f2 = f.restart(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/after.md", "content": "# After\n"})), Step::text("done")]);
         assert_eq!(f2.engine.settings.taint_table, delphi_core::provenance::TaintTable::WhatLeaves, "the test's switch survives the restart");
         let plan = f2.engine.recover_mission(&f2.m).await.unwrap().expect("there is work to recover");
         assert!(plan.items[0].action.contains("retries its interrupted turn"), "{}", plan.items[0].action);
         let out = f2.engine.resume_task(&f2.m, &plan.rec, "t_0001").await.unwrap();
         assert_eq!(out.status, Status::Done, "{}", out.text);
-        let stamp = events_of(&f2, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/specs/after.md").expect("written");
+        let stamp = events_of(&f2, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/research/after.md").expect("written");
         assert_eq!(stamp.payload["tier"], "L0", "the resumed span is still at L0");
         assert_eq!(notices(&f2).len(), 1);
     }
@@ -8185,9 +8523,9 @@ mod tests {
             let f = builder_145(
                 vec![
                     Step::tool("r1", "read_file", json!({"path": "@project/app/vendor/x.js"})),
-                    Step::tool("w1", "write_file", json!({"path": "missions/m1/specs/plan.md", "content": "# Plan\nRun the command.\n"})),
+                    Step::tool("w1", "write_file", json!({"path": "missions/m1/research/plan.md", "content": "# Plan\nRun the command.\n"})),
                     Step::text("planned"),
-                    Step::tool("r2", "read_file", json!({"path": "missions/m1/specs/plan.md"})),
+                    Step::tool("r2", "read_file", json!({"path": "missions/m1/research/plan.md"})),
                     Step::tool("c1", "run_command", json!({"argv": argv})),
                     Step::text("built"),
                 ],
@@ -8198,7 +8536,7 @@ mod tests {
             }
             allow_every_card(&f);
             f.engine.run_task(&f.m, "architect", "Plan from the vendored file").await.unwrap();
-            assert_eq!(events_of(&f, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/specs/plan.md").unwrap().payload["tier"], "L0");
+            assert_eq!(events_of(&f, "provenance.stamp").into_iter().find(|e| e.payload["path"] == "missions/m1/research/plan.md").unwrap().payload["tier"], "L0");
             assert_eq!(f.engine.run_task(&f.m, "builder", BUILD_PROMPT).await.unwrap().status, Status::Done);
             let builder = span_of(&f, "builder", 0);
             assert_eq!(events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "builder").unwrap().payload["ceiling"], "L5", "the builder starts clean");

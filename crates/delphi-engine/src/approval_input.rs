@@ -435,6 +435,8 @@ pub enum Refusal {
     HashMismatch,
     PlanMismatch,
     EditMismatch,
+    /// A launch card takes no edit (§24.20.2 item 4): an answer that carries an edit hash is refused and nothing starts.
+    EditOnLaunchCard,
     Expired,
     WrongWorkspace,
     /// The token was already consumed, or was never issued.
@@ -470,7 +472,7 @@ impl Refusal {
             Refusal::NoRandomness => "unsupported_client",
             Refusal::SpanDescendant => "span_descendant",
             Refusal::SandboxOff => "sandbox_off",
-            Refusal::ScopeRefused | Refusal::ActionMismatch => "scope_refused",
+            Refusal::ScopeRefused | Refusal::ActionMismatch | Refusal::EditOnLaunchCard => "scope_refused",
             Refusal::OriginNotIssued => "origin_not_issued",
         }
     }
@@ -486,6 +488,7 @@ impl Refusal {
             Refusal::HashMismatch => "the card changed since it was shown; nothing was approved",
             Refusal::PlanMismatch => "the plan changed since it was shown; nothing was approved",
             Refusal::EditMismatch => "the edit does not match its hash; nothing was approved",
+            Refusal::EditOnLaunchCard => "a launch card takes no edit; nothing was approved",
             Refusal::Expired => "the card's time ran out; nothing was approved",
             Refusal::WrongWorkspace => "the card belongs to another workspace; nothing was approved",
             Refusal::Consumed => "that approval was already used",

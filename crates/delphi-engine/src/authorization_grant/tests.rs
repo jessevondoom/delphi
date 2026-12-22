@@ -627,7 +627,7 @@ mod engine {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn write_tools_are_absent_from_the_offer_and_denied_at_call_time_in_a_granted_run() {
         let g = fixture(3);
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New\nbody"})), Step::text("done")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New\nbody"})), Step::text("done")], 5.0, |_| {});
         f.engine.grant.set(Arc::new(g.grant())).unwrap();
         let out = f.engine.run_task(&f.m, "architect", "Draft a spec").await.unwrap();
         assert_eq!(out.status, crate::engine::Status::Done);
@@ -639,12 +639,12 @@ mod engine {
         let results: Vec<String> = events_of(&f, "tool.result").iter().map(|e| e.payload["content"].to_string()).collect();
         assert!(results.iter().any(|r| r.contains("denied") && r.contains("operator authorization")), "{results:?}");
         assert!(events_of(&f, "approval.requested").is_empty());
-        assert!(!f.root.join("workspaces/w/team/specs/009-new.md").exists());
+        assert!(!f.root.join("workspaces/w/local/missions/m1/research/009-new.json").exists());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn without_a_grant_the_same_run_offers_and_asks_for_write_file_as_before() {
-        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New\nbody"})), Step::text("done")], 5.0, |_| {});
+        let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "missions/m1/research/009-new.json", "content": "# New\nbody"})), Step::text("done")], 5.0, |_| {});
         let task = {
             let (e, m) = (f.engine.clone(), f.m.clone());
             tokio::spawn(async move { e.run_task(&m, "architect", "Draft a spec").await })

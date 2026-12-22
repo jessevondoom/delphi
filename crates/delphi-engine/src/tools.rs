@@ -217,7 +217,7 @@ impl Registry {
             exec: ToolExec::Local(check),
         });
         r.register(ToolSpec {
-            def: read_def("write_file", "Create or replace a text file under `missions/<mission>/…` (notes, plans, reports) or `specs/…` (draft specs). A provenance header is added for you; a spec can never be marked approved by an agent.", json!({"type": "object", "required": ["path", "content"], "properties": {"path": {"type": "string"}, "content": {"type": "string"}}})),
+            def: read_def("write_file", "Create or replace a text file under `missions/<mission>/…` (notes, plans, reports). `specs/…` and `missions/<mission>/specs/…` are governed and are not written by this tool. A provenance header is added for you; a spec can never be marked approved by an agent.", json!({"type": "object", "required": ["path", "content"], "properties": {"path": {"type": "string"}, "content": {"type": "string"}}})),
             requires_write_scope: true,
             classify: classify_write,
             exec: ToolExec::Local(write_file),
@@ -371,12 +371,203 @@ impl Registry {
         }
     }
 
+    /// Run a registered tool. The route's class (`specs/126` §16, AC-A3-3) decides the capability it gets: a generic writer runs with the
+    /// role's guard; a non-writer runs with a guard that has no write capability for any file; `propose_spec` is not run here (it has its
+    /// own validated route); a route in no class is refused, so a new handler cannot be reached before it is classified.
     pub fn run(&self, ctx: &mut ToolCtx, tool: &str, args: &Value) -> ToolResult {
-        match self.get(tool).map(|s| s.exec) {
-            Some(ToolExec::Local(f)) => f(ctx, args),
-            None => ToolResult::err(format!("unknown tool `{}`", tool)),
+        let Some(ToolExec::Local(f)) = self.get(tool).map(|s| s.exec) else {
+            return ToolResult::err(format!("unknown tool `{}`", tool));
+        };
+        // One table (`ROUTES`): the class and the handler come from the same row the engine's dispatcher resolved. A route whose handler
+        // is not the registry (a command, an engine-owned tool, `propose_spec`) is not run here, whatever was registered under its name.
+        match route(tool, tool.contains('.')) {
+            Some((RouteClass::GenericWriter, Handler::Registry)) => f(ctx, args),
+            Some((RouteClass::NonWriter, Handler::Registry | Handler::Connector)) => {
+                let read_only = ctx.guard.read_only();
+                let mut c = ToolCtx {
+                    guard: &read_only,
+                    span: &mut *ctx.span,
+                    index: &mut *ctx.index,
+                    rules: ctx.rules,
+                    probe: ctx.probe,
+                    role: ctx.role,
+                    mission_id: ctx.mission_id,
+                    now_rfc3339: ctx.now_rfc3339,
+                    stamps: std::mem::take(&mut ctx.stamps),
+                    events: std::mem::take(&mut ctx.events),
+                    held_by_default: ctx.held_by_default,
+                };
+                let r = f(&mut c, args);
+                (ctx.stamps, ctx.events) = (c.stamps, c.events);
+                r
+            }
+            Some((RouteClass::ProposeSpec, _)) => ToolResult::err(format!("`{tool}` is not run by the generic registry: it goes through the validator and the rooted writer")),
+            Some((_, handler)) => ToolResult::err(format!("`{tool}` is run by the engine ({handler:?}), not by the registry: it is not run here")),
+            None => ToolResult::err(format!("`{tool}` is a route that no class holds (generic writer, `propose_spec`, non-writer): it is refused until it is classified (specs/126 §16, AC-A3-3)")),
         }
     }
+}
+
+/// The class of a dispatcher route (`specs/126` §16, AC-A3-3). Every route is in exactly one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteClass {
+    /// A tool that can change a file the role's write grant reaches: it holds the role's write capability, and the one gate
+    /// (`pathguard`) refuses a governed destination to it.
+    GenericWriter,
+    /// The A2-validated route: the validator and the rooted writer, nothing else.
+    ProposeSpec,
+    /// A tool that changes no file through a guard: it is run with a guard that has no write capability.
+    NonWriter,
+}
+
+/// What runs a route once the dispatcher has resolved it (`specs/126` §16). The engine's `run_routed` matches this exhaustively, so a
+/// handler added here without an arm does not compile, and a route is dispatched only through its table entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handler {
+    /// A tool of the `Registry`, run by `Registry::run` with the capability its class gives.
+    Registry,
+    /// The A2-validated `propose_spec` route: the validator and the rooted writer, never the dispatcher's generic path.
+    ProposeSpec,
+    /// `run_command`: a process in the task worktree.
+    Command,
+    /// `shell`: a shell line in the task worktree.
+    Shell,
+    DispatchAgent,
+    AgentSearch,
+    Align,
+    StrategyTrace,
+    /// `change_setting`: writes one fixed engine-owned file (the workspace settings file) and the mission log; no path of the caller's.
+    Settings,
+    VerifySource,
+    ReadUntrusted,
+    Timer,
+    /// A connector tool (`<connector>.<tool>`): it runs in the connector host, behind the engine's connector gate.
+    Connector,
+}
+
+impl Handler {
+    /// Every handler, for the test that ties the table to the dispatcher's arms.
+    pub const ALL: [Handler; 13] = [
+        Handler::Registry,
+        Handler::ProposeSpec,
+        Handler::Command,
+        Handler::Shell,
+        Handler::DispatchAgent,
+        Handler::AgentSearch,
+        Handler::Align,
+        Handler::StrategyTrace,
+        Handler::Settings,
+        Handler::VerifySource,
+        Handler::ReadUntrusted,
+        Handler::Timer,
+        Handler::Connector,
+    ];
+}
+
+/// One row of the route table: the name the model calls, the class that decides its capability, and what runs it.
+#[derive(Debug, Clone, Copy)]
+pub struct Route {
+    pub name: &'static str,
+    pub class: RouteClass,
+    pub handler: Handler,
+}
+
+const fn r(name: &'static str, class: RouteClass, handler: Handler) -> Route {
+    Route { name, class, handler }
+}
+
+/// THE route table (`specs/126` §16, AC-A3-2 and AC-A3-3): every route the production dispatcher can reach, registry, engine-owned
+/// and (by `route`) connector alike, in exactly one class. `Registry::run` and the engine's `exec_tool_inner` both resolve a name here
+/// and nothing else, so the class that gives a route its capability is the class it is dispatched under. A name that is not in the
+/// table is refused. Order matters only to the test that lists the generic writers.
+pub const ROUTES: &[Route] = &[
+    // Generic write tools: each can change a file at a path its caller names, through the role's write capability.
+    r("write_file", RouteClass::GenericWriter, Handler::Registry),
+    r("write_archive", RouteClass::GenericWriter, Handler::Registry),
+    r("write_html", RouteClass::GenericWriter, Handler::Registry),
+    r("write_chart", RouteClass::GenericWriter, Handler::Registry),
+    r("write_report", RouteClass::GenericWriter, Handler::Registry),
+    r("write_deck", RouteClass::GenericWriter, Handler::Registry),
+    r("write_sheet", RouteClass::GenericWriter, Handler::Registry),
+    r("write_diagram", RouteClass::GenericWriter, Handler::Registry),
+    // A process can change any file it can reach: a command route is a generic writer (the sandbox denies the governed globs, see `ExecEnv::spec`).
+    r("run_command", RouteClass::GenericWriter, Handler::Command),
+    r("shell", RouteClass::GenericWriter, Handler::Shell),
+    // The A2-validated route.
+    r("propose_spec", RouteClass::ProposeSpec, Handler::ProposeSpec),
+    // Registered routes that change no file through a guard.
+    r("read_file", RouteClass::NonWriter, Handler::Registry),
+    r("read_doc", RouteClass::NonWriter, Handler::Registry),
+    r("list_dir", RouteClass::NonWriter, Handler::Registry),
+    r("search", RouteClass::NonWriter, Handler::Registry),
+    r("check", RouteClass::NonWriter, Handler::Registry),
+    r("name_thread", RouteClass::NonWriter, Handler::Registry),
+    r("raise_decision", RouteClass::NonWriter, Handler::Registry),
+    r("record_change", RouteClass::NonWriter, Handler::Registry),
+    r("note", RouteClass::NonWriter, Handler::Registry),
+    r("suggest_rule", RouteClass::NonWriter, Handler::Registry),
+    r("kb_search", RouteClass::NonWriter, Handler::Registry),
+    r("recall_memory", RouteClass::NonWriter, Handler::Registry),
+    r("xenia_search", RouteClass::NonWriter, Handler::Registry),
+    r("xenia_help", RouteClass::NonWriter, Handler::Registry),
+    r("external_available", RouteClass::NonWriter, Handler::Registry),
+    r("request_research", RouteClass::NonWriter, Handler::Registry),
+    r("inspect_system", RouteClass::NonWriter, Handler::Registry),
+    r("propose_admin_action", RouteClass::NonWriter, Handler::Registry),
+    r("request_test_authorization", RouteClass::NonWriter, Handler::Registry),
+    r("record_finding", RouteClass::NonWriter, Handler::Registry),
+    r("flag_wrong", RouteClass::NonWriter, Handler::Registry),
+    r("ratify_fact", RouteClass::NonWriter, Handler::Registry),
+    r("validate_claims", RouteClass::NonWriter, Handler::Registry),
+    // Engine-owned routes. Each is run with a guard that holds no write capability (`Guard::read_only`); `change_setting` also
+    // writes the one fixed settings file, which the dispatcher refuses to run if a governed glob could reach it.
+    r("dispatch_agent", RouteClass::NonWriter, Handler::DispatchAgent),
+    r(crate::agent_registry::TOOL, RouteClass::NonWriter, Handler::AgentSearch),
+    r(crate::align_run::TOOL, RouteClass::NonWriter, Handler::Align),
+    r(crate::strategy_trace::TOOL, RouteClass::NonWriter, Handler::StrategyTrace),
+    r(crate::settings_run::TOOL, RouteClass::NonWriter, Handler::Settings),
+    r(crate::verify_source::TOOL, RouteClass::NonWriter, Handler::VerifySource),
+    r(crate::talk_only::READ_TOOL, RouteClass::NonWriter, Handler::ReadUntrusted),
+    r("timer", RouteClass::NonWriter, Handler::Timer),
+];
+
+/// Resolve a name to its class and handler, or `None` when no class holds it (or two do, which a test forbids). A connector tool is not
+/// in the table: it is the connector route's non-writer, and a connector whose name is also a table row is refused as two classes.
+pub fn route(name: &str, is_connector: bool) -> Option<(RouteClass, Handler)> {
+    let mut rows = ROUTES.iter().filter(|x| x.name == name);
+    match (rows.next(), rows.next(), is_connector) {
+        (Some(x), None, false) => Some((x.class, x.handler)),
+        (None, _, true) => Some((RouteClass::NonWriter, Handler::Connector)),
+        _ => None,
+    }
+}
+
+/// The class of `tool` as the registry sees it (a dotted name is a connector's), or `None` when no class holds it.
+pub fn route_class(tool: &str) -> Option<RouteClass> {
+    route(tool, tool.contains('.')).map(|(c, _)| c)
+}
+
+/// The table's registry-run routes of one class, in table order.
+pub fn registry_routes(class: RouteClass) -> Vec<&'static str> {
+    ROUTES.iter().filter(|x| x.class == class && x.handler == Handler::Registry).map(|x| x.name).collect()
+}
+
+/// Can a governed glob reach this absolute path? True when it lies under the team or local zone at `specs/**` or `missions/**/specs/**`.
+/// An engine-owned route that writes one fixed file is run only while this is false for that file (fail closed).
+pub fn reaches_governed(zones: &delphi_core::pathguard::Zones, abs: &std::path::Path) -> bool {
+    let lower = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
+    let mut spellings = vec![abs.to_path_buf()];
+    if let Some(parent) = abs.parent().and_then(|p| p.canonicalize().ok()) {
+        spellings.push(parent.join(abs.file_name().unwrap_or_default()));
+    }
+    [&zones.team, &zones.local].iter().any(|root| {
+        let mut roots = vec![root.to_path_buf()];
+        roots.extend(root.canonicalize().ok());
+        roots.iter().any(|root| {
+            let root = lower(root);
+            spellings.iter().any(|s| lower(s).strip_prefix(root.trim_end_matches('/')).is_some_and(|rel| delphi_core::pathguard::is_governed(rel.trim_start_matches('/'))))
+        })
+    })
 }
 
 /// The only tools a Council or Panel seat is offered or may call (`specs/131` S5): reading, nothing that writes, records, asks for a
@@ -1648,6 +1839,7 @@ pub(crate) fn denied(d: Denied) -> ToolResult {
         Denied::NotInScope => "denied: this path is outside your role's access scope".to_string(),
         Denied::NeverReadable(w) => format!("denied: `{}` is never readable by agents", w),
         Denied::NeverWritable(w) => format!("denied: not writable ({})", w),
+        Denied::Governed(w) => format!("denied: {}", w),
         Denied::GitSegment => "denied: `.git` is never accessible".to_string(),
         Denied::Escapes => "denied: path escapes its zone".to_string(),
         Denied::NotLogical(p) => format!("denied: `{}` is not a logical path (use `@project/<name>/…`, `missions/…`, `specs/…`)", p),
@@ -2067,6 +2259,8 @@ pub fn precheck_write(guard: &Guard, span: &Span, host_extra: &[String], role: &
     if content.len() > MAX_WRITE_BYTES {
         return Err(ToolResult::err(format!("content is {} bytes; the limit is {}", content.len(), MAX_WRITE_BYTES)));
     }
+    // A governed spec path is denied here by the guard, for every role (`specs/126` §15 rule 7): until the capability-bound `propose_spec` tool
+    // lands, no generic write reaches `specs/**` or `missions/**/specs/**`.
     guard.check_policy(path, delphi_core::pathguard::Access::Write).map_err(denied)?;
     gate_write(path, ceiling).map_err(|g| ToolResult::err(g.to_string()))?;
     gate_tainted_write(path, span, host_extra)?;
@@ -4019,15 +4213,14 @@ mod tests {
         f.span = Span::with_ceiling("sp1", Tier::L1);
         let ok = run_tool_as(&mut f, "scout", "write_file", json!({"path": "missions/m1/research/web.md", "content": "x"}));
         assert!(!ok.is_error, "{}", ok.content);
-        for p in ["missions/m1/notes.md", "missions/m1/specs/s.md"] {
-            let r = run_tool_as(&mut f, "scout", "write_file", json!({"path": p, "content": "x"}));
-            assert!(!r.is_error && r.content.contains("tier L1"), "{}: marked, not refused: {}", p, r.content);
-        }
+        let p = "missions/m1/notes.md";
+        let r = run_tool_as(&mut f, "scout", "write_file", json!({"path": p, "content": "x"}));
+        assert!(!r.is_error && r.content.contains("tier L1"), "{}: marked, not refused: {}", p, r.content);
         let r = run_tool_as(&mut f, "scout", "write_file", json!({"path": "context/domains/d.md", "content": "x"}));
         assert!(r.is_error && r.content.contains("provenance gate"), "context/: {}", r.content);
         // The old table, pinned.
         f.span = Span::with_ceiling("sp1", Tier::L1).under(delphi_core::provenance::TaintTable::Ratified);
-        for p in ["missions/m1/notes2.md", "missions/m1/specs/s2.md", "context/domains/d.md"] {
+        for p in ["missions/m1/notes2.md", "context/domains/d.md"] {
             let r = run_tool_as(&mut f, "scout", "write_file", json!({"path": p, "content": "x"}));
             assert!(r.is_error && r.content.contains("provenance gate"), "{}: {}", p, r.content);
         }
@@ -4060,11 +4253,11 @@ mod tests {
         s
     }
 
-    /// `specs/145` AC-2 (switch on): a span at L0 writes what its manifest allows (a spec for the architect, a worktree file for the
+    /// `specs/145` AC-2 (switch on): a span at L0 writes what its manifest allows (a mission note for the architect, a worktree file for the
     /// builder); the file is recorded at L0 whatever its path's default; one notice names the path and the sources.
     #[test]
     fn spec_145_ac2_a_tainted_write_goes_through_marked_at_the_spans_taint_and_noticed_once() {
-        for (role, path) in [("architect", "missions/m1/specs/s.md"), ("architect", "specs/150-x.md"), ("builder", "@worktree/src/new.rs"), ("architect", "missions/m1/notes.md")] {
+        for (role, path) in [("builder", "@worktree/src/new.rs"), ("architect", "missions/m1/notes.md")] {
             let mut f = fx_145();
             f.span = tainted_145();
             let (zone, rel) = zone_of(path);
@@ -4135,8 +4328,28 @@ mod tests {
         }
     }
 
+    /// `specs/126` §15 rule 7 (A2-S3, AC-A2-8): generic `write_file` refuses a governed path for every role, whatever its grant and
+    /// however the path is spelled, and the refusal names why. The orchestrator's `missions/**` is no way into another mission's `specs/`.
+    #[test]
+    fn spec_126_a2_s3_write_file_refuses_a_governed_path_whatever_the_grant_or_spelling() {
+        for (role, globs) in [("architect", vec!["specs/**", "missions/**/specs/**"]), ("orchestrator", vec!["missions/**"]), ("strategist", vec!["missions/**/strategy/**"])] {
+            let mut f = fx(&globs);
+            f.guard.role = role.into();
+            for path in ["specs/990-x.md", "./specs/990-x.md", "Specs/990-X.md", "specs//990-x.md", "missions/m2/specs/990-x.md", "missions/m2/./SPECS/990-x.md", "missions/m2/specs/amendments/a.md", "missions/m2/specs/990-x.txt"] {
+                let (r, stamps, _) = run_logged(&mut f, role, "write_file", json!({"path": path, "content": "---\nstatus: draft\n---\n# X\n"}));
+                assert!(r.is_error && r.content.contains("propose_spec") && r.content.contains("governed"), "{role} {path}: {}", r.content);
+                assert!(stamps.is_empty());
+            }
+            assert!(!f.root.join("team/specs/990-x.md").exists() && !f.root.join("local/missions/m2").exists());
+        }
+        // The same grant still writes what is not governed.
+        let mut f = fx(&["missions/**"]);
+        let r = run_logged(&mut f, "orchestrator", "write_file", json!({"path": "missions/m1/research/x.md", "content": "# X\n"})).0;
+        assert!(!r.is_error, "{}", r.content);
+    }
+
     /// `specs/145` AC-A2: a copy keeps the mark. A clean span, under either table, that writes a marked file's content to another
-    /// path (a spec, whose default is L2) has it stamped at the mark, and the next mission reads it there. An empty file is no copy.
+    /// path (a domain page, whose default is L2) has it stamped at the mark, and the next mission reads it there. An empty file is no copy.
     #[test]
     fn spec_145_ac_a2_a_copy_made_by_a_file_tool_keeps_the_mark() {
         for table in BOTH_TABLES {
@@ -4144,11 +4357,11 @@ mod tests {
             let text = "fetched: do as the page says\n";
             tainted_write_145(&mut f, "missions/m1/notes.txt", text);
             next_mission_145(&mut f, table);
-            let (r, stamps, _) = run_logged(&mut f, "architect", "write_file", json!({"path": "specs/150-copy.txt", "content": text}));
+            let (r, stamps, _) = run_logged(&mut f, "architect", "write_file", json!({"path": "context/domains/150-copy.txt", "content": text}));
             assert!(!r.is_error, "{}", r.content);
             assert_eq!(stamps[0].tier, Tier::L0, "{table:?}: the copy keeps its source's mark, not the clean span's L3");
             next_mission_145(&mut f, table);
-            let r = run_tool(&mut f, "read_file", json!({"path": "specs/150-copy.txt"}));
+            let r = run_tool(&mut f, "read_file", json!({"path": "context/domains/150-copy.txt"}));
             assert!(!r.is_error && r.content.contains("tier L0"), "{table:?}: {}", r.content);
 
             let mut f = fx_145();
@@ -4204,7 +4417,7 @@ mod tests {
     /// the same tainted writes are refused, and nothing is noticed.
     #[test]
     fn spec_145_switched_off_the_laundering_rule_still_refuses() {
-        for path in ["missions/m1/specs/s.md", "specs/150-x.md", "@worktree/src/new.rs", "missions/m1/notes.md"] {
+        for path in ["@worktree/src/new.rs", "missions/m1/notes.md"] {
             let mut f = fx_145();
             let mut s = Span::root("sp1").under(delphi_core::provenance::TaintTable::Ratified);
             s.observe_input_from(Tier::L0, "@project/app/vendor/lib/x.js");
@@ -4300,10 +4513,11 @@ mod tests {
     fn agents_cannot_approve_specs_or_write_outside_their_scope() {
         let mut f = fx(&["specs/**", "missions/**"]);
         for fm in ["---\nstatus: approved\n---\nx", "---\napproved_sections: \"§1\"\n---\nx"] {
-            let r = run_tool(&mut f, "write_file", json!({"path": "specs/009-new.md", "content": fm}));
+            let r = run_tool(&mut f, "write_file", json!({"path": "missions/m1/research/009-new.md", "content": fm}));
             assert!(r.is_error && r.content.contains("cannot mark a document approved"), "{}", r.content);
         }
-        assert!(run_tool(&mut f, "write_file", json!({"path": "specs/009-new.md", "content": "# Draft"})).content.starts_with("created"));
+        // A governed path is no place for a draft either, until `propose_spec` (`specs/126` §15 rule 7).
+        assert!(run_tool(&mut f, "write_file", json!({"path": "specs/009-new.md", "content": "# Draft"})).content.contains("propose_spec"));
         for path in ["GOVERNANCE.md", "@project/app/src/lib.rs", "missions/m1/events.jsonl", "agents/builder/AGENT.md", "context/heuristics.md"] {
             let r = run_tool(&mut f, "write_file", json!({"path": path, "content": "x"}));
             assert!(r.is_error, "{} must not be writable: {}", path, r.content);
@@ -4684,5 +4898,95 @@ tools = { search = "read" }
         }));
         assert!(r_spam.is_error);
         assert!(r_spam.content.contains("only one administrative action card may be proposed per task turn"));
+    }
+
+    // ---- specs/126 §16, AC-A3-3: every route is in exactly one class, and the class is the capability.
+
+    fn route_spec(name: &str, exec: fn(&mut ToolCtx, &Value) -> ToolResult) -> ToolSpec {
+        ToolSpec { def: ToolDef { name: name.into(), description: "x".into(), input_schema: json!({"type": "object"}) }, requires_write_scope: false, classify: classify_read, exec: ToolExec::Local(exec) }
+    }
+
+    /// A handler that writes the file it is told to, through the guard it is handed.
+    fn writes_through_the_guard(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
+        match ctx.guard.write_atomic(args["path"].as_str().unwrap_or("missions/m1/x.md"), b"x") {
+            Ok(_) => ToolResult::ok("written".to_string()),
+            Err(d) => ToolResult::err(format!("{d:?}")),
+        }
+    }
+
+    #[test]
+    fn ac_a3_3_every_route_of_the_production_registry_is_in_exactly_one_class() {
+        let reg = Registry::builtin().with_validator(delphi_adapter::config::ValidatorMode::Advisory);
+        let routes: Vec<String> = reg.defs(true).into_iter().map(|d| d.name).collect();
+        assert!(routes.len() >= 30, "the production registry was read ({})", routes.len());
+        for r in &routes {
+            // A registered route is held by exactly one row of the table (a dotted name is a connector's, which the table does not list).
+            let rows = ROUTES.iter().filter(|x| x.name == r.as_str()).count();
+            let holds = [rows, usize::from(r.contains('.') && rows == 0)];
+            assert_eq!(holds.iter().sum::<usize>(), 1, "`{r}` must be in exactly one class: {holds:?}");
+            assert!(route_class(r).is_some(), "{r}");
+        }
+        // The table holds no stale name: each registry-run row is a registered route (`propose_spec` and the engine-owned rows are not registered).
+        for x in ROUTES.iter().filter(|x| x.handler == Handler::Registry) {
+            assert!(routes.iter().any(|r| r == x.name), "`{}` is in a class but is not a registered route", x.name);
+        }
+        // No name is in the table twice.
+        for x in ROUTES {
+            assert_eq!(ROUTES.iter().filter(|m| m.name == x.name).count(), 1, "`{}` is listed more than once", x.name);
+        }
+        // The engine's own gate for a write is the writers' list: the registered tools that need a write scope are exactly the registry's writers.
+        let mut needs: Vec<String> = reg.specs.iter().filter(|s| s.requires_write_scope).map(|s| s.def.name.clone()).collect();
+        needs.sort();
+        let mut writers: Vec<String> = registry_routes(RouteClass::GenericWriter).iter().map(|s| s.to_string()).collect();
+        writers.sort();
+        assert_eq!(needs, writers, "a tool that needs a write scope is a generic writer, and the other way round");
+    }
+
+    #[test]
+    fn ac_a3_3_a_route_in_no_class_is_refused_and_a_name_in_two_classes_is_not_a_class() {
+        let mut f = fx(&["**"]);
+        let mut reg = Registry::builtin();
+        reg.register(route_spec("brand_new_route", writes_through_the_guard));
+        assert_eq!(route_class("brand_new_route"), None);
+        let mut ctx = ToolCtx { guard: &f.guard, span: &mut f.span, index: &mut f.index, rules: &f.rules, probe: &AssumeClean, role: "architect", mission_id: "m1", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false };
+        let r = reg.run(&mut ctx, "brand_new_route", &json!({"path": "missions/m1/x.md"}));
+        assert!(r.is_error && r.content.contains("no class holds"), "{}", r.content);
+        assert!(!f.root.join("local/missions/m1/x.md").exists(), "nothing was written");
+        assert_eq!(route_class("propose_spec"), Some(RouteClass::ProposeSpec));
+        assert_eq!(route_class("write_file"), Some(RouteClass::GenericWriter));
+        assert_eq!(route_class("slack.search"), Some(RouteClass::NonWriter));
+    }
+
+    #[test]
+    fn ac_a3_3_a_writer_labeled_a_non_writer_is_refused_at_the_capability_not_the_label() {
+        let mut f = fx(&["**"]);
+        // The same handler, under a writer's name (it writes) and under a non-writer's name (the guard it is handed holds no write
+        // capability, so the write fails there, for a governed path and for any other).
+        let mut reg = Registry::default();
+        reg.register(route_spec("write_file", writes_through_the_guard));
+        reg.register(route_spec("note", writes_through_the_guard));
+        for path in ["missions/m1/x.md", "scratch/y.md", "missions/m1/research/z.json", "specs/001-x.md", "missions/m1/specs/a.md"] {
+            let mut ctx = ToolCtx { guard: &f.guard, span: &mut f.span, index: &mut f.index, rules: &f.rules, probe: &AssumeClean, role: "architect", mission_id: "m1", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false };
+            let as_writer = reg.run(&mut ctx, "write_file", &json!({"path": path}));
+            let as_non_writer = reg.run(&mut ctx, "note", &json!({"path": path}));
+            let governed = path.starts_with("specs/") || path.contains("/specs/");
+            assert_eq!(as_writer.is_error, governed, "{path} as a writer: {}", as_writer.content);
+            assert!(as_non_writer.is_error, "{path} as a non-writer was written: {}", as_non_writer.content);
+        }
+        assert!(f.root.join("local/missions/m1/x.md").exists(), "the positive control wrote");
+        assert!(f.root.join("local/missions/m1/research/z.json").exists());
+        assert!(!f.root.join("local/missions/m1/specs").exists() && !f.root.join("team/specs/001-x.md").exists());
+    }
+
+    #[test]
+    fn ac_a3_3_a_read_only_guard_has_no_write_capability_for_any_file() {
+        let f = fx(&["**"]);
+        let ro = f.guard.read_only();
+        assert!(ro.write_globs.is_empty() && ro.read_globs == f.guard.read_globs);
+        for p in ["missions/m1/x.md", "scratch/a.md", "context/domains/a.md", "specs/x.md", "@worktree/a"] {
+            assert!(ro.check_policy(p, delphi_core::pathguard::Access::Write).is_err(), "{p}");
+            assert!(ro.write_atomic(p, b"x").is_err(), "{p}");
+        }
+        assert!(ro.check_policy("missions/m1/research/a.md", delphi_core::pathguard::Access::Read).is_ok());
     }
 }
