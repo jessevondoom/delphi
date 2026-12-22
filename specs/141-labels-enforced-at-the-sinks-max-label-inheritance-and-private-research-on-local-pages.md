@@ -360,3 +360,81 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 ### 10.3 Verification plan
 
 AC-141-E1-1 to 7 run in slice F's tests: AC-1, 5 and 6 in `cargo test -p delphi-engine library_topics` (with `delphi handling relabel`), AC-2 and 7 in the brief tests of `library_topics` and `topic_gather`, AC-3 in `topic_seed`, and AC-4 in the replay tests of `library_page_validate`. The red-team read of #1405 is re-run against this rule, and it must name the three P0s of its round 5 as closed.
+
+## 11. Erratum 141-E2 (approved 2026-12-22, revision 1b): capture labels when the text is read; never verify versions
+
+**Status: approved, revision 1b, at `21e9c697e`.** `approved_by: operator (2026-12-22)  # PR #1412, with the Council waiver, "i approve erratum 141-E2 at 21e9c697e with the Council waiver, merge 1412 when ready"`. Revision 1b (answers t_0139: relabel bound to the previewed record; `--drop-dependency`; a lowering epoch makes each resolution coherent; replay includes the current labels of direct brief items. Answers red-team read t_0138: every reachable record's items are resolved; any kept text keeps a dependency on the old record; relabel writes a new record; records are never deleted while referenced, and a missing record gives every mark; tighter race tests). This erratum was found while building slice F against §10 (#1405, head `56a7820b0`). Three red-team reads there (t_0128, t_0133, t_0137) left the title and replay P0s open. The builder named four places where §10 cannot be built as written:
+1. §2.1 item 4's fingerprint covers the marks, so lowering a mark changes it, and relabel could then never lower anything.
+2. `record/` items have no content version.
+3. Nothing defines capturing "the versions the writer saw".
+4. §10's "new slug on rebuild" conflicts with `specs/139` §2.4 item 4.
+
+The common cause is that §10 decides a title's privacy by **checking, later, that the inputs are still the ones it came from** (fingerprints and versions). Every check of that kind leaves a window in which the input changes, and some inputs have no version at all. This erratum drops that approach. A label is taken **in the same read that produces the text**, and from then on it can only gain marks. §10's rules stand except where this section replaces them.
+
+1. **A label is captured with the text it labels.** Whenever the daemon reads an item's text into anything a model or a sink will receive, it takes the item's label from the same read of its record. That covers a writer's brief, a seed, a fallback outline's lead, an export and an index row. The text and the label are one snapshot, so there is no later check against a version. A `record/` item needs no version.
+2. **A topic's origin label is the union of what was captured.** A topic's origin record holds three things:
+   - the union of the labels captured for every item its title, slug and question were made from, including the items of the brief the writer actually received (item 1);
+   - **dependencies**: for each peer topic whose title, slug or question it used, the exact origin record id read **in the same snapshot** as that text, never that topic's current id looked up later;
+   - the id of the origin record it replaced, as a dependency too, whenever a rebuild or rename keeps any text of the old record: its title, slug, question or a phrase of them. The rule is not limited to the slug.
+
+   **Resolving the effective label.** The effective origin label is computed whenever the label is read. It is the union, over **every record reachable** through dependencies (the record itself included), of:
+   - each record's stored label;
+   - the current labels of that record's origin items (§10 item 2).
+
+   Resolving a topic therefore picks up a mark newly added to an item under a dependency, even if no one has resolved the dependency's own topic yet. Any new mark found is written back to the stored label of the record being resolved, as in §10 item 2.
+
+   **Records are immutable except for union.** A dependency names only an origin record that is already published, so the dependency graph cannot form a cycle. Origin records are never deleted while a topic, a copy or a replay entry still references them. A missing, unreadable or corrupt record, or a cycle (which would be a bug), gives every mark.
+3. **Lowering is the operator's act on the topic, and it makes a new record.** No fingerprint or version is compared. The stored origin label is lowered only when the operator runs `delphi handling relabel --topic <id>` after seeing the topic's title, slug and question, and lowers it by name.
+   - **Relabel never edits a record in place.** It writes a **new** origin record with the same items and dependencies and the lowered stored label, then points the topic at it in one atomic write. A resolver still holding the old record can only write a mark back into that old record, which no longer lowers or raises the topic. Every record stays one that only gains marks.
+   - **Relabel is bound to what the operator saw.** The command names the origin record shown in the preview: `--topic <id> --record <origin id>`. It is refused, and a fresh preview is shown, if the topic points to another record by the time it runs.
+   - **Relabel clears only the topic's own stored marks.**
+     - A mark that still comes from a current item label comes back at the next resolution. So does a mark from a dependency, because a dependency is pinned to a record that only gains marks, and relabelling that dependency's topic does not change it.
+     - To clear a mark from an item, the operator lowers that item's mark.
+     - To clear a mark from a dependency, the operator relabels this topic with `--drop-dependency <origin id>`. The new record then leaves that dependency out, so the text stands on the label the operator chose. Later raises on the dropped dependency no longer reach this topic: the operator chose that after seeing the text.
+   - **A send decision uses one coherent snapshot.** Every lowering anywhere advances a single **lowering epoch**: an item's mark lowered, or a relabel. Raises do not advance it. A resolver reads the epoch, resolves, then reads it again. If the epoch changed, the resolver starts over. So a result can never mix a lowering in one place with a stale public read in another.
+   - **A send is judged once.** A send is authorized against the label resolved at that moment. A later raise does not recall a send already made; it applies to every send after it. Lowering an item's mark (§2.1 item 3) does not lower any topic's origin label. A rebuild, new evidence, a change of `private_to_models` or a clean read never lowers one either. This replaces §10 item 2's paragraph on lowering. §2.1 item 4's fingerprint is no longer used by §10 or by this section.
+4. **Replay carries what the writer saw.** When the daemon logs a failed draft, it writes three things: the labels captured for the writer's brief (item 1), the origin record ids of the brief, and the ids of every **direct** evidence item in the brief. The replay gate uses the union of three labels, under one lowering epoch (item 3):
+   - those stored labels;
+   - the effective origin labels of those records, resolved now;
+   - the current labels of those direct items.
+
+   A direct item that cannot be resolved gives every mark. An entry with no stored labels, which includes a legacy entry, is treated as every mark under `deny`. A replacement of an item after the brief was built cannot lower anything, because the labels were taken when the writer's text was read. This replaces the "stale provenance" test of §10 item 4.
+5. **A rebuild that keeps the slug keeps its label.** Where `specs/139` §2.4 item 4 keeps a topic's slug (a topic with a writer's page), the new origin record names the old one in `slug_from`. The effective label of the slug is the union along that chain, because the slug still states the old origin's text. §10 item 3's "a rebuild from a new origin gives a new title, slug and origin record" applies only where 139 lets the slug change.
+6. **A title and its origin are published together.**
+   - **A rebuild or rename** first writes the complete new origin record. Its stored label includes the old record's label whenever any old text is kept. Then one atomic write of the topic record sets the title, slug, question and origin record id together. A failure before that write leaves the old title paired with the old origin record. No state pairs a new title with an old origin.
+   - **Locks.** A daemon task holds **at most one topic lock at a time**. Dependency records are read without taking their topics' locks: an origin record changes only by an atomic union of its label, so any read gives a valid label that later reads can only raise. Write-back takes only the lock of the topic being written.
+
+### 11.1 Acceptance criteria (slice F carries them, with AC-141-E1-1 to 7)
+
+- **AC-141-E2-1** (`label_captured_with_brief`): an evidence item is replaced by a public version after the writer's brief is built and before the title is published. The published title's origin label keeps the private mark. The test runs once with a `research/` item and once with a `record/` item replaced in place.
+- **AC-141-E2-2** (`peer_raise_propagates`): A has a title derived from peer topic B.
+  - **With no rebuild of either topic:**
+    - an origin item under B gains `library_private`. A's **first** use under `deny` masks A's title, without B ever having been resolved;
+    - B's origin label gains `library_private`. A's next use masks the title.
+  - **Separately:**
+    - A is renamed so that its slug changes but its question is kept. A still resolves B's marks;
+    - a dependency record that is missing or corrupt gives every mark;
+    - an interleaving under `deny` where one item is raised and another lowered during a resolution: the resolver retries and never returns a label without the raised mark.
+- **AC-141-E2-3** (`replay_uses_captured_labels`): an item is replaced by a public version **between the writer receiving its brief and the failed draft being logged**, and again after logging. In both cases, replay under `deny` rejects the entry before any validator call. A direct brief item captured as public and raised to `library_private` before replay makes the gate reject the entry. An entry with no stored labels is rejected.
+- **AC-141-E2-4** (`relabel_is_per_topic`):
+  - The operator lowering an item's mark does not lower the topic's origin label; `delphi handling relabel --topic` does, by writing a new record.
+  - A resolver that read the old record before the relabel and writes a mark back after it does not raise the relabelled topic.
+  - A mark still carried by a dependency returns after the relabel of A, and after the relabel of the dependency's topic B. It is cleared only by `--drop-dependency`.
+  - A relabel whose `--record` no longer matches, because a rebuild ran between the preview and the command, is refused.
+  - A rebuild that keeps the slug keeps the old origin's marks.
+- **AC-141-E2-5** (`publish_atomic_no_deadlock`): a failure injected between writing the origin record and writing the topic record leaves the old title with the old origin. Two concurrent publications whose titles use each other's topics both finish (a test with a timeout). Two concurrent first-time creators of a sidecar both keep their research association, because each rechecks under the same lock. An interleaving test drives both creators past the first absence check before either takes the lock.
+
+### 11.2 Options considered
+
+1. **Conventional: keep §10's fingerprints and add a version to every item kind, checked at publication and at replay.**
+   - Tested by version-mismatch tests.
+   - Not chosen: three more rounds found new windows, `record/` items have no version, and a fingerprint that covers the marks blocks relabel.
+2. **Removes a named constraint ("an origin is verified against its inputs later"): capture the label in the read that produces the text, and only add to it.**
+   - Tested by AC-141-E2-1 to 5.
+   - **Chosen.** There is nothing to verify later, so no window is left.
+3. **By a named method: taint-typed strings (§10.2 option 3).**
+   - Still not chosen for 0.7.6, for the same reason as in §10.2.
+
+### 11.3 Verification plan
+
+AC-141-E2-1 to 5 run in slice F's tests, beside AC-141-E1-1 to 7: `cargo test -p delphi-engine library_topics`, the replay tests of `library_page_validate`, and `topic_origin`. The red-team read of #1405 is run on every file slice F changes, with as many seats as its size needs. It records, for each of t_0137's three P0s and two P1s, whether it is closed and on what evidence.
