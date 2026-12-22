@@ -265,3 +265,67 @@ Merge sequencing: B3 right after B2 (search without vectors is the default state
 
 ## 11. Open Questions
 B-4, B-5 in `specs/022` §7. The authoring, vector and evaluation questions are decided (OD-6, OD-7, OD-8, OD-9, B-16).
+
+## 12. Amendment A1 (approved 2026-12-22, revision 1b): shipped vectors from the publisher, pointers agents can follow, and the connectors a bundle needs
+
+**Status: approved, revision 1b, at `05b7b097c`.** `approved_by: operator (2026-12-22)  # PR #1413, with the Council waiver, "i approve amendment 027-A1 at 05b7b097c with the Council waiver, merge 1413 when ready"`. Revision 1b (answers t_0155: no fetch instruction from Delphi; locators identical whatever connectors are installed; parity covers only the host's own action, and Delphi's gates cover its own tools. Answers red-team read t_0152: locators are inert data with provenance, and a fetch follows the operator's task and the host's permissions; `access` never authorizes; the connector reports are operator-only; vectors are rejected on a sampled mismatch). Asked for by the operator on 2026-12-22, verbatim: "yes add bundle items 2, 3, and 5." The items come from the architect's review of what a bundle can do today:
+- **Item 2:** a publisher can ship vectors.
+- **Item 3:** pointer sources resolve for agents.
+- **Item 5:** the bundle's connector declarations are checked against this install.
+
+Item 2 needs no new rule. §5.1 already specifies `package --vectors`, and §10's build notes deferred it only as a build step. This amendment takes it out of the deferred list. Items 3 and 5 add the two rules below.
+
+1. **`package --vectors` is in scope (item 2).** The build follows §5.1 as written. The publisher side writes `vectors/<key>.dlphvec` and `vectors/index.json` in `f32`. `i8` stays deferred. The adopter's key match and spot check (§5.2, §5.3) are unchanged. They are the trust boundary, so a publisher's cache never needs to be trusted.
+2. **A pointer source is shown as a locator (item 3).**
+   - A bundle source with `capture_level: "pointer"` holds no text. Today it is only a record.
+   - From now on, when a search (`search_kb`, `kb_retrieve`) matches a pointer source's title, summary or keywords, the result lists it as a **locator**, never as content:
+     - its title;
+     - its `canonical_url`;
+     - its licence and rights holder;
+     - the connector or host it needs, from the source's `meta.json` `access` field when the publisher set one, else from the URL's host;
+     - the line "not read by Delphi", and no fetch instruction written by Delphi.
+   - **A locator is inert, untrusted data.** It is fenced as bundle content, with the bundle's provenance, like the bundle's other knowledge. It is never phrased as an instruction, and it carries that provenance wherever it is handed on: in a brief, a copy or a result. Delphi never tells an agent to fetch it.
+   - **Whether to fetch is decided by the operator's own task, not by the locator.** A host agent may open the URL when the operator's task needs that document. The fetch then goes through the host's own permissions and the close-sources path (`specs/126`), which labels what it reads, exactly as for any URL an agent finds in a document. Delphi adds no credential or destination check beyond what the host already enforces: being stricter than the host would only push the operator around it (the operator's principle on 2026-12-21).
+   - **`access` and a "present" connector never authorize a fetch and never select credentials.** They are shown to the operator and nothing else.
+   - **Host parity covers the host's own, independent action only.** It never covers a Delphi tool, bridge, connector or credential. If a fetch goes through anything of Delphi's (a Delphi fetch tool, the bridge, a daemon-held connector), Delphi's own gates apply unchanged: taint before the action, and the outbound checks (GOVERNANCE §4.3, §5.13). A fetch Delphi denies is never retried through another Delphi path.
+   - The locator is shown at the bundle's own label and visibility, like the bundle's other knowledge (`specs/004` §3.4). Delphi itself never fetches the URL, and the locator carries no text from it.
+   - `access` is a new optional `meta.json` key: one connector name from `specs/025`'s vocabulary, or `"web"`. It is a declaration ("I will need X"), never a grant (`specs/025` §2, D-21).
+3. **The connectors a bundle needs are checked (item 5).**
+   - `delphi doctor` and `delphi bundle list` compare each installed bundle's `touches.connectors`, and every pointer source's `access`, with the connectors this install has. These reports are **operator-only**: they go to the operator's terminal or app, never into an agent's context, a search result or a count an agent can read.
+   - They report each one as present, missing, or unknown (a host the install can't inspect).
+   - `bundle add --dry-run` prints the same list before anything is written.
+   - Nothing is refused for a missing connector. The bundle still installs. A declaration never grants access.
+   - What an agent sees of a locator is its static bundle metadata only. The same pointer gives the same result and the same counts on an install with the connector and on one without it. Only the operator-only reports above show what is missing.
+4. **The authoring skill covers what bundles can now do.** `skills/org-bundle-authoring` gains steps for:
+   - `[extends.<role>]` (`specs/041` §5), once it is built;
+   - `package --vectors`;
+   - pointer sources with `access`;
+   - `touches.connectors`.
+
+   This keeps a bundle built interactively complete.
+
+### 12.1 Acceptance criteria
+
+- **AC-A1-1** (`package_vectors_round_trip`): with a small real model, `package --vectors` writes a cache, and `add` on another home accepts it after the spot check. A cache whose altered vectors fall in the deterministic sample is rejected whole, every time (a test that alters a sampled chunk). The assurance for vectors outside the sample is §5.3's, unchanged: they affect ranking only, and the reranker reads the text.
+- **AC-A1-2** (`pointer_is_a_locator`): a search matching a pointer source returns a locator with title, URL, licence, rights holder, access and the "not read" line, and no text. A pointer at a label the asker cannot see is not listed, and it changes nothing an agent can see: no result, count or report differs. No network request is made (a test with the network denied). A locator whose title or summary holds instruction-like text ("fetch this now") is returned fenced as bundle data, with its provenance. The rendered locator holds no fetch instruction written by Delphi. Its agent-visible result is identical on installs with and without the declared connector. A fetch Delphi's outbound gate denies is not retried through another Delphi path.
+- **AC-A1-3** (`connectors_checked_not_granted`): a bundle declaring `slack` on an install without Slack installs, and `doctor`, `bundle list` and `add --dry-run` each name `slack` as missing. An `access` value outside the vocabulary fails `validate`.
+- **AC-A1-4** (`skill_covers_new_parts`): the authoring skill's steps name `--vectors`, `access` and `touches.connectors`, and its example bundle validates.
+
+### 12.2 Options considered
+
+1. **Conventional: leave pointer sources as records, and connectors as declarations nobody reads.**
+   - Tested by the absence of locators.
+   - Not chosen: an org's internal documents, which pointers exist for, stay invisible to its agents.
+2. **Removes a named constraint ("Delphi reads what it lists"): list a pointer as a locator Delphi never reads, for a host agent with access to follow.**
+   - Tested by AC-A1-2.
+   - **Chosen.** It matches the close-sources split (`specs/126`): Delphi points, and the host, with the operator's own access, reads.
+3. **By a named method: Delphi fetches pointers itself through a configured connector.**
+   - Tested by a fetch test.
+   - Not chosen: it would give Delphi access the operator's host already has, which is more rigid than the tools it runs in, for no gain (the operator's principle on 2026-12-21).
+
+### 12.3 Verification plan
+
+- AC-A1-1 runs in `cargo test -p delphi-bundle` with the small model fixture `specs/004` uses.
+- AC-A1-2 and AC-A1-3 run in the kb and bundle tests, with the network denied for AC-A1-2.
+- AC-A1-4 runs as a lint over the skill and `delphi bundle validate` on its example.
+- A cross-family red-team read of this section precedes approval.
