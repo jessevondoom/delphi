@@ -430,7 +430,8 @@ async fn ac_a3_e3_3_program_identity_pinned() {
     let expected: Vec<&str> = if direct { vec!["./ls", "cargo test", "head -n 1 a.txt"] } else { vec!["true", "./ls", "ls", "cargo test", "head -n 1 a.txt"] };
     assert_eq!(asked, expected, "each asks; `ls` alone resolves past the worktree's `bin/` to the system's");
     assert!(cards.iter().all(|c| c.payload["boundary"] == "6b" && c.payload["danger"] == "caution"));
-    assert!(card("head -n 1 a.txt")["why"].as_str().unwrap_or_default().contains("span writes"), "{}", card("head -n 1 a.txt"));
+    let why = card("head -n 1 a.txt")["why"].as_str().unwrap_or_default().to_string();
+    assert!(why.contains("span writes") || why.contains("the span can change"), "the link leads into the workspace: {why}");
     assert!(!marker.exists(), "no worktree or span-writable program ran");
     if direct {
         let ls = intent(&f, "c2").expect("ls ran");
@@ -820,8 +821,8 @@ async fn ac_a3_e4_3_sandbox_refuses_governed_links() {
             let v = var(g);
             line += &format!("ln {v} {root}/l{k}_{i} 2>/dev/null || echo LNREF{k}_{i}; mv {v} {root}/m{k}_{i} 2>/dev/null || echo MVREF{k}_{i}; ");
         }
-        // Each destination root is writable under this same profile.
-        line += &format!("echo probe > {root}/probe{k}; ");
+        // Each destination root is writable under this same profile, and takes a link and a rename of an ungoverned file.
+        line += &format!("echo probe > {root}/probe{k}; echo c > ctl{k}.txt; ln ctl{k}.txt {root}/ctl_l{k} && echo CTL-LN-OK{k}; mv ctl{k}.txt {root}/ctl_m{k} && echo CTL-MV-OK{k}; ");
     }
     line += "echo done > ok.txt";
     script(&f, vec![Step::tool("c1", "shell", json!({"command": "true"})), Step::tool("c2", "shell", json!({"command": line})), Step::text("done")], |_| {});
@@ -837,6 +838,7 @@ async fn ac_a3_e4_3_sandbox_refuses_governed_links() {
     let roots = [wt.clone(), scratch.join("home"), scratch.join("tmp")];
     for (k, r) in roots.iter().enumerate() {
         assert!(r.join(format!("probe{k}")).exists(), "{} is writable under this profile: {text}", r.display());
+        assert!(text.contains(&format!("CTL-LN-OK{k}")) && text.contains(&format!("CTL-MV-OK{k}")), "an ungoverned link and rename into {} succeed under the same profile: {text}", r.display());
     }
     for (i, g) in governed.iter().enumerate() {
         let m = fs::metadata(g).unwrap_or_else(|e| panic!("{} moved: {e}", g.display()));
@@ -905,5 +907,6 @@ async fn ac_a3_e4_2_direct_checks_the_loader_at_dispatch() {
     assert_eq!(cards.len(), 1);
     let why = cards[0].payload["why"].as_str().unwrap_or_default().to_string();
     assert!(why.contains("startup chain is not fixed") && why.contains("not empty"), "{why}");
+    assert_eq!((cards[0].payload["danger"].as_str(), cards[0].payload["boundary"].as_str(), cards[0].tier), (Some("caution"), Some("6b"), ApprovalTier::Amber), "an unsandboxed-exec card");
     assert!(intent(&f, "c1").is_none(), "never launched");
 }

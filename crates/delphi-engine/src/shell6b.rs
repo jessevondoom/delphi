@@ -206,6 +206,10 @@ fn fnmatch(p: &[Ch], name: &str) -> bool {
     let n: Vec<char> = name.chars().collect();
     let width = n.len() + 1;
     let mut memo: Vec<Option<bool>> = vec![None; (p.len() + 1) * width];
+    // A pattern too long to match in the budget is treated as matching nothing, so the line asks.
+    if (p.len() + 1).saturating_mul(width) > 1 << 20 {
+        return false;
+    }
     fn go(p: &[Ch], n: &[char], pi: usize, ni: usize, width: usize, memo: &mut Vec<Option<bool>>) -> bool {
         if let Some(v) = memo[pi * width + ni] {
             return v;
@@ -324,6 +328,45 @@ fn trusted_chain(fin: &Path, roots: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
+/// Resolve `p` component by component as the kernel does, calling `check` on every component reached (a link with its own
+/// metadata, then each component of its target from where it points), and return the real path. Errors fail; more than 40 links fail.
+pub fn resolve_hops(p: &Path, check: &dyn Fn(&Path, &std::fs::Metadata) -> Result<(), String>) -> Result<PathBuf, String> {
+    fn go(p: &Path, depth: usize, check: &dyn Fn(&Path, &std::fs::Metadata) -> Result<(), String>) -> Result<PathBuf, String> {
+        if depth > 40 {
+            return Err(format!("`{}` has too many levels of links", p.display()));
+        }
+        if !p.is_absolute() {
+            return Err(format!("`{}` is not an absolute path", p.display()));
+        }
+        let mut cur = PathBuf::from("/");
+        let root = std::fs::symlink_metadata(&cur).map_err(|e| format!("`/`: {e}"))?;
+        check(&cur, &root)?;
+        for c in p.components() {
+            match c {
+                std::path::Component::RootDir | std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    cur.pop();
+                }
+                std::path::Component::Normal(n) => {
+                    let next = cur.join(n);
+                    let m = std::fs::symlink_metadata(&next).map_err(|e| format!("`{}`: {e}", next.display()))?;
+                    check(&next, &m)?;
+                    if m.file_type().is_symlink() {
+                        let t = std::fs::read_link(&next).map_err(|e| format!("`{}`: {e}", next.display()))?;
+                        let joined = if t.is_absolute() { t } else { cur.join(t) };
+                        cur = go(&joined, depth + 1, check)?;
+                    } else {
+                        cur = next;
+                    }
+                }
+                std::path::Component::Prefix(_) => return Err(format!("`{}` is not a plain path", p.display())),
+            }
+        }
+        Ok(cur)
+    }
+    go(p, 0, check)
+}
+
 /// Resolve `name` through `path_var` (§19, 6b). Entries that are relative, inside the worktree or a place the span writes, or
 /// changeable by the span are skipped. The first entry that has `name` decides: its final executable, after every symlink, must lie
 /// outside those places, neither it nor any directory above it may be changeable by the span, and it may not be a script. Otherwise the name is not SafeShell. `roots` are the worktree and every place the span can write.
@@ -345,7 +388,22 @@ pub fn resolve(name: &str, path_var: &str, roots: &[PathBuf]) -> Result<Pinned, 
         if std::fs::symlink_metadata(&cand).is_err() {
             continue;
         }
-        let fin = std::fs::canonicalize(&cand).map_err(|e| format!("`{}` does not resolve: {e}", cand.display()))?;
+        // Every directory the lookup passes through, link by link, must be one the span cannot change (a link is judged by the
+        // directory that holds it, which is checked as the component before it).
+        let hop = |q: &Path, m: &std::fs::Metadata| -> Result<(), String> {
+            if m.file_type().is_symlink() {
+                return Ok(());
+            }
+            if m.is_dir() && span_can_write(q, m) && !(m.mode() & 0o1000 != 0 && m.uid() == 0) {
+                return Err(format!("the lookup passes through `{}`, a directory the span can change", q.display()));
+            }
+            if under(q, &roots) {
+                return Err(format!("the lookup passes through `{}`, a place the span writes", q.display()));
+            }
+            Ok(())
+        };
+        let fin = resolve_hops(&d.join(name), &hop).map_err(|why| format!("`{name}` through `{dir}`: {why}"))?;
+        let _ = &cand;
         trusted_chain(&fin, &roots).map_err(|why| format!("`{name}` resolves to `{}`: {why}, a place the span writes or can change", fin.display()))?;
         let file = std::fs::File::open(&fin).map_err(|e| format!("`{}` cannot be opened: {e}", fin.display()))?;
         let m = file.metadata().map_err(|e| e.to_string())?;
@@ -419,17 +477,81 @@ fn aliased_under(dir: &Path) -> Option<String> {
     None
 }
 
-/// Operands of a 6b line: the words that are not options, and the value of each `--option=value`. A missing one reads nothing.
+/// Operands of a 6b line: the words that are not options (all words after `--`), and the value of each `--option=value`. For
+/// `grep`, its pattern and the values of its value-taking options are not operands, and a file it reads patterns or exclusions from
+/// is. A missing operand reads nothing.
 fn operands(argv: &[String]) -> Vec<String> {
+    let grep = argv.first().is_some_and(|p| p == "grep");
+    // grep's long options that take the next word as a value, and those whose next word is a file it reads.
+    const GREP_VALUE: [&str; 13] = ["--regexp", "--max-count", "--after-context", "--before-context", "--context", "--include", "--exclude", "--exclude-dir", "--label", "--devices", "--directories", "--binary-files", "--group-separator"];
+    const GREP_FILE: [&str; 2] = ["--file", "--exclude-from"];
+    enum Next {
+        Word,
+        Value,
+        File,
+    }
     let mut out = vec![];
+    let mut pattern_given = false;
+    let mut next = Next::Word;
+    let mut after_dashdash = false;
     for a in argv.iter().skip(1) {
-        if let Some(rest) = a.strip_prefix("--") {
-            if let Some((_, v)) = rest.split_once('=') {
-                out.push(v.to_string());
+        match std::mem::replace(&mut next, Next::Word) {
+            Next::Value => continue,
+            Next::File => {
+                out.push(a.clone());
+                continue;
             }
-        } else if !a.starts_with('-') || a == "-" {
-            out.push(a.clone());
+            Next::Word => {}
         }
+        if !after_dashdash && a == "--" {
+            after_dashdash = true;
+            continue;
+        }
+        if !after_dashdash && a.starts_with('-') && a != "-" {
+            if let Some(rest) = a.strip_prefix("--") {
+                match rest.split_once('=') {
+                    Some((k, v)) => {
+                        if grep && k == "regexp" {
+                            pattern_given = true;
+                        } else {
+                            pattern_given |= grep && k == "file";
+                            out.push(v.to_string());
+                        }
+                    }
+                    None if grep && GREP_VALUE.contains(&a.as_str()) => {
+                        pattern_given |= a == "--regexp";
+                        next = Next::Value;
+                    }
+                    None if grep && GREP_FILE.contains(&a.as_str()) => {
+                        pattern_given |= a == "--file";
+                        next = Next::File;
+                    }
+                    None => {}
+                }
+                continue;
+            }
+            if grep {
+                // A short option cluster: the first value-taking letter takes the rest of the word, or the next word.
+                let letters: Vec<char> = a.chars().skip(1).collect();
+                if let Some(i) = letters.iter().position(|c| matches!(c, 'e' | 'f' | 'm' | 'A' | 'B' | 'C' | 'd' | 'D')) {
+                    let c = letters[i];
+                    let attached: String = letters[i + 1..].iter().collect();
+                    pattern_given |= c == 'e' || c == 'f';
+                    match (c, attached.is_empty()) {
+                        ('f', true) => next = Next::File,
+                        ('f', false) => out.push(attached),
+                        (_, true) => next = Next::Value,
+                        _ => {}
+                    }
+                }
+            }
+            continue;
+        }
+        if grep && !pattern_given {
+            pattern_given = true;
+            continue;
+        }
+        out.push(a.clone());
     }
     out
 }
@@ -475,7 +597,7 @@ pub fn taint_by_rule(argv: &[String], wt: &Path, untrusted: &dyn Fn(&str) -> boo
     let implicit = match prog {
         "ls" => ops.is_empty(),
         "find" => argv.get(1).is_none_or(|a| a.starts_with('-') || a == "(" || a == "!"),
-        _ => recursive_grep && ops.len() <= 1,
+        _ => recursive_grep && ops.is_empty(),
     };
     if implicit {
         ops.push(".".into());
@@ -516,6 +638,9 @@ pub fn taint_by_rule(argv: &[String], wt: &Path, untrusted: &dyn Fn(&str) -> boo
             Err(e) => return Some(format!("`{op}` cannot be inspected ({e})")),
         };
         if m.is_dir() {
+            if prog == "diff" {
+                return Some(format!("`{op}` is a directory, and `diff` compares its entries through their links"));
+            }
             if untrusted_under(&rel) {
                 return Some(format!("`{op}` is a directory under which the untrusted rules could match"));
             }
@@ -604,7 +729,7 @@ mod tests {
         let err = resolve("script", &trusted.display().to_string(), &roots).unwrap_err();
         assert!(err.contains("is a script"), "{err}");
         let err = resolve("head", &format!("{}:/usr/bin", links.display()), &roots).unwrap_err();
-        assert!(err.contains("the span writes"), "a symlink to a span-writable file: {err}");
+        assert!(err.contains("the span writes") || err.contains("the span can change"), "a symlink to a span-writable file: {err}");
         // A file the span can write, outside its roots, is refused too.
         exe(&root.join("loose"), 0o755);
         std::fs::set_permissions(&links, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -654,6 +779,11 @@ mod tests {
         assert!(t(&["ls"]).is_some(), "the implicit `.`");
         assert_eq!(t(&["grep", "-r", "x", "src"]), None, "rules cannot match under `src`; the link inside is not followed");
         assert_eq!(t(&["echo", "vendor/x.txt"]), None, "echo opens no file");
+        assert!(t(&["cat", "--", "vendor/x.txt"]).is_some(), "an operand after `--`");
+        assert!(t(&["grep", "-r", "-e", "a", "-e", "b"]).unwrap().contains("could match"), "patterns given by -e: the implicit `.`");
+        assert_eq!(t(&["grep", "-r", "vendor", "src"]), None, "the pattern is not an operand");
+        assert!(t(&["grep", "-f", "vendor/x.txt", "src/a.txt"]).unwrap().contains("untrusted"), "`-f FILE` reads FILE");
+        assert!(t(&["diff", "src", "src"]).unwrap().contains("diff"), "a directory comparison");
         std::fs::hard_link(wt.join("src/a.txt"), wt.join("src/alias.txt")).unwrap();
         assert!(t(&["cat", "src/alias.txt"]).unwrap().contains("names"));
         assert!(t(&["grep", "-r", "x", "src"]).unwrap().contains("names"), "a hard-linked file inside a walked tree");

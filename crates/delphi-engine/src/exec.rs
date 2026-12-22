@@ -1241,29 +1241,17 @@ pub fn governed_owners_ok(inventory: &[delphi_sandbox::DenyWrite], wt: &Path) ->
         }
         Ok(())
     };
-    let ancestors_of = |p: &Path| -> Result<(), String> {
-        let mut cur = PathBuf::from("/");
-        let mut comps = vec![cur.clone()];
-        for c in p.components().skip(1) {
-            cur.push(c);
-            comps.push(cur.clone());
-        }
-        for c in comps {
-            match std::fs::symlink_metadata(&c) {
-                Ok(m) => check(&c, &m)?,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                Err(e) => return Err(format!("`{}`: {e}", c.display())),
+    // Every component from `/`, each link resolved hop by hop (its target walked from where it points), so every directory the
+    // resolution passes through is checked. A component that does not exist yet ends the walk; any other error fails.
+    let ancestors = |p: &Path| -> Result<(), String> {
+        let mut existing = p.to_path_buf();
+        while std::fs::symlink_metadata(&existing).is_err() {
+            match existing.parent() {
+                Some(up) => existing = up.to_path_buf(),
+                None => return Ok(()),
             }
         }
-        Ok(())
-    };
-    // As written, and again through its links.
-    let ancestors = |p: &Path| -> Result<(), String> {
-        ancestors_of(p)?;
-        match std::fs::canonicalize(p) {
-            Ok(real) if real != p => ancestors_of(&real),
-            _ => Ok(()),
-        }
+        crate::shell6b::resolve_hops(&existing, &check).map(|_| ())
     };
     fn walk(p: &Path, governed: bool, name: Option<&str>, check: &dyn Fn(&Path, &std::fs::Metadata) -> Result<(), String>) -> Result<(), String> {
         let m = match std::fs::symlink_metadata(p) {

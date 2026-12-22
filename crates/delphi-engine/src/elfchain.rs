@@ -99,10 +99,10 @@ pub fn check(path: &Path, file: &std::fs::File, root: &Path) -> Result<(), Strin
         }
         // glibc takes a name from the cache when it holds an entry for this machine; only then is the search established. Every
         // entry with the name (whichever the loader picks) and every hit in the default directories must pass.
-        if flavor == Flavor::Glibc && !cache.iter().any(|(k, _, f)| *k == name && *f == cache_flags(exe.machine)) {
+        if flavor == Flavor::Glibc && !cache.iter().any(|(k, _, f, hwcap)| *k == name && *f == cache_flags(exe.machine) && *hwcap == 0) {
             return Err(format!("`DT_NEEDED` `{name}` is not in the loader cache for this machine, so where the loader finds it is not established"));
         }
-        let mut found: Vec<PathBuf> = cache.iter().filter(|(k, _, _)| *k == name).map(|(_, v, _)| rooted(root, v)).collect();
+        let mut found: Vec<PathBuf> = cache.iter().filter(|(k, _, _, _)| *k == name).map(|(_, v, _, _)| rooted(root, v)).collect();
         for d in &search {
             let c = d.join(&name);
             if std::fs::symlink_metadata(&c).is_ok() {
@@ -160,14 +160,12 @@ fn glibc_dirs(root: &Path, arch: &str) -> Vec<PathBuf> {
     let mut out = vec![];
     for b in base {
         let d = rooted(root, &b);
-        for sub in ["tls", "haswell", "x86_64", "avx512_1"] {
-            if d.join(sub).is_dir() {
-                out.push(d.join(sub));
-            }
+        // Searched or not, each is checked: a miss is checked through its nearest existing parent, so it stays a miss.
+        for sub in ["tls", "haswell", "x86_64", "avx512_1", "glibc-hwcaps", "glibc-hwcaps/x86-64-v2", "glibc-hwcaps/x86-64-v3", "glibc-hwcaps/x86-64-v4"] {
+            out.push(d.join(sub));
         }
         if let Ok(rd) = std::fs::read_dir(d.join("glibc-hwcaps")) {
-            out.push(d.join("glibc-hwcaps"));
-            out.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
+            out.extend(rd.flatten().map(|e| e.path()));
         }
         out.push(d);
     }
@@ -186,10 +184,11 @@ fn musl_dirs(root: &Path, arch: &str) -> Result<Vec<PathBuf>, String> {
         Ok(_) => {
             path_ok(&file)?;
             let text = std::fs::read_to_string(&file).map_err(|e| format!("`{}`: {e}", file.display()))?;
-            let entries: Vec<&str> = text.split(['\n', ':']).map(str::trim).filter(|s| !s.is_empty()).collect();
-            // musl reads a relative entry from the process's working directory, which this check does not model.
-            if let Some(rel) = entries.iter().find(|e| !e.starts_with('/')) {
-                return Err(format!("`{}` has a relative entry `{rel}`", file.display()));
+            // musl splits on `:` and newlines and keeps every other byte, spaces included.
+            let entries: Vec<&str> = text.split(['\n', ':']).filter(|s| !s.is_empty()).collect();
+            // A relative entry is read from the process's working directory, and white space is part of the name: neither is modelled.
+            if let Some(odd) = entries.iter().find(|e| !e.starts_with('/') || e.chars().any(char::is_whitespace)) {
+                return Err(format!("`{}` has an entry `{odd}` Delphi does not model (relative, or with white space)", file.display()));
             }
             Ok(entries.iter().map(|d| rooted(root, d)).collect())
         }
@@ -239,8 +238,10 @@ fn cache_flags(machine: u16) -> i32 {
     }
 }
 
-/// The `(name, path, flags)` entries of a glibc cache in the current format (`glibc-ld.so.cache1.1`, alone or after the old format).
-fn glibc_cache(b: &[u8]) -> Result<Vec<(String, String, i32)>, String> {
+/// The `(name, path, flags, hwcap)` entries of a glibc cache in the current format (`glibc-ld.so.cache1.1`, alone or after the old
+/// format). An entry with this machine's flags and no hardware-capability bits is always eligible, so the loader takes the name from
+/// the cache and never falls back to its built-in directories.
+fn glibc_cache(b: &[u8]) -> Result<Vec<(String, String, i32, u64)>, String> {
     const MAGIC: &[u8] = b"glibc-ld.so.cache1.1";
     let start = b.windows(MAGIC.len()).position(|w| w == MAGIC).ok_or("not a cache in a format Delphi reads")?;
     let h = &b[start..];
@@ -256,7 +257,8 @@ fn glibc_cache(b: &[u8]) -> Result<Vec<(String, String, i32)>, String> {
     let mut out = Vec::with_capacity(nlibs);
     for i in 0..nlibs {
         let e = HEADER + i * ENTRY;
-        out.push((cstr(u32_at(e + 4)?)?, cstr(u32_at(e + 8)?)?, u32_at(e)? as i32));
+        let hwcap = h.get(e + 16..e + 24).map(|s| u64::from_le_bytes(s.try_into().unwrap())).ok_or("truncated")?;
+        out.push((cstr(u32_at(e + 4)?)?, cstr(u32_at(e + 8)?)?, u32_at(e)? as i32, hwcap));
     }
     Ok(out)
 }
@@ -691,6 +693,19 @@ pub(crate) mod tests {
         std::fs::create_dir_all(r.root.join("usr/lib64")).unwrap();
         std::fs::set_permissions(r.root.join("usr/lib64"), std::fs::Permissions::from_mode(0o777)).unwrap();
         assert!(run(&r, "b", &elf(EM_X86_64, Some(LD), &["libfoo.so.1"], &[])).unwrap_err().contains("usr/lib64"));
+    }
+
+    #[test]
+    fn a_musl_path_file_with_a_relative_or_spaced_entry_asks() {
+        let r = root();
+        put(&r.root.join("lib/ld-musl-x86_64.so.1"), &elf(EM_X86_64, None, &[], &[]), 0o755);
+        for bad in ["lib\n", " /lib\n", "/lib \n"] {
+            put(&r.root.join("etc/ld-musl-x86_64.path"), bad.as_bytes(), 0o644);
+            let e = run(&r, "m", &elf(EM_X86_64, Some("/lib/ld-musl-x86_64.so.1"), &["libc.so"], &[])).unwrap_err();
+            assert!(e.contains("does not model"), "{bad:?}: {e}");
+        }
+        put(&r.root.join("etc/ld-musl-x86_64.path"), b"/lib:/usr/lib\n", 0o644);
+        assert_eq!(run(&r, "m2", &elf(EM_X86_64, Some("/lib/ld-musl-x86_64.so.1"), &["libc.so"], &[])), Ok(()), "musl answers libc.so with itself");
     }
 
     #[test]
