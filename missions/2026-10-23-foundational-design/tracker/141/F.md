@@ -94,3 +94,12 @@ Built against `specs/141` §10 (approved, revision 1e), which replaces the per-p
 - P1 stale sidecar: following a record re-reads the topic under its lock and refuses, rather than restoring a pre-lock copy, when it is gone.
 - P1 privacy-only change: a use's last check reads each item again and starts over when its label carries a mark the use's total lacks, as well as when its fingerprint changed.
 - Still open: a `record/` item's fingerprint is its path (same-path replacement is not caught); a writer's title's items are read after the model returns, bound by their identity fingerprints, not by a version captured when the brief was assembled.
+
+### Erratum red-team read 3 (`t_0137`, gpt-6.2-sol, verdict: changes): open, not fixed (round cap reached)
+
+- P0 title provenance (open): a writer's title origin reads its items live after the model returns (empty snapshot); a replacement during generation binds the title to the replacement; `record/` fingerprints are path-only; shown peers' origins are folded into the label, not kept as dependencies.
+- P0 replay provenance (open): `brief_prints` is taken when the draft fails, not when the writer gets the brief; path-only `record/` fingerprints.
+- P0 reorigin partial failure (open): if the rename succeeds and the new origin is not written, the new title stays with the old origin; `raise` changes the label, not the floor, so a later relabel can lower it.
+- P1 creation race (open): two creators that both see no sidecar serialise on the lock and the second overwrites the first.
+- P1 deadlock (open): concurrent writer-title publications of A and B each hold their own topic lock and resolve the other's origin.
+- Closed in round 3: navigation origins captured with the titles; the vanished-sidecar restore; a label-only change at a use's last check; fallback lead masking on the rebuild path.
