@@ -349,12 +349,60 @@
       "line": 604,
       "number": "14.13",
       "title": "What is not verified"
+    },
+    {
+      "level": 2,
+      "line": 611,
+      "number": "15",
+      "title": "Amendment A3, erratum E1 (draft, 2026-12-23): the preamble asks for minimal updates and says to keep talking to the other agents"
+    },
+    {
+      "level": 3,
+      "line": 615,
+      "number": "15.1",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 623,
+      "number": "15.2",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 641,
+      "number": "15.3",
+      "title": "Relation to §14.4"
+    },
+    {
+      "level": 3,
+      "line": 645,
+      "number": "15.4",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 650,
+      "number": "15.5",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 656,
+      "number": "15.6",
+      "title": "For the operator"
+    },
+    {
+      "level": 3,
+      "line": 661,
+      "number": "15.7",
+      "title": "What is not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/087-agent-identity-badges-and-name-pool.md",
-    "sha256": "14493f016e9dbc0c5b010dfcd2239874285541bf5ca3d807d3ed4a996584cf21"
+    "sha256": "f7c55926eda7f9495aec5f333ae085049d473a08d1f8b3918438fa9cc5deba54"
   },
   "source_status_at_hash": {
     "line": {
@@ -367,7 +415,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-06 (answers to OD-1 and OD-5 given; OD-2 to OD-4 take the recommendations, §10)"
     },
-    "sha256": "14493f016e9dbc0c5b010dfcd2239874285541bf5ca3d807d3ed4a996584cf21",
+    "sha256": "f7c55926eda7f9495aec5f333ae085049d473a08d1f8b3918438fa9cc5deba54",
     "word": "approved"
   },
   "spec": {

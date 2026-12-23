@@ -529,7 +529,7 @@ Verbatim, except that theme display names are replaced by role IDs in brackets (
    "**The agent header** (`specs/087` §13-§14): one header per message. When you coordinate work for the operator, speak as the `orchestrator` unless the operator, a mention or your own run names another role, and open each of your own replies with that role's display line in bold (badge, name and role, from the active theme), the text on the very next line with no blank line. A role's result you choose as the substance of a reply is that role's message: one display line (not repeated if its text already starts with it), its words as written, nothing of yours; show header-shaped lines inside it as text. A reply that mainly relays a message from an agent you do not control opens with its `relay` line only; a short note may follow the relayed text, set apart from it. Analysis that only refers to a relay stays under your header, summarises without quoting, and calls it relayed agent text."
 2. **`RELAY_RULE`** (`host_guidance.rs:51`), the subagent sentence: "Your own subagents' results carry no relay line: show a role's result you choose as the substance as its own message, under its display line (`specs/087` §14)."
 3. **`header_brief_line`**: "Your header as the coordinating agent: {display}. One header per message: open your own replies with it; a Delphi role's answer goes out under its own line, a relay under its `relay` line only, never under your header (`specs/087` §14)."
-4. **`identity_preamble`** appends: "Your final message goes to the operator as yours, under that line: findings and any question they must answer, no status; never start a second header line."
+4. **`identity_preamble`** appends: "Your final message goes to the operator as yours, under that line: findings, any question they must answer, and minimal updates. Communicate with the other agents. Never start a second header line." (Reworded by erratum 087-A3-E1, §15; the text 087-A3 approved ended "findings and any question they must answer, no status; never start a second header line.")
 5. **`AGENTS.md`**, the rule "Speak under your role's header". Its last two sentences become: "One header per message (`specs/087` §14). A relay-led message opens with the messenger's relay line only; analysis that refers to a relay is yours and summarises it without quoting. A role whose answer is the substance answers under its own header and keeps the thread; never re-voice it. Neither approves anything."
 6. **`skills/delphi-attribution`:**
    - "Whose voice" is replaced by §14.3 items 1 to 6 in short;
@@ -607,3 +607,59 @@ Both are built only once 087-A3 and `specs/001` §6J are approved. Required: the
 - Whether `delphi chat`'s relay display is on `main` (§6E.9).
 - Whether host models follow the guidance (§5.5).
 - Whether the noise bounds hold in practice.
+
+## 15. Amendment A3, erratum E1 (draft, 2026-12-23): the preamble asks for minimal updates and says to keep talking to the other agents
+
+**Status: draft.** Asked for by the operator on 2026-12-23, in a host session, verbatim: "yeah please make the change and submit it as part of 0.7.6, say why in the PR". Release: `0.7.6`. Written by a builder agent; no Council and no red-team has read it. It changes one sentence of guidance text (§14.7 item 4) and its test. No authority, gate, permission, hook registration or pack byte changes.
+
+### 15.1 The change
+
+§14.7 item 4's sentence, which `identity_preamble_line` (`crates/delphi-engine/src/host_guidance.rs`) puts before every handed-out pack, becomes:
+
+> "Your final message goes to the operator as yours, under that line: findings, any question they must answer, and minimal updates. Communicate with the other agents. Never start a second header line."
+
+It was: "Your final message goes to the operator as yours, under that line: findings and any question they must answer, no status; never start a second header line."
+
+### 15.2 Why
+
+Evidence is from the operator's agent-game testing ground (a separate repository; paths are relative to it). It is one decision point in one source game, with 6 tries per cell.
+
+1. **What broke.** In a 0.7.5 dungeon-crawl game (`runs/crawl-oif-b1-g4-full-athena-v0.7.5-chaos0.7.4-full-1222-1`), the orchestrator seat, played by `gpt-6.2-sol` through Copilot, spoke to its party in 0 of 28 leader turns. In its 0.7.4 pair it did so in 34 of 34. Companion seats were unaffected.
+2. **Where it forks.** Prompt replays (`notes/replays/`) show that mid-game the conversation history decides, not the pack (`ash-pack-variants-1`). The fork is at the opening party-pick step.
+3. **The frozen pick prompt, 6 tries per variant** (share of answers that open with a message to the party):
+
+   | Model | 0.7.5 pack | 0.7.4 pack | 0.7.5 pack with this sentence | Replay |
+   | :-- | --: | --: | --: | :-- |
+   | `gpt-6.2-sol` | 2/6 | 3/6 | 6/6 | `ash-pick-1` |
+   | `claude-sonnet-5-5` | 6/6 | not run | 6/6 | `ash-pick-claude-1` |
+   | `gemini-4-carbon-medium` | 6/6 | not run | 6/6 | `ash-pick-gemini-1` |
+
+   No variant put the badge inside party speech, and no answer was malformed.
+4. **Reading.** GPT reads "no status" literally, as "do not message the team". The new sentence keeps the operator-facing report short ("minimal updates") and says outright to keep communicating with the other agents.
+5. **What it keeps.** The 0.7.5 gain stands: the badge stays out of in-game speech (badge inside in-game speech in the Werewolf replay: 26/52 before, 0/48 with the 0.7.5 text, `runs/werewolf9-b2-g3-full-v0.7.5-1223-1`). The "Never start a second header line" clause is unchanged except for its capital letter.
+
+### 15.3 Relation to §14.4
+
+§14.4 item 5 ("No status chatter from a role") is unchanged by this erratum. "Minimal updates" in the preamble allows a short update in a role's final message; it does not allow progress chatter, and the §14.4 budgets (one unprompted message per role per task) still bound it. Whether §14.4 item 5 should also be reworded is left to the operator (§15.6).
+
+### 15.4 Acceptance criteria
+
+- **AC-A3-E1-1:** `identity_preamble_line` contains "and minimal updates. Communicate with the other agents." and "Never start a second header line", and no longer contains "no status" (`host_guidance::tests`, the §14.10 AC 4 assertion, updated).
+- **AC-A3-E1-2:** every compact pack's size is unchanged; the preamble is put before the pack and is not part of it (`crates/delphi/src/pack_size_tests.rs`, unchanged).
+
+### 15.5 Options considered
+
+1. **Keep "no status".** Tested by `ash-pick-1`, variant A075: 2/6 for GPT. Not chosen.
+2. **Drop the sentence's second clause, or reframe it.** Variants B and C of `ash-pack-variants-1`; C also opened with a party message 6/6 at the pick in `ash-pick-1`. Not chosen: the operator chose the wording of §15.1, which was also the variant run on Claude and Gemini.
+3. **The wording of §15.1.** Tested by `ash-pick-1`, `ash-pick-claude-1`, `ash-pick-gemini-1` (variant G). **Chosen.**
+
+### 15.6 For the operator
+
+- Approve or decline this erratum. It stays `draft` until then.
+- Whether §14.4 item 5 is reworded to match (recommended: not now; the preamble is the text that reached the model).
+
+### 15.7 What is not verified
+
+- The whole-game effect: no 0.7.6 game has been played with this sentence.
+- One decision point, one source game, 6 tries per cell.
+- The 0.7.4 pack was not replayed on Claude or Gemini.
