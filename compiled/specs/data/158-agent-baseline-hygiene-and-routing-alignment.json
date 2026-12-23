@@ -84,13 +84,13 @@
       "level": 2,
       "line": 182,
       "number": "9",
-      "title": "Erratum 158-E2: the orchestrator's pack loses repeats, and empty scopes get no section (draft)"
+      "title": "Erratum 158-E2: the orchestrator's pack loses repeats, and empty scopes get no section (operator, 2026-12-23)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/158-agent-baseline-hygiene-and-routing-alignment.md",
-    "sha256": "92409e826691aff89769a565f1107fab44e26a037bbb600aabefa55b8eeab654"
+    "sha256": "d15bdc00716c69ee6dcb41d254306a4cd9e9bffd2c1286205ce49ced3de9c653"
   },
   "source_status_at_hash": {
     "line": {
@@ -103,7 +103,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "92409e826691aff89769a565f1107fab44e26a037bbb600aabefa55b8eeab654",
+    "sha256": "d15bdc00716c69ee6dcb41d254306a4cd9e9bffd2c1286205ce49ced3de9c653",
     "word": "approved"
   },
   "spec": {
@@ -118,10 +118,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1037,
+      "end": 1191,
       "end_line": 21,
       "line": 21,
-      "start": 868
+      "start": 1022
     },
     "text": "This spec fixes drift between files that should agree. It adds no capability, grants no new path or skill, and changes no validator or check output. It has three slices:"
   }

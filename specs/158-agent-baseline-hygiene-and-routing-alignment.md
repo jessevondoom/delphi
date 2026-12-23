@@ -4,7 +4,7 @@ title: "158: Agent baseline hygiene: routing matches manifests, one manifest nar
 author: architect
 timestamp: "2026-12-21T03:18:00Z"
 status: approved
-approved_by: operator (2026-12-21)  # at 2bd754690 (plus a one-word table-header lint fix in the approval commit), PR #1396, with the Council waiver, "i approve erratum 126-A3-E2 at 70190aba2 and spec 158 at 2bd754690, both with the Council waiver, merge 1404 and 1396 when ready"
+approved_by: operator (2026-12-21)  # at 2bd754690 (plus a one-word table-header lint fix in the approval commit), PR #1396, with the Council waiver, "i approve erratum 126-A3-E2 at 70190aba2 and spec 158 at 2bd754690, both with the Council waiver, merge 1404 and 1396 when ready"; erratum 158-E2 (§9): operator 2026-12-23, "approve and merge 1428 too" (PR #1428), said before the red-team read; its small corrections were made after
 release: "0.7.6"
 source_type: internal_generated
 confidence: medium
@@ -179,9 +179,9 @@ The question is how routing data is kept in line with each role's manifest (§3.
    - **Test:** §6, the three S1 rows. The rule test fails naming the role, and it covers roles added later with no test edit.
    - **Chosen.** It catches the drift this spec fixes: a role whose routing `preferred` class no longer matches the class its manifest `default_tier` maps to, for any role, after any later edit to either side. A manifest edit that keeps the §3.1 rule true is not drift, by that rule. it leaves the selector contract and homes unchanged, and it is the smallest change that stops the defect recurring.
 
-## 9. Erratum 158-E2: the orchestrator's pack loses repeats, and empty scopes get no section (draft)
+## 9. Erratum 158-E2: the orchestrator's pack loses repeats, and empty scopes get no section (operator, 2026-12-23)
 
-**Status: draft.** Proposed 2026-12-23 at the operator's request to shrink the orchestrator's pack where nothing is hurt, after the replay test of the cuts the operator asked for passed (the request named the role by its theme name, which this file does not quote). Approval is the operator's (`approved_by:` is left for that turn). It adds no capability, path, skill, tool or turn budget, and it changes no gate, approval, merge, taint, delegation or one-header rule. It is drift of the kind §1 covers: text that repeats what the pack already carries, and sections with nothing in them. §3.2 item 1's "only manifest diff in this spec" (and the slice table) covers W1-S2; this erratum adds the orchestrator's.
+**Status: approved** by the operator on 2026-12-23: "approve and merge 1428 too". The words came before the red-team read; the corrections under Review were made after them. Proposed 2026-12-23 at the operator's request to shrink the orchestrator's pack where nothing is hurt, after the replay test of the cuts the operator asked for passed (the request named the role by its theme name, which this file does not quote). It adds no capability, path, skill, tool or turn budget, and it changes no gate, approval, merge, taint, delegation or one-header rule. It is drift of the kind §1 covers: text that repeats what the pack already carries, and sections with nothing in them. §3.2 item 1's "only manifest diff in this spec" (and the slice table) covers W1-S2; this erratum adds the orchestrator's.
 
 1. **Orchestrator manifest (`agents/orchestrator/AGENT.md`).** The served text drops what another part of the same pack already says:
    - the title's file path (the pack header names the role);
