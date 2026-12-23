@@ -216,7 +216,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/041-agent-registry-routing-and-role-extensions.md",
-    "sha256": "8400d6f52aa0f46aaaa30f4c1d8f9193bd7ae233d4995d4fcb4073332d72706f"
+    "sha256": "a7eec652fe0d481b549d15f8d14fcb0c1e043e5c5ff25069ea2e7838638cc1ea"
   },
   "source_status_at_hash": {
     "line": {
@@ -229,7 +229,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-27: OD-1 accepted; OD-2..OD-5 follow the recommendations in §12; the text as written is approved when this pull request merges. Section 13 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "8400d6f52aa0f46aaaa30f4c1d8f9193bd7ae233d4995d4fcb4073332d72706f",
+    "sha256": "a7eec652fe0d481b549d15f8d14fcb0c1e043e5c5ff25069ea2e7838638cc1ea",
     "word": "approved"
   },
   "spec": {
