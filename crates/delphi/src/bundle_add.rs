@@ -366,6 +366,10 @@ pub(crate) fn apply_via(home: &Path, ws: &Path, opened: Opened, o: &AddOpts, mod
     };
     print_summary(&i, &m, &hash, &opened.path, &prov_line, matches!(mode, Mode::Update(_)));
     crate::bundle_connect::print_inert(&m.org, &m.name, &dir);
+    // The connectors it needs against this workspace (`specs/027` §12 item 3), printed before anything is written.
+    for l in crate::bundle_needs::lines_for(ws, &m.name, &dir) {
+        println!("    {}", l);
+    }
     for s in &superseded {
         println!("  supersedes {} ({})", s.id(), if o.yes { "will be removed" } else { "kept; pass --yes to remove it" });
     }
@@ -598,27 +602,41 @@ pub(crate) fn tier_line(lock: &bundles::Lock, e: &Entry) -> String {
 }
 
 pub fn list(home: &Path, ws: &Path) -> i32 {
-    let lock = match bundles::read(ws) {
-        Ok(l) => l,
-        Err(e) => return fail(e),
-    };
+    match list_lines(home, ws) {
+        Ok(lines) => {
+            for l in lines {
+                println!("{}", l);
+            }
+            0
+        }
+        Err(e) => fail(e),
+    }
+}
+
+/// What `list` prints, one line each.
+pub(crate) fn list_lines(home: &Path, ws: &Path) -> Result<Vec<String>, String> {
+    let lock = bundles::read(ws)?;
     let today = bundles::today();
     let shown: Vec<&Entry> = lock.bundle.iter().filter(|e| e.is_active()).collect();
     if shown.is_empty() {
-        println!("no bundles added; `delphi bundle add <dir or file.xbundle>` adds one");
-        return 0;
+        return Ok(vec!["no bundles added; `delphi bundle add <dir or file.xbundle>` adds one".into()]);
     }
     let entries: Vec<Entry> = shown.iter().map(|e| (*e).clone()).collect();
     let status = delphi_engine::bundle_vectors::statuses(home, ws, &entries);
+    let mut out = Vec::new();
     for e in shown {
         let vectors = status.get(&e.id()).map(|s| format!("  vectors {}", s.label())).unwrap_or_default();
-        println!("{:<28} {:<10} {:<16} order {:<4} {}{}{}", e.id(), e.version, e.provenance, e.order, short(&e.hash), vectors, if e.is_stale(&today) { format!("  STALE (review by {})", e.review_by) } else { String::new() });
-        println!("    tier {}", tier_line(&lock, e));
+        out.push(format!("{:<28} {:<10} {:<16} order {:<4} {}{}{}", e.id(), e.version, e.provenance, e.order, short(&e.hash), vectors, if e.is_stale(&today) { format!("  STALE (review by {})", e.review_by) } else { String::new() }));
+        out.push(format!("    tier {}", tier_line(&lock, e)));
         for l in crate::bundle_connect::describe(ws, e) {
-            println!("    MCP server {}", l);
+            out.push(format!("    MCP server {}", l));
+        }
+        // `specs/027` §12 item 3: the connectors it needs against this workspace, for the operator.
+        for l in crate::bundle_needs::lines_for(ws, &e.name, &bundles::cache_dir(home, &e.org, &e.name, &e.hash)) {
+            out.push(format!("    {}", l));
         }
     }
-    0
+    Ok(out)
 }
 
 pub fn remove(ws: &Path, name: &str) -> i32 {
@@ -749,6 +767,48 @@ mod tests {
         let mut kb = Kb::open(&ws.join("local/state.db")).unwrap();
         kb.sync_lexical(&delphi_engine::kb::sources(ws), "t").unwrap();
         kb.search(q, &SearchOpts { legs: delphi_engine::kb::Legs::LexicalOnly, ..Default::default() }).unwrap().into_iter().map(|h| h.pointer).collect()
+    }
+
+    // specs/027 §12 AC-A1-3: a bundle declaring `slack` on an install without Slack installs, and `doctor`, `bundle list`
+    // and `add --dry-run` each name `slack` as missing; with the connector configured the same reports say present.
+    #[test]
+    fn spec_027_ac_a1_3_a_connector_the_bundle_needs_is_checked_and_never_granted() {
+        let (home, ws, src) = setup();
+        edit(src.path(), "bundle.toml", "connectors = []", "connectors = [\"slack\"]");
+        repack(src.path());
+        // add --dry-run: the same lines it prints before anything is written
+        let dry = crate::bundle_needs::lines(&delphi_bundle::declared_needs(src.path()), "acme-platform", &crate::bundle_needs::configured(&ws), true);
+        assert!(dry.iter().any(|l| l.contains("slack: missing")), "{:?}", dry);
+        assert!(dry.iter().any(|l| l.contains("wiki.acme.example: unknown")), "the pointer source's URL host is reported: {:?}", dry);
+        assert_eq!(add(home.path(), &ws, src.path(), &AddOpts { dry_run: true, ..opts() }, &Real), 0);
+        assert!(bundles::read(&ws).unwrap().bundle.is_empty(), "a dry run adds nothing");
+        // nothing is refused for a missing connector
+        assert_eq!(add(home.path(), &ws, src.path(), &opts(), &Real), 0);
+        let lock = bundles::read(&ws).unwrap();
+        assert_eq!(lock.bundle.len(), 1);
+        let listed = list_lines(home.path(), &ws).unwrap();
+        assert!(listed.iter().any(|l| l.contains("slack: missing")), "{:?}", listed);
+        let active: Vec<&Entry> = lock.bundle.iter().collect();
+        let mut r = crate::report::Report::default();
+        crate::doctor::check_bundle_connectors(&ws, home.path(), &active, true, &mut r);
+        assert!(r.findings.iter().any(|f| f.level == crate::report::Level::Warn && f.message.contains("`slack`") && f.message.contains("does not have")), "{:?}", r.findings);
+        // the declaration granted nothing: no connector entry was written
+        assert!(crate::bundle_needs::configured(&ws).is_empty());
+        // with the connector configured, every report says present
+        fs::write(ws.join("config.toml"), "[connectors.slack]\nurl = \"https://mcp.slack.example/mcp\"\n").unwrap();
+        assert!(list_lines(home.path(), &ws).unwrap().iter().any(|l| l.contains("slack: present")));
+        let mut r = crate::report::Report::default();
+        crate::doctor::check_bundle_connectors(&ws, home.path(), &active, true, &mut r);
+        assert!(r.findings.iter().all(|f| f.level != crate::report::Level::Warn), "{:?}", r.findings);
+        // inside an agent seat the doctor's report is one fixed line, the same with or without the connector
+        let mut seat = crate::report::Report::default();
+        crate::doctor::check_bundle_connectors(&ws, home.path(), &active, false, &mut seat);
+        fs::remove_file(ws.join("config.toml")).unwrap();
+        let mut seat2 = crate::report::Report::default();
+        crate::doctor::check_bundle_connectors(&ws, home.path(), &active, false, &mut seat2);
+        let msgs = |r: &crate::report::Report| r.findings.iter().map(|f| (f.level, f.message.clone())).collect::<Vec<_>>();
+        assert_eq!(msgs(&seat), msgs(&seat2));
+        assert_eq!(msgs(&seat), vec![(crate::report::Level::Skipped, crate::bundle_needs::SEAT_LINE.to_string())]);
     }
 
     #[test]

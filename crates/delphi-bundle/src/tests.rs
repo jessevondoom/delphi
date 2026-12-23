@@ -1118,3 +1118,30 @@ fn ac_2_registry_entry_and_domains() {
     bad("summary = \"bell\\u0007\"".into(), "control character");
     bad("domain = \"nowhere\"".into(), "not in [domains]");
 }
+
+// specs/027 §12 AC-A1-3 (the `validate` half): `access` is `web` or one connector name, and anything else fails.
+#[test]
+fn spec_027_ac_a1_3_an_access_value_outside_the_vocabulary_fails_validate() {
+    const STYLE: &str = "sources/acme-style-guide/meta.json";
+    let with_access = |access: &str| {
+        let t = bundle();
+        put(&t, STYLE, &format!("{{\"type\":\"webpage\",\"title\":\"Acme style guide\",\"licence\":\"own\",\"capture_level\":\"pointer\",\"canonical_url\":\"https://wiki.acme.example/style\",\"access\":{}}}", access));
+        t
+    };
+    for ok in ["\"web\"", "\"slack\"", "\"confluence\"", "\"google-drive\""] {
+        let r = check(&with_access(ok));
+        assert!(r.passed(), "{}: {}", ok, r.render("access"));
+    }
+    for bad in ["\"Slack\"", "\"\"", "\"-x\"", "\"https://wiki.acme.example\"", "\"slack connector\"", "\"fetch this now\"", "true", "[\"slack\"]", &format!("\"{}\"", "a".repeat(33))] {
+        one_fail(&check(&with_access(bad)), 7, "`access` must be `web` or one connector name");
+    }
+    // the report reads only static metadata: the access when set, else the URL's host
+    let t = with_access("\"confluence\"");
+    let needs = crate::sources::pointer_needs(&Tree::open(t.path()));
+    assert_eq!(needs, vec![crate::sources::PointerNeed { id: "acme-style-guide".into(), access: Some("confluence".into()), host: Some("wiki.acme.example".into()) }]);
+    let t = with_access("\"Not A Name\"");
+    assert_eq!(crate::sources::pointer_needs(&Tree::open(t.path()))[0].access, None, "a value outside the vocabulary is never shown as a name");
+    assert_eq!(crate::sources::url_host("https://user@evil.example/x"), None);
+    assert_eq!(crate::sources::url_host("https://Wiki.Acme.Example:8443/a?b"), Some("wiki.acme.example".into()));
+    assert_eq!(crate::sources::url_host("http://wiki.acme.example/"), None);
+}

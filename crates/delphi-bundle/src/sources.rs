@@ -34,6 +34,55 @@ static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,
 static DATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}").unwrap());
 static CC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^CC-BY(-SA)?-[1-4]\.0(-[A-Z]{2,3})?$").unwrap());
 
+/// The connector vocabulary of `specs/025` (`specs/027` §12 item 2): `web`, or a connector name as `[connectors.<name>]`
+/// and `touches.connectors` spell it (1 to 32 characters of a-z, 0-9 and `-`, not starting with `-`).
+pub const ACCESS_RULE: &str = "1 to 32 characters of a-z, 0-9 and `-`, not starting with `-`";
+
+/// Is `a` a value `meta.json` `access` may hold: `web` or one connector name.
+pub fn access_ok(a: &str) -> bool {
+    a == "web" || (!a.is_empty() && a.len() <= 32 && !a.starts_with('-') && a.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+}
+
+/// One pointer source of a tree as the operator's connector report reads it (`specs/027` §12 item 3): its id, the
+/// `access` it declares, and the host of its `canonical_url` (or `URL`) when it declares none. Static metadata only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointerNeed {
+    pub id: String,
+    pub access: Option<String>,
+    pub host: Option<String>,
+}
+
+/// The pointer sources of a tree (`capture_level: "pointer"`), best effort: a source whose `meta.json` does not parse is
+/// skipped (`validate` reports it). An `access` outside the vocabulary is dropped, never shown as a name.
+pub fn pointer_needs(tree: &Tree) -> Vec<PointerNeed> {
+    let mut ids: Vec<String> = tree.under("sources/").filter(|e| e.path.ends_with("/meta.json") && e.path.split('/').count() == 3).filter_map(|e| e.path.split('/').nth(1).map(String::from)).collect();
+    ids.sort();
+    ids.dedup();
+    ids.into_iter()
+        .filter_map(|id| {
+            let meta: Value = serde_json::from_str(&tree.text(&format!("sources/{}/meta.json", id))?).ok()?;
+            if meta["capture_level"].as_str() != Some("pointer") {
+                return None;
+            }
+            let access = meta["access"].as_str().filter(|a| access_ok(a)).map(String::from);
+            let url = meta["canonical_url"].as_str().or(meta["URL"].as_str()).unwrap_or("");
+            let host = url_host(url);
+            Some(PointerNeed { id, access, host })
+        })
+        .collect()
+}
+
+/// The host of an `https://` URL, lowercased, without user, port or path; `None` for anything else.
+pub fn url_host(url: &str) -> Option<String> {
+    let rest = url.get(..8).filter(|p| p.eq_ignore_ascii_case("https://")).map(|_| &url[8..])?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        return None;
+    }
+    let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
+    (!host.is_empty() && host.len() <= 253 && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')).then_some(host)
+}
+
 pub fn in_sources(path: &str) -> bool {
     path.starts_with("sources/")
 }
@@ -250,6 +299,12 @@ fn check_source(tree: &Tree, id: &str, public: bool, r: &mut Report) {
                 r.fail(7, &at, format!("`{}` must be an https URL without credentials", k));
             }
         }
+    }
+    // `access` (`specs/027` §12 item 2): what a pointer needs to be read, a declaration and never a grant.
+    match meta.get("access") {
+        None => {}
+        Some(Value::String(a)) if access_ok(a) => {}
+        Some(_) => r.fail(7, &at, format!("`access` must be `web` or one connector name ({}); it declares what reading the source needs and grants nothing", ACCESS_RULE)),
     }
     match str_field(&meta, "capture_level") {
         None => {}

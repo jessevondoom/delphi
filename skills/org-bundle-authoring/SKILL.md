@@ -61,7 +61,7 @@ Only what the human lists in `sources`, and only from these places: `team/contex
 5. **Sanitize.** Run `delphi bundle validate <bundle_dir> --report <file outside the bundle> --workspace <name>`. A report written inside the bundle would be packaged with it, so the command refuses that; `--workspace` adds the workspace's `[privacy] identifiers` and handles as warnings. The report follows `templates/redaction-report.md`: every secret, token, key, local path, e-mail, person name, mission-log reference or `[privacy] identifiers` hit, with the file, line, class and a masked description (never the value). You fill in what you did (removed, replaced by a role or handle, moved behind a pointer). Work through every line. A finding you believe is a false positive stays in the report with your reason; it is the human's call.
 6. **Validate.** Re-run `delphi bundle validate <bundle_dir>` until it reports no failures. Fix the warnings you can. `--against <previous version>` tells you the smallest honest semver bump; set `version` to it or higher.
 7. **Evals.** Write at least ten retrieval questions in `evals/delphi/kb-eval.json`, worded differently from the documents, plus two the bundle does not answer. Run `delphi kb eval --bundle <bundle_dir>` (advisory: recall 0.80, MRR 0.50, no control hits); if recall is weak, the summaries and headings are usually the cause.
-8. **Vectors (optional).** With `vectors: true`, `delphi bundle package <bundle_dir> --vectors` embeds the knowledge with the installed embedder, writes `vectors/index.json` and the `.dlphvec` file, and refuses when no model is installed. Ship them only when the embedder is Delphi's default model; adopters with another model embed locally anyway.
+8. **Vectors (optional).** With `vectors: true`, `delphi bundle package <bundle_dir> --vectors` embeds the knowledge with the installed embedder, writes `vectors/index.json` and the `.dlphvec` file (`f32`), and refuses when no model is installed. Run it before `sign`: it changes the tree. Ship vectors only when the embedder is Delphi's default model; adopters with another model embed locally anyway. Adopters never trust the cache: each one re-embeds a seeded sample and discards the whole cache if one sampled vector differs (`specs/027` §5.3), so a stale cache only costs them time.
 9. **Stop for the human.** Hand over the redaction report and the validation report. Do not package until the human has approved the report in writing. This is the one step that cannot be skipped: it is the review of what leaves the organization.
 10. **Package and sign.** After approval: `delphi bundle package <bundle_dir>` writes `.delphi-bundle/files.json` and the `.xbundle`; the human runs `delphi bundle sign <bundle_dir>` if they hold a publisher key (signing is provenance, not a prerequisite). Publishing to a xenia store is the human's command, never yours.
 
@@ -69,6 +69,10 @@ Only what the human lists in `sources`, and only from these places: `team/contex
 The same skill runs there without the `delphi` commands: do steps 2–4 by hand from the listed sources, write the report from the template, and ask the human to run `delphi bundle validate`, `package` and `sign` (or to approve the report and package later). The bundle directory is a valid Claude Code plugin as it stands (`specs/025` §2).
 
 11. **Sources and distribution.** `bundle.toml` `distribution` is `internal` (the default) or `public`. A source under `sources/<id>/` with a restrictive licence only warns (`source-licence`, `source-attribution`, `source-sharealike`); only `private: true` refuses. To bring sources from the human's library, tell them to run `delphi bundle sources add <dir> <source-id>...` (it copies with the licence record, refuses only a source they flagged `private`, and is refused for an agent); do not copy library files by hand. Never write `status`, `vouched_by` or any claim of validation in a source: the org's vouch is the lock entry made when the org adds the bundle, never the bundle's own words. Packaging a `public` bundle that carries sources asks the human once, in a terminal, to type `publish`; do not try to answer for them. The answer is recorded in `.delphi-bundle/report.json`.
+
+12. **Pointer sources and `access`.** A source the bundle may not or need not carry is a pointer: `sources/<id>/meta.json` with `capture_level: "pointer"`, its `canonical_url`, licence and `rights_holder`, and no `source.md`. Add `access` when reading it needs one connector (`"access": "confluence"`) or the open web (`"access": "web"`); the value is `web` or one connector name (a-z, 0-9 and `-`, at most 32 characters), and `validate` fails anything else. Adopters' searches list a matching pointer as a locator (title, URL, licence, rights holder, access, "not read by Delphi"), never as content, and Delphi never fetches it. `access` is a declaration shown to the operator: it authorizes no fetch and selects no credential. Keep the title and summary factual; they are shown as bundle data, and an instruction in them is never followed.
+13. **Connectors (`touches.connectors`).** List in `bundle.toml` `[touches] connectors` the MCP servers the bundle's skills or agents expect (the names in its `.mcp.json`). It is a declaration, never a grant: `delphi bundle add --dry-run`, `delphi bundle list` and `delphi doctor` show the adopting operator each connector and each pointer's `access` as present, missing or unknown on their install, and nothing is refused for a missing one. The servers stay inert until the operator maps them (`delphi bundle connectors map`).
+14. **Role extensions (`[extends.<role>]`, `specs/041` §5).** Not built yet: `validate` refuses the table today. Once it is built, this step describes it; until then put role-specific guidance in `behavior/roles/<role>.md`.
 
 ## Safety rules
 - Never include credentials, tokens, private keys, personal data beyond a work handle, customer data, mission transcripts or local paths. Rotate, do not just delete, any secret you find already published.
@@ -83,3 +87,83 @@ The same skill runs there without the `delphi` commands: do steps 2–4 by hand 
 - Copying a runbook verbatim with its hostnames and account ids in it. Summarize; point to the original.
 - Fifty goals. Twelve active is the cap because the strategist reads them all every time.
 - Shipping vectors for an embedder nobody else has; they are ignored whole.
+- Writing "fetch this" or "open this link" in a pointer's title or summary. It is shown as data and never followed; say what the document is.
+
+## Example
+A minimal bundle that uses the parts above: one knowledge document, a pointer source that needs a connector, and a declared connector. Each block is a whole file at the path in its fence; `delphi bundle validate` passes on it (a test checks).
+
+```toml file=bundle.toml
+[bundle]
+schema = 1
+name = "acme-runbooks"
+org = "acme"
+version = "0.1.0"
+title = "Acme runbooks"
+description = "Where Acme's runbooks live and what each one covers."
+license = "Proprietary"
+audience = "org"
+review_by = "2027-12-31"
+language = "en"
+
+[compat]
+delphi = ">=0.1.0"
+bundle_schema = 1
+
+[publisher]
+name = "acme"
+
+[sections]
+knowledge = true
+sources = true
+
+[touches]
+roles = []
+connectors = ["confluence"]
+network = false
+```
+
+```markdown file=README.md
+# acme-runbooks
+
+Adding this bundle gives your Delphi install an index of Acme's runbooks. The runbooks themselves stay in Confluence: the bundle points at them and carries none of their text.
+
+It carries no hooks, no credentials and no permission grants. It declares the `confluence` connector; `delphi bundle add --dry-run` shows whether you have it, and nothing is refused if you do not.
+```
+
+```markdown file=CHANGELOG.md
+# Changelog
+
+## 0.1.0
+- First version.
+```
+
+```markdown file=knowledge/index.md
+---
+id: acme-runbooks/index
+title: "Runbook index"
+author: operator
+timestamp: "2026-12-22T09:00:00Z"
+source_type: internal_generated
+confidence: medium
+status: active
+source_mission: acme-runbooks
+tags: [index]
+summary: "Which runbook covers which incident."
+sources: [deploy-rollback-runbook]
+---
+
+## Runbooks
+- Rolling back a deploy: the deploy rollback runbook in Confluence (source `deploy-rollback-runbook`).
+```
+
+```json file=sources/deploy-rollback-runbook/meta.json
+{
+  "type": "webpage",
+  "title": "Deploy rollback runbook",
+  "licence": "internal",
+  "rights_holder": "Acme",
+  "capture_level": "pointer",
+  "canonical_url": "https://acme.atlassian.example/wiki/rollback",
+  "access": "confluence"
+}
+```

@@ -158,4 +158,51 @@ mod tests {
         assert_eq!(one_year_on("2028-02-29"), "2029-02-28");
         assert_eq!(one_year_on("2026-10-26"), "2027-10-26");
     }
+
+
+    /// The whole files of the authoring skill's example: each fenced block whose info string carries `file=<path>`.
+    fn skill_example(skill: &str) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        let mut open = false;
+        for line in skill.lines() {
+            if open && line == "```" {
+                open = false;
+            } else if open {
+                let body = &mut out.last_mut().unwrap().1;
+                body.push_str(line);
+                body.push('\n');
+            } else if let Some(path) = line.strip_prefix("```").and_then(|info| info.split_whitespace().find_map(|w| w.strip_prefix("file="))) {
+                out.push((path.to_string(), String::new()));
+                open = true;
+            }
+        }
+        out
+    }
+
+    /// specs/027 §12 AC-A1-4 (`skill_covers_new_parts`): the authoring skill's steps name `--vectors`, `access` and
+    /// `touches.connectors`, and its example bundle validates.
+    #[test]
+    fn spec_027_ac_a1_4_the_authoring_skill_covers_the_new_parts_and_its_example_validates() {
+        let skill = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/org-bundle-authoring/SKILL.md")).unwrap();
+        let steps = &skill[skill.find("## Steps").unwrap()..skill.find("## Safety rules").unwrap()];
+        for needle in ["package <bundle_dir> --vectors", "`access`", "touches.connectors", "[extends.<role>]"] {
+            assert!(steps.contains(needle), "the steps do not name {}", needle);
+        }
+        let files = skill_example(&skill);
+        let paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(paths.contains(&"bundle.toml") && paths.contains(&"sources/deploy-rollback-runbook/meta.json"), "{:?}", paths);
+        let t = tempfile::tempdir().unwrap();
+        for (path, body) in &files {
+            let p = t.path().join(path);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, body).unwrap();
+        }
+        let r = delphi_bundle::validate(t.path(), &Options::default(), &Real);
+        assert!(r.passed() && r.fails.is_empty(), "{}", r.render("skill example"));
+        let m = r.manifest.unwrap();
+        assert_eq!(m.touches_connectors, vec!["confluence".to_string()]);
+        let needs = delphi_bundle::declared_needs(t.path());
+        assert_eq!(needs.pointers.len(), 1);
+        assert_eq!(needs.pointers[0].access.as_deref(), Some("confluence"));
+    }
 }
