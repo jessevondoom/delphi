@@ -312,7 +312,7 @@
       "level": 2,
       "line": 594,
       "number": "14",
-      "title": "Amendment 151-A6 (approved 2026-12-23): the app follows the prototype, and the title bar and switcher first"
+      "title": "Amendment 151-A6 (draft, 2026-12-23): the app follows the prototype, and the title bar and switcher first"
     },
     {
       "level": 3,
@@ -334,67 +334,67 @@
     },
     {
       "level": 3,
-      "line": 642,
+      "line": 643,
       "number": "14.4",
       "title": "The conformance ledger"
     },
     {
       "level": 3,
-      "line": 650,
+      "line": 651,
       "number": "14.5",
       "title": "The title bar"
     },
     {
       "level": 3,
-      "line": 656,
+      "line": 657,
       "number": "14.6",
       "title": "The switcher: projects, not processes"
     },
     {
       "level": 3,
-      "line": 674,
+      "line": 682,
       "number": "14.7",
       "title": "One set of permissions"
     },
     {
       "level": 3,
-      "line": 697,
+      "line": 705,
       "number": "14.8",
       "title": "Chat, the least that is owed"
     },
     {
       "level": 3,
-      "line": 706,
+      "line": 714,
       "number": "14.9",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 719,
+      "line": 727,
       "number": "14.10",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 732,
+      "line": 740,
       "number": "14.11",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 745,
+      "line": 753,
       "number": "14.12",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 751,
+      "line": 759,
       "number": "14.13",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 757,
+      "line": 765,
       "number": "14.14",
       "title": "Red-team read (2026-12-23)"
     }
@@ -402,7 +402,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "d93bb68ef5d2c0ffcafae8811a932e825fbe91117ec067afab2538a1cde61936"
+    "sha256": "04f71acdae126a817f8e935d014e20165d2d56f6ca021bca2b04237d7cbfe6fa"
   },
   "source_status_at_hash": {
     "line": {
@@ -415,7 +415,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "d93bb68ef5d2c0ffcafae8811a932e825fbe91117ec067afab2538a1cde61936",
+    "sha256": "04f71acdae126a817f8e935d014e20165d2d56f6ca021bca2b04237d7cbfe6fa",
     "word": "approved"
   },
   "spec": {
@@ -430,10 +430,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1581,
+      "end": 1428,
       "end_line": 19,
       "line": 19,
-      "start": 1295
+      "start": 1142
     },
     "text": "Define the target information architecture, window chrome, and 10-panel operator experience for the Tauri + React desktop application (`app/`), advancing the transition begun in `specs/146` where `delphi` opens the desktop app and the legacy `ui/` console is retired once parity closes."
   }

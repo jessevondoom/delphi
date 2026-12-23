@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at f75ab5b53, \"yes, approve 151-A6 and [the amendment of specs/137 in PR #1432] as written\")"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -591,13 +591,13 @@ Other text boxes in the app (notes, card answers, the Council question) keep the
 
 **Review.** Waived by the operator in the approval, verbatim: "yes approve 151-A5 and waive review" (2026-12-15). One slice of about 1 hour with no authority change.
 
-## 14. Amendment 151-A6 (approved 2026-12-23): the app follows the prototype, and the title bar and switcher first
+## 14. Amendment 151-A6 (draft, 2026-12-23): the app follows the prototype, and the title bar and switcher first
 
-**Status: approved** by the operator on 2026-12-23 (PR #1429, at `f75ab5b53`), in their words: "yes, approve 151-A6 and [the amendment of specs/137 in PR #1432] as written". They answered a question that asked for approval as written, accepting the outside reads as the required review. `reviewed_by`: none; the reads are in §14.14.
+**Status: draft, awaiting the operator.** The approval of 2026-12-23 (PR #1429, at `f75ab5b53`: "yes, approve 151-A6 and [the amendment of specs/137 in PR #1432] as written") covered an earlier text, in which the switcher had one line for each workspace. The operator then corrected it, verbatim: "the switcher should let you switch between projects — and if those projects are under multiple workspaces who cares? the user should see a list of projects, pick one, and that's the context. no chat shenanigans needed". What changed since: §14.6, exceptions 5 and 8 of §14.3, one phrase of §14.2 rule 2, S13, AC-A6-4 and AC-A6-5. `reviewed_by`: none; the reads are in §14.14.
 
 **The operator's words (2026-12-23, verbatim):** "we're still not using the local prototype as source of truth, or if we are we're not following it closely"; "i also want to register my preference for getting it right rather than moving faster"; and, to the four rules of §14.2, "yes those four rules and at a minimum we need to fix the chat scrolling and banner cutoff issues as well". On the switcher and permissions: "i don't think an operator will think about app permissions as tied to a specific project or thread, so the simple switcher is far better. if we're spawning multiple daemons (and i question that) then it should be invisible to the operator in the app or in the host".
 
-**Amends:** §1 (the reference), `specs/138b` §19.2 (which text governs) and §19.3 item 2 (the title bar), and `specs/136` §3.6 items 1, 2 and 5 (what the switcher's list draws), `specs/138a` §2.6 items 1 and 4 (where a workspace is started from), and `specs/120` §4's `delphi app grant` (its name may be left out). It adds no grant, method or card, and gives no key anything it does not hold.
+**Amends:** §1 (the reference), `specs/138b` §19.2 (which text governs) and §19.3 item 2 (the title bar), `specs/136` §3.4 item 1 (the app also reads each workspace's project registry) and §3.6 items 1, 2 and 5 (what the switcher's list draws), `specs/130` §3.2 (what the app opens at start), `specs/138a` §2.6 items 1 and 4 (where a workspace is started from), and `specs/120` §4's `delphi app grant` (its name may be left out). It adds no grant, method or card, and gives no key anything it does not hold.
 
 ### 14.1 What went wrong
 
@@ -618,7 +618,7 @@ An investigation on 2026-12-23 counted 18 prompts typed by the operator since 20
    - An agent's comparison keeps its pictures of the installed app, light and dark, for the operator to look at, and writes each one's SHA-256 in the ledger. The pictures hold real work and are never committed. That agent is of another model family than the builder. An agent that cannot open the app cannot compare it; the operator then does.
    - Until then the slice's record says `built`, never `done` or `conformant`.
 2. **The prototype wins.** For how a screen looks and is arranged, the prototype governs over the text of `specs/111`, `specs/130`, `specs/136`, `specs/138a`, `specs/138b` and §1 to §12 of this spec, unless §14.3 lists the exception. This reverses `specs/138b` §19.2's "Where v2 and this text differ, this text governs".
-   - `GOVERNANCE.md`, and every safety and accessibility rule of a spec, win over the prototype even where it draws them differently. This includes grants, guards, nonces, what is drawn inert, how text from outside is shown, the whole diff and contents of a card, refusals, keyboard and input-method behaviour, contrast, focus rings, reduce motion, the workspace and expiry on a card, marks for what is not validated or provisional, screen-reader names and announcements, and states told by more than a colour.
+   - `GOVERNANCE.md`, and every safety and accessibility rule of a spec, win over the prototype even where it draws them differently. This includes grants, guards, nonces, what is drawn inert, how text from outside is shown, the whole diff and contents of a card, refusals, keyboard and input-method behaviour, contrast, focus rings, reduce motion, the project (with none, the workspace) and expiry on a card, marks for what is not validated or provisional, screen-reader names and announcements, and states told by more than a colour.
    - §13 and §14 of this spec win over it too.
    - The prototype's names, counts and other sample data are illustration.
    - Where they disagree on what something does, and nothing above settles it, the builder stops and asks. It does not choose.
@@ -635,9 +635,10 @@ Only these. A new one needs the operator's words and a row here.
 | 2 | Quarantine | nothing | the operator, 2026-12-14 |
 | 3 | an Allow card for merges, gate paths included | gate-path merges stay at a terminal | `GOVERNANCE.md` §5.7 |
 | 4 | a tab set that is the prototype's own demo navigation | not drawn | the operator, 2026-12-15 |
-| 5 | an amber dot alone for a workspace that needs you | the dot and the number waiting | a state is never told by a colour alone |
+| 5 | an amber dot alone for a project that needs you | the dot and the number waiting | a state is never told by a colour alone |
 | 6 | "Daemon connection", a daemon version and a pairing id in the connection's popover | "Connection": the status, Delphi's version and the project (§14.6) | the operator, 2026-12-23: daemons are invisible |
 | 7 | a role's sample tasks, costs and dates | the daemon's own values, or "not known" | sample data |
+| 8 | a project's name alone | the name, and the parent folder's name when two projects share a name | proposed: two equal lines could not be told apart |
 
 ### 14.4 The conformance ledger
 
@@ -655,20 +656,27 @@ Only these. A new one needs the operator's words and a row here.
 
 ### 14.6 The switcher: projects, not processes
 
-An operator picks a project. That Delphi runs a process for each is not theirs to know or manage: hiding that is Delphi's own job, "not unlike a browser manages tabs" (the operator, 2026-12-23). The draft amendment of `specs/137` in pull request #1432 holds the principle.
+An operator picks a project, and that is the context. Which workspace holds it and which process serves it are not theirs to know or manage: hiding that is Delphi's own job, "not unlike a browser manages tabs" (the operator, 2026-12-23). The draft amendment of `specs/137` in pull request #1432 holds the principle.
 
-1. **The menu** is the prototype's: one line for each workspace of the home, with its dot, its name and its shortcut (⌘1 to ⌘9; Ctrl elsewhere). It lists every workspace, running or not. The attached one is named "current" to a screen reader. Beside the name there may be the number waiting, "stopped unexpectedly" or "not paired", and nothing else: no button, command, path or "paired as".
-2. **Picking one opens it.** When its daemon runs, the window attaches. When none runs, the app starts it and then attaches, by the same start, in the same process-start site, as `specs/138a` §2.6 items 2, 3 and 5 allow today. Only picking that project's line (a click, Enter, Space or its shortcut), or pressing Try again or Open for it, starts it. Opening the app, restoring its window, reconnecting, a timer, a summary, a link, or listing and hovering never do.
+1. **The menu** is the prototype's: one flat list with a line for each registered project of the home, whatever workspace holds it, running or not. A line has its dot, its name and its shortcut (⌘1 to ⌘9; Ctrl elsewhere). There is no workspace name, group or heading. The picked one is named "current" to a screen reader. Beside the name there may be the number waiting, "stopped unexpectedly", "not paired" or "folder not found", and nothing else: no button, command, path or "paired as".
+   - **Where it comes from.** The app's own process reads each workspace's registry, `local/projects.json`, under `<home>/workspaces/`: id, name and folder. No daemon has to run, and no grant is needed. It reads only a regular file of the operator's own, at most 1 MiB, and draws names inert, at most 80 characters. A registry that cannot be read gives one line, the workspace's name with "can't be read".
+   - **A workspace with no project** is one line, under its own name (`specs/138b` OD-A10-2).
+   - **Two with one name** also show the parent folder's name; when that is the same too, the workspace folder's name.
+   - **The number** is the project's own (`specs/138b` §21.2 item 5).
+2. **Picking one opens it, and nothing else chooses a project.** When the daemon of its workspace runs, the window attaches and opens the project (`specs/138b` §21.2 item 2). A project of the same workspace opens with no new start. One whose folder is not found starts nothing, and says so. When none runs, the app starts it and then attaches, by the same start, in the same process-start site, as `specs/138a` §2.6 items 2, 3 and 5 allow today. Only picking that project's line (a click, Enter, Space or its shortcut), or pressing Try again or Open for it, starts it. Opening the app, restoring its window, reconnecting, a timer, a summary, a link, or listing and hovering never do.
    - While it starts, the title bar says "Opening <name>…". The view of the last project is not drawn under the new name.
    - A start that fails says "<name> couldn't be opened", with Try again, and the starter's own message behind Details. The window goes back to the project it was on, or stays on the start screen when there was none.
    - Picking another project while one opens drops the first: its start may finish or fail, and neither changes the window nor moves the focus.
    - A home with no paired key for this app keeps `specs/138a` §2.6 item 5's limit: the line says to pair, and starts nothing.
-3. **Order** is by name and does not change when a summary arrives. A workspace that needs you keeps its place and shows exception 5. This amends `specs/136` §3.6 item 1's "sorts first".
+3. **Order** is by name and does not change when a summary arrives. A project that needs you keeps its place and shows exception 5. This amends `specs/136` §3.6 item 1's "sorts first".
 4. **The dot:** green for the attached one, amber for one that needs you (the attached one included, which stays named "current"), hollow for the rest. One that is not running looks like one that is idle, because the operator does the same thing with either.
    - **A crash is not hidden.** One whose process ended without being stopped (its presence file is still there and nobody answers, `specs/130` §3.1 item 3) has an amber dot and the words "stopped unexpectedly". Picking it opens it again.
 5. **Stop workspace, Stop on another workspace, Start, its command and Copy leave the app.** `delphi daemon stop` and `delphi daemon start` stay at a terminal. Stop and Stop all for tasks stay in Chat: they stop work, not a process.
-6. **Words.** The title bar, the menu, the popover, the start screen, Settings and every failure message say "Delphi" or the project's name, never "daemon", "launchd", "socket" or a key's name. Lost contact reads "Reconnecting to Delphi…"; the technical message is behind Details. When the attached project was stopped at a terminal it reads "<name> was stopped", and when it crashed "<name> stopped unexpectedly", each with Open, and the window does not go on reconnecting. The restart banner says "Delphi restarted". The one place a key's name shows outside Details is inside the command of §14.7 item 3.
-7. **The start screen** (`specs/130` §4), drawn when nothing is attached, is the same list in the page.
+6. **Words.** The title bar, the menu, the popover, the start screen, Settings and every failure message say "Delphi" or the project's name, never "daemon", "launchd", "socket" or a key's name. The title bar, the menu, the popover and the start screen do not say "workspace" either. Lost contact reads "Reconnecting to Delphi…"; the technical message is behind Details. When the attached project was stopped at a terminal it reads "<name> was stopped", and when it crashed "<name> stopped unexpectedly", each with Open, and the window does not go on reconnecting. The restart banner says "Delphi restarted". The one place a key's name shows outside Details is inside the command of §14.7 item 3.
+7. **The start screen** (`specs/130` §4), drawn when no project is open, is the same list in the page.
+   - The app remembers the last pick in its own folder of the Delphi home, as the project's id and its workspace. When the app opens and that project's daemon runs, the project opens. When it does not run, the start screen has the focus on that line, so Enter opens it.
+   - If the picked project was removed or its folder is not found, the start screen says so. No other project is opened in its place, also when only one is left.
+   - `DELPHI_WORKSPACE` only narrows the list to that workspace.
 8. **Keyboard:** the button is focusable, Enter or Space opens, the arrows move, Enter or Space picks, Escape closes and gives the focus back. Lines past the ninth show no shortcut. "Opening…" is announced as a status, a failure as an alert with the focus on Try again.
 
 ### 14.7 One set of permissions
@@ -710,7 +718,7 @@ The rest of Chat (the composer's single box, the dark Send, where Stop all sits)
 | S11 | the ledger, its hash test, the check's wording | `specs/assets/151-app-control-evolution/conformance.md`, `app/test/conformance.test.ts`, `app/dev/visual-check.mjs` | approval |
 | S10d | §14.8's two faults | `app/src/stick.ts`, `app/src/screens/Activity.tsx`, `Restart.tsx`, `app/dev/chat-check.mjs`, their tests | nothing here: they are faults against approved text, the banner against `specs/138b` AC-18 and §17.1 item 4, the thread against its §19.2 reference, which opens at the newest message |
 | S12 | the title bar, and its checks | `app/dev/visual-check.mjs`, `app/src/components/Chrome.tsx` or where the mark is drawn, `app/src/theme.css`, `app/test/chrome.test.tsx`, `app/test/drag-region.test.ts` | S11 |
-| S13 | the switcher, the popover's and banner's words, the start screen, and its checks | `app/dev/visual-check.mjs`, `app/src/screens/Restart.tsx`, `app/src/screens/Workspaces.tsx`, `Start.tsx`, `App.tsx`, `components/Conn.tsx`, `app/src/workspaces.ts`, `theme.css`, their tests | S12 done by rule 1 |
+| S13 | the switcher's list of projects, the remembered pick, the popover's and banner's words, the start screen, and its checks | `app/src-tauri/src/locate.rs`, `lib.rs`, `bridge.rs`, `app/dev/visual-check.mjs`, `app/src/screens/Restart.tsx`, `app/src/screens/Workspaces.tsx`, `Start.tsx`, `App.tsx`, `components/Conn.tsx`, `app/src/workspaces.ts`, `theme.css`, their tests | S12 done by rule 1; `specs/138b` A10-S1 to A10-S3 |
 | S13b | one set of permissions | `crates/delphi/src/app_cmd.rs`, generated `docs/reference/`, `app/src/screens/Settings.tsx`, their tests | S11 |
 | S14 | Chat's remaining rows | set by the ledger's rows after S13 | S13 done by rule 1 |
 
@@ -721,8 +729,8 @@ Each slice also updates its rows in `conformance.md`. AC-A6-6's reading of Setti
 - **AC-A6-1 (rule 3).** Changing one byte of the prototype fails `conformance.test.ts` with a message that names the ledger and this spec; so does updating only one of the two hashes.
 - **AC-A6-2 (the check).** `visual-check.mjs` prints no "conformant", and its new checks of §14.5 and §14.6, read from the drawn page in a real browser, pass.
 - **AC-A6-3 (title bar).** The bar draws the lockup in light and dark with the shapes and colours of the prototype's two images, has the accessible name "DELPHI", and holds none of the six dots.
-- **AC-A6-4 (menu).** With two running workspaces, one of them needing you, and one with no daemon: the menu has exactly three lines, in name order before and after the summary; the waiting one shows its number; no line holds a control other than itself, or a command, a path or the word "daemon".
-- **AC-A6-5 (opening).** Picking the one with no daemon calls the present start once with that workspace's selector, then attaches. A failed start shows item 2's words and leaves the window on the project it was on. Opening the app, a lost connection, a summary, opening the menu and hovering start nothing. With no paired key nothing is started. Picking B while A opens leaves the window on B when A is ready. If A then fails, B keeps the window and the focus. A stale presence file shows "stopped unexpectedly". An attached project that is stopped, and one that crashes, each stop the reconnecting and offer Open.
+- **AC-A6-4 (menu).** With a running workspace that holds two projects, one of them needing you, a workspace with one project and no daemon, and a workspace with no project: the menu has exactly four lines, in name order before and after the summary. Only the waiting project shows a number. No line holds a control other than itself, or a command, a path or the words "daemon" or "workspace". Two projects with one name can be told apart. A project registered while the app is open is there the next time the menu opens.
+- **AC-A6-5 (opening).** Picking a project with no daemon calls the present start once with its workspace's selector, then attaches and opens that project. Picking another project of the attached workspace starts nothing and opens it. The last pick opens again when its daemon runs; one that was removed gives the start screen, and nothing else opens. A failed start shows item 2's words and leaves the window on the project it was on. Opening the app, a lost connection, a summary, opening the menu and hovering start nothing. With no paired key nothing is started. Picking B while A opens leaves the window on B when A is ready. If A then fails, B keeps the window and the focus. A stale presence file shows "stopped unexpectedly". An attached project that is stopped, and one that crashes, each stop the reconnecting and offer Open.
 - **AC-A6-6 (words).** A test reads the text the title bar, the menu, the popover, the start screen, the restart banner, Settings and their failure messages can draw, outside Details and that one command, and finds none of item 6's words.
 - **AC-A6-7 (keys).** §14.6 item 8, mounted.
 - **AC-A6-8 (permissions).** With one key, `delphi app grant review` changes that key and names it; `delphi app grant ratify` is refused and prints the form with the name; with two, it changes neither and lists both; an unknown grant is refused as today. Settings draws the same list on two workspaces of one home. No request from the app socket changes a grant.
@@ -731,7 +739,7 @@ Each slice also updates its rows in `conformance.md`. AC-A6-6's reading of Setti
 
 ### 14.11 Decisions for the operator
 
-**Answered by the operator, 2026-12-23, verbatim:** "1. yes i'm okay with this approach. 2. yes hide it in the host by default. don't ask. no one expects it to work like a daemon per project though i know why we built it that way. 3. yes." Point 1 is OD-11 (a), point 2 is OD-12 (a) without its question, point 3 is OD-10 (a). These words answer the decisions. The approval of this section came later the same day (its Status line).
+**Answered by the operator, 2026-12-23, verbatim:** "1. yes i'm okay with this approach. 2. yes hide it in the host by default. don't ask. no one expects it to work like a daemon per project though i know why we built it that way. 3. yes." Point 1 is OD-11 (a), point 2 is OD-12 (a) without its question, point 3 is OD-10 (a). These words answer the decisions, not the approval of this section (its Status line). Where OD-11 and OD-12 say one process for each project, the code has one for each workspace, and a workspace may hold several projects. The answers stand: the operator sees neither.
 
 - **OD-10: may an app release ship with `owed` rows?** (a) Yes, with the rows listed in the release's notes (recommended, or the brand rows would block every release). (b) No, unless the operator accepts each by name.
 - **OD-11: one process for each project, or one for all?** (a) Keep one for each, hidden (recommended for now). It is what keeps a fault, a lock and an open card inside one project, and the operator chose it on 2026-11-21 (Q1, Q2). (b) One process for the whole home. It would be a rewrite of the daemon's core, and it changes nothing the operator sees once §14.6 is built. Look again with a measured reason, such as memory use with many projects.
@@ -769,7 +777,7 @@ One cross-family read (`gemini-4-carbon-medium`, `red-team` seat, t_0002) of com
 | P2: shortcuts past nine, announcements, Space | §14.6 item 8 |
 | Its unsure point: many idle projects may each hold memory | not measured (OD-11) |
 
-**The second read** (same model and seat, t_0003, commit `d303e0308`): four P0, three P1, verdict "changes", with the same note on eligibility. The text was revised after it and has not been read a third time.
+**The second read** (same model and seat, t_0003, commit `d303e0308`): four P0, three P1, verdict "changes", with the same note on eligibility. The text was revised after it and has not been read a third time. **The list of projects (§14.6) came later still, and no outside reader has read it.**
 
 | Finding | Answer |
 | :-- | :-- |
