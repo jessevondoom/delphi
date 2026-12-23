@@ -1,6 +1,6 @@
 //! `specs/027` §12 item 3: the connector report of `bundle add` (and `--dry-run`), `bundle list` and `doctor` is the operator's.
 //! Through the real binary: inside an agent seat (`DELPHI_SEAT`, `DELPHI_BRIDGE_SOCKET`, `DELPHI_BRIDGE_TOKEN`) the output,
-//! normalised only by replacing the home's path, is the same on an install that has the connector the bundle declares and on
+//! stdout and stderr each normalised only by replacing the home's path, are the same on an install that has the connector the bundle declares and on
 //! one that has not; every command succeeds and `add` installs the bundle. At a terminal the operator sees `present` and
 //! `missing`.
 
@@ -18,9 +18,28 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
+/// What one run printed, stdout and stderr kept apart and each normalised (the home's path replaced), so that two homes compare
+/// stream by stream: a line that moved from one stream to the other is a difference.
+#[derive(Debug, PartialEq, Eq)]
+struct Printed {
+    stdout: String,
+    stderr: String,
+}
+
+impl Printed {
+    /// Does either stream hold `s`?
+    fn contains(&self, s: &str) -> bool {
+        self.stdout.contains(s) || self.stderr.contains(s)
+    }
+
+    fn lines(&self) -> impl Iterator<Item = &str> {
+        self.stdout.lines().chain(self.stderr.lines())
+    }
+}
+
 /// Run `delphi <args> --home <home> --workspace w`, inside a seat (`seat` names the marker) or not. Asserts it succeeded and
-/// returns stdout and stderr normalised: the home's path replaced, so that two homes compare.
-fn delphi(home: &Path, args: &[&str], seat: Option<&str>) -> String {
+/// returns stdout and stderr, each normalised.
+fn delphi(home: &Path, args: &[&str], seat: Option<&str>) -> Printed {
     let mut c = Command::new(DELPHI);
     c.args(args).arg("--home").arg(home).args(["--workspace", "w"]).stdin(Stdio::null()).env_remove("DELPHI_HOME").env_remove("DELPHI_WORKSPACE");
     for v in SEAT_VARS {
@@ -31,7 +50,8 @@ fn delphi(home: &Path, args: &[&str], seat: Option<&str>) -> String {
     }
     let o = c.output().unwrap();
     assert!(o.status.success(), "delphi {:?} (seat {:?}) exited {:?}: {}{}", args, seat, o.status.code(), String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).replace(&home.display().to_string(), "<HOME>")
+    let norm = |b: &[u8]| String::from_utf8_lossy(b).replace(&home.display().to_string(), "<HOME>");
+    Printed { stdout: norm(&o.stdout), stderr: norm(&o.stderr) }
 }
 
 fn home_with_workspace(root: &Path, name: &str, connector: bool) -> PathBuf {
@@ -53,7 +73,7 @@ fn installed(home: &Path) -> bool {
 }
 
 /// The lines of the doctor's check 12 (`12 bundles`, `12c bundle connectors`).
-fn check_12(doctor: &str) -> Vec<String> {
+fn check_12(doctor: &Printed) -> Vec<String> {
     doctor.lines().filter(|l| l.contains("] 12 ") || l.contains("] 12c ")).map(String::from).collect()
 }
 
@@ -76,15 +96,15 @@ fn spec_027_ac_a1_3_inside_an_agent_seat_add_list_and_doctor_print_the_same_norm
         let (dw, dn) = (dry(&with), dry(&without));
         assert_eq!(dw, dn, "{seat}: add --dry-run, normalised");
         assert!(!installed(&with) && !installed(&without), "{seat}: a dry run installs nothing");
-        assert!(dw.contains("connector report: shown to the operator only") && !dw.contains("slack: "), "{seat}: {dw}");
+        assert!(dw.contains("connector report: shown to the operator only") && !dw.contains("slack: "), "{seat}: {dw:?}");
         let add = |h: &Path| delphi(h, &["bundle", "add", s], Some(seat));
         assert_eq!(add(&with), add(&without), "{seat}: add, normalised");
         assert!(installed(&with) && installed(&without), "{seat}: add installed the bundle on both homes");
         let list = |h: &Path| delphi(h, &["bundle", "list"], Some(seat));
         let (lw, ln) = (list(&with), list(&without));
         assert_eq!(lw, ln, "{seat}: list, normalised");
-        assert!(lw.contains("acme/acme-platform"), "{seat}: {lw}");
-        assert!(lw.contains("connector report: shown to the operator only"), "{seat}: {lw}");
+        assert!(lw.contains("acme/acme-platform"), "{seat}: {lw:?}");
+        assert!(lw.contains("connector report: shown to the operator only"), "{seat}: {lw:?}");
         // The doctor's whole output cannot be identical: its checks 3 (taint-audit) and 7b (connectors), which predate this
         // report, read config.toml itself, and the host socket's name is derived from the home. Its bundle check is identical.
         let doctor = |h: &Path| check_12(&delphi(h, &["doctor"], Some(seat)));

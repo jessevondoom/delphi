@@ -148,7 +148,8 @@ impl Tally {
 pub fn reads_of_search(out: &Value) -> Vec<(String, String, String)> {
     let mut reads = Vec::new();
     // A Council record (`specs/123` §15 item 2) carries no `checked` or `author`: it counts as a draft by a third party, the most cautious.
-    for g in ["core", "release", "findings", "noted", "kept", "project_results", "project_research", "third_party", "council_records"] {
+    // A locator (`specs/027` §12 item 2) carries no text, but what the bundle wrote of it was shown: it counts as third-party, not checked.
+    for g in ["core", "release", "findings", "noted", "kept", "project_results", "project_research", "third_party", "council_records", "locators"] {
         for r in out[g].as_array().into_iter().flatten() {
             let id = r["pointer"].as_str().or_else(|| r["path"].as_str()).unwrap_or("").to_string();
             reads.push((format!("{g}:{id}"), r["checked"].as_str().unwrap_or("draft").to_string(), r["author"].as_str().unwrap_or("third_party").to_string()));
