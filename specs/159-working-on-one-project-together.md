@@ -13,7 +13,7 @@ tags: [collaboration, projects, bundles, onboarding, host-tools, 0.7.8]
 
 # Spec 159: Working on one project together
 
-> **Release:** `0.7.8`. **Author:** `architect`. **Status:** draft, a proposal and not permission to build. Its cross-family red-team read is recorded in §11. It needs the operator's approval.
+> **Release:** `0.7.8`. **Author:** `architect`. **Status:** draft, a proposal and not permission to build. Its two cross-family red-team reads are recorded in §11. It needs the operator's approval.
 
 ## 1. Scope
 
@@ -59,12 +59,16 @@ Checked by reading the files on 2026-12-23, unless marked **unverified**. Each s
 13. An unsigned bundle has no publisher to continue, so `update` refuses a later version and `add` accepts it (`bundle_add.rs:324-328`; `specs/024` §2.3). A re-add keeps the order and the skill-role narrowing, and resets a one-off trust raise (`bundle_add.rs:461-475`). `apply` can already be bound to one expected hash.
 14. A remote claim is renewed when `by` matches, and released on the same test (`crates/delphi/src/claim_refs.rs:323`, `380`). `by` defaults to the branch name (`:355`). `machine` is stored but not compared.
 15. **Unverified:** the `repo_*` tools of `specs/157` §4 are not built. Nothing here depends on them.
-16. **Unverified:** whether seats of a host-run Council (`specs/123`) call `get_agent` themselves.
+16. Seats of a host-run Council get their brief by calling `get_agent`: `specs/106` §4 item 2 describes seat files that way. **Unverified** in the generated files.
 17. **A git worktree is held as a copy.** Any other folder with the same marker is a `Copy` when the registered root is live (`scope.rs:241-244`), and the text has no exception for worktrees. A committed marker is in every worktree, inside the project folder or beside it. Delphi's own build worktrees are not affected: they are inside the Delphi home, where the walk does not run (`scope.rs:169-172`).
 18. `git_facts` in `crates/delphi/src/slice_claims.rs:102-146` reads a checkout's top folder and common git directory from files, with no git process.
-19. The undo of a failed registration removes a marker it believes it created (`home.rs:261-280`). In a clone, that would delete a committed file.
+19. The undo of a failed registration removes the marker when that call made the record (`home.rs:261-280`). Today such a call always wrote the marker too. A join makes a record for a marker it did not write, so the same undo would delete a committed file.
 20. A daemon reads its project list at start (`crates/delphi-engine/src/boot.rs:31-47`), so building in a project joined later needs a restart. **Unverified:** whether a configuration reload also refreshes the list.
-21. `crates/delphi-engine/src/worktree.rs:42-88` already starts git with fixed settings, a cleared environment and no user configuration.
+21. `crates/delphi-engine/src/worktree.rs:42-88` already starts git with fixed settings, a cleared environment and no user configuration. It has no time limit.
+22. `specs_status` reports any project spec with `status: approved` as `buildable`, from the file alone (`mcp_project.rs:404-409`). No daemon check stands behind it (`context/invariant-enforcement.md`, row "No Spec, No Build").
+23. An added bundle's rules, guidance and skills load for the whole workspace, not for one project (`bundle_load.rs:65`, `90`, `141`).
+24. `bundle add` already refuses links, text that is not UTF-8, and control characters, NUL included (`crates/delphi-bundle/src/tree.rs:162-179`, `213-247`).
+25. The coding tool's Delphi server holds the workspace it was started with (`mcp_host.rs:1074-1110`). **Unverified:** how it picks that workspace at start.
 
 ## 3. What this amends
 
@@ -88,20 +92,20 @@ Checked by reading the files on 2026-12-23, unless marked **unverified**. Each s
 
 `delphi project join [path]` joins a clone under the project's own id.
 
-1. **Worktrees first.** A folder with the project's marker is not a copy when it and the registered root are checkouts of one repository. That means: the same common git directory, the marker at the same place inside each checkout, and the repository's own worktree records pointing back to the folder. This is read from files, with no git process.
+1. **Worktrees first.** A folder with the project's marker is not a copy when it and the registered root are checkouts of one repository. That means: both have the same common git directory; each is that repository's main checkout or is listed in its worktree records; and the folder has the same place inside its checkout as the root has inside its own. Paths are resolved before they are compared. This is read from files, with no git process. Whether the root holds a marker at that moment does not matter.
    - Such a folder then works as it does today with no marker in git. Inside the project's root it is the project. Elsewhere it is an unregistered folder. The marker still selects nothing (R1).
-   - The rule is checked before rows 5 and 7, so it also holds while the root has a branch without the marker checked out.
+   - The rule is checked before rows 5 and 7.
    - Anything that cannot be read stays held, as today.
 2. **Conditions to join**, all checked before anything is written: the folder is the top of a git checkout; its marker is well formed (read by `project_marker.rs`); the id is in no registry of this Delphi home; the folder is not held; it is inside the bounds of `specs/058` §23.2 R9. A linked worktree of a repository not joined yet is refused, and the message names the main checkout.
-3. **One question, at a terminal:** `Join this shared project? Folder: <path>. Shared from: <origin address>. Workspace: <name>. [y/N]`. The address has its credentials removed, or reads `no origin remote`. A session without a terminal, or a seat (`DELPHI_SEAT=1`), is refused with the command to run. There is no `--yes`.
+3. **One question, at a terminal:** `Join this shared project? Folder: <path>. Shared from: <origin address>. Workspace: <name>. [y/N]`. The address is shown without anything before an `@` in its host part and without a query, or reads `no origin remote`. A session without a terminal, or a seat (`DELPHI_SEAT=1`), is refused with the command to run. There is no `--yes`.
 4. **The workspace.** The one named by `--workspace` or `DELPHI_WORKSPACE`; else the only one; else, with several, the person picks from a list that shows the projects each holds. With none, `default` is made after the yes. Joining never makes a workspace for one repository, because that one would have no model access and no bundles (premise 2).
 5. **On yes**, both registries are written by `register_and_list` under the existing locks, with every condition checked again. Joining never writes, changes or deletes the marker, also when a failed write is undone (premise 19).
-6. **One route in.** `project register` and `project init` in a joinable folder ask the same question. With `--yes`, or with no terminal, they are refused and name `delphi project join`. A refused `register` leaves no new workspace.
+6. **One route in.** `project register` and `project init` in a joinable folder ask the same question. With `--yes`, or with no terminal, they are refused and name `delphi project join`. `register` checks the marker before it picks a workspace. When it refuses a folder, joinable or not, it leaves no new workspace, and a marker that was already there stays.
 7. **A second full clone** stays held. Its message says: `This is a second copy of <name>, registered at <path>. Work there, or run delphi project clone to make this a separate project. That changes the committed .delphi-project file: do not push it to the shared project.`
    - **A fork** joins under the original id when it is the only copy on the machine. Ids matter only inside one home. When both are on one machine, `project clone` gives the fork its own id.
-8. **What it prints next**, in this order: that the project is joined; that a running Delphi must be restarted before it builds in this project; the exact `delphi bundle add <folder>` command for each committed `bundle.toml`, at most five; how to connect the coding tool if it is not connected; and the project's name as the app shows it.
-   - A command is printed only for a folder whose path uses `A-Z a-z 0-9 . _ / -` with no part starting with `-`. Others are counted: `2 more bundles have folder names Delphi will not print as a command.`
-9. **In the coding tool**, a joinable folder is reported in fixed words: `This folder is a shared Delphi project that is not joined on this machine. Ask the operator to run delphi project join.` No text from the marker or the repository is included. This replaces the wrong `project init` advice.
+8. **What it prints next**, in this order: that the project is joined; that a running Delphi must be restarted before it builds in this project, and that a coding-tool session already open in this folder must be started again; the `delphi bundle add '<full path>'` command for each folder that holds a `bundle.toml`, at most five, with the sentence `An added bundle applies to every project in workspace <name>.`; how to connect the coding tool if it is not connected; and the project's name as the app shows it.
+   - The full path makes the command work from any folder. The search follows no links. A command is printed only when the part of the path inside the project uses `A-Z a-z 0-9 . _ / -` with no part starting with `-`, and the rest holds no `'` or control character. Others are counted: `2 more bundles have folder names Delphi will not print as a command.`
+9. **In the coding tool**, a joinable folder is reported in fixed words: `This folder is a shared Delphi project that is not joined on this machine. Ask the operator to run delphi project join, then start a new session here.` No text from the marker or the repository is included. This replaces the wrong `project init` advice. A session that was open before the join keeps saying this and works as in an unregistered folder until it is started again.
 10. **Where joining ends.** S1 makes the coding tool work in the joined project, by its folder, in the workspace that was picked. The app does so through the companion amendment to `specs/138b` that gives work in the app a project. This spec depends on it and does not build it. Until it is on `main`, the guide says that work started in the app has no project.
 
 **R1 holds.** A marker never joins, selects or activates anything. The operator's answer does.
@@ -113,31 +117,31 @@ Checked by reading the files on 2026-12-23, unless marked **unverified**. Each s
 1. **`list_skills`** also lists the skills of added, active bundles, each as `bundle:<org>/<bundle>/<skill>`, with its description, version, provenance and roles.
    - The prefix means a bundle skill can never replace a release skill of the same name.
    - The rules of `bundle_load::skills` decide what is listed: operator narrowing, team shadowing, higher order wins. A skill narrowed to no role is not listed.
-2. **`get_skill`** takes that name and serves the body after the same verified read and no-relaxation check, with one provenance line. The existing size limit and `section` argument apply. Scripts are never served.
+2. **`get_skill`** takes that name and serves the body after the same verified read and no-relaxation check, with one provenance line. It serves only a skill that `list_skills` lists, by the same rules; a narrowed, shadowed or inactive one is `unknown skill`. The existing size limit and `section` argument apply. Scripts are never served.
 3. **Goals.** For a role whose manifest lists `org-context`, `get_agent` ends with the slice from `org_context::build`, for the active project only. Goals come from added bundles, never from a folder that was not added.
    - It keeps its own 4 KiB cap and its fixed sentence that it informs and authorizes nothing. It is fenced as data.
    - It is outside the pack: it does not count toward the pack's size limits and does not change `pack_hash`.
-   - An `unchanged` answer carries it only when it changed since this server last sent it for that role.
-   - It is added in the tool's answer, not in `Packs::pack_for`, so prompts built from packs do not change. `get_agent` takes `goals: false`, and the Council and Panel skill tells Round 1 seats to pass it.
+   - An `unchanged` answer carries it too. One server serves several workers, so it cannot know which of them has the goals.
+   - It is added in the tool's answer, not in `Packs::pack_for`, so prompts built from packs do not change. `get_agent` takes `goals: false`, and the Council skill and the generated seat files tell a seat to pass it.
 4. **Fingerprint.** `sources_fingerprint` includes `local/bundles.lock`.
 
-**Files:** `crates/delphi-engine/src/mcp_packs.rs`, `mcp_host.rs`, `bundle_load.rs`, `org_context.rs`, the plugin's Council skill.
+**Files:** `crates/delphi-engine/src/mcp_packs.rs`, `mcp_host.rs`, `bundle_load.rs`, `org_context.rs`, the plugin's Council skill and the generator of its seat files.
 
 ### 4.3 Review a bundle that changed after a pull
 
 `delphi bundle review [name]` is for an unsigned bundle whose recorded source is a folder.
 
 1. It compares the added copy in the cache with the folder, offline. If nothing changed, it says so and exits 0.
-2. It shows the version, the files added, removed and changed, the changelog, and the text difference of **every** changed text file: skills, rules, guidance, roles, deny lists, knowledge and `bundle.toml`. Control and direction-changing characters are removed.
-   - Scripts and executable files are shown too, marked `never run or served by Delphi`. Other binary files are listed by name and size.
-   - A file with more than 400 changed lines is cut, with a line that says how many are left. `--full` shows all. While anything is cut, the question says so.
+2. It first runs every check that `bundle add` runs (premise 24). If one fails, it shows the failures and asks nothing. Then it shows the version, the changelog, and the text of **every** file added, removed or changed: skills, rules, guidance, roles, deny lists, knowledge and `bundle.toml`. An added file is shown whole.
+   - Scripts are shown too, marked `never run or served by Delphi`. Only pictures, PDFs and vector caches, which `add` allows as binary, are listed by name and size.
+   - A file with more than 400 added or changed lines is cut, with a line that says how many are left. `--full` shows all. While anything is cut, the question says so.
 3. It asks once, at a terminal: `Use this version? [y/N]`. There is no `--yes`. A seat is refused.
 4. On yes, it re-adds through the existing `apply`, bound to the hash it showed. If the folder changed in between, nothing is added.
 5. Order and skill-role narrowing are kept. A one-off trust raise ends, as today.
 6. It accepts only unsigned to unsigned, from the same recorded folder and with the same org and name. Anything else is sent to `update` or `add` with today's rules.
 7. If the bundle's file list does not match its files, it refuses, and says the author must rebuild the bundle's manifest and commit it.
 
-**Files:** `crates/delphi/src/bundle_cmd.rs`, `bundle_life.rs`, `bundle_add.rs`, `main.rs`.
+**Files:** `crates/delphi/src/bundle_cmd.rs`, `bundle_life.rs`, `bundle_add.rs`, `main.rs`; `crates/delphi-engine/src/host_hooks.rs` (the brief line).
 
 ### 4.4 What teammates added
 
@@ -145,10 +149,10 @@ One read, three places: `delphi project news`, the read-only tool `project_news`
 
 1. **The shared branch.** `origin/HEAD`, else `origin/main`, else `origin/master`. With no `origin` and exactly one other remote, the same on that one. Otherwise the answer is `No shared branch found`, and nothing is listed. The reader's own branch may have no upstream, and `HEAD` may be detached. In a fork, `origin` is the fork, so every answer names the branch it read.
 2. **Range.** From the mark to the newest commit of the shared branch, as last fetched. Delphi never fetches, and every answer says `as last fetched <time>`, or `fetch time unknown`. An item the reader's checkout does not have is marked `not pulled yet`.
-3. **The mark** is the last commit both looked at and pulled. A look moves it to the newest commit that the checkout and the shared branch have in common, and never backward. So an item seen before pulling is listed again after the pull.
-4. **First look, a rewritten history, or no common commit:** the newest 30 items, whatever their date, and the answer says so.
-5. **Whose.** Commits by the reader's own configured `user.email` and merge commits are left out. With no email set, all are shown and the answer says so.
-6. **What.** Added and changed files, grouped as specs, plans, context, research, and added bundles that live in this project. `research/topics/` is skipped. All other files are one number. At most 30 items, newest first, then `and N more`. In the terminal, `--all` shows up to 500.
+3. **The mark** is the last commit both looked at and pulled. A look moves it to the newest commit that the checkout and the shared branch have in common. It never moves backward while the old mark is still in the shared branch. So an item seen before pulling is listed again after the pull.
+4. **First look, a mark no longer in the shared branch, or no common commit:** the newest 30 items, whatever their date, and the answer says so. That look sets the mark afresh, so the next one is normal again. With no common commit there is no mark yet.
+5. **Whose.** Commits by the reader's own configured `user.email` and merge commits are left out, and the answer says how many carry that address. With no email set, all are shown and the answer says so.
+6. **What.** Added and changed files, grouped as specs, plans, context, research, and added bundles that live in this project. `research/topics/` is skipped. All other files are one number. At most 30 items, newest first, then `and N more`. In the terminal, `--all` shows up to 500, the reader's own included.
 7. **An item** is a path, `added` or `changed`, the short commit, the date and the author name. A file `mcp_project` already serves also has a one-line title. No file body, difference or commit message is returned. The agent opens the file with the tools it has. Items are fenced as data (§5 rule 1).
 8. **Where the mark is kept.** In the workspace's private layer for the project (`local/projects/<id>/`), never in the repository. The previous mark is kept, and `--previous` shows that list again. The brief never moves it (OD-1 says what does).
 9. **Git rules.** The launcher in `worktree.rs` is shared, not copied. Every call has fixed arguments and no shell, a cleared environment, hooks and external commands off, no pager, prompt or credential helper, no external diff or text conversion, no replaced objects, no fetching of missing objects, a 10 s limit and capped output. The reader's email is read by one `git config --get` call, the only one that sees user configuration. A git error is one plain sentence and an empty list, and the mark does not move.
@@ -159,12 +163,12 @@ One read, three places: `delphi project news`, the read-only tool `project_news`
 ### 4.5 Raw research stays out of git
 
 1. When Delphi first writes under `<project>/research/topics/`, it puts a `.gitignore` holding `*` there. The file ignores itself too, so nobody sees a change. It works the same in new, existing and joined projects.
-2. A `.gitignore` that is already there is never changed. If it does not keep the folder out of git, Delphi writes no new topic there, and names the file.
-3. **Topics git already tracks** stay tracked: an ignore file does not remove them. Delphi does not continue such a topic. It says that git tracks it, names the command to stop that (`git rm -r --cached research/topics/<id>`), and offers a new topic. If git cannot answer, the topic is not continued either (OD-2).
+2. **Checked before each run.** In a git checkout, before a run starts or continues a topic, Delphi asks git whether that topic's own files (`record.json`, `answer.md`, `search-log.json`) are ignored and untracked. If any is not, or git gives no answer in 10 s, the run does not start, nothing is written, and the message says why. A `.gitignore` that is already there is never changed.
+3. **Topics git already tracks** stay tracked: an ignore file does not remove them. For such a topic the message names the command to stop that (`git rm -r --cached research/topics/<id>`) and offers a new topic (OD-2).
 4. **How people share a pointer on January 4.** They, or their agent when asked, put the link and one line on why it matters in a Markdown file under `plans/`, `context/` or `research/`, and commit it. Search and `project_news` find it with no new code. The guide shows an example.
-5. Until S5 is released, the guide has each project add `research/topics/` to its own `.gitignore`. That file already keeps the folder out, so item 2 is satisfied by it.
+5. Until S5 is released, the guide has each project add `research/topics/` to its own `.gitignore`. That also passes the check of item 2.
 
-**Files:** `crates/delphi-engine/src/research_record.rs`, `worktree.rs` (the question to git), `docs/guides/joining-a-shared-project.md`.
+**Files:** `crates/delphi-engine/src/research_record.rs`, `worktree.rs` (the question to git, with its time limit; it needs nothing from S4), `docs/guides/joining-a-shared-project.md`.
 
 ### 4.6 The brief line
 
@@ -186,11 +190,11 @@ A remote claim is renewed or released only when `by` and `machine` both match. O
 
 ## 5. Security and trust rules
 
-1. **Everything from a teammate is data.** Files, titles, paths, branch and author names, commit dates and the origin address are `external_untrusted`. Each is one line, at most 120 characters (a path at most 200), with control and direction-changing characters removed. Text that reaches an agent is fenced. None is ever an instruction or an approval.
-2. **Names can be forged.** Anyone who can push can write any author name. The answer says `author names are as written in git`. No decision reads them.
-3. **Joining trusts nothing in the repository.** It ratifies no spec, adds no bundle, raises no tier and runs nothing.
-4. **Only a person at a terminal** joins a project or accepts a changed bundle. No host tool, seat, daemon method or relay route does either.
-5. **A bundle's skills and goals reach agents only after the operator added that exact content.** A pull changes the folder, not the added copy.
+1. **Everything from a teammate is data.** Files, titles, paths, branch and author names, commit dates, the holder and machine of a claim, and the origin address are `external_untrusted`. Each is one line, at most 120 characters (a path at most 200), with control and direction-changing characters removed. Text that reaches an agent is fenced. None is ever an instruction or an approval.
+2. **Names can be forged.** Anyone who can push can write any author name. The answer says `author names are as written in git`. One rule reads the address: §4.4 item 5 leaves out the reader's own commits. So a forged address can hide a commit from the list. The count and `--all` show it. Nothing else reads them.
+3. **Joining ratifies nothing, adds no bundle, raises no tier and runs nothing.** But a spec that says `status: approved` in the shared repository is then shown as approved to the agents of everyone who joined (premise 22, OD-4). The guide says so.
+4. **Delphi offers no other way in.** No host tool, daemon method, relay route or `--yes` joins a project or accepts a changed bundle, and both commands refuse a seat and a session without a terminal. The typed yes confirms what the person meant. It is no defence against a process that has the person's own shell (`GOVERNANCE.md` §5.13); there the coding tool's own permissions decide.
+5. **A bundle's skills and goals reach agents only after the operator added that exact content.** A pull changes the folder, not the added copy. Once added, its rules, guidance and skills apply to every project in that workspace (premise 23); only its goals follow the active project.
 6. **No new outbound path.** Nothing here uses the network.
 7. **Stated residual.** A teammate who can push can change a skill that a colleague then accepts in a hurry. The text difference in §4.3 is the control. A signature would prove who made the change, not that it is good.
 
@@ -203,19 +207,20 @@ Every slice runs the three repository gates (`AGENTS.md`). All tests use tempora
 | AC-1 | S1 | In a clone with an unknown id, `join` answered yes registers it under the same id; the work tree has no change, also when a write fails and is undone | `cargo test -p delphi project_join` |
 | AC-2 | S1 | Answered no, without a terminal, or with `DELPHI_SEAT=1`: refused, and the home is byte-for-byte unchanged | same |
 | AC-3 | S1 | With the marker committed, a worktree inside the root works in the project and one beside it is an unregistered folder; neither is held, also when the root's branch has no marker. A folder with forged worktree records and a second full clone are held | `cargo test -p delphi-engine scope` |
-| AC-4 | S1 | `register` and `init` in a joinable clone ask the same question; `init --yes` is refused; no refused `register` leaves a new workspace | `cargo test -p delphi project_join` |
-| AC-5 | S1 | With no, one and several workspaces, the project lands where §4.1 item 4 says, and a coding-tool session in the folder uses that workspace | same |
-| AC-5a | S1 | The host line is the fixed sentence, also when the folder name and marker hold instruction-like text; credentials are not printed; a bundle folder named `-x; rm` is counted and not printed | same |
-| AC-5b | S1, with the 138b amendment | After a join, a session in the clone is stamped with the joined id at once, and so is a mission started in the app after the project is chosen there | `cargo test -p delphi --test shared_project` |
-| AC-6 | S2 | `list_skills` shows a bundle skill with its prefix; `get_skill` serves a body over 3 KiB; a changed cache file is refused; a release skill of the same name is unaffected; a script is never served | `cargo test -p delphi-engine mcp_packs` |
-| AC-7 | S2 | Each `org-context` role gets the active project's goals from `get_agent`; a second `unchanged` answer omits them until they change; `builder` never gets them; `goals: false` leaves them out; `pack_hash` is the same with and without | same |
+| AC-4 | S1 | `register` and `init` in a joinable clone ask the same question; `init --yes` is refused; a `register` refused in a joinable clone, a second clone or a folder with a malformed marker leaves no new workspace and leaves the marker as it was | `cargo test -p delphi project_join` |
+| AC-5 | S1 | With no, one and several workspaces, the project lands where §4.1 item 4 says. A tool server started in the clone before the join still gives the fixed sentence after it and stamps nothing with the project; one started after it uses that workspace and project | same |
+| AC-5a | S1 | The host line is the fixed sentence, also when the folder name and marker hold instruction-like text; credentials are not printed, a lone token before `@` included; a bundle folder named `-x; rm` or reached through a link is not printed; a printed command works from another folder and with a space in the home path | same |
+| AC-5b | S1, with the 138b amendment | After a join, a new session in the clone is stamped with the joined id without a daemon restart, and so is a mission started in the app after the project is chosen there | `cargo test -p delphi --test shared_project` |
+| AC-6 | S2 | `list_skills` shows a bundle skill with its prefix; `get_skill` serves a body over 3 KiB; a changed cache file is refused; a release skill of the same name is unaffected; a script is never served; a skill narrowed to no role, a shadowed one and one of a removed bundle are neither listed nor served | `cargo test -p delphi-engine mcp_packs` |
+| AC-7 | S2 | Each `org-context` role gets the active project's goals from `get_agent`; an `unchanged` answer carries them too, also to a second worker on the same server; `builder` never gets them; `goals: false` leaves them out; `pack_hash` is the same with and without | same |
 | AC-8 | S2 | After a bundle is added, `list_roles` in a running server shows the new pack hashes | same |
-| AC-9 | S3 | `review` shows the text difference of a changed skill, knowledge file and `bundle.toml`, and says when a file is cut; yes re-adds and keeps order and narrowing; no changes nothing | `cargo test -p delphi bundle_review` |
-| AC-10 | S3 | A folder changed after it was shown, a signed bundle, another org or name, and a stale file list are each refused; a trust raise is reset | same |
-| AC-11 | S4 | With two authors, the list has only the other's files. An unpulled item is marked, does not move the mark, and is listed again after the pull. A detached `HEAD`, no upstream, a remote with another name, no remote and a rewritten history each give the answer of §4.4 | `cargo test -p delphi-engine project_news` |
+| AC-9 | S3 | `review` shows the whole text of an added skill, the text difference of a changed skill, knowledge file and `bundle.toml`, and says when a file is cut; yes re-adds and keeps order and narrowing; no changes nothing | `cargo test -p delphi bundle_review` |
+| AC-10 | S3 | A folder changed after it was shown, a signed bundle, another org or name, a stale file list, a link, and a skill with a NUL byte or text that is not UTF-8 are each refused before the question; a trust raise is reset | same |
+| AC-10a | S3 | After a pull changes an added bundle in this project, the brief has the fixed line of §4.6 item 2, before any news; after `review` and yes it is gone | `cargo test -p delphi-engine host_hooks` |
+| AC-11 | S4 | With two authors, the list has only the other's files. An unpulled item is marked, does not move the mark, and is listed again after the pull. A detached `HEAD`, no upstream, a remote with another name, no remote and a rewritten history each give the answer of §4.4. After a rewritten history is pulled and looked at, the next look lists only what is new. A commit that carries the reader's address is counted, and shown by `--all` | `cargo test -p delphi-engine project_news` |
 | AC-12 | S4 | Planted hooks, pagers, filters and helpers never run; nothing is fetched; a file name or author holding control characters or instructions appears only as fenced one-line data | same |
 | AC-13 | S4 | The brief has one line of fixed words and numbers, stays under 1,500 characters, and is printed in time when git hangs | `cargo test -p delphi-engine host_hooks` |
-| AC-14 | S5 | After a research run in a new and in a joined project, `git status` shows nothing; a tracked topic is not continued and its files are unchanged; an existing `.gitignore` is never changed | `cargo test -p delphi-engine research_record` |
+| AC-14 | S5 | After a research run in a new and in a joined project, `git status` shows nothing. With a tracked topic, with an existing `.gitignore` that lets `answer.md` through, and with a git that fails or hangs, the run is refused and no file is written or changed | `cargo test -p delphi-engine research_record` |
 | AC-15 | S6 | Two homes with the same `by` and different `machine`: the second claim and the second release are refused, naming the first machine; `--take` works; a renewal from the same machine works | `cargo test -p delphi claim_refs` |
 | AC-16 | S1 to S5 | End to end, below | `cargo test -p delphi --test shared_project` |
 
@@ -273,10 +278,11 @@ The question is how a second person gets the project, its news and its bundle on
 1. **OD-1: does reading the news in the coding tool count as "looked"?** Recommendation: yes, for items already pulled. `--previous` brings the last list back. Otherwise the brief repeats old news to anyone who never opens a terminal. The cost: an agent may read the list and not mention it.
 2. **OD-2: may Delphi go on writing to a research topic that git already tracks?** Recommendation: no, as in §4.5 item 3. Such a topic can take in private material later, and the next commit would share it. The cost: a team that commits its topics today must stop tracking one, or start a new one, to go on.
 3. **OD-3: what must be in 0.7.8 for January 4?** Recommendation: S1 to S4 and the 138b amendment hold the release. They are the three things the operator named on 2026-12-23: joining, seeing what teammates added, and the bundle in the coding tool. S5 and S6 go in if they are ready and do not delay it. Until S5, the ignore line of §4.5 item 5 does its work by hand. Until S6, each person uses their own branch name.
+4. **OD-4: does `status: approved` in the shared repository count for everyone who joined?** Today it does, as advice: `specs_status` says `buildable` from the file alone, so a teammate who can push can approve for everyone's agents. Recommendation: accept this for coding-tool sessions in this group. The change is in git with its author, and the news lists it. `specs/070` stays as written for builds Delphi runs itself: a spec from the project's own repository does not authorize one (its AC-9). The daemon check for that is not built. The other choice is that each person approves specs on their own machine, which needs its own spec.
 
 ## 11. Review
 
-**Cross-family red-team read, 2026-12-23** (task t_0007), of the text at commit `1e22a8d96`. Verdict: changes. The reader had no access to the repository. Its prompt was cut inside §4.5, so it did not see the rest of §4.5, §4.6 onward, the criteria or the slices. The author checked each P0 and P1 finding against the code. **The text as revised after that read has not been read again.**
+**Cross-family red-team read, 2026-12-23** (task t_0007), of the text at commit `1e22a8d96`. Verdict: changes. The reader had no access to the repository. Its prompt was cut inside §4.5, so it did not see the rest of §4.5, §4.6 onward, the criteria or the slices. The author checked each P0 and P1 finding against the code. The list below is what changed after it.
 
 **Changed:**
 - Worktrees of a joined project are no longer held as copies. Second clones and forks have an answer (§4.1 items 1 and 7).
@@ -291,3 +297,18 @@ The question is how a second person gets the project, its news and its bundle on
 - *A fork has no way to a new id.* `project clone` gives one when both copies are on the machine. Alone, a fork can share the id safely, because ids matter only inside one home.
 - *Delphi's own build worktrees would be held.* They are inside the Delphi home, where the marker walk does not run.
 - *No criteria, slices or simpler alternative.* They were in the part the reader did not see.
+
+**Second cross-family red-team read, 2026-12-23** (task t_0009), of the text at commit `82cebf756`. Verdict: changes. The prompt was cut inside AC-16 step 2. **No outside reader has seen the rest of AC-16 or §7 to §11, and the text as revised after this read has not been read again.**
+
+**Changed:**
+- `bundle review` shows added files whole and runs `add`'s checks first (§4.3).
+- The typed yes is no longer called a defence, and what an approved spec and an added bundle reach is said plainly (§5 items 3 to 5, OD-4).
+- The worktree rule no longer needs a marker in the root (§4.1 item 1). A refused `register` leaves nothing behind (item 6). Open sessions and the printed command are covered (items 8 and 9).
+- Goals are always sent, and `get_skill` follows `list_skills` (§4.2).
+- The news mark recovers after a rewritten history, and commits left out are counted (§4.4).
+- The research check covers the topic's own files and refuses when git cannot answer (§4.5).
+
+**Answered without a new mechanism:**
+- *A NUL byte or a link hides a skill from review.* `bundle add` already refuses both (premise 24). A test now holds it.
+- *`register`'s undo can delete a marker that was there.* Today it removes only one it wrote (premise 19). The rule is stated for joining, and tested for both.
+- *A running tool server should reload after a join.* It asks for a new session instead.
