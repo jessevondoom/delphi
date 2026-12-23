@@ -151,7 +151,7 @@ Without the sandbox, the two gate commands also ask, unless a rule covers them. 
 - raises trust;
 - creates or matches a standing-policy entry;
 - answers a terminal-only gate;
-- is "similar" or "this session" on a Red card. One exception will be "this session" for a destructive command that clearly stays inside the task's own folder (decided, waits for the charter change) [review:g4-d03]. Until the operator ratifies it, every Red card is allowed once only.
+- is "similar" or "this session" on a Red card. One exception will be "this session" for a destructive command that clearly stays inside the task's own folder (ACCESS-168; decided, waits for the charter change) [review:g4-d03]. Until the operator ratifies it, every Red card is allowed once only.
 
 The client's own classification of the card is display only. [058/27.3#8]
 

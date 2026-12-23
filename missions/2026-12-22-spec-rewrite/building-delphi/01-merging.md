@@ -50,6 +50,8 @@ What CI runs, and how the `ci-gate` check is computed, is in "Tests and CI". The
 
 **MERGE-8.** Merging outside the core repository is not part of this flow, and neither are `delphi approve` or a command-line `delphi ratify`. How a user's workspace ratifies lessons, config or imports is unaffected. `[094/8#2, 094/3.9#2]`
 
+**MERGE-147.** A spec change that reached `main` without a record, for example by the operator's own merge on GitHub, counts once it is confirmed. The next `delphi merge` command lists all such changes, the operator confirms them together once, and they are recorded. Until then Delphi says clearly that it still uses the older text. (decided, not built) See "What a role's worker may read and write". `[review:g2-d20, review:g2-c28]`
+
 ### Words
 
 **MERGE-9.** The operator docs hold one table of verbs. Agents use these words and no others. `[094/3.9#2]`
@@ -632,7 +634,7 @@ A refusal is logged in `errors.jsonl`, not here. `[094/22.5#4]`
 - A spec pull request that sets `status: approved` is checked only for the presence of `approved_by`, not for whether the operator's words named it.
 - The gate list is a list of paths, so a test weakened in a file outside the list is not caught.
 - `--match-head-commit` binds the head, not the base. Another merge can move the base in the last seconds; the base check afterwards catches any drift in `compiled/` that comes of it.
-- A native merge bypasses the flow. CI on `main` and the base check find the damage afterwards.
+- A native merge bypasses the flow. CI on `main` and the base check find the damage afterwards, and the next `delphi merge` lists any spec change that came in that way (MERGE-147).
 - A workflow that starts two runs on one head for the same event on purpose would have the older run's distinct jobs ignored.
 - Run ids are assumed to grow with creation time. GitHub does this but does not guarantee it.
 
@@ -647,6 +649,7 @@ A refusal is logged in `errors.jsonl`, not here. `[094/22.5#4]`
 | From a clone that has not fetched the pull request, a small gate change shows its stat and whole diff. One with hundreds of generated files folds only those, with their count and the command. A gate path in a generated directory is not folded. A head that cannot be fetched merges nothing. No diff is read from the forge. `[094/17.5#2]` | MERGE-48, MERGE-49 |
 | `--auto` stops at each cap, on `STOP`, on Ctrl-C and after two consecutive errors, and every merge has a session reference. `[094/7#5]` | MERGE-101, MERGE-103 |
 | `--auto` with a quote, or without a terminal, is refused and merges nothing. `[review:g5-d12]` | MERGE-100 |
+| After two spec changes reach `main` with no record, the next `delphi merge` lists both, takes one confirmation and records them. Before that, Delphi says it uses the older text. `[review:g2-d20, review:g2-c28]` | MERGE-147 |
 | After a merge the remote branch, local branch and worktrees are gone. A locked, dirty or current-directory worktree is skipped and reported. An unmerged branch is never deleted, and neither is one that another open pull request uses as its base. `--dry-run` changes nothing, and neither does `cleanup --merged` without `--yes`. `[094/7#6, review:g5-f21, review:g5-f22]` | MERGE-129, MERGE-130, MERGE-131 |
 | Every refusal and failure writes an entry with a class, `merge log --open` lists it, and `merge fix` creates a builder task whose worktree is on the branch. `[094/7#7]` | MERGE-132, MERGE-134 |
 | A routing case loads the builder's skill for each seeded conflict. This proves the skill is found, not followed. `[094/7#8]` | MERGE-137, MERGE-138 |

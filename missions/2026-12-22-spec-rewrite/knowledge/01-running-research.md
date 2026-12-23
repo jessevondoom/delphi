@@ -252,6 +252,26 @@ It ends with a short closing note that names what was left out by number only, g
 
 Each source carries its real licence and capture level. Raw page text is never returned. [119/6#2, 066/4#3]
 
+**RES-165. The `empty` words tell the truth.** `empty` in a result is a fixed word that says why nothing came back. Besides the other 18 words there are three: [124/19#2, review:g2-f27]
+
+| Word | Meaning |
+| :-- | :-- |
+| `claims_not_stored` | Claims were drawn, but the library kept no record of them, so none can be cited. `empty` is present in this case too. |
+| `search_failed` | Every engine failed for a reason other than its key: an outage, a limit, or an answer that is not results. It is also a word of the coverage report's `reason` and of a search log line's `failed`. |
+| `no_search_run` | Nothing was sent and nothing failed. |
+
+When a feed was leads only because of the private-read mark, `leads_unread` names the mark, and not that the addresses are off the trusted list. When the answer is written from claims held before the run, `next` says so and does not advise a new question.
+
+**RES-166. How the planner trims a question.** A full stop that ends a sentence is removed before a word is checked as a private name, so that the last word of a sentence stays in the query. A question over 200 characters is cut where a sentence ends only when that keeps at least half of what fits and the kept part holds a `?`, so that a cut never keeps the background and drops the ask. Otherwise it is cut at the last word that fits. An abbreviation (`vs.`, `Dr.`, `etc.` and a short fixed list) ends no sentence. [124/19#3, review:g2-f27]
+
+**RES-167. The reasons in a result are exact.** [124/19#4, review:g2-f27]
+
+- A fetch refused for want of https is `not_https` in `why`.
+- `leads_unread` counts every address not fetched, also those past the 40 that `host_leads` lists.
+- `budget` also counts the check's own budget running out. At `deep`, its `next` asks for a narrower question and not a deeper run.
+- A page-reading reply that is not a claim list counts as `scout_call_failed`, not `no_claims_on_pages`.
+- The plain words do not say that pages were fetched when they were read from the library, that the question was searched as one query (the fixed plan sends up to three), or that sources were read when none were.
+
 **RES-69. The question is untrusted content at the host's tier (L0)** and is fenced in the prompt. [066/3#7, review:g6-f03]
 
 **RES-70. Hosts are encouraged to ask.** A `search_kb` that finds nothing suggests `request_research`, and the `delphi-attribution` skill says to research before guessing. [066/7#8]
@@ -491,9 +511,9 @@ A project's research is readable from the default scope by path, as any project 
 
 ## Keeping an eye on research
 
-**RES-142. The weekly digest** tells the operator what is waiting. It counts pages in the default scope's `local/pending/web/`, and pages in a registered project's `research/web/` that are not yet in the shared base. Pages from weak sources are counted again as a subset. Once the old pages are converted (RES-136), no page waits for review and these counts end. [058/17#2, review:g6-d08]
+**RES-142. The weekly digest** tells the operator what is waiting. It counts pages in the default scope's `local/pending/web/`, and pages in a registered project's `research/web/` that are not yet in the shared base. Pages from weak sources are counted again as a subset. Once the old pages are converted (RES-136), no page waits for review and these counts end. The digest also keeps the count of failed fetches. [058/17#2, review:g6-d08, review:g6-d27]
 
-**RES-143. When the digest speaks.** When the console opens a session, at least five pages are waiting, and no digest was made in the last seven days, the orchestrator says so once in the chat (event `research.digest`): how many are held where, how many are weak, and that `/validate` lists them. The time is kept in `local/digest.json`, and a clock set back is not a new week. Due topics are listed too (RES-101). The threshold and the interval are constants, not configuration. [058/17#3, 058/17#5, 112/5#3]
+**RES-143. When the digest speaks.** When the console opens a session, at least five pages are waiting, and no digest was made in the last seven days, the orchestrator says so once in the chat (event `research.digest`): how many are held where, and how many are weak. The time is kept in `local/digest.json`, and a clock set back is not a new week. Due topics are listed too (RES-101). The threshold and the interval are constants, not configuration. [058/17#3, 058/17#5, 112/5#3]
 
 **RES-144. The digest is a message, not a card.** It asks, approves, adds and promotes nothing. Counting reads only file names and the front matter the job wrote, and names shown are sanitized. [058/17#4, 058/17#5]
 

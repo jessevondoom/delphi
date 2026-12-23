@@ -819,6 +819,7 @@ Tests use a temporary home and stand-in `launchctl` and `systemctl` programs. No
 | `enable` lists what a login start may lack. [155/7#7] | DAEM-124 |
 | The arguments parsed from the generated files record `origin: login`; `status` shows each of the three outcomes. [155/7#8] | DAEM-125 |
 | The brief prints the line with no file or a dead pid, the in-progress line during a start, and nothing with a live pid or an unreadable file; it never connects to a socket; `session_brief` agrees. [155/7#9] | DAEM-127 to DAEM-129 |
+| `delphi daemon start`, run from a host session with extra variables set, passes the daemon nothing from that environment that Delphi does not need. Until this passes, the line ends `Do not start it yourself.` [review:g8-d45] | DAEM-128 |
 | No per-start job writes to LaunchAgents. [155/7#10] | DAEM-116 |
 | No MCP tool, hook or `--yes` reaches `daemon login`. A seat's file tool is refused both login folders. Its command tool is refused `delphi daemon login enable`, `launchctl` and `systemctl --user enable`. [155/7#11] | DAEM-118 |
 | For an `install.sh`, a custom-directory and a Homebrew layout, the item starts the updated binary after an update. [155/7#12] | DAEM-112 |

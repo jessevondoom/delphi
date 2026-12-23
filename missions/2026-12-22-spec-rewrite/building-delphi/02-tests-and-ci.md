@@ -73,6 +73,8 @@ The kind of event decides which jobs run.
 | `commits` | see CI-21 |
 | `ci-gate` | the judgement of all the others (CI-5) |
 
+**CI-79. The pack size check.** The tests hold each role's instructions to a size limit. On a pull request, CI reads the pull request's own budget file, so that a raised limit and the text that needs it pass together (decided, not built: the limits are still constants in the test file). A budget file that is missing or cannot be read fails the job. The limits are in "Role packs, worker files and session hooks" (PACK-89). `[review:g3-d14]`
+
 ## The one required check: `ci-gate`
 
 **CI-5. `ci-gate` judges every other job.** It is the final job of `ci.yml`. It `needs:` every other job, runs `if: always()`, reads `toJSON(needs)`, and fails unless every needed job succeeded or was skipped in a case that CI-6 allows. A cancelled or failed job fails it. It runs on pushes to `main` too, so that `main`'s own runs carry it. `if: always()` matters because GitHub counts a skipped required check as passing, so the gate must run and judge skips itself. `[094/12.2#2, 094/12.3#4, 094/20.3#4]`

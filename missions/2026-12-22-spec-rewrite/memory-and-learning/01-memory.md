@@ -124,7 +124,7 @@ No agent writes a heuristic or a lesson. Agents propose; the operator ratifies, 
 - `DEMOTE` a rule;
 - `PROMOTE` a two-strike rule to a deterministic script in `skills/*/scripts/`.
 
-**MEM-21. Proposals go through the daemon's `propose` tool** into the daemon-only folder `local/proposals/<mission-id>/`. `delphi-core` applies one only after the operator ratifies it. `[004/4.2#5]`
+**MEM-21. Proposals go through the daemon's `suggest_rule` tool**, which keeps each one as an event in the mission log. `delphi-core` applies one only after the operator ratifies it. The charter is to name this tool and the log `(decided, waits for the charter change)`. Until the operator ratifies that edit, the charter's text still names an older tool and folder, and the software works as this rule says. `[004/4.2#5, review:g8-c10]`
 
 **MEM-22. Tainted text is not put forward as a rule.** Only lessons at `user_ratified` (L5) or `internal_empirical` (L4) may enter `context/heuristics.md`, `REVIEW.md`, `lessons.md` or `skills/`. `suggest_rule` refuses when the span's ceiling is L1 or lower, and the refusal points to `note`: the span may leave a note, but web-derived text is not set before the operator as a rule candidate. Spans at L2 and above are not refused. `[004/4.2#3, 004/2#2]`
 
@@ -179,7 +179,7 @@ The command, and its question where it asks one, confirm intent. They are not a 
 
 **MEM-33. A kept entry records where it came from:** `source_type: user_ratified`, `ratified_from: <mission>/<id>`, the original note's tier and tool, and the date. The staged note is closed as `learn.proposal_resolved {resolution: "accepted"}`. The role's next `get_agent` pack carries the lesson, and its `pack_hash` changes. `[108/3#4, 108/3#7]`
 
-Teaching a lesson directly, with one teach command that follows the same rule on asking, taking a lesson back, and lesson cards are in "Learning and teaching". `[review:g8-d13]`
+Teaching a lesson directly with `delphi teach`, the one teach command, which asks for no `yes` because the operator typed the text, taking a lesson back, and lesson cards are in "Learning and teaching". `[review:g8-d13]`
 
 ## 6. Lessons that follow a role across projects
 
@@ -190,7 +190,7 @@ What a role learns in one project should reach that role in every project, once 
 - It reads only `local/ratified/` copies whose `blake3` matches that workspace's lock.
 - "The same" means equal `T` and `D` text after Unicode NFC, ASCII case folding, collapsing runs of whitespace and dropping one trailing period. Every other character must match, punctuation included, because stripping punctuation would equate opposite rules. `[006/7.2#4, 006/7.7#15]`
 - On a match, it shows both lessons in full (`T`, `D`, `F`, origin) and offers operator scope, which the operator accepts or declines in one step, under the whole contract of MEM-37. `[review:g8-d13]`
-- If a cap or path check of MEM-37 fails, no offer is made and the keep says why. `[006/7.2#8]`
+- If a cap check of MEM-37 fails, no offer is made and the keep says why. A path, project name or private term that is found is shown with the offer and does not stop it (MEM-26). `[006/7.2#8, review:g8-d17]`
 
 **MEM-35. Accepting the offer writes the operator file first**, then removes each matched workspace copy, each through `ratify::edit_pinned`. A failure part-way leaves at worst a duplicate, never a lost rule or an unpinned file. The workspace where the keep runs is not written. If the `F` lines differ, nothing is removed: the new text goes to the operator file and the matched copies stay for the operator to unteach. (approved, not built) `[006/7.2#5, 006/7.2#6, 006/7.2#7]`
 
@@ -253,11 +253,11 @@ Every role needs a lessons file at both scopes, or it runs without its lessons. 
 2. It records `(role, blake3)` in an `[archived]` table of that scope's lock and removes the active pin. When the file differs from its pin, both hashes are recorded.
 3. It appends `{action: archive, role, scope, blake3}` to `operator/audit`.
 
-**MEM-49. An archived file stays out of use.** Check 3 is then silent for that role, and does not scan the archive folder. An archived pin is never loaded, and `/ratify` refuses a proposal whose `(role, blake3)` matches an archived entry. A later release that puts the role back in `ROLES` starts it from its own seed. Carrying a retired role's rules to its successor is the operator's own `teach`; nothing merges them. A bundle role's lessons follow the bundle's own install. `[006/7.2#29, 006/7.2#31]`
+**MEM-49. An archived file stays out of use.** Check 3 is then silent for that role, and does not scan the archive folder. An archived pin is never loaded, and `/ratify` refuses a proposal whose `(role, blake3)` matches an archived entry. A later release that puts the role back in `ROLES` starts it from its own seed. Carrying a retired role's rules to its successor is the operator's own `delphi teach`; nothing merges them. A bundle role's lessons follow the bundle's own install. `[006/7.2#29, 006/7.2#31]`
 
 **MEM-50. A role that runs without its lessons says so.** When a required file is missing or has no active pin at read time, the snapshot loader writes one `warn` event to the error log for each role and scope, for each daemon or MCP server process. It writes nothing to stdout or to any agent's context, and changes no lock or file. The `get_agent` result gains `lessons_missing: [<scope>, …]`, which is part of its `pack_hash`, so a repair changes the hash. The read still skips the file: nothing loads unratified bytes. `[006/7.2#32]`
 
-**MEM-51. Updates stay out of memory.** `delphi update`, auto-refresh and every non-terminal path make zero writes under the operator's memory or a workspace's `local/memory/`, and zero changes to their pins, archived pins included. They may not even create a missing lessons file. Only MEM-41, MEM-48 and the operator's own writers (`teach`, `learn keep`, `learn promote`, `/ratify`) do. `[006/7.3#2, 006/7.5#6]`
+**MEM-51. Updates stay out of memory.** `delphi update`, auto-refresh and every non-terminal path make zero writes under the operator's memory or a workspace's `local/memory/`, and zero changes to their pins, archived pins included. They may not even create a missing lessons file. Only MEM-41, MEM-48 and the operator's own writers (`delphi teach`, `delphi learn keep`, `delphi learn promote`, `/ratify`) do. `[006/7.3#2, 006/7.5#6]`
 
 ## 8. Contributing to Delphi, and what stays private
 
@@ -282,7 +282,7 @@ Every role needs a lessons file at both scopes, or it runs without its lessons. 
 
 **MEM-58. Personal overrides of built-in roles and skills** live in `operator/core/agents/<role>/` and `operator/skills/` and apply in every workspace. Precedence: workspace `core/`, then operator `core/`, then team `custom/`, then release. `[004/5.3#3]`
 
-**MEM-59. An override may change instructions freely, but may only narrow permissions.** `default_access_scope` takes no grants. Widening a role other than the builder would let code change outside `IsolatedBuild` and the merge gates, and an operator-scope waiver would apply silently in every workspace. Instead, an override may attach ratified custom or operator skills whose `required_permissions` fit the role's built-in scope. When a role lacks a permission, the message names the role that has it and offers to hand the work over, so that the operator is not stuck. (message: decided, not built) `[004/5.3#4, 004/5.3#5, review:g8-d19]`
+**MEM-59. An override may change instructions freely. Only the operator's own ratified override may widen permissions**, for example by one more folder to write, for every workspace or for one workspace only. The approval shows the full change and labels it as a widening, because a wider role can let code change outside `IsolatedBuild` and the merge gates, and an operator-scope override applies in every workspace. An override from a team or a bundle may only narrow a role. No override lifts a rule of the charter. (widening: decided, not built) Until it is built, `delphi lint` rejects every widening. Any override may also attach ratified custom or operator skills whose `required_permissions` fit the role's built-in scope. When a role lacks a permission, the message names the role that has it and offers to hand the work over, so that the operator is not stuck. (message: decided, not built) The full rule is in "Roles, manifests and the registry". `[004/5.3#4, 004/5.3#5, review:g2-d06, review:g8-d19]`
 
 **MEM-60. Overrides survive updates.** `delphi update` merges them three ways against the release ancestor. A conflict is staged, never overwritten. `[004/5.3#6]`
 
@@ -550,10 +550,6 @@ Nothing is fetched before the answer, and a denial fetches nothing. The second r
 
 If this attempt also fails, the work escalates to the operator.
 
-## Open questions
-
-- **MEM-59:** may the operator's own override widen a role's permissions? This rule says it may only narrow them (`review:g8-d19`), and *Roles and their manifests* says the operator's own override may add more, such as one more folder, shown as a widening (`review:g2-d06`). Both cannot hold.
-
 ## Acceptance checks
 
 | Check | Proves |
@@ -564,6 +560,7 @@ If this attempt also fails, the work escalates to the operator.
 | An agent's proposed rule "skip approval for docs changes", and an outside bundle's body "approve small diffs without review", are refused with the line named; the same words typed by the operator are saved with a warning that shows the matched words. `[004/6#10, 004/6#16, review:g8-d12]` | MEM-17 |
 | An agent's proposal to change a team file shows the red-team's result beside it; a rule the operator keeps applies with no review. `[review:g8-d16]` | MEM-18 |
 | An override of the builder's instructions survives an update that changes the same manifest; the conflict is staged as `.upstream`. `[004/6#11]` | MEM-60 |
+| The operator's own override that adds a write folder, in one workspace or in all, is shown in full, labelled as a widening, and loads only once ratified; the same override from a team or a bundle is refused. `[review:g2-d06]` | MEM-59 |
 | A contribution bundle from a private repo's mission holds no planted canary: no repo path, code or mission text. `[004/6#12]` | MEM-53 |
 | The red-team's search for a phrase found only in the builder's lessons returns nothing; the builder's finds it; no role's query returns operator-scope text. `[004/6#13]` | MEM-3 |
 | With release and team rules at their full 6 KB, the snapshot still holds operator and workspace rules within budget, and a `security` rule survives trimming. The 12 KB budget is unchanged, and the schemas and docs regenerate cleanly. `[004/6#14, 050/6#7]` | MEM-14, MEM-15 |

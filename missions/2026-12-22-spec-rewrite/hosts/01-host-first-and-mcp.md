@@ -142,7 +142,7 @@ The pack also keeps its standing sentence: "Your host's permissions apply to eve
 
 **MCP-31. No cap on the number of packs.** `spawn_agent_pack` is not refused for how many packs a task or a session has made. The reason: limits belong in tokens, and making a pack spends none of Delphi's. `(decided, not built: today [mcp] max_packs_per_task (5) and max_packs_per_session (20) still refuse)` `[098/9#5, 098/14#21, review:g3-d08]`
 
-**MCP-32. A pack is ephemeral.** It has a content hash. Free-form agent authoring is not offered. A pack is not turned into a new role. To keep a craft, the operator adds it as a bundle specialist under a shipped role; see "Roles and their manifests". `[098/9#6, 098/1.1#6, review:g2-d05]`
+**MCP-32. A pack is ephemeral.** It has a content hash. Free-form agent authoring is not offered. A pack is not turned into a new role. To keep a craft, the operator adds it as a bundle specialist under a shipped role; see "Roles, manifests and the registry". `[098/9#6, 098/1.1#6, review:g2-d05]`
 
 ## The server
 
@@ -169,7 +169,7 @@ The pack also keeps its standing sentence: "Your host's permissions apply to eve
 
 **MCP-40. No argument sets the record.** No tool argument can set, override or hint at `venue`, `locus` or `adopt`. `[098/12#6]`
 
-**MCP-41. Which project.** The workspace and project are found from the server's folder, or `--workspace`. A folder outside every registered project gets the default project and the home layer only. The server never registers or scaffolds a folder. A duplicate or corrupt registration falls back to home scope with a diagnostic. The full order of sources is in "Projects: identity, scaffold, moves and resolution". `[062/3.3#2]`
+**MCP-41. Which project.** The workspace and project are found from the server's folder, or `--workspace`. A folder outside every registered project gets the home layer and the shared default project. Lessons from unrelated folders therefore meet there. The server never registers or scaffolds a folder. A duplicate or corrupt registration falls back to home scope with a diagnostic. The full order of sources is in "Projects: identity, scaffold, moves and resolution". `[062/3.3#2, review:g4-d24]`
 
 **MCP-42. The switch.** `[mcp] enabled = true` is the default. The operator turns it off in `config.toml`, or with `delphi mcp --enable off` and `delphi mcp --enable on`. When it is off, `delphi mcp` still starts, so the host's configuration does not break; every tool call answers `disabled_by_operator` and nothing reaches the daemon. The file is read at each call, so a change takes effect at once. `delphi status` and `delphi doctor` show the state. The command goes through the running daemon, which edits `config.toml` in place, keeps every comment and other key, and refuses a file it cannot parse. `[062/3.4#2, 062/8.3#4, 062/9#4, 062/14#8, 062/15#7, review:g3-c14]`
 
@@ -447,7 +447,7 @@ NEXT <role>: <concrete next step>
 
 `[098/12#16, 098/14#26]`
 
-**MCP-101. A read-only role has one write.** It is `record_finding`, limited to the findings folder. This is not a change of authority. `[098/21#2]`
+**MCP-101. A read-only role has one write.** It is `record_finding`, limited to the findings folder. This is not a change of authority. Every role's worker has the tool (see "Role packs, worker files and session hooks"). Only the `investigator` and the `scout` may replace an earlier finding with a new one; any other role's finding replaces none. `[098/21#2, 106/17#2]`
 
 **MCP-102. Host text cannot escape its fence.** Every run of three hyphens in host text becomes `- - -`, so no host string can contain a fence marker however it is arranged. This applies to every host field, and again to what is read back from disk. `[062/8.3#5]`
 
@@ -703,7 +703,7 @@ Tests run with no network and no live model, except the host checks and live run
 | With `enabled = false`, every tool answers `disabled_by_operator` and nothing reaches the daemon; the switch works from the file and from `delphi mcp --enable` | MCP-42 |
 | No call is refused for how often it is made, a second Council at the same time included | MCP-43 |
 | No tool argument sets a scope, tier, tool, `venue`, `locus` or `adopt` | MCP-39, MCP-40 |
-| In a registered project the host lists and reads specs; elsewhere it gets home scope only and nothing is registered `[062/15#3]` | MCP-41, MCP-48, MCP-49 |
+| In a registered project the host lists and reads specs; elsewhere it gets the home layer and the shared default project, and nothing is registered `[062/15#3, review:g4-d24]` | MCP-41, MCP-48, MCP-49 |
 | A query for another project fails closed `[072/10#3]` | MCP-53 |
 | `scaffold_status` in an empty folder returns `scaffold_recommended: true` and creates no file `[072/10#4]` | MCP-55 |
 | A help request returns its author, answer and `help_id`; any number are answered `[062/15#4]` | MCP-43, MCP-61, MCP-62 |

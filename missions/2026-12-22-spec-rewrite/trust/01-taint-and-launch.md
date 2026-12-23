@@ -254,6 +254,8 @@ Delphi controls its own tools. A carrier's native tools run inside the carrier, 
 | a span that starts at `L1` or lower | refused at launch, on every carrier, when it can edit or run things (TAINT-118); read-only workers still start | allowed on a proven carrier, holding only validated capabilities (TAINT-53) |
 | a read that would lower a running span's ceiling | text only when each affected native capability is disabled or validated; otherwise pointers | also when each remaining grant is drained (TAINT-54) |
 
+The launch refusal gives way once the launch gate (TAINT-61) and the mid-turn check (TAINT-54) are built. Until then the operator gets a clear message with the next step in place of a bare refusal. *(decided, not built)* [review:g1-d08, review:g1-d09]
+
 **TAINT-47.** In the shipped setting, a Delphi-owned read that would lower a span's ceiling returns its text only when every ceiling-dependent native capability the span holds above the new ceiling is **disabled** for the span, or **validated at effect start** on a current proven record. The new ceiling and epoch are published first, and only then are the bytes returned. Otherwise the read returns pointers, the ceiling does not drop, and nothing is shown as an error. On a carrier without a current proven record, no capability counts as validated. [058/24.18#9]
 
 **TAINT-48.** Where a hook is not proven (`agy` and `codex` unless proven, and any carrier whose record is absent, failed or not current), the launch refusal stays, and below-threshold text is given as pointers. Text that arrives by a path that bypasses Delphi's tools and hook, such as a native file read on such a carrier, is treated the same way. The operator sees pointers and a quiet "context used" line, not an error. [020/11#38, 020/11#39, 009/7C#13, 062/6.6#4]
@@ -504,11 +506,13 @@ Answer quality then depends on the API endpoint's model, or the turn answers fro
 
 **TAINT-87.** One function builds the talk-only command, with exactly this set: built-in tools empty; an empty strict MCP configuration; no hooks and no setting sources; no session persistence; an empty temporary home; safe mode; one turn. [058/24.14#82, 058/24.14#83, 058/24.14#84, 058/24.14#85, 058/24.14#86, 058/24.14#87, 058/24.14#88, 058/24.14#89]
 
-**TAINT-99.** The daemon is non-dumpable for its whole life, set before it reads any configuration, connector or input: `prctl(PR_SET_DUMPABLE, 0)` on Linux; `ptrace(PT_DENY_ATTACH)` and `RLIMIT_CORE` 0 on macOS. `delphi_sandbox::harden_self()` does this at daemon start, except that on macOS it calls `PT_DENY_ATTACH` in release builds only. [058/24.14#143, 058/24.14#144, review:g1-d10]
+**TAINT-99.** The daemon is non-dumpable for its whole life, set before it reads any configuration, connector or input: `prctl(PR_SET_DUMPABLE, 0)` on Linux, `ptrace(PT_DENY_ATTACH)` on macOS, and `RLIMIT_CORE` 0 on both. `delphi_sandbox::harden_self()` does this at daemon start, except that on macOS it calls `PT_DENY_ATTACH` in release builds only. [058/24.14#143, 058/24.14#144, 058/24.14#145, review:g1-d10]
 
 **TAINT-101.** Delphi starts the process in its stream-JSON input mode and reads its init event from that process's own stdout before it writes the operator's prompt or any below-threshold text. The event must be present, from the expected version, and must list every capability-bearing field it carries (tools, MCP servers, agents, plugins, skills and anything else that can execute) as present and empty. An unknown capability field that is not empty fails validation. A Claude version that sends its init event only after the first message keeps the reader, and the event is checked when it arrives. *(approved, not built)* [058/24.14#168, 058/24.14#169, 058/24.14#170, review:g1-d10]
 
 **TAINT-103.** `claude` is not a validated reader, and TAINT-85 applies, when the command of TAINT-87 cannot be built or, once TAINT-101 is built, when the init event fails its validation. [058/24.14#177, review:g1-d10]
+
+Before TAINT-101 is merged, the builder records the init event's fields, and its timing relative to input, on real installs: the native installer on macOS arm64, and npm installs on macOS and Linux. [058/24.14#198, 058/24.14#201]
 
 ## Answers bound to a plan
 
@@ -613,7 +617,7 @@ A pasted, inserted, piped or relayed "yes" approves nothing, and the reply point
 | An explicit `claude` target with an eligible API endpoint goes to `claude` only when it is a validated reader; otherwise to the API endpoint, and the "context used" line says why, under `on` and `auto` [143/11#31] | TAINT-83, TAINT-84, TAINT-85 |
 | A `claude` that is not a validated reader receives no below-threshold bytes at its input boundary and supplies no findings; with no eligible reader, pointers and the labelled display only; above-threshold turns keep normal routing [143/11#34] | TAINT-85 |
 | The reader's command has no tools, connectors or hooks; an init event that arrives before input and lists a non-empty or unknown capability field gets no input [058/24.14#212, 058/24.14#213, review:g1-d10] | TAINT-86, TAINT-87, TAINT-101, TAINT-103 |
-| On Linux the daemon's `/proc` entry is owned by root before its first configuration read; on macOS a same-user `lldb -p <daemon>` fails against a release build [058/24.14#227, 058/24.14#230, review:g1-d10] | TAINT-99 |
+| On Linux the daemon's `/proc` entry is owned by root before its first configuration read; on macOS a same-user `lldb -p <daemon>` fails against a release build; the daemon, sent `SIGSEGV` in a fixture, leaves no core [058/24.14#227, 058/24.14#228, 058/24.14#230, 058/24.14#237, review:g1-d10] | TAINT-99 |
 | Stale: a yes captured against card X and processed after card Y replaced it approves neither and asks again. Replayed: a second use of a token is refused [058/24.14#313, 058/24.14#314, 058/24.14#315] | TAINT-110, TAINT-111 |
 | A pasted "yes" or key, a relayed "yes" and a "yes" from a host session's MCP call approve nothing; the button or key still works; a client without `answer` or without origin reporting cannot answer, and the card stays pending [058/24.14#316, 058/24.14#317, 058/24.14#318] | TAINT-104, TAINT-107 |
 | Inside `tmux` or `screen` on this machine, a yes approves an ordinary card. In a session seen to come in over ssh, or under `script` or `expect`, the terminal prints "approve in the Delphi app" and accepts no key; the app's button approves [058/24.14#319, review:g1-d02] | TAINT-106, TAINT-108 |

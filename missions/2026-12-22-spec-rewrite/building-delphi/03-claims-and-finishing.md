@@ -334,7 +334,7 @@ The full local gate is slow and the machine is shared: about three concurrent ca
 
 | Id | Passes when | When it fails, `next` is |
 | :-- | :-- | :-- |
-| `spec-links` | The `Implements-Spec:` paths in the commits and body are exactly one path; or none, and the change is inside the bounded exemption that `delphi merge` applies | Two or more: the paths, which commits carry each and, for a renamed spec, the recovery of CLAIM-91. None: "add the trailer in a new commit", with the spec path the branch's claim names [135/15.2#4, 135/15.1#4] |
+| `spec-links` | The `Implements-Spec:` paths in the commits and body are exactly one path; or none, and the change is only Markdown or a small change inside the bounded exemption that `delphi merge` applies. Any other pull request that names no spec fails [review:g3-f40] | Two or more: the paths, which commits carry each and, for a renamed spec, the recovery of CLAIM-91. None: "add the trailer in a new commit", with the spec path the branch's claim names [135/15.2#4, 135/15.1#4] |
 | `spec-approved` | The spec **as `origin/main` has it**, never as the branch or base has it, exists with `status: approved` and an `approved_by:` line | Absent: the open pull request that adds it, and "this slice cannot merge before that pull request merges". Not approved, or without `approved_by:`: "the operator approves the spec; an agent never adds `approved_by:`", `who: operator` [135/15.2#5, 135/15.1#5] |
 | `base` | The base branch is `main` | When an open pull request has that base as its head: "stacked on #N: wait for #N to merge, then `gh pr edit <PR> --base main` and `delphi forge sync <PR>`". Otherwise those two commands [135/15.2#6, 135/15.1#6] |
 | `gates` | No path in `merge-gates.toml` on `origin/main` is changed, or only gate paths and Markdown. A gate-only pull request passes with the note "the operator merges this at a terminal" | The gate paths, and "move them to their own pull request" [135/15.2#7] |
@@ -372,7 +372,7 @@ The full local gate is slow and the machine is shared: about three concurrent ca
 | `docs/reference/**` and the other files `forge finish` regenerates | `main`'s side, then regenerated | [135/15.3#9] |
 | The tracker file of **this branch's slice** (from its claim, else the slice files its own commits add or change since the merge base) | The branch's side | [135/15.3#10] |
 | Any other per-slice tracker file | `main`'s side; the summary says that this branch changed another branch's slice | [135/15.3#11] |
-| A path in `merge-gates.toml`, `spec-tracker.md`, `Cargo.lock`, a spec under `specs/`, and everything else | Not settled: a code conflict | [135/15.3#12] |
+| A path in `merge-gates.toml`, `spec-tracker.md`, `Cargo.lock`, a spec under `specs/`, and everything else | Not settled: a code conflict. `Cargo.lock` is resolved as MERGE-137 says: take the base branch's file, let cargo add what the branch needs, then build with the lock enforced (`--locked`); never edit it by hand (decided, not built: the skill does not say this yet) | [135/15.3#12, review:g5-c16] |
 
 - **CLAIM-95.** Sync always regenerates, whether or not anything conflicted, because a clean merge can still leave a stale generated line. It then checks that the branch's change outside the generated files is what it was before the merge. A difference stops the command with the files named and nothing committed. [135/15.3#13]
 - **CLAIM-96.** When code conflicts are left, the merge stays in progress with the settled and regenerated files staged. Sync prints the conflicts one per line, with each side's last commit, and `next: resolve these by the git-merge-and-conflict-resolution skill, then delphi forge sync --continue`. [135/15.3#14]
@@ -473,7 +473,7 @@ decision rd_014 · spec 106 · answered approve · 5 h ago · delphi decisions [
 stopped unfinished 135 B2 · missing: trailer · delphi forge stops [agent · build/135-b2]
 ```
 
-- **CLAIM-150.** There is no separate system of forge notes between sessions, because the block shows who is building what and messages between sessions carry the rest ("Messages between agents and sessions"). [review:g5-d18]
+- **CLAIM-150.** There is no separate system of forge notes between sessions, so there is no `forge note` command and no `$DELPHI_HOME/forge/notes.json`, because the block shows who is building what and messages between sessions carry the rest ("Messages between agents and sessions"). [review:g5-d18]
 
 ## The stop check for builders
 
@@ -501,7 +501,7 @@ A builder subagent can stop with its tracker file unset or with no trailer. The 
   ```
 
 - **CLAIM-126.** The check fails open. On bad input, no checkout, no claim and no builder type, an unreadable tracker, a slow `git` or the switch off, it prints nothing and the stop goes on. It always exits 0. [135/16.4#12]
-- **CLAIM-127.** The check is a confirmation, not a boundary. It confirms that the builder did what `AGENTS.md` asks. A subagent that wants to stop can always stop, and no gate, merge or check reads `stops.jsonl` or a receipt. The check writes only its own files in the Delphi home and the host-session folder, and cannot approve, merge or change what a tool may do. [135/16.4#12, 135/16.9#4]
+- **CLAIM-127.** Delphi's session hooks never block, with two named exceptions, and this check's one refusal is one of them; the other is a page on a site the operator rejected (PACK-94) [review:g3-c05]. The check is a confirmation, not a boundary. It confirms that the builder did what `AGENTS.md` asks. A subagent that wants to stop can always stop, and no gate, merge or check reads `stops.jsonl` or a receipt. The check writes only its own files in the Delphi home and the host-session folder, and cannot approve, merge or change what a tool may do. [135/16.4#12, 135/16.9#4]
 - **CLAIM-128.** `[forge] stop_check` (default on) and `[mcp] session_hooks` control it; either set to `false` turns it off. [135/16.4#13]
 - **CLAIM-129.** The hook arrives through the Claude Code plugin, not through this repository's `.claude/settings.json`, which is not tracked in git. `ecosystem/claude-code/delphi/hooks/hooks.json` is generated from `delphi_engine::host_hooks::CLAUDE_EVENTS` and drift-tested, and `delphi mcp --check claude-code` reports the event. [135/16.6#2, 135/16.6#3]
 

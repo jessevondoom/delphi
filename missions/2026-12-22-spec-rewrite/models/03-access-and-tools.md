@@ -650,7 +650,7 @@ None of Delphi's own agents can start, finish or switch a login. For an agent th
 | Tool class | Tier | Rules |
 | :-- | :-- | :-- |
 | `read` | Green: a read tool the operator ratified runs without a card (decided, not built). Delphi asks again if a model provider that the ratify screen did not name would see the data. With `first_use = "ask"`: Amber on first use per task per connector, then Green for that task. | What leaves the machine is decided once, at ratification, with the providers named (ACCESS-143). A card names the connector, the account and the scopes. `[a]` allow-similar is scoped to the task. |
-| `read` with a non-empty query or search argument, from a span at L1 or below | Amber every time, showing the query text | A tainted span could otherwise leak data through search strings. `first_use` never applies here. |
+| `read` with a non-empty query or search argument, from a span at L1 or below | Amber every time, showing the query text | A tainted span could otherwise leak data through search strings. `first_use` never applies here. A read with a query from a task that has read private text also asks, whatever the span's level (LABEL-116). |
 | `draft` that stays private and unsent, from a span above L1 (a Gmail draft, a meeting or calendar hold with no invitees) | Amber | Its own card for every call, with the full payload. No mode and no `[a]` covers it. The one exception is a meeting or hold with no invitees: it reaches nobody else, so the operator may allow such drafts for the session (decided, not built). |
 | `draft` from a span at L1 or below, or one that names recipients or invitees | Red | As `write`. |
 | `write` that leaves the account: sends, posts, shares, invites or deletes | Red | No mode ever approves it. The card shows the full payload, bound to its hash. `[a]` is refused. |
@@ -833,7 +833,7 @@ Until the old console is deleted, a console line that starts with `!` sends `she
 | An unratified `[connectors.*]` edit leaves the connector off, and `doctor` reports a pending proposal. [010/10#5] | ACCESS-116 |
 | A tool absent from `tools` is unavailable, and a changed tool is disabled until ratified again. [010/10#6] | ACCESS-117, ACCESS-118 |
 | A `write` after a connector read raises a Red card showing the content, and `[a]` is refused. [010/10#7] | ACCESS-132, ACCESS-134, ACCESS-135 |
-| A ratified read runs without a card. It asks when a provider that was not named at ratification would see the data, and when an untrusted task sends a search. [review:g4-d15] | ACCESS-134, ACCESS-143 |
+| A ratified read runs without a card. It asks when a provider that was not named at ratification would see the data, when an untrusted task sends a search, and when a task that has read private text sends a query. [review:g4-d15] | ACCESS-134, ACCESS-143 |
 | A meeting with no invitees can be allowed for the session; the same call with an invitee is a Red card. [review:g4-c16] | ACCESS-134, ACCESS-136 |
 | Connector results stamp L0, and a note written afterwards stamps L0 until promoted. [010/10#8] | ACCESS-131, ACCESS-133 |
 | A callback with a wrong `state`, a second callback or a late one is rejected, and tokens never appear in events, logs or errors. [010/10#9] | ACCESS-121, ACCESS-125 |

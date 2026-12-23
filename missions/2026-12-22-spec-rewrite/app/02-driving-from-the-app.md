@@ -84,7 +84,7 @@ There is one `control` grant for cancelling, stopping and sending. A separate `d
 - In the other cases the operator runs `delphi app grant <name> answer` and `delphi app grant <name> control`, once per home. `--remove` takes a grant away.
 - One home's key works at every daemon of the home, so one grant covers every workspace.
 
-**DRIVE-12. The `pin` grant (draft, not approved).** A proposed amendment adds a `pin` grant (`app.pin_set`, `app.pin_clear`), a read method `app.projects`, and a read-only `carrier_profile` field on `app.hello`. `pin` would be the one grant that does not wait for a verified sandbox profile. How a key gets it, and the open question whether it stays a grant of its own, are in "The app's boundary, key and grants" (section 12 and its open questions). `[138a/2.1#2, 138a/2.1#7, review:g7-d03, review:g4-d22]`
+**DRIVE-12. Setting a host session's project.** `app.pin_set` and `app.pin_clear` are under the `request` grant, which pairing gives with or without the carrier sandbox. There is no `pin` grant (decided, not built; see "The app's boundary, key and grants", APPB-151). A proposed amendment also adds a read method `app.projects` and a read-only `carrier_profile` field on `app.hello` (draft, not approved). `[138a/2.1#2, 138a/2.1#7, review:g4-d22]`
 
 **DRIVE-13. How each call is handled.**
 
@@ -137,6 +137,8 @@ There is one `control` grant for cancelling, stopping and sending. A separate `d
 **DRIVE-24. Deadline.** The deadline is shown as a time ("expires 09:14"). A countdown appears only when motion is allowed; `prefers-reduced-motion` and `DELPHI_REDUCE_MOTION=1` show the time alone. `[138a/2.2#17]`
 
 **DRIVE-25. Outcome, and an older daemon.** The outcome is shown from the reply: committed; refused, with the reason in words (expired, answered elsewhere and by whom, the action changed); or not connected. If the daemon does not offer `app.approval_resolve`, the card says the daemon must be updated to answer from the app, and shows no answer buttons. `[138a/2.2#18, 138a/2.2#16]`
+
+**DRIVE-105. A typed "yes" brings the card forward and does not answer it.** When the operator types yes in the composer while a card is waiting, the app brings that card's button forward and says that the button answers it. Typed words never answer a card. The half-second wait of DRIVE-23 applies to the button. The reason: without this the operator would be left stuck, with an answer that did nothing. (decided, not built) `[review:g1-c09]`
 
 ## 4. Text the operator did not type
 

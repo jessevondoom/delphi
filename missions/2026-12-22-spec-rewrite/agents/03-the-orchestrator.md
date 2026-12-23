@@ -166,11 +166,10 @@ The host guidance also says first that research naming no other role goes to the
 | `fact_check` | `fact-check`, `fact check`, `verify the claims`, `check the claims`, `validate the claims` | `validator` |
 | `spec_text` | `draft a spec`, `write a spec`, `draft an amendment`, `amend the spec`, `write the acceptance criteria` | `architect` |
 | `prose` | `write a library page`, `write a kb page`, `write the docs`, `write a guide`, `draft release notes`, `write release notes`, `write a handoff note`, `write a summary`, `summarize`, `summarise`, `write a poem`, `write a short story` | `writer` |
-| `spec_commit` (inert) | `paste spec text`, `paste the spec text`, `paste architect text`, `paste the architect's text`, `commit the spec text`, `commit this spec`, `land the spec`, `land the spec text` | `builder` |
 | `audit` | `audit`, optionally followed by `the`, when one of these follows within three words: `installer`, `updater`, `install`, `update`, `script`, a `*.sh` file name, `failure mode` | `investigator` |
 | `outbound` | `draft`, `write` or `compose`, then `a` or `an`, then up to two words, then `email`, `message`, `reply` or `announcement`; also `reply to the contributor` | `messenger` |
 
-**ORCH-33. `spec_commit` is switched off.** `SPEC_COMMIT_ENABLED = false` keeps the row inert. A test asserts it. The row stays off, because the special commit path it was meant for is dropped: the session the operator is in commits the architect's text. See *What a role's worker may read and write*. [107/12.5#28, review:g2-d18]
+**ORCH-33. No duty row covers committing spec text.** The session the operator is in commits the architect's text, not the `builder`, so there is no role to route it to. See *What a role's worker may read and write*. (decided, not built: the code still holds an inert `spec_commit` row and the constant `SPEC_COMMIT_ENABLED = false`, which are to be removed) [107/12.5#28, review:g2-d18]
 
 **ORCH-34. How action phrases are matched.** This matcher applies to the duty rows only: [107/12.5#19, 107/12.5#20, 107/12.5#21, 107/12.5#22, 107/12.5#23, 107/12.5#24]
 
@@ -252,7 +251,7 @@ One call gives the host what it needs to act as the orchestrator for this task: 
 
 A pointer passes the floor when its best line or its path holds one of the task's search words. The hand-on's `why` says to start the worker for its own context (a review, a second opinion, a long task) or to adopt the pack with `get_agent` for a short answer, and that the role answers under its own display line. When a role was named, `why` says so.
 
-**ORCH-55. The worker's name follows the worker files.** A role's worker is named as the calling host starts it: `delphi:<role>` in Claude Code, for example `delphi:scout`, and `delphi-<role>-worker` on the other hosts. This chapter never defines a spelling of its own. The calling host decides how the worker starts. See *Role packs, worker files and session hooks*. [107/8.2#13, 107/8.3#2, 107/9#3, 107/9#4]
+**ORCH-55. The worker's name follows the worker files.** A role's worker is named as the calling host starts it: `delphi:<role>` in Claude Code, for example `delphi:scout`, and `delphi-<role>-worker` on the other hosts. This chapter never defines a spelling of its own. The calling host decides how the worker starts. See *Role packs, worker files and session hooks*. The writer has a worker on every host, so `route` does not give it `locus: inside` on a host that cannot limit a worker's tools (decided, not built). [107/8.2#13, 107/8.3#2, 107/9#3, 107/9#4, review:g2-d22]
 
 **ORCH-56. The tier for each seat.** `tier` starts from the manifest's `default_tier` (`fast`, `workhorse` or `frontier`; `workhorse` when absent). It goes one step up for `ambiguity: high`, `blast_radius: system-wide`, or a `council` or `red_team` trigger. It goes one step down for `ambiguity: low` with `blast_radius: isolated` and no trigger. It never leaves the three. `tier_reason` says why. [107/8.7#1, 107/8.7#4]
 
@@ -829,7 +828,7 @@ A claim tells other sessions on this machine that a slice is being built. This g
 | On `tests/fixtures/route/named.json`, at least 95% of tasks that name a role (at least 30 tasks, at least 8 roles) adopt it, and at most one of at least 10 tasks that use a role's word otherwise is named [107/8.2#15] | ORCH-24, ORCH-25 |
 | `triggers_main.json` matches the code, with no line changed [107/12.5#3] | ORCH-43 |
 | "audit install.sh and update path for failure modes" gives `investigator`; "draft a reply email to a contributor" gives `messenger`; "audit the audit log table" matches nothing; "fact-check claims in a research note before the library" gives `validator` [107/12.5#14, 107/12.5#15, 107/12.5#16, 107/12.5#17, 107/12.5#27] | ORCH-32, ORCH-34, ORCH-35, ORCH-37 |
-| The `spec_commit` row is inert [107/12.5#28] | ORCH-33 |
+| "Commit the spec text" and "land the spec" promote no role by a duty default; when built, the code holds no `spec_commit` row and no `SPEC_COMMIT_ENABLED` [107/12.5#28, review:g2-d18] | ORCH-33 |
 | A ratified local role outside `ROLES` is listed and ranked; a bundle role is listed and ranked; a stale ratified `integrator` pin with no bundle is neither, and `doctor` reports it. A bundle that provides `integrator` keeps it. [107/12.10#12] | ORCH-44 |
 | Two tasks in one project get different rosters and pointers; an analysis gets no spec or gate line; a project with no Rust gets no `cargo` line; a task with no match gets the orchestrator alone, an empty pointer list with its reason and a `request_research` suggestion; the answer stays within 6 KiB; the golden tool list matches [107/2#14] | ORCH-49, ORCH-53, ORCH-54 |
 | No `done_when` gives exactly one `unspecified` item and no Rust gate; each kind round-trips as `stated`; malformed items are refused; Delphi's repository offers its gates as `suggested` and another project does not [082/3.4#1, 082/3.4#2, 082/3.4#3, 082/3.4#4, 082/3.4#6, 082/10#2] | ORCH-60 to ORCH-63 |

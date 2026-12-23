@@ -530,6 +530,7 @@ A short, hand-written, dated note under `context/` is allowed, with sources, dat
 | `research` | `motogp-2027-regs`, `mycorrhizal-networks`, `phantom-paper`, `lions-mane-claim`, `livewire-strategy` | `strategist` | `fact_recall`, `no_traps`, `text_matches`; no jury; truth packs re-verified before the run | 400,000 |
 | `review` | four generated cases (`--difficulty medium --inline --split holdout`), seeds fixed in the pre-registration and different from calibration's | `red-team` | `review_findings`: recall at least 0.5, at most 2 false positives | 150,000 |
 
+- This chapter owns the seeded-defect cases: the `review` suite here and the ten calibration cases of ROUTE-100. The `code` and `research` cases are owned by "Experiments, benchmarks and the golden set", which defines them and their truth packs; this benchmark only uses them. [review:g8-f27]
 - The runner enforces the cap on the run's summed tokens. A dollar cap does not bind, because a subscription seat reports $0.00. A run stopped at its cap counts as not passed in both arms.
 - The worst case is about 26.4 million tokens. The command prints that ceiling and the premium requests before anything runs, and runs only on the operator's yes for that run. [056/10.6#10]
 - The suites `spec124`, `orchestration` and `role-behavior` are not used, because they do not test a routing choice. `easy` review cases are not used because every arm scored 0.95 to 1.0 on them, and `hard` ones because their prompt leaves the inline form. [056/10.6#9]

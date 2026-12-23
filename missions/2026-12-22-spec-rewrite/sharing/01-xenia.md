@@ -683,7 +683,7 @@ This section gives the ideas behind bundles that the rest of the sharing design 
 
 **XEN-135. Bundle evaluation has three tiers.** The retrieval gate is an advisory check at publish. The paired bench arm runs a pilot first, then a committed, hash-pinned pre-registration before the confirmatory run. The `bundle.cited` telemetry is descriptive only. `[022/4.1#9, 022/7#17]`
 
-**XEN-136. Sources in bundles.** A bundle may carry a `sources/` section of full-text captures whose licence allows redistribution, for retrieval. Restricted, unknown and private sources never travel. A Xenia `fact` record would carry evidence by reference, never a source body (XEN-162). `[022/5#6]`
+**XEN-136. Sources in bundles.** A bundle may carry a `sources/` section of full-text captures whose licence allows redistribution, for retrieval. Restricted, unknown and private sources never travel. If facts are shared through Xenia, the record carries evidence by reference, never a source body; its type is chosen when sharing facts is built (XEN-162). `[022/5#6, review:g6-d28]`
 
 **XEN-137. Two more boundaries.** A skill import inside a bundle add stages no Red proposal, because the add is the approval. The standalone `delphi skills import` has its own approval, described in "Making bundles, and outside plugins and skills" (review:g8-d39). Bundles for a single person are not built, and wait until someone asks for them. `[022/5#14, 022/7#8]`
 

@@ -168,7 +168,9 @@ Everything else is omitted. §3 item 2 and §4 item 1 are carried because they b
 
 **PACK-34.** Delphi generates a worker file per host for every servable role whose manifest says `locus: host` or `either`. This covers every such role, not only the ones the orchestrator delegates to, because a role the operator addresses by name needs its own context as much. Delphi writes a short wrapper; it does not convert a manifest into a host agent. [106/0#2, 106/4#2, 106/13.2#9, 106/13.7#5]
 
-Today the writer is the one exception. No host has a worker file for it, so there are 11 workers, and the writer works in the main session, because a host may be unable to limit the writer's tools. This is today's state and not a lasting rule. A writer worker on every host, told to use only the page tool, is decided, not built; see "What a role's worker may read and write". When Copilot has its own worker files (HOST-126), the Claude Code case is checked again. [review:g3-c21, review:g2-d22]
+Today the writer is the one exception. No host has a worker file for it, so there are 11 workers, and the writer works in the main session, because a host may be unable to limit the writer's tools. This is today's state and not a lasting rule. Every host that gets worker files will get a writer worker, told to use only the page tool (decided, not built); see "What a role's worker may read and write". When Copilot has its own worker files (HOST-126), the Claude Code case is checked again. [review:g3-c21, review:g2-d22]
+
+The architect's worker file gains the host's own file-writing tools only after REACH-121 is met, which is the check that Delphi obeys only approved text. Until then the file does not carry them. (decided, not built) [review:g2-d19]
 
 **PACK-35.** File and agent names are role IDs, never theme names: [106/4#2, 106/13.2#2, 106/13.2#3, 106/13.2#5, 106/13.7#7, 106/13.7#8]
 
@@ -359,7 +361,7 @@ A skill with a path or topic trigger is exempt from the whole-skill bound, becau
 
 **PACK-87.** The pins, bounds and holds live in `crates/delphi/pack-budgets.toml`, as size numbers only. Everything that is not a number stays in test code: which roles and inputs are measured, the pin-plus-10-percent rule, the hard cap rule and the rules on holds. [156/3#3]
 
-**PACK-88.** The file is not listed in `merge-gates.toml`. A change to it merges on the operator's words in chat, like the text it goes with. A branch can therefore grow a pack and raise its number in the same diff. The report makes that visible (PACK-91f), and the merge stays the operator's. The test stays the check. [156/1#2, 156/1#10, 156/2#4, review:g3-d14]
+**PACK-88.** The file is not listed in `merge-gates.toml`. A change to it merges on the operator's words in chat, like the text it goes with. A branch can therefore grow a pack and raise its number in the same diff. The report makes that visible (PACK-91f), and the merge stays the operator's. The test stays the check. It is not tamper-proof: a branch could also change the test code, and ordinary code review covers that. [156/1#2, 156/1#10, 156/2#4, 156/3#6, review:g3-d14]
 
 **PACK-89.** Which budgets apply depends on where the check runs: [156/3#5]
 

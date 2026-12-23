@@ -119,6 +119,8 @@ What is and is not served about roles and skills is in SCREEN-92 and SCREEN-93.
 
 **SCREEN-19. The title row shows only the dot and one short word.** The word says how the window is connected. It has the same contrast as body text and is never truncated. The key's grants are in the popover, where they wrap and are never cut to an ellipsis, and in the indicator's `aria-label`. [151/9.2#21, 151/9.2#22, review:g7-f16]
 
+**SCREEN-193. The app shows when a relay is running.** (decided, not built) A relay may be started without a terminal, as a background service, so the operator must be able to see that one is running. What a relay may do is in "Approval tiers, cards and answers". [review:g1-d26]
+
 **SCREEN-20. The sidebar has three groups, then Settings.** In order: **NOW** (Chat, Decisions, Councils), **KNOWLEDGE** (Library, Work Output), **ARCHIVE & TEAM** (History, Agents & Skills). Missions and Handoffs are not in the sidebar, because they are reached from History. "Library" is the name of the Research screen; its pages are described in "Pages: search, summary and topic pages". [138b/19.3#2, review:g7-f17]
 
 **SCREEN-21. The sidebar holds only its groups and Settings.** The groups can be collapsed and each item has an icon. There is no list of single Councils under the groups; the Councils front page lists them. [151/2.1#3, 151/2.1#8, 151/9.2#20, 151/9.5#5]
@@ -206,6 +208,8 @@ Chat is a message thread between the operator and the roles.
 **SCREEN-50. Limits of the list.** Nothing is sent on a pick. A role that is not listed cannot be picked. The list does not animate. [151/11.1#9]
 
 **SCREEN-51. The list is accessible.** The text box keeps its own role. `aria-autocomplete`, `aria-controls` and `aria-activedescendant` are set only while the list is open. A polite status line gives the number of matches. [151/12.1#5]
+
+**SCREEN-194. The app's first screen shows one or two suggested first questions.** (decided, not built; low priority) They are plain text that the operator can edit or ignore. Nothing is sent until the operator presses `Send`. The operator chooses the wording. [review:g8-d46]
 
 ## 5. The Decisions screen
 
@@ -586,14 +590,15 @@ What each setting is and how a change is written is in "Settings and ratificatio
 
 ### Layout
 
-**SCREEN-141. Settings has four tabs and opens on the first.** It is the central view of `$DELPHI_HOME/workspaces/<name>/config.toml`. [151/2.5#2, 151/2.5#3, 151/2.5#4, 151/2.5#5, 151/2.5#6, 151/9.5#7]
+**SCREEN-141. Settings has five tabs and opens on the first** (approved, not built: today the screen has the first four, and the third is named `Workspace & Theme`). It is the central view of `$DELPHI_HOME/workspaces/<name>/config.toml`. Which row is drawn in which tab is in "Settings and ratification in the app" (SET-71 to SET-73). [151/2.5#2, 151/2.5#3, 151/2.5#4, 151/2.5#5, 151/2.5#6, 151/9.5#7, 138b/20.5#2, 138b/20.15#10]
 
 | Tab | What it shows |
 | :-- | :-- |
 | `Connectors & CLIs` | The Model & Host Capability Matrix: `claude`, `agy`, `copilot`, `codex`, `gemini` CLI, `anthropic-api`, `gemini-api` and `local-ollama` across Host, Seat and Bridged (`✓` / `~` / `—`). Also Keychain credential references and `[connectors.*]`. |
 | `Routing & Quotas` | Use and remaining allowance (`oauth` / `gh` `quota_source`, the `[bridge.limits]` ledger, API spend), and `[routing]` and `[budget]`: `assignment` (`static` or `discovered`), `enable_dynamic_scaling`, `cross_provider_builder_critic`, `max_cost_class ◆`, `single_call_harness`, the budget cap and `emergency_endpoint`. |
-| `Workspace & Theme` | Window appearance (`Dark` / `Light`), `[theme] name` (`greek`, `ponies`, `adventure`), reduce motion, `[privacy] default_mode`, and the daemon guardrails (SCREEN-148). |
+| `Workspace & Appearance` | Window appearance (`Dark` / `Light`), `[theme] name` (`greek`, `ponies`, `adventure`), reduce motion, `[privacy] default_mode`, and the daemon guardrails (SCREEN-148). |
 | `config.toml` | A live preview that marks `◆` sections, with `Run delphi doctor` and `Propose Ratified Changes (◆)`. |
+| `Terminal-Only & Charter` | Each line that is set at a terminal, with a Copy button, and the charter edit, drawn disabled until its branch path is built. |
 
 **SCREEN-142. The screen never prints fixed text as if it were the operator's `config.toml`.** The capability matrix is labelled as reference. [151/9.1#7, 151/9.3#12]
 
@@ -781,7 +786,7 @@ A note alone does not close it. No PNG is committed.
 | The Library has its front page, bookmarks, bundle sources, clickable breadcrumbs, side panel, figures, in-app Markdown and hover expand. [151/5#8] | SCREEN-119, SCREEN-120, SCREEN-121, SCREEN-122 |
 | Work Output shows image previews and an inline image view, and opens HTML in the browser. [151/5#9] | SCREEN-126, SCREEN-127 |
 | Agents & Skills shows all 13 roles, the skill layers and filters, unboxed role prose, and Teach Lesson through the `orchestrator`. [151/5#10] | SCREEN-88, SCREEN-90, SCREEN-98, SCREEN-102 |
-| Settings shows its four tabs, the matrix, use, routing and the `◆` boundary. [151/5#11] | SCREEN-141 |
+| Settings shows its five tabs in order, the matrix, use, routing and the `◆` boundary. [151/5#11, 138b/20.5#2] | SCREEN-141 |
 | Settings lists exactly the grants the key holds, for a read-only key and for a paired key, and nowhere says that it never changes settings. [review:g7-c02, review:g7-c03] | SCREEN-143, SCREEN-192 |
 | "Stop all", and stopping another workspace with running tasks, ask once with the task count; stopping one task or the attached workspace asks nothing. [review:g7-d12] | SCREEN-35 |
 | Defer on a card moves its row down and leaves its expiry unchanged. An answered item stays marked until the selection moves, then is gone from the inbox and present in History. [review:g7-c09, review:g7-c10] | SCREEN-59, SCREEN-61 |

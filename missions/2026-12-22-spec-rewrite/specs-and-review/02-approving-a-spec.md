@@ -31,7 +31,7 @@ Neighbouring chapters: when work needs a spec at all is in "The spec gate and th
 
 ## The chapter is the unit
 
-- **APPR-85. A chapter is what is approved, cited, claimed and built against.** Each chapter has a short, readable chapter id. The commit trailer, the build claims and the compile name that id. Every edit to an adopted chapter is made in place and reviewed as a change to that chapter, under the review rule of APPR-30. This keeps approval with the operator, because no edit to a chapter escapes the rule. `(decided, not built)` `[review:g5-d01]`
+- **APPR-85. A chapter is what is approved, cited, claimed and built against.** Each chapter has a short, readable chapter id. The commit trailer, the build claims and the compile name that id. Every edit to an adopted chapter is made in place and reviewed as a change to that chapter, under the review rule of APPR-30. An amendment is an ordinary pull request edit: there is no separate approve step and no staged amendment `[review:g2-d19, review:g2-c29]`. This keeps approval with the operator, because no edit to a chapter escapes the rule. `(decided, not built)` `[review:g5-d01]`
 - **APPR-86. The tools change first.** The approval checks, the commit trailer, the compile and the build claims all look for a numbered spec file today. Until they accept chapters, the numbered specs stay in force, and the rules here that name spec numbers apply to them. Then the numbers retire in one step. `(decided, not built)` `[review:g5-d01]`
 
 ## Writing a spec
@@ -88,7 +88,7 @@ Follow-ups: ideas outside this slice
 - **APPR-19. Stop.** When implementation and spec diverge, the agent stops and requests a spec amendment instead of silently working around the spec in code. This includes a spec that changes while the agent works, two specs that disagree, and a spec that is wrong or silent. `(prompt-only)` `[134/2.1#1, 134/2.1#4, 134/2.1#5, 134/2.4#2, 134/1.3#6]`
 - **APPR-20. The closed list.** Only a typo, a wording slip, or a stale path, pointer or file name proceeds, and only when it changes no criterion, interface, data shape, behaviour or authority. Each is listed under **Deviations** in the pull request, for the architect to amend. `(prompt-only)` `[134/2.1#5, 134/2.4#2, 134/3#3]`
 - **APPR-21. Who routes the list.** The orchestrator routes the Deviations list to the architect. In a host session, the operator does. `[134/2.1#6]`
-- **APPR-22. The builder never writes, rewords or approves a spec, and never weakens a test or a guard to make the work fit.** The limit on editing specs is mitigated, not closed: the builder's write scope (`@worktree/**`) includes a worktree's `specs/`, and nothing in this rule stops a commit there. How the architect's exact text is committed is in "What a role's worker may read and write". `(prompt-only)` `[134/2.2#2, 134/2.4#2, 134/3#3, 134/7#5, review:g5-f06]`
+- **APPR-22. The builder never writes, rewords or approves a spec, and never weakens a test or a guard to make the work fit.** The limit on editing specs is mitigated, not closed: the builder's write scope (`@worktree/**`) includes a worktree's `specs/`, and nothing in this rule stops a commit there. The builder also has no path through the daemon to commit a spec: the session the operator is in commits the architect's exact text, as "What a role's worker may read and write" says. `(prompt-only)` `[134/2.2#2, 134/2.4#2, 134/3#3, 134/7#5, review:g5-f06, review:g2-d18]`
 - **APPR-23. The stop signal.** The signal is the handoff field `spec_drift_detected`. No code reads it, so the builder also states the stop in its report. The orchestrator's designed routing of a drift halt is unchanged. `[134/2.2#2, 134/1.1#2, 134/1.1#3, 134/8#5]`
 - **APPR-24. Corrections for the spec.** The builder's report ends with this section: each place the text was wrong or silent, for the architect. `[134/2.2#2]`
 - **APPR-25. A follow-up check.** A merge-time check that flags a pull request whose builder-authored commits touch `specs/**` is to be specified when the first Deviations list shows a builder edit to a spec, or with the structure check of APPR-10, whichever comes first. It would change a gate file. `(not specified, not built)` `[134/7#5]`
@@ -100,6 +100,7 @@ Follow-ups: ideas outside this slice
 - **APPR-28. Citing a review.** The author asks for a Council or a witnessed Panel with strategist and red-team seats, cites it as `council:<id>` or `panel:<id>`, and commits its record under `missions/<mission>/councils/` with the spec. Council ids such as `t_0001` restart in every session, and the lint maps an id to one record, so two records with the same id would shadow each other. Before citing, search `missions/*/councils/` for the same `council_id`. If one is there, the citation is ambiguous: stop and ask instead of citing. `[133/2.3#7, 133/7#4, 134/2.3#2]`
 - **APPR-29. Never cite a review that did not happen.** The lint checks the reviews a spec cites, not that it cites one. The operator's waiver in the status line is free text that nothing checks. It is given in the operator's own turn, and an agent never writes one. `[133/2.3#7, 134/2.3#2, 134/1.1#2, 134/7#6, 134/2.1#6]`
 - **APPR-87. The skeleton and the skill state the same rule.** The spec skeleton and the `spec-authoring` skill state the review rule for new specs: a review by another model family or a full Council; a Panel or a waiver only by the operator's words. Both still describe the older rule of APPR-28. `(decided, not built)` `[review:g5-c04]`
+- **APPR-90. A missing citation shows before the merge.** `delphi lint`, the ordinary pre-commit check, reports a newly approved spec that cites neither a review nor the operator's written waiver, so that it never comes as a surprise at the merge. It accepts any review that the rules in force accept. This chapter holds the list of accepted reviews and waivers. `(decided, not built)` `[review:g3-d12]`
 
 ## The cross-family evidence rule
 
@@ -224,6 +225,10 @@ Evidence is cited in `reviewed_by:`, with `red-team:<id>` as a new kind, plus on
   - `subject` is this spec, its hash ends a chain at the current hash, and the verdict rule of APPR-52 holds.
 
   A Council of one family is not full. An unknown `author_family` does not stop a Council, because the operator said a full Council supersedes. An unknown `asking_family` does, because the red-team seat could not be shown to differ from it. `[review:g5-c05]`
+
+- **APPR-89. Two kinds of answer count only when the operator says so.** `(decided, not built)` `[review:g3-d19, review:g3-d25]`
+  - A quick Council, run on smaller models, does not count as the required review of a spec unless the operator says so. Its record is labelled as a quick one.
+  - An answer from a seat that wrote outside its own folder, or whose record of what it did is incomplete, is kept and opens with a warning. It counts neither as an independent review nor toward a Council's result until the operator accepts it.
 
 ### The operator's words: Panel and waiver
 

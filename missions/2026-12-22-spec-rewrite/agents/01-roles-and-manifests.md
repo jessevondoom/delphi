@@ -133,9 +133,9 @@ Bundles add `@bundle/` paths; see "Org bundles: format, trust and use".
 
 **ROLE-21.** An override from a team or a bundle may only narrow a role, never widen it. Its `default_access_scope` (read, write and execute) and its `authorized_skills` must be a subset of the built-in role's. `delphi lint` rejects any widening there, because an imported file must never give a role more than it ships with. [001/2.3#4, 001/6A#2, review:g2-d06]
 
-The operator's own override may give a role more, such as one more folder to write. The approval shows the full change and labels it as a widening, so that nobody ratifies one by accident. An override cannot lift a rule of the charter. (decided, not built) Until it is built, `delphi lint` rejects every widening. Whether this also covers an override in one workspace's `core/` is an open question (see "Open questions"). [review:g2-d06]
+The operator's own override may give a role more, such as one more folder to write. This holds at every place an operator's override can live: the workspace's `core/` and the operator's `core/`. It loads only once the operator has ratified it. The approval shows the full change and labels it as a widening, so that nobody ratifies one by accident. No override lifts a rule of the charter. (decided, not built) Until it is built, `delphi lint` rejects every widening. [review:g2-d06]
 
-**ROLE-22.** The one refinement concerns skills. An override may **add** a ratified custom skill (`team/skills/custom/`) or operator skill (`operator/skills/`), as long as that skill's `required_permissions` fit within the role's **built-in** `default_access_scope`. Built-in skills keep the plain subset rule. [001/6A#2]
+**ROLE-22.** The one refinement concerns skills. An override may **add** a ratified custom skill (`team/skills/custom/`) or operator skill (`operator/skills/`), as long as that skill's `required_permissions` fit within the role's **built-in** `default_access_scope`. Built-in skills keep the plain subset rule, except in the operator's own override (ROLE-21). [001/6A#2, review:g2-d06]
 
 ## 4. Skills
 
@@ -570,16 +570,13 @@ It adds no new kind of file. It only names, groups and bounds sections that alre
 | Collaboration | The operator's judgement, from the epic pane and `/retro`, that flat dispatch with help requests lost nothing | no perceived loss; any loss is recorded and reopens the question of leads | [041/9#11] |
 | Router latency | Wall time of `search_agent_registry` at 200 agents | at most 50 ms, a target to measure, not a promise | [041/9#12] |
 
-## Open questions
-
-- May the operator's own override widen a role in one workspace only (`core/agents/<id>/AGENT.md`)? One decision lets the operator's own override widen a role; another keeps the limit for one workspace. Today no override may widen a role. [review:g2-d06, review:g8-d19]
 
 ## Acceptance checks
 
 | Check | Proves | Source |
 | :-- | :-- | :-- |
 | When built: in a new session, `@<role>` reaches any role that is not in `forbidden`, with no earlier dispatch. A role in `forbidden` gives the fixed error. | ROLE-30, ROLE-31, ROLE-32 | [review:g2-d01] |
-| When built: an operator override that adds a write folder is staged with the full change and the label of a widening, and does not load until it is ratified. The same override from a team or a bundle fails `delphi lint`. | ROLE-21 | [review:g2-d06] |
+| When built: an operator override that adds a write folder, in the workspace's `core/` or in the operator's, is staged with the full change and the label of a widening, and does not load until it is ratified. The same override from a team or a bundle fails `delphi lint`. | ROLE-21 | [review:g2-d06] |
 | When built: with solo mode on, a dispatch by an agent and a request for help are refused, and a role the operator names starts. | ROLE-35 | [review:g2-c05] |
 | When built: the command on an administrative card is built by Delphi from the action and its fields, a `command` argument is refused, an outside folder appears on the card, and the approved command runs once. A requested index refresh runs with no card; `bundle_add` and `connector_pin` always raise one. | ROLE-51, ROLE-55, ROLE-56, ROLE-61 | [review:g2-d02] |
 | When built: a proposal from a span that read outside text raises a card with the mark, and the value that came from that text is pointed out. | ROLE-56 | [review:g2-d04] |

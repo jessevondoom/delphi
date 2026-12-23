@@ -342,7 +342,7 @@ These are read-only conveniences. None shows a score, rank, percentage, trend or
 - **WORK-109. An outcome sets nothing.** It cannot set trust, status, tier or origin, and is not an input to `done_when` or `stop_when`. [084/3#3, 084/3#7]
 - **WORK-110. Never a score.** The value is a type, `SelfReported<Outcome>`, that implements no ordering and no conversion to a number or a boolean. It enters no score, ranking, venue card or `/retro` rule, and no count, ratio or trend of outcomes is computed or shown anywhere. A scan test fails if learning, scoring or ranking code reads it. The reason is that a self-reported outcome would become a target: volume, a favourable stream, or hosts tuned to say `done`. [084/3#4, 084/3#6, 084/8#3, 102/6#3, 102/11#3]
 - **WORK-111. A host's model label** is shown as stated, never as verified. [084/3#5]
-- **WORK-112. One per exchange.** An exchange record carries at most one outcome, with its provenance (`observed` or `self_reported`) beside it. A second one is refused, so a host cannot stuff the log with a favourable stream. [084/3#6, 102/10#3, review:g8-d28]
+- **WORK-112. One per exchange.** An exchange record carries at most one outcome, with its provenance (`observed` or `self_reported`) beside it. A self-reported one is labelled as not checked wherever it is shown, so that nobody reads it as proof. A second one is refused, so a host cannot stuff the log with a favourable stream. [084/3#6, 084/8#4, 102/10#3, review:g8-d28]
 
 ### 7.2 The question that would flip a Council's verdict
 

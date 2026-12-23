@@ -64,6 +64,8 @@ New behaviour still needs an approved spec, so spec approval stays the operator'
 
 **GATE-8.** A scaffold is system operation only if it holds no executable content. Executable files in it are software. `[070/2.1#5]`
 
+**GATE-97.** (decided, waits for the charter change) A throwaway script in `scratch/` that the operator asked for, such as a `.sh` or `.py` file, needs no spec. It takes the usual approval. Still refused are built programs, links, paths outside the folder, and names that tools load by themselves, such as `.envrc`, `Makefile` and `package.json`. Until the operator ratifies the new wording, `GOVERNANCE.md` §1.3 holds as written: only plain files in `scratch/` are exempt, and a script there is software. `[review:g6-d22]`
+
 **GATE-9.** Stripping active content from files (scripted HTML and SVG, decks, macros) and MIME sniffing are left to a later spec. Until then scripted or unlisted files count as software, so leaving this out does not weaken the gate. `[070/8#6]`
 
 ### What the classes never relax
@@ -114,7 +116,7 @@ The reason: in a host session on an outside project, the rule is advice text tha
 
 **GATE-22.** (approved, not built) The operator opts a project in by listing its registered id in `[access] spec_gated_projects`. The list is read only from the ratified, lock-verified copy, through the reader every `[access]` key uses. An unratified edit that adds or removes an id changes nothing. `[070/10#19]`
 
-**GATE-24.** (decided, not built) There is no separate handling of failure cases. When neither condition of GATE-17 can be shown, Delphi says that a spec is optional. That includes a folder under no registered root. GATE-36 states the cost. `[review:g5-d09]`
+**GATE-24.** (decided, not built) There is no separate handling of failure cases. When neither condition of GATE-17 can be shown, Delphi says that a spec is optional. A folder under no registered root is an outside place like any other: the registry does not gate it, and the check of GATE-18 still applies to it. GATE-36 states the cost. `[070/10#23, review:g5-d09]`
 
 **GATE-25.** (approved, not built) Project content never turns the gate on or off. If an ungated project's root has a `specs/` folder with a `status:` line, `specs_status` adds one line: `note: "this project has Delphi specs; the operator can gate it with [access] spec_gated_projects"`. Nothing is asked. `[070/10#22]`
 

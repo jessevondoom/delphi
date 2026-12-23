@@ -31,7 +31,7 @@ Terms used here:
 - **The parity checklist:** the table of everything the full-screen console does, with the place that covers each act.
 - **The parity ledger:** the file that holds the evidence for each checklist row.
 - **The bundled app:** the `Delphi.app` that a release ships.
-- **The driver seat:** the claim that lets one interface at a time drive a workspace.
+- **The driver seat:** the claim that lets one interface at a time drive a workspace. It exists only until R1.
 - **A pipe:** any standard input that is not a terminal.
 - **Slice names** such as `138a L1` or `138b P7`: units of app work, named by an old spec number and a slice id. The ledger uses these names as evidence.
 
@@ -66,7 +66,7 @@ A typed line is a prompt to the team.
 
 ### Cards
 
-The tiers, the exact prompt words, the input boundary and the terminals that give no approval evidence are in **Approval tiers, cards and answers**. This section holds what `delphi chat` does with a card.
+The tiers, the exact prompt words, the input boundary and the terminals that give no approval evidence are in **Approval tiers, cards and answers**. This section holds what `delphi chat` does with a card. A yes typed at the terminal counts while seats and the operator's own commands run, and inside tmux or screen on this machine (decided, not built). When Delphi can see that the session came in over SSH, a yes there is refused, and the operator answers in the app or by a relay reply. `[review:g1-d01, review:g1-d02]`
 
 - **CHAT-15.** When a card arrives, `delphi chat` prints the card text the daemon built and then one prompt line that lists the answers. `[146/2.2#7]`
 - **CHAT-16.** The answers are these. The slash forms `/y /a /s /n /d` also work. `[146/2.2#8, 146/2.2#9, 146/2.2#10, 146/6#4]`
@@ -79,7 +79,7 @@ The tiers, the exact prompt words, the input boundary and the terminals that giv
   | `s` | allow for this session | cards that are not Red |
   | `d` | show the full payload; answers nothing | every card |
 
-- **CHAT-17.** A Red card takes no similar or session answer; the daemon refuses them. At a terminal `y` allows it, as it does any card. A four-character code is deferred and is not asked for. `[146/2.2#9, review:g7-f24]`
+- **CHAT-17.** A Red card takes no similar or session answer; the daemon refuses them. At a terminal `y` allows it, as it does any card. `[146/2.2#9, review:g7-f24, review:g1-c29]`
 - **CHAT-18.** Any other line is not an answer. It is handled as an ordinary prompt or command, and the prompt line is printed again under it. `[146/2.2#11]`
 - **CHAT-19.** A line that arrives within 300 ms of the card being printed is ignored as an answer, and the prompt is printed again. No line typed before a card appeared answers it. This is the focus guard, `chat::FOCUS_GUARD`. `[146/2.2#12, 146/3#7]`
 - **CHAT-20.** An answer goes through `approval.resolve` and carries the blake3 hash of the payload that was printed. It is bound to the workspace, the card, the exact action and the expiry. The daemon refuses the answer if the card's action has changed. `[146/2.2#13, 146/3#3]`
@@ -93,7 +93,7 @@ The tiers, the exact prompt words, the input boundary and the terminals that giv
 - **CHAT-25.** `/context` and `/context full` print the report of `session.context`. `[146/2.2#15, 146/6#8]`
 - **CHAT-26.** `/missions` and `/mission` work as today, and `--mission <id>` reopens a mission. On attach, `delphi chat` prints the history of the session it joins. `[146/2.2#15, 146/6#9]`
 - **CHAT-27.** `/export` is not in `delphi chat`. The app exports; `delphi sessions --full` prints a mission's sessions at a terminal. `[146/2.2#15, review:g7-f26]`
-- **CHAT-28.** `delphi chat` claims the driver seat with both of its connections, and `--take` takes it. While the app or another console holds the seat, `delphi chat` is refused with the seat's own words and exit code 4 unless `--take` is given. The app's "Take over" takes the seat back. One admission function decides for both interfaces. This rule holds until R1. The one-console-at-a-time rule goes with the old consoles: after that the app and `delphi chat` can be open together, and the first answer to a card counts (decided, not built). The seat itself is in **The daemon, one per workspace**. `[146/2.2#16, 146/6#8, 146/7#22, review:g4-d18]`
+- **CHAT-28.** `delphi chat` claims the driver seat with both of its connections, and `--take` takes it. While the app or another console holds the seat, `delphi chat` is refused with the seat's own words and exit code 4 unless `--take` is given. The app's "Take over" takes the seat back. One admission function decides for both interfaces. This rule holds until R1. The driver seat goes with the full-screen console, and `delphi chat` gets none of its own: after that the app and `delphi chat` can be open together, and the first answer to a card counts (decided, not built). The seat itself is in **The daemon, one per workspace**. `[146/2.2#16, 146/6#8, 146/7#22, review:g4-d18]`
 - **CHAT-29.** When the daemon restarts, `delphi chat` reattaches, prints one line saying so, and picks up the session. `[146/2.2#17]`
 - **CHAT-30.** After the operator has answered yes to the project-history question, `delphi chat` shows the first-run history notice once, on attach, through `history.notice`. `[146/17.1#27, 146/17.1#28, 146/17.1#32]`
   - It is shown only when standard input and output are a terminal and the chat is not inside an agent seat or a host's shell. `[146/17.1#29]`
@@ -123,7 +123,8 @@ The tiers, the exact prompt words, the input boundary and the terminals that giv
 
   | Flag | What it does |
   | :-- | :-- |
-  | `--take`, `--workspace`, `--mission`, `--home` | stay |
+  | `--workspace`, `--mission`, `--home` | stay |
+  | `--take` | takes the driver seat until R1, when the seat goes (CHAT-28) |
   | `--full-screen` | opens the frozen full-screen console until R1, which removes the flag |
   | `--plain`, `--inline`, `--no-mouse` | until R1: work as today. For one minor release after R1: accepted and ignored, with one line saying so. After that: refused |
 
@@ -332,7 +333,8 @@ R1 starts only when every row of the checklist in section 9 is closed with evide
   | App slices that close rows | 138b P1, P2, P3, P4a, P4b, P6, P7, P8, P9 `[146/12.3#31, 146/12.3#32, 146/15.3#2, 146/16.3#2]` |
   | Live checks and rehearsal | 138b H6 `[146/12.3#33]` |
   | This chapter's work | C2, O1, T1, A1-C3, G1, G2, G3, G4 `[146/12.3#34, 146/17.3#7]` |
-  | Rows 73, 74 and 75 | no slice is named yet `[review:g4-d29, review:g2-d14, review:g8-d33]` |
+  | Rows 73, 74, 75 and 76 | no slice is named yet `[review:g4-d29, review:g2-d14, review:g8-d33, review:g3-c14]` |
+  | The two frozen-console chapters | the live daemon rules in both have moved to other chapters, before those chapters are deleted `[review:g7-c20]` |
 
 - **CHAT-93.** R1 does not wait on 138b K1, K2, H4 or H5, on the app's batch-answer work (138c), or on 138b P5, C1, C2 and C3. P5 and the C slices are not built for this retirement. A later one would add app coverage and change no gate. `[146/12.3#35, 146/13.3#2, 146/14.4#2, 146/14.4#3]`
 
@@ -436,12 +438,11 @@ The status words are:
   | 59 | The help overlay, slash menu, Tab completion, deck navigation | dropped `[146/5.1#68]` |
   | 60 | `/mouse`, text selection | dropped `[146/5.1#69]` |
   | 61 | `/pictures` | dropped `[146/5.1#70]` |
-  | 62 | The `!` shell command | dropped `[146/5.1#71]` |
+  | 62 | The `!` shell command | dropped; the release notes say so (CHAT-113) `[146/5.1#71, review:g4-d09]` |
   | 63 | Handing over to the inline console on a release mismatch (exit 3) | dropped `[146/5.1#72]` |
   | 64 | The console's half of the error log | chat, through the Rust log (`delphi logs`); the app logs its own errors `[146/5.1#73]` |
   | 65 | `/quit`, the console's form | dropped; chat keeps `/quit` `[146/5.1#74, 146/11#7]` |
   | 66 | The decisions pane's other acts | app (138b P2) for an answer with conditions (`conditions` in `app.decision_resolve`). Dropped: the bulk answer, `decision.retry_brief`, `decision.reply` `[146/12.2#17]` |
-
   | 67 | `/mcp on\|off` | terminal: `delphi mcp --enable on\|off` (G1) `[146/17.1#7]` |
   | 68 | Refresh a cached search page | terminal: `delphi pages search <query> --refresh` (G2) `[146/17.1#12]` |
   | 69 | Allow every seen Amber card at once | dropped `[146/17.1#16]` |
@@ -450,7 +451,8 @@ The status words are:
   | 72 | Say which project a host session works in: `/workspace set`, `show`, `clear`, `sessions` | the app's selector, `delphi workspace` and chat `/workspace` (proposed, not approved) `[146/5.1#75, review:g7-f25]` |
   | 73 | Live signs of a working agent | app: live tokens, "quiet for 3 minutes" and "repeating itself", with a stop button beside them. The cap meter is dropped (decided, not built) `[review:g4-d29]` |
   | 74 | Controls that only the console has: theme review, the administrative card, and the switches for solo mode, blocking and addressing roles | app; chat keeps its commands and can also answer the administrative card. The floor notice is dropped (decided, not built) `[review:g2-d14]` |
-  | 75 | The acts specified only for the full-screen console in the chapters on work records, bundles, authoring and exchange, and Xenia | app to show each; a terminal command does each one. `delphi chat` gets only what is needed to answer a card (decided, not built) `[review:g8-d33]` |
+  | 75 | The acts specified only for the full-screen console: the change log; the "since you left" recap; the report's operator view; the history notices; reading untrusted shared records; showing a steward what they attest; managing and distilling bundles, with the `/org` views and actions and `/distill` | app to show each; a terminal command does each one. `delphi chat` gets only what is needed to answer a card (decided, not built) `[review:g8-d33]` |
+  | 76 | Resume a handoff that has no host envelope | app (decided, not built) `[review:g3-c14]` |
 
 ### Why some acts are dropped or left out
 
@@ -500,7 +502,9 @@ R1 deletes both old consoles in one pull request. (approved, not built)
   - `chat::launch_ui`, `ui_executable`, `ui_info`, `relaunch_target`, the version handover with exit code 3, and `--full-screen`; `[146/2.4#8]`
   - the inline console, `console.rs` and `observer.rs`, and with them the `ratatui` and `crossterm` dependencies; `[146/2.4#9, 146/11#4]`
   - the pseudo-terminal tests of both consoles in `crates/delphi/tests/e2e.rs`; `[146/2.4#10]`
-  - `skills/tui-design`, whose load rule would have nothing to match. The few colours `delphi chat` uses move into `chat.rs`, and the catalog is regenerated. `[146/2.4#11]`
+  - `skills/tui-design`, whose load rule would have nothing to match. The few colours `delphi chat` uses move into `chat.rs`, and the catalog is regenerated; `[146/2.4#11]`
+  - the driver seat, with the code that serves only it; (decided, not built) `[review:g4-d18]`
+  - the tool that names groups of tasks, its reminder and its records. (decided, not built) `[review:g7-d20]`
 - **CHAT-111.** After R1, `delphi update` removes a `delphi-ui` it installed beside the program and says so in one line. It removes nothing else. `[146/2.4#7, 146/6#14, 146/7#21]`
 - **CHAT-112.** R1 moves `ui/src/commands.json` to `crates/delphi/src/commands.json`. It moves the fixture check of `avatar.rs` from `ui/test/fixtures/avatar-spec.json` to `app/src/avatar-spec.json`, which the app already reads. `[146/2.4#12]`
 - **CHAT-113.** R1 rewrites: `[146/2.4#13]`
@@ -508,6 +512,8 @@ R1 deletes both old consoles in one pull request. (approved, not built)
   - the note in `CONTRIBUTING.md` that console tests need `ui/node_modules`, which goes; `[146/7#25]`
   - `README.md`, `docs/getting-started.md`, `docs/how-it-works.md`, `docs/troubleshooting.md` and the generated command reference; `[146/2.4#13]`
   - the spec text that describes the old consoles, which is marked as superseded. `[146/2.4#13, 146/7#2]`
+
+  The release notes say that the `!` shortcut is gone and that a normal terminal takes its place. (decided, not built) `[review:g4-d09]`
 - **CHAT-114.** R1 keeps the daemon's console socket and scope, which `delphi chat` and `delphi run` use, and the `session.*` methods. It keeps the narrator socket and the small badges of the avatar library, which the app uses. The `[tui]` keys in `config.toml` still load without error and do nothing. `[146/2.4#14, 146/7#7, review:g2-d17]`
 - **CHAT-115.** Removing the console removes no check. Every check it relied on lives in the daemon, and the app and `delphi chat` go through the same ones. `[146/3#8]`
 

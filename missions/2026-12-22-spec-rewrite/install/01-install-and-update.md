@@ -156,7 +156,7 @@ The spec pin is for specs inside a workspace's tree. Delphi's own repository, wh
 
 A customized file still gets the release's version beside it (INST-55).
 
-**INST-28. Who starts an update, and what approves files.** The operator starts an update by running `delphi update` (or `--dev`). The app may start one with the operator's consent (see "The app's boundary, key and grants"), and the installer may finish one. No daemon, agent, hook, relay, timer or `delphi run` can start one on its own. Only an update the operator types approves files under INST-26 (decided, not built). An update started in the app leaves them pending; when the app has the operator's permission to ratify, it shows that approval as one action right after the update, so that no files wait in another place (decided, not built). `--check` writes and ratifies nothing. [006/3.7#5, review:g8-c34]
+**INST-28. Who starts an update, and what approves files.** The operator starts an update by running `delphi update` (or `--dev`). The app may start one with the operator's consent, and the installer may finish one. The app key's `update` permission is that consent: the typed code is optional, and there is no hourly wait between updates (decided, not built). The details, including keys that already hold the permission, are in "The app's boundary, key and grants". [review:g7-d05, review:g7-d06] No daemon, agent, hook, relay, timer or `delphi run` can start one on its own. Only an update the operator types approves files under INST-26 (decided, not built). An update started in the app leaves them pending; when the app has the operator's permission to ratify, it shows that approval as one action right after the update, so that no files wait in another place (decided, not built). `--check` writes and ratifies nothing. [006/3.7#5, review:g8-c34]
 
 **INST-29. The start-time refresh.** In a signed build, the first interactive start after the program changed refreshes an older workspace and ratifies the release's own files, with nobody asked (decided, waits for the charter change). Until the operator ratifies a charter line for interactive starts, the charter's only exception is the operator running `delphi update`; today's program nevertheless ratifies at the first `delphi chat` or `delphi run`. The reason for the refresh is that operators should not have to ratify what the maintainers ship, and a verified signature tells a real release from a tampered one. A `delphi run` with nobody at a terminal accepts no new release files: it goes ahead on the files already approved and prints one line saying that new release files wait for `delphi update` (decided, not built). The reason is that unattended work must not approve the files that instruct agents. The cost is that a timer job uses the older files until the operator next updates or starts Delphi. [review:g8-d02] No daemon, agent, hook, relay, timer, narrator or `status` can start it. `DELPHI_NO_AUTO_UPDATE=1` turns it off. [036/1#2, 036/1#3, 036/2#4, 036/2#8]
 
@@ -245,7 +245,7 @@ Invalid means that a file, the version, the key or the signature is not what was
 
 - `delphi update` requires the checksum to match before unpacking. It then runs the installer's build-record check by itself and asks nothing (decided, not built); the rule is FIRST-123 in "First run, setup and capabilities" [review:g8-d04]. After that the new program must run and report the version it claims. An archive may be at most 512 MiB (`MAX_ARCHIVE`) and an extracted program at most 384 MiB (`MAX_BINARY`), to prevent excessive memory use. [006/3.6#5, 006/4#2, 036/3#5]
 - `delphi update` refuses a version lower than the installed one unless the operator named that version or passed `--allow-downgrade`. This defends against downgrade attacks. Naming a version is consent for the program and the workspace files together, with no second flag or question (decided, not built: today the workspace refresh still asks for `--allow-downgrade`). The schema guard of INST-62b still holds. [006/4#2, 036/2#9, review:g8-d14]
-- `install.sh` requires the checksum, then accepts evidence in the order below. The checksum alone is not enough, because it comes from the same place as the file. [076/3.3#3, 076/3.3#4, 076/3.3#5, 076/3.3#6, 076/6#3]
+- `install.sh` requires the checksum, then accepts evidence in the order below. The checksum alone is not enough, because it comes from the same place as the file. For the same reason no text calls the checksum file, or a download that only matched it, signature-verified [review:g7-f01]. [076/3.3#3, 076/3.3#4, 076/3.3#5, 076/3.3#6, 076/6#3]
 
 | Tier | Evidence | Rule |
 | :-- | :-- | :-- |
@@ -383,7 +383,7 @@ A process that was killed cannot print, so the next run does.
 
 **INST-61d. The restart line.** One line tells the operator to restart the host session. It prints only when the program changed and a host plugin or a running `delphi mcp` is detected. A running MCP server keeps the old code until its host session restarts, and nothing else says so. [006/9~A7-4-The-three-status#9, 006/9~A7-1-Found-code-read-a#9]
 
-**INST-61e. The plugin step** is a follow-up owned by "The plugin, the launch path and delphi connect". Until the hardened version there is built, it is recorded as `applied` or `failed` by its exit code, the installer prints it as an unhardened follow-up, and there is no startup notice. Until the app's side of the exit codes is built, the app does not ask for exit 4. Pull requests #1268 and #1267 merged on 2026-12-17 as spec text only, so those merges change nothing by themselves. [006/9~A7-10-Spec-074-s-amend#2, 006/9~A7-10-Spec-074-s-amend#5, 006/9~A7-10-Spec-074-s-amend#6, 006/9~A7-10-Spec-074-s-amend#7, review:g8-f40]
+**INST-61e. The plugin step** is a follow-up owned by "The plugin, the launch path and delphi connect". One `[Y/n]` covers the whole plugin update after a Delphi update (decided, not built). When the operator asks for it in a host session they attend, that session may run the refresh of the host's files, and the host's own permission prompt applies (decided, not built). [review:g3-d04, review:g3-d05] Until the hardened version there is built, it is recorded as `applied` or `failed` by its exit code, the installer prints it as an unhardened follow-up, and there is no startup notice. Until the app's side of the exit codes is built, the app does not ask for exit 4. Pull requests #1268 and #1267 merged on 2026-12-17 as spec text only, so those merges change nothing by themselves. [006/9~A7-10-Spec-074-s-amend#2, 006/9~A7-10-Spec-074-s-amend#5, 006/9~A7-10-Spec-074-s-amend#6, 006/9~A7-10-Spec-074-s-amend#7, review:g8-f40]
 
 ## 10. How the program is replaced safely
 
@@ -481,7 +481,6 @@ A pending journal is always resumed and is never a skip.
 **INST-66d. No consent step.** A link the operator made needs no approval before `delphi update` follows it, and Delphi keeps no list of consented targets. [review:g8-d29]
 
 **INST-66e. Detecting an outside change.** Before refusing, `update` takes the destination lock and loads the journal. The file is Delphi's own if its sha256 equals the old or new identity in a *valid* journal: one with a known schema, a run id, a destination bound to this target, and identities. Without one, the file must equal the receipt; with no receipt, INST-66c decides. Otherwise `update` refuses with "target changed outside delphi" and one repair command. [006/9~A7-7-v4-Symlink-and-ma#9, 006/9~A7-7-v4-Symlink-and-ma#10, 006/9~A7-7-v4-Symlink-and-ma#11]
-
 
 **INST-66g. Where the other files go.** The console, backups and journal live beside the target when that is writable. If the target is elsewhere, they live in the Delphi data directory and the receipt records the path. [006/9~A7-7-v4-Symlink-and-ma#14]
 
@@ -645,7 +644,7 @@ A workspace made for a project takes the project directory's name, with `-2`, `-
 
 **INST-75e. Linting a source repository.** `delphi lint --repo <path>` runs the file-level checks (schema and canonical roles, and checks 3 to 5) against a repository in the flat layout, such as Delphi's own. CI uses it. [006/5#3]
 
-**INST-75f. Failed fetches are not lessons.** When the scout cannot fetch a source, that shows as source health in the app. See "Reaching sources: connectors, triage and failed fetches". [006/0#4]
+**INST-75f. Failed fetches are not lessons.** When the scout cannot fetch a source, that is counted in the weekly digest and is not recorded as a lesson. See "Reaching sources: connectors, triage and failed fetches". [006/0#4, review:g6-d27]
 
 ## 17. Release notes
 
@@ -667,6 +666,8 @@ These rules were approved in advance on a general instruction. The operator has 
 **INST-76e. When it writes nothing.** It refuses a version `CHANGELOG.md` already has. It writes nothing when any fragment is malformed, and nothing when there are no fragments; that section is then written by hand. [036/9.2#3]
 
 **INST-76f. The workflow does not use it.** `release.yml` publishes the notes GitHub generates and never reads `CHANGELOG.md`. The repository keeps its own changelog because it carries per-spec summaries and stated limits that generated notes lose. Making the workflow refuse a tag while fragments remain would be a gate change for the operator. [036/9.3#2, 036/9.4#3]
+
+**INST-107. A release step for flaky tests.** The agent preparing a release runs `dev/flaky_record.py` and gives each test that failed at random in two or more runs an owner. The operator does not have to do it. (decided, not built) [review:g5-d21]
 
 ## 18. Known limits and open questions
 

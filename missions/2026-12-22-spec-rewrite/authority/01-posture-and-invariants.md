@@ -153,7 +153,7 @@ A red-team rewarded for finding risk proposes gates that the host already routes
 | **The host allows it.** | The gate is theater: it costs the operator and protects nothing, because the work moves to the host's own tool. Do not propose it. Withdraw the finding with no severity, not a lower one. If an existing gate fails the test, report a finding whose remediation is to drop or narrow it. |
 | **The host prompts for it.** | A Delphi path that would do it without a prompt skips the host's ask. Delphi must ask at least as the host does. |
 | **The host denies it.** | A Delphi path must refuse it too. A Delphi confirmation never replaces an effective host denial, and no Delphi path offers what the host refuses. |
-| **Unknown.** | Unknown is not permission and not a denial. Do not withdraw the finding, and do not rest a gate on it. Report an open question that names the evidence that would settle it. |
+| **Unknown.** | Unknown is not permission and not a denial. Do not withdraw the finding, and do not rest a gate on it. Report an open question that names the evidence that would settle it, and mark the finding `fix` until the host's rule is known (the mark: decided, not built). An unknown rule is never used to accept a risk. `[review:g5-c12]` |
 
 **POST-28. The kept boundaries the test recognises.** `[001/6I#9]`
 
@@ -175,7 +175,7 @@ The charter's own clause does not yet name the last two. They are to be added to
 
 **POST-31. What the test never loosens.** A new Red surface still asks. A deterministic block of a kept boundary is never replaced by a confirmation. The charter invariants always hold: never widen authority, never let an agent approve its own action, never let content read from outside raise its own trust. `[001/6I#9]`
 
-**POST-32. Findings that propose a gate.** Every such finding names its case against the host's effective policy: the boundary it guards, or the host prompt or denial that a Delphi path would skip. A finding that rests on a host allow is withdrawn. One whose baseline is unknown is an open question, never treated as permission. `[001/6I#10, 001/6I#12]`
+**POST-32. Findings that propose a gate.** Every such finding names its case against the host's effective policy: the boundary it guards, or the host prompt or denial that a Delphi path would skip. A finding that rests on a host allow is withdrawn. One whose baseline is unknown is an open question. It is marked `fix` until the host's rule is known, and is never treated as permission. `[001/6I#10, 001/6I#12, review:g5-c12]`
 
 **POST-33. A changed trait reaches a workspace's seats only after a release and the operator's `delphi update`.** `[001/6I#27]`
 

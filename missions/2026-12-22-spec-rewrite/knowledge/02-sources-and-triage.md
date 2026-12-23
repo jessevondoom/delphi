@@ -523,7 +523,7 @@ With a list that is broken but recoverable, the advisory never says not to fetch
 
 A worker in a host fetches with the host's own tool. Without a hook, a host the operator rejected would still be fetched there. [098/20.11#5]
 
-**SRC-115.** In Claude Code, the plugin's `PreToolUse` hook (`delphi mcp --hook pre-tool`) matches `WebFetch` as well as `Bash`. For a WebFetch it checks the URL's host against the operator's list, read live. [098/20.11#18, 098/20.11#19]
+**SRC-115.** In Claude Code, the plugin's `PreToolUse` hook (`delphi mcp --hook pre-tool`) matches `WebFetch` as well as `Bash`. For a WebFetch it checks the URL's host against the operator's list, read live. The block holds even when Delphi's session hooks are switched off. [098/20.11#18, 098/20.11#19, review:g3-c05, review:g3-f16]
 
 - A rejected host, or a subdomain it covers, is denied. The hook says why: "the operator rejected this host; `delphi sources unblock <host>` reverses it". [098/20.11#20]
 - Any other URL passes untouched. The hook returns no decision, never `allow` and never `ask`, and adds no other check: the host's own approvals still apply. [098/20.11#22, 098/22.1#4]

@@ -148,7 +148,7 @@ What happens to a source whose licence is unknown is set by LIB-19.
 
 - The text is indexed on this machine and labelled private, so that the operator's own agents, and the operator in the console and the app, can find it (decided, not built: today it is not indexed). Whether it may reach a model follows `[library] private_to_models` (LIB-116). Reading it marks the agent's work as private, and it stays out of web queries, bundles and exports. `[119/3#6, review:g6-d09]`
 - An agent or a page may quote at most 300 characters per citation, with the source named and linked. `[119/3#7]`
-- Beyond those passages, the full text is never placed in a generated page, an export, a bundle, the federation, a promoted file or a reply to a host. `[119/3#8]`
+- Beyond those passages, the full text is never placed in a generated page, an export, a bundle, the federation, a promoted file or a reply to a host. `[119/3#8]` Saving, printing or copying the source on this machine, when the operator asks for it, is not one of these. It works, with a short notice, and the file keeps its mark (decided, not built). What is sent, bundled or published stays under the bounds of LIB-118. `[review:g1-c26, review:g1-d04, review:g6-d05]`
 - It is never counted as kept under an open licence, and a page's bibliography marks it `kept privately`. `[119/3#9]`
 
 **LIB-23. The `excerpts` value.** Only the passages the scout quoted are kept. Each is at most 300 characters, with up to 200 characters of context on either side. The claims' anchors resolve to them. Excerpts are indexed and can be gathered into a page as quotations. `[119/3#13]`

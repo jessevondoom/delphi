@@ -86,7 +86,7 @@ Generating the worker files is in "Role packs, worker files and session hooks". 
 
 > **Roles before generic subagents:** on a host, start the role's worker (`delphi:<role>`); use a generic host subagent only when no role fits, and say so in one line (107 §12.4).
 
-**REACH-14. The builder's manifest** gives the builder no duty on spec text. Its rule on specs reads: "never author, reword or approve `specs/**`." It never sets approval fields and never merges. The special commit duty, its `spec-commit` skill and its line in section 1 are removed (decided, not built). [107/12.6#10, 107/12.6#11, 107/12.6#12, review:g2-d18]
+**REACH-14. The builder's manifest** gives the builder no duty on spec text. Its rule on specs reads: "never author, reword or approve `specs/**`." It never sets approval fields and never merges. The special commit duty, its `spec-commit` skill and its line in section 1 are removed (decided, not built). [107/12.6#8, 107/12.6#10, 107/12.6#11, 107/12.6#12, review:g2-d18]
 
 **REACH-15. The writer's manifest** has `"@worktree/changelog.d/**"` in `write:`. Section 1 gains "Also writes library and KB page proposals, summaries, handoff notes, release notes and creative writing when no other role owns them." Section 2, item 6, says that library and knowledge-base pages are a proposal through `propose_kb_page`, never a hand-written file in the library. [107/12.6#14, 107/12.6#15, 107/12.6#16, 107/12.6#17]
 
@@ -344,7 +344,7 @@ The architect's worker saves its drafts with the host's normal tools, but only o
 
 **REACH-72. Order of building.** The check that Delphi obeys only approved text comes first ("Delphi obeys only what is approved"). It counts as working when REACH-121 is met. No worker gets write tools for specs before that. [126/15#100, review:g2-d19]
 
-**REACH-148. Then the worker uses the host's normal writes.** (decided, not built) [review:g2-d19]
+**REACH-148. Then the worker uses the host's normal writes.** (decided, not built) [126/15#55, review:g2-d19]
 
 - The architect's worker saves specs, amendments and research notes with the host's own file tools, in the session's working tree.
 - An amendment is an ordinary edit to the spec, in a pull request. No staged amendment file and no separate step to apply it is needed.
@@ -361,7 +361,7 @@ The architect's worker saves its drafts with the host's normal tools, but only o
 
 ## Committing spec text
 
-**REACH-146. The session you are in commits the architect's text.** It: (decided, waits for the charter change) [107/12.2#8, review:g2-d18]
+**REACH-146. The session you are in commits the architect's text.** It: (decided, waits for the charter change) [107/12.2#8, 107/12.2#46, 107/12.2#54, 107/12.6#7, review:g2-d18]
 
 - commits the text unchanged, and sends any correction of the text back to `architect`;
 - names the author, with the trailers of REACH-56;
@@ -370,7 +370,7 @@ The architect's worker saves its drafts with the host's normal tools, but only o
 
 The operator approves once, at the merge. The commit is only a proposal, so spec status and merges stay the operator's. What is given up is stronger proof of who wrote the text.
 
-There is no special commit path for the `builder`: no signed binding, no separate authorization act, no `spec_commit` operation or routing row. Until the operator ratifies removing it, the charter still describes that path in §2 as an exception to §1.4; it is switched off, so the operator's own session commits today as well.
+No builder or daemon path commits a spec: there is no signed binding, no separate authorization act, at a terminal or in the app, and no `spec_commit` operation or routing row. [review:g2-d18, review:g5-f06] Until the operator ratifies removing it, the charter still describes that path in §2 as an exception to §1.4; it is switched off, so the operator's own session commits today as well.
 
 ## How an approval is recorded
 

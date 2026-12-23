@@ -61,6 +61,8 @@ In this chapter "planned" means approved, not built. "Unproven" means built or d
 
 **CARR-10. Records hold counts and labels, never prompt or reply text.** [132/9#7]
 
+**CARR-126. An unattended seat's shell has no network by default.** (decided, not built) For Claude Code, the shell of an unattended seat reaches only the sites on a list the operator ratifies. Web research keeps its own tools and is not affected. `agy` is recorded as not controlled until it has been tested. The full rule is POST-116 in "Security posture and authority invariants". Until it is built, the shell's network follows the carrier's own default. [review:g1-d11]
+
 ## 2. The shared options
 
 **CARR-11. One neutral option set.** `harness::Opts` in `crates/delphi-engine/src/harness.rs` is the one struct that all CLIs share. It holds `effort`, `max_turns`, `max_budget_usd`, `json_schema`, `fallback_models`, `partial_messages`, `session`, `add_dirs`, `agents_json`, `settings_json`, `mode`, `sandbox`, `print_timeout_secs` and `api_key`. The set is thin on purpose: a flag with no neutral meaning, such as `--betas` or `--autocompact`, is a key in that CLI's own block, for example `[harness.claude]`. [046/1#5, 046/2#2, 046/2#11]
