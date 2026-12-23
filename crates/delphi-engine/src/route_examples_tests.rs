@@ -1,0 +1,189 @@
+use super::*;
+use crate::agent_registry::{search_scored, Query};
+use serde_json::json;
+use std::os::unix::fs::PermissionsExt;
+
+fn entry(agent: &str, tags: &[&str], summary: &str) -> RegEntry {
+    RegEntry {
+        target: format!("bundle:acme/{agent}"),
+        bundle: "acme".into(),
+        agent: agent.into(),
+        host_role: "strategist".into(),
+        domain: "acme/strategy".into(),
+        summary: summary.into(),
+        tags: tags.iter().map(|t| t.to_string()).collect(),
+        not_for: Vec::new(),
+        weighted: Vec::new(),
+    }
+}
+
+fn pool() -> Vec<RegEntry> {
+    vec![
+        entry("pricing-strategist", &["pricing", "tiers"], "Designs pricing and packaging options"),
+        entry("roadmap-prioritizer", &["roadmap", "backlog"], "Ranks roadmap items against goals"),
+        entry("vendor-evaluator", &["vendor", "procurement"], "Compares vendors against requirements and cost"),
+    ]
+}
+
+fn targets(s: &crate::agent_registry::Search) -> Vec<String> {
+    s.candidates.iter().map(|c| c.entry.target.clone()).collect()
+}
+
+/// AC-A1-4 (`only_operator_written_examples`), the ranking half: after the operator adds an example, a near duplicate of it moves
+/// toward the example's target; with example scoring off the ranking is the cards-only ranking and the examples remain.
+#[test]
+fn ac_a1_4_an_example_moves_its_near_duplicates_toward_its_target() {
+    let es = pool();
+    let task = "which supplier should we pick for the office laptops";
+    let q = Query { text: task, limit: 5, ..Default::default() };
+    let (before, _) = search_scored(&es, &q, None, None);
+    let mut set = Examples::default();
+    add(&mut set, "bundle:acme/roadmap-prioritizer", "which supplier should we pick for laptops this year", None).unwrap();
+    let (after, parts) = search_scored(&es, &q, None, Some(&set));
+    let pos = |s: &crate::agent_registry::Search| targets(s).iter().position(|t| t == "bundle:acme/roadmap-prioritizer");
+    assert!(pos(&after) < pos(&before) || (pos(&before).is_none() && pos(&after).is_some()), "{:?} then {:?}", targets(&before), targets(&after));
+    assert_eq!(pos(&after), Some(0), "{:?}", targets(&after));
+    assert!(parts[0].is_some_and(|p| p >= FLOOR), "{parts:?}");
+    // An unrelated task is not moved.
+    let other = Query { text: "design pricing tiers", limit: 5, ..Default::default() };
+    assert_eq!(targets(&search_scored(&es, &other, None, Some(&set)).0), targets(&search_scored(&es, &other, None, None).0));
+}
+
+#[test]
+fn the_twenty_first_example_drops_the_oldest_and_remove_leaves_no_text_or_vector() {
+    let t = tempfile::tempdir().unwrap();
+    let emb = crate::embed::testing::ConceptEmbedder::new(&[&["price", "pricing"]]);
+    let mut set = Examples::default();
+    let mut ids = Vec::new();
+    for i in 0..21 {
+        let (id, dropped) = add(&mut set, "role:strategist", &format!("price the plan number{i} canaryword{i}"), Some(&emb)).unwrap();
+        assert_eq!(dropped, usize::from(i == 20));
+        ids.push(id);
+    }
+    assert_eq!(set.examples.len(), PER_TARGET);
+    assert!(!set.examples.iter().any(|e| e.id == ids[0]), "the oldest went");
+    assert!(set.examples.iter().all(|e| e.vector.as_ref().is_some_and(|v| v.model == "test-concepts-v1")), "embedded by the local model given");
+    // Another target's examples do not count toward this one's twenty.
+    add(&mut set, "role:builder", "build it", None).unwrap();
+    assert_eq!(set.examples.len(), PER_TARGET + 1);
+    save(t.path(), &set).unwrap();
+    let file = path(t.path());
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600, "operator-only permissions");
+    assert_eq!(load(t.path()).unwrap(), set);
+    let gone = set.examples.iter().find(|e| e.id == ids[5]).unwrap().clone();
+    assert!(remove(&mut set, &gone.id));
+    assert!(!remove(&mut set, &gone.id));
+    save(t.path(), &set).unwrap();
+    let raw = std::fs::read_to_string(&file).unwrap();
+    assert!(!raw.contains("canaryword5") && !raw.contains(&gone.id), "the text and its record are gone");
+    let left = load(t.path()).unwrap();
+    assert!(left.examples.iter().all(|e| e.vector.as_ref().map(|v| v.v.clone()) != gone.vector.as_ref().map(|v| v.v.clone()) || e.text != gone.text));
+    assert!(std::fs::read_dir(t.path().join("local")).unwrap().flatten().all(|f| !f.file_name().to_string_lossy().ends_with(".tmp")), "no temporary copy is left");
+}
+
+#[test]
+fn a_text_with_no_words_is_refused_and_text_is_kept_as_one_plain_line() {
+    let mut set = Examples::default();
+    assert!(add(&mut set, "role:builder", "  \n the \t", None).is_err());
+    let (id, _) = add(&mut set, "role:builder", "fix the\nflaky\u{1b}[2J test", None).unwrap();
+    let e = set.examples.iter().find(|e| e.id == id).unwrap();
+    assert_eq!(e.text, "fix the flaky [2J test");
+    assert!(add(&mut set, "role:builder", &"long ".repeat(400), None).unwrap().0.starts_with("ex_"));
+    assert!(set.examples.iter().all(|e| e.text.chars().count() <= MAX_TEXT));
+}
+
+#[test]
+fn a_vector_of_another_model_is_not_used_and_words_still_rank() {
+    let emb = crate::embed::testing::ConceptEmbedder::new(&[&["supplier", "vendor"]]);
+    let mut set = Examples::default();
+    add(&mut set, "bundle:acme/roadmap-prioritizer", "pick a vendor for laptops", Some(&emb)).unwrap();
+    set.examples[0].vector.as_mut().unwrap().model = "some-other-model".into();
+    let s = Scorer::new(&set, "pick a vendor for laptops", Some(&emb));
+    assert!(s.qvec.is_none(), "no query vector is made when no example has this model's vectors");
+    assert!(s.part("bundle:acme/roadmap-prioritizer") > 0.9, "by words alone");
+}
+
+/// AC-A1-7 (`examples_stay_local`) and the provenance half of AC-A1-4: the module makes no network call and writes no log, the
+/// daemon and the host surfaces cannot reach it, and `route.decided` holds no task text.
+#[test]
+fn ac_a1_7_examples_stay_local_and_no_surface_but_the_terminal_reaches_them() {
+    let src = include_str!("route_examples.rs");
+    let code = src.split("#[cfg(test)]").next().unwrap();
+    for needle in ["reqwest", "TcpStream", "UdpSocket", "http", "egress", "hyper", "tracing::", "log::", "errorlog", "println!", "eprintln!", "append(", "open_hosted"] {
+        assert!(!code.contains(needle), "route_examples.rs uses `{needle}`");
+    }
+    // The only files of the engine that touch the examples are the ranking's and the harness's, never a daemon method, an MCP
+    // tool, a hook, the relay or the service.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let allowed = ["route_examples.rs", "route_examples_tests.rs", "agent_registry.rs", "route_any.rs", "role_cards.rs", "role_cards_tests.rs", "route_compare.rs", "route_compare_tests.rs", "lib.rs"];
+    for f in std::fs::read_dir(&dir).unwrap().flatten() {
+        let name = f.file_name().to_string_lossy().to_string();
+        if !name.ends_with(".rs") || allowed.contains(&name.as_str()) {
+            continue;
+        }
+        let text = std::fs::read_to_string(f.path()).unwrap();
+        assert!(!text.contains("route_examples"), "{name} reaches the examples");
+    }
+    // `agent_registry` and `route_any` only score with them: neither lists, adds or removes one.
+    for (name, text) in [("agent_registry.rs", include_str!("agent_registry.rs")), ("route_any.rs", include_str!("route_any.rs"))] {
+        let code = text.split("#[cfg(test)]").next().unwrap();
+        for verb in ["route_examples::add", "route_examples::remove", "route_examples::save"] {
+            assert!(!code.contains(verb), "{name} calls {verb}");
+        }
+    }
+    // `route.decided` stays text-free: the facts it logs are the same keys as before, with no task.
+    let r = crate::route_any::Routed { status: "ok", trigger: "none", threshold: 0.55, candidates: vec![], fallback: None };
+    let facts = crate::route_any::decided_facts("pick a vendor for laptops", &r, None);
+    let mut keys: Vec<&String> = facts.as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["adopt", "confidence", "named", "ranked", "research_default", "target", "task_chars", "threshold"]);
+    assert!(!facts.to_string().contains("vendor"));
+}
+
+/// With example scoring on, the `registry.search` event carries the parts as numbers and never an example's text; the answer
+/// the orchestrator reads holds none either.
+#[test]
+fn a_search_with_examples_logs_numbers_never_text() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = crate::workspace::tests::make_workspace(t.path());
+    let mut set = Examples::default();
+    add(&mut set, "bundle:acme/x", "zebra-canary procurement of laptops", None).unwrap();
+    save(&ws.dir, &set).unwrap();
+    std::fs::write(ws.dir.join("config.toml"), "[routing]\nexamples = true\ncards = true\n").unwrap();
+    let (out, logged) = crate::agent_registry::run_search(&ws, "m-ex/a", &json!({"query": "procurement of laptops"}), None).unwrap();
+    assert!(!out.to_string().contains("zebra") && !logged.to_string().contains("zebra"), "{out} {logged}");
+    // The examples remain whatever the setting.
+    std::fs::write(ws.dir.join("config.toml"), "[routing]\nexamples = false\n").unwrap();
+    crate::agent_registry::run_search(&ws, "m-ex/b", &json!({"query": "procurement of laptops"}), None).unwrap();
+    assert_eq!(load(&ws.dir).unwrap(), set);
+}
+
+#[test]
+fn with_example_scoring_off_the_ranking_is_the_cards_only_ranking() {
+    let es = pool();
+    let mut set = Examples::default();
+    add(&mut set, "bundle:acme/roadmap-prioritizer", "which supplier should we pick for laptops", None).unwrap();
+    let q = Query { text: "which supplier should we pick for the office laptops", limit: 10, ..Default::default() };
+    // `run_search` passes the examples only when the setting is a literal `true`; anything else is off, and off is `None`.
+    for (text, on) in [("", false), ("[routing]\nexamples = false", false), ("[routing]\nexamples = \"yes\"", false), ("[routing]\nexamples = true", true)] {
+        assert_eq!(crate::route_any::settings_in(text).examples, on, "{text}");
+    }
+    let (on, _) = search_scored(&es, &q, None, Some(&set));
+    let (off, parts) = search_scored(&es, &q, None, None);
+    assert_ne!(on, off, "the example moves the ranking while on");
+    assert!(parts.iter().all(Option::is_none));
+    assert_eq!(set.examples.len(), 1, "turning scoring off deletes nothing");
+    // And `route` with no examples is `route` exactly.
+    let roles = crate::route_any::tests::real_roles();
+    let rq = Query { text: "price the team plan", limit: 5, ..Default::default() };
+    assert_eq!(crate::route_any::route(&es, &roles, &rq, 0.55, None), crate::route_any::route_with(&es, &roles, &rq, 0.55, None, None));
+}
+
+#[test]
+fn lift_is_monotone_bounded_and_zero_for_no_part() {
+    assert_eq!(lift(0.4, 0.0), 0.4);
+    assert!(lift(0.4, 1.0) > lift(0.4, 0.5) && lift(0.4, 1.0) <= 1.0);
+    assert!(lift(1.0, 1.0) <= 1.0);
+    assert!(lexical_similarity("pick a vendor", "pick a vendor") > 0.99);
+    assert_eq!(lexical_similarity("pick a vendor", "design tiers"), 0.0);
+}

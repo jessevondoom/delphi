@@ -26,6 +26,15 @@ fn task_of(args: &[String]) -> String {
 }
 
 pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) -> i32 {
+    if args.first().is_some_and(|a| a == "examples") {
+        let ctx = crate::messages_cmd::Ctx::here();
+        let mut stdin = std::io::stdin().lock();
+        let local_model = || delphi_engine::embed::open_default(Some(home)).ok().flatten();
+        let (code, out, err) = examples(&args[1..], ctx.seat, ctx.terminal, &mut stdin, home, ws_dir, &local_model);
+        print!("{out}");
+        eprint!("{err}");
+        return code;
+    }
     let flag = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
     let task = task_of(args);
     if args.iter().any(|a| a == "--corrections") {
@@ -79,16 +88,41 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
     let domain = flag("--domain");
     let role = flag("--role");
     let q = Query { text: &task, domain: domain.as_deref(), role: role.as_deref(), limit };
-    let mut found = ra::route(&reg.entries, &roles, &q, threshold, emb.as_deref());
+    // `specs/041` §14 item 4: the operator's examples lift the ranking only with `[routing] examples = true`; their text is never printed here.
+    let examples = if settings.examples {
+        match delphi_engine::route_examples::load(ws_dir) {
+            Ok(e) => Some(e),
+            Err(e) => {
+                eprintln!("delphi route: the examples are not used: {e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let mut found = ra::route_with(&reg.entries, &roles, &q, threshold, emb.as_deref(), examples.as_ref());
     ra::name_roles(&mut found, &roles, &ra::named_in(&task, &roles, Some(&packs.theme_resolver())), &task, role.as_deref());
+    let cards = cards_of(&found, &roles, &reg, home, ws_dir);
     if json {
         let mut out = ra::to_json(&found, &settings, reg.entries.len());
-        let parts: Vec<Value> = found.candidates.iter().map(|c| serde_json::json!({"target": c.target, "lexical": c.lexical, "vector": c.vector, "penalty": c.penalty})).collect();
+        let parts: Vec<Value> = found
+            .candidates
+            .iter()
+            .map(|c| serde_json::json!({"target": c.target, "lexical": c.lexical, "vector": c.vector, "example": c.example, "penalty": c.penalty, "card": cards.get(&c.target).map(|k| k.to_json())}))
+            .collect();
         out["ranking_parts"] = Value::Array(parts);
         println!("{out}");
         return 0;
     }
     println!("{} canonical roles and {} bundle agents in the registry; the vector part is {}.", roles.len(), reg.entries.len(), if emb.is_some() { "on (confidence blends it in; the default threshold was set on words alone)" } else { "off (no embedding model)" });
+    println!(
+        "role cards for the orchestrator are {} ([routing] cards); example scoring is {} ([routing] examples).",
+        if settings.cards { "on" } else { "off" },
+        match &examples {
+            Some(e) => format!("on, {} examples", e.examples.len()),
+            None => "off".to_string(),
+        }
+    );
     println!("adopt threshold {:.2} (recommended); the task looks like: {}", threshold, found.trigger);
     if found.status == "no_specialist" {
         println!("no specialist: nothing scores {:.2} or more.", ar::TAU);
@@ -99,10 +133,170 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
         return 0;
     }
     for (i, c) in found.candidates.iter().enumerate() {
-        println!("{}. {}  (runs as {}, {}; locus {})  confidence {:.2}{}  [score {:.2}; lexical {:.2}, vector {}, penalty {:.2}]", i + 1, c.target, c.role, c.domain, c.locus, c.confidence, if c.named { " adopt (named)" } else if c.adopt { " adopt" } else { "" }, c.score, c.lexical, c.vector.map_or("-".into(), |v| format!("{:.2}", v)), c.penalty);
+        println!(
+            "{}. {}  (runs as {}, {}; locus {})  confidence {:.2}{}  [score {:.2}; lexical {:.2}, vector {}, example {}, penalty {:.2}]",
+            i + 1,
+            c.target,
+            c.role,
+            c.domain,
+            c.locus,
+            c.confidence,
+            if c.named { " adopt (named)" } else if c.adopt { " adopt" } else { "" },
+            c.score,
+            c.lexical,
+            c.vector.map_or("-".into(), |v| format!("{:.2}", v)),
+            c.example.map_or("-".into(), |v| format!("{:.2}", v)),
+            c.penalty
+        );
         println!("   {}", c.summary.chars().take(200).collect::<String>());
+        if let Some(card) = cards.get(&c.target) {
+            println!("   card: {}", card_line(card));
+        }
     }
     0
+}
+
+/// The card of every candidate (`specs/041` §14 item 5): a canonical role's from its manifest, a bundle agent's from its verified
+/// front matter.
+fn cards_of(found: &ra::Routed, roles: &[ra::RoleRow], reg: &ar::Registry, home: &std::path::Path, ws_dir: &std::path::Path) -> std::collections::BTreeMap<String, delphi_engine::role_cards::Card> {
+    use delphi_engine::role_cards as rc;
+    let mut out = std::collections::BTreeMap::new();
+    let bundle: Vec<&ar::RegEntry> = reg.entries.iter().filter(|e| found.candidates.iter().any(|c| c.target == e.target)).collect();
+    out.extend(rc::bundle_cards(&WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() }, &bundle));
+    for c in found.candidates.iter().filter(|c| c.kind == "role") {
+        if let Some(r) = roles.iter().find(|r| r.id == c.role) {
+            out.insert(c.target.clone(), rc::of_role(r));
+        }
+    }
+    out
+}
+
+/// One card on one line, as the orchestrator would get it (cut to its byte cap).
+fn card_line(card: &delphi_engine::role_cards::Card) -> String {
+    let v = card.to_json();
+    let list = |k: &str| v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+    let mut s = format!("{} | when: {} | not for: {} | skills: {}", v["purpose"].as_str().unwrap_or(""), v["dispatch_when"].as_str().unwrap_or(""), list("not_for"), list("skills"));
+    if let Some(b) = v["bundle"].as_str() {
+        s.push_str(&format!(" | bundle {b}"));
+    }
+    if v["cut"] == true {
+        s.push_str(" (cut)");
+    }
+    s
+}
+
+/// `delphi route examples` (`specs/041` §14 item 4): the operator's examples. Only at the operator's terminal and never inside an
+/// agent seat, for list as well as add and remove; the text of `add` is read at a prompt, never from an argument. Returns the
+/// exit code, what to print and what to print as errors. No example text reaches an error or a log. `local_model` opens the local
+/// embedder (the only one an example is ever given to); a test passes one that opens none, as the process caches the model.
+pub(crate) fn examples(
+    args: &[String],
+    seat: bool,
+    terminal: bool,
+    input: &mut dyn std::io::BufRead,
+    home: &std::path::Path,
+    ws_dir: &std::path::Path,
+    local_model: &dyn Fn() -> Option<std::sync::Arc<dyn delphi_engine::embed::Embedder>>,
+) -> (i32, String, String) {
+    use delphi_engine::route_examples as rx;
+    let refuse = |m: &str| (2, String::new(), format!("delphi route examples: {m}\n"));
+    if seat {
+        return refuse("refused; the examples are the operator's, and this process runs inside an agent seat");
+    }
+    if !terminal {
+        return refuse("refused; the examples are the operator's, at a terminal (stdin and stdout must be a terminal)");
+    }
+    let flag = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
+    let mut set = match rx::load(ws_dir) {
+        Ok(s) => s,
+        Err(e) => return refuse(&e),
+    };
+    if args.iter().any(|a| a == "--remove") {
+        let Some(id) = flag("--remove") else { return refuse("--remove takes an example id (`delphi route examples` lists them)") };
+        if !rx::remove(&mut set, &id) {
+            return refuse(&format!("no example `{}`", id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(40).collect::<String>()));
+        }
+        return match rx::save(ws_dir, &set) {
+            Ok(()) => (0, format!("removed {id}; its text and vector are gone from the examples file.\n"), String::new()),
+            Err(e) => refuse(&e),
+        };
+    }
+    let packs = delphi_engine::mcp_packs::Packs::new(WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() });
+    let roles = ra::role_rows(&packs).unwrap_or_default();
+    if args.first().is_some_and(|a| a == "add") {
+        let rest: Vec<&String> = args[1..].iter().filter(|a| !a.starts_with("--")).collect();
+        let Some(raw) = rest.first() else { return refuse("add takes a target: `role:<id>`, a role id, or `bundle:<bundle>/<agent>`") };
+        if rest.len() > 1 {
+            return refuse("refused; type the example at the prompt, not as an argument (the shell would record it). Nothing was added");
+        }
+        let reg = ar::registry(&WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() });
+        let target = if raw.contains(':') { raw.to_string() } else { format!("role:{raw}") };
+        let known = target.strip_prefix("role:").is_some_and(|r| roles.iter().any(|x| x.id == r)) || reg.entries.iter().any(|e| e.target == target);
+        if !known {
+            return refuse("the target is neither a canonical role nor an agent of an active bundle");
+        }
+        // The prompt goes to the terminal before the read.
+        print!("Type a task the ranking should send to {target}, then Enter (one line; it stays in this workspace, never leaves the machine and is never logged):\n> ");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        let mut line = String::new();
+        if input.read_line(&mut line).is_err() {
+            return refuse("could not read the example; nothing was added");
+        }
+        let emb = local_model();
+        return match rx::add(&mut set, &target, &line, emb.as_deref()) {
+            Ok((id, dropped)) => match rx::save(ws_dir, &set) {
+                Ok(()) => (
+                    0,
+                    format!(
+                        "added {id} for {target}{}{}.\n",
+                        if emb.is_some() { ", embedded by the local model" } else { ", ranked by its words (no local embedding model)" },
+                        if dropped > 0 { format!("; the oldest {dropped} of its examples were dropped (at most {} per target)", rx::PER_TARGET) } else { String::new() }
+                    ),
+                    String::new(),
+                ),
+                Err(e) => refuse(&e),
+            },
+            Err(e) => refuse(&e),
+        };
+    }
+    if let Some(a) = args.iter().find(|a| !a.starts_with("--")) {
+        return refuse(&format!("unknown subcommand `{}`; use add <target>, --remove <id>, or nothing to list", a.chars().take(20).collect::<String>()));
+    }
+    // List: each example with its target and that target's correction count (§13 item 2), then targets corrected with no example.
+    let mut events = Vec::new();
+    for base in [ws_dir.join("missions"), ws_dir.join("local/missions")] {
+        let Ok(rd) = std::fs::read_dir(&base) else { continue };
+        for e in rd.flatten() {
+            if let Ok(evs) = delphi_core::log::replay(&e.path()) {
+                events.extend(evs.into_iter().filter(|x| x.kind == delphi_engine::host_rpc::ROUTE_EVENT));
+            }
+        }
+    }
+    let c = ra::corrections(&events);
+    let corrected = |t: &str| c.pairs.iter().filter(|(_, n, _)| n == t).map(|(_, _, k)| *k).sum::<usize>();
+    let mut out = String::new();
+    if set.examples.is_empty() {
+        out.push_str("no examples yet; add one with `delphi route examples add <target>`.\n");
+    }
+    let mut targets: Vec<&str> = set.examples.iter().map(|e| e.target.as_str()).collect();
+    targets.sort();
+    targets.dedup();
+    for t in &targets {
+        out.push_str(&format!("{t}  (corrected to it {} times)\n", corrected(t)));
+        for e in set.examples.iter().filter(|e| e.target == *t) {
+            out.push_str(&format!("  {}  {}\n", e.id, e.text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>()));
+        }
+    }
+    let mut hint: Vec<(&String, usize)> = Vec::new();
+    for (_, n, _) in &c.pairs {
+        if !targets.contains(&n.as_str()) && !hint.iter().any(|(t, _)| *t == n) {
+            hint.push((n, corrected(n)));
+        }
+    }
+    for (t, k) in hint {
+        out.push_str(&format!("{t}  (corrected to it {k} times; no example)\n"));
+    }
+    (0, out, String::new())
 }
 
 /// Measure how `adopt = true` does on a labeled set of `{"task", "expect"}` (`expect` is a canonical role id, or `none` for a task
@@ -225,6 +419,57 @@ mod tests {
         assert_eq!(task_of(&v(&["--home", "/tmp/jobs/x", "--json", "zzqx"])), "zzqx");
         assert_eq!(task_of(&v(&["review", "the", "plan", "--limit", "3", "--workspace", "w"])), "review the plan");
         assert_eq!(task_of(&v(&["--corrections"])), "");
+    }
+
+    fn ws() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let ws = crate::home::init(&crate::home::InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap();
+        (t, home, ws.dir)
+    }
+
+    fn run_examples(a: &[&str], seat: bool, terminal: bool, typed: &str, home: &std::path::Path, dir: &std::path::Path) -> (i32, String, String) {
+        let mut input = std::io::Cursor::new(typed.as_bytes().to_vec());
+        examples(&v(a), seat, terminal, &mut input, home, dir, &|| None)
+    }
+
+    /// AC-A1-4 (`only_operator_written_examples`), the command half: inside an agent seat or without a terminal every form refuses
+    /// before the file is read; a text given as an argument is refused; a text typed at the prompt is added, listed and removed.
+    #[test]
+    fn ac_a1_4_only_the_operator_at_a_terminal_writes_examples_and_only_at_the_prompt() {
+        let (_t, home, dir) = ws();
+        let file = delphi_engine::route_examples::path(&dir);
+        for a in [&[][..], &["add", "strategist"], &["--remove", "ex_0000000000"]] {
+            let (code, _, err) = run_examples(a, true, true, "price the team plan\n", &home, &dir);
+            assert_eq!(code, 2, "{a:?}");
+            assert!(err.contains("agent seat"), "{err}");
+            let (code, _, err) = run_examples(a, false, false, "price the team plan\n", &home, &dir);
+            assert_eq!(code, 2, "{a:?}");
+            assert!(err.contains("terminal"), "{err}");
+        }
+        assert!(!file.exists(), "nothing was written by a refused command");
+        let (code, _, err) = run_examples(&["add", "strategist", "price", "the", "team", "plan"], false, true, "", &home, &dir);
+        assert_eq!(code, 2);
+        assert!(err.contains("not as an argument") && !err.contains("team plan"), "{err}");
+        assert!(!file.exists());
+        let (code, _, err) = run_examples(&["add", "bundle:nobody/x"], false, true, "x y\n", &home, &dir);
+        assert_eq!(code, 2, "{err}");
+        // Typed at the prompt: added, embedded or lexical, kept with operator-only permissions.
+        let (code, out, err) = run_examples(&["add", "strategist"], false, true, "what should the team plan cost\n", &home, &dir);
+        assert_eq!(code, 0, "{err}");
+        assert!(out.contains("added ex_") && out.contains("role:strategist"), "{out}");
+        assert!(!out.contains("team plan cost") && err.is_empty(), "the text is not echoed back in the confirmation");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        let (code, out, _) = run_examples(&[], false, true, "", &home, &dir);
+        assert_eq!(code, 0);
+        assert!(out.contains("role:strategist  (corrected to it 0 times)") && out.contains("what should the team plan cost"), "{out}");
+        let id = out.split_whitespace().find(|w| w.starts_with("ex_")).unwrap().to_string();
+        let (code, out, _) = run_examples(&["--remove", &id], false, true, "", &home, &dir);
+        assert_eq!(code, 0, "{out}");
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("team plan cost"));
+        let (code, _, err) = run_examples(&["--remove", &id], false, true, "", &home, &dir);
+        assert_eq!(code, 2, "{err}");
     }
 
     #[test]

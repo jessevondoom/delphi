@@ -66,11 +66,15 @@ pub fn role_rows(p: &crate::mcp_packs::Packs) -> Result<Vec<RoleRow>, String> {
 pub struct Settings {
     /// `[routing] adopt_threshold`, 0 to 1.
     pub adopt_threshold: f32,
+    /// `[routing] cards` (`specs/041` §14 item 6): `search_agent_registry` returns role cards. Off by default.
+    pub cards: bool,
+    /// `[routing] examples` (`specs/041` §14 item 4): the operator's examples lift the ranking. Off by default; off keeps them.
+    pub examples: bool,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { adopt_threshold: DEFAULT_ADOPT_THRESHOLD }
+        Settings { adopt_threshold: DEFAULT_ADOPT_THRESHOLD, cards: false, examples: false }
     }
 }
 
@@ -83,6 +87,10 @@ pub fn settings_in(text: &str) -> Settings {
     if let Some(t) = v.get("routing").and_then(|r| r.get("adopt_threshold")).and_then(number).filter(|t| (0.0..=1.0).contains(t)) {
         s.adopt_threshold = t as f32;
     }
+    // Only a literal `true` turns either on: a wrong type is off.
+    let on = |k: &str| v.get("routing").and_then(|r| r.get(k)).and_then(|x| x.as_bool()).unwrap_or(false);
+    s.cards = on("cards");
+    s.examples = on("examples");
     s
 }
 
@@ -358,6 +366,8 @@ pub struct RoutedCandidate {
     pub lexical: f32,
     pub vector: Option<f32>,
     pub penalty: f32,
+    /// The operator's examples' part (`specs/041` §14 item 4); `None` when example scoring is off.
+    pub example: Option<f32>,
     /// The operator named this role (`specs/107` §8.2): it leads, and `adopt` is true whatever the confidence.
     pub named: bool,
     /// The scout, leading because the task asks for research and names no role (`specs/107` §8.2 item 8).
@@ -380,11 +390,29 @@ pub struct Routed {
 /// Rank the canonical roles and the bundle agents together. Equal scores break by the role's place in the roster (the order of
 /// `roles`), then by the target name, so the same task on the same registry always gets the same answer.
 pub fn route(bundle: &[RegEntry], roles: &[RoleRow], q: &Query, threshold: f32, emb: Option<&dyn Embedder>) -> Routed {
+    route_with(bundle, roles, q, threshold, emb, None)
+}
+
+/// [`route`] with the operator's examples applied when `examples` is given (`specs/041` §14 item 4): the uncut ranking is lifted
+/// by each target's example part and cut to the limit after. With `None` it is [`route`] exactly.
+pub fn route_with(bundle: &[RegEntry], roles: &[RoleRow], q: &Query, threshold: f32, emb: Option<&dyn Embedder>, examples: Option<&crate::route_examples::Examples>) -> Routed {
     let mut pool = canonical_entries(roles);
     pool.extend(bundle.iter().cloned());
     let place = |e: &RegEntry| roles.iter().position(|r| r.id == e.host_role).unwrap_or(usize::MAX);
     let text = normal_query(q.text);
-    let ranked = ar::rank_with(&pool, &Query { text: &text, domain: q.domain, role: q.role, limit: q.limit }, emb, &place);
+    let (ranked, parts): (Vec<ar::Candidate>, Vec<Option<f32>>) = match examples {
+        None => {
+            let r = ar::rank_with(&pool, &Query { text: &text, domain: q.domain, role: q.role, limit: q.limit }, emb, &place);
+            let n = r.len();
+            (r, vec![None; n])
+        }
+        Some(set) => {
+            let scope: Vec<RegEntry> = pool.iter().filter(|e| q.domain.is_none_or(|d| e.domain == d || e.domain.rsplit('/').next() == Some(d)) && q.role.is_none_or(|r| e.host_role == r)).cloned().collect();
+            let all = ar::rank_upto(&scope, &Query { text: &text, domain: q.domain, role: q.role, limit: usize::MAX }, emb, &place, usize::MAX);
+            let scorer = crate::route_examples::Scorer::new(set, &text, emb);
+            crate::route_examples::apply(all, &scope, &text, &scorer, &place, q.limit.clamp(1, 5)).into_iter().map(|(c, p)| (c, Some(p))).unzip()
+        }
+    };
     let fallback = ranked.first().map(|c| c.entry.host_role.clone()).or_else(|| q.role.map(String::from));
     let locus = |role: &str| roles.iter().find(|r| r.id == role).map(|r| r.locus.clone()).unwrap_or_else(|| "either".to_string());
     // Confidence is the ranking's score, less what a close rival takes away: a role that wins by a hair is a coin toss, and a
@@ -411,6 +439,7 @@ pub fn route(bundle: &[RegEntry], roles: &[RoleRow], q: &Query, threshold: f32, 
             lexical: c.lexical,
             vector: c.vector,
             penalty: c.penalty,
+            example: parts[i],
             named: false,
             research: false,
             duty_default: None,
@@ -480,6 +509,7 @@ fn promote(r: &mut Routed, roles: &[RoleRow], role: &str, why: Lead) {
             lexical: 0.0,
             vector: None,
             penalty: 0.0,
+            example: None,
             named: false,
             research: false,
             duty_default: None,
@@ -655,7 +685,7 @@ pub(crate) mod tests {
 
     /// The shipped roles, read from `agents/*/AGENT.md` in roster (alphabetical) order. `locus` is the manifest's, and a role
     /// that is not host-servable is inside, as `list_roles` says.
-    pub(super) fn real_roles() -> Vec<RoleRow> {
+    pub(crate) fn real_roles() -> Vec<RoleRow> {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agents");
         let mut ids: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.path().join("AGENT.md").is_file()).map(|e| e.file_name().to_string_lossy().to_string()).collect();
         ids.sort();
@@ -872,9 +902,9 @@ pub(crate) mod tests {
         let r = route(&[], &roles, &q(t), DEFAULT_ADOPT_THRESHOLD, None);
         assert!(r.candidates.iter().all(|c| c.confidence < 0.99), "{:?}", r.candidates);
         assert_eq!(r.threshold, DEFAULT_ADOPT_THRESHOLD);
-        assert_eq!(settings_in("[routing]\nadopt_threshold = 0.6\n"), Settings { adopt_threshold: 0.6 });
+        assert_eq!(settings_in("[routing]\nadopt_threshold = 0.6\n"), Settings { adopt_threshold: 0.6, ..Settings::default() });
         // an old config that still carries the removed `route_adopt` key is read without complaint and changes nothing
-        assert_eq!(settings_in("[routing]\nadopt_threshold = 0.6\n[hosts]\nroute_adopt = true\n"), Settings { adopt_threshold: 0.6 });
+        assert_eq!(settings_in("[routing]\nadopt_threshold = 0.6\n[hosts]\nroute_adopt = true\n"), Settings { adopt_threshold: 0.6, ..Settings::default() });
         for bad in ["[routing]\nadopt_threshold = 7\n", "[routing]\nadopt_threshold = \"high\"\n", "[routing]\nadopt_threshold = -1\n", "not toml at all {{", ""] {
             assert_eq!(settings_in(bad), Settings::default(), "{bad:?}");
         }

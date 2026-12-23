@@ -912,3 +912,41 @@ fn mcp_an_unregistered_or_undecodable_named_source_keeps_the_launch_workspace_fo
     assert!(err.contains("DELPHI_PROJECT_DIR was not used (not_admitted)"), "{err}");
     assert!(!err.contains(t.path().to_str().unwrap()), "R8: {err}");
 }
+
+/// spec 041 AC-A1-6 (`route_shows_cards`): the dry run prints each candidate's card and the lexical, vector and example parts of its
+/// score, calls no model and creates nothing.
+#[test]
+fn route_shows_cards_and_the_three_score_parts_and_creates_nothing() {
+    let (_t, home) = workspace();
+    let before = tree(&home);
+    let o = Command::new(DELPHI)
+        .args(["route", "what pricing strategy should we use for the team plan", "--workspace", "w", "--home"])
+        .arg(&home)
+        .env_remove("DELPHI_WORKSPACE")
+        .env_remove("DELPHI_EMBED_MODEL")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    assert!(out.contains("   card: "), "{out}");
+    assert!(out.contains("lexical ") && out.contains("vector ") && out.contains("example "), "{out}");
+    assert!(out.contains("role cards for the orchestrator are off"), "{out}");
+    assert_eq!(tree(&home), before, "the dry run wrote nothing");
+    // `route examples` is the operator's: refused without a terminal, and inside an agent seat.
+    for (seat, want) in [(false, "terminal"), (true, "agent seat")] {
+        let mut c = Command::new(DELPHI);
+        c.args(["route", "examples", "--workspace", "w", "--home"]).arg(&home).env_remove("DELPHI_WORKSPACE").stdin(Stdio::null());
+        // The test itself may run inside a host's seat: clear every marker, then set one where the case asks for it.
+        for k in ["DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "DELPHI_SEAT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "COPILOT_CLI", "COPILOT_HOOK_DIR", "COPILOT_AGENT_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"] {
+            c.env_remove(k);
+        }
+        if seat {
+            c.env("DELPHI_BRIDGE_TOKEN", "x");
+        }
+        let o = c.output().unwrap();
+        assert_eq!(o.status.code(), Some(2));
+        assert!(text(&o.stderr).contains(want), "{}", text(&o.stderr));
+    }
+    assert_eq!(tree(&home).into_iter().filter(|(p, _)| p.to_string_lossy().contains("route-examples")).count(), 0);
+}
