@@ -187,3 +187,43 @@ fn lift_is_monotone_bounded_and_zero_for_no_part() {
     assert!(lexical_similarity("pick a vendor", "pick a vendor") > 0.99);
     assert_eq!(lexical_similarity("pick a vendor", "design tiers"), 0.0);
 }
+
+/// Red-team read t_0206 (P0): the examples never go through a redirected `local/`, and a file that is not a private regular file
+/// of this user is refused rather than read.
+#[test]
+fn a_symlinked_local_folder_or_a_shared_file_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let ws = t.path().join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    std::os::unix::fs::symlink(outside.path(), ws.join("local")).unwrap();
+    let mut set = Examples::default();
+    add(&mut set, "role:builder", "fix the flaky test", None).unwrap();
+    assert!(save(&ws, &set).unwrap_err().contains("symbolic link"));
+    assert!(load(&ws).unwrap_err().contains("symbolic link"));
+    assert!(update(&ws, |_| Ok(())).is_err());
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0, "nothing was written outside the workspace");
+
+    let t = tempfile::tempdir().unwrap();
+    save(t.path(), &set).unwrap();
+    let file = path(t.path());
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(load(t.path()).unwrap_err().contains("0600"));
+    std::fs::remove_file(&file).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("x.json"), &file).unwrap();
+    assert!(load(t.path()).is_err(), "a link in the file's place is not followed");
+}
+
+/// Red-team read t_0206 (P1): an add that waited at its prompt reloads under the lock, so it cannot restore an example removed
+/// meanwhile.
+#[test]
+fn an_update_reloads_under_the_lock_and_keeps_a_removal_made_meanwhile() {
+    let t = tempfile::tempdir().unwrap();
+    let (a, _) = update(t.path(), |set| add(set, "role:builder", "fix the flaky test", None)).unwrap();
+    let stale = load(t.path()).unwrap();
+    update(t.path(), |set| if remove(set, &a) { Ok(()) } else { Err("gone".into()) }).unwrap();
+    update(t.path(), |set| add_embedded(set, "role:writer", "draft the release notes", None)).unwrap();
+    let now = load(t.path()).unwrap();
+    assert!(stale.examples.iter().any(|e| e.id == a) && !now.examples.iter().any(|e| e.id == a), "{now:?}");
+    assert_eq!(now.examples.len(), 1);
+}

@@ -54,31 +54,89 @@ pub struct Examples {
     pub examples: Vec<Example>,
 }
 
-/// Errors name the file and the step, never an example's text.
-pub fn load(ws_dir: &Path) -> Result<Examples, String> {
-    let p = path(ws_dir);
-    match std::fs::read(&p) {
-        Ok(b) => serde_json::from_slice(&b).map_err(|_| "the examples file is not readable JSON; nothing was changed".to_string()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Examples::default()),
-        Err(e) => Err(format!("the examples file cannot be read ({})", e.kind())),
+/// The workspace's `local/` folder, refused when it is a symbolic link or not a folder: the examples never leave the workspace
+/// through a redirected path (`specs/041` §14 item 4). `create` makes it (0700) when it is missing.
+fn local_dir(ws_dir: &Path, create: bool) -> Result<Option<PathBuf>, String> {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = ws_dir.join("local");
+    match std::fs::symlink_metadata(&dir) {
+        Ok(m) if m.file_type().is_symlink() => Err("the workspace's local folder is a symbolic link; the examples are not read or written through it".into()),
+        Ok(m) if !m.is_dir() => Err("the workspace's local folder is not a folder".into()),
+        Ok(_) => Ok(Some(dir)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && create => {
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| format!("cannot create the workspace's local folder ({})", e.kind()))?;
+            Ok(Some(dir))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("the workspace's local folder cannot be read ({})", e.kind())),
     }
 }
 
-/// Write the whole set: a new 0600 file renamed over the old one, so a removed text is not left in the file Delphi reads.
+/// Read the examples. The file must be a regular file (not a link), owned by this user, with no permission for group or others;
+/// anything else is refused rather than read. Errors name the file and the step, never an example's text.
+pub fn load(ws_dir: &Path) -> Result<Examples, String> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let Some(dir) = local_dir(ws_dir, false)? else { return Ok(Examples::default()) };
+    let p = dir.join("route-examples.json");
+    let mut f = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(&p) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Examples::default()),
+        Err(e) => return Err(format!("the examples file cannot be opened (a link is refused) ({})", e.kind())),
+    };
+    let m = f.metadata().map_err(|e| format!("the examples file cannot be read ({})", e.kind()))?;
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    if !m.is_file() || m.uid() != me || m.mode() & 0o077 != 0 {
+        return Err("the examples file is not a private regular file of this user (expected mode 0600); it is not read".into());
+    }
+    let mut b = Vec::new();
+    f.read_to_end(&mut b).map_err(|e| format!("the examples file cannot be read ({})", e.kind()))?;
+    serde_json::from_slice(&b).map_err(|_| "the examples file is not readable JSON; nothing was changed".to_string())
+}
+
+/// Write the whole set: a new 0600 file (opened without following links, its mode set on the open descriptor) renamed over the
+/// old one, then the folder synced, so a removed text is not left in the file Delphi reads. A temporary file is removed on failure.
 pub fn save(ws_dir: &Path, set: &Examples) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let p = path(ws_dir);
-    let dir = p.parent().ok_or("the examples file has no folder")?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create the workspace's local folder ({})", e.kind()))?;
+    let dir = local_dir(ws_dir, true)?.ok_or("the workspace's local folder is missing")?;
+    let p = dir.join("route-examples.json");
     let tmp = dir.join(format!(".route-examples.{}.tmp", std::process::id()));
     let bytes = serde_json::to_vec_pretty(set).map_err(|_| "cannot encode the examples".to_string())?;
-    let _ = std::fs::remove_file(&tmp);
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
-    f.write_all(&bytes).and_then(|_| f.sync_all()).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
-    drop(f);
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("cannot set the examples file's permissions ({})", e.kind()))?;
-    std::fs::rename(&tmp, &p).map_err(|e| format!("cannot replace the examples file ({})", e.kind()))
+    if std::fs::symlink_metadata(&tmp).is_ok_and(|m| m.is_file() || m.file_type().is_symlink()) {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    let write = || -> Result<(), String> {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&tmp).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("cannot set the examples file's permissions ({})", e.kind()))?;
+        f.write_all(&bytes).and_then(|_| f.sync_all()).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
+        drop(f);
+        std::fs::rename(&tmp, &p).map_err(|e| format!("cannot replace the examples file ({})", e.kind()))?;
+        std::fs::File::open(&dir).and_then(|d| d.sync_all()).map_err(|e| format!("cannot sync the workspace's local folder ({})", e.kind()))
+    };
+    let r = write();
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
+}
+
+/// Load, change and save the examples under one lock (`flock` on `local/.route-examples.lock`), so an add that waited at its
+/// prompt cannot restore an example another terminal removed meanwhile. Read the text and embed it before calling this.
+pub fn update<T>(ws_dir: &Path, change: impl FnOnce(&mut Examples) -> Result<T, String>) -> Result<T, String> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = local_dir(ws_dir, true)?.ok_or("the workspace's local folder is missing")?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(dir.join(".route-examples.lock")).map_err(|e| format!("cannot lock the examples file ({})", e.kind()))?;
+    // SAFETY: flock on an open descriptor has no other preconditions; the lock is released when `lock` is closed on drop.
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
+        return Err("cannot lock the examples file".into());
+    }
+    let mut set = load(ws_dir)?;
+    let out = change(&mut set)?;
+    save(ws_dir, &set)?;
+    Ok(out)
 }
 
 fn now_ms() -> u64 {
@@ -111,12 +169,24 @@ pub fn clean(text: &str) -> Result<String, String> {
 /// [`PER_TARGET`] is dropped. Returns the new id and how many were dropped.
 pub fn add(set: &mut Examples, target: &str, text: &str, emb: Option<&dyn Embedder>) -> Result<(String, usize), String> {
     let text = clean(text)?;
+    let vector = embed(&text, emb);
+    add_embedded(set, target, &text, vector)
+}
+
+/// The local embedder's vector of a cleaned example text, or `None` (no model, an error, a panic or an unusable vector).
+pub fn embed(text: &str, emb: Option<&dyn Embedder>) -> Option<StoredVector> {
+    emb.and_then(|m| {
+        let t = text.to_string();
+        let v = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| m.embed_documents(std::slice::from_ref(&t)))).ok()?.ok()?.into_iter().next()?;
+        (v.len() == m.dim() && v.iter().all(|x| x.is_finite())).then(|| StoredVector { model: m.model_id().to_string(), v })
+    })
+}
+
+/// [`add`] with the text already cleaned ([`clean`]) and embedded ([`embed`]), for use inside [`update`].
+pub fn add_embedded(set: &mut Examples, target: &str, text: &str, vector: Option<StoredVector>) -> Result<(String, usize), String> {
+    let text = clean(text)?;
     let at = now_ms().max(set.examples.iter().map(|e| e.added_ms + 1).max().unwrap_or(0));
     let id = new_id(target, &text, at, &set.examples);
-    let vector = emb.and_then(|m| {
-        let v = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| m.embed_documents(std::slice::from_ref(&text)))).ok()?.ok()?.into_iter().next()?;
-        (v.len() == m.dim() && v.iter().all(|x| x.is_finite())).then(|| StoredVector { model: m.model_id().to_string(), v })
-    });
     set.examples.push(Example { id: id.clone(), target: target.to_string(), text, added_ms: at, vector });
     let mut mine: Vec<(u64, String)> = set.examples.iter().filter(|e| e.target == target).map(|e| (e.added_ms, e.id.clone())).collect();
     mine.sort();

@@ -206,62 +206,98 @@ pub(crate) fn examples(
     if !terminal {
         return refuse("refused; the examples are the operator's, at a terminal (stdin and stdout must be a terminal)");
     }
-    let flag = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
-    let mut set = match rx::load(ws_dir) {
-        Ok(s) => s,
-        Err(e) => return refuse(&e),
-    };
-    if args.iter().any(|a| a == "--remove") {
-        let Some(id) = flag("--remove") else { return refuse("--remove takes an example id (`delphi route examples` lists them)") };
-        if !rx::remove(&mut set, &id) {
-            return refuse(&format!("no example `{}`", id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(40).collect::<String>()));
+    // The forms, parsed before the file is opened: nothing else is accepted, and a refusal never quotes what was typed.
+    let mut words: Vec<&str> = Vec::new();
+    let mut remove_id: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--workspace" | "--home" => {
+                it.next();
+            }
+            "--remove" => match it.next() {
+                Some(id) if remove_id.is_none() => remove_id = Some(id.clone()),
+                _ => return refuse("--remove takes one example id (`delphi route examples` lists them)"),
+            },
+            w if w.starts_with('-') => return refuse("refused; an option this command does not take was given. Use add <target>, --remove <id>, or nothing to list"),
+            w => words.push(w),
         }
-        return match rx::save(ws_dir, &set) {
-            Ok(()) => (0, format!("removed {id}; its text and vector are gone from the examples file.\n"), String::new()),
+    }
+    if let Some(id) = remove_id {
+        if !words.is_empty() {
+            return refuse("refused; --remove takes nothing else");
+        }
+        let shown: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(40).collect();
+        return match rx::update(ws_dir, |set| if rx::remove(set, &id) { Ok(()) } else { Err(format!("no example `{shown}`")) }) {
+            Ok(()) => (0, format!("removed {shown}; its text and vector are gone from the examples file.\n"), String::new()),
             Err(e) => refuse(&e),
         };
     }
     let packs = delphi_engine::mcp_packs::Packs::new(WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() });
     let roles = ra::role_rows(&packs).unwrap_or_default();
-    if args.first().is_some_and(|a| a == "add") {
-        let rest: Vec<&String> = args[1..].iter().filter(|a| !a.starts_with("--")).collect();
-        let Some(raw) = rest.first() else { return refuse("add takes a target: `role:<id>`, a role id, or `bundle:<bundle>/<agent>`") };
-        if rest.len() > 1 {
-            return refuse("refused; type the example at the prompt, not as an argument (the shell would record it). Nothing was added");
-        }
-        let reg = ar::registry(&WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() });
-        let target = if raw.contains(':') { raw.to_string() } else { format!("role:{raw}") };
-        let known = target.strip_prefix("role:").is_some_and(|r| roles.iter().any(|x| x.id == r)) || reg.entries.iter().any(|e| e.target == target);
-        if !known {
-            return refuse("the target is neither a canonical role nor an agent of an active bundle");
-        }
-        // The prompt goes to the terminal before the read.
-        print!("Type a task the ranking should send to {target}, then Enter (one line; it stays in this workspace, never leaves the machine and is never logged):\n> ");
-        let _ = std::io::Write::flush(&mut std::io::stdout());
-        let mut line = String::new();
-        if input.read_line(&mut line).is_err() {
-            return refuse("could not read the example; nothing was added");
-        }
-        let emb = local_model();
-        return match rx::add(&mut set, &target, &line, emb.as_deref()) {
-            Ok((id, dropped)) => match rx::save(ws_dir, &set) {
-                Ok(()) => (
+    match words.as_slice() {
+        [] => {}
+        ["add"] => return refuse("add takes a target: `role:<id>`, a role id, or `bundle:<bundle>/<agent>`"),
+        ["add", raw] => {
+            let reg = ar::registry(&WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() });
+            let target = if raw.contains(':') { raw.to_string() } else { format!("role:{raw}") };
+            let known = target.strip_prefix("role:").is_some_and(|r| roles.iter().any(|x| x.id == r)) || reg.entries.iter().any(|e| e.target == target);
+            if !known {
+                return refuse("the target is neither a canonical role nor an agent of an active bundle");
+            }
+            if let Err(e) = rx::load(ws_dir) {
+                return refuse(&e);
+            }
+            // The prompt goes to the terminal before the read.
+            print!("Type a task the ranking should send to {target}, then Enter (one line; it stays in this workspace, never leaves the machine and is never logged):\n> ");
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+            let mut line = String::new();
+            if input.read_line(&mut line).is_err() {
+                return refuse("could not read the example; nothing was added");
+            }
+            let text = match rx::clean(&line) {
+                Ok(t) => t,
+                Err(e) => return refuse(&e),
+            };
+            // Embedded before the lock is taken. A panic inside the model is caught; its message, which could hold the text, is not printed.
+            let emb = local_model();
+            let vector = match emb.as_deref() {
+                Some(m) => {
+                    let hook = std::panic::take_hook();
+                    std::panic::set_hook(Box::new(|_| {}));
+                    let v = rx::embed(&text, Some(m));
+                    std::panic::set_hook(hook);
+                    v
+                }
+                None => None,
+            };
+            let embedded = vector.is_some();
+            return match rx::update(ws_dir, |set| rx::add_embedded(set, &target, &text, vector)) {
+                Ok((id, dropped)) => (
                     0,
                     format!(
                         "added {id} for {target}{}{}.\n",
-                        if emb.is_some() { ", embedded by the local model" } else { ", ranked by its words (no local embedding model)" },
+                        if embedded {
+                            ", embedded by the local model"
+                        } else if emb.is_some() {
+                            ", ranked by its words (the local model gave no usable vector)"
+                        } else {
+                            ", ranked by its words (no local embedding model)"
+                        },
                         if dropped > 0 { format!("; the oldest {dropped} of its examples were dropped (at most {} per target)", rx::PER_TARGET) } else { String::new() }
                     ),
                     String::new(),
                 ),
                 Err(e) => refuse(&e),
-            },
-            Err(e) => refuse(&e),
-        };
+            };
+        }
+        ["add", ..] => return refuse("refused; type the example at the prompt, not as an argument (the shell would record it). Nothing was added"),
+        _ => return refuse("unknown subcommand; use add <target>, --remove <id>, or nothing to list"),
     }
-    if let Some(a) = args.iter().find(|a| !a.starts_with("--")) {
-        return refuse(&format!("unknown subcommand `{}`; use add <target>, --remove <id>, or nothing to list", a.chars().take(20).collect::<String>()));
-    }
+    let set = match rx::load(ws_dir) {
+        Ok(s) => s,
+        Err(e) => return refuse(&e),
+    };
     // List: each example with its target and that target's correction count (§13 item 2), then targets corrected with no example.
     let mut events = Vec::new();
     for base in [ws_dir.join("missions"), ws_dir.join("local/missions")] {
@@ -451,6 +487,12 @@ mod tests {
         let (code, _, err) = run_examples(&["add", "strategist", "price", "the", "team", "plan"], false, true, "", &home, &dir);
         assert_eq!(code, 2);
         assert!(err.contains("not as an argument") && !err.contains("team plan"), "{err}");
+        assert!(!file.exists());
+        for a in [&["add", "strategist", "--text", "the team plan"][..], &["add", "strategist", "--yes"], &["list", "the team plan"]] {
+            let (code, _, err) = run_examples(a, false, true, "", &home, &dir);
+            assert_eq!(code, 2, "{a:?}");
+            assert!(!err.contains("team plan"), "a refusal never quotes what was typed: {err}");
+        }
         assert!(!file.exists());
         let (code, _, err) = run_examples(&["add", "bundle:nobody/x"], false, true, "x y\n", &home, &dir);
         assert_eq!(code, 2, "{err}");
