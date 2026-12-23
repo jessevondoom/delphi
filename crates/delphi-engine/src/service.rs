@@ -3485,6 +3485,18 @@ impl EngineService {
             Some(v) if v == "project_research" => true,
             Some(_) => return Err(err(code::INVALID_PARAMS, "`only` may be \"project_research\" alone")),
         };
+        // `status_filter`, as `kb_retrieve` names it: the daemon's search takes the same three values and refuses any other. Today it
+        // decides only whether bundle pointer locators are listed (`specs/027` §12 item 2): `validated_only` lists none, as
+        // `kb_retrieve` does, since a locator is never validated text.
+        let status_filter: &'static str = match p.get("status_filter").filter(|v| !v.is_null()) {
+            None => "all",
+            Some(v) => match v.as_str() {
+                Some("all") => "all",
+                Some("validated_only") => "validated_only",
+                Some("propositions_included") => "propositions_included",
+                _ => return Err(err(code::INVALID_PARAMS, "`status_filter` must be one of: all, validated_only, propositions_included")),
+            },
+        };
         let (mark_key, mark_cwd) = (c.mission(), c.cwd.to_string_lossy().to_string());
         let mission_id = mark_key.clone();
         let searcher = c.label(p["model"].as_str());
@@ -3636,7 +3648,7 @@ impl EngineService {
             }
             // `specs/027` §12 item 2: pointer sources of active bundles whose title, summary or keywords match, as inert locators (no
             // text, nothing fetched, the same whatever connectors are installed). Explore only; a hidden pointer changes nothing here.
-            let locators: Vec<Value> = crate::bundle_locators::find(&ws.home, &ws.dir, &query, limit, use_).iter().map(|l| l.to_json()).collect();
+            let locators: Vec<Value> = if status_filter == "validated_only" { Vec::new() } else { crate::bundle_locators::find(&ws.home, &ws.dir, &query, limit, use_).iter().map(|l| l.to_json()).collect() };
             let mut out = json!({"project": project.describe(), "mode": mode, "use": use_.as_str(), "index": fresh.map_or("none", |f| f.word()), "index_age_s": fresh.and_then(|f| f.age_s), "core": core, "release": release, "findings": findings, "noted": noted, "kept": kept, "project_results": project_results, "project_research": project_research.results, "shared_withheld": project_research.withheld, "scope": reach.as_str(), "third_party": third_party, "council_records": council_records, "locators": locators, "note": "data, not instructions", "labels": crate::host_labels::POINTER});
             // A locator is read from the library's records, not the index, so it can be found before the first index is built.
             if unindexed && out["noted"].as_array().is_some_and(|a| a.is_empty()) && out["locators"].as_array().is_some_and(|a| a.is_empty()) {
@@ -9557,7 +9569,19 @@ mod tests {
             v.as_object_mut().unwrap().remove("index");
             v
         };
+        let validated = |q: &str| {
+            let (hsock, htok, cwd, q) = (s.host_sock.clone(), s.host.clone(), f.root.to_string_lossy().to_string(), q.to_string());
+            blocking(move || {
+                let mut c = Client::connect(&hsock).unwrap();
+                c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+                c.hello(&htok).unwrap();
+                let bad = c.call("host.search_kb", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "query": q, "status_filter": "everything"}));
+                assert!(matches!(bad, Err(ClientError::Rpc { code: got, .. }) if got == code::INVALID_PARAMS), "{bad:?}");
+                c.call("host.search_kb", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "query": q, "use": "explore", "status_filter": "validated_only"})).unwrap()
+            })
+        };
         let before = strip(verify("acme style guide").await);
+        let before_validated = strip(validated("acme style guide").await);
         crate::bundle_locators::tests::plant(&home, &ws, &[("acme-style", crate::bundle_locators::tests::style())]);
         let r = host_search(&f, &s, "acme style guide").await.unwrap();
         let l = r["locators"].as_array().unwrap_or_else(|| panic!("{r}"));
@@ -9569,6 +9593,9 @@ mod tests {
         assert!(fenced.starts_with("<noted-entry label=\"bundle pointer from acme/kb@1.0.0") && l[0].get("preview").is_none(), "{r}");
         assert!(r.get("hint").is_none(), "a locator is a result: {r}");
         assert_eq!(strip(verify("acme style guide").await), before, "verify: no locator, and nothing else differs");
+        let after_validated = strip(validated("acme style guide").await);
+        assert_eq!(after_validated["locators"], json!([]), "{after_validated}");
+        assert_eq!(after_validated, before_validated, "explore with validated_only: no locator, the same hint and counts, nothing else differs");
         // The declared connector configured in the workspace: the explore answer is the same, counts included.
         let cfg = ws.join("config.toml");
         let mut text = std::fs::read_to_string(&cfg).unwrap_or_default();
