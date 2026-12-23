@@ -590,3 +590,143 @@ Other text boxes in the app (notes, card answers, the Council question) keep the
 **Acceptance.** A test in `app/test/` covers each of rules 1 to 4: Enter sends once; Enter with `Send` disabled neither sends nor adds a line; Shift+Enter and Option+Enter add a line; Enter with the `@` list open picks; Enter during composition does neither.
 
 **Review.** Waived by the operator in the approval, verbatim: "yes approve 151-A5 and waive review" (2026-12-15). One slice of about 1 hour with no authority change.
+
+## 14. Amendment 151-A6 (draft): the app follows the prototype, and the title bar and switcher first
+
+**Status: draft (2026-12-23). It binds nothing until the operator approves it.**
+
+**The operator's words (2026-12-23, verbatim):** "we're still not using the local prototype as source of truth, or if we are we're not following it closely"; "i also want to register my preference for getting it right rather than moving faster"; and, to the four rules of §14.2, "yes those four rules and at a minimum we need to fix the chat scrolling and banner cutoff issues as well". On the switcher and permissions: "i don't think an operator will think about app permissions as tied to a specific project or thread, so the simple switcher is far better. if we're spawning multiple daemons (and i question that) then it should be invisible to the operator in the app or in the host".
+
+**Amends:** §1 (the reference), `specs/138b` §19.2 (which text governs) and §19.3 item 2 (the title bar), and `specs/136` §3.6 items 1, 2 and 5 (what the switcher's list draws), `specs/138a` §2.6 items 1 and 4 (where a workspace is started from), and `specs/120` §4's `delphi app grant` (its name may be left out). It adds no grant, method or card, and gives no key anything it does not hold.
+
+### 14.1 What went wrong
+
+An investigation on 2026-12-23 counted 18 prompts typed by the operator since 2026-11-19 about the switcher or the app not matching the prototype, 8 of them complaints, and 16 separate mismatches.
+
+- No slice was ever compared as a running app: 13 slice records of this spec still say `conformance: owed`.
+- `app/dev/visual-check.mjs` calls a screen "conformant" when its title, subtitle, tabs and section labels match, on sample data. It does not look at a logo, colour, font, button, menu or scroll position.
+- Five mismatches began in spec text. `specs/136` §3.6 draws the switcher as cards; `specs/138b` §19.3 item 2 describes the simple menu and never withdraws the cards, and it keeps "the six branding dots".
+- The operator's first request (2026-11-20) was a dropdown of all projects that "finds the running daemon or spawns a new one". The part that starts one by itself became Start and Stop buttons, commands to copy, and "started by launchd" on every card.
+- The prototype's brand update (pull request #1390) merged 92 minutes after `v0.7.5` was tagged, and nothing recorded what the app then owed.
+
+### 14.2 The four rules
+
+1. **Compared before done.** A screen is done only when someone other than its builder has compared the installed app with the prototype.
+   - The comparer is the operator, or an agent that wrote none of the slice.
+   - It is the bundled app on a real daemon, with real data, in light and dark, with every menu, popover and sheet of the screen opened, and a thread or list longer than the window.
+   - Every difference is fixed, or accepted in the operator's own words. An agent accepts none.
+   - Until then the slice's record says `built`, never `done` or `conformant`.
+2. **The prototype wins.** For how a screen looks, is arranged and behaves, the prototype governs over the text of `specs/111`, `specs/130`, `specs/136`, `specs/138a`, `specs/138b` and this spec, unless §14.3 lists the exception. This reverses `specs/138b` §19.2's "Where v2 and this text differ, this text governs".
+   - Specs still govern what the prototype cannot show: grants, guards, nonces, what is drawn inert, what a card must state, refusals, reduce motion and accessibility.
+   - The prototype's names, counts and other sample data are illustration.
+   - Where the prototype and a spec disagree and §14.3 is silent, the builder stops and asks. It does not choose.
+3. **A prototype change says what the app now owes.** The reference is `app-evolution-prototype-v2.html` at one named version, kept with its hash in the conformance ledger (§14.4). A pull request that changes the prototype updates that hash and adds a row for each visible change, in the same pull request.
+4. **One screen at a time.** In order: the title bar with its logo, the switcher, Chat. The next starts when the one before is done by rule 1. Other screens keep their open rows until the operator picks one. Fixing a fault (a wrong or missing behaviour, with no new layout) does not wait its turn.
+
+### 14.3 The exceptions
+
+Only these. A new one needs the operator's words and a row here.
+
+| # | The prototype shows | The app does | Why |
+| :-- | :-- | :-- | :-- |
+| 1 | a mission budget in dollars | tokens | the operator, limits are tokens |
+| 2 | Quarantine | nothing | the operator, 2026-12-14 |
+| 3 | an Allow card for merges, gate paths included | gate-path merges stay at a terminal | `GOVERNANCE.md` §5.7 |
+| 4 | a tab set that is the prototype's own demo navigation | not drawn | the operator, 2026-12-15 |
+| 5 | an amber dot alone for a workspace that needs you | the dot and the number waiting | a state is never told by a colour alone |
+| 6 | "Daemon connection", a daemon version and a pairing id in the connection's popover | "Connection": the status, Delphi's version and the project (§14.6) | the operator, 2026-12-23: daemons are invisible |
+| 7 | a role's sample tasks, costs and dates | the daemon's own values, or "not known" | sample data |
+
+### 14.4 The conformance ledger
+
+`specs/assets/151-app-control-evolution/conformance.md` holds the prototype's file name, commit and SHA-256, and one row for each open or closed difference: screen, what differs, since which prototype version, state (`owed`, `built`, `done` or `accepted`), and for the last two who compared, the date, the app's version, or the operator's words.
+
+- It starts with every difference the investigation found, the open deviations in the slice records of `specs/138b`, and the 13 owed comparisons. Colours, fonts, agent badge colours and flat cards of the brand update are rows, `owed`.
+- A test compares the prototype's hash with the ledger's, and fails when they differ. The failure says to add the rows and then the hash.
+- `visual-check.mjs` prints "headings match" where it printed "conformant", and ends by saying that only the ledger tells whether a screen is done. It gains the checks of §14.5 and §14.6.
+
+### 14.5 The title bar
+
+1. The logo and the wordmark are the prototype's lockup, drawn from the same shapes: three overlapping circles and a spaced "DELPHI", with the light and the dark variant. It is one inline image named "DELPHI", with nothing fetched. The wordmark uses the machine's monospaced font until the fonts row is built.
+2. The six branding dots and the lower-case wordmark go. `app/test/chrome.test.tsx`'s assertions on `.mark span` and `.wordmark` are replaced by assertions on the lockup.
+3. The bar's height, drag region, sidebar button, switcher button and connection button do not change.
+
+### 14.6 The switcher: projects, not processes
+
+An operator picks a project. That Delphi runs a process for each is not theirs to know or manage.
+
+1. **The menu** is the prototype's: one line for each workspace of the home, with its dot, its name and its shortcut (⌘1 to ⌘9; Ctrl elsewhere). It lists every workspace, running or not. The attached one is named "current" to a screen reader. Nothing else is in the menu: no button, command, path, state of a process, or "paired as".
+2. **Picking one opens it.** When its daemon runs, the window attaches. When none runs, the app starts it and then attaches, by the same start, in the same process-start site, as `specs/138a` §2.6 items 2, 3 and 5 allow today. The pick is the operator's act; nothing is started by listing, hovering, a shortcut's hint or a summary.
+   - While it starts, the title bar says "Opening <name>…". The view of the last project is not drawn under the new name.
+   - A start that fails says "<name> couldn't be opened", with Try again, and the starter's own message behind Details. The window goes back to the project it was on.
+   - A home with no paired key for this app keeps `specs/138a` §2.6 item 5's limit: the line says to pair, and starts nothing.
+3. **Order** is by name and does not change when a summary arrives. A workspace that needs you keeps its place and shows exception 5. This amends `specs/136` §3.6 item 1's "sorts first".
+4. **The dot:** green for the attached one, amber for one that needs you, hollow for the rest. A daemon that isn't running looks like one that is idle, because the operator does the same thing with either.
+5. **Stop workspace, Stop on another workspace, Start, its command and Copy leave the app.** `delphi daemon stop` and `delphi daemon start` stay at a terminal. Stop and Stop all for tasks stay in Chat: they stop work, not a process.
+6. **Words.** The title bar, the menu, the popover, the start screen, Settings and every failure message say "Delphi" or the project's name, never "daemon", "launchd", "socket" or a key's name. Lost contact reads "Reconnecting to Delphi…"; the technical message is behind Details.
+7. **The start screen** (`specs/130` §4), drawn when nothing is attached, is the same list in the page.
+8. **Keyboard:** the button is focusable, Enter opens, the arrows move, Enter picks, Escape closes and gives the focus back.
+
+### 14.7 One set of permissions
+
+One key already covers every workspace of a home (`specs/136` §3.5). What the operator met hid it: grants named one at a time, on a key named `app-01f5a5`, shown under one workspace.
+
+1. Settings shows one list, "What this app may do", in plain words, the same whichever project is open: read, send work, answer cards, stop work, read private records, change rules and settings. Each says on or off. It names no key and no project.
+2. `delphi app grant <grant>` without a name applies to the home's one key. With several keys it changes nothing and lists them, by when each was paired and last used, with the full command for each. The form with a name stays.
+3. A permission that is off says so where the act would be, with that one command to copy.
+4. Nothing is given by itself. A key keeps what was written at pairing or given at a terminal (`specs/120` §5 item 2), and the app cannot raise its own.
+
+### 14.8 Chat, the least that is owed
+
+The operator named these as the minimum. They are faults and need no new layout, so they go ahead under rule 4 (the branch `fix/app-connection-and-chat`).
+
+1. The thread opens at its newest message and follows it, as the prototype's does. Someone who scrolled up is not moved, except by a message of their own.
+2. The "daemon restarted" banner takes no space when nothing waits, and shows all of its text when something does. No row of the thread moves when it comes or goes (`specs/138b` AC-18 and §17.1 item 4 stand).
+
+The rest of Chat (the composer's single box, the dark Send, where Stop all sits) is the third screen of rule 4.
+
+### 14.9 Slices
+
+| Slice | What | Files | Depends on |
+| :-- | :-- | :-- | :-- |
+| S11 | the ledger, its hash test, the check's wording | `specs/assets/151-app-control-evolution/conformance.md`, `app/test/conformance.test.ts`, `app/dev/visual-check.mjs` | approval |
+| S12 | the title bar | `app/src/components/Chrome.tsx` or where the mark is drawn, `app/src/theme.css`, `app/test/chrome.test.tsx`, `app/test/drag-region.test.ts` | S11 |
+| S13 | the switcher, the popover's words, the start screen | `app/src/screens/Workspaces.tsx`, `Start.tsx`, `App.tsx`, `components/Conn.tsx`, `app/src/workspaces.ts`, `theme.css`, their tests | S12 done by rule 1 |
+| S13b | one set of permissions | `crates/delphi/src/app_cmd.rs`, generated `docs/reference/`, `app/src/screens/Settings.tsx`, their tests | approval |
+| S14 | Chat's remaining rows | set by the ledger's rows after S13 | S13 done by rule 1 |
+
+### 14.10 Acceptance criteria
+
+- **AC-A6-1 (rule 3).** Changing one byte of the prototype fails `conformance.test.ts` with a message that names the ledger; restoring it passes.
+- **AC-A6-2 (the check's words).** `visual-check.mjs` prints no "conformant".
+- **AC-A6-3 (title bar).** The bar draws the lockup in light and dark with the shapes and colours of the prototype's two images, has the accessible name "DELPHI", and holds none of the six dots.
+- **AC-A6-4 (menu).** With two running workspaces, one of them needing you, and one with no daemon: the menu has exactly three lines, in name order before and after the summary; the waiting one shows its number; no line holds a control other than itself, or a command, a path or the word "daemon".
+- **AC-A6-5 (opening).** Picking the one with no daemon calls the present start once with that workspace's selector, then attaches. A failed start shows item 2's words and leaves the window on the project it was on. Opening the menu, hovering and a summary start nothing. With no paired key nothing is started.
+- **AC-A6-6 (words).** A test reads the text the title bar, the menu, the popover, the start screen, Settings and their failure messages can draw, outside Details, and finds none of item 6's words.
+- **AC-A6-7 (keys).** §14.6 item 8, mounted.
+- **AC-A6-8 (permissions).** With one key, `delphi app grant review` changes that key and says so; with two, it changes neither and lists both; an unknown grant is refused as today. Settings draws the same list on two workspaces of one home. No request from the app socket changes a grant.
+- **AC-A6-9 (Chat).** `app/dev/chat-check.mjs` passes, and its checks for §14.8 fail on `v0.7.5`'s code.
+- **AC-A6-10 (rule 1).** S12's and S13's ledger rows are `done` or `accepted`, each naming who compared, when, and the app's version.
+
+### 14.11 Decisions for the operator
+
+- **OD-10: may an app release ship with `owed` rows?** (a) Yes, with the rows listed in the release's notes (recommended, or the brand rows would block every release). (b) No, unless the operator accepts each by name.
+- **OD-11: one process for each project, or one for all?** (a) Keep one for each, hidden (recommended for now). It is what keeps a fault, a lock and an open card inside one project, and the operator chose it on 2026-11-21 (Q1, Q2). (b) One process for the whole home. It would be a rewrite of the daemon's core, and it changes nothing the operator sees once §14.6 is built. Look again with a measured reason, such as memory use with many projects.
+
+- **OD-12: how a coding tool's session never meets a stopped daemon.** Today every host tool answers `daemon_not_running` with a command to run, and `specs/154` OD-2 says no host may start one: a tool call must not bring the operator's accounts and approvals to life by itself.
+  - (a) **Kept running by the operator's one choice (recommended).** Setup and the app ask once, "Keep Delphi running for your projects?" On yes, the operating system starts each set-up workspace at login, and again after a crash. No agent starts anything, so OD-2 stands. Its cost is a process for each project that is always there, whose memory was not measured.
+  - (b) A host tool starts it when needed. It is the least waiting, and it reverses OD-2.
+  - (c) As today, with "Delphi isn't running" in place of the daemon's name.
+  - Whichever is chosen, it is not built from this amendment. (a) needs its own amendment to `specs/137` §4.1 (which keeps the start file out of the login folder and has no restart) and to `specs/154` §3 (the words), with its own red-team read.
+
+### 14.12 Simpler Alternative Considered
+
+- **Fix the switcher and the logo, and write no rules.** It is less text. The same two were asked for on 2026-11-20 and 2026-12-14 and came back, so the cause would stay. Rejected.
+- **Compare pictures automatically, pixel by pixel.** It would need no person. The prototype holds sample data and its own frame, so nearly every pixel differs, and a tolerance wide enough to pass would hide what the operator sees. Rejected; the hash test and the checks of named things stay.
+- **Make every screen match at once.** One large change, compared once at the end, is how the first build missed all ten. Rejected.
+
+### 14.13 What is not verified
+
+- The 16 mismatches and the prompt count are one investigator's reading of transcripts. Prompts typed in Delphi's own app and in other tools were not seen.
+- How long a start takes on a busy machine, and so how long "Opening…" stands, was not measured.
+- §14.11 OD-12's start at login was not tried, on macOS or Linux.
