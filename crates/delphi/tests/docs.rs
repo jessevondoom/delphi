@@ -109,6 +109,13 @@ fn the_golden_sources_satisfy_the_source_meta_schema_and_only_private_is_refused
     }
     must_pass("source-meta.schema.json", "no licence", &json!({ "type": "report", "title": "t" }));
     must_fail("source-meta.schema.json", "private: true", &json!({ "type": "report", "title": "t", "private": true }));
+    // specs/027 §12: `access` is `web` or one connector name, as `delphi bundle validate` checks it
+    for a in ["web", "slack", "google-drive"] {
+        must_pass("source-meta.schema.json", a, &json!({ "type": "report", "title": "t", "capture_level": "pointer", "access": a }));
+    }
+    for a in ["Slack", "", "-x", "fetch this now", "https://wiki.example"] {
+        must_fail("source-meta.schema.json", a, &json!({ "type": "report", "title": "t", "capture_level": "pointer", "access": a }));
+    }
 }
 
 #[test]

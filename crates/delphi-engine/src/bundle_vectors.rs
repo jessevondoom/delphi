@@ -74,6 +74,12 @@ fn sample(keys: &[Key], seed: &str) -> Vec<Key> {
     ranked.into_iter().take(n).map(|(_, k)| k).collect()
 }
 
+/// The chunks the spot check re-embeds for a bundle whose reachable cache keys are `keys` and whose hash is `bundle_hash`:
+/// the production sample itself, so a test can pick a chunk inside it by computation rather than by watching a rejection.
+pub fn spot_check_sample(keys: &[Key], bundle_hash: &str) -> Vec<Key> {
+    sample(keys, bundle_hash)
+}
+
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
     let (mut dot, mut na, mut nb) = (0f32, 0f32, 0f32);
     for (x, y) in a.iter().zip(b) {
@@ -759,5 +765,82 @@ mod tests {
         assert_eq!((v["vectors"].as_u64(), caches.len()), (Some(1), 2));
         assert!(caches.iter().any(|c| c["file"] == "a.dlphvec" && c["chunks"] == 9) && caches.iter().any(|c| c["file"] == "b.dlphvec"));
         assert_eq!(merged_index(Some("not json"), &a), first, "a damaged index is rebuilt");
+    }
+
+    /// specs/027 §12 AC-A1-1 (`package_vectors_round_trip`): with a small real model (the packed BERT `specs/004`'s model
+    /// tests use), the publisher side writes a cache, and an adopter on another home accepts it after the spot check. A
+    /// cache whose altered vector falls in the deterministic sample is rejected whole, every time.
+    #[cfg(feature = "local-embeddings")]
+    #[test]
+    fn spec_027_ac_a1_1_package_vectors_round_trip() {
+        const WORDS: [&str; 8] = ["retry", "ladder", "escalates", "zebra", "stripes", "pipe", "buffer", "deadlock"];
+        let model: Arc<dyn Embedder> = Arc::new(crate::embed::local::test_model::tiny_embedder());
+        // The publisher's bundle directory: knowledge written in the model's words, so different chunks get different vectors.
+        let publisher = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(publisher.path().join("knowledge")).unwrap();
+        for n in 0..12 {
+            let a = WORDS[n % 8];
+            let b = WORDS[(n * 3 + 1) % 8];
+            let c = WORDS[(n * 5 + 2) % 8];
+            std::fs::write(publisher.path().join(format!("knowledge/d{n}.md")), format!("# {a} {b}\n\n## {c}\n{a} {c} {b}\n\n## {b}\n{c} {c} {a} {b}\n")).unwrap();
+        }
+        // `package --vectors` (`bundle_pack::add_vectors`) writes exactly these two files from `build_cache`.
+        let built = build_cache(publisher.path(), "acme", "platform", model.as_ref(), &mut |_, _| {}).unwrap();
+        assert_eq!(built.entry["model_id"], "tiny-q8");
+        assert_eq!(built.entry["dtype"], "f32");
+        std::fs::create_dir_all(publisher.path().join("vectors")).unwrap();
+        std::fs::write(publisher.path().join("vectors").join(&built.file), &built.bytes).unwrap();
+        std::fs::write(publisher.path().join("vectors/index.json"), merged_index(None, &built.entry)).unwrap();
+
+        // An adopter on another home, with its own copy of the tree and the same model installed.
+        let adopt_on_fresh_home = |hash: &str, alter: Option<Key>| -> (Adoption, usize) {
+            let home = tempfile::tempdir().unwrap();
+            let cache = bundles::cache_dir(home.path(), "acme", "platform", hash);
+            std::fs::create_dir_all(cache.join("knowledge")).unwrap();
+            std::fs::create_dir_all(cache.join("vectors")).unwrap();
+            for e in std::fs::read_dir(publisher.path().join("knowledge")).unwrap() {
+                let e = e.unwrap();
+                std::fs::copy(e.path(), cache.join("knowledge").join(e.file_name())).unwrap();
+            }
+            std::fs::copy(publisher.path().join("vectors/index.json"), cache.join("vectors/index.json")).unwrap();
+            match alter {
+                // the untouched case adopts the very bytes the publisher wrote
+                None => {
+                    std::fs::copy(publisher.path().join("vectors").join(&built.file), cache.join("vectors").join(&built.file)).unwrap();
+                }
+                Some(victim) => {
+                    // one chunk's vector turned around: the same keys, one wrong direction
+                    let mut entries: Vec<(Key, Vec<Vec<f32>>)> = VecCache::parse(&built.bytes).unwrap().entries().map(|(k, v)| (*k, v.clone())).collect();
+                    entries.iter_mut().filter(|(k, _)| *k == victim).for_each(|(_, v)| v.iter_mut().for_each(|w| w.iter_mut().for_each(|x| *x = -*x)));
+                    std::fs::write(cache.join("vectors").join(&built.file), VecCache::serialize("tiny-q8", 64, kb::EMBED_FORMAT, &entries)).unwrap();
+                }
+            }
+            let mut kb = Kb::open_in_memory().unwrap();
+            kb.attach_embedder(model.clone()).unwrap();
+            kb.set_seed_vectors(None);
+            index_it(&mut kb, &cache);
+            let a = adopt_with(&mut kb, &cache, "acme", "platform", hash, false).unwrap();
+            let left = kb.embed_pending(&mut |_, _| {}).unwrap();
+            (a, left)
+        };
+
+        let (a, left) = adopt_on_fresh_home("blake3:aaaa", None);
+        assert_eq!(a.applied, built.chunks, "{:?}", a.notes);
+        assert!(a.rejected.is_empty() && a.notes.iter().any(|n| n.contains("verified")), "{:?}", a.notes);
+        assert_eq!(left, 0, "every chunk had its vector from the publisher's cache");
+
+        // A vector altered inside the deterministic sample is caught every time: three bundle hashes (three samples), each
+        // run twice on a fresh home.
+        let keys: Vec<Key> = VecCache::parse(&built.bytes).unwrap().entries().map(|(k, _)| *k).collect();
+        for hash in ["blake3:aaaa", "blake3:bbbb", "blake3:cccc"] {
+            let victim = sample(&keys, hash)[0];
+            for _ in 0..2 {
+                let (a, left) = adopt_on_fresh_home(hash, Some(victim));
+                assert_eq!(a.applied, 0, "{}: {:?}", hash, a.notes);
+                assert_eq!(a.rejected.len(), 1, "{}: {:?}", hash, a.notes);
+                assert_eq!(a.rejected[0].failing, vec![hex(&victim)], "{}", hash);
+                assert_eq!(left, built.chunks, "the whole cache was discarded and every chunk is embedded locally");
+            }
+        }
     }
 }

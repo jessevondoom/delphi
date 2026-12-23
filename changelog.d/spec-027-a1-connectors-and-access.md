@@ -1,0 +1,5 @@
+---
+section: Added
+---
+- **The connectors a bundle needs are checked against your install** (spec 027 §12): `delphi bundle add` (and `--dry-run`, before anything is written), `delphi bundle list` and `delphi doctor` list each connector in a bundle's `touches.connectors`, and each pointer source's new `access` field (or its URL's host), as present, missing or unknown. Nothing is refused for a missing connector, and a declaration grants nothing. The report is yours: inside an agent seat these commands print one fixed line in its place. "Present" means a `[connectors.*]` entry in this workspace; a connector your host's own account provides is not visible to Delphi.
+- **`access` in a bundle source's `meta.json`** (spec 027 §12): `web` or one connector name; `delphi bundle validate` fails any other value. The org-bundle authoring skill now covers `package --vectors`, pointer sources with `access` and `touches.connectors`, with an example bundle that validates. Pointer sources are not yet listed in search results (the next part of the amendment).

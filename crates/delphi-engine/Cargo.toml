@@ -66,6 +66,8 @@ local-embeddings = ["dep:candle-core", "dep:candle-nn", "dep:candle-transformers
 # Compile the model packages named by DELPHI_EMBED_MODEL_FILE, DELPHI_RERANK_MODEL_FILE and DELPHI_SEED_VECTORS_FILE
 # into the binary (the release build does this).
 embedded-model = ["local-embeddings"]
+# Test fixtures other crates' tests use: `embed::local::test_model`, a small real model (specs/027 §12 AC-A1-1).
+test-support = ["local-embeddings"]
 
 [[bin]]
 name = "delphi-core"

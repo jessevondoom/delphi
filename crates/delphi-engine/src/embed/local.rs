@@ -373,18 +373,21 @@ pub fn open_bytes(bytes: &[u8]) -> Result<Arc<dyn Embedder>, String> {
     Ok(Arc::new(CandleEmbedder::load(bytes)?))
 }
 
-#[cfg(test)]
-mod tests {
+/// A small real model for tests (`specs/027` §12 AC-A1-1 uses it, here and in the `delphi` crate through the `test-support`
+/// feature): a BERT with random weights and a word-level tokenizer, packed the way `delphi kb model pack` packs a real one.
+/// Each build draws new random weights, so two homes that must agree get copies of one packed file.
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_model {
     use super::*;
     use candle_nn::VarMap;
     use tokenizers::models::wordlevel::WordLevel;
     use tokenizers::pre_tokenizers::whitespace::Whitespace;
     use tokenizers::processors::template::TemplateProcessing;
 
-    const CONFIG: &str = r#"{"vocab_size":32,"hidden_size":64,"num_hidden_layers":2,"num_attention_heads":4,"intermediate_size":128,"hidden_act":"gelu","hidden_dropout_prob":0.0,"max_position_embeddings":64,"type_vocab_size":2,"initializer_range":0.02,"layer_norm_eps":1e-12,"pad_token_id":0,"model_type":"bert"}"#;
+    pub const CONFIG: &str = r#"{"vocab_size":32,"hidden_size":64,"num_hidden_layers":2,"num_attention_heads":4,"intermediate_size":128,"hidden_act":"gelu","hidden_dropout_prob":0.0,"max_position_embeddings":64,"type_vocab_size":2,"initializer_range":0.02,"layer_norm_eps":1e-12,"pad_token_id":0,"model_type":"bert"}"#;
 
     /// A small BERT with random weights and a word-level tokenizer, written as a model directory.
-    fn tiny_model(dir: &Path) -> candle_transformers::models::bert::BertModel {
+    pub fn tiny_model(dir: &Path) -> candle_transformers::models::bert::BertModel {
         let words = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "retry", "ladder", "escalates", "zebra", "stripes", "pipe", "buffer", "deadlock"];
         let model = WordLevel::builder().vocab(words.iter().enumerate().map(|(i, w)| (w.to_string(), i as u32)).collect()).unk_token("[UNK]".into()).build().unwrap();
         let mut tok = Tokenizer::new(model);
@@ -400,9 +403,36 @@ mod tests {
         bert
     }
 
-    fn meta() -> Meta {
+    pub fn meta() -> Meta {
         Meta { id: "tiny-q8".into(), kind: "bert".into(), pooling: "cls".into(), query_prefix: String::new(), doc_prefix: String::new(), max_tokens: 16, min_similarity: 0.0, dim: 64, source: "test".into() }
     }
+
+    /// Write the packed tiny model to `out` (for example `<home>/models/embed.dlphmdl`), building it in a fresh scratch
+    /// directory this call creates next to it (a new name, never an existing one), which it then removes.
+    pub fn write_packed(out: &Path) {
+        let parent = out.parent().expect("a file path");
+        std::fs::create_dir_all(parent).unwrap();
+        let src = delphi_core::tempname::create_dir(parent, "tiny-model").unwrap();
+        tiny_model(&src);
+        pack(&src, &meta(), out).unwrap();
+        std::fs::remove_dir_all(&src).unwrap();
+    }
+
+    /// The packed tiny model, loaded as the install would load an installed one.
+    #[cfg(test)]
+    pub(crate) fn tiny_embedder() -> CandleEmbedder {
+        let d = tempfile::tempdir().unwrap();
+        tiny_model(d.path());
+        let out = d.path().join("m.dlphmdl");
+        pack(d.path(), &meta(), &out).unwrap();
+        CandleEmbedder::load(&std::fs::read(&out).unwrap()).unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_model::{meta, tiny_model};
+    use super::*;
 
     #[test]
     fn a_packed_model_loads_and_embeds_like_the_original_weights_to_within_quantization_error() {
