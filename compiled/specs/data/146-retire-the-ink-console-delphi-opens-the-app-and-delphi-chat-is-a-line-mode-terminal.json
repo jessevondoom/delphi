@@ -10,459 +10,501 @@
     },
     {
       "level": 2,
-      "line": 31,
+      "line": 32,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 60,
+      "line": 61,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 68,
+      "line": 69,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 73,
+      "line": 74,
       "number": "1.3",
       "title": "Options considered"
     },
     {
       "level": 2,
-      "line": 83,
+      "line": 84,
       "number": "2",
       "title": "Design"
     },
     {
       "level": 3,
-      "line": 85,
+      "line": 86,
       "number": "2.1",
       "title": "The parity gate"
     },
     {
       "level": 3,
-      "line": 99,
+      "line": 100,
       "number": "2.2",
       "title": "`delphi chat`: the line-mode terminal interface"
     },
     {
       "level": 3,
-      "line": 122,
+      "line": 123,
       "number": "2.3",
       "title": "`delphi` with no subcommand"
     },
     {
       "level": 3,
-      "line": 136,
+      "line": 137,
       "number": "2.4",
       "title": "Freeze now, delete later"
     },
     {
       "level": 3,
-      "line": 152,
+      "line": 153,
       "number": "2.5",
       "title": "Where the console-only tests move"
     },
     {
       "level": 2,
-      "line": 167,
+      "line": 168,
       "number": "3",
       "title": "Authority"
     },
     {
       "level": 2,
-      "line": 180,
+      "line": 181,
       "number": "4",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 198,
+      "line": 199,
       "number": "5",
       "title": "The parity checklist"
     },
     {
       "level": 3,
-      "line": 204,
+      "line": 205,
       "number": "5.1",
       "title": "The checklist"
     },
     {
       "level": 3,
-      "line": 282,
+      "line": 283,
       "number": "5.2",
       "title": "Summary"
     },
     {
       "level": 3,
-      "line": 298,
+      "line": 299,
       "number": "5.3",
       "title": "What closing the gaps would cost"
     },
     {
       "level": 3,
-      "line": 302,
+      "line": 303,
       "number": "5.4",
       "title": "The first 138b group: parity with the console"
     },
     {
       "level": 2,
-      "line": 328,
+      "line": 329,
       "number": "6",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 344,
+      "line": 345,
       "number": "7",
       "title": "What this supersedes or amends"
     },
     {
       "level": 2,
-      "line": 375,
+      "line": 376,
       "number": "8",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 395,
+      "line": 396,
       "number": "9",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 399,
+      "line": 400,
       "number": "10",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 408,
+      "line": 409,
       "number": "11",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 434,
+      "line": 435,
       "number": "12",
       "title": "Amendment 146-A1: the parity gate takes evidence, and `delphi chat` gains `/settings`, `/pace`, `/attest` and `/validate` (APPROVED)"
     },
     {
       "level": 3,
-      "line": 458,
+      "line": 459,
       "number": "12.1",
       "title": "What is true on main today (8913ed0c)"
     },
     {
       "level": 3,
-      "line": 486,
+      "line": 487,
       "number": "12.2",
       "title": "Row corrections"
     },
     {
       "level": 3,
-      "line": 556,
+      "line": 557,
       "number": "12.3",
       "title": "The gate for R1, with evidence"
     },
     {
       "level": 3,
-      "line": 596,
+      "line": 597,
       "number": "12.4",
       "title": "A halt at 138b's checkpoint"
     },
     {
       "level": 3,
-      "line": 624,
+      "line": 625,
       "number": "12.5",
       "title": "Slice A1-C3: `/settings`, `/pace`, `/attest`, `/validate`, and one pipe rule in `delphi chat`"
     },
     {
       "level": 3,
-      "line": 672,
+      "line": 673,
       "number": "12.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 686,
+      "line": 687,
       "number": "12.7",
       "title": "Notes on spec 138b's text (not edited here: one spec per pull request)"
     },
     {
       "level": 3,
-      "line": 699,
+      "line": 700,
       "number": "12.8",
       "title": "Acceptance criteria (146-A1)"
     },
     {
       "level": 3,
-      "line": 776,
+      "line": 777,
       "number": "12.9",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 800,
+      "line": 801,
       "number": "12.10",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 809,
+      "line": 810,
       "number": "12.11",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 848,
+      "line": 849,
       "number": "13",
       "title": "Amendment 146-A2 (operator, 2026-12-07): rows 7 and 11 are kept at a terminal"
     },
     {
       "level": 3,
-      "line": 852,
+      "line": 853,
       "number": "13.1",
       "title": "The correction"
     },
     {
       "level": 3,
-      "line": 859,
+      "line": 860,
       "number": "13.2",
       "title": "Evidence (§12.3)"
     },
     {
       "level": 3,
-      "line": 863,
+      "line": 864,
       "number": "13.3",
       "title": "What it changes"
     },
     {
       "level": 2,
-      "line": 869,
+      "line": 870,
       "number": "14",
       "title": "Amendment 146-A3 (operator, 2026-12-11): the C group's rows are kept at a terminal; P4b and P6 go ahead"
     },
     {
       "level": 3,
-      "line": 873,
+      "line": 874,
       "number": "14.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 882,
+      "line": 883,
       "number": "14.2",
       "title": "The correction"
     },
     {
       "level": 3,
-      "line": 898,
+      "line": 899,
       "number": "14.3",
       "title": "Evidence (§12.3)"
     },
     {
       "level": 3,
-      "line": 915,
+      "line": 916,
       "number": "14.4",
       "title": "What it changes"
     },
     {
       "level": 3,
-      "line": 924,
+      "line": 925,
       "number": "14.5",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 932,
+      "line": 933,
       "number": "14.6",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 945,
+      "line": 946,
       "number": "15",
       "title": "Amendment 146-A4 (operator, 2026-12-11): row 9 (timers) is kept at a terminal"
     },
     {
       "level": 3,
-      "line": 949,
+      "line": 950,
       "number": "15.1",
       "title": "The correction"
     },
     {
       "level": 3,
-      "line": 957,
+      "line": 958,
       "number": "15.2",
       "title": "Evidence (§12.3)"
     },
     {
       "level": 3,
-      "line": 961,
+      "line": 962,
       "number": "15.3",
       "title": "What it changes"
     },
     {
       "level": 3,
-      "line": 968,
+      "line": 969,
       "number": "15.4",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 972,
+      "line": 973,
       "number": "16",
       "title": "Amendment 146-A5 (operator, 2026-12-12): row 12 met in place; rows 40 and 53 owned by 138b"
     },
     {
       "level": 3,
-      "line": 976,
+      "line": 977,
       "number": "16.1",
       "title": "The corrections"
     },
     {
       "level": 3,
-      "line": 990,
+      "line": 991,
       "number": "16.2",
       "title": "Evidence (§12.3)"
     },
     {
       "level": 3,
-      "line": 995,
+      "line": 996,
       "number": "16.3",
       "title": "What it changes"
     },
     {
       "level": 3,
-      "line": 1001,
+      "line": 1002,
       "number": "16.4",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 1005,
+      "line": 1006,
       "number": "17",
       "title": "Amendment 146-A6 (operator, 2026-12-13): five console acts the checklist missed"
     },
     {
       "level": 3,
-      "line": 1012,
+      "line": 1013,
       "number": "17.1",
       "title": "The corrections"
     },
     {
       "level": 3,
-      "line": 1047,
+      "line": 1048,
       "number": "17.2",
       "title": "R1 also fixes chat's stale hints"
     },
     {
       "level": 3,
-      "line": 1051,
+      "line": 1052,
       "number": "17.3",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 1062,
+      "line": 1063,
       "number": "17.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1085,
+      "line": 1086,
       "number": "17.5",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 1091,
+      "line": 1092,
       "number": "17.6",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 1105,
+      "line": 1106,
       "number": "18",
       "title": "Amendment 146-A7 (approved 2026-12-18, revision 11): a terminal allow is the card code"
     },
     {
       "level": 3,
-      "line": 1111,
+      "line": 1112,
       "number": "18.1",
       "title": "The conflict (as it stood before this amendment)"
     },
     {
       "level": 3,
-      "line": 1120,
+      "line": 1121,
       "number": "18.2",
       "title": "The correction (revisions 7 to 11: typing the card code allows)"
     },
     {
       "level": 3,
-      "line": 1164,
+      "line": 1165,
       "number": "18.3",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1194,
+      "line": 1195,
       "number": "18.4",
       "title": "Where the work goes (no new slice)"
     },
     {
       "level": 3,
-      "line": 1203,
+      "line": 1204,
       "number": "18.5",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 1212,
+      "line": 1213,
       "number": "18.6",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 1238,
+      "line": 1239,
       "number": "19",
       "title": "Amendment 146-A8: a terminal allow is \"y\" again; the card code is deferred (approved 2026-12-19, revision 4)"
     },
     {
       "level": 3,
-      "line": 1242,
+      "line": 1243,
       "number": "19.1",
       "title": "The change"
     },
     {
       "level": 3,
-      "line": 1259,
+      "line": 1260,
       "number": "19.2",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1267,
+      "line": 1268,
       "number": "19.3",
       "title": "Where the work goes (no new slice)"
     },
     {
       "level": 3,
-      "line": 1271,
+      "line": 1272,
       "number": "19.4",
+      "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 1276,
+      "number": "20",
+      "title": "Amendment 146-A9: row 51 (the mission notebook) is dropped from the gate (operator, 2026-12-23)"
+    },
+    {
+      "level": 3,
+      "line": 1280,
+      "number": "20.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 1286,
+      "number": "20.2",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 1301,
+      "number": "20.3",
+      "title": "The edits that go with approval"
+    },
+    {
+      "level": 3,
+      "line": 1312,
+      "number": "20.4",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 1318,
+      "number": "20.5",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 1325,
+      "number": "20.6",
       "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "c21b3f6426d95ec18fcd6cd4758782953d87ac715cd92bafaf9cb16d3c8fb91b"
+    "sha256": "136d3c63d2f97271785eea3725055dfa4a1827428824f7e512e953aad45a4160"
   },
   "source_status_at_hash": {
     "line": {
@@ -475,7 +517,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "c21b3f6426d95ec18fcd6cd4758782953d87ac715cd92bafaf9cb16d3c8fb91b",
+    "sha256": "136d3c63d2f97271785eea3725055dfa4a1827428824f7e512e953aad45a4160",
     "word": "approved"
   },
   "spec": {
@@ -490,10 +532,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 5609,
-      "end_line": 33,
-      "line": 33,
-      "start": 5310
+      "end": 6053,
+      "end_line": 34,
+      "line": 34,
+      "start": 5754
     },
     "text": "The operator's words (2026-12-05): \"when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the \"delphi\" command to launch the app, with \"delphi chat\" still as a terminal interface.\""
   }
