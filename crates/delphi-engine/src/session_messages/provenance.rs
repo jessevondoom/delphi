@@ -26,12 +26,15 @@ pub struct Writer {
     pub arrived_ms: u64,
 }
 
+/// Why a record whose only reads were tombstoned is `unknown` (§6H.6 item 1).
+pub const REMOVED: &str = "a read was removed by the operator";
+
 /// The label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Provenance {
     /// The writer read `count` messages from other sessions (before the write began), from these senders (at most three shown,
-    /// then `more`). `removed` is true when the operator removed some `taint` rows: the count is then partial.
-    After { count: usize, senders: Vec<String>, more: usize, removed: bool },
+    /// then `more`). `removed` counts the messages behind `taint` rows the operator removed: the count is then partial.
+    After { count: usize, senders: Vec<String>, more: usize, removed: usize },
     NoMessagesRead,
     Unknown(String),
 }
@@ -39,16 +42,21 @@ pub enum Provenance {
 impl std::fmt::Display for Provenance {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            // The words of §6H.6 item 1: `after N messages` with the senders, `(M removed by the operator)` when partial.
             Provenance::After { count, senders, more, removed } => {
                 let mut list = senders.join(", ");
                 if *more > 0 {
                     list.push_str(&format!(", +{more}"));
                 }
-                let noun = if *count == 1 { "message" } else { "messages" };
-                write!(f, "written after reading {count} {noun} from other sessions ({list}){}", if *removed { "; some reads were removed by the operator" } else { "" })
+                if *removed > 0 {
+                    write!(f, "after {count} messages ({removed} removed by the operator); from {list}")
+                } else {
+                    write!(f, "after {count} messages; from {list}")
+                }
             }
-            Provenance::NoMessagesRead => write!(f, "no messages from other sessions were read before this"),
-            Provenance::Unknown(why) => write!(f, "unknown ({why})"),
+            Provenance::NoMessagesRead => write!(f, "no messages read"),
+            Provenance::Unknown(why) if why == REMOVED => write!(f, "unknown ({why})"),
+            Provenance::Unknown(_) => write!(f, "unknown"),
         }
     }
 }
@@ -121,11 +129,11 @@ pub fn provenance(on: &Messaging, home: &Path, writer: Option<&Writer>, wait: Du
         }
         let mut count = 0usize;
         let mut senders: Vec<String> = Vec::new();
-        let mut removed = false;
+        let mut removed = 0usize;
         for (seq, body) in &mine {
             let Body::Taint { senders: ss, .. } = body else { continue };
             if tx.taint_removed(&w.host, &w.session, *seq) {
-                removed = true;
+                removed += ss.len();
                 continue;
             }
             for s in ss {
@@ -137,7 +145,7 @@ pub fn provenance(on: &Messaging, home: &Path, writer: Option<&Writer>, wait: Du
             }
         }
         if count == 0 {
-            return Ok(Provenance::Unknown("a read was removed by the operator".into()));
+            return Ok(Provenance::Unknown(REMOVED.into()));
         }
         let more = senders.len().saturating_sub(3);
         senders.truncate(3);

@@ -214,6 +214,18 @@ impl File {
         }
     }
 
+    /// `session-end` from the process `proc`: ends the row only when that process owns it (its `host_pid` and `host_started`), so a
+    /// duplicate resume that was refused a row cannot end the live owner's row when it exits (review of #1409). Whether a row ended.
+    pub fn end_owned(&mut self, host: &str, session: &str, proc: &HostProc, now_ms: u64) -> bool {
+        match self.rows.iter_mut().find(|r| r.host == host && r.session == session) {
+            Some(r) if r.ended_ms.is_none() && r.host_pid == proc.pid && r.host_started == proc.started => {
+                r.ended_ms = Some(now_ms);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// The role the session adopted through `get_agent` (§6H.6 item 3). A string that is not a role ID is refused.
     pub fn set_role(&mut self, host: &str, session: &str, role: &str) -> bool {
         match self.rows.iter_mut().find(|r| r.host == host && r.session == session) {

@@ -294,6 +294,23 @@ impl Store {
         Ok(Store { key_fd, key: key.as_str().to_string(), source: key.source().to_string() })
     }
 
+    /// Make the `messages/` folder of `home` (mode 0700, checked as [`Store::open`] checks it) and nothing under it: the one thing a
+    /// registration makes before it holds the binding lock, which lives in that folder (confirming read of #1409, P2). A project's
+    /// store folder is made only under the lock.
+    pub fn ensure_root(home: &Path) -> Result<(), Error> {
+        std::fs::create_dir_all(home)?;
+        let c_home = cname(&home.to_string_lossy())?;
+        // SAFETY: open of the operator's own home folder, read only, as in `open`.
+        let h = unsafe { libc::open(c_home.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
+        if h < 0 {
+            return Err(Error::NoStore(format!("the Delphi home cannot be opened: {}", std::io::Error::last_os_error())));
+        }
+        // SAFETY: a fresh descriptor nothing else owns.
+        let home_fd = unsafe { OwnedFd::from_raw_fd(h) };
+        open_dir_at(home_fd.as_raw_fd(), "messages", true, "messages/")?;
+        Ok(())
+    }
+
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -302,15 +319,34 @@ impl Store {
     /// writes nothing and does not run the expiry pass; a `Write` one runs it first, saves a changed presence file and cursor
     /// at the end, and creates the files of a new store.
     pub fn transact<T>(&self, access: Access, wait: Duration, now_ms: u64, f: impl FnOnce(&mut Tx) -> Result<T, Error>) -> Result<T, Error> {
+        self.transact_checked(access, wait, now_ms, |_| Ok(()), f)
+    }
+
+    /// [`Store::transact`] with a `guard` that runs under the lock on the store as read, **before** the expiry pass or anything else
+    /// writes. A guard that refuses leaves the store byte for byte as it was: this is how a stale tool call is refused without a
+    /// write (`specs/001` §6H.6 item 2, AC-H24).
+    pub fn transact_checked<T>(&self, access: Access, wait: Duration, now_ms: u64, guard: impl Fn(&Tx) -> Result<(), Error>, f: impl FnOnce(&mut Tx) -> Result<T, Error>) -> Result<T, Error> {
         let dir = self.key_fd.as_raw_fd();
-        let lock = open_file_at(dir, "lock", access == Access::Write, access == Access::Write, false, "the store's lock file")?;
+        // The guard sees a store that was never written before anything is created: a guard that refuses there (a stale call
+        // reaching a store recreated since it arrived) leaves no lock file behind (red-team read of #1409, round 1). A guard that
+        // passes there runs again under the lock, on the store as loaded (round 2).
+        let existing = open_file_at(dir, "lock", access == Access::Write, false, false, "the store's lock file")?;
+        let lock = match existing {
+            Some(l) => Some(l),
+            None => {
+                guard(&Tx::empty(self, now_ms))?;
+                open_file_at(dir, "lock", access == Access::Write, access == Access::Write, false, "the store's lock file")?
+            }
+        };
         let Some(lock) = lock else {
             // Never written: nothing to read, and nothing to lock.
             let mut tx = Tx::empty(self, now_ms);
+            guard(&tx)?;
             return f(&mut tx);
         };
         delphi_core::lock::with_locked_file(&lock, wait, || -> Result<T, Error> {
             let mut tx = Tx::load(self, access, now_ms)?;
+            guard(&tx)?;
             if access == Access::Write {
                 tx.maintain()?;
             }
@@ -718,7 +754,13 @@ impl<'a> Tx<'a> {
     ///
     /// The caller has already bound the reader (§6H.6 item 2); this takes the row, never an argument that names one.
     pub fn inbox(&mut self, reader: &presence::Row, mark_read: bool) -> Result<Inbox, Error> {
-        let offered: Vec<Row> = self.offered(&reader.host, &reader.session).into_iter().cloned().collect();
+        self.inbox_since(reader, mark_read, 0)
+    }
+
+    /// [`Tx::inbox`] limited to messages whose row `seq` is above `since` (the tool's `since`). A message left out is neither
+    /// returned, tainted for nor marked read.
+    pub fn inbox_since(&mut self, reader: &presence::Row, mark_read: bool, since: u64) -> Result<Inbox, Error> {
+        let offered: Vec<Row> = self.offered(&reader.host, &reader.session).into_iter().filter(|r| r.seq > since).cloned().collect();
         let mut out = Inbox::default();
         for row in offered {
             let Body::Sent { envelope, from_host, subject, body, .. } = &row.body else { continue };
