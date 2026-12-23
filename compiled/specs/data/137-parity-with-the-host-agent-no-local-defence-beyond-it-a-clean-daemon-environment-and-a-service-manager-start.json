@@ -216,7 +216,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/137-parity-with-the-host-agent-no-local-defence-beyond-it-a-clean-daemon-environment-and-a-service-manager-start.md",
-    "sha256": "590aa295428061970400cd8bf8abb0f53edaedb58b78a1eef5ece908a7a7df4e"
+    "sha256": "af3560471d5edf15722b534375097b266fb13abf378402fb1f111cf6a58de728"
   },
   "source_status_at_hash": {
     "line": {
@@ -229,7 +229,7 @@
       },
       "text": "status: approved   # by the operator on 2026-12-01 (\"yes both 137 ans 136 are approved\"), revision 3; revision 4 folds in Council t_0003's corrections and keeps the posture"
     },
-    "sha256": "590aa295428061970400cd8bf8abb0f53edaedb58b78a1eef5ece908a7a7df4e",
+    "sha256": "af3560471d5edf15722b534375097b266fb13abf378402fb1f111cf6a58de728",
     "word": "approved"
   },
   "spec": {

@@ -4,7 +4,7 @@ title: "137: Parity with the host agent: no local defence beyond it, a clean dae
 author: architect
 timestamp: 2026-12-01T00:00:00Z
 status: approved   # by the operator on 2026-12-01 ("yes both 137 ans 136 are approved"), revision 3; revision 4 folds in Council t_0003's corrections and keeps the posture
-approved_by: operator (2026-12-01)   # "yes both 137 ans 136 are approved"; amendment 137-A1: "approve 137 4.1"; amendment 137-A2 (§13): 2026-12-23, PR #1432, at 7247f6855, "yes, approve 151-A6 and 137-A2 as written"
+approved_by: operator (2026-12-01)   # "yes both 137 ans 136 are approved"; amendment 137-A1: "approve 137 4.1"; amendment 137-A2 (§13): 2026-12-23, PR #1432, at 7247f6855, "yes, approve [the amendment of specs/151 in PR #1429] and 137-A2 as written"
 reviewed_by: [council:t_0003]   # daemon Council of session host-0d4e33d74b032f73, 2026-12-01, record committed as missions/2026-12-01-parity-posture/councils/003-review-spec-137-revision-3-parity-with-t.md (the id t_0003 also names an unrelated knowledge-v2 record; this is the one meant); its changes are applied (section 12)
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -264,7 +264,7 @@ The console's answers gain the full binding of section 2 item 4 in slice K (AC-2
 
 ## 13. Amendment 137-A2 (approved 2026-12-23): Delphi keeps itself running, and the host never talks about a daemon
 
-**Status: approved** by the operator on 2026-12-23 (PR #1432, at `7247f6855`), in their words: "yes, approve 151-A6 and 137-A2 as written". They answered a question that asked for approval as written, accepting the outside reads as the required review and leaving unused projects running for now (OD-A2-1 (a)). `reviewed_by`: none; the reads are in §13.11.
+**Status: approved** by the operator on 2026-12-23 (PR #1432, at `7247f6855`), in their words: "yes, approve [the amendment of specs/151 in PR #1429] and 137-A2 as written". They answered a question that asked for approval as written, accepting the outside reads as the required review and leaving unused projects running for now (OD-A2-1 (a)). `reviewed_by`: none; the reads are in §13.11.
 
 **The operator's words (2026-12-23, verbatim):** "if we're spawning multiple daemons (and i question that) then it should be invisible to the operator in the app or in the host"; and, to the proposal to start it at login after asking once, "yes hide it in the host by default. don't ask. no one expects it to work like a daemon per project though i know why we built it that way."
 
