@@ -62,9 +62,10 @@ pub fn header_brief_line(display: &str) -> String {
 }
 
 /// The line put before a role's pack wherever one is handed to a host (`get_agent`, the agent-pack prompt, the subagent hook, inlined
-/// worker files): who the agent is, and, since `specs/087` §14.7 item 4, that its final message goes to the operator as its own.
+/// worker files): who the agent is, and, since `specs/087` §14.7 item 4 (as erratum 087-A3-E1, §15, rewords it), that its final message
+/// goes to the operator as its own, and that it keeps communicating with the other agents.
 pub fn identity_preamble_line(who: &str) -> String {
-    format!("You are {who}. Show that line before what you write as this role, so the operator can tell who is speaking. Your final message goes to the operator as yours, under that line: findings and any question they must answer, no status; never start a second header line.")
+    format!("You are {who}. Show that line before what you write as this role, so the operator can tell who is speaking. Your final message goes to the operator as yours, under that line: findings, any question they must answer, and minimal updates. Communicate with the other agents. Never start a second header line.")
 }
 
 /// What Claude Code's `PostToolUse` hook adds after a Delphi role's subagent returns (`specs/087` §14.5 item 1, S10): fixed words,
@@ -158,7 +159,10 @@ mod tests {
         }
         // AC 4: the line before every handed-out pack says the final message is the role's own, under one header.
         let pre = identity_preamble_line("X (builder, via delphi)");
-        assert!(pre.starts_with("You are X (builder, via delphi). ") && pre.contains("never start a second header line") && !pre.contains("in your own voice"), "{pre}");
+        assert!(pre.starts_with("You are X (builder, via delphi). ") && pre.contains("Never start a second header line") && !pre.contains("in your own voice"), "{pre}");
+        // 087-A3-E1 (§15): "no status" read as "do not message the team"; the line now asks for minimal updates and says to keep
+        // communicating with the other agents.
+        assert!(pre.contains("and minimal updates. Communicate with the other agents.") && !pre.contains("no status"), "{pre}");
     }
 
     /// Spec 110 G3a: the template's first line after its heading, and the skill, say to call `session_brief`.
