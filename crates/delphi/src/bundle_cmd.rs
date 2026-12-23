@@ -759,4 +759,89 @@ mod tests {
         assert_eq!(run(&args(&["init", d, "--org", "acme", "--name", "kit", "--home", h])), 2, "a second init refuses");
         assert_eq!(run(&args(&["init", d, "--home", h])), 2, "--org and --name are required");
     }
+
+
+    /// specs/027 §12 AC-A1-1 (`package_vectors_round_trip`), through the commands: with a small real model installed (the packed
+    /// BERT of `embed::local::test_model`, one file copied into each home, since every build draws new weights),
+    /// `delphi bundle package --vectors` writes a cache into a real `.xbundle`, and `add` of that archive on another home accepts
+    /// it after the spot check. A cache with one vector altered inside the deterministic sample is rejected whole, on every
+    /// fresh home it is added to.
+    #[test]
+    fn spec_027_ac_a1_1_package_vectors_then_add_on_another_home_with_a_small_real_model() {
+        use crate::bundle_add::{add, AddOpts};
+        use delphi_core::bundles;
+        use delphi_engine::embed::vectors::VecCache;
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let models = tempfile::tempdir().unwrap();
+        let model = models.path().join("embed.dlphmdl");
+        delphi_engine::embed::local::test_model::write_packed(&model);
+        let install = |home: &Path| {
+            fs::create_dir_all(home.join("models")).unwrap();
+            fs::copy(&model, home.join(delphi_engine::embed::HOME_MODEL)).unwrap();
+        };
+        let opts = || AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false };
+        // A fresh adopter: a home with the same model installed and one empty workspace.
+        let fresh = || {
+            let home = tempfile::tempdir().unwrap();
+            install(home.path());
+            let ws = home.path().join("workspaces/w");
+            fs::create_dir_all(ws.join("local")).unwrap();
+            (home, ws)
+        };
+        let status_of = |home: &Path, ws: &Path| {
+            let entries = bundles::read(ws).unwrap().bundle;
+            assert_eq!(entries.len(), 1);
+            delphi_engine::bundle_vectors::statuses(home, ws, &entries).remove(&entries[0].id()).unwrap()
+        };
+
+        // The publisher packages with --vectors.
+        let publisher = tempfile::tempdir().unwrap();
+        install(publisher.path());
+        let t = tempfile::tempdir().unwrap();
+        copy(&golden(), t.path());
+        let out_dir = tempfile::tempdir().unwrap();
+        let archive = out_dir.path().join("acme-platform.xbundle");
+        let d = t.path().to_str().unwrap();
+        assert_eq!(run(&args(&["package", d, "--vectors", "--no-eval", "--home", publisher.path().to_str().unwrap(), "-o", archive.to_str().unwrap()])), 0);
+        let index: serde_json::Value = serde_json::from_str(&fs::read_to_string(t.path().join("vectors/index.json")).unwrap()).unwrap();
+        let cache = &index["caches"][0];
+        assert_eq!((cache["model_id"].as_str(), cache["dtype"].as_str()), (Some("tiny-q8"), Some("f32")), "{}", index);
+        let file = cache["file"].as_str().unwrap().to_string();
+        assert!(archive.is_file());
+
+        // `add` of the archive on another home: verified by the spot check and applied, nothing left to embed.
+        let (home, ws) = fresh();
+        assert_eq!(add(home.path(), &ws, &archive, &opts(), &Real), 0);
+        let s = status_of(home.path(), &ws);
+        assert!(s.shipped && s.rejected.is_empty() && s.total > 0 && s.complete(), "{:?}", s);
+
+        // One vector turned around. The sample is seeded by the bundle hash, which the altered bytes change, so try the chunks
+        // in order: a victim outside the sample is §5.3's documented residual (the cache is used), and the first one inside
+        // it must reject the whole cache, on every fresh home.
+        let original = fs::read(t.path().join("vectors").join(&file)).unwrap();
+        let entries: Vec<_> = VecCache::parse(&original).unwrap().entries().map(|(k, v)| (*k, v.clone())).collect();
+        let hex = |k: &[u8; 32]| k.iter().map(|b| format!("{:02x}", b)).collect::<String>();
+        let mut caught = false;
+        for i in 0..entries.len() {
+            let mut altered = entries.clone();
+            altered[i].1.iter_mut().for_each(|w| w.iter_mut().for_each(|x| *x = -*x));
+            fs::write(t.path().join("vectors").join(&file), VecCache::serialize("tiny-q8", 64, delphi_engine::kb::EMBED_FORMAT, &altered)).unwrap();
+            delphi_bundle::write_manifest(t.path(), true, &Real).unwrap();
+            let (home, ws) = fresh();
+            assert_eq!(add(home.path(), &ws, t.path(), &opts(), &Real), 0, "a rejected cache never refuses the bundle");
+            if status_of(home.path(), &ws).rejected.is_empty() {
+                continue;
+            }
+            for _ in 0..3 {
+                let (home, ws) = fresh();
+                assert_eq!(add(home.path(), &ws, t.path(), &opts(), &Real), 0);
+                let s = status_of(home.path(), &ws);
+                assert!(!s.shipped && s.rejected.len() == 1, "{:?}", s);
+                assert_eq!(s.rejected[0].failing, vec![hex(&entries[i].0)]);
+            }
+            caught = true;
+            break;
+        }
+        assert!(caught, "some chunk is in the sample (at least 20 are, or all of them)");
+    }
 }

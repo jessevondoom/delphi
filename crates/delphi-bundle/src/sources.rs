@@ -81,11 +81,15 @@ pub fn url_host(url: &str) -> Option<String> {
     }
     // A bracketed IPv6 literal is not a name an operator recognizes as a connector; it is left out (the report says unknown).
     let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
-    if authority.split_once(':').is_some() && (port.is_empty() || port.len() > 5 || !port.bytes().all(|b| b.is_ascii_digit())) {
-        return None;
+    if authority.contains(':') {
+        let port_ok = (1..=5).contains(&port.len()) && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u32>().is_ok_and(|p| (1..=65535).contains(&p));
+        if !port_ok {
+            return None;
+        }
     }
     let host = host.to_ascii_lowercase();
-    (!host.is_empty() && host.len() <= 253 && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')).then_some(host)
+    let labels_ok = host.split('.').all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+    (host.len() <= 253 && labels_ok).then_some(host)
 }
 
 pub fn in_sources(path: &str) -> bool {

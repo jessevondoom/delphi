@@ -50,6 +50,8 @@ embedded-model = ["delphi-engine/embedded-model"]
 
 [dev-dependencies]
 delphi-release = { path = "../delphi-release" }
+# The small real model of `embed::local::test_model` (specs/027 §12 AC-A1-1).
+delphi-engine = { path = "../delphi-engine", features = ["test-support"] }
 delphi-core = { path = "../delphi-core", features = ["test-support"] }
 delphi-xenia = { path = "../delphi-xenia", features = ["test-support"] }
 vt100 = "0.15"

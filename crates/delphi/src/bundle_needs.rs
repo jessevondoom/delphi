@@ -59,14 +59,19 @@ pub enum Kind {
 pub type Catalog = Option<BTreeSet<String>>;
 
 /// The connector names in a workspace's `config.toml` (`[connectors.*]`). Read as text, never ratified or connected here.
-/// No file is an empty catalog; a file that cannot be read or parsed is `None` (not inspectable).
+/// No file is an empty catalog. A file that cannot be read, does not parse, or whose `connectors` is not a table is `None`
+/// (not inspectable): its connectors are unknown, never missing.
 pub fn configured(ws: &Path) -> Catalog {
-    let path = ws.join("config.toml");
-    if !path.exists() {
-        return Some(BTreeSet::new());
+    let text = match std::fs::read_to_string(ws.join("config.toml")) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(BTreeSet::new()),
+        Err(_) => return None,
+    };
+    let v = toml::from_str::<toml::Value>(&text).ok()?;
+    match v.get("connectors") {
+        None => Some(BTreeSet::new()),
+        Some(c) => c.as_table().map(|t| t.keys().cloned().collect()),
     }
-    let v = toml::from_str::<toml::Value>(&std::fs::read_to_string(&path).ok()?).ok()?;
-    Some(v.get("connectors").and_then(|c| c.as_table()).map(|t| t.keys().cloned().collect()).unwrap_or_default())
 }
 
 /// Compare what bundle `name` declares with the connectors configured here. One entry per name, in declaration order.
@@ -135,8 +140,13 @@ pub fn lines_for(ws: &Path, bundle: &str, dir: &Path) -> Vec<String> {
 }
 
 /// [`lines_for`] over an environment lookup, so the seat boundary is tested without changing the process environment.
+/// The seat gate comes first: inside a seat nothing is read (no `config.toml`, no bundle file), so neither the output nor the
+/// time it takes depends on what this install has.
 pub fn lines_for_env(ws: &Path, bundle: &str, dir: &Path, has: impl Fn(&str) -> bool) -> Vec<String> {
-    lines(&delphi_bundle::declared_needs(dir), bundle, &configured(ws), !crate::xenia_terminal::seat_env(has))
+    if crate::xenia_terminal::seat_env(has) {
+        return vec![SEAT_LINE.to_string()];
+    }
+    lines(&delphi_bundle::declared_needs(dir), bundle, &configured(ws), true)
 }
 
 /// [`crate::xenia_terminal::inside_an_agent_seat`] over a lookup, for the doctor's own use and its tests.
@@ -188,6 +198,15 @@ mod tests {
         assert_eq!(configured(ws.path()), Some(BTreeSet::new()));
         std::fs::write(ws.path().join("config.toml"), "not toml [").unwrap();
         assert_eq!(configured(ws.path()), None);
+        // parseable, but `connectors` is not a table: not inspectable either
+        std::fs::write(ws.path().join("config.toml"), "connectors = \"invalid\"\n").unwrap();
+        assert_eq!(configured(ws.path()), None);
+        std::fs::write(ws.path().join("config.toml"), "[workspace]\nname = \"w\"\n").unwrap();
+        assert_eq!(configured(ws.path()), Some(BTreeSet::new()), "no connectors table is an empty catalog");
+        // a config.toml that exists but cannot be read (here a directory: the read fails with an error other than NotFound)
+        let dir_ws = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir_ws.path().join("config.toml")).unwrap();
+        assert_eq!(configured(dir_ws.path()), None);
         std::fs::write(ws.path().join("config.toml"), "[connectors.slack]\nurl = \"https://x.example\"\n").unwrap();
         assert_eq!(configured(ws.path()), Some(["slack".to_string()].into()));
     }
