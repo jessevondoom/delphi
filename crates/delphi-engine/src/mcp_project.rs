@@ -795,6 +795,14 @@ impl Project {
         }
         release.truncate(limit.min(hl::RELEASE_LIMIT));
         third_party.truncate(limit.min(hl::RELEASE_LIMIT));
+        // `specs/027` §12 item 2: pointer sources of active bundles, as inert locators (no text, nothing fetched, the same whatever
+        // connectors are installed), at the bundle's visibility: never in `verify` or when the filter leaves out `noted` text.
+        let locators = if (scope == "all" || scope == "core_only") && keep("noted") {
+            let home = self.ws_dir.parent().and_then(Path::parent).unwrap_or(&self.ws_dir);
+            crate::bundle_locators::find(home, &self.ws_dir, query, limit, use_)
+        } else {
+            Vec::new()
+        };
 
         // Spec 108 M5 (A6): entries the operator kept with `delphi kb review keep`, and only those, labelled; never "validated".
         // Read through the same read-only index as the leg above (`specs/109` §2).
@@ -882,7 +890,7 @@ impl Project {
         let f = crate::kb::freshness(&self.ws_dir);
         let age = f.and_then(|f| f.age_s).map(|a| format!(" index_age_s=\"{}\"", a)).unwrap_or_default();
         let mut out = format!("<!-- delphi:rag:meta ranking=\"{}\" index=\"{}\"{} -->", ranking, f.map_or("none", |f| f.word()), age);
-        if candidates.is_empty() && release.is_empty() && third_party.is_empty() {
+        if candidates.is_empty() && release.is_empty() && third_party.is_empty() && locators.is_empty() {
             out.push_str(&format!("\nNo matching knowledge base passages found.\n\n{}", hl::POINTER));
             return Ok(out);
         }
@@ -910,6 +918,12 @@ impl Project {
                 c.label.replace('"', ""),
                 c.passage
             ));
+        }
+        if !locators.is_empty() {
+            out.push_str("\n\n<!-- delphi:rag:group locators -->");
+            for l in &locators {
+                out.push_str(&format!("\n\n{}", l.to_rag()));
+            }
         }
         out.push_str(&format!("\n\n{}", hl::POINTER));
         Ok(out)

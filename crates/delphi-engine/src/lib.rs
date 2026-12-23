@@ -79,6 +79,7 @@ pub mod align;
 pub mod align_run;
 pub mod strategy_trace;
 pub mod bundle_load;
+pub mod bundle_locators;
 pub mod bundle_serve;
 pub mod command_trigger;
 pub mod host_hooks;

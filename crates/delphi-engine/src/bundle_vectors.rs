@@ -80,6 +80,15 @@ pub fn spot_check_sample(keys: &[Key], bundle_hash: &str) -> Vec<Key> {
     sample(keys, bundle_hash)
 }
 
+/// The keys of the cache `cache_bytes` that the bundle adopted at `cache` (its cache directory) can reach, by the very rule the
+/// adopter applies (a key its own text produces, with the windows to match): what [`spot_check_sample`] is drawn from. For tests
+/// that pick a chunk inside the sample, so they can check they computed it over the same keys production does.
+#[cfg(any(test, feature = "test-support"))]
+pub fn reachable_keys(cache: &Path, org: &str, name: &str, cache_bytes: &[u8]) -> Vec<Key> {
+    let chunks = bundle_chunks(cache, org, name);
+    VecCache::parse(cache_bytes).map(|p| p.entries().filter(|(k, v)| chunks.get(*k).is_some_and(|c| c.len() == v.len())).map(|(k, _)| *k).collect()).unwrap_or_default()
+}
+
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
     let (mut dot, mut na, mut nb) = (0f32, 0f32, 0f32);
     for (x, y) in a.iter().zip(b) {
