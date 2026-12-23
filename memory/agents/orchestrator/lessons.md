@@ -13,4 +13,4 @@ tags: [lessons, orchestrator]
 ---
 
 # Orchestrator — Private Lessons Learned (`memory/agents/orchestrator/lessons.md`)
-> **Scope:** Role-specific routing, model-scaling, and Council arbitration lessons. Capped at $\le 25$ active rules and $\le 6\text{ KB}$ per [`specs/004-memory-and-coaching.md`](../../../specs/004-memory-and-coaching.md).
+> **Scope:** Role-specific routing, model-scaling, and Council arbitration lessons. Capped at 25 active rules and 6 KB (`specs/004`).

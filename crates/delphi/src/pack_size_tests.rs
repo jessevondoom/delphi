@@ -128,6 +128,26 @@ fn every_release_roles_compact_pack_is_smaller_than_its_full_pack_and_within_its
     assert!(orchestrator.len() <= 27_648, "the orchestrator's base pack is {} bytes, over 27,648 (spec 106 §11 G1 item 3, §16.1 item 1, Erratum 2)", orchestrator.len());
 }
 
+/// Erratum 158-E2 (spec 158 §9): on a home `delphi init` seeds, the team, operator and workspace heuristics and the operator lessons
+/// are only their titles, so no role's pack carries their section; the release rules, and the workspace lessons of a role the release seeds a lesson file for, stay.
+#[test]
+fn no_pack_carries_a_section_for_a_scope_with_nothing_in_it() {
+    let (_t, packs) = seeded_packs();
+    for (role, measured) in MEASURED {
+        if measured.is_none() {
+            continue;
+        }
+        for detail in [Detail::Compact, Detail::Full] {
+            let pack = packs.base_pack_for(role, false, detail, Some("claude-code")).unwrap();
+            for gone in ["## team scope", "## operator scope", "## workspace scope", "## operator lessons", "# Operator Lessons:"] {
+                assert!(!pack.contains(gone), "{role} ({detail:?}): the pack still has `{gone}`");
+            }
+            assert!(pack.contains("## release scope\n"), "{role} ({detail:?})");
+            assert_eq!(pack.contains("## workspace lessons\n"), std::path::Path::new(&format!("{}/../../memory/agents/{role}/lessons.md", env!("CARGO_MANIFEST_DIR"))).exists(), "{role} ({detail:?}): a seeded lesson file with a note keeps its section");
+        }
+    }
+}
+
 // Spec 106 §14.6 (J5, AC-5): the builder's context budgets, on the repository's own files as `delphi init` seeds them.
 
 /// The builder's compact pack: its pin plus 10 percent. §14.6 wrote 19,318 (the pin of 17,562 then); the pin is `MEASURED`'s,

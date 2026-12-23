@@ -178,3 +178,23 @@ The question is how routing data is kept in line with each role's manifest (§3.
 3. **By a named method, invariant-based testing (a property checked over the whole registry, not over examples): keep the routing data, and assert the §3.1 rule for every role read from the registry, with actual selection and fallback.**
    - **Test:** §6, the three S1 rows. The rule test fails naming the role, and it covers roles added later with no test edit.
    - **Chosen.** It catches the drift this spec fixes: a role whose routing `preferred` class no longer matches the class its manifest `default_tier` maps to, for any role, after any later edit to either side. A manifest edit that keeps the §3.1 rule true is not drift, by that rule. it leaves the selector contract and homes unchanged, and it is the smallest change that stops the defect recurring.
+
+## 9. Erratum 158-E2: the orchestrator's pack loses repeats, and empty scopes get no section (draft)
+
+**Status: draft.** Proposed 2026-12-23 at the operator's request to shrink the orchestrator's pack where nothing is hurt, after the replay test of the cuts the operator asked for passed (the request named the role by its theme name, which this file does not quote). Approval is the operator's (`approved_by:` is left for that turn). It adds no capability, path, skill, tool or turn budget, and it changes no gate, approval, merge, taint, delegation or one-header rule. It is drift of the kind §1 covers: text that repeats what the pack already carries, and sections with nothing in them.
+
+1. **Orchestrator manifest (`agents/orchestrator/AGENT.md`).** The served text drops what another part of the same pack already says:
+   - the title's file path (the pack header names the role);
+   - the retry ladder and cross-family pairing, merged into one bullet that points at `[H-007]` and `specs/003` §3.2, both in the pack;
+   - the Council details, pointing at charter §3.2 and `[H-001]`, both in the pack;
+   - the Rule of 25 reduced to its three caps;
+   - relative links to specs and context files, written as `specs/NNN` (a host cannot follow them);
+   - two citation trails (`specs/116` §5 on the closing `record_finding` line, and the Rule of 25's 26th-rule remedies).
+   Five texts the operator's replay also cut stay, because approved specs pin them word for word and tests check them: the canonical-ID blockquote ("behavior comes only from this file and [GOVERNANCE.md]", `specs/106` §18.4 item 3), "keeping material dissent (§14.4)" (`specs/087` §14.7), the citations "(107 §10.2, §12)" and "(107 §12.4)" (`specs/107`-A4), and the role-creep clause "never builds code or edits specs to save a dispatch (§2 item 11)" (`specs/107` §3 counterweight). Cutting any of them needs an amendment of the spec that pins it.
+   Two texts that only apply inside Delphi move behind `<!-- inside-only -->` markers instead of being cut, so Delphi's own prompt keeps them: the "Knowing your seats" heading of item 6 (`specs/082` premise 4 names it; Delphi's own prompt keeps it), and the `kb_search` phrasing of item 8 (the host text becomes "(`search_kb`, `specs/064` §7)"; this narrows the host-facing wording `specs/106` 106-A9 gave item 8, and keeps it whole inside Delphi).
+2. **Seeded orchestrator lessons (`memory/agents/orchestrator/lessons.md`).** The scope line states its caps in plain text, not LaTeX, and names `specs/004` without a relative link.
+3. **Empty scopes (`crates/delphi-engine/src/workspace.rs`).** A heuristics scope (team, operator, workspace) or a lesson file (operator, workspace) whose body is only Markdown headings and blank lines, with no rule, gets no section in any role's pack. A file with any other line, or a rule heading, keeps its section as before. The release scope is unchanged.
+
+**Verification.** The three repository gates. `a_rule_file_of_headings_only_is_empty` (unit) and `no_pack_carries_a_section_for_a_scope_with_nothing_in_it` (every served role, compact and full, on a home `delphi init` seeds). The G1 fixture test (`the_orchestrators_markers_change_no_word_and_its_daemon_side_body_is_unchanged`) carries the same text edits in its frozen body, so it still proves that the markers change no word. The pack-size pins and the budgets (`BASE_PACK_CAP`, `CARD_BLOCK_MAX`, `WHOLE_PACK_MAX`) are unchanged; every pack is smaller.
+
+**Behaviour evidence (frozen-prompt replay, not a gate).** In the operator's testing ground the orchestrator pack with and without these cuts gave the same speech, assignment and malformed-answer rates on one party-pick decision (4 tries per family, three families) and two leader turns (3 tries each). The samples are small and from one game; whole-game effects are not measured.
