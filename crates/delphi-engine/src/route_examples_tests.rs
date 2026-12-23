@@ -465,3 +465,98 @@ fn debug_is_redacted_and_an_embedder_panic_drops_the_text() {
     assert!(shown.contains(&id) && shown.contains("<redacted>") && !shown.contains("zebra"), "{shown}");
     assert!(embed("zebra-canary", Some(&Panics)).is_none());
 }
+
+/// Red-team read t_0217: one redacting panic hook for the process, installed once. A panic inside `embed` prints the fixed line
+/// and not its text; a panic on an unrelated thread still reaches the previous hook with its message. Run in a child process of
+/// this test binary, so the hook never touches the other tests' panics.
+#[test]
+fn the_redacting_hook_hides_an_embed_panic_and_passes_other_panics_on() {
+    if std::env::var_os("DELPHI_TEST_REDACT_CHILD").is_some() {
+        assert!(embed("zebra-canary text", Some(&Panics)).is_none());
+        let other = std::thread::spawn(|| panic!("unrelated-canary panic")).join();
+        assert!(other.is_err());
+        assert!(embed("zebra-canary again", Some(&Panics)).is_none());
+        return;
+    }
+    let o = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "route_examples::tests::the_redacting_hook_hides_an_embed_panic_and_passes_other_panics_on", "--nocapture", "--test-threads=1"])
+        .env("DELPHI_TEST_REDACT_CHILD", "1")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}{err}");
+    assert!(err.contains("unrelated-canary panic"), "an unrelated panic is still reported: {err}");
+    assert_eq!(err.matches(REDACTED_PANIC).count(), 2, "{err}");
+    assert!(!err.contains("zebra") && !out.contains("zebra"), "{err}");
+}
+
+/// Red-team read t_0217: a file past the read limits is never silently trimmed. Ranking refuses it and ranks without examples;
+/// the operator's listing shows every entry by id and target; `operator_remove` works on it (within a hard ceiling) and keeps
+/// every other entry, malformed ones included.
+#[test]
+fn an_over_limit_store_is_listed_and_trimmed_by_the_operator_and_ignored_by_ranking() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = crate::workspace::tests::make_workspace(t.path());
+    // Over the count, with one malformed entry among them.
+    let mut list: Vec<serde_json::Value> = (0..=MAX_EXAMPLES).map(|i| serde_json::to_value(raw(&format!("ex_{i:010x}"), &format!("role:r{}", i / PER_TARGET), "procurement of laptops")).unwrap()).collect();
+    list.push(json!({"id": 7, "note": "malformed"}));
+    write_raw(&ws.dir, &serde_json::to_vec(&json!({"examples": list})).unwrap());
+    assert!(load(&ws.dir).is_err(), "ranking refuses it");
+    std::fs::write(ws.dir.join("config.toml"), "[routing]\nexamples = true\n").unwrap();
+    let ranked = |key: &str| crate::agent_registry::run_search(&ws, key, &json!({"query": "procurement of laptops"}), None).unwrap().0["candidates"].clone();
+    let with_file = ranked("m-over/a");
+    match operator_view(&ws.dir).unwrap() {
+        OperatorView::Recovery { entries, reason } => {
+            assert_eq!(entries.len(), MAX_EXAMPLES + 2, "nothing dropped");
+            assert_eq!(entries[0], (Some("ex_0000000000".into()), Some("role:r0".into())));
+            assert_eq!(entries.last().unwrap(), &(None, None));
+            // Why the strict read refused it (here the malformed entry fails first); never a text.
+            assert!(!reason.is_empty() && !reason.contains("procurement"), "{reason}");
+        }
+        v => panic!("{v:?}"),
+    }
+    let c = operator_remove(&ws.dir, "ex_0000000000").unwrap();
+    assert!(c.durable.is_ok());
+    let b = std::fs::read(path(&ws.dir)).unwrap();
+    let left: serde_json::Value = serde_json::from_slice(&b).unwrap();
+    assert_eq!(left["examples"].as_array().unwrap().len(), MAX_EXAMPLES + 1, "one removed, the malformed entry kept");
+    assert!(operator_remove(&ws.dir, "ex_0000000000").unwrap_err().contains("no example"));
+    // Ranking with the over-limit file equals ranking with no examples.
+    std::fs::rename(path(&ws.dir), t.path().join("aside.json")).unwrap();
+    assert_eq!(with_file, ranked("m-over/b"));
+    // Over the size limit but under the hard ceiling: listed; past the ceiling: refused even to the operator.
+    let big: Vec<serde_json::Value> = (0..300).map(|i| serde_json::to_value(Example { vector: Some(StoredVector { model: "m".into(), v: vec![0.123_456_79; 4096] }), ..raw(&format!("ex_{i:010x}"), &format!("role:r{}", i / PER_TARGET), "fix the build") }).unwrap()).collect();
+    let bytes = serde_json::to_vec(&json!({"examples": big})).unwrap();
+    assert!(bytes.len() as u64 > MAX_FILE_BYTES && (bytes.len() as u64) < RECOVERY_MAX_BYTES, "{}", bytes.len());
+    write_raw(&ws.dir, &bytes);
+    assert!(load(&ws.dir).unwrap_err().contains("larger than"));
+    assert!(matches!(operator_view(&ws.dir).unwrap(), OperatorView::Recovery { ref entries, .. } if entries.len() == 300));
+    std::fs::OpenOptions::new().write(true).open(path(&ws.dir)).unwrap().set_len(RECOVERY_MAX_BYTES + 1).unwrap();
+    assert!(operator_view(&ws.dir).unwrap_err().contains("larger than"));
+    assert!(operator_remove(&ws.dir, "ex_0000000001").unwrap_err().contains("larger than"));
+}
+
+/// Red-team read t_0217: a staging check that fails for a reason other than "gone" is an error, and a staging path is removed
+/// only if this transaction created it (a name already taken, here by a link, is left as it was).
+#[test]
+fn staging_checks_report_errors_and_only_this_transactions_copy_is_removed() {
+    let t = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let ws = t.path();
+    update(ws, |s| add(s, "role:builder", "fix the flaky test", None)).unwrap();
+    std::fs::write(ws.join("local/.route-examples.old.tmp"), "fix the flaky test").unwrap();
+    crate::route_examples::tests_hook::set_fstatat_errno(libc::EACCES);
+    let e = update(ws, |_| Ok(())).unwrap_err();
+    assert!(e.contains("cannot be checked") && e.contains("nothing was written"), "{e}");
+    crate::route_examples::tests_hook::set_fstatat_errno(libc::ENOENT);
+    update(ws, |_| Ok(())).unwrap();
+    // The staging name is taken by a link (stale cleanup leaves links alone): the create fails, and the link is not removed.
+    std::fs::write(outside.path().join("keep"), "outside").unwrap();
+    std::os::unix::fs::symlink(outside.path().join("keep"), ws.join("local/.route-examples.taken.tmp")).unwrap();
+    crate::route_examples::tests_hook::set_staging_name(".route-examples.taken.tmp");
+    let e = update(ws, |_| Ok(())).unwrap_err();
+    assert!(e.contains("nothing was replaced") && !e.contains("could not be removed"), "{e}");
+    assert!(std::fs::symlink_metadata(ws.join("local/.route-examples.taken.tmp")).unwrap().file_type().is_symlink(), "not ours: left alone");
+    assert_eq!(std::fs::read_to_string(outside.path().join("keep")).unwrap(), "outside");
+}

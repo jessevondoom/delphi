@@ -11,9 +11,11 @@
 //! [`retrieval`] runs the model-free half of the arms (who is shown, in what order, at what size) on any set, so the spent sets
 //! (the S4 tune split, the S4 holdout, the scale bundle's delegated labels) give early numbers. [`kind_of`] recognises those sets
 //! by their tasks; any other set read loosely is of unknown provenance. [`decide`] derives eligibility from the evidence bound
-//! into the [`Report`] (red-team read t_0214): only a run of a [`DecisionSet`], whose frozen manifest (`labeller: operator`, a
-//! date, the hash of its exact tasks and labels) was read and checked before any arm ran, by a model-backed picker, decides
-//! whether cards or example scoring default on. A loose set, a spent set or a stub picker decides nothing.
+//! into the [`Report`] (red-team reads t_0214, t_0218): only a run of a [`DecisionSet`], whose frozen manifest (`labeller:
+//! operator`, a date, the hash of its exact tasks and labels) was read and checked before any arm ran, with the
+//! [`ProviderPicker`], yields a suggestion. A loose set, a spent set or a generic picker (diagnostic only) yields none. The
+//! manifest and the provider are operator-attested, and the suggestion informs the operator's call: whether cards or example
+//! scoring go on is decided by the operator after reading the report, never by the harness.
 
 use crate::agent_registry::{self as ar, Query, RegEntry};
 use crate::embed::Embedder;
@@ -128,7 +130,8 @@ pub fn kind_of(path: Option<&std::path::Path>, set: &[Labeled]) -> Result<SetKin
 pub const LABELLER: &str = "operator";
 
 /// A decision set's frozen manifest, written before any arm runs: who labelled it, when, and the hash of its exact tasks and
-/// labels ([`set_hash`]).
+/// labels ([`set_hash`]). **Operator-attested:** the harness checks its form, the hash and the date order, but cannot prove who
+/// wrote it or when; the operator vouches for it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Manifest {
     pub labeller: String,
@@ -166,9 +169,80 @@ pub fn manifest_for(tasks: &[Labeled], date: &str) -> Value {
     json!({"labeller": LABELLER, "date": date, "sha256": set_hash(tasks)})
 }
 
+/// A real calendar date, `YYYY-MM-DD` (leap years counted).
 fn is_date(d: &str) -> bool {
     let b = d.as_bytes();
-    b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit()) && (1..=12).contains(&d[5..7].parse::<u32>().unwrap_or(0)) && (1..=31).contains(&d[8..10].parse::<u32>().unwrap_or(0))
+    if !(b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())) {
+        return false;
+    }
+    let (y, m, day) = (d[0..4].parse::<u32>().unwrap_or(0), d[5..7].parse::<u32>().unwrap_or(0), d[8..10].parse::<u32>().unwrap_or(0));
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    y >= 1 && (1..=days).contains(&day)
+}
+
+/// Refuse JSON with a repeated key in any object, before it is read as a value (which would keep the last silently).
+fn no_duplicate_keys(text: &str) -> Result<(), String> {
+    use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+    struct Checked;
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Checked;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("JSON")
+        }
+        fn visit_bool<E>(self, _: bool) -> Result<Checked, E> {
+            Ok(Checked)
+        }
+        fn visit_i64<E>(self, _: i64) -> Result<Checked, E> {
+            Ok(Checked)
+        }
+        fn visit_u64<E>(self, _: u64) -> Result<Checked, E> {
+            Ok(Checked)
+        }
+        fn visit_f64<E>(self, _: f64) -> Result<Checked, E> {
+            Ok(Checked)
+        }
+        fn visit_str<E>(self, _: &str) -> Result<Checked, E> {
+            Ok(Checked)
+        }
+        fn visit_unit<E>(self) -> Result<Checked, E> {
+            Ok(Checked)
+        }
+        fn visit_none<E>(self) -> Result<Checked, E> {
+            Ok(Checked)
+        }
+        fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Checked, D::Error> {
+            Checked::deserialize(d)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Checked, A::Error> {
+            while a.next_element::<Checked>()?.is_some() {}
+            Ok(Checked)
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Checked, A::Error> {
+            let mut seen = BTreeSet::new();
+            while let Some(k) = a.next_key::<String>()? {
+                if !seen.insert(k) {
+                    return Err(serde::de::Error::custom("a key repeats in one object"));
+                }
+                a.next_value::<Checked>()?;
+            }
+            Ok(Checked)
+        }
+    }
+    impl<'de> Deserialize<'de> for Checked {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Checked, D::Error> {
+            d.deserialize_any(V)
+        }
+    }
+    let mut de = serde_json::Deserializer::from_str(text);
+    Checked::deserialize(&mut de).and_then(|_| de.end()).map(|_| ()).map_err(|e| format!("{e}"))
 }
 
 /// Today's date (UTC), `YYYY-MM-DD`.
@@ -191,8 +265,11 @@ fn today() -> String {
 /// whose only key is `tasks`) of rows with exactly `task`, `operator_label` and an optional `also_ok`; `suggested`, `target`,
 /// `label` or any other field is refused, as is a repeated task. Every label and `also_ok` entry must be one of `known` (the
 /// registry's targets and `role:<id>` for each canonical role). The manifest is an object of exactly `labeller` (`operator`),
-/// `date` and `sha256`, and the hash must be the set's. A set holding a task of a spent set is refused.
+/// `date` (a real calendar date) and `sha256`, and the hash must be the set's. A key repeated in any object of either file is
+/// refused before anything is read. A set holding a task of a spent set is refused.
 pub fn parse_decision_set(set_text: &str, manifest_text: &str, known: &[String]) -> Result<DecisionSet, String> {
+    no_duplicate_keys(set_text).map_err(|e| format!("the decision set is refused: {e}"))?;
+    no_duplicate_keys(manifest_text).map_err(|e| format!("the manifest is refused: {e}"))?;
     let v: Value = serde_json::from_str(set_text).map_err(|e| format!("the decision set is not JSON: {e}"))?;
     let rows = match &v {
         Value::Array(a) => a.clone(),
@@ -261,10 +338,22 @@ pub fn parse_decision_set(set_text: &str, manifest_text: &str, known: &[String])
 }
 
 /// The defaults the comparison implies (§14 item 6).
+///
+/// It informs the operator's call; it enforces nothing. Whether cards or example scoring go on stays the operator's decision,
+/// made after reading the report.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decision {
-    pub cards_default_on: bool,
-    pub examples_default_on: bool,
+    cards_default_on: bool,
+    examples_default_on: bool,
+}
+
+impl Decision {
+    pub fn cards_default_on(&self) -> bool {
+        self.cards_default_on
+    }
+    pub fn examples_default_on(&self) -> bool {
+        self.examples_default_on
+    }
 }
 
 /// The decision of §14 item 6: cards default on only if (b) beats (a); example scoring only if (c) beats both (b) and (a).
@@ -475,12 +564,38 @@ pub fn view(f: &Fixture, arm: Arm, task: &str) -> View {
 pub trait Picker {
     /// The model's name, as the report states it.
     fn model(&self) -> String;
-    /// Whether a model picks (a stub does not); a report of a picker that is not decides nothing.
-    fn model_backed(&self) -> bool {
-        false
-    }
     /// The target dispatched, or `None` when the answer names none.
     fn pick(&self, view: &View) -> Result<Option<String>, String>;
+}
+
+/// A call to the provider's model: the prompt in, the model's reply out.
+pub type ProviderCall = Box<dyn Fn(&str) -> Result<String, String>>;
+
+/// The one picker whose report may reach [`decide`]: a provider-backed model, called through `call` (the prompt in, the model's
+/// reply out). Its constructor is what marks a run model-backed; a generic [`Picker`] runs only [`compare_loose`], which is
+/// diagnostic. This is operator-attested, not proven: the harness cannot tell a model from a script behind `call`, and the
+/// operator who builds the picker vouches for it, as the operator vouches for the manifest.
+pub struct ProviderPicker {
+    model: String,
+    call: ProviderCall,
+    known: Vec<String>,
+    roles: Vec<RoleRow>,
+}
+
+impl ProviderPicker {
+    /// `model` names the provider's model; `known` are the targets a reply may name ([`target_in`]).
+    pub fn new(model: &str, call: ProviderCall, known: Vec<String>, roles: Vec<RoleRow>) -> ProviderPicker {
+        ProviderPicker { model: model.to_string(), call, known, roles }
+    }
+}
+
+impl Picker for ProviderPicker {
+    fn model(&self) -> String {
+        self.model.clone()
+    }
+    fn pick(&self, v: &View) -> Result<Option<String>, String> {
+        Ok(target_in(&(self.call)(&v.prompt)?, &self.known, &self.roles))
+    }
 }
 
 /// The first known target a reply names: `role:<id>`, `bundle:<bundle>/<agent>`, or a bare canonical role id.
@@ -527,7 +642,7 @@ pub enum SetEvidence {
     Frozen { manifest: Manifest, run_date: String, tasks_sha256: String },
 }
 
-/// Who picked: the model's name and whether the picker is backed by a model (a stub is not).
+/// Who picked: the model's name, and whether the run used a [`ProviderPicker`] (set by [`compare`] only; operator-attested).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunProvenance {
     pub model: String,
@@ -536,13 +651,19 @@ pub struct RunProvenance {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
-    pub model: String,
-    pub arms: BTreeMap<Arm, ArmReport>,
+    model: String,
+    arms: BTreeMap<Arm, ArmReport>,
     set: SetEvidence,
     run: RunProvenance,
 }
 
 impl Report {
+    pub fn model(&self) -> &str {
+        &self.model
+    }
+    pub fn arms(&self) -> &BTreeMap<Arm, ArmReport> {
+        &self.arms
+    }
     pub fn set(&self) -> &SetEvidence {
         &self.set
     }
@@ -576,21 +697,22 @@ pub fn check_frozen(set: &[Labeled], examples: &Examples) -> Result<(), String> 
 
 /// Run every arm over a decision set with one picker. The manifest was checked when the set was read, before this first arm;
 /// the report binds it, the date the run started and the hash of the tasks used.
-pub fn compare(f: &Fixture, set: &DecisionSet, picker: &dyn Picker) -> Result<Report, String> {
+pub fn compare(f: &Fixture, set: &DecisionSet, picker: &ProviderPicker) -> Result<Report, String> {
     let run_date = today();
     if set.manifest.date > run_date {
         return Err("the manifest is dated after today; nothing was run".into());
     }
     let tasks_sha256 = set_hash(&set.tasks);
     let arms = run_arms(f, &set.tasks, picker)?;
-    Ok(Report { model: picker.model(), arms, set: SetEvidence::Frozen { manifest: set.manifest.clone(), run_date, tasks_sha256 }, run: RunProvenance { model: picker.model(), model_backed: picker.model_backed() } })
+    Ok(Report { model: picker.model(), arms, set: SetEvidence::Frozen { manifest: set.manifest.clone(), run_date, tasks_sha256 }, run: RunProvenance { model: picker.model(), model_backed: true } })
 }
 
-/// Run every arm over a loosely read set: the report says what [`kind_of`] made of it, and decides nothing.
+/// Run every arm over a loosely read set with any picker: diagnostic only. The report says what [`kind_of`] made of it, is never
+/// marked model-backed, and decides nothing.
 pub fn compare_loose(f: &Fixture, set: &[Labeled], picker: &dyn Picker) -> Result<Report, String> {
     let kind = kind_of(None, set)?;
     let arms = run_arms(f, set, picker)?;
-    Ok(Report { model: picker.model(), arms, set: SetEvidence::Loose { kind }, run: RunProvenance { model: picker.model(), model_backed: picker.model_backed() } })
+    Ok(Report { model: picker.model(), arms, set: SetEvidence::Loose { kind }, run: RunProvenance { model: picker.model(), model_backed: false } })
 }
 
 fn run_arms(f: &Fixture, set: &[Labeled], picker: &dyn Picker) -> Result<BTreeMap<Arm, ArmReport>, String> {

@@ -255,7 +255,8 @@ pub(crate) fn examples(
         if !rx::is_id(&id) {
             return refuse("--remove takes an example id of the form ex_ and ten hex digits (`delphi route examples` lists them)");
         }
-        return match rx::update(ws_dir, |set| if rx::remove(set, &id) { Ok(()) } else { Err("no example with that id".to_string()) }) {
+        // On the raw file, so a file past its read limits can still be trimmed; every other entry is kept as it was.
+        return match rx::operator_remove(ws_dir, &id) {
             Ok(c) => (0, format!("removed {id}; its text and vector are gone from the examples file.\n"), durability_note(&c.durable)),
             Err(e) => refuse(&e),
         };
@@ -315,8 +316,17 @@ pub(crate) fn examples(
         ["add", ..] => return refuse("refused; type the example at the prompt, not as an argument (the shell would record it). Nothing was added"),
         _ => return refuse("unknown subcommand; use add <target>, --remove <id>, or nothing to list"),
     }
-    let set = match rx::load(ws_dir) {
-        Ok(s) => s,
+    let set = match rx::operator_view(ws_dir) {
+        Ok(rx::OperatorView::Full(set)) => set,
+        // Past the read limits: listed by id and target only, none dropped, so the operator can remove some. Ranking ignores it.
+        Ok(rx::OperatorView::Recovery { entries, reason }) => {
+            let mut out = format!("{reason}\nRanking does not use the examples until the file is back within its limits. Its {} entries, by id and target only; remove some with `delphi route examples --remove <id>`:\n", entries.len());
+            for (id, target) in entries {
+                let show = |x: Option<String>| x.map(|v| v.chars().filter(|c| !c.is_control()).take(300).collect::<String>()).unwrap_or_else(|| "(none)".into());
+                out.push_str(&format!("  {}  {}\n", show(id), show(target)));
+            }
+            return (0, out, String::new());
+        }
         Err(e) => return refuse(&e),
     };
     // List: each example with its target and that target's correction count (§13 item 2), then targets corrected with no example.

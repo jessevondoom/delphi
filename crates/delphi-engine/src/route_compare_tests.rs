@@ -112,9 +112,6 @@ impl Picker for CommandPicker {
     fn model(&self) -> String {
         self.model.clone()
     }
-    fn model_backed(&self) -> bool {
-        true
-    }
     fn pick(&self, v: &View) -> Result<Option<String>, String> {
         use std::io::Write;
         let mut child = std::process::Command::new("/bin/sh").arg("-c").arg(&self.command).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())?;
@@ -160,13 +157,23 @@ fn matched_comparison_on_a_labelled_set() {
     let r = match std::env::var("DELPHI_ROUTE_COMPARE_MANIFEST") {
         Ok(m) => {
             let ds = parse_decision_set(&std::fs::read_to_string(var("DELPHI_ROUTE_COMPARE_SET")).unwrap(), &std::fs::read_to_string(m).unwrap(), &picker.known).unwrap();
-            compare(&f, &ds, &picker).unwrap()
+            // The provider-backed picker: the operator's command calls the model, and the operator vouches that it does.
+            let command = picker.command.clone();
+            let call = move |prompt: &str| -> Result<String, String> {
+                use std::io::Write;
+                let mut child = std::process::Command::new("/bin/sh").arg("-c").arg(&command).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+                child.stdin.take().ok_or("no stdin")?.write_all(prompt.as_bytes()).map_err(|e| e.to_string())?;
+                let out = child.wait_with_output().map_err(|e| e.to_string())?;
+                Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+            };
+            let provider = ProviderPicker::new(&picker.model, Box::new(call), picker.known.clone(), picker.roles.clone());
+            compare(&f, &ds, &provider).unwrap()
         }
         Err(_) => compare_loose(&f, &set, &picker).unwrap(),
     };
     println!("{}", serde_json::to_string_pretty(&r.to_json()).unwrap());
     match decide(&r) {
-        Ok(d) => println!("decision (§14 item 6): cards default on {}, example scoring default on {}", d.cards_default_on, d.examples_default_on),
+        Ok(d) => println!("the report suggests (§14 item 6; the operator decides): cards default on {}, example scoring default on {}", d.cards_default_on(), d.examples_default_on()),
         Err(e) => println!("no decision: {e}"),
     }
 }
@@ -203,19 +210,9 @@ fn known_targets(bundle: &[RegEntry], roles: &[RoleRow]) -> Vec<String> {
     bundle.iter().map(|e| e.target.clone()).chain(roles.iter().map(|r| format!("role:{}", r.id))).collect()
 }
 
-/// A model-backed stand-in: picks the first result and says it is a model, so `decide` can be reached in a test.
-struct ModelStandIn;
-
-impl Picker for ModelStandIn {
-    fn model(&self) -> String {
-        "test-model".into()
-    }
-    fn model_backed(&self) -> bool {
-        true
-    }
-    fn pick(&self, v: &View) -> Result<Option<String>, String> {
-        Ok(v.results.first().cloned())
-    }
+/// A provider-backed picker whose "provider" answers locally, so `decide` can be reached in a test without spending tokens.
+fn provider(known: Vec<String>, roles: Vec<RoleRow>) -> ProviderPicker {
+    ProviderPicker::new("test-model", Box::new(|_| Ok("I pick `bundle:acme/cmake-fixer`.".to_string())), known, roles)
 }
 
 /// Red-team read t_0214: a decision set follows a strict schema (explicit operator labels, no `suggested`, no conflicting label
@@ -259,10 +256,17 @@ fn a_decision_needs_a_strict_set_a_matching_manifest_and_a_model_run() {
     let cards: BTreeMap<String, Card> = bundle.iter().map(|e| (e.target.clone(), crate::role_cards::of_bundle_agent(None, e))).collect();
     let none = Examples::default();
     let f = Fixture { bundle: &bundle, cards: &cards, roles: &roles, examples: &none, emb: None, prefix: String::new() };
-    let r = compare(&f, &ds, &ModelStandIn).unwrap();
+    let r = compare(&f, &ds, &provider(known.clone(), roles.clone())).unwrap();
     assert!(matches!(r.set(), SetEvidence::Frozen { tasks_sha256, .. } if *tasks_sha256 == ds.manifest().sha256));
+    assert!(r.run().model_backed && r.model() == "test-model");
     assert!(decide(&r).is_ok(), "{:?}", decide(&r));
-    assert!(decide(&compare(&f, &ds, &FirstShown).unwrap()).unwrap_err().contains("not a model"), "a stub picker decides nothing");
+    // A generic picker runs only the loose comparison: diagnostic, never model-backed, decides nothing.
+    let loose_run = compare_loose(&f, ds.tasks(), &FirstShown).unwrap();
+    assert!(!loose_run.run().model_backed);
+    assert!(decide(&loose_run).unwrap_err().contains("decides nothing"));
+    let mut unbacked = r.clone();
+    unbacked.run.model_backed = false;
+    assert!(decide(&unbacked).unwrap_err().contains("not a model"));
     // A report whose tasks do not hash to its manifest, or a manifest dated after the run, decides nothing.
     let mut forged = r.clone();
     if let SetEvidence::Frozen { tasks_sha256, .. } = &mut forged.set {
@@ -270,7 +274,16 @@ fn a_decision_needs_a_strict_set_a_matching_manifest_and_a_model_run() {
     }
     assert!(decide(&forged).unwrap_err().contains("do not match"));
     let late = parse_decision_set(text, &manifest_for(&loose, "2999-01-01").to_string(), &known).unwrap();
-    assert!(compare(&f, &late, &ModelStandIn).unwrap_err().contains("dated after"));
+    assert!(compare(&f, &late, &provider(known.clone(), roles.clone())).unwrap_err().contains("dated after"));
+    // Red-team read t_0218: a key repeated in a row or the manifest is refused before validation; dates are real dates.
+    let dup_row = r#"[{"task": "the cmake build fails on a fresh toolchain", "operator_label": "role:builder", "operator_label": "bundle:acme/cmake-fixer"}]"#;
+    assert!(parse_decision_set(dup_row, &manifest, &known).unwrap_err().contains("repeats"));
+    let dup_manifest = format!(r#"{{"labeller": "scout", "labeller": "operator", "date": "2026-12-01", "sha256": "{}"}}"#, set_hash(&loose));
+    assert!(parse_decision_set(text, &dup_manifest, &known).unwrap_err().contains("repeats"));
+    for (date, ok) in [("2026-02-30", false), ("2027-02-29", false), ("2028-02-29", true), ("2026-04-31", false), ("2026-13-01", false), ("2026-12-31", true), ("0000-01-01", false)] {
+        let got = parse_decision_set(text, &manifest_for(&loose, date).to_string(), &known);
+        assert_eq!(got.is_ok(), ok, "{date}: {got:?}");
+    }
 }
 
 /// Red-team read t_0214: `shown` is read from the prompt itself. A target written only in the prefix is shown (its miss is a
