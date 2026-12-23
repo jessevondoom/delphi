@@ -236,15 +236,24 @@ pub struct Query<'a> {
 
 /// The ranked candidates, best first, with a score above zero; ties break by target so the same query on the same index
 /// always gives the same answer. The floor is applied by the caller ([`Search::status`]).
-pub fn rank(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>) -> Vec<Candidate> {
+pub fn rank(entries: &[RegEntry], q: &Query, emb: Option<&Model>) -> Vec<Candidate> {
     rank_with(entries, q, emb, &|_| 0)
 }
 
 /// [`rank`] with a tie-break between equal scores: `tie` gives an entry's position (lower first), and only then does the
 /// target name decide (spec 098 §8: the lexical score, then the role order in the roster, then the target name).
-pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, tie: &dyn Fn(&RegEntry) -> usize) -> Vec<Candidate> {
-    rank_budgeted(entries, q, emb, tie, &Budget::DEFAULT)
+pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&Model>, tie: &dyn Fn(&RegEntry) -> usize) -> Vec<Candidate> {
+    rank_from(entries, q, emb, tie, std::time::Instant::now())
 }
+
+/// [`rank_with`], with the vector part's time budget counted from `start` (taken before the model was opened, so opening it
+/// counts too).
+pub fn rank_from(entries: &[RegEntry], q: &Query, emb: Option<&Model>, tie: &dyn Fn(&RegEntry) -> usize, start: std::time::Instant) -> Vec<Candidate> {
+    rank_budgeted(entries, q, emb, tie, &Budget::DEFAULT, start)
+}
+
+/// An embedding model, shared: the vector part runs on a thread of its own so that a call can return at its deadline.
+pub type Model = std::sync::Arc<dyn Embedder>;
 
 /// What the vector part of one ranking may spend before the whole pool is ranked by words (`specs/041` §4.2): how many entries
 /// not yet in the cache it embeds, how long a text (the task's or an entry's) may be, how many threads run the model, and how
@@ -255,16 +264,18 @@ pub(crate) struct Budget {
     pub chars: usize,
     pub workers: usize,
     pub wall: std::time::Duration,
+    /// The worker whose start-up counts as failed, for tests of that path; `usize::MAX` in every real budget.
+    pub fail_spawn: usize,
 }
 
 impl Budget {
     /// 256 misses cover the 80-agent scale bundle and the roles three times over; 4,096 characters is above the role summary's
     /// cap (1,200) and a bundle summary's; 10 seconds is several times the measured cold call (93 entries, under 3 s).
-    pub const DEFAULT: Budget = Budget { misses: 256, chars: 4096, workers: 4, wall: std::time::Duration::from_secs(10) };
+    pub const DEFAULT: Budget = Budget { misses: 256, chars: 4096, workers: 4, wall: std::time::Duration::from_secs(10), fail_spawn: usize::MAX };
 }
 
 /// [`rank_with`] under a given [`Budget`].
-pub(crate) fn rank_budgeted(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, tie: &dyn Fn(&RegEntry) -> usize, budget: &Budget) -> Vec<Candidate> {
+pub(crate) fn rank_budgeted(entries: &[RegEntry], q: &Query, emb: Option<&Model>, tie: &dyn Fn(&RegEntry) -> usize, budget: &Budget, start: std::time::Instant) -> Vec<Candidate> {
     let qt = tokens(q.text);
     let seq = token_seq(q.text);
     let pool: Vec<&RegEntry> = entries
@@ -285,7 +296,7 @@ pub(crate) fn rank_budgeted(entries: &[RegEntry], q: &Query, emb: Option<&dyn Em
     };
     // The vector part of every entry, or of none: a model that fails, panics, runs out of its budget or gives an unusable vector,
     // floor or score leaves the whole pool to words.
-    let vectors: Option<Vec<f32>> = emb.and_then(|m| guarded(|| vector_part(m, q.text, &pool, budget)));
+    let vectors: Option<Vec<f32>> = emb.and_then(|m| within_deadline(m, q.text, &pool, budget, start));
     let mut out: Vec<Candidate> = pool
         .iter()
         .zip(&docs)
@@ -326,39 +337,62 @@ pub(crate) fn explain(entries: &[RegEntry], text: &str) -> Vec<Explained> {
 
 type VecKey = (String, String);
 
-/// The normalised vector part of each entry of `pool`, in its order, or `None`. Every call into the model is inside this function,
-/// which [`rank_budgeted`] runs under [`guarded`].
-fn vector_part(m: &dyn Embedder, text: &str, pool: &[&RegEntry], budget: &Budget) -> Option<Vec<f32>> {
-    let start = std::time::Instant::now();
+/// The vector part, computed on a thread of its own and waited for until `start + budget.wall`. At the deadline the caller ranks
+/// by words and returns; the thread may finish later and then only fills the cache, within the budget's caps. A thread that cannot
+/// be started, panics or answers late is no answer.
+fn within_deadline(m: &Model, text: &str, pool: &[&RegEntry], budget: &Budget, start: std::time::Instant) -> Option<Vec<f32>> {
+    let deadline = start + budget.wall;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (model, text, owned, budget) = (m.clone(), text.to_string(), pool.iter().map(|e| (*e).clone()).collect::<Vec<RegEntry>>(), *budget);
+    std::thread::Builder::new()
+        .name("registry-vectors".into())
+        .spawn(move || {
+            let refs: Vec<&RegEntry> = owned.iter().collect();
+            let _ = tx.send(guarded(|| vector_part(model.as_ref(), &text, &refs, &budget, deadline)));
+        })
+        .ok()?;
+    let got = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())).ok().flatten()?;
+    (std::time::Instant::now() <= deadline).then_some(got)
+}
+
+/// The normalised vector part of each entry of `pool`, in its order, or `None`. Every call into the model is made here, on the
+/// thread of [`within_deadline`] and under [`guarded`].
+fn vector_part(m: &dyn Embedder, text: &str, pool: &[&RegEntry], budget: &Budget, deadline: std::time::Instant) -> Option<Vec<f32>> {
     if text.chars().count() > budget.chars {
         return None;
     }
-    let floor = m.min_similarity();
+    let (id, dim, floor) = (m.model_id().to_string(), m.dim(), m.min_similarity());
     if !floor.is_finite() || floor >= 1.0 {
         return None;
     }
-    let q = m.embed_query(text).ok().filter(|v| usable(m, v))?;
-    let docs = embed_entries(m, pool, budget, start)?;
-    let scores: Vec<f32> = docs
-        .iter()
-        .map(|d| {
-            let cos: f32 = q.iter().zip(d).map(|(a, b)| a * b).sum();
-            (((cos - floor) / (1.0 - floor)).clamp(0.0, 1.0) * VECTOR_STEPS).round() / VECTOR_STEPS
-        })
-        .collect();
-    scores.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)).then_some(scores)
+    let q = m.embed_query(text).ok().filter(|v| fits(dim, v))?;
+    let docs = embed_entries(m, &id, dim, pool, budget, deadline)?;
+    let mut scores = Vec::with_capacity(docs.len());
+    for d in &docs {
+        let cos: f32 = q.iter().zip(d).map(|(a, b)| a * b).sum();
+        let scaled = (cos - floor) / (1.0 - floor);
+        if !cos.is_finite() || !scaled.is_finite() {
+            return None;
+        }
+        let v = (scaled.clamp(0.0, 1.0) * VECTOR_STEPS).round() / VECTOR_STEPS;
+        if !v.is_finite() || !(0.0..=1.0).contains(&v) {
+            return None;
+        }
+        scores.push(v);
+    }
+    (std::time::Instant::now() <= deadline).then_some(scores)
 }
 
 /// Document vectors of the pool. Computed once per process for a given model and text, each text in a pass of its own: a batch
 /// pads its texts to the longest, so a text's vector would otherwise depend on which others were missing from the cache with it.
 /// Past the budget the answer is `None`, but what was embedded within it is kept, so a large registry warms over several calls.
-fn embed_entries(e: &dyn Embedder, pool: &[&RegEntry], budget: &Budget, start: std::time::Instant) -> Option<Vec<Vec<f32>>> {
+/// The model is never called with the cache locked: `id` and `dim` were read before.
+fn embed_entries(e: &dyn Embedder, id: &str, dim: usize, pool: &[&RegEntry], budget: &Budget, deadline: std::time::Instant) -> Option<Vec<Vec<f32>>> {
     static CACHE: Mutex<Option<HashMap<VecKey, Vec<f32>>>> = Mutex::new(None);
     let texts: Vec<String> = pool.iter().map(|p| format!("{}. {}. {}", p.agent.replace('-', " "), p.summary, p.tags.join(" "))).collect();
     if texts.iter().any(|t| t.chars().count() > budget.chars) {
         return None;
     }
-    let id = e.model_id().to_string();
     // The answer is assembled from this call's own map, and the model runs with the cache unlocked: an eviction can never leave
     // an entry without its vector, and a slow first call holds no lock another search waits on. A cached vector is checked again
     // before it is used.
@@ -367,7 +401,7 @@ fn embed_entries(e: &dyn Embedder, pool: &[&RegEntry], budget: &Budget, start: s
         let mut guard = CACHE.lock().unwrap_or_else(|p| p.into_inner());
         let cache = guard.get_or_insert_with(HashMap::new);
         for t in &texts {
-            if let Some(v) = cache.get(&(id.clone(), t.clone())).filter(|v| usable(e, v)) {
+            if let Some(v) = cache.get(&(id.to_string(), t.clone())).filter(|v| fits(dim, v)) {
                 have.insert(t.clone(), v.clone());
             }
         }
@@ -375,8 +409,9 @@ fn embed_entries(e: &dyn Embedder, pool: &[&RegEntry], budget: &Budget, start: s
     let missing: Vec<String> = texts.iter().filter(|t| !have.contains_key(*t)).cloned().collect::<BTreeSet<_>>().into_iter().collect();
     if !missing.is_empty() {
         let within = &missing[..missing.len().min(budget.misses)];
-        let deadline = start + budget.wall;
-        let got = embed_each(e, within, budget.workers, deadline)?;
+        let got = embed_each(e, dim, within, budget, deadline);
+        let all_started = got.is_some();
+        let got = got.unwrap_or_else(|| vec![None; within.len()]);
         let mut guard = CACHE.lock().unwrap_or_else(|p| p.into_inner());
         let cache = guard.get_or_insert_with(HashMap::new);
         if cache.len() + within.len() > VECTOR_CACHE {
@@ -387,12 +422,13 @@ fn embed_entries(e: &dyn Embedder, pool: &[&RegEntry], budget: &Budget, start: s
         for (t, v) in within.iter().zip(got) {
             if let Some(v) = v {
                 if keep {
-                    cache.insert((id.clone(), t.clone()), v.clone());
+                    cache.insert((id.to_string(), t.clone()), v.clone());
                 }
                 have.insert(t.clone(), v);
             }
         }
-        if within.len() < missing.len() || std::time::Instant::now() > deadline {
+        drop(guard);
+        if !all_started || within.len() < missing.len() || std::time::Instant::now() > deadline {
             return None;
         }
     }
@@ -408,41 +444,52 @@ fn guarded<T>(f: impl FnOnce() -> Option<T>) -> Option<T> {
 }
 
 /// The installed embedding model ([`crate::embed::open_default`], loaded once per process and reused), with a failure or a panic
-/// in opening it taken as none: the ranking is then by words.
-pub fn open_embedder(home: &std::path::Path) -> Option<std::sync::Arc<dyn Embedder>> {
-    guarded(|| crate::embed::open_default(Some(home)).ok().flatten())
+/// in opening it taken as none: the ranking is then by words. Opening runs on a thread of its own and is waited for only until
+/// `start` plus the vector part's time budget; a slow first load finishes in the background for the next call.
+pub fn open_embedder(home: &std::path::Path, start: std::time::Instant) -> Option<Model> {
+    let deadline = start + Budget::DEFAULT.wall;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let home = home.to_path_buf();
+    std::thread::Builder::new()
+        .name("registry-model".into())
+        .spawn(move || {
+            let _ = tx.send(guarded(|| crate::embed::open_default(Some(&home)).ok().flatten()));
+        })
+        .ok()?;
+    rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())).ok().flatten()
 }
 
-/// A vector the ranking can use: the model's dimension, every component finite.
-pub(crate) fn usable(e: &dyn Embedder, v: &[f32]) -> bool {
-    v.len() == e.dim() && v.iter().all(|x| x.is_finite())
+/// A vector the ranking can use: the model's dimension `dim`, every component finite. Data only: no call into the model.
+fn fits(dim: usize, v: &[f32]) -> bool {
+    v.len() == dim && v.iter().all(|x| x.is_finite())
 }
 
-/// One vector per text, each embedded alone, on at most `workers` threads, none started after `deadline`. A text that fails,
-/// panics, gives a vector that is not [`usable`] or is not reached by the deadline is `None`; `None` for the whole answer when no
-/// thread could be started.
-fn embed_each(e: &dyn Embedder, texts: &[String], workers: usize, deadline: std::time::Instant) -> Option<Vec<Option<Vec<f32>>>> {
+/// One vector per text, each embedded alone, on at most `budget.workers` threads, none started on a text after `deadline`. A text
+/// that fails, panics, gives a vector that does not [`fits`] or is not reached by the deadline is `None`. `None` for the whole
+/// answer when any worker could not be started, even if the others emptied the queue; nothing of that call is cached.
+fn embed_each(e: &dyn Embedder, dim: usize, texts: &[String], budget: &Budget, deadline: std::time::Instant) -> Option<Vec<Option<Vec<f32>>>> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let out: Mutex<Vec<Option<Vec<f32>>>> = Mutex::new(vec![None; texts.len()]);
+    let wanted = texts.len().min(budget.workers.max(1));
     let started = std::thread::scope(|s| {
         let mut started = 0;
-        for _ in 0..texts.len().min(workers.max(1)) {
+        for w in 0..wanted {
             let work = || loop {
                 if std::time::Instant::now() > deadline {
                     break;
                 }
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let Some(t) = texts.get(i) else { break };
-                let v = guarded(|| e.embed_documents(std::slice::from_ref(t)).ok().and_then(|mut v| (v.len() == 1).then(|| v.remove(0))).filter(|v| usable(e, v)));
+                let v = guarded(|| e.embed_documents(std::slice::from_ref(t)).ok().and_then(|mut v| (v.len() == 1).then(|| v.remove(0))).filter(|v| fits(dim, v)));
                 out.lock().unwrap_or_else(|p| p.into_inner())[i] = v;
             };
-            if std::thread::Builder::new().spawn_scoped(s, work).is_ok() {
+            if w != budget.fail_spawn && std::thread::Builder::new().spawn_scoped(s, work).is_ok() {
                 started += 1;
             }
         }
         started
     });
-    (started > 0).then(|| out.into_inner().unwrap_or_else(|p| p.into_inner()))
+    (started == wanted).then(|| out.into_inner().unwrap_or_else(|p| p.into_inner()))
 }
 
 /// What `search_agent_registry` returns.
@@ -454,7 +501,7 @@ pub struct Search {
     pub fallback: Option<String>,
 }
 
-pub fn search(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>) -> Search {
+pub fn search(entries: &[RegEntry], q: &Query, emb: Option<&Model>) -> Search {
     let all = rank(entries, q, emb);
     let fallback = all.first().map(|c| c.entry.host_role.clone()).or_else(|| q.role.map(String::from));
     let candidates: Vec<Candidate> = all.into_iter().filter(|c| c.score >= TAU).collect();
@@ -482,7 +529,7 @@ fn quote(s: &str) -> String {
 }
 
 /// The answer to one `search_agent_registry` call and the event to log (`registry.search`): `Err` is a tool error.
-pub fn run_search(ws: &WorkspacePaths, key: &str, args: &Value, emb: Option<&dyn Embedder>) -> Result<(Value, Value), String> {
+pub fn run_search(ws: &WorkspacePaths, key: &str, args: &Value, emb: Option<&Model>) -> Result<(Value, Value), String> {
     let query = args["query"].as_str().map(str::trim).filter(|q| !q.is_empty()).ok_or("search_agent_registry needs a `query`: what you need done, in a sentence")?;
     let limit = args["limit"].as_u64().map(|n| n as usize).unwrap_or(3);
     if !(1..=5).contains(&limit) {
@@ -627,7 +674,7 @@ pub fn flat_list_text(entries: &[RegEntry]) -> String {
     entries.iter().map(|e| format!("- {} (runs as {}): {}", e.target, e.host_role, e.summary)).collect::<Vec<_>>().join("\n")
 }
 
-pub fn eval(reg: &Registry, labeled: &[Labeled], emb: Option<&dyn Embedder>) -> Eval {
+pub fn eval(reg: &Registry, labeled: &[Labeled], emb: Option<&Model>) -> Eval {
     let known: BTreeSet<&str> = reg.entries.iter().map(|e| e.target.as_str()).collect();
     let (mut r1, mut r3, mut r5, mut counted, mut none) = (0usize, 0usize, 0usize, 0usize, 0usize);
     let (mut unknown, mut misses) = (Vec::new(), Vec::new());

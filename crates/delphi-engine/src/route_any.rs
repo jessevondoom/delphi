@@ -7,7 +7,6 @@
 //! set `adopt` or choose the role; the threshold comes from the operator's `config.toml`.
 
 use crate::agent_registry::{self as ar, Query, RegEntry};
-use crate::embed::Embedder;
 use serde_json::{json, Value};
 
 /// The confidence at or above which `adopt` is true when `[routing] adopt_threshold` says nothing. **Provisional** (spec 098
@@ -379,12 +378,18 @@ pub struct Routed {
 
 /// Rank the canonical roles and the bundle agents together. Equal scores break by the role's place in the roster (the order of
 /// `roles`), then by the target name, so the same task on the same registry always gets the same answer.
-pub fn route(bundle: &[RegEntry], roles: &[RoleRow], q: &Query, threshold: f32, emb: Option<&dyn Embedder>) -> Routed {
+pub fn route(bundle: &[RegEntry], roles: &[RoleRow], q: &Query, threshold: f32, emb: Option<&ar::Model>) -> Routed {
+    route_from(bundle, roles, q, threshold, emb, std::time::Instant::now())
+}
+
+/// [`route`], with the vector part's time budget counted from `start`, taken before the model was opened
+/// ([`ar::open_embedder`]), so that one deadline bounds opening the model and ranking.
+pub fn route_from(bundle: &[RegEntry], roles: &[RoleRow], q: &Query, threshold: f32, emb: Option<&ar::Model>, start: std::time::Instant) -> Routed {
     let mut pool = canonical_entries(roles);
     pool.extend(bundle.iter().cloned());
     let place = |e: &RegEntry| roles.iter().position(|r| r.id == e.host_role).unwrap_or(usize::MAX);
     let text = normal_query(q.text);
-    let ranked = ar::rank_with(&pool, &Query { text: &text, domain: q.domain, role: q.role, limit: q.limit }, emb, &place);
+    let ranked = ar::rank_from(&pool, &Query { text: &text, domain: q.domain, role: q.role, limit: q.limit }, emb, &place, start);
     let fallback = ranked.first().map(|c| c.entry.host_role.clone()).or_else(|| q.role.map(String::from));
     let locus = |role: &str| roles.iter().find(|r| r.id == role).map(|r| r.locus.clone()).unwrap_or_else(|| "either".to_string());
     // Confidence is the ranking's score, less what a close rival takes away: a role that wins by a hair is a coin toss, and a
@@ -616,7 +621,7 @@ pub struct AdoptEval {
 
 /// Run `route` over a labeled set at `threshold`, with the roles each task names leading (`specs/107` §8.2), and count what `adopt`
 /// got right.
-pub fn evaluate_adopt(bundle: &[RegEntry], roles: &[RoleRow], labeled: &[LabeledRoute], threshold: f32, emb: Option<&dyn Embedder>) -> AdoptEval {
+pub fn evaluate_adopt(bundle: &[RegEntry], roles: &[RoleRow], labeled: &[LabeledRoute], threshold: f32, emb: Option<&ar::Model>) -> AdoptEval {
     let (mut adopted, mut correct, mut should, mut hit) = (0, 0, 0, 0);
     let mut wrong = Vec::new();
     for l in labeled {
@@ -1244,7 +1249,7 @@ pub(crate) mod tests {
 
     /// Recall at 1, 3 and 5 of the full pipeline ([`route`] then [`name_roles`], as `delphi route` answers) over `(task, label,
     /// also_ok)` rows. At 1 only the label counts; at 3 and 5 the label or any `also_ok`.
-    pub(super) fn role_recall(bundle: &[RegEntry], roles: &[RoleRow], rows: &[(String, String, Vec<String>)], show_misses: bool, emb: Option<&dyn Embedder>) -> [f64; 3] {
+    pub(super) fn role_recall(bundle: &[RegEntry], roles: &[RoleRow], rows: &[(String, String, Vec<String>)], show_misses: bool, emb: Option<&ar::Model>) -> [f64; 3] {
         let mut hits = [0usize; 3];
         for (task, label, also) in rows {
             let mut r = route(bundle, roles, &Query { text: task, domain: None, role: None, limit: 5 }, DEFAULT_ADOPT_THRESHOLD, emb);
@@ -1282,7 +1287,7 @@ pub(crate) mod tests {
     /// answers identically twice, and with none every candidate is ranked by words alone.
     #[test]
     fn role_rows_and_bundle_agents_get_the_vector_part_when_a_model_is_present() {
-        let emb = crate::embed::testing::ConceptEmbedder::new(&[&["prose", "draft", "documentation", "writing"], &["fact", "claim", "source", "sources"]]);
+        let emb: ar::Model = std::sync::Arc::new(crate::embed::testing::ConceptEmbedder::new(&[&["prose", "draft", "documentation", "writing"], &["fact", "claim", "source", "sources"]]));
         let roles = real_roles();
         let bundle = vec![RegEntry {
             target: "bundle:acme/doc-writer".into(),
@@ -1309,7 +1314,7 @@ pub(crate) mod tests {
     }
 
     /// For a measurement: the model package named by `DELPHI_EMBED_MODEL`, if any. Unset, the measurement is lexical only.
-    fn measure_embedder() -> Option<std::sync::Arc<dyn Embedder>> {
+    fn measure_embedder() -> Option<ar::Model> {
         std::env::var("DELPHI_EMBED_MODEL").ok()?;
         crate::embed::open_default(None).expect("the model named by DELPHI_EMBED_MODEL loads")
     }
@@ -1330,7 +1335,7 @@ pub(crate) mod tests {
         let only: Vec<(String, String, Vec<String>)> = rows.iter().map(|(t, l, _)| (t.clone(), l.clone(), Vec::new())).collect();
         let show = std::env::var("DELPHI_ROUTE_MISSES").is_ok();
         let model = measure_embedder();
-        for (name, emb) in [("lexical", None), ("hybrid", model.as_deref())] {
+        for (name, emb) in [("lexical", None), ("hybrid", model.as_ref())] {
             if name == "hybrid" && emb.is_none() {
                 println!("hybrid: no model (set DELPHI_EMBED_MODEL to a model package)");
                 continue;
@@ -1392,13 +1397,13 @@ pub(crate) mod tests {
             std::fs::write(out, serde_json::to_string(&tops).unwrap()).unwrap();
         }
         println!("lexical | registry n {} | recall@1 {:.3} @3 {:.3} @5 {:.3} | no_specialist {}", e.n, e.recall1, e.recall3, e.recall5, e.no_specialist);
-        if let Some(m) = model.as_deref() {
+        if let Some(m) = model.as_ref() {
             let h = ar::eval(&reg, &labeled, Some(m));
             println!("hybrid | registry n {} | recall@1 {:.3} @3 {:.3} @5 {:.3} | no_specialist {}", h.n, h.recall1, h.recall3, h.recall5, h.no_specialist);
         }
         let show = std::env::var("DELPHI_ROUTE_MISSES").is_ok();
         let only: Vec<(String, String, Vec<String>)> = rows.iter().map(|(t, l, _)| (t.clone(), l.clone(), Vec::new())).collect();
-        for (name, emb) in [("lexical", None), ("hybrid", model.as_deref())] {
+        for (name, emb) in [("lexical", None), ("hybrid", model.as_ref())] {
             if name == "hybrid" && emb.is_none() {
                 println!("hybrid: no model (set DELPHI_EMBED_MODEL to a model package)");
                 continue;
@@ -1432,7 +1437,7 @@ pub(crate) mod tests {
         let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let roles = real_roles();
         let model = measure_embedder();
-        let emb = model.as_deref();
+        let emb = model.as_ref();
         let (mut n, mut e2e, mut rank, mut adopted, mut adopted_ok) = (0usize, [0usize; 3], [0usize; 3], 0usize, 0usize);
         for r in all.iter().filter(|r| r["split"] == split.as_str()) {
             let task = r["task"].as_str().unwrap();

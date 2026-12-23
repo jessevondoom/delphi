@@ -1858,8 +1858,9 @@ impl Server {
             r.locus = crate::mcp_hosts::locus_on_host(host, &r.id, &r.locus).to_string();
         }
         let settings = self.config_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| ra::settings_in(&t)).unwrap_or_default();
-        let emb = ar::open_embedder(&packs.workspace().home);
-        let mut routed = ra::route(&reg.entries, &roles, &ar::Query { text: task, domain, role, limit }, settings.adopt_threshold, emb.as_deref());
+        let start = std::time::Instant::now();
+        let emb = ar::open_embedder(&packs.workspace().home, start);
+        let mut routed = ra::route_from(&reg.entries, &roles, &ar::Query { text: task, domain, role, limit }, settings.adopt_threshold, emb.as_ref(), start);
         let ranked = ra::ranked_top(&routed);
         ra::name_roles(&mut routed, &roles, &ra::named_in(task, &roles, Some(&packs.theme_resolver())), task, role);
         if let Some(link) = &self.link {
@@ -1957,8 +1958,9 @@ impl Server {
             .as_ref()
             .and_then(|p| Some((ar::registry(p.workspace()), ra::role_rows(p).ok()?)))
             .map(|(reg, rows)| {
-                let emb = packs.as_ref().and_then(|p| ar::open_embedder(&p.workspace().home));
-                let mut r = ra::route(&reg.entries, &rows, &ar::Query { text: &text, domain: None, role: None, limit: 10 }, threshold, emb.as_deref());
+                let start = std::time::Instant::now();
+                let emb = packs.as_ref().and_then(|p| ar::open_embedder(&p.workspace().home, start));
+                let mut r = ra::route_from(&reg.entries, &rows, &ar::Query { text: &text, domain: None, role: None, limit: 10 }, threshold, emb.as_ref(), start);
                 // The duty eligibility (markup, negation), its trigger precedence and the named roles read the full task; the ranking and
                 // the legacy research default see only the cap, as on main.
                 let resolver = packs.as_ref().map(|p| p.theme_resolver());

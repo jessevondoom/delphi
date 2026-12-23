@@ -33,6 +33,8 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
     }
     let ws = WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() };
     let reg = ar::registry(&ws);
+    // The vector part's deadline counts opening the model (`specs/041` §4.2).
+    let start = std::time::Instant::now();
     let emb = match delphi_engine::embed::open_default(Some(home)) {
         Ok(e) => e,
         Err(e) => {
@@ -59,10 +61,10 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
         }
     };
     if let Some(path) = flag("--eval") {
-        return eval(&reg, &path, emb.as_deref(), json);
+        return eval(&reg, &path, emb.as_ref(), json);
     }
     if let Some(path) = flag("--adopt-eval") {
-        return adopt_eval(&reg, &roles, &path, threshold, emb.as_deref(), json);
+        return adopt_eval(&reg, &roles, &path, threshold, emb.as_ref(), json);
     }
     if task.trim().is_empty() {
         eprintln!("delphi route: give the task in words, for example: delphi route \"who can review our pricing strategy?\"");
@@ -79,7 +81,7 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
     let domain = flag("--domain");
     let role = flag("--role");
     let q = Query { text: &task, domain: domain.as_deref(), role: role.as_deref(), limit };
-    let mut found = ra::route(&reg.entries, &roles, &q, threshold, emb.as_deref());
+    let mut found = ra::route_from(&reg.entries, &roles, &q, threshold, emb.as_ref(), start);
     ra::name_roles(&mut found, &roles, &ra::named_in(&task, &roles, Some(&packs.theme_resolver())), &task, role.as_deref());
     if json {
         let mut out = ra::to_json(&found, &settings, reg.entries.len());
@@ -107,7 +109,7 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
 
 /// Measure how `adopt = true` does on a labeled set of `{"task", "expect"}` (`expect` is a canonical role id, or `none` for a task
 /// that should adopt nothing) at `threshold`: the way to replace the provisional default with one set on your own tasks.
-fn adopt_eval(reg: &ar::Registry, roles: &[ra::RoleRow], path: &str, threshold: f32, emb: Option<&dyn delphi_engine::embed::Embedder>, json: bool) -> i32 {
+fn adopt_eval(reg: &ar::Registry, roles: &[ra::RoleRow], path: &str, threshold: f32, emb: Option<&ar::Model>, json: bool) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
@@ -138,7 +140,7 @@ fn adopt_eval(reg: &ar::Registry, roles: &[ra::RoleRow], path: &str, threshold: 
     0
 }
 
-fn eval(reg: &ar::Registry, path: &str, emb: Option<&dyn delphi_engine::embed::Embedder>, json: bool) -> i32 {
+fn eval(reg: &ar::Registry, path: &str, emb: Option<&ar::Model>, json: bool) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {

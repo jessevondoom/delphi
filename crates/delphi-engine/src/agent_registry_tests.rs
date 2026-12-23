@@ -201,7 +201,7 @@ fn filters_narrow_by_domain_and_role() {
 
 #[test]
 fn the_vector_part_blends_in_when_an_embedder_is_installed() {
-    let emb = crate::embed::testing::ConceptEmbedder::new(&[&["price", "pricing", "fee"], &["paper", "literature"]]);
+    let emb: Model = std::sync::Arc::new(crate::embed::testing::ConceptEmbedder::new(&[&["price", "pricing", "fee"], &["paper", "literature"]]));
     let es = entries();
     let q = Query { text: "what fee should we charge", limit: 3, ..Default::default() };
     let with = rank(&es, &q, Some(&emb));
@@ -240,6 +240,7 @@ impl Embedder for BadEmbedder {
             "error" => Err("no".into()),
             "query-panic" | "query-short" | "id-panic" | "floor-panic" | "floor-nan" | "floor-one" | "floor-inf" | "floor-neg-inf" => Ok(texts.iter().map(|_| vec![1.0, 0.0, 0.0]).collect()),
             "overflow" => Ok(texts.iter().map(|_| vec![f32::MAX, -f32::MAX, 0.0]).collect()),
+            "overflow-inf" => Ok(texts.iter().map(|_| vec![2.0, 0.0, 0.0]).collect()),
             _ => panic!("the model fell over"),
         }
     }
@@ -248,6 +249,7 @@ impl Embedder for BadEmbedder {
             "query-panic" => panic!("the model fell over on the query"),
             "query-short" => Ok(vec![1.0]),
             "overflow" => Ok(vec![f32::MAX, f32::MAX, 0.0]),
+            "overflow-inf" => Ok(vec![f32::MAX, 0.0, 0.0]),
             _ => Ok(vec![1.0, 0.0, 0.0]),
         }
     }
@@ -259,8 +261,8 @@ fn a_model_that_misbehaves_leaves_the_ranking_to_words() {
     let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
     let words = rank(&es, &q, None);
     // P1 (spec 041 S2b review): a panic in the model's id or floor, and a floor that is not finite or not below 1, are caught too.
-    for bad in ["short", "nan", "error", "panic", "query-panic", "query-short", "overflow", "id-panic", "floor-panic", "floor-nan", "floor-one", "floor-inf", "floor-neg-inf"] {
-        let got = rank(&es, &q, Some(&BadEmbedder(bad)));
+    for bad in ["short", "nan", "error", "panic", "query-panic", "query-short", "overflow", "overflow-inf", "id-panic", "floor-panic", "floor-nan", "floor-one", "floor-inf", "floor-neg-inf"] {
+        let got = rank(&es, &q, Some(&(std::sync::Arc::new(BadEmbedder(bad)) as Model)));
         assert_eq!(got, words, "{bad}: the pool is ranked by words alone");
     }
 }
@@ -308,28 +310,64 @@ fn the_vector_part_stays_within_its_budget_or_the_pool_is_ranked_by_words() {
     let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
     let words = rank(&es, &q, None);
     let tie = |_: &RegEntry| 0;
-    let under = |p: &Probe, b: Budget| rank_budgeted(&es, &q, Some(p as &dyn Embedder), &tie, &b);
+    let under = |p: &std::sync::Arc<Probe>, b: Budget| rank_budgeted(&es, &q, Some(&(p.clone() as Model)), &tie, &b, std::time::Instant::now());
     // More entries missing from the cache than the budget allows: words, but what was embedded is kept, so the pool warms over calls.
-    let p = Probe::new("budget-misses", 0);
+    let p = std::sync::Arc::new(Probe::new("budget-misses", 0));
     let b = Budget { misses: 7, ..Budget::DEFAULT };
     assert_eq!(under(&p, b), words, "over the miss budget");
     let calls = es.len().div_ceil(7);
-    let warmed = (1..calls).map(|_| under(&p, b)).last().unwrap();
+    let mut warmed = Vec::new();
+    for _ in 1..calls {
+        warmed = under(&p, b);
+    }
     assert!(warmed.iter().all(|c| c.vector.is_some()), "warmed after {calls} calls: {warmed:?}");
     // A task or an entry longer than the budget allows.
-    assert_eq!(under(&Probe::new("budget-chars", 0), Budget { chars: 10, ..Budget::DEFAULT }), words, "over the size budget");
+    assert_eq!(under(&std::sync::Arc::new(Probe::new("budget-chars", 0)), Budget { chars: 10, ..Budget::DEFAULT }), words, "over the size budget");
     // Out of time: one slow worker, a deadline shorter than one call.
-    assert_eq!(under(&Probe::new("budget-wall", 40), Budget { workers: 1, wall: std::time::Duration::from_millis(5), ..Budget::DEFAULT }), words, "over the time budget");
+    assert_eq!(under(&std::sync::Arc::new(Probe::new("budget-wall", 40)), Budget { workers: 1, wall: std::time::Duration::from_millis(5), ..Budget::DEFAULT }), words, "over the time budget");
     // The workers are bounded.
-    let p = Probe::new("budget-workers", 5);
+    let p = std::sync::Arc::new(Probe::new("budget-workers", 5));
     let got = under(&p, Budget { workers: 2, ..Budget::DEFAULT });
     assert!(got.iter().all(|c| c.vector.is_some()));
     assert!(p.peak.load(std::sync::atomic::Ordering::SeqCst) <= 2, "at most two calls at once");
 }
 
+/// The deadline bounds the answer, not only the result: a document call that stalls for 30 s does not hold the ranking past its
+/// (here shortened) budget; the pool is ranked by words, and the stalled thread may finish later in the background.
+#[test]
+fn a_stalled_model_call_returns_by_words_at_the_deadline() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    let p: Model = std::sync::Arc::new(Probe::new("stall", 30_000));
+    let started = std::time::Instant::now();
+    let got = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { wall: std::time::Duration::from_millis(300), ..Budget::DEFAULT }, started);
+    let took = started.elapsed();
+    assert_eq!(got, words);
+    assert!(took < std::time::Duration::from_secs(5), "returned after {took:?}");
+    // A start taken earlier (before the model was opened) counts against the same deadline, an all-cache-hit call included.
+    let warm: Model = std::sync::Arc::new(Probe::new("deadline-warm", 0));
+    assert!(rank(&es, &q, Some(&warm)).iter().all(|c| c.vector.is_some()), "warms the cache");
+    let long_ago = std::time::Instant::now() - std::time::Duration::from_secs(11);
+    assert_eq!(rank_budgeted(&es, &q, Some(&warm), &|_| 0, &Budget::DEFAULT, long_ago), words, "past the deadline before ranking");
+}
+
+/// A worker that cannot be started sends the whole pool to words, even when the others empty the queue.
+#[test]
+fn a_worker_that_cannot_start_sends_the_pool_to_words() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    let p: Model = std::sync::Arc::new(Probe::new("spawn-fails", 0));
+    let got = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { workers: 2, fail_spawn: 1, ..Budget::DEFAULT }, std::time::Instant::now());
+    assert_eq!(got, words);
+    let fine = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { workers: 2, ..Budget::DEFAULT }, std::time::Instant::now());
+    assert!(fine.iter().all(|c| c.vector.is_some()), "with both workers started the vector part is used");
+}
+
 #[test]
 fn every_entry_keeps_its_vector_across_a_cache_eviction() {
-    let emb = crate::embed::testing::ConceptEmbedder::new(&[&["price", "pricing", "fee"]]);
+    let emb: Model = std::sync::Arc::new(crate::embed::testing::ConceptEmbedder::new(&[&["price", "pricing", "fee"]]));
     let base = entries();
     let filler: Vec<RegEntry> = (0..VECTOR_CACHE).map(|i| RegEntry { target: format!("bundle:fill/a{i}"), agent: format!("a{i}"), summary: format!("filler number {i}"), ..base[0].clone() }).collect();
     let q = Query { text: "pricing fee", limit: 5, ..Default::default() };
@@ -337,7 +375,7 @@ fn every_entry_keeps_its_vector_across_a_cache_eviction() {
     assert!(rank(&base, &q, Some(&emb)).iter().all(|c| c.vector.is_some()));
     let mut mixed = base.clone();
     mixed.extend(filler);
-    assert!(rank_budgeted(&mixed, &q, Some(&emb), &|_| 0, &Budget { misses: usize::MAX, ..Budget::DEFAULT }).iter().all(|c| c.vector.is_some()));
+    assert!(rank_budgeted(&mixed, &q, Some(&emb), &|_| 0, &Budget { misses: usize::MAX, ..Budget::DEFAULT }, std::time::Instant::now()).iter().all(|c| c.vector.is_some()));
     let again = rank(&base, &q, Some(&emb));
     assert!(again.iter().all(|c| c.vector.is_some()) && again.first().is_some_and(|c| c.entry.agent == "pricing-strategist"), "{again:?}");
 }
