@@ -424,7 +424,7 @@ There is no "trust once". It would need corroboration recomputed after the run f
 
 [098/20.3#25, 098/20.3#26, 098/20.3#27, 098/22.2#5]
 
-`delphi chat` is limited because the only channel that could tell its keystroke from another caller is the driver seat, and a same-user process that holds the console token can claim that seat and answer with no prompt. The daemon's `decision.resolve` takes `not now` only on a source card, for the same reason: it cannot tell `delphi chat` from `delphi run` or a timer. [098/20.3#28, 098/20.6#11]
+A yes in `delphi chat` can answer other cards that raise trust (decided, not built; "Approval tiers, cards and answers", CARD-23). It does not answer a `source` card, because trusting a source also needs a kind (SRC-86), which a yes does not give. [review:g1-c06] `delphi chat` is also limited here because the only channel that could tell its keystroke from another caller is the driver seat, and a same-user process that holds the console token can claim that seat and answer with no prompt. The daemon's `decision.resolve` takes `not now` only on a source card, for the same reason: it cannot tell `delphi chat` from `delphi run` or a timer. [098/20.3#28, 098/20.6#11]
 
 **SRC-91.** Every other caller is refused and writes nothing: an agent seat, a host MCP call or host-seat tool, a model tool call (even one made inside `delphi chat`), `delphi run`, a timer, the relay and a provisional approver. The relay is excluded because raising trust is a ratification. [098/20.3#31, 098/22.2#5, 098/20.8#10]
 

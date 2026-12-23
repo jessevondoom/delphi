@@ -146,18 +146,26 @@ Without the sandbox, the two gate commands also ask, unless a rule covers them. 
 
 **CARD-20. The broker resolves a card in one step.** In one critical section it checks that the card is pending, that the card hash, plan hash and edit hash match what was shown, that the deadline has not passed, and that the workspace is right. The allow carries its action: `once`, `similar` or `session`. "Similar" means the same tool and pattern in the same task and work folder. "This session" means the same tool and pattern until the Delphi service stops or the grant is revoked. The broker issues one token for exactly that action, and the token is used once. A token presented for a different action is refused. An answer to a changed action is refused. [058/27.3#9, 058/27.3#18, 146/19.1#15, review:g1-f19]
 
-**CARD-21. The broker decides what a terminal allow may cover, not the client.** It refuses a `tty_confirm` allow as `scope_refused`, and leaves the card pending, when the action [058/27.3#8, 058/28.2#6]:
+**CARD-21. The broker decides what a terminal allow may cover, not the client.** It refuses a `tty_confirm` allow as `scope_refused`, and leaves the card pending, when the action [058/27.3#8, 058/28.2#6, review:g1-c06]:
 
-- raises trust;
-- creates or matches a standing-policy entry;
+- matches a standing-policy entry;
 - answers a terminal-only gate;
+- is "similar" or "this session" on a card that raises trust or creates a standing permission;
 - is "similar" or "this session" on a Red card. One exception will be "this session" for a destructive command that clearly stays inside the task's own folder (ACCESS-168; decided, waits for the charter change) [review:g4-d03]. Until the operator ratifies it, every Red card is allowed once only.
+
+Until CARD-23 is built, the broker also refuses every terminal allow that raises trust or creates a standing-policy entry. [review:g1-c06]
 
 The client's own classification of the card is display only. [058/27.3#8]
 
 **CARD-22. Denying a card and asking for its details need no evidence of origin.** They need only an authenticated approval client: the peer's credentials plus the console's per-session secret. [058/27.3#10, 058/27.3#19, 058/26.3#15]
 
-**CARD-23. A card that raises trust or creates a standing permission is answered in the app only.** The terminal has no verified path for it: `delphi chat` reads whole lines, so it cannot show that a paste marker is absent. A terminal-only step is a command the operator types. It is never a card sent to the app. [058/27.3#38, 058/26.3#44, 058/26.3#45, review:g1-c06]
+**CARD-23. A card that raises trust or creates a standing permission is answered in the app or in `delphi chat` at a terminal on this machine.** (the chat answer: decided, not built) [058/26.3#45, review:g1-c06]
+
+- In chat the answer is a `y` at the waiting card's prompt. It counts as `tty_confirm`, under the same conditions as any terminal allow (CARD-20, CARD-28, CARD-30, CARD-34). It allows that one card once.
+- A relay, a host session, a pipe, an answer over ssh, words typed in the app's composer, an ordinary chat line and a line pasted before the input boundary still do not answer it.
+- What is given up: a terminal answer is weaker proof than the app's button. `delphi chat` reads whole lines, so it cannot show that a line was typed and not pasted (CARD-40).
+- Until this is built, only the app answers such a card.
+- A terminal-only step is a command the operator types. It is never a card, in the app or in chat.
 
 **CARD-24. The ledger records the origin of every allow.** It holds `tty_confirm` or `app_button` with the binding fields. It never records the line's text beyond the form of the answer. [058/27.3#28]
 
@@ -253,7 +261,7 @@ There is no separate `Proceed? [Y/n]` prompt; a launch card is answered at this 
 - a line pasted after the focus guard, which cannot be told from a typed one;
 - a same-user process outside the sandbox that rewrites the launch record, the ledger or the home's files. No state Delphi keeps in user space is protected from it (see "Security posture and authority invariants").
 
-**CARD-41. That risk is accepted for ordinary approvals only.** It is not accepted for decisions that raise trust, for standing-policy entries or for any terminal-only gate. [058/27.2#3, 058/28.3#2, 058/26.2#3]
+**CARD-41. That risk is accepted for ordinary approvals, and for cards that raise trust or create a standing permission** (the second part: decided, not built). It is not accepted for a match of a standing-policy entry or for any terminal-only gate. [058/27.2#3, 058/28.3#2, 058/26.2#3, review:g1-c06]
 
 ## Answering from away: the relay
 
@@ -437,7 +445,7 @@ For unattended work, start it with `delphi run "…" --on-card relay`, optionall
 
 ## Answering from a run's policy
 
-**CARD-70. `delphi run --on-card policy:<file>` answers through its own origin, `run_policy`.** The daemon gives a run identity (workspace, mission and task) to the connection that started the task, and pins the policy to it by digest. Each answer carries the run identity, the digest, the card's plan hash and instance, and `action: once`. Only an Amber card that a pinned rule names is accepted, and only once. CARD-21's classes are excluded. [058/28.2#7]
+**CARD-70. `delphi run --on-card policy:<file>` answers through its own origin, `run_policy`.** The daemon gives a run identity (workspace, mission and task) to the connection that started the task, and pins the policy to it by digest. Each answer carries the run identity, the digest, the card's plan hash and instance, and `action: once`. Only an Amber card that a pinned rule names is accepted, and only once. CARD-21's classes are excluded, and so is any card that raises trust or creates a standing permission. [058/28.2#7, review:g1-c06]
 
 **CARD-71. The policy is the choice of whoever started the run, not a grant from the operator.** An agent that starts its own run sets its own policy. A per-run operator grant is deferred to 0.7.6 (not built). See "Headless runs, timers and pre-authorized tests". [058/28.2#7]
 
@@ -570,10 +578,6 @@ max_approver_calls = 100     # model calls one task may spend on decisions; past
 
 **CARD-97. Not built:** a separate cap on spend (the mission budget still applies), recording how long the operator spent on each decision, review by email with a second factor, and decisions for edits made by a CLI harness. [015/7#6]
 
-## Open questions
-
-- May a yes in Delphi's own chat on this machine also answer a card that raises trust or creates a standing permission? Today only the app answers it (CARD-23), which leaves someone without the app unable to do so. [review:g1-c06]
-
 ## Acceptance checks
 
 | Check | Proves |
@@ -585,7 +589,7 @@ max_approver_calls = 100     # model calls one task may spend on decisions; past
 | A ratified `python3 -m pytest` rule matches exactly that command, and ratifying it shows the warning; a rule with a wildcard after an interpreter is refused at ratification with the reason [review:g1-d06] | CARD-99 |
 | "Yes" typed in the app's composer with a card waiting leaves the card pending, brings its button forward and says so [review:g1-c09] | CARD-98 |
 | A terminal allow racing an app allow: one resolves the card, the other gets `card_resolved`; deny and details need no evidence [058/27.4#12] | CARD-22, CARD-25 |
-| The ledger entry holds `tty_confirm` and the binding fields; a decision that raises trust is never accepted with `tty_confirm` [058/27.4#13] | CARD-21, CARD-24 |
+| The ledger entry holds `tty_confirm` and the binding fields. A `y` at the prompt of a card that raises trust or creates a standing permission allows it once. The same answer from a relay, a host session, a pipe or an ordinary chat line is refused, and so are "similar" and "this session" (decided, not built) [058/27.4#13, review:g1-c06] | CARD-21, CARD-23, CARD-24 |
 | `spec_146_a8_a_card_is_allowed_with_y`, on a pseudo-terminal: every allow form works on an Amber card; `a` and `s` are refused on a Red one and it stays pending; `\yes` is sent as `yes`; `ok` is chat; deny and details work [146/19.2#2] | CARD-26, CARD-27 |
 | `spec_146_a8_early_input_is_never_an_answer`, with a controlled clock: a `y` queued before the prompt, already in the client's buffer, partly typed before the prompt, typed inside the guard, read before a replacement's second discard, or delivered late from an earlier read allows nothing; nor does one after a failed flush; an idle terminal delays the second discard by no more than 50 ms; a `y` after it allows once [146/19.2#3] | CARD-30, CARD-31 |
 | `spec_146_a8_no_evidence_means_no_terminal_allow`: with `SSH_TTY`, a `script` parent or stdout redirected, `y` allows nothing and the app line is printed; with only `TMUX` or `STY` set, `y` allows once; with stdin not a terminal no RPC is sent; a daemon refusal prints its reason and the app line [146/19.2#4, review:g1-d02] | CARD-28, CARD-29 |

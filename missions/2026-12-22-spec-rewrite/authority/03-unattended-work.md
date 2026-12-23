@@ -234,7 +234,7 @@ This is a plan. Its questions in "Open questions" are answered before any build,
 
 **UNAT-44.** Consecutive script failures back off exponentially, capped at 1 hour, and show a warning in the console. (not built) [008/2.1#4]
 
-**UNAT-45.** An agent woken by a watch is read-only, because nobody is watching it. This is the watch feature's own rule; other tasks that read untrusted text follow "Taint, provenance and launching a turn". Watch payloads such as pull-request comments and CI logs are `external_untrusted`, so the woken span starts at `L0`: no worktree writes, no code execution, no outbound calls. Its only output is a proposal queued in the console, for example "dispatch the builder to fix test X", which the operator approves. The reason is that a pull-request comment must never cause code to run on the operator's machine on its own. (not built) [008/2.1#5, review:g1-c14]
+**UNAT-45.** An agent woken by a watch is read-only, because nobody is watching it. This is the watch feature's own rule; other tasks that read untrusted text follow "Taint, provenance and launching a turn". Watch payloads such as pull-request comments and CI logs are `external_untrusted`, so the woken span starts at `L0`: no worktree writes, no code execution, no outbound calls. Its only output is a proposal queued in the console, for example "dispatch the builder to fix test X", which the operator approves. It saves no notes. The reason is that a pull-request comment must never cause code to run on the operator's machine on its own. (not built) [008/2.1#5, review:g1-c14]
 
 **UNAT-46.** Each watch has `max_wakes_per_day`, 10 by default. Beyond it, events are queued without waking. (not built) [008/2.1#6]
 
@@ -606,7 +606,6 @@ These are answered before a watch or a rewind is built. [review:g1-d19]
 - Who may edit the watch file?
 - Is a watch's script sandboxed?
 - What happens to events over the daily limit? The plan queues them without waking (UNAT-46).
-- What may a woken agent do besides reading, for example write marked local notes? Until this is answered it is read-only, which may leave it unable to save what it found (UNAT-45). [review:g1-c14]
 - Which task does a rewind mean?
 - Where do watches and rewind appear without the console?
 

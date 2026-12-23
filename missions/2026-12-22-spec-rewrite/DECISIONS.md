@@ -14,7 +14,7 @@ tags: [spec-rewrite]
 
 What was decided for each of the 1,032 entries in `REVIEW-LIST.md`, and by whom. The chapters cite these ids as `review:<id>`.
 
-- **Operator**: answered on the review page, one by one (decisions) or for a whole list at once (cleanups and "no change").
+- **Operator**: answered on the review page, one by one (decisions, and three agreed changes answered later) or for a whole list at once (cleanups and "no change").
 - **Followed**: not answered there. The architect's recommendation was followed on the operator's instruction of 2026-12-22, verbatim except that the architect's theme name is replaced by the role id in brackets: "i've been doing the rules review and i've agreed with [@architect] nearly every time. can you use what's done and follow [@architect]' recommendation for the rest?"
 
 That instruction settles the text of these drafts. It approves no spec, merges nothing and changes no charter. A rule marked "waits for the charter change" does not hold until the operator ratifies that change.
@@ -22,7 +22,7 @@ That instruction settles the text of these drafts. It approves no spec, merges n
 | Kind | Operator | Followed |
 | :-- | --: | --: |
 | Decisions | 91 | 141 |
-| Agreed changes | 0 | 319 |
+| Agreed changes | 3 | 316 |
 | Text cleanups | 393 | 0 |
 | No change needed | 88 | 0 |
 
@@ -33,11 +33,13 @@ That instruction settles the text of these drafts. It approves no spec, merges n
 - **g4-d24. Memory in folders that are not projects** B: Use the default project everywhere, as you first decided (consistent, but lessons from unrelated folders meet)
 - **g4-d25. What '/new' forgets** A: Keep the short digests and say so at '/new' (continuity)
 
-## Still open
+## Three questions the operator answered after the review
 
-- **g1-c06.** Whether a yes in Delphi's own chat on this machine may also answer a card that raises trust or creates a standing permission is still the operator's question. Apply the rest of the change.
-- **g1-c14.** What a woken agent may do besides reading (for example, write marked local notes) is an open question with the other questions on watches; until answered it is read-only.
-- **g8-c24.** Whether the 'wait for the real-documents report' condition is waived is still the operator's to say. Keep the condition as it stands and list the question.
+Answered on 2026-12-22; the words are the operator's.
+
+- **g1-c06.** A yes in Delphi's own chat on this machine may also answer a card that raises trust or creates a standing permission. Relays, host sessions, pipes and words typed in the app still cannot. A terminal-only step is a typed command, never a card. In their words: "yes"
+- **g1-c14.** An agent woken by an event only reads. In their words: "for now reading is fine. if it becomes a limitation we can fix it."
+- **g8-c24.** Making documents no longer waits for a report on real documents, and the text about it is removed. The format claims stay marked as not yet measured on real documents. In their words: "remove the reference. i waived it. text has no purpose now."
 
 ## Where two results clashed
 
@@ -309,9 +311,9 @@ Each needs its own ratification by the operator.
 | Id | By | Result |
 | :-- | :-- | :-- |
 | g2-c28 | Followed | If main gained an unrecorded edit to a spec before your merge, the merge goes through, records no approval for that file and tells you. With the architect's exception: Do not only report the missing approval: show the unrecorded edit in the merge step and let one confirmation from you record it, the same way as a merge made on GitHub. |
-| g1-c06 | Followed | Cards that raise trust or create a standing permission would be answered in the app only, and terminal-only steps would be typed commands, never cards sent to the app. With the architect's exception: This is a choice: app-only leaves someone without the app unable to raise trust, so ask whether a yes in Delphi's own chat on this machine should also work, since the charter treats both only as proof of intent. |
+| g1-c06 | Operator | A yes in Delphi's own chat on this machine may also answer a card that raises trust or creates a standing permission. Relays, host sessions, pipes and words typed in the app still cannot. A terminal-only step is a typed command, never a card. |
 | g1-c09 | Followed | Words typed in the app's chat box would count as your instructions, never as an answer to a card; the card's button answers it. With the architect's exception: Keep the rule that typed words do not answer a card, but when someone types yes in the app with a card waiting, bring that card's button forward and say so, instead of leaving them stuck. |
-| g1-c14 | Followed | An agent woken by an event would be read-only because nobody is watching, as that feature's own rule. With the architect's exception: This is a choice that limits a feature not yet built: list it with the open questions on watches, and consider letting a woken agent also write marked local notes, because read-only may leave it unable to save what it found. |
+| g1-c14 | Operator | An agent woken by an event only reads. |
 | g1-c18 | Followed | One decision step would decide when starting a worker needs a card, and a standing permission or trusted sender would never remove that card. With the architect's exception: Keep one decision step for when a card is needed, but move the sentence that a standing permission never removes the card to the unfinished trusted-sender design, because it decides whether that feature would save you any work. |
 | g2-c02 | Followed | The messenger only drafts, and the assistant only reads and drafts from what it is given or what the host's connectors return; neither sends, posts or changes a calendar. With the architect's exception: Keep that these two roles never send, but say that when you ask for a send or a calendar change, the session you are in may do it with the host's own tools and the host's own prompt. |
 | g2-c18 | Followed | Requests that begin with words such as rename, remove or delete count as software work and get the spec and gate lines. With the architect's exception: Add the spec line only when the request is about software in a project that requires specs; 'remove this paragraph' or work in your other projects should not get it. |
@@ -340,7 +342,7 @@ Each needs its own ratification by the operator.
 | g7-c07 | Followed | Starting an optimistic build and putting a role in or out of quarantine stay at a terminal and leave the app's plan. With the architect's exception: This is really a choice, because it makes the app less capable just as it becomes the main interface: let the app put a role in quarantine and lift it, with the review permission and one confirm, and keep only starting an optimistic build at a terminal. |
 | g8-c11 | Followed | The rule would keep the typed yes for accepting an agent's proposal, described as a limit on agents that have only Delphi's tools and a confirmation for everyone else. With the architect's exception: Keep one confirmation, but let it be a click in the app or a yes at the terminal, to match the rule that the app may accept proposals; a typed yes should not be the only form. |
 | g8-c19 | Followed | The before-and-after search check would be described as advice: the finisher reports it and prints no body without it, a session may waive it with a reason, and no merge is blocked. With the architect's exception: You decided this check is advisory, so holding back the pull request text without it is still a gate; print the text anyway, with a line saying 'search check not run'. |
-| g8-c24 | Followed | The 'wait for the real-documents report' condition on creating documents would be removed, and the reading claims would stay marked as not yet measured on real documents. With the architect's exception: This is a choice, because no waiver is recorded in the repository; ask the operator to say whether the condition is waived, and record their words. |
+| g8-c24 | Operator | Making documents no longer waits for a report on real documents, and the text about it is removed. The format claims stay marked as not yet measured on real documents. |
 | g8-c52 | Followed | Connecting a bundle's outside service would be removed from the console screen's list of actions and stay a command. With the architect's exception: Removing it from the old console is fine, but 'stay a command' conflicts with letting you approve a connection in the app; say command or paired app, following the decision on trust approvals (g8-d06). |
 | g1-c10 | Followed | Before an authorized run's temporary home is removed, its log of each use (both command forms and the purpose) would be copied to a lasting log in your home. |
 | g2-c29 | Followed | Approval records are written by the Delphi merge command and, for the files a release ships, by the update or installer you run; the undefined 'approve step' is removed. |

@@ -431,7 +431,7 @@ Agents read common document formats as text, through the tools they already use.
 ### 9.2 Formats
 
 - **WORK-152. Detection is by magic bytes.** The extension only breaks ties. [095/4#2]
-- **WORK-153. What each format gives.** These claims are not yet measured on real documents. They are not final until a report exists on 20 real documents per format from the operator's own work, with pass and loss rates. [095/4#4, 095/4#5, 095/4#6, 095/4#7, 095/4#8, 095/4#9, 095/4#10, 095/4#11, 095/4#12, 095/4#13, 095/4#14, 095/4#15, 095/4#16, 095/4#17, 095/4#18, 095/9#11, 095/10~Phase-1-Read#8]
+- **WORK-153. What each format gives.** These claims are not yet measured on real documents. [review:g8-c24, 095/4#4, 095/4#5, 095/4#6, 095/4#7, 095/4#8, 095/4#9, 095/4#10, 095/4#11, 095/4#12, 095/4#13, 095/4#14, 095/4#15, 095/4#16, 095/4#17, 095/4#18]
 
 | Format | Output | What is read | Loss, stated in the result |
 | :-- | :-- | :-- | :-- |
@@ -530,7 +530,6 @@ The operator will open the page in a browser, so the page is a program. A linter
 
 ## Open questions
 
-- Is the condition waived that making documents waits for the report on 20 real documents per format (WORK-153)? No waiver is recorded in the repository, so the condition stands until the operator says. [095/9#11, 095/10~Phase-1-Read#8, review:g8-c24]
 - How long is the artifact prompt log kept (WORK-19)? A stated time is decided; its length is not. [review:g8-d01]
 
 ## Acceptance checks
@@ -590,4 +589,3 @@ No check of the history feature uses a network, a model or a live run. [102/15#2
 | An ordinary link is accepted with its full address visible; after a task has read untrusted text, a link to an address it did not fetch and record becomes plain text | WORK-167 | [review:g8-d10] |
 | Every forbidden HTML construct has a page that is rejected, and the pages the runtime ships are accepted | WORK-167, WORK-168, WORK-169 | [095/9#9] |
 | Classification, scoping, tier and stamp tests for each tool; a hostile document read lowers the span ceiling and blocks a later write to a gated path | WORK-142, WORK-159, WORK-162, WORK-163 | [095/9#10] |
-| The operator reviews the report on 20 real documents per format (an ignored test), and the format claims are adjusted to match | WORK-153 | [095/9#11, 095/10~Phase-1-Read#8] |
