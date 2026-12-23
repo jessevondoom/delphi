@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs"
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs" ; amendment 138b-A10 (§21): operator 2026-12-23, at f8078f6cf, PR #1437, "Approve both, merge 1430, 1429, 1432, 1427, 1436 and 1437"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -2279,9 +2279,9 @@ The fault cases below run through the recording shim (`durable::Fs`), as AC-45's
 - **`kept` audits as `failed`** (20.17.4 item 3).
 - **Reloads other than the follower** wait `LOCK_WAIT`, and may answer "not reloaded: an app change is settling" (20.17.5 item 2), the console's reload method included.
 
-## 21. Amendment 138b-A10 (draft, 2026-12-23): the app always works in one project
+## 21. Amendment 138b-A10 (operator, 2026-12-23): the app always works in one project
 
-**Status: draft.** Not permission to build. Its cross-family red-team read is recorded in §21.8. It needs the operator's approval. Release: 0.7.8.
+**Status: approved** by the operator on 2026-12-23: "Approve both, merge 1430, 1429, 1432, 1427, 1436 and 1437". Its cross-family red-team read is recorded in §21.8. Release: 0.7.8.
 
 **Amends:** §2.2 P3 (the app's mission, handoffs, reopening); `specs/120` §5 (two new methods, named with their grants, and one new field on two others). It applies to the app only. The console, `delphi chat` and coding-tool sessions keep the rules of `specs/058` §3.2 as they are. It leaves `specs/151` §14.6 as approved: the switcher keeps one line for each workspace.
 
@@ -2362,7 +2362,7 @@ The question, the Settings row, the History label and the Work line are not in t
 
 **Simpler Alternative Considered:** use the most recently used project without asking. Rejected: a build could start in the wrong repository.
 
-### 21.7 Decision for the operator
+### 21.7 Decision for the operator (answered 2026-12-23: as recommended)
 
 - **OD-A10-1: may an old mission with no project go on in the app once a project is chosen?** Recommendation: no, as in §21.2 item 10. It stays readable, and `Continue in <project>` starts fresh. The other way is to put old missions into the chosen project. That keeps the conversation, but moves records from home scope into one project by a guess.
 
