@@ -3204,7 +3204,9 @@ impl EngineService {
             // Rows this daemon already logged whose cursor move failed are not logged twice (red-team read of #1409, round 1). A
             // crash between the append and the cursor move can still log a row again: each event names its project key, store id
             // and `seq`, so a reader can tell the copy.
-            let memo = format!("{}:{}", home.display(), b.key.as_str());
+            // Keyed by the store id too: a store recreated while this daemon runs starts its rows again from 1 (round 2).
+            let store_id = b.events.first().and_then(|(_, p)| p["store_id"].as_str()).unwrap_or("").to_string();
+            let memo = format!("{}:{}:{store_id}", home.display(), b.key.as_str());
             let done = crate::messenger_mirror::logged_up_to(&memo);
             let events: Vec<EventEnvelope> = b
                 .events
