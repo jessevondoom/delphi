@@ -586,7 +586,7 @@
     },
     {
       "level": 3,
-      "line": 2295,
+      "line": 2296,
       "number": "21.2",
       "title": "Design"
     },
@@ -598,33 +598,39 @@
     },
     {
       "level": 3,
-      "line": 2327,
+      "line": 2328,
       "number": "21.4",
       "title": "Security"
     },
     {
       "level": 3,
-      "line": 2334,
+      "line": 2335,
       "number": "21.5",
       "title": "Acceptance criteria and slices"
     },
     {
       "level": 3,
-      "line": 2353,
+      "line": 2357,
       "number": "21.6",
       "title": "Options considered (`specs/124` §7)"
     },
     {
       "level": 3,
-      "line": 2361,
+      "line": 2365,
       "number": "21.7",
       "title": "Decision for the operator"
+    },
+    {
+      "level": 3,
+      "line": 2369,
+      "number": "21.8",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "1cf2adcf4cd98e990b4366be39d841fa0799ed7829436894ee5b53da52669319"
+    "sha256": "8017486717f7ca31328762fe43e6da90e0c9f1e3df493bcfa2a5d9989dbc06b4"
   },
   "source_status_at_hash": {
     "line": {
@@ -637,7 +643,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "1cf2adcf4cd98e990b4366be39d841fa0799ed7829436894ee5b53da52669319",
+    "sha256": "8017486717f7ca31328762fe43e6da90e0c9f1e3df493bcfa2a5d9989dbc06b4",
     "word": "approved"
   },
   "spec": {
