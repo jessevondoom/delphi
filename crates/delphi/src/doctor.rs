@@ -1757,7 +1757,7 @@ fn check_bundles(ws: &Workspace, home: &Path, r: &mut Report) {
     }
     // The connectors each bundle needs against this workspace (`specs/027` §12 item 3): the operator's report, after the
     // summary so that a missing connector (information: nothing is refused for it) never hides the line above.
-    check_bundle_connectors(&ws.dir, home, &active, !crate::xenia_terminal::inside_an_agent_seat(), r);
+    check_bundle_connectors(&ws.dir, home, &active, crate::bundle_needs::operator_env(|k| std::env::var_os(k).is_some()), r);
 }
 
 /// `specs/027` §12 item 3 in the doctor: a missing connector is a warning naming it, an unknown one is said once; inside an
@@ -1777,6 +1777,7 @@ pub(crate) fn check_bundle_connectors(ws: &Path, home: &Path, active: &[&delphi_
             let from = n.from.join(", ");
             match n.state {
                 crate::bundle_needs::State::Missing => r.warn(CHECK, e.id(), format!("needs connector `{}` ({}), which this workspace does not have; the bundle still works without it, and a declaration grants nothing", n.name, from)),
+                crate::bundle_needs::State::Unknown if n.kind == crate::bundle_needs::Kind::Connector => r.push(Level::Ok, CHECK, e.id(), format!("needs connector `{}` ({}): unknown, this workspace's config.toml could not be read", n.name, from)),
                 crate::bundle_needs::State::Unknown => r.push(Level::Ok, CHECK, e.id(), format!("needs `{}` ({}): unknown, a host this install cannot inspect", n.name, from)),
                 crate::bundle_needs::State::Present => r.push(Level::Ok, CHECK, e.id(), format!("needs connector `{}` ({}): present", n.name, from)),
             }

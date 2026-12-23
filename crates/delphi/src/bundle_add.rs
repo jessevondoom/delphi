@@ -777,7 +777,8 @@ mod tests {
         edit(src.path(), "bundle.toml", "connectors = []", "connectors = [\"slack\"]");
         repack(src.path());
         // add --dry-run: the same lines it prints before anything is written
-        let dry = crate::bundle_needs::lines(&delphi_bundle::declared_needs(src.path()), "acme-platform", &crate::bundle_needs::configured(&ws), true);
+        // the function `add` prints from, with the process's seat decision over a fake environment: no seat marker
+        let dry = crate::bundle_needs::lines_for_env(&ws, "acme-platform", src.path(), |_| false);
         assert!(dry.iter().any(|l| l.contains("slack: missing")), "{:?}", dry);
         assert!(dry.iter().any(|l| l.contains("wiki.acme.example: unknown")), "the pointer source's URL host is reported: {:?}", dry);
         assert_eq!(add(home.path(), &ws, src.path(), &AddOpts { dry_run: true, ..opts() }, &Real), 0);
@@ -793,10 +794,16 @@ mod tests {
         crate::doctor::check_bundle_connectors(&ws, home.path(), &active, true, &mut r);
         assert!(r.findings.iter().any(|f| f.level == crate::report::Level::Warn && f.message.contains("`slack`") && f.message.contains("does not have")), "{:?}", r.findings);
         // the declaration granted nothing: no connector entry was written
-        assert!(crate::bundle_needs::configured(&ws).is_empty());
+        assert_eq!(crate::bundle_needs::configured(&ws), Some(Default::default()));
+        // inside a seat (a marker the daemon or the bridge sets), add prints the fixed line, with or without the connector
+        let seat_without = crate::bundle_needs::lines_for_env(&ws, "acme-platform", src.path(), |k| k == "DELPHI_BRIDGE_SOCKET");
         // with the connector configured, every report says present
         fs::write(ws.join("config.toml"), "[connectors.slack]\nurl = \"https://mcp.slack.example/mcp\"\n").unwrap();
         assert!(list_lines(home.path(), &ws).unwrap().iter().any(|l| l.contains("slack: present")));
+        let seat_with = crate::bundle_needs::lines_for_env(&ws, "acme-platform", src.path(), |k| k == "DELPHI_BRIDGE_TOKEN");
+        assert_eq!(seat_with, seat_without);
+        assert_eq!(seat_with, vec![crate::bundle_needs::SEAT_LINE.to_string()]);
+        assert!(!crate::bundle_needs::operator_env(|k| k == "DELPHI_BRIDGE_SOCKET") && crate::bundle_needs::operator_env(|_| false), "the doctor decides the same way");
         let mut r = crate::report::Report::default();
         crate::doctor::check_bundle_connectors(&ws, home.path(), &active, true, &mut r);
         assert!(r.findings.iter().all(|f| f.level != crate::report::Level::Warn), "{:?}", r.findings);

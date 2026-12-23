@@ -797,12 +797,18 @@ mod tests {
                 std::fs::copy(e.path(), cache.join("knowledge").join(e.file_name())).unwrap();
             }
             std::fs::copy(publisher.path().join("vectors/index.json"), cache.join("vectors/index.json")).unwrap();
-            let mut entries: Vec<(Key, Vec<Vec<f32>>)> = VecCache::parse(&built.bytes).unwrap().entries().map(|(k, v)| (*k, v.clone())).collect();
-            if let Some(victim) = alter {
-                // one chunk's vector turned around: the same file, the same keys, one wrong direction
-                entries.iter_mut().filter(|(k, _)| *k == victim).for_each(|(_, v)| v.iter_mut().for_each(|w| w.iter_mut().for_each(|x| *x = -*x)));
+            match alter {
+                // the untouched case adopts the very bytes the publisher wrote
+                None => {
+                    std::fs::copy(publisher.path().join("vectors").join(&built.file), cache.join("vectors").join(&built.file)).unwrap();
+                }
+                Some(victim) => {
+                    // one chunk's vector turned around: the same keys, one wrong direction
+                    let mut entries: Vec<(Key, Vec<Vec<f32>>)> = VecCache::parse(&built.bytes).unwrap().entries().map(|(k, v)| (*k, v.clone())).collect();
+                    entries.iter_mut().filter(|(k, _)| *k == victim).for_each(|(_, v)| v.iter_mut().for_each(|w| w.iter_mut().for_each(|x| *x = -*x)));
+                    std::fs::write(cache.join("vectors").join(&built.file), VecCache::serialize("tiny-q8", 64, kb::EMBED_FORMAT, &entries)).unwrap();
+                }
             }
-            std::fs::write(cache.join("vectors").join(&built.file), VecCache::serialize("tiny-q8", 64, kb::EMBED_FORMAT, &entries)).unwrap();
             let mut kb = Kb::open_in_memory().unwrap();
             kb.attach_embedder(model.clone()).unwrap();
             kb.set_seed_vectors(None);

@@ -79,7 +79,12 @@ pub fn url_host(url: &str) -> Option<String> {
     if authority.contains('@') {
         return None;
     }
-    let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
+    // A bracketed IPv6 literal is not a name an operator recognizes as a connector; it is left out (the report says unknown).
+    let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
+    if authority.split_once(':').is_some() && (port.is_empty() || port.len() > 5 || !port.bytes().all(|b| b.is_ascii_digit())) {
+        return None;
+    }
+    let host = host.to_ascii_lowercase();
     (!host.is_empty() && host.len() <= 253 && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')).then_some(host)
 }
 

@@ -1144,4 +1144,6 @@ fn spec_027_ac_a1_3_an_access_value_outside_the_vocabulary_fails_validate() {
     assert_eq!(crate::sources::url_host("https://user@evil.example/x"), None);
     assert_eq!(crate::sources::url_host("https://Wiki.Acme.Example:8443/a?b"), Some("wiki.acme.example".into()));
     assert_eq!(crate::sources::url_host("http://wiki.acme.example/"), None);
+    assert_eq!(crate::sources::url_host("https://wiki.acme.example:not-a-port/"), None);
+    assert_eq!(crate::sources::url_host("https://[::1]/x"), None);
 }
