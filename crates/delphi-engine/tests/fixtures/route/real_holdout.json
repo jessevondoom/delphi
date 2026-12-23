@@ -1,0 +1,605 @@
+{
+ "note": "The operator-labelled holdout for spec 041 S4 (labels by the operator, 2026-12-22). For measurement only: never tune ranking or manifests against it.",
+ "tasks": [
+  {
+   "id": "r001",
+   "task": "Build the approved slice that removes the home folder path from Council and agenda records, and open its pull request.",
+   "label": "builder",
+   "also_ok": []
+  },
+  {
+   "id": "r002",
+   "task": "Fix a flaky, clock-dependent test in the desktop app's history view.",
+   "label": "builder",
+   "also_ok": []
+  },
+  {
+   "id": "r009",
+   "task": "Fix the stack overflow that blocks a pull request's tests.",
+   "label": "builder",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r011",
+   "task": "Make a Delphi logo and app icon for the release.",
+   "label": "architect",
+   "also_ok": [
+    "builder"
+   ]
+  },
+  {
+   "id": "r013",
+   "task": "Add CI coverage for the desktop app's Rust code and its TypeScript tests.",
+   "label": "builder",
+   "also_ok": []
+  },
+  {
+   "id": "r014",
+   "task": "Fix the release workflow's Homebrew formula job so it opens a pull request instead of pushing to main.",
+   "label": "builder",
+   "also_ok": [
+    "architect"
+   ]
+  },
+  {
+   "id": "r017",
+   "task": "Trim four skills so they fit the new size budgets.",
+   "label": "builder",
+   "also_ok": [
+    "writer",
+    "architect"
+   ]
+  },
+  {
+   "id": "r018",
+   "task": "Fix a trust bug where the console's resume command runs a host's handoff without a check.",
+   "label": "builder",
+   "also_ok": [
+    "red-team"
+   ]
+  },
+  {
+   "id": "r019",
+   "task": "Allow the MIT-0 licence in the dependency policy file.",
+   "label": "builder",
+   "also_ok": [
+    "architect"
+   ]
+  },
+  {
+   "id": "r021",
+   "task": "Fix Gemini seats returning an empty answer through the agy carrier.",
+   "label": "builder",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r023",
+   "task": "Generate the compiled spec pages at merge time so committed generated files stop conflicting.",
+   "label": "builder",
+   "also_ok": []
+  },
+  {
+   "id": "r024",
+   "task": "delphi merge still refuses a pull request, saying it names two specs. Fix it.",
+   "label": "builder",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r025",
+   "task": "Make the app's chat send on Enter and add a new line on Shift+Enter, like Slack.",
+   "label": "builder",
+   "also_ok": [
+    "advocate"
+   ]
+  },
+  {
+   "id": "r030",
+   "task": "Revise a draft spec amendment after its cross-family red-team read.",
+   "label": "architect",
+   "also_ok": [
+    "red-team"
+   ]
+  },
+  {
+   "id": "r031",
+   "task": "Review the computed-tier project-context design against the operator's two goals and propose the design you would put forward.",
+   "label": "architect",
+   "also_ok": [
+    "strategist"
+   ]
+  },
+  {
+   "id": "r032",
+   "task": "Challenge the premise of the planner design that never reads untrusted content, and propose an alternative.",
+   "label": "architect",
+   "also_ok": [
+    "red-team"
+   ]
+  },
+  {
+   "id": "r033",
+   "task": "Draft a new spec covering gaps between host CLI behaviour and the plugin hooks.",
+   "label": "architect",
+   "also_ok": []
+  },
+  {
+   "id": "r034",
+   "task": "Audit the theme personas and draft an amendment that makes them consistent across themes.",
+   "label": "architect",
+   "also_ok": [
+    "writer"
+   ]
+  },
+  {
+   "id": "r037",
+   "task": "Design how only one daemon runs per workspace and how the app connects to it.",
+   "label": "architect",
+   "also_ok": []
+  },
+  {
+   "id": "r038",
+   "task": "Design a system where Red asks, launches and settings all run from the app, with infrequent pairing.",
+   "label": "architect",
+   "also_ok": [
+    "red-team",
+    "strategist"
+   ]
+  },
+  {
+   "id": "r039",
+   "task": "How valuable is heavy security when the host CLI could simply work around our blocks?",
+   "label": "red-team",
+   "also_ok": [
+    "architect",
+    "strategist"
+   ]
+  },
+  {
+   "id": "r042",
+   "task": "Suggest ideas to get the page build success rate to 90% or more.",
+   "label": "architect",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r045",
+   "task": "How would you resolve communication between CLIs through Delphi: files, A2A, or the daemon as messenger?",
+   "label": "architect",
+   "also_ok": [
+    "strategist"
+   ]
+  },
+  {
+   "id": "r048",
+   "task": "What do you think about the Werewolf game's balance, rules and number of werewolves?",
+   "label": "architect",
+   "also_ok": [
+    "strategist"
+   ]
+  },
+  {
+   "id": "r050",
+   "task": "Explain the three provenance decisions in terms of capability and friction, with pros, cons and operator experience.",
+   "label": "architect",
+   "also_ok": [
+    "advocate"
+   ]
+  },
+  {
+   "id": "r051",
+   "task": "Do a red-team read of a draft spec amendment before approval.",
+   "label": "red-team",
+   "also_ok": []
+  },
+  {
+   "id": "r052",
+   "task": "Review a pull request for load-aware build slots before merge.",
+   "label": "red-team",
+   "also_ok": [
+    "strategist"
+   ]
+  },
+  {
+   "id": "r056",
+   "task": "Do an adversarial read of the section that defines the app's driver seat.",
+   "label": "red-team",
+   "also_ok": []
+  },
+  {
+   "id": "r058",
+   "task": "Tell me about persisted-knowledge security; I want to make sure we're not overdoing it.",
+   "label": "red-team",
+   "also_ok": [
+    "architect"
+   ]
+  },
+  {
+   "id": "r060",
+   "task": "Explain the red-by-default approach: how does it not make every call red, and what is allowed by default?",
+   "label": "red-team",
+   "also_ok": [
+    "architect",
+    "strategist"
+   ]
+  },
+  {
+   "id": "r062",
+   "task": "Sequence the fix for the app's visual conformance gaps.",
+   "label": "strategist",
+   "also_ok": []
+  },
+  {
+   "id": "r065",
+   "task": "Look at the interactive-app plan: how much effort remains, and what's the fast path to tangible impact?",
+   "label": "strategist",
+   "also_ok": [
+    "orchestrator"
+   ]
+  },
+  {
+   "id": "r066",
+   "task": "Find defined work superseded by newer work, clean the list, and name the next most impactful changes.",
+   "label": "strategist",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r069",
+   "task": "Is it 33-44 hours of work to automate worktree cleanup? Why that much?",
+   "label": "strategist",
+   "also_ok": [
+    "architect",
+    "builder"
+   ]
+  },
+  {
+   "id": "r074",
+   "task": "Research facts in the code for an amendment on lessons seeding and cross-project reads.",
+   "label": "scout",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r075",
+   "task": "Diagnose the MCP connect failure and the doctor failures; don't fix anything.",
+   "label": "administrator",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r076",
+   "task": "Find the root cause of the desktop app's chat refusal and propose a fix that doesn't widen authority.",
+   "label": "investigator",
+   "also_ok": [
+    "builder"
+   ]
+  },
+  {
+   "id": "r079",
+   "task": "Analyse a finished, recorded game for a study.",
+   "label": "investigator",
+   "also_ok": []
+  },
+  {
+   "id": "r080",
+   "task": "Audit the tracker's unbuilt slices and say which are still needed.",
+   "label": "strategist",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r082",
+   "task": "The scout is supposed to run inside Claude Code with your tools; diagnose why it doesn't.",
+   "label": "investigator",
+   "also_ok": [
+    "administrator"
+   ]
+  },
+  {
+   "id": "r084",
+   "task": "Have we seen regressions in the measurements, or were the changes expected?",
+   "label": "investigator",
+   "also_ok": []
+  },
+  {
+   "id": "r085",
+   "task": "What's the average number of reads before all P0s clear, and after that point?",
+   "label": "investigator",
+   "also_ok": []
+  },
+  {
+   "id": "r087",
+   "task": "What benefit do we get from rerunning the stage 0 tests?",
+   "label": "strategist",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r090",
+   "task": "Survey alternatives to a benchmark service that could give us model capability scores.",
+   "label": "scout",
+   "also_ok": []
+  },
+  {
+   "id": "r092",
+   "task": "Research best practices for AI-coding CI/CD that handle velocity better, and suggest improvements.",
+   "label": "scout",
+   "also_ok": [
+    "strategist",
+    "investigator"
+   ]
+  },
+  {
+   "id": "r095",
+   "task": "Search GitHub for PostHog's coherence plugin and tell me how it compares to Delphi.",
+   "label": "scout",
+   "also_ok": []
+  },
+  {
+   "id": "r096",
+   "task": "Research Wikipedia's source requirements and citation practices for lessons we can use.",
+   "label": "scout",
+   "also_ok": []
+  },
+  {
+   "id": "r097",
+   "task": "Are there other systems like Delphi that run in several CLIs and keep context? Don't flatter.",
+   "label": "scout",
+   "also_ok": [
+    "strategist"
+   ]
+  },
+  {
+   "id": "r098",
+   "task": "If I move a Delphi folder, does everything break?",
+   "label": "investigator",
+   "also_ok": []
+  },
+  {
+   "id": "r099",
+   "task": "Research these topics and record 5-10 primary sources and 8-15 claims for each.",
+   "label": "scout",
+   "also_ok": [
+    "validator"
+   ]
+  },
+  {
+   "id": "r100",
+   "task": "Draft the changelog section for the next release.",
+   "label": "writer",
+   "also_ok": []
+  },
+  {
+   "id": "r103",
+   "task": "Draft the operator's hands-on test script for the console retirement gate.",
+   "label": "writer",
+   "also_ok": [
+    "advocate"
+   ]
+  },
+  {
+   "id": "r104",
+   "task": "Write the final abstracted research report for the knowledge base.",
+   "label": "writer",
+   "also_ok": []
+  },
+  {
+   "id": "r105",
+   "task": "File a draft spec amendment as a pull request, approving nothing.",
+   "label": "builder",
+   "also_ok": [
+    "architect"
+   ]
+  },
+  {
+   "id": "r106",
+   "task": "Do a README pass to clarify goals, how Delphi works, how it differs and its capabilities.",
+   "label": "writer",
+   "also_ok": []
+  },
+  {
+   "id": "r109",
+   "task": "Add a small skill reminding agents to coordinate with other sessions on the same machine.",
+   "label": "orchestrator",
+   "also_ok": [
+    "architect"
+   ]
+  },
+  {
+   "id": "r110",
+   "task": "How much of AGENTS.md could move into code, and how much could we compress without loss?",
+   "label": "writer",
+   "also_ok": [
+    "architect",
+    "investigator"
+   ]
+  },
+  {
+   "id": "r111",
+   "task": "Verify the load-bearing sources behind research findings before they go into the knowledge base.",
+   "label": "validator",
+   "also_ok": []
+  },
+  {
+   "id": "r112",
+   "task": "Assess a benchmark site's method, coverage and licence before we rely on it.",
+   "label": "validator",
+   "also_ok": [
+    "scout"
+   ]
+  },
+  {
+   "id": "r115",
+   "task": "A page failed its check with a fabricated citation; check which claims lack support in the stored captures.",
+   "label": "validator",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r116",
+   "task": "Walk through a pull request's change as the operator's user advocate.",
+   "label": "advocate",
+   "also_ok": []
+  },
+  {
+   "id": "r117",
+   "task": "Walk through onboarding as a new tester installing Delphi for the first time.",
+   "label": "advocate",
+   "also_ok": []
+  },
+  {
+   "id": "r121",
+   "task": "Chat feels hung after sending; design feedback that shows the agents are engaged.",
+   "label": "architect",
+   "also_ok": [
+    "advocate"
+   ]
+  },
+  {
+   "id": "r123",
+   "task": "Give me an exact prompt for the agy CLI; it restarted and forgot our collaboration and messaging rules.",
+   "label": "messenger",
+   "also_ok": [
+    "writer",
+    "orchestrator"
+   ]
+  },
+  {
+   "id": "r125",
+   "task": "Check messages from the Copilot session.",
+   "label": "messenger",
+   "also_ok": [
+    "orchestrator"
+   ]
+  },
+  {
+   "id": "r130",
+   "task": "Clean up the doctor failures and find why the Copilot connect update failed.",
+   "label": "administrator",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r131",
+   "task": "How do I connect Delphi to agy?",
+   "label": "administrator",
+   "also_ok": []
+  },
+  {
+   "id": "r133",
+   "task": "Is the macOS app updated by delphi update? It doesn't seem to be.",
+   "label": "administrator",
+   "also_ok": [
+    "investigator"
+   ]
+  },
+  {
+   "id": "r134",
+   "task": "Can delphi update also refresh the plugins and MCP for each connected CLI?",
+   "label": "architect",
+   "also_ok": [
+    "administrator"
+   ]
+  },
+  {
+   "id": "r136",
+   "task": "Are we still oversubscribed? Is the machine load actually that bad?",
+   "label": "administrator",
+   "also_ok": [
+    "investigator",
+    "orchestrator"
+   ]
+  },
+  {
+   "id": "r138",
+   "task": "Summarize our state and tell me whether we conflict with the other session.",
+   "label": "orchestrator",
+   "also_ok": [
+    "assistant"
+   ]
+  },
+  {
+   "id": "r139",
+   "task": "Give me a summary of an amendment's main points.",
+   "label": "assistant",
+   "also_ok": [
+    "writer",
+    "architect"
+   ]
+  },
+  {
+   "id": "r140",
+   "task": "Save the remaining work plan to memory so we can resume later.",
+   "label": "orchestrator",
+   "also_ok": [
+    "assistant"
+   ]
+  },
+  {
+   "id": "r144",
+   "task": "What's been built, what's left, and the effort in programmer hours?",
+   "label": "orchestrator",
+   "also_ok": [
+    "strategist"
+   ]
+  },
+  {
+   "id": "r148",
+   "task": "Start on the listed slices now, run with subagents, and treat CI speed as the bottleneck.",
+   "label": "builder",
+   "also_ok": []
+  },
+  {
+   "id": "r149",
+   "task": "Convene a Council to review the plan, then craft a final plan we can execute.",
+   "label": "orchestrator",
+   "also_ok": [
+    "strategist"
+   ]
+  },
+  {
+   "id": "r151",
+   "task": "Coordinate a research and analysis effort that ends in a lesson or skill.",
+   "label": "orchestrator",
+   "also_ok": [
+    "scout"
+   ]
+  },
+  {
+   "id": "r152",
+   "task": "Stay on the cheaper model for orchestration and spawn a stronger one for the spec writing.",
+   "label": "orchestrator",
+   "also_ok": []
+  },
+  {
+   "id": "r153",
+   "task": "The computer is yours for six hours: build as much as you can and queue what needs me.",
+   "label": "orchestrator",
+   "also_ok": []
+  },
+  {
+   "id": "r154",
+   "task": "Audit the architect and builder's spec-driven development skills against best practice.",
+   "label": "orchestrator",
+   "also_ok": [
+    "scout",
+    "architect",
+    "investigator"
+   ]
+  }
+ ]
+}
