@@ -407,10 +407,12 @@ pub mod test_model {
         Meta { id: "tiny-q8".into(), kind: "bert".into(), pooling: "cls".into(), query_prefix: String::new(), doc_prefix: String::new(), max_tokens: 16, min_similarity: 0.0, dim: 64, source: "test".into() }
     }
 
-    /// Write the packed tiny model to `out` (for example `<home>/models/embed.dlphmdl`), building it in a sibling directory.
+    /// Write the packed tiny model to `out` (for example `<home>/models/embed.dlphmdl`), building it in a fresh scratch
+    /// directory this call creates next to it (a new name, never an existing one), which it then removes.
     pub fn write_packed(out: &Path) {
-        let src = out.with_extension("src");
-        std::fs::create_dir_all(&src).unwrap();
+        let parent = out.parent().expect("a file path");
+        std::fs::create_dir_all(parent).unwrap();
+        let src = delphi_core::tempname::create_dir(parent, "tiny-model").unwrap();
         tiny_model(&src);
         pack(&src, &meta(), out).unwrap();
         std::fs::remove_dir_all(&src).unwrap();

@@ -815,33 +815,36 @@ mod tests {
         let s = status_of(home.path(), &ws);
         assert!(s.shipped && s.rejected.is_empty() && s.total > 0 && s.complete(), "{:?}", s);
 
-        // One vector turned around. The sample is seeded by the bundle hash, which the altered bytes change, so try the chunks
-        // in order: a victim outside the sample is §5.3's documented residual (the cache is used), and the first one inside
-        // it must reject the whole cache, on every fresh home.
+        // The rejection leg, through an archive. One vector is turned around and the bundle packaged again (without --vectors,
+        // so the altered cache ships). The spot check's sample is seeded by the bundle hash, which the altered bytes change,
+        // so the victim is chosen by computing that sample with the production function (`spot_check_sample`) for each
+        // candidate's packaged hash, never by watching which one is rejected.
         let original = fs::read(t.path().join("vectors").join(&file)).unwrap();
         let entries: Vec<_> = VecCache::parse(&original).unwrap().entries().map(|(k, v)| (*k, v.clone())).collect();
+        let keys: Vec<[u8; 32]> = entries.iter().map(|(k, _)| *k).collect();
         let hex = |k: &[u8; 32]| k.iter().map(|b| format!("{:02x}", b)).collect::<String>();
-        let mut caught = false;
-        for i in 0..entries.len() {
+        let tampered = out_dir.path().join("tampered.xbundle");
+        let mut victim = None;
+        for (i, (key, _)) in entries.iter().enumerate() {
             let mut altered = entries.clone();
             altered[i].1.iter_mut().for_each(|w| w.iter_mut().for_each(|x| *x = -*x));
             fs::write(t.path().join("vectors").join(&file), VecCache::serialize("tiny-q8", 64, delphi_engine::kb::EMBED_FORMAT, &altered)).unwrap();
-            delphi_bundle::write_manifest(t.path(), true, &Real).unwrap();
-            let (home, ws) = fresh();
-            assert_eq!(add(home.path(), &ws, t.path(), &opts(), &Real), 0, "a rejected cache never refuses the bundle");
-            if status_of(home.path(), &ws).rejected.is_empty() {
-                continue;
+            assert_eq!(run(&args(&["package", d, "--no-eval", "--home", publisher.path().to_str().unwrap(), "-o", tampered.to_str().unwrap()])), 0);
+            let hash = delphi_bundle::bundle_hash(&fs::read(t.path().join(".delphi-bundle/files.json")).unwrap());
+            if delphi_engine::bundle_vectors::spot_check_sample(&keys, &hash).contains(key) {
+                victim = Some((*key, hash));
+                break;
             }
-            for _ in 0..3 {
-                let (home, ws) = fresh();
-                assert_eq!(add(home.path(), &ws, t.path(), &opts(), &Real), 0);
-                let s = status_of(home.path(), &ws);
-                assert!(!s.shipped && s.rejected.len() == 1, "{:?}", s);
-                assert_eq!(s.rejected[0].failing, vec![hex(&entries[i].0)]);
-            }
-            caught = true;
-            break;
         }
-        assert!(caught, "some chunk is in the sample (at least 20 are, or all of them)");
+        let (victim, hash) = victim.expect("some chunk falls in the sample (at least 20 do, or all of them)");
+        for _ in 0..3 {
+            let (home, ws) = fresh();
+            assert_eq!(add(home.path(), &ws, &tampered, &opts(), &Real), 0, "a rejected cache never refuses the bundle");
+            assert_eq!(bundles::read(&ws).unwrap().bundle[0].hash, hash, "the archive added is the one whose sample was computed");
+            let s = status_of(home.path(), &ws);
+            assert!(!s.shipped && s.rejected.len() == 1, "the whole cache is rejected: {:?}", s);
+            assert_eq!(s.rejected[0].failing, vec![hex(&victim)]);
+            assert_eq!(s.done, 0, "not one vector of the rejected cache was applied: {:?}", s);
+        }
     }
 }

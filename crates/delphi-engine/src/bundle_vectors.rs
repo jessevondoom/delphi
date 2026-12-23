@@ -74,6 +74,12 @@ fn sample(keys: &[Key], seed: &str) -> Vec<Key> {
     ranked.into_iter().take(n).map(|(_, k)| k).collect()
 }
 
+/// The chunks the spot check re-embeds for a bundle whose reachable cache keys are `keys` and whose hash is `bundle_hash`:
+/// the production sample itself, so a test can pick a chunk inside it by computation rather than by watching a rejection.
+pub fn spot_check_sample(keys: &[Key], bundle_hash: &str) -> Vec<Key> {
+    sample(keys, bundle_hash)
+}
+
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
     let (mut dot, mut na, mut nb) = (0f32, 0f32, 0f32);
     for (x, y) in a.iter().zip(b) {
