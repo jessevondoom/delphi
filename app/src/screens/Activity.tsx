@@ -15,6 +15,7 @@ import { DOTS, engageDelay, nextRedraw, workingLabel } from '../motion.ts';
 import { ReplyMenu } from './Pin.tsx';
 import { Segmented } from '../components/Segmented.tsx';
 import { RunStrip } from './Work.tsx';
+import { useStickToEnd } from '../stick.ts';
 import { RestartBanner } from './Restart.tsx';
 import { NOTHING_YET } from '../cached.ts';
 
@@ -150,10 +151,19 @@ export function Reply({ bridge, conn, state, task, text }: { bridge: Bridge | nu
   );
 }
 
+/** The thread's scrolling box: it opens at the newest message and follows it (`stick.ts`). */
+function ChatStream({ view, mine, steady, children }: { view: string; mine: string; steady: { current: ((px: number) => boolean) | null }; children: ReactNode }) {
+  const box = useRef<HTMLDivElement | null>(null);
+  useStickToEnd(box, view, mine, steady);
+  return <div className="chat-stream" ref={box}><div className="chat-stream-inner">{children}</div></div>;
+}
+
 /** Screen 1 (spec 111 §5.1, specs/151 §2.2): the group-text stream, the running-tasks strip with Stop all, and the composer. */
 export function Activity({ bridge, info, state, events, light, openCard, conn, cards = [], now = 0, send, onStopped, work, composer, still = false }: Props) {
   const [filter, setFilter] = useState<FilterKey>('said');
   const [view, setView] = useState<'chat' | 'work'>('chat');
+  // Set by the thread while it is drawn: whether space above it can come or go with no row moving.
+  const steady = useRef<((px: number) => boolean) | null>(null);
   const engaged = useEngagement(events, state, still);
   if (!state) return <main className="main"><PageHead title="Chat" /><div className="empty">{NOTHING_YET}</div></main>;
   const kinds = FILTERS.find((f) => f.key === filter)?.kinds ?? null;
@@ -165,6 +175,7 @@ export function Activity({ bridge, info, state, events, light, openCard, conn, c
   const shownEngaged = !kinds || kinds.includes('said') ? engaged : [];
   const rows: ({ entry: Entry } | { engage: EngageItem })[] = [...entries.map((entry) => ({ entry })), ...shownEngaged.map((engage) => ({ engage }))]
     .sort((a, b) => ('entry' in a ? a.entry.at_ms : a.engage.at_ms) - ('entry' in b ? b.entry.at_ms : b.engage.at_ms));
+  const mine = entries.filter((e) => e.kind === 'asked' && e.role === 'operator').at(-1)?.key ?? '';
   const pool = (slot?: string) => (slot ? info?.pool?.[slot] : undefined);
 
   return (
@@ -173,12 +184,12 @@ export function Activity({ bridge, info, state, events, light, openCard, conn, c
         <Segmented label="Show" segments={FILTERS} value={filter} onChange={setFilter} />
       ) : undefined} />
       {/* The "daemon restarted" banner (spec 138b P6): it never acts on its own. */}
-      <RestartBanner bridge={bridge} conn={conn ?? { connected: false, detail: '' }} events={events} mission={state.mission_id ?? ''} workspace={info?.workspace ?? ''} />
+      <RestartBanner bridge={bridge} conn={conn ?? { connected: false, detail: '' }} events={events} mission={state.mission_id ?? ''} workspace={info?.workspace ?? ''} steady={steady} />
       {view === 'work' ? (
         <div className="chat-stream">{work}</div>
       ) : (
         // A short thread anchors to the bottom (§19.4 item 2): the inner column takes the space above it, not the rows.
-        <div className="chat-stream"><div className="chat-stream-inner">
+        <ChatStream view={`${state.mission_id ?? ''}:${filter}`} mine={mine} steady={steady}>
           {rows.length === 0 && <div className="empty">{filter === 'relays' ? 'No relays yet. A message relayed from another session appears here.' : 'Nothing to show yet. Messages appear here as agents work.'}</div>}
           {rows.map((row) => {
             if ('engage' in row) return <EngageBubble key={row.engage.key} item={row.engage} info={info} light={light} still={still} />;
@@ -220,7 +231,7 @@ export function Activity({ bridge, info, state, events, light, openCard, conn, c
               </article>
             );
           })}
-        </div></div>
+        </ChatStream>
       )}
       <div className="composer-wrap">
         <RunStrip bridge={bridge} state={state} cards={cards} conn={conn} now={now} send={send} onStopped={onStopped} workOpen={view === 'work'} onWork={() => setView(view === 'work' ? 'chat' : 'work')} />

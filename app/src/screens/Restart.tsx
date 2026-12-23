@@ -6,8 +6,9 @@
 //
 // No row moves under the pointer (AC-18; red-team read of #1129, P0-2): the slot keeps a fixed height from before its first read while
 // it could show a banner, and the variable parts (the task list, what was said) scroll inside bounded areas of it. The slot's own size
-// changes (reserved to empty, empty to reserved) wait, as the steady rows do (`rows.ts`), while the pointer is over the view the slot
-// sits in and for 1 s after a click there; the task list itself is held by `useSteadyRows`, and Resume is armed only while the list
+// changes (reserved to empty, empty to reserved) wait, as the steady rows do (`rows.ts`), for 1 s after a click in the view the slot
+// sits in, and while the pointer is over it unless the view says no row of it would move (`steady`: Chat, whose thread keeps its
+// place). A slot with nothing to show keeps no space, so it never covers the view (the operator, 2026-12-23); the task list itself is held by `useSteadyRows`, and Resume is armed only while the list
 // drawn is the list read. A change of mission, connection or workspace, or a failed read, disarms both answers at once.
 //
 // Every role, id and action is drawn inert. Nothing here moves on its own: no spinner, no countdown. Timers set from the app are out
@@ -22,8 +23,9 @@ import type { Conn, Envelope } from '../types.ts';
 import { canControl, noControlWords } from '../work.ts';
 import { Inert, noEnter } from './Card.tsx';
 
-/** The height the slot keeps while it could show a banner, before its first read and after (AC-18). */
-export const BANNER_HEIGHT = 196;
+/** The height the slot keeps while it could show a banner, before its first read and after (AC-18): the card's padding, its gaps, and
+ * the heading, list, answers and said areas whole (`dev/chat-check.mjs` measures it in a browser). */
+export const BANNER_HEIGHT = 240;
 /** The bounded area the task list scrolls in. */
 export const LIST_HEIGHT = 92;
 /** The bounded area what was said scrolls in. */
@@ -76,7 +78,7 @@ const clock = (): number => (typeof performance !== 'undefined' ? performance.no
 
 /** Whether the view around `slot` is held: the pointer is over it, or a click there was less than 1 s ago (the steady rows' rule, for the
  * slot's own size). Draws again when a click's hold runs out. */
-function useViewHold(slot: RefObject<HTMLDivElement | null>): boolean {
+function useViewHold(slot: RefObject<HTMLDivElement | null>, steady?: Steady): boolean {
   const [, tick] = useState(0);
   const over = useRef(false);
   const clicked = useRef(-Infinity);
@@ -102,17 +104,20 @@ function useViewHold(slot: RefObject<HTMLDivElement | null>): boolean {
     const t = setTimeout(() => tick((n) => n + 1), left + 10);
     return () => clearTimeout(t);
   });
-  return over.current || left > 0;
+  return left > 0 || (over.current && !steady?.current?.(BANNER_HEIGHT));
 }
+
+/** Asked of the view around the slot: whether `px` above it can come or go with no row moving. */
+type Steady = { current: ((px: number) => boolean) | null };
 
 type Read = { scope: number; banner: Banner | null; failed: string };
 
 /**
  * The restart banner (`data-slot="restart-banner"`). `mission`: the mission the frame shows; a read of another is dropped. `workspace`:
- * names the workspace the window is attached to, so a switch disarms. Reserves its height while it could show a banner, from before its
- * first read; then keeps it, once a banner was shown, until it is unmounted.
+ * names the workspace the window is attached to, so a switch disarms. Reserves its height from before its first read, and while there is a
+ * banner to answer; with nothing waiting it gives the space back, and what the last act did, or that a read failed, is one line.
  */
-export function RestartBanner({ bridge, conn, events, mission, workspace = '' }: { bridge: Bridge | null; conn: Conn; events?: Envelope[]; mission: string; workspace?: string }) {
+export function RestartBanner({ bridge, conn, events, mission, workspace = '', steady: room }: { bridge: Bridge | null; conn: Conn; events?: Envelope[]; mission: string; workspace?: string; steady?: Steady }) {
   const kind = bridge?.kind ?? null;
   const live = !!bridge && kind === 'app' && conn.connected;
   // The generation of what is read (red-team re-read of #1129, P1 2): a new one for another bridge, a connection lost or regained, or
@@ -154,9 +159,10 @@ export function RestartBanner({ bridge, conn, events, mission, workspace = '' }:
   }, [bridge, live, scope, cursor, reads]);
 
   if (banner && !everShown) setEverShown(true);
-  const held = useViewHold(slot);
-  // Reserved while it could show a banner: before this scope's first read, once one was shown, or to say a read failed.
-  const want = live && (read.scope !== scope || everShown || !!banner || !!current.failed);
+  const held = useViewHold(slot, room);
+  // Reserved while it could show a banner: before the first read of all, while one waits, and, once one was shown, while a later scope
+  // is not read yet or its read failed (the banner may still be there).
+  const want = live && (read.scope < 0 || !!banner || (everShown && (read.scope !== scope || !!current.failed)));
   const [reserved, setReserved] = useState(live);
   if (want !== reserved && !held) setReserved(want);
 
@@ -211,8 +217,13 @@ export function RestartBanner({ bridge, conn, events, mission, workspace = '' }:
   };
 
   const box: CSSProperties = { height: BANNER_HEIGHT, overflow: 'hidden', display: 'flex', flexDirection: 'column' };
-  if (!reserved) return <div ref={slot} className="restart-slot" data-slot="restart-banner" />;
-  if (!banner && !everShown && !current.failed) return <div ref={slot} className="restart-slot" data-slot="restart-banner" data-state="reserved" style={box} />;
+  const failedWords = `The banner could not be read: ${current.failed}`;
+  if (!reserved) return (
+    <div ref={slot} className="restart-slot" data-slot="restart-banner">
+      {live && (current.failed || words) && <div className="daemon-line" data-area="said" role="status"><Inert s={current.failed ? failedWords : words} /></div>}
+    </div>
+  );
+  if (!banner && !everShown) return <div ref={slot} className="restart-slot" data-slot="restart-banner" data-state="reserved" style={box} />;
   const resumeOff = !banner || !!resumeCannot || !!blocked || !drawnIsRead || !armed.armed || busy;
   const rows = full || (banner?.tasks.length ?? 0) <= CUT ? steady.rows : steady.rows.slice(0, CUT);
   const note = banner ? resumeCannot || (banner.tasks.length > RESUME_MAX ? blocked : '') : '';
@@ -231,7 +242,7 @@ export function RestartBanner({ bridge, conn, events, mission, workspace = '' }:
           {banner && !resumeOff ? null : <span className="sr-only">Resume takes a click in a moment, once every task is drawn.</span>}
         </div>
         <div data-area="said" role="status" style={{ height: SAID_HEIGHT, overflowY: 'auto', flex: 'none' }}>
-          {current.failed && <div className="outcome" data-kind="failed"><Inert s={`The banner could not be read: ${current.failed}`} /></div>}
+          {current.failed && <div className="outcome" data-kind="failed"><Inert s={failedWords} /></div>}
           {!current.failed && note && <div className="empty cannot" role="note"><Inert s={note} /></div>}
           {banner && !resumeCannot && armed.stale && <div className="outcome" data-kind="stale">What waits could not be confirmed with the daemon. Nothing was sent.</div>}
           {words && <div className="outcome"><Inert s={words} /></div>}

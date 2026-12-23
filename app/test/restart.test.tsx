@@ -69,7 +69,7 @@ function fakeBridge() {
 }
 
 /** Mount the banner in a view, with a row of the view below it, as the Work view and the Chat stream hold it. */
-function mount(props: { bridge: Bridge | null; conn: Conn; mission: string; events?: Envelope[]; workspace?: string }, wrap = '') {
+function mount(props: { bridge: Bridge | null; conn: Conn; mission: string; events?: Envelope[]; workspace?: string; steady?: { current: ((px: number) => boolean) | null } }, wrap = '') {
   const host = doc.createElement('div');
   if (wrap) host.setAttribute('class', wrap);
   doc.body.appendChild(host);
@@ -274,6 +274,48 @@ test('spec 138b AC-18 mounted: with nothing waiting the reserved slot gives its 
   await flush();
   assert.equal(m.slot().getAttribute('data-state'), null, 'empty');
   assert.ok(!m.slot().style.height, 'no height kept');
+  await m.unmount();
+});
+
+test('spec 138b AC-18 mounted: in a view that keeps its rows in place the empty slot goes at once, though the pointer is over it', async () => {
+  const f = fakeBridge();
+  f.set({ mission_id: 'm-tides', recovery: { recovery_blake3: H, tasks: [] } });
+  f.pend();
+  const asked: number[] = [];
+  const steady = { current: (px: number) => { asked.push(px); return true; } };
+  const p = { bridge: f.bridge, conn, mission: 'm-tides', steady };
+  const m = mount(p);
+  await m.render(p);
+  await act(async () => { pointerInto(m.below(), doc.body); });
+  await act(async () => { f.release(); await sleep(0); });
+  await flush();
+  assert.equal(m.slot().getAttribute('data-state'), null, 'empty, with the pointer still over the view');
+  assert.ok(asked.length && asked.every((px) => px === BANNER_HEIGHT));
+  // A reconnect with nothing waiting takes no space again, and a failed read is one line, never an empty banner.
+  f.pend();
+  await m.render({ ...p, conn: { ...conn, epoch: 2 } });
+  assert.equal(m.slot().getAttribute('data-state'), null, 'no space while the new connection is read');
+  f.set(new Error('not connected to the daemon'));
+  await act(async () => { f.release(); await sleep(0); });
+  await flush();
+  assert.ok(!m.slot().style.height, 'no height kept for a failed read');
+  assert.equal(m.btn('resume'), null, 'no dead buttons');
+  await m.unmount();
+});
+
+test('spec 138b P6 mounted: once answered, the banner gives its space back a second after the click and keeps what it did as one line', async () => {
+  const f = fakeBridge();
+  const m = mount({ bridge: f.bridge, conn, mission: 'm-tides' });
+  await m.render({ bridge: f.bridge, conn, mission: 'm-tides' });
+  await flush();
+  await act(async () => { await sleep(GUARD_WAIT); });
+  f.set(snap([]));
+  await press(m.btn('resume'));
+  await flush();
+  assert.equal(m.slot().style.height, `${BANNER_HEIGHT}px`, 'held just after the click');
+  await act(async () => { await sleep(1100); });
+  assert.ok(!m.slot().style.height, 'no height kept');
+  assert.match(m.said(), /Resumed: the tasks continue/);
   await m.unmount();
 });
 
