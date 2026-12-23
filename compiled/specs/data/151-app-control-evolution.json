@@ -316,85 +316,85 @@
     },
     {
       "level": 3,
-      "line": 602,
+      "line": 604,
       "number": "14.1",
       "title": "What went wrong"
     },
     {
       "level": 3,
-      "line": 612,
+      "line": 614,
       "number": "14.2",
       "title": "The four rules"
     },
     {
       "level": 3,
-      "line": 628,
+      "line": 630,
       "number": "14.3",
       "title": "The exceptions"
     },
     {
       "level": 3,
-      "line": 643,
+      "line": 646,
       "number": "14.4",
       "title": "The conformance ledger"
     },
     {
       "level": 3,
-      "line": 651,
+      "line": 654,
       "number": "14.5",
       "title": "The title bar"
     },
     {
       "level": 3,
-      "line": 657,
+      "line": 660,
       "number": "14.6",
       "title": "The switcher: projects, not processes"
     },
     {
       "level": 3,
-      "line": 682,
+      "line": 686,
       "number": "14.7",
       "title": "One set of permissions"
     },
     {
       "level": 3,
-      "line": 705,
+      "line": 709,
       "number": "14.8",
       "title": "Chat, the least that is owed"
     },
     {
       "level": 3,
-      "line": 714,
+      "line": 718,
       "number": "14.9",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 727,
+      "line": 733,
       "number": "14.10",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 740,
+      "line": 746,
       "number": "14.11",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 753,
+      "line": 759,
       "number": "14.12",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 759,
+      "line": 765,
       "number": "14.13",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 765,
+      "line": 772,
       "number": "14.14",
       "title": "Red-team read (2026-12-23)"
     }
@@ -402,7 +402,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "6f147e952c0da9c8ae13af10f05025f6eb88748bf899e51748fe1f22f6e3df62"
+    "sha256": "b86391dbb45da83661b80366f500d720a751c9f9fd6d2c1d3cc717881d726eac"
   },
   "source_status_at_hash": {
     "line": {
@@ -415,7 +415,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "6f147e952c0da9c8ae13af10f05025f6eb88748bf899e51748fe1f22f6e3df62",
+    "sha256": "b86391dbb45da83661b80366f500d720a751c9f9fd6d2c1d3cc717881d726eac",
     "word": "approved"
   },
   "spec": {
