@@ -215,20 +215,30 @@ struct BadEmbedder(&'static str);
 
 impl Embedder for BadEmbedder {
     fn model_id(&self) -> &str {
+        if self.0 == "id-panic" {
+            panic!("no id");
+        }
         self.0
     }
     fn dim(&self) -> usize {
         3
     }
     fn min_similarity(&self) -> f32 {
-        0.0
+        match self.0 {
+            "floor-panic" => panic!("no floor"),
+            "floor-nan" => f32::NAN,
+            "floor-one" => 1.0,
+            "floor-inf" => f32::INFINITY,
+            "floor-neg-inf" => f32::NEG_INFINITY,
+            _ => 0.0,
+        }
     }
     fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
         match self.0 {
             "short" => Ok(texts.iter().map(|_| vec![1.0, 0.0]).collect()),
             "nan" => Ok(texts.iter().map(|_| vec![f32::NAN, 0.0, 0.0]).collect()),
             "error" => Err("no".into()),
-            "query-panic" | "query-short" => Ok(texts.iter().map(|_| vec![1.0, 0.0, 0.0]).collect()),
+            "query-panic" | "query-short" | "id-panic" | "floor-panic" | "floor-nan" | "floor-one" | "floor-inf" | "floor-neg-inf" => Ok(texts.iter().map(|_| vec![1.0, 0.0, 0.0]).collect()),
             "overflow" => Ok(texts.iter().map(|_| vec![f32::MAX, -f32::MAX, 0.0]).collect()),
             _ => panic!("the model fell over"),
         }
@@ -248,10 +258,73 @@ fn a_model_that_misbehaves_leaves_the_ranking_to_words() {
     let es = entries();
     let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
     let words = rank(&es, &q, None);
-    for bad in ["short", "nan", "error", "panic", "query-panic", "query-short", "overflow"] {
+    // P1 (spec 041 S2b review): a panic in the model's id or floor, and a floor that is not finite or not below 1, are caught too.
+    for bad in ["short", "nan", "error", "panic", "query-panic", "query-short", "overflow", "id-panic", "floor-panic", "floor-nan", "floor-one", "floor-inf", "floor-neg-inf"] {
         let got = rank(&es, &q, Some(&BadEmbedder(bad)));
         assert_eq!(got, words, "{bad}: the pool is ranked by words alone");
     }
+}
+
+/// A well-behaved model that can be slow and counts how many of its calls run at once.
+struct Probe {
+    id: &'static str,
+    sleep: std::time::Duration,
+    live: std::sync::atomic::AtomicUsize,
+    peak: std::sync::atomic::AtomicUsize,
+}
+
+impl Probe {
+    fn new(id: &'static str, sleep_ms: u64) -> Probe {
+        Probe { id, sleep: std::time::Duration::from_millis(sleep_ms), live: Default::default(), peak: Default::default() }
+    }
+}
+
+impl Embedder for Probe {
+    fn model_id(&self) -> &str {
+        self.id
+    }
+    fn dim(&self) -> usize {
+        2
+    }
+    fn min_similarity(&self) -> f32 {
+        0.0
+    }
+    fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let now = self.live.fetch_add(1, SeqCst) + 1;
+        self.peak.fetch_max(now, SeqCst);
+        std::thread::sleep(self.sleep);
+        self.live.fetch_sub(1, SeqCst);
+        Ok(texts.iter().map(|t| if t.contains("pric") { vec![1.0, 0.0] } else { vec![0.0, 1.0] }).collect())
+    }
+    fn embed_query(&self, _: &str) -> Result<Vec<f32>, String> {
+        Ok(vec![1.0, 0.0])
+    }
+}
+
+#[test]
+fn the_vector_part_stays_within_its_budget_or_the_pool_is_ranked_by_words() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    let tie = |_: &RegEntry| 0;
+    let under = |p: &Probe, b: Budget| rank_budgeted(&es, &q, Some(p as &dyn Embedder), &tie, &b);
+    // More entries missing from the cache than the budget allows: words, but what was embedded is kept, so the pool warms over calls.
+    let p = Probe::new("budget-misses", 0);
+    let b = Budget { misses: 7, ..Budget::DEFAULT };
+    assert_eq!(under(&p, b), words, "over the miss budget");
+    let calls = es.len().div_ceil(7);
+    let warmed = (1..calls).map(|_| under(&p, b)).last().unwrap();
+    assert!(warmed.iter().all(|c| c.vector.is_some()), "warmed after {calls} calls: {warmed:?}");
+    // A task or an entry longer than the budget allows.
+    assert_eq!(under(&Probe::new("budget-chars", 0), Budget { chars: 10, ..Budget::DEFAULT }), words, "over the size budget");
+    // Out of time: one slow worker, a deadline shorter than one call.
+    assert_eq!(under(&Probe::new("budget-wall", 40), Budget { workers: 1, wall: std::time::Duration::from_millis(5), ..Budget::DEFAULT }), words, "over the time budget");
+    // The workers are bounded.
+    let p = Probe::new("budget-workers", 5);
+    let got = under(&p, Budget { workers: 2, ..Budget::DEFAULT });
+    assert!(got.iter().all(|c| c.vector.is_some()));
+    assert!(p.peak.load(std::sync::atomic::Ordering::SeqCst) <= 2, "at most two calls at once");
 }
 
 #[test]
@@ -264,7 +337,7 @@ fn every_entry_keeps_its_vector_across_a_cache_eviction() {
     assert!(rank(&base, &q, Some(&emb)).iter().all(|c| c.vector.is_some()));
     let mut mixed = base.clone();
     mixed.extend(filler);
-    assert!(rank(&mixed, &q, Some(&emb)).iter().all(|c| c.vector.is_some()));
+    assert!(rank_budgeted(&mixed, &q, Some(&emb), &|_| 0, &Budget { misses: usize::MAX, ..Budget::DEFAULT }).iter().all(|c| c.vector.is_some()));
     let again = rank(&base, &q, Some(&emb));
     assert!(again.iter().all(|c| c.vector.is_some()) && again.first().is_some_and(|c| c.entry.agent == "pricing-strategist"), "{again:?}");
 }
