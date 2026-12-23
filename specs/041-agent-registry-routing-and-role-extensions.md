@@ -234,3 +234,45 @@ The operator's words, in a host session on 2026-11-16, after an audit of the orc
 2. **A count of corrections.** `route.decided` (098 §8) also records `named` (the operator named the role, 107 §8.2), `research_default` (the scout took a research task by default, 107 §8.2 item 8) and `ranked` (the target the ranking chose before either moved another to the top). The host socket accepts these three keys and drops anything else, as before; the task text is still never recorded. `delphi route --corrections [--json]` reads the `route.decided` records of every mission and prints how many decisions were logged, how many were named, how many went to the scout by default, and each pair *the ranking chose X, the operator named Y* with its count, most frequent first. It prints no task, proposes nothing on its own, and changes nothing: a recurring pair is the operator's evidence for a change to a skill description, a bundle agent's tags or `[routing] adopt_threshold`. This is the routing half of the audit's fix 7; feeding it into `/retro` or into model choice (056 M4) is not part of it.
 3. **S4 is unchanged.** The evidence run still needs the operator's labelled tasks; the threshold stays provisional. With the CLI fixed, one real gap shows (measured 2026-11-16 on the shipped roles): "what pricing strategy should we use for the team plan" ranks the red-team first at 0.32 and does not surface the strategist, because the rough stem of `strategy` meets neither `strategist` nor `strategic`. The fix (stemming, or tags on the role rows) changes every score, so it belongs to S4 with the operator's labels, not here.
 4. Not verified: how often operators correct the ranking (no host has run with the new fields).
+
+## 14. Amendment A1 (draft, 2026-12-23): role cards for the candidates, and learning from the operator's own corrections
+
+**Status: draft.** The operator asked, 2026-12-23, verbatim: "yes let's do what we can to improve it, even at the cost of 15 hours. once [the orchestrator, named by its theme alias] gets the top-3 or top-5 does she then get more detail about each so she can choose the best option?" Then: "it feels to me like if we can return five viable agent matches with context and details for each that the orchestrator has a good chance of picking the right one."
+
+**Why.** The S4 evidence run (tracker `041/S4.md`, #1420) measured the ranking alone. On the operator's held-out labels it reached recall@3 0.713 and recall@5 0.863 for the canonical roles, below §9's bar, so the flat list stays. But the ranking is not the whole route: the orchestrator is a model, and it decides. Today a candidate reaches it as a name, a one-line `summary` and a score, and the next level of detail is the role's whole pack (`get_agent`), thousands of tokens. A short card for each candidate lets the orchestrator choose among near neighbours, which is where the ranking fails. The end-to-end chance of landing the right agent is then about (right agent among those shown) × (orchestrator picks it from the cards). This amendment raises the first factor by showing more, cheaply, and measures the product.
+
+1. **Role cards.** `search_agent_registry` returns, for each candidate, a **card** built only from the agent's front matter:
+   - `purpose`: the `role:` line;
+   - `dispatch_when`: its `dispatch_when` text;
+   - `not_for`: its `not_for` list;
+   - `skills`: at most 3 skill names, in manifest order.
+
+   A card is at most 400 bytes; longer fields are cut, and the cut is marked. Cards are quoted, length-capped untrusted data like `summary` (§4.2), and carry no instructions, no scope and no tool list.
+2. **More candidates, still bounded.** `limit` becomes `1..10` (default 5). A result of 10 cards is at most 4 KB.
+3. **The canonical roles as cards, on request.** A call with `role_cards: "canonical"` (and no `query`) returns one card for each canonical role, ranked by the query when one is given. Above 20 bundle agents this replaces nothing in §4.1: the domain index and the canonical roles' names stay in the prefix; the cards enter context only as a tool result the orchestrator asked for, so the prefix stays cache-stable (§4.2 "No auto-injection").
+4. **Learning from the operator's corrections.** When `route.decided` records `named` (the operator named the role, §13 item 2) and the named target was not the ranking's first, the task text is kept as an **example** for the named target. The ranking adds an agent's examples to its ranking text.
+   - Only operator-named decisions make examples. A ranking's own choice, an agent's choice and a research default never do.
+   - At most 20 examples per target, newest kept. The operator lists and removes them with `delphi route examples [--remove <id>]`.
+   - Examples are stored per workspace and never leave it. They are not part of a bundle and are not shared by Xenia.
+   - Examples change ranking only. Like scores, they are never used for approval, trust or access (I-1 and §4.2 stand).
+5. **`delphi route` shows the cards.** The dry run prints each candidate's card and, per candidate, the lexical, vector and example parts of its score. It still runs no generative model and creates nothing (AC-14).
+6. **Measurement.** §9 gains one measure, **end-to-end hit rate**: on a fresh set of 100 to 200 real tasks labelled by the operator (the S4 holdout is spent and is not used), the share where the orchestrator, given the cards the registry returned, names the labelled agent or an acceptable one. It is run with the orchestrator's own model and reported with the model's name. The default-on rule of §9 is unchanged: the recall bar still decides. This amendment changes what the orchestrator is shown, not when the registry replaces the flat list.
+
+### 14.1 Acceptance criteria (slice S5)
+
+- **AC-A1-1** (`cards_are_front_matter_only`): every candidate in a `search_agent_registry` result carries a card whose fields come only from the agent's front matter, at most 400 bytes, with a marked cut when longer. A manifest whose body holds instructions shows none of them in the card.
+- **AC-A1-2** (`ten_candidates_bounded`): `limit: 10` returns at most 10 candidates and at most 4 KB of cards; `limit: 11` is refused.
+- **AC-A1-3** (`canonical_cards_on_request`): `role_cards: "canonical"` returns one card per canonical role; the orchestrator's prefix is byte-identical with and without the call.
+- **AC-A1-4** (`only_operator_named_examples`): a `named` correction makes an example for its target and the ranking moves that task's near duplicates toward it. A ranking's own choice, an agent's choice and a research default make none. The 21st example drops the oldest; `delphi route examples --remove` deletes one.
+- **AC-A1-5** (`examples_grant_nothing`): an agent with examples gains no dispatch, scope or trust; a test asserts the authority checks read no example.
+- **AC-A1-6** (`route_shows_cards`): `delphi route "<task>" --home <tmp>` prints cards and the three score parts, makes no model call and creates no workspace.
+
+### 14.2 Options considered
+
+1. **Conventional: a separate small-model rerank of the top 5.** Tested by recall of the reranked list. Not chosen: it spends a model call per routed task and still hides everything below the 5, while the orchestrator is already a model reading the task.
+2. **Removes a named constraint ("the orchestrator sees only a name and a summary per candidate"): cards for up to 10 candidates, and the canonical roles' cards on request.** Tested by AC-A1-1 to 3 and the end-to-end hit rate. **Chosen**, with item 4.
+3. **By a named method: put every agent's card in the prefix.** Tested by token counts. Not chosen: it is the flat list made larger, and it breaks §9's flat-token measure as fleets grow.
+
+### 14.3 Verification plan
+
+AC-A1-1 to 6 run in the workspace tests. The end-to-end hit rate is measured on a fresh operator-labelled set, gathered from real dispatches after the amendment ships, and recorded in the S5 tracker beside the recall measures. A cross-family red-team read of this amendment precedes approval; one of the build precedes merge.

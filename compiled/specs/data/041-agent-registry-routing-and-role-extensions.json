@@ -187,12 +187,36 @@
       "line": 229,
       "number": "13",
       "title": "Amendment (operator, 2026-11-16): `delphi route` reads the whole task, and a count of corrections"
+    },
+    {
+      "level": 2,
+      "line": 238,
+      "number": "14",
+      "title": "Amendment A1 (draft, 2026-12-23): role cards for the candidates, and learning from the operator's own corrections"
+    },
+    {
+      "level": 3,
+      "line": 261,
+      "number": "14.1",
+      "title": "Acceptance criteria (slice S5)"
+    },
+    {
+      "level": 3,
+      "line": 270,
+      "number": "14.2",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 276,
+      "number": "14.3",
+      "title": "Verification plan"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/041-agent-registry-routing-and-role-extensions.md",
-    "sha256": "d1a563630a00a62b54e1f8cf7e126d943388dd5f7631631d635f300e800013c5"
+    "sha256": "2c18b640cc1188d005d753ab2dc3a56df4c3a120f2dd5605689989fdecab59a6"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +229,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-27: OD-1 accepted; OD-2..OD-5 follow the recommendations in §12; the text as written is approved when this pull request merges. Section 13 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "d1a563630a00a62b54e1f8cf7e126d943388dd5f7631631d635f300e800013c5",
+    "sha256": "2c18b640cc1188d005d753ab2dc3a56df4c3a120f2dd5605689989fdecab59a6",
     "word": "approved"
   },
   "spec": {
