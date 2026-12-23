@@ -187,12 +187,36 @@
       "line": 229,
       "number": "13",
       "title": "Amendment (operator, 2026-11-16): `delphi route` reads the whole task, and a count of corrections"
+    },
+    {
+      "level": 2,
+      "line": 238,
+      "number": "14",
+      "title": "Amendment A1 (draft, 2026-12-23): role cards for the candidates, and learning from the operator's own corrections"
+    },
+    {
+      "level": 3,
+      "line": 266,
+      "number": "14.1",
+      "title": "Acceptance criteria (slice S5)"
+    },
+    {
+      "level": 3,
+      "line": 276,
+      "number": "14.2",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 282,
+      "number": "14.3",
+      "title": "Verification plan"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/041-agent-registry-routing-and-role-extensions.md",
-    "sha256": "d1a563630a00a62b54e1f8cf7e126d943388dd5f7631631d635f300e800013c5"
+    "sha256": "21318d594e0295e23d2ce93f41f186be071ad2a1033a94dc2159c363b5e1d529"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +229,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-27: OD-1 accepted; OD-2..OD-5 follow the recommendations in §12; the text as written is approved when this pull request merges. Section 13 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "d1a563630a00a62b54e1f8cf7e126d943388dd5f7631631d635f300e800013c5",
+    "sha256": "21318d594e0295e23d2ce93f41f186be071ad2a1033a94dc2159c363b5e1d529",
     "word": "approved"
   },
   "spec": {
@@ -220,10 +244,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2549,
+      "end": 2728,
       "end_line": 23,
       "line": 21,
-      "start": 1922
+      "start": 2101
     },
     "text": "Two operator goals, one mechanism:\n1. **Scale the fleet.** An organization may define hundreds of specialist agents in bundles. The orchestrator's context must not grow with them, and no agent may become undispatchable by silent truncation (§3, §4).\n2. **Extend a role.** A bundle teaches a built-in role its own craft (`builder` learns a company's C++ stack; the same role in an art collective learns sculpture practice): more **skills**, more **guidance**, and a **team** of specialists attached to the role (§5). Extensions travel in bundles, so they inherit Xenia's signing, provenance, trust, update and rollback (§8)."
   }
