@@ -4,7 +4,7 @@ title: "137: Parity with the host agent: no local defence beyond it, a clean dae
 author: architect
 timestamp: 2026-12-01T00:00:00Z
 status: approved   # by the operator on 2026-12-01 ("yes both 137 ans 136 are approved"), revision 3; revision 4 folds in Council t_0003's corrections and keeps the posture
-approved_by: operator (2026-12-01)   # "yes both 137 ans 136 are approved"; amendment 137-A1: "approve 137 4.1"
+approved_by: operator (2026-12-01)   # "yes both 137 ans 136 are approved"; amendment 137-A1: "approve 137 4.1"; amendment 137-A2 (§13): 2026-12-23, PR #1432, at 7247f6855, "yes, approve 151-A6 and 137-A2 as written"
 reviewed_by: [council:t_0003]   # daemon Council of session host-0d4e33d74b032f73, 2026-12-01, record committed as missions/2026-12-01-parity-posture/councils/003-review-spec-137-revision-3-parity-with-t.md (the id t_0003 also names an unrelated knowledge-v2 record; this is the one meant); its changes are applied (section 12)
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -262,9 +262,9 @@ The console's answers gain the full binding of section 2 item 4 in slice K (AC-2
 - **Revision 5, the architect's final review** (Delphi help `t_0006`, 2026-12-01, at the operator's request: "consult [the architect] for any refinements as we finalize"; read the texts and the Council records, ran nothing). Applied: arming retired everywhere in 129, keeping its text-hash code, origin and digest and cutting the hourly limit (5.2); trim 1 narrowed to explicit commands storing typed bytes, workspace scope, no app composer (5.2, AC-19); `delphi mcp`'s auto-start gets no console token (4.2 item 4, AC-18); the handoff file and AC-8 moved to S2a and S2b, helper sanitizing and missing credentials tested (AC-5); console answers bound to the exact action and expiry in a new slice K with its enforcement-map row (AC-20); every seat but the interactive one sandboxed under `"unattended"`, with no attached-client detection, and the red-team's per-run opt-in declined (4.3 item 1); the lock loser exits 4 (4.2 item 3, AC-9). Its P0 to cut trim 2 was accepted by the operator (D11).
 - **Still needed:** the operator's ratification of slice G.
 
-## 13. Amendment 137-A2 (draft): Delphi keeps itself running, and the host never talks about a daemon
+## 13. Amendment 137-A2 (approved 2026-12-23): Delphi keeps itself running, and the host never talks about a daemon
 
-**Status: draft (2026-12-23). It binds nothing until the operator approves it.**
+**Status: approved** by the operator on 2026-12-23 (PR #1432, at `7247f6855`), in their words: "yes, approve 151-A6 and 137-A2 as written". They answered a question that asked for approval as written, accepting the outside reads as the required review and leaving unused projects running for now (OD-A2-1 (a)). `reviewed_by`: none; the reads are in §13.11.
 
 **The operator's words (2026-12-23, verbatim):** "if we're spawning multiple daemons (and i question that) then it should be invisible to the operator in the app or in the host"; and, to the proposal to start it at login after asking once, "yes hide it in the host by default. don't ask. no one expects it to work like a daemon per project though i know why we built it that way."
 
@@ -366,7 +366,7 @@ K3 comes before K2, so that no release starts daemons at login that have lost th
 
 ### 13.9 Decision for the operator
 
-- **OD-A2-1: projects you have not used for a while.** (a) Start them all (recommended now: 22 to 73 MB each was measured, and nothing new is needed). (b) Put them to sleep as a browser does, and wake one when the app or a host tool asks. The keeper is the place for it. Waking on a host tool's request is what `specs/154` OD-2 forbids, so it needs its own spec. Look at it when an operator has more than ten projects, or the measured memory hurts.
+- **OD-A2-1: projects you have not used for a while. Answered: (a), 2026-12-23.** (a) Start them all (recommended now: 22 to 73 MB each was measured, and nothing new is needed). (b) Put them to sleep as a browser does, and wake one when the app or a host tool asks. The keeper is the place for it. Waking on a host tool's request is what `specs/154` OD-2 forbids, so it needs its own spec. Look at it when an operator has more than ten projects, or the measured memory hurts.
 
 ### 13.10 What is not verified
 
