@@ -28,97 +28,97 @@
     },
     {
       "level": 2,
-      "line": 76,
+      "line": 78,
       "number": "3",
       "title": "What this amends"
     },
     {
       "level": 2,
-      "line": 93,
+      "line": 95,
       "number": "4",
       "title": "Design"
     },
     {
       "level": 3,
-      "line": 95,
+      "line": 97,
       "number": "4.1",
       "title": "Join a shared project"
     },
     {
       "level": 3,
-      "line": 126,
+      "line": 131,
       "number": "4.2",
       "title": "The bundle's skills and goals in the coding tool"
     },
     {
       "level": 3,
-      "line": 141,
+      "line": 146,
       "number": "4.3",
       "title": "Review a bundle that changed after a pull"
     },
     {
       "level": 3,
-      "line": 157,
+      "line": 162,
       "number": "4.4",
       "title": "What teammates added"
     },
     {
       "level": 3,
-      "line": 174,
+      "line": 179,
       "number": "4.5",
       "title": "Raw research stays out of git"
     },
     {
       "level": 3,
-      "line": 190,
+      "line": 195,
       "number": "4.6",
       "title": "The brief line"
     },
     {
       "level": 3,
-      "line": 202,
+      "line": 207,
       "number": "4.7",
       "title": "Two people, one slice"
     },
     {
       "level": 2,
-      "line": 208,
+      "line": 213,
       "number": "5",
       "title": "Security and trust rules"
     },
     {
       "level": 2,
-      "line": 218,
+      "line": 223,
       "number": "6",
       "title": "Acceptance criteria and verification"
     },
     {
       "level": 2,
-      "line": 259,
+      "line": 264,
       "number": "7",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 272,
+      "line": 277,
       "number": "8",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 2,
-      "line": 280,
+      "line": 285,
       "number": "9",
       "title": "Options considered (`specs/124` §7)"
     },
     {
       "level": 2,
-      "line": 294,
+      "line": 299,
       "number": "10",
       "title": "Open decisions (answered by the operator, 2026-12-23: all as recommended)"
     },
     {
       "level": 2,
-      "line": 302,
+      "line": 307,
       "number": "11",
       "title": "Review"
     }
@@ -126,7 +126,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/159-working-on-one-project-together.md",
-    "sha256": "69f73cf3875e43697255f63babb345da16fc97147f3214dfcba4dcfb61d2c5c8"
+    "sha256": "014b7552414506e417e800ae502a8db6d3fa967f9b170d642eaba1b40bfa0e83"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +139,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "69f73cf3875e43697255f63babb345da16fc97147f3214dfcba4dcfb61d2c5c8",
+    "sha256": "014b7552414506e417e800ae502a8db6d3fa967f9b170d642eaba1b40bfa0e83",
     "word": "draft"
   },
   "spec": {
@@ -154,10 +154,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1127,
+      "end": 1193,
       "end_line": 20,
       "line": 20,
-      "start": 939
+      "start": 1005
     },
     "text": "A small group of close colleagues works on one real project from January 4, 2027. They share it through git. Each person has their own Delphi install and works mostly in their coding tool."
   }
