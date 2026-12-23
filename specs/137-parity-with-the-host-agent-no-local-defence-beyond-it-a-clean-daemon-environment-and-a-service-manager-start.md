@@ -292,35 +292,35 @@ A later change that would make the operator start, stop, name, count or repair a
 
 1. **One keeper for each home.** `delphi daemon keep` is a small process that the operating system starts at login and starts again if it ends. It starts each project through the one starter (§4.2), so every start is a fresh attempt with its own id and handoff file. It holds a lock, so a second one ends at once. It reads no key, opens no socket, talks to no model and answers nobody.
    - It keeps running every workspace that was started deliberately (at a terminal or from the app) after this amendment's release, and is not marked stopped (item 4). A project last used before that release joins at its next start, so an update wakes no old one.
-   - It starts them side by side, two at a time, and gives each 30 seconds, so one that hangs on a protected folder or a keychain question does not hold up the rest. Before it begins, it marks each "starting".
+   - It starts them side by side, two at a time, and gives each 30 seconds, so one that hangs on a protected folder or a keychain question does not hold up the rest. It marks a project "starting" when its turn comes. At 30 seconds it ends that attempt, clears the mark, and counts a failed start.
    - macOS: one file in `~/Library/LaunchAgents` (0600, `RunAtLoad`, `KeepAlive`), with the program, its arguments and the log path only. Each project's own job file stays in `<home>/run/` with no `KeepAlive`, as today.
    - Linux with a user systemd: one enabled user unit with `Restart=always`. It runs after the operator logs in; it does not turn on lingering.
    - Linux without one: no keeper. The operator starts Delphi as today, and §13.4's words apply.
-2. **After a crash.** When a project's workspace lock is free, no start is under way and it isn't marked stopped, the keeper starts it again. After the fourth start in ten minutes it leaves that project down and writes `crashed` in its presence file. The app then says "stopped unexpectedly" (`specs/151` §14.6), and a host tool answers `daemon_not_running`, never that Delphi is running. Only starts after a crash count; a deliberate start or an update clears the count. The system never relaunches a project's daemon itself: its handoff file is gone after one read (§4.1 item 5), so the relaunch would be refused.
+2. **After a crash.** When a project's workspace lock is free, no start is under way, and it is marked neither stopped nor `crashed`, the keeper starts it again, at most three times in ten minutes. At the next crash or failed start in that time it leaves the project down and writes `crashed` in its presence file. The count is kept in `<home>/run/`, so a new keeper goes on with it. The app then says "stopped unexpectedly" (`specs/151` §14.6), and a host tool answers `daemon_not_running`, never that Delphi is running. Only the keeper's starts count. A deliberate start or an update clears the mark and the count; time alone does not clear the mark. The system never relaunches a project's daemon itself: its handoff file is gone after one read (§4.1 item 5), so the relaunch would be refused.
 3. **Work does not resume by itself.** A daemon started at login or after a crash leaves unfinished tasks paused behind the present restart banner (`specs/138b` P6). A timer that came due while Delphi was down (`specs/017`) waits there too, and so does work that was queued but not begun, because a role can set one and nobody may be at the computer; a timer due later fires as today. It holds the grants, guards and ratified settings of any other start, and the keeper receives no console token.
-4. **Stopped stays stopped.** `delphi daemon stop` first marks the workspace stopped in `<home>/run/`, under its start lock, and then ends the daemon. The keeper reads the mark under the same lock, so it can't start it in between. An update, a restart command or an authorized run (§4.2 item 8) holds the start lock until it is done, so the keeper never races it. The next deliberate start (`delphi`, `delphi daemon start`, a pick in the app) clears the mark.
+4. **Stopped stays stopped.** `delphi daemon stop` first marks the workspace stopped in `<home>/run/`, under its start lock, and then ends the daemon. The starter, when the keeper calls it, reads both marks inside its own hold of that lock, so nothing can start in between. Stop waits for the lock, up to the start's time limit, where another starter would exit with status 4. An update, a restart command or an authorized run (§4.2 item 8) holds the start lock until it is done, so the keeper never races it. The next deliberate start (`delphi`, `delphi daemon start`, a pick in the app) clears the mark.
 5. **When the login item is made.** By default, with no question: by the installer, by `delphi update`, and by the first start at a terminal or from the app. It is loaded at once, not at the next login. One plain line says so: "Delphi will keep running in the background, with any relay and timers you set up. `delphi daemon at-login off` turns this off." macOS shows its own notice as well.
    - A daemon, a seat and `delphi mcp` never make, change or remove it.
-   - Only the operator's own home (`~/.delphi`) gets one by default, and only from the installed `delphi`. Any other home, a build from a worktree or `target/`, an authorized run's fresh home and every test get none. `delphi daemon at-login on --home <dir>` makes one for another home on purpose.
-   - The seats' sandbox denies writes to `~/Library/LaunchAgents` and `~/.config/systemd/user`.
-   - `off` removes the item and is remembered: no update puts it back. `on` makes it again. Delphi's documented removal steps gain the line that removes it.
-6. **An update** stops and starts each daemon as today. The login item names the installed `delphi` by its stable path, so an update does not rewrite it.
+   - Only the operator's own home (`~/.delphi`) gets one by default, and only from the installed `delphi`. Any other home, a build from a worktree or `target/`, an authorized run's fresh home and every test get none. `delphi daemon at-login on --home <dir>` makes one for another home on purpose, in a file of its own name. Where it can't be loaded at once (a start over SSH), it says so and loads at the next login.
+   - The seats' sandbox denies writes to every place a login starts programs from: `~/Library/LaunchAgents` on macOS; on Linux `~/.config/systemd`, `~/.local/share/systemd`, `~/.config/autostart`, and the same folders under `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.
+   - `off` removes the item and is remembered: no update, installer or start puts it back. `on` makes it again. Delphi's documented removal steps gain the line that removes it.
+6. **An update** stops and starts each daemon as today. The login item names the installed `delphi` by its stable path, so an update does not rewrite it. The update also ends the running keeper, and the system starts the new one. A project whose daemon ran when the update began counts as used since the release.
 
 ### 13.3 Keys that live in a terminal
 
 A daemon started at login has none of the shell's variables, so an endpoint whose credential is `env:NAME` has no key. Started from a terminal today, it has. Without a remedy this amendment would break those endpoints at every login.
 
-1. Such a daemon starts and marks that endpoint "waiting for its key". Work goes to another endpoint as it does when one is down, and the receipt, the Council's ruling and the app each say so, so that a review meant for two model families never quietly runs on one.
-2. **The handover.** When the operator opens Delphi at a terminal (bare `delphi` or `delphi chat`), the console attaches through the terminal challenge of §4.2 item 4, as it can today to a daemon it did not start. It then passes the variables the ratified configuration names and the daemon lacks, by 137-A1's path: over the console socket, in memory only, never written or logged. It prints their names.
+1. Such a daemon starts and marks that endpoint "waiting for its key". Work goes to another endpoint as it does when one is down, and the receipt, the Council's ruling and the app each say so, so that a review meant for two model families never quietly runs on one. When no other endpoint can serve the call, it fails at once and says: "<endpoint> is waiting for its key. Open `delphi` in a terminal once, or keep the key in the keychain."
+2. **The handover.** When the operator opens Delphi at a terminal (bare `delphi` or `delphi chat`), the console attaches through the terminal challenge of §4.2 item 4, as it can today to a daemon it did not start. It then passes the values of the `env:NAME` credentials the ratified configuration names and the daemon lacks (never a reserved name, §4.1 item 4), by 137-A1's path: over the console socket, in memory only, never written or logged. The daemon keeps them in its table of handed keys, not in its process environment. A variable that is unset or empty is passed over. It prints their names.
    - Commands that only read (`status`, `doctor`, `specs` and the like) hand over nothing.
-   - `delphi daemon keys` does the same on purpose. It replaces a value the daemon holds, for a changed key, and `--all` does it for every running project.
+   - `delphi daemon keys` does the same on purpose. It replaces a value the daemon holds, for a changed key, and `--all` does it for every running project of the home, printing each project and name it changed.
    - After a crash the key is gone again, and the endpoint waits again.
 3. `delphi doctor` and Settings name the endpoint and recommend `keychain:`, which needs no terminal.
 4. Setup proposes `keychain:` for a new key, with `env:` still allowed.
 
 ### 13.4 What the host says
 
-1. **A tool called while Delphi starts** (the start lock is held, the project is marked "starting", or its presence file is there, not `crashed`, and nobody answers) waits for it, up to 15 seconds, before it answers. It starts nothing itself.
+1. **A tool called while Delphi starts** waits for it before it answers: up to 30 seconds while the project's start lock is held, and up to 15 while the keeper runs and the project is one it will start or start again. Otherwise it answers at once. When nobody answers and the workspace lock is free, the answer is `daemon_not_running`, whatever an old presence file says; `daemon_unreachable` is only for a daemon that holds the lock. It starts nothing itself.
 2. **The words.** The two-line shape and the three slugs of `specs/154` §3 stay, because programs read them. What a person reads changes:
    - `daemon_not_running`, line 1 after the slug: "Delphi isn't running for <project>, so nothing was recorded. Roles, skills, specs and memory still work." `next`: "Ask the operator to open <project> in the Delphi app, or to run `delphi` in the project's folder."
    - `daemon_unreachable`: "Delphi is running but didn't accept the connection. Nothing was sent." `next`: "Try once more; if it keeps happening, ask the operator to run `delphi doctor`."
@@ -348,13 +348,13 @@ K3 comes before K2, so that no release starts daemons at login that have lost th
 
 ### 13.7 Acceptance criteria
 
-- **AC-A2-1.** A daemon killed by a signal is back within 30 seconds and its unfinished task and an overdue timer wait at the banner, having called no model. After the fourth crash in ten minutes it stays down, its presence file says `crashed`, and a host tool answers `daemon_not_running` with §13.4's words.
+- **AC-A2-1.** A daemon killed by a signal is back within 30 seconds and its unfinished task and an overdue timer wait at the banner, having called no model. After the fourth crash in ten minutes it stays down, also an hour later and under a new keeper, its presence file says `crashed`, and a host tool answers `daemon_not_running` with §13.4's words.
 - **AC-A2-2.** After `delphi daemon stop`, the keeper does not start it, also when the stop and the keeper's look run together, and after a new login. `delphi daemon start` starts it and clears the mark.
 - **AC-A2-3.** The keeper starts two projects of a home, skips a stopped one, one never started and one last started before this release, and starts none twice. A second keeper ends. Killing the keeper leaves the projects running.
-- **AC-A2-4.** The login file and unit hold no variable's value and no secret. A home other than `~/.delphi`, a build under `target/`, a seat and `delphi mcp` leave no login item (a test that counts the call sites and tries each).
-- **AC-A2-5.** After `at-login off`, an update leaves it off.
-- **AC-A2-6.** With an `env:` endpoint and a daemon started with an empty environment: the endpoint is "waiting for its key", another endpoint serves, the receipt says which family was missing; `delphi doctor` hands nothing over; the next `delphi chat` hands the key over, and the endpoint serves. `delphi daemon keys` replaces a wrong value. The value is in no file or log. The same message on the host, app or narrator socket is refused.
-- **AC-A2-7.** A host tool called during a start gets its answer from the started daemon. With none starting, it answers at once. No path in the MCP process starts one (`specs/154` AC-D1d still passes).
+- **AC-A2-4.** The login file and unit hold no variable's value and no secret. A home other than `~/.delphi`, a build under `target/`, a seat and `delphi mcp` leave no login item: with an injected install path and a stand-in for the system's service manager, the default case writes one, and each exclusion by itself writes none. Another home's item does not replace the first.
+- **AC-A2-5.** After `at-login off`, an update, the installer and a start at a terminal each leave it off.
+- **AC-A2-6.** With an `env:` endpoint and a daemon started with an empty environment: the endpoint is "waiting for its key", another endpoint serves, the receipt says which family was missing; `delphi doctor` hands nothing over; the next `delphi chat` hands the key over, and the endpoint serves. `delphi daemon keys` replaces a wrong value. The value is in no file or log. The same message is refused on the host, app and narrator sockets, and on the console socket without the terminal challenge. An empty variable replaces nothing.
+- **AC-A2-7.** A host tool called during a start gets its answer from the started daemon. With no keeper and none starting, it answers `daemon_not_running` at once, also when a crash left a presence file behind. No path in the MCP process starts one (`specs/154` AC-D1d still passes).
 - **AC-A2-8.** What a person reads in the three host answers does not contain "daemon", apart from the slug, and each command in backticks in a `next` runs through the real command line's parser.
 - **AC-A2-9 (live, on macOS and on Linux with systemd).** Log out and in: with no command typed, a host tool that needs the daemon answers from each project used since the release, and a question to a model whose key is in the keychain is answered. An endpoint whose key lives in a terminal says that it waits.
 
@@ -377,7 +377,7 @@ K3 comes before K2, so that no release starts daemons at login that have lost th
 
 ### 13.11 Red-team read (2026-12-23)
 
-One cross-family read (`gemini-4-carbon-medium`, `red-team` seat, t_0004) of commit `41489e9c5`: four P0, two P1, verdict "changes". The receipt says it is not eligible as a required review (the project's `REVIEW.md` differs by five lines from the ratified one). The text was revised after it and has not been read again.
+One cross-family read (`gemini-4-carbon-medium`, `red-team` seat, t_0004) of commit `41489e9c5`: four P0, two P1, verdict "changes". The receipt says it is not eligible as a required review (the project's `REVIEW.md` differs by five lines from the ratified one). A second read followed.
 
 | Finding | Answer |
 | :-- | :-- |
@@ -387,3 +387,15 @@ One cross-family read (`gemini-4-carbon-medium`, `red-team` seat, t_0004) of com
 | P0: a test or another home could install a login item | §13.2 item 5 |
 | P1: AC-A2-8 could not pass; ACs left unamended; protected folders and the keychain | AC-A2-8; the Amends line; §13.2 item 1's limit; §13.10 |
 | P1: every criterion could pass with Delphi stopped or misreported | §13.2 item 2, §13.4 item 1, AC-A2-1, -3 and -9 |
+
+**The second read** (same model and seat, t_0005, commit `13bfec478`): two P0, five P1, verdict "changes", with the same note on eligibility. All seven were taken. The text was revised after it and has not been read a third time.
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: other folders a Linux login starts programs from | §13.2 item 5 |
+| P0: the handover's names, empty values and socket were too loose; no words when nothing else can serve | §13.3 items 1 and 2, AC-A2-6 |
+| P1: a gap between reading the stopped mark and the start | §13.2 item 4: the starter reads it inside its own lock |
+| P1: the crash limit was off by one and began again every ten minutes; a hung start was never ended | §13.2 items 1 and 2, AC-A2-1 |
+| P1: an update left the old keeper running | §13.2 item 6 |
+| P1: "off" could be undone; a second home replaced the first's item; AC-A2-4 could pass falsely | §13.2 item 5, AC-A2-4 and -5 |
+| P1: a host tool waited, or said Delphi was running, when nothing was | §13.4 item 1, AC-A2-7 |
