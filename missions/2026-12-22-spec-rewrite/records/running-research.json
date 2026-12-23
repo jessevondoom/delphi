@@ -499,5 +499,10 @@
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": [
+  "124/19#2",
+  "124/19#3",
+  "124/19#4"
+ ]
 }

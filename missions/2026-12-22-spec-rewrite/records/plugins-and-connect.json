@@ -396,8 +396,16 @@
     "157/5#1"
    ],
    "why": "record"
+  },
+  {
+   "ids": [
+    "074/13.4#3",
+    "074/13.4#4"
+   ],
+   "why": "review: replaced by g3-d07"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

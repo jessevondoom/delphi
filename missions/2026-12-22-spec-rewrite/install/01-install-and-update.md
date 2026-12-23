@@ -36,7 +36,7 @@ Host plugins are covered in "The plugin, the launch path and delphi connect". A 
 
 **INST-4. Platforms.** Delphi supports macOS and Linux, each on `arm64` and `x86_64`. Windows is unsupported because Unix sockets, `flock` and the sandbox are POSIX-specific. [006/2.2#8]
 
-**INST-5. Program and console ship together.** The console is a standalone executable built per target. The archive holds both files. The installer, the Homebrew formula and `delphi update` install both in one run, the program first (INST-58b), and `delphi update --rollback` restores both. A release without the console leaves the installed one alone. With none installed, `delphi` uses the inline console. [006/3.5#9]
+**INST-5. Program and console ship together.** The console is a standalone executable built per target. The archive holds both files. The installer, the Homebrew formula and `delphi update` install both in one run, the program first (INST-73), and `delphi update --rollback` restores both. A release without the console leaves the installed one alone. With none installed, `delphi` uses the inline console. [006/3.5#9]
 
 ## 2. Where files live and who owns them
 
@@ -63,7 +63,7 @@ Host plugins are covered in "The plugin, the launch path and delphi connect". A 
 | `workspaces/<name>/local/proposals/<mission>/` | staged proposals, written by the daemon only |
 | `workspaces/<name>/worktrees/<task-id>/` | git worktrees of the project, outside its checkout |
 
-The previous program is kept as `delphi.prev` beside the installed program, not in the home (INST-60). `local/bundles.lock` is daemon state with history; see "Org bundles: format, trust and use". [006/3.1#3, 006/0#3, 006/4#16]
+The previous program is kept as `delphi.prev` beside the installed program, not in the home (INST-93). `local/bundles.lock` is daemon state with history; see "Org bundles: format, trust and use". [006/3.1#3, 006/0#3, 006/4#16]
 
 **INST-9. Logical paths.** Role manifests use logical paths, which `delphi-core` resolves: `missions/**` and `memory/**` to `local/`; `context/**`, `specs/**` and `REVIEW.md` to `team/`; `@worktree/**` to the task's worktree. [006/3.1#4]
 
@@ -154,7 +154,7 @@ The spec pin is for specs inside a workspace's tree. Delphi's own repository, wh
 - a spec approval, a deleted pin, or an org bundle;
 - anything under the operator's memory.
 
-A customized file still gets the release's version beside it (INST-55).
+A customized file still gets the release's version beside it (INST-75).
 
 **INST-28. Who starts an update, and what approves files.** The operator starts an update by running `delphi update` (or `--dev`). The app may start one with the operator's consent, and the installer may finish one. The app key's `update` permission is that consent: the typed code is optional, and there is no hourly wait between updates (decided, not built). The details, including keys that already hold the permission, are in "The app's boundary, key and grants". [review:g7-d05, review:g7-d06] No daemon, agent, hook, relay, timer or `delphi run` can start one on its own. Only an update the operator types approves files under INST-26 (decided, not built). An update started in the app leaves them pending; when the app has the operator's permission to ratify, it shows that approval as one action right after the update, so that no files wait in another place (decided, not built). `--check` writes and ratifies nothing. [006/3.7#5, review:g8-c34]
 
@@ -221,7 +221,7 @@ Invalid means that a file, the version, the key or the signature is not what was
 | stable | `install.sh`, then `delphi update` | the main path; never offers a prerelease |
 | Homebrew | `brew install <org>/tap/delphi` | also installs completions (`zsh`, `bash`, `fish`) and manpages |
 | development | `delphi update --dev` | a build of `main`, made on request |
-| disk image | `Delphi-vX-<target>.dmg` | macOS fallback (INST-104) |
+| disk image | `Delphi-vX-<target>.dmg` | macOS fallback (INST-151) |
 
 **INST-47. Homebrew.** If the program lives under a Homebrew prefix, `delphi update` prints the exact `brew upgrade` command and changes nothing, so that Homebrew's own records stay true (decided, not built). Homebrew works only while the repository is public, and the docs say so. [006/2.2#6, 076/1.1#3, review:g8-d29]
 
@@ -244,7 +244,7 @@ Invalid means that a file, the version, the key or the signature is not what was
 **INST-54. The checks.**
 
 - `delphi update` requires the checksum to match before unpacking. It then runs the installer's build-record check by itself and asks nothing (decided, not built); the rule is FIRST-123 in "First run, setup and capabilities" [review:g8-d04]. After that the new program must run and report the version it claims. An archive may be at most 512 MiB (`MAX_ARCHIVE`) and an extracted program at most 384 MiB (`MAX_BINARY`), to prevent excessive memory use. [006/3.6#5, 006/4#2, 036/3#5]
-- `delphi update` refuses a version lower than the installed one unless the operator named that version or passed `--allow-downgrade`. This defends against downgrade attacks. Naming a version is consent for the program and the workspace files together, with no second flag or question (decided, not built: today the workspace refresh still asks for `--allow-downgrade`). The schema guard of INST-62b still holds. [006/4#2, 036/2#9, review:g8-d14]
+- `delphi update` refuses a version lower than the installed one unless the operator named that version or passed `--allow-downgrade`. This defends against downgrade attacks. Naming a version is consent for the program and the workspace files together, with no second flag or question (decided, not built: today the workspace refresh still asks for `--allow-downgrade`). The schema guard of INST-91 still holds. [006/4#2, 036/2#9, review:g8-d14]
 - `install.sh` requires the checksum, then accepts evidence in the order below. The checksum alone is not enough, because it comes from the same place as the file. For the same reason no text calls the checksum file, or a download that only matched it, signature-verified [review:g7-f01]. [076/3.3#3, 076/3.3#4, 076/3.3#5, 076/3.3#6, 076/6#3]
 
 | Tier | Evidence | Rule |
@@ -257,66 +257,66 @@ The installer never runs the download to ask who made it, because a hostile prog
 
 ### Private repositories
 
-**INST-55a. Same install, existing credentials.** People with access install and update from a private repository with the credentials they already have for `gh`, with no loss in what is verified. A personal account and a GitHub Enterprise Cloud organization must both work. The host is `github.com`; GitHub Enterprise Server, `*.ghe.com` and Enterprise Managed Users are out of scope. [076/1#2, 076/1#3, 076/1.1#4]
+**INST-55. Same install, existing credentials.** People with access install and update from a private repository with the credentials they already have for `gh`, with no loss in what is verified. A personal account and a GitHub Enterprise Cloud organization must both work. The host is `github.com`; GitHub Enterprise Server, `*.ghe.com` and Enterprise Managed Users are out of scope. [076/1#2, 076/1#3, 076/1.1#4]
 
-**INST-55b. Finding a token.** The installer and the updater use one lookup: `GH_TOKEN`, then `GITHUB_TOKEN`, if set and non-empty; otherwise the output of `gh auth token`; otherwise none. With no token a public repository still works anonymously. [076/2#2, 076/2#3, 076/2#4, 076/2#5]
+**INST-56. Finding a token.** The installer and the updater use one lookup: `GH_TOKEN`, then `GITHUB_TOKEN`, if set and non-empty; otherwise the output of `gh auth token`; otherwise none. With no token a public repository still works anonymously. [076/2#2, 076/2#3, 076/2#4, 076/2#5]
 
-**INST-55c. Protecting the token.** It is sent only to `api.github.com` (and `github.com`). It is never sent to a mirror or to the storage host an asset redirects to, and never printed, logged, cached or written. Redirects are followed only over HTTPS, and the `Authorization` header is removed on any redirect to another host. The reason is that the token is a credential that now crosses a network client. [076/2#6, 076/1.1#5, 076/3.2#3, 076/6#2]
+**INST-57. Protecting the token.** It is sent only to `api.github.com` (and `github.com`). It is never sent to a mirror or to the storage host an asset redirects to, and never printed, logged, cached or written. Redirects are followed only over HTTPS, and the `Authorization` header is removed on any redirect to another host. The reason is that the token is a credential that now crosses a network client. [076/2#6, 076/1.1#5, 076/3.2#3, 076/6#2]
 
-**INST-55d. How each tool downloads.** `install.sh` uses `gh api` and `gh release download` when `gh` is signed in or a token variable is set, and anonymous `curl` otherwise. It has no `curl`-with-token path, so `gh` is the one place it handles a credential. `delphi update` sends the token as `Authorization: Bearer` and uses each asset's API URL with `Accept: application/octet-stream`, because a private repository's browser URLs do not take a Bearer token. [076/3.1#2, 076/3.1#3, 076/3.2#2]
+**INST-58. How each tool downloads.** `install.sh` uses `gh api` and `gh release download` when `gh` is signed in or a token variable is set, and anonymous `curl` otherwise. It has no `curl`-with-token path, so `gh` is the one place it handles a credential. `delphi update` sends the token as `Authorization: Bearer` and uses each asset's API URL with `Accept: application/octet-stream`, because a private repository's browser URLs do not take a Bearer token. [076/3.1#2, 076/3.1#3, 076/3.2#2]
 
-**INST-55e. What to tell the operator.** On 401 or 404 with no token: ``if the repository is private, run `gh auth login` (or set GH_TOKEN) and try again``. On 401, 403 or 404 with a token: `if the repository is in an organization with SAML single sign-on, authorize the token for it`. Neither message includes the token. [076/5#2, 076/2#5, review:g8-f38]
+**INST-59. What to tell the operator.** On 401 or 404 with no token: ``if the repository is private, run `gh auth login` (or set GH_TOKEN) and try again``. On 401, 403 or 404 with a token: `if the repository is in an organization with SAML single sign-on, authorize the token for it`. Neither message includes the token. [076/5#2, 076/2#5, review:g8-f38]
 
-**INST-55f. Workflows and host marketplaces.** The attestation step in `release.yml` and `dev.yml` must not fail the build when the repository's plan cannot produce attestations; the signature step still runs. A host whose plugin marketplace cannot authenticate to a private repository is documented as unsupported, with no workaround. That proof has not been made. [076/3.4#2, 076/4#2, 076/7#5]
+**INST-60. Workflows and host marketplaces.** The attestation step in `release.yml` and `dev.yml` must not fail the build when the repository's plan cannot produce attestations; the signature step still runs. A host whose plugin marketplace cannot authenticate to a private repository is documented as unsupported, with no workaround. That proof has not been made. [076/3.4#2, 076/4#2, 076/7#5]
 
 ## 7. Installing
 
-**INST-56a. The command.** The documented one-liner is `gh release download --repo $REPO --pattern install.sh --output - | sh`. The anonymous `curl` form stays documented for a public repository. [076/3.1#4]
+**INST-61. The command.** The documented one-liner is `gh release download --repo $REPO --pattern install.sh --output - | sh`. The anonymous `curl` form stays documented for a public repository. [076/3.1#4]
 
-**INST-56b. The install path is a contract.** The installer writes `$DELPHI_INSTALL_DIR/delphi`, by default `~/.local/bin/delphi`. `delphi update` replaces that same file in place and never moves it, because other programs, such as an MCP host's `.mcp.json`, rely on the path. Homebrew's `bin/delphi` link is also stable across upgrades; the versioned Cellar path is not. `delphi mcp --check` and `delphi doctor` report from the filesystem whether a stable path holds this program. [006/2.2#7]
+**INST-62. The install path is a contract.** The installer writes `$DELPHI_INSTALL_DIR/delphi`, by default `~/.local/bin/delphi`. `delphi update` replaces that same file in place and never moves it, because other programs, such as an MCP host's `.mcp.json`, rely on the path. Homebrew's `bin/delphi` link is also stable across upgrades; the versioned Cellar path is not. `delphi mcp --check` and `delphi doctor` report from the filesystem whether a stable path holds this program. [006/2.2#7]
 
-**INST-56c. The launch link.** `~/.local/bin/delphi` is the one path a host plugin launches. An install elsewhere is reached through a symlink there, which only `delphi connect`, in a plan the operator consents to, or the operator makes. The installer, `delphi update` and the daemon never make or replace that link. [006/2.2#7, 006/9~A7-15-What-it-does-not#5]
+**INST-63. The launch link.** `~/.local/bin/delphi` is the one path a host plugin launches. An install elsewhere is reached through a symlink there, which only `delphi connect`, in a plan the operator consents to, or the operator makes. The installer, `delphi update` and the daemon never make or replace that link. [006/2.2#7, 006/9~A7-15-What-it-does-not#5]
 
-**INST-56d. A fork.** `DELPHI_REPO=owner/repo` installs another GitHub repository's releases. The installer says so on stderr. The checksum and attestation it verifies are then that repository's. The install records where it came from. A plain `delphi update` always takes new versions from the project's repository. When that would move the install from the fork to the project, it says so in one line first and names the command that brings the old version back, `delphi update --rollback` (decided, not built). The reason is that Delphi does not start trusting a fork for every later update. The cost is that a fork user must name the fork each time. [006/2.2#7, review:g8-d31]
+**INST-64. A fork.** `DELPHI_REPO=owner/repo` installs another GitHub repository's releases. The installer says so on stderr. The checksum and attestation it verifies are then that repository's. The install records where it came from. A plain `delphi update` always takes new versions from the project's repository. When that would move the install from the fork to the project, it says so in one line first and names the command that brings the old version back, `delphi update --rollback` (decided, not built). The reason is that Delphi does not start trusting a fork for every later update. The cost is that a fork user must name the fork each time. [006/2.2#7, review:g8-d31]
 
-**INST-56e. Mirrors.** `DELPHI_API` and `DELPHI_DOWNLOAD` name a mirror for `install.sh`. A mirror must be HTTPS, is announced with a loud warning, and receives no token. [076/3.1#5, 076/1.1#2]
+**INST-65. Mirrors.** `DELPHI_API` and `DELPHI_DOWNLOAD` name a mirror for `install.sh`. A mirror must be HTTPS, is announced with a loud warning, and receives no token. [076/3.1#5, 076/1.1#2]
 
-**INST-56f. Installer steps** (approved, not built). `install.sh`: [006/9~A7-6-v4-install-sh#2, 006/9~A7-6-v4-install-sh#3, 006/9~A7-6-v4-install-sh#4, 006/9~A7-6-v4-install-sh#5, 006/9~A7-9-v4-Locks#12]
+**INST-66. Installer steps** (approved, not built). `install.sh`: [006/9~A7-6-v4-install-sh#2, 006/9~A7-6-v4-install-sh#3, 006/9~A7-6-v4-install-sh#4, 006/9~A7-6-v4-install-sh#5, 006/9~A7-9-v4-Locks#12]
 
 1. detects the operating system and architecture; [006/2.2#3]
 2. downloads and verifies into a private temporary directory, and writes nothing to a shared target;
 3. runs the staged program with `--version`; if it differs from the tag, exits 1 with nothing installed;
 4. runs the staged program's commit entry, `self-install --commit`, which follows section 10 and holds the locks. A first install takes the same path. The commit entry keeps `delphi.prev` when upgrading from a different version.
 
-**INST-56g. Installer exits** (approved, not built). The script returns the program's exit code. It passes no `--status-exit`, so an installed program with an incomplete follow-up exits 0 and prints the status lines. It never reports failure through `die` once the program is installed, because a script or the app could not then tell "installed, follow-up failed" from "nothing installed". `INT` and `TERM` remove the private directory and exit 130 and 143; after the hand-off, the program's own handling applies. [006/9~A7-6-v4-install-sh#6, 006/9~A7-6-v4-install-sh#7, 006/9~A7-1-Found-code-read-a#6]
+**INST-67. Installer exits** (approved, not built). The script returns the program's exit code. It passes no `--status-exit`, so an installed program with an incomplete follow-up exits 0 and prints the status lines. It never reports failure through `die` once the program is installed, because a script or the app could not then tell "installed, follow-up failed" from "nothing installed". `INT` and `TERM` remove the private directory and exit 130 and 143; after the hand-off, the program's own handling applies. [006/9~A7-6-v4-install-sh#6, 006/9~A7-6-v4-install-sh#7, 006/9~A7-1-Found-code-read-a#6]
 
-**INST-56h. No new tool.** The installer stays POSIX `sh`. It needs no `flock` and no `perl`, because the program does the locking. [006/9~A7-6-v4-install-sh#9]
+**INST-68. No new tool.** The installer stays POSIX `sh`. It needs no `flock` and no `perl`, because the program does the locking. [006/9~A7-6-v4-install-sh#9]
 
 ### `delphi self-install`
 
-**INST-57a. Purpose.** `delphi self-install` copies the running program to `~/.local/bin/delphi`, or to `DELPHI_INSTALL_DIR`. It writes under a temporary name, sets mode 0755, moves the file into place and prints what it did. It needs no terminal and starts no process. An agent may run it when the operator is present in the session and directs it; an unattended agent is refused, so that it still cannot install Delphi (decided, not built: today every agent seat is refused). The limits in INST-57a to INST-57c are for plain `self-install`; its commit mode, `self-install --commit`, follows section 10. [122/10.1#3, review:g8-d15, review:g8-c34]
+**INST-69. Purpose.** `delphi self-install` copies the running program to `~/.local/bin/delphi`, or to `DELPHI_INSTALL_DIR`. It writes under a temporary name, sets mode 0755, moves the file into place and prints what it did. It needs no terminal and starts no process. An agent may run it when the operator is present in the session and directs it; an unattended agent is refused, so that it still cannot install Delphi (decided, not built: today every agent seat is refused). The limits in INST-69 to INST-71 are for plain `self-install`; its commit mode, `self-install --commit`, follows section 10. [122/10.1#3, review:g8-d15, review:g8-c34]
 
-**INST-57b. What it will not overwrite.** It never writes over a symbolic link, nor over a file that is not an earlier `delphi`. It takes a file for one when the file is machine code that holds a text every `delphi` carries. It reads the file and does not run it. [122/10.1#3]
+**INST-70. What it will not overwrite.** It never writes over a symbolic link, nor over a file that is not an earlier `delphi`. It takes a file for one when the file is machine code that holds a text every `delphi` carries. It reads the file and does not run it. [122/10.1#3]
 
-**INST-57c. Versions.** Every `delphi` carries its version as the fixed text `\0delphi-version:<version>\0`, which `self-install` reads from the destination's bytes. A newer `delphi` is kept, and the command says so and names `--allow-downgrade`, which replaces it. A `delphi` without the text is "a different delphi" and is replaced. If the destination is already this same program but not at mode 0755, its mode is set to 0755 and the report says so. [122/10.1#7]
+**INST-71. Versions.** Every `delphi` carries its version as the fixed text `\0delphi-version:<version>\0`, which `self-install` reads from the destination's bytes. A newer `delphi` is kept, and the command says so and names `--allow-downgrade`, which replaces it. A `delphi` without the text is "a different delphi" and is replaced. If the destination is already this same program but not at mode 0755, its mode is set to 0755 and the report says so. [122/10.1#7]
 
 ## 8. Updating
 
-**INST-58a. One command.** `delphi update` replaces the program, has the new program refresh the workspaces' built-in files, then restarts running daemons (`--no-restart` skips that). With no newer program it still refreshes the workspaces. `--check`, `--version`, `--dev` and `--rollback` apply to the whole sequence. There is no separate `self-update` or `rollback` command. [006/3.6#4, 006/1#6]
+**INST-72. One command.** `delphi update` replaces the program, has the new program refresh the workspaces' built-in files, then restarts running daemons (`--no-restart` skips that). With no newer program it still refreshes the workspaces. `--check`, `--version`, `--dev` and `--rollback` apply to the whole sequence. There is no separate `self-update` or `rollback` command. [006/3.6#4, 006/1#6]
 
-**INST-58b. The order of work.** [006/4#19, 006/4#20, 006/4#21, 006/4#22, 006/4#23, 006/4#24]
+**INST-73. The order of work.** [006/4#19, 006/4#20, 006/4#21, 006/4#22, 006/4#23, 006/4#24]
 
 1. Download and verify (section 6).
-2. Drain and stop daemons (INST-58c).
+2. Drain and stop daemons (INST-74).
 3. Stage, back up, publish the journal, commit (section 10).
 4. Run the follow-ups: merge core files, ratify (which needs `base/` refreshed first), migrate and re-index, swap the console and the app, and the plugin step.
 5. Write the receipt, then restart daemons.
 
-The program is replaced first, and the console and the app after it. A failed follow-up is reported and can be resumed (INST-60a). A bad app bundle stops the update before anything changes (INST-70c). This order holds once section 10 is built. [review:g8-c33]
+The program is replaced first, and the console and the app after it. A failed follow-up is reported and can be resumed (INST-79). A bad app bundle stops the update before anything changes (INST-140). This order holds once section 10 is built. [review:g8-c33]
 
-**INST-58c. Draining.** The update finds every daemon under `$DELPHI_HOME/run/*.sock`. It asks each daemon to drain (finish the current turn, persist, release locks) and stops it. If a task or worktree build is running, the update waits for it with a progress line and asks nothing, so that unattended work in progress is not lost. It does not wait forever, because that would hang a script just as a question does: after a set time, or when a task is waiting for the operator's answer, it finishes everything else, leaves the busy workspace as it is, and prints the command that completes it. A flag goes ahead at once (decided, not built). [006/4#3, review:g8-d30]
+**INST-74. Draining.** The update finds every daemon under `$DELPHI_HOME/run/*.sock`. It asks each daemon to drain (finish the current turn, persist, release locks) and stops it. If a task or worktree build is running, the update waits for it with a progress line and asks nothing, so that unattended work in progress is not lost. It does not wait forever, because that would hang a script just as a question does: after a set time, or when a task is waiting for the operator's answer, it finishes everything else, leaves the busy workspace as it is, and prints the command that completes it. A flag goes ahead at once (decided, not built). [006/4#3, review:g8-d30]
 
-**INST-55. Merging core files.** The update compares three hashes for each Zone 1 file: the local file, the old `base/` and the new release. [006/4#6, 006/4#7, 006/4#8, 006/4#9]
+**INST-75. Merging core files.** The update compares three hashes for each Zone 1 file: the local file, the old `base/` and the new release. [006/4#6, 006/4#7, 006/4#8, 006/4#9]
 
 | Local file | New release | Result |
 | :-- | :-- | :-- |
@@ -324,19 +324,19 @@ The program is replaced first, and the console and the app after it. A failed fo
 | customized | same as old base | the customization is kept untouched |
 | customized | changed | `<file>.upstream-vX.Y` is written beside the local file, and the operator chooses `[A]ccept upstream / [K]eep local / [M]erge in $EDITOR`; with no answer the local file is kept, which loses nothing |
 
-**INST-59a. Automatic three-way merge** (planned after v1, not built). If both changed, merge in memory. A clean merge is staged for ratification. An overlapping conflict stages the `.upstream-vX.Y` file and asks the operator. [006/4#10, 006/3#4]
+**INST-76. Automatic three-way merge** (planned after v1, not built). If both changed, merge in memory. A clean merge is staged for ratification. An overlapping conflict stages the `.upstream-vX.Y` file and asks the operator. [006/4#10, 006/3#4]
 
-**INST-59b. Database migration.** `state.db` is copied to `state.db.bak-<version>` first. Migrations then run in one transaction and changed Markdown is re-indexed incrementally. Because `state.db` is derived, a failed migration falls back to a full `delphi kb reindex`. A new embedding model, embedding format or chunker version is handled inside the index, not by a migration. [006/4#17]
+**INST-77. Database migration.** `state.db` is copied to `state.db.bak-<version>` first. Migrations then run in one transaction and changed Markdown is re-indexed incrementally. Because `state.db` is derived, a failed migration falls back to a full `delphi kb reindex`. A new embedding model, embedding format or chunker version is handled inside the index, not by a migration. [006/4#17]
 
-**INST-59c. Updating from inside the app bundle is refused.** `delphi update` run from a program inside a `*.app/Contents/` folder refuses before it reads a release and changes nothing. It names `"<that path>" self-install`, then `delphi update`. Rewriting the copy in place would break the bundle's seal and could swap the bundle it runs from. `--check` still runs. [122/10.1#6]
+**INST-78. Updating from inside the app bundle is refused.** `delphi update` run from a program inside a `*.app/Contents/` folder refuses before it reads a release and changes nothing. It names `"<that path>" self-install`, then `delphi update`. Rewriting the copy in place would break the bundle's seal and could swap the bundle it runs from. `--check` still runs. [122/10.1#6]
 
 ## 9. Exit codes and status lines
 
 This section and sections 10 to 13 were approved on 2026-12-16 and are not built (approved, not built). The installer, `self-install` and the program step of `delphi update` do not carry them yet.
 
-**INST-60a. The promise.** Before the program is renamed into place, every step completes or leaves everything installed unchanged. That rename is the only **commit**. After it, nothing is undone automatically. A failed later step is a **follow-up**: it is reported, kept in the journal, and finished by rerunning the same command. Going back is explicit, with `delphi update --rollback`. [006/9~A7-2-v4-The-invariant#2, 006/9~A7-2-v4-The-invariant#3, 006/9~A7-2-v4-The-invariant#4, 006/4#25]
+**INST-79. The promise.** Before the program is renamed into place, every step completes or leaves everything installed unchanged. That rename is the only **commit**. After it, nothing is undone automatically. A failed later step is a **follow-up**: it is reported, kept in the journal, and finished by rerunning the same command. Going back is explicit, with `delphi update --rollback`. [006/9~A7-2-v4-The-invariant#2, 006/9~A7-2-v4-The-invariant#3, 006/9~A7-2-v4-The-invariant#4, 006/4#25]
 
-**INST-60b. Exit codes.** [006/9~A7-3-v4-Exit-matrix-th#2, 006/9~A7-3-v4-Exit-matrix-th#3, 006/9~A7-3-v4-Exit-matrix-th#4, 006/9~A7-3-v4-Exit-matrix-th#5, 006/9~A7-3-v4-Exit-matrix-th#6, 006/9~A7-3-v4-Exit-matrix-th#7, 006/9~A7-3-v4-Exit-matrix-th#8, 006/9~A7-3-v4-Exit-matrix-th#9, 006/9~A7-3-v4-Exit-matrix-th#10, 006/9~A7-3-v4-Exit-matrix-th#11, 006/9~A7-3-v4-Exit-matrix-th#12, 006/9~A7-3-v4-Exit-matrix-th#13, 006/9~A7-3-v4-Exit-matrix-th#14]
+**INST-80. Exit codes.** [006/9~A7-3-v4-Exit-matrix-th#2, 006/9~A7-3-v4-Exit-matrix-th#3, 006/9~A7-3-v4-Exit-matrix-th#4, 006/9~A7-3-v4-Exit-matrix-th#5, 006/9~A7-3-v4-Exit-matrix-th#6, 006/9~A7-3-v4-Exit-matrix-th#7, 006/9~A7-3-v4-Exit-matrix-th#8, 006/9~A7-3-v4-Exit-matrix-th#9, 006/9~A7-3-v4-Exit-matrix-th#10, 006/9~A7-3-v4-Exit-matrix-th#11, 006/9~A7-3-v4-Exit-matrix-th#12, 006/9~A7-3-v4-Exit-matrix-th#13, 006/9~A7-3-v4-Exit-matrix-th#14]
 
 | Situation | Without `--status-exit` | With it |
 | :-- | :-- | :-- |
@@ -352,15 +352,15 @@ This section and sections 10 to 13 were approved on 2026-12-16 and are not built
 | `INT` or `TERM` after the commit | 130 or 143, and `committed-incomplete` is printed | same |
 | kill that cannot be caught, or power loss | none; the next run prints the recovery state | same |
 
-**INST-60c. Exit 1 has one meaning.** It is used only when the call left the installed program unchanged. After the rename the exit is 0, 4 (with the flag) or a signal code. [006/9~A7-3-v4-Exit-matrix-th#15]
+**INST-81. Exit 1 has one meaning.** It is used only when the call left the installed program unchanged. After the rename the exit is 0, 4 (with the flag) or a signal code. [006/9~A7-3-v4-Exit-matrix-th#15]
 
-**INST-60d. Signals after the commit.** The process finishes the current follow-up boundary, or stops at the next one, and exits. [006/9~A7-3-v4-Exit-matrix-th#17]
+**INST-82. Signals after the commit.** The process finishes the current follow-up boundary, or stops at the next one, and exits. [006/9~A7-3-v4-Exit-matrix-th#17]
 
-**INST-60e. Asking for exit 4.** `--status-exit` and `DELPHI_STATUS_EXIT=1` mean the same. The app uses the variable: an old program ignores an unknown variable, so there is no probe to go stale and the arguments do not change. [006/9~A7-3-v4-Exit-matrix-th#18, 006/9#3]
+**INST-83. Asking for exit 4.** `--status-exit` and `DELPHI_STATUS_EXIT=1` mean the same. The app uses the variable: an old program ignores an unknown variable, so there is no probe to go stale and the arguments do not change. [006/9~A7-3-v4-Exit-matrix-th#18, 006/9#3]
 
-**INST-105. `--only-newer` is the app's update flag.** With it, an update installs nothing and exits with its own code, 3, when the release is not newer than the installed program. A pending journal is still resumed (INST-63a). [006/9#3, review:g8-f41]
+**INST-84. `--only-newer` is the app's update flag.** With it, an update installs nothing and exits with its own code, 3, when the release is not newer than the installed program. A pending journal is still resumed (INST-96). [006/9#3, review:g8-f41]
 
-**INST-61a. Three status lines.** Every `delphi update` and `install.sh` run ends with three lines: **program**, **workspace**, **hosts**. A skipped step says why. [006/9~A7-4-The-three-status#2, 006/9~A7-4-The-three-status#3]
+**INST-85. Three status lines.** Every `delphi update` and `install.sh` run ends with three lines: **program**, **workspace**, **hosts**. A skipped step says why. [006/9~A7-4-The-three-status#2, 006/9~A7-4-The-three-status#3]
 
 ```
 program    ok       0.4.2 installed at ~/.local/bin/delphi (previous kept; `delphi update --rollback` restores it)
@@ -371,7 +371,7 @@ hosts      behind   claude-code plugin 0.4.1 (normal after an update): delphi co
            Restart your host session so a running MCP server loads 0.4.2.
 ```
 
-**INST-61b. What every failure prints.** Any failure in install, update, `connect --update` or the workspace refresh prints: [006/9~A7-4-The-three-status#4, 006/9~A7-4-The-three-status#5, 006/9~A7-4-The-three-status#6, 006/9~A7-4-The-three-status#7, 006/9~A7-3-v4-Exit-matrix-th#16]
+**INST-86. What every failure prints.** Any failure in install, update, `connect --update` or the workspace refresh prints: [006/9~A7-4-The-three-status#4, 006/9~A7-4-The-three-status#5, 006/9~A7-4-The-three-status#6, 006/9~A7-4-The-three-status#7, 006/9~A7-3-v4-Exit-matrix-th#16]
 
 1. `step N of M (name)` and the cause;
 2. `state:`, what is installed now and what is unchanged;
@@ -379,11 +379,11 @@ hosts      behind   claude-code plugin 0.4.1 (normal after an update): delphi co
 
 A process that was killed cannot print, so the next run does.
 
-**INST-61c. Output only.** The lines add no prompt, question or required terminal step. [006/9~A7-4-The-three-status#8]
+**INST-87. Output only.** The lines add no prompt, question or required terminal step. [006/9~A7-4-The-three-status#8]
 
-**INST-61d. The restart line.** One line tells the operator to restart the host session. It prints only when the program changed and a host plugin or a running `delphi mcp` is detected. A running MCP server keeps the old code until its host session restarts, and nothing else says so. [006/9~A7-4-The-three-status#9, 006/9~A7-1-Found-code-read-a#9]
+**INST-88. The restart line.** One line tells the operator to restart the host session. It prints only when the program changed and a host plugin or a running `delphi mcp` is detected. A running MCP server keeps the old code until its host session restarts, and nothing else says so. [006/9~A7-4-The-three-status#9, 006/9~A7-1-Found-code-read-a#9]
 
-**INST-61e. The plugin step** is a follow-up owned by "The plugin, the launch path and delphi connect". One `[Y/n]` covers the whole plugin update after a Delphi update (decided, not built). When the operator asks for it in a host session they attend, that session may run the refresh of the host's files, and the host's own permission prompt applies (decided, not built). [review:g3-d04, review:g3-d05] Until the hardened version there is built, it is recorded as `applied` or `failed` by its exit code, the installer prints it as an unhardened follow-up, and there is no startup notice. Until the app's side of the exit codes is built, the app does not ask for exit 4. Pull requests #1268 and #1267 merged on 2026-12-17 as spec text only, so those merges change nothing by themselves. [006/9~A7-10-Spec-074-s-amend#2, 006/9~A7-10-Spec-074-s-amend#5, 006/9~A7-10-Spec-074-s-amend#6, 006/9~A7-10-Spec-074-s-amend#7, review:g8-f40]
+**INST-89. The plugin step** is a follow-up owned by "The plugin, the launch path and delphi connect". One `[Y/n]` covers the whole plugin update after a Delphi update (decided, not built). When the operator asks for it in a host session they attend, that session may run the refresh of the host's files, and the host's own permission prompt applies (decided, not built). [review:g3-d04, review:g3-d05] Until the hardened version there is built, it is recorded as `applied` or `failed` by its exit code, the installer prints it as an unhardened follow-up, and there is no startup notice. Until the app's side of the exit codes is built, the app does not ask for exit 4. Pull requests #1268 and #1267 merged on 2026-12-17 as spec text only, so those merges change nothing by themselves. [006/9~A7-10-Spec-074-s-amend#2, 006/9~A7-10-Spec-074-s-amend#5, 006/9~A7-10-Spec-074-s-amend#6, 006/9~A7-10-Spec-074-s-amend#7, review:g8-f40]
 
 ## 10. How the program is replaced safely
 
@@ -391,15 +391,15 @@ This is the single protocol for replacing the program. It runs under the destina
 
 ### Up to the commit
 
-**INST-62a. Stage.** Write the program, console and app next to their targets under temporary names. Fsync each file and its directory. [006/9~A7-5-v4-Commit-protoco#2, 006/9~A7-5-v4-Commit-protoco#3, 006/4#11, 006/4#12]
+**INST-90. Stage.** Write the program, console and app next to their targets under temporary names. Fsync each file and its directory. [006/9~A7-5-v4-Commit-protoco#2, 006/9~A7-5-v4-Commit-protoco#3, 006/4#11, 006/4#12]
 
-**INST-62b. Verify.** The staged program's `--version` must equal the tag, and it must run against the console already installed. The schema guard applies: an update never installs a program older than the workspace schema. [006/9~A7-5-v4-Commit-protoco#4, 006/4#13]
+**INST-91. Verify.** The staged program's `--version` must equal the tag, and it must run against the console already installed. The schema guard applies: an update never installs a program older than the workspace schema. [006/9~A7-5-v4-Commit-protoco#4, 006/4#13]
 
-**INST-62c. Expected digests.** If `DELPHI_EXPECT_ARCHIVE_SHA256` or `DELPHI_EXPECT_EXE_SHA256` is set, the archive is checked before unpacking, and the program is checked before any backup or journal is written. The journal records the expectations and the checks done. A resume with the same expectations confirms the checks from the journal and does not repeat them. A resume whose journal lacks them, or that has different expectations, completes unchecked and says so, so that a new install never strands an old one. The caller's side of this is in "The app's boundary, key and grants". [006/9~A7-5-v4-Commit-protoco#4, 006/9~A7-5-v4-Commit-protoco#5, 006/9~A7-5-v4-Commit-protoco#75, 006/9#3]
+**INST-92. Expected digests.** If `DELPHI_EXPECT_ARCHIVE_SHA256` or `DELPHI_EXPECT_EXE_SHA256` is set, the archive is checked before unpacking, and the program is checked before any backup or journal is written. The journal records the expectations and the checks done. A resume with the same expectations confirms the checks from the journal and does not repeat them. A resume whose journal lacks them, or that has different expectations, completes unchecked and says so, so that a new install never strands an old one. The caller's side of this is in "The app's boundary, key and grants". [006/9~A7-5-v4-Commit-protoco#4, 006/9~A7-5-v4-Commit-protoco#5, 006/9~A7-5-v4-Commit-protoco#75, 006/9#3]
 
-**INST-60. Back up the program.** Copy the installed program to `delphi.prev.<runid>` beside it, fsync the copy and its directory, and check that its sha256 equals the old identity. It becomes the kept `delphi.prev` only when the receipt is published. An absent program is recorded as an absence marker. The console and the app are not backed up here; each stays untouched until its follow-up swaps it. [006/9~A7-5-v4-Commit-protoco#6, 006/4#14, 006/4#16]
+**INST-93. Back up the program.** Copy the installed program to `delphi.prev.<runid>` beside it, fsync the copy and its directory, and check that its sha256 equals the old identity. It becomes the kept `delphi.prev` only when the receipt is published. An absent program is recorded as an absence marker. The console and the app are not backed up here; each stays untouched until its follow-up swaps it. [006/9~A7-5-v4-Commit-protoco#6, 006/4#14, 006/4#16]
 
-**INST-62d. Publish the journal.** Write it to a temporary file, fsync, rename it to `journal`, and fsync the directory. It holds: [006/9~A7-5-v4-Commit-protoco#7, 006/9~A7-5-v4-Commit-protoco#8, 006/9~A7-5-v4-Commit-protoco#9, 006/9~A7-5-v4-Commit-protoco#10, 006/9~A7-5-v4-Commit-protoco#11, 006/9~A7-5-v4-Commit-protoco#12, 006/9~A7-5-v4-Commit-protoco#13, 006/9~A7-5-v4-Commit-protoco#15]
+**INST-94. Publish the journal.** Write it to a temporary file, fsync, rename it to `journal`, and fsync the directory. It holds: [006/9~A7-5-v4-Commit-protoco#7, 006/9~A7-5-v4-Commit-protoco#8, 006/9~A7-5-v4-Commit-protoco#9, 006/9~A7-5-v4-Commit-protoco#10, 006/9~A7-5-v4-Commit-protoco#11, 006/9~A7-5-v4-Commit-protoco#12, 006/9~A7-5-v4-Commit-protoco#13, 006/9~A7-5-v4-Commit-protoco#15]
 
 | Field | Content |
 | :-- | :-- |
@@ -412,11 +412,11 @@ This is the single protocol for replacing the program. It runs under the destina
 
 
 
-**INST-62e. Commit.** Rename the program into place, then publish the state `committed` by temporary file and rename. If a crash falls between the two, recovery decides by identity (the installed sha256), never by the state field. [006/9~A7-5-v4-Commit-protoco#14, 006/4#15]
+**INST-95. Commit.** Rename the program into place, then publish the state `committed` by temporary file and rename. If a crash falls between the two, recovery decides by identity (the installed sha256), never by the state field. [006/9~A7-5-v4-Commit-protoco#14, 006/4#15]
 
 ### Two kinds of run, and a skip
 
-**INST-63a. The kinds.** [006/9~A7-5-v4-Commit-protoco#16, 006/9~A7-5-v4-Commit-protoco#17, 006/9~A7-5-v4-Commit-protoco#18, 006/9~A7-5-v4-Commit-protoco#19, 006/9~A7-5-v4-Commit-protoco#20, 006/9~A7-5-v4-Commit-protoco#21, 006/9#3]
+**INST-96. The kinds.** [006/9~A7-5-v4-Commit-protoco#16, 006/9~A7-5-v4-Commit-protoco#17, 006/9~A7-5-v4-Commit-protoco#18, 006/9~A7-5-v4-Commit-protoco#19, 006/9~A7-5-v4-Commit-protoco#20, 006/9~A7-5-v4-Commit-protoco#21, 006/9#3]
 
 | Kind | When | What happens |
 | :-- | :-- | :-- |
@@ -426,25 +426,25 @@ This is the single protocol for replacing the program. It runs under the destina
 
 A pending journal is always resumed and is never a skip.
 
-**INST-63b. The kept backups belong to `replace`.** The kept names are `delphi.prev`, `delphi-ui.prev` and `.delphi-app.prev`. The receipt of the last `replace` refers to them, and nothing else writes them. [006/9~A7-5-v4-Commit-protoco#22]
+**INST-97. The kept backups belong to `replace`.** The kept names are `delphi.prev`, `delphi-ui.prev` and `.delphi-app.prev`. The receipt of the last `replace` refers to them, and nothing else writes them. [006/9~A7-5-v4-Commit-protoco#22]
 
-**INST-63c. `refresh-only` has its own undo storage.** When it swaps the console or the app, the old item moves to `<name>.undo.<runid>` beside the target, and the journal records it. Before the journal is deleted, the run durably writes `refresh-receipt.json` beside `install-receipt.json`. That file holds the sha256 and size of the live console and app, its own run id, and the run id of the `replace` receipt it belongs to. A later `replace` receipt makes it obsolete. The undo storage is deleted after the journal. A `refresh-only` run never writes, renames or deletes `install-receipt.json` and never promotes a backup. [006/9~A7-5-v4-Commit-protoco#23, 006/9~A7-5-v4-Commit-protoco#24, 006/9~A7-5-v4-Commit-protoco#25]
+**INST-98. `refresh-only` has its own undo storage.** When it swaps the console or the app, the old item moves to `<name>.undo.<runid>` beside the target, and the journal records it. Before the journal is deleted, the run durably writes `refresh-receipt.json` beside `install-receipt.json`. That file holds the sha256 and size of the live console and app, its own run id, and the run id of the `replace` receipt it belongs to. A later `replace` receipt makes it obsolete. The undo storage is deleted after the journal. A `refresh-only` run never writes, renames or deletes `install-receipt.json` and never promotes a backup. [006/9~A7-5-v4-Commit-protoco#23, 006/9~A7-5-v4-Commit-protoco#24, 006/9~A7-5-v4-Commit-protoco#25]
 
-**INST-63d. Leftover undo storage.** After a crash before cleanup it stays, and `doctor` lists it. The next run under the destination lock removes it only if no journal refers to it. [006/9~A7-5-v4-Commit-protoco#27]
+**INST-99. Leftover undo storage.** After a crash before cleanup it stays, and `doctor` lists it. The next run under the destination lock removes it only if no journal refers to it. [006/9~A7-5-v4-Commit-protoco#27]
 
 ### After the commit
 
-**INST-64a. Follow-ups.** The console swap, the app swap, the workspace refresh and the plugin step run after the commit. Each publishes its own state in the journal: `pending`, `applied` or `failed`. A failed one leaves the journal and backups in place, and the run's state is `committed-incomplete`. [006/9~A7-5-v4-Commit-protoco#29]
+**INST-100. Follow-ups.** The console swap, the app swap, the workspace refresh and the plugin step run after the commit. Each publishes its own state in the journal: `pending`, `applied` or `failed`. A failed one leaves the journal and backups in place, and the run's state is `committed-incomplete`. [006/9~A7-5-v4-Commit-protoco#29]
 
-**INST-64b. Swapping the console.** In a `replace`, copy the old console to a temporary file, fsync it, rename the copy to `delphi-ui.prev`, then rename the staged console into place. [006/9~A7-5-v4-Commit-protoco#6]
+**INST-101. Swapping the console.** In a `replace`, copy the old console to a temporary file, fsync it, rename the copy to `delphi-ui.prev`, then rename the staged console into place. [006/9~A7-5-v4-Commit-protoco#6]
 
-**INST-64c. Swapping the app.** In a `replace`, move `Delphi.app` aside to `.delphi-app.prev`, then move the staged copy to `Delphi.app`. The journal records both names and identities. After a crash between the two renames, recovery completes the second one. If the staged copy is missing, recovery puts the old app back and reports "app update not applied" with the repair. A `refresh-only` run uses its undo path and never touches `.delphi-app.prev`. [006/9~A7-5-v4-Commit-protoco#50, 006/9~A7-5-v4-Commit-protoco#51, 006/9~A7-5-v4-Commit-protoco#52, 006/9~A7-5-v4-Commit-protoco#53, 006/9~A7-5-v4-Commit-protoco#54]
+**INST-102. Swapping the app.** In a `replace`, move `Delphi.app` aside to `.delphi-app.prev`, then move the staged copy to `Delphi.app`. The journal records both names and identities. After a crash between the two renames, recovery completes the second one. If the staged copy is missing, recovery puts the old app back and reports "app update not applied" with the repair. A `refresh-only` run uses its undo path and never touches `.delphi-app.prev`. [006/9~A7-5-v4-Commit-protoco#50, 006/9~A7-5-v4-Commit-protoco#51, 006/9~A7-5-v4-Commit-protoco#52, 006/9~A7-5-v4-Commit-protoco#53, 006/9~A7-5-v4-Commit-protoco#54]
 
-**INST-64d. The receipt** (`replace` only). When every follow-up is applied, durably write `install-receipt.json`. It names each target's kept backup path and identity, and the program's in-flight path. Only then rename `delphi.prev.<runid>` over `delphi.prev`, fsync the directory, and delete the journal and staged files. A backup is never deleted before the new receipt is published and verified. If the receipt and the in-flight file both exist after a crash, recovery completes the rename when the file matches the receipt. [006/9~A7-5-v4-Commit-protoco#30, 006/9~A7-5-v4-Commit-protoco#31, 006/9~A7-5-v4-Commit-protoco#32, 006/9~A7-5-v4-Commit-protoco#33]
+**INST-103. The receipt** (`replace` only). When every follow-up is applied, durably write `install-receipt.json`. It names each target's kept backup path and identity, and the program's in-flight path. Only then rename `delphi.prev.<runid>` over `delphi.prev`, fsync the directory, and delete the journal and staged files. A backup is never deleted before the new receipt is published and verified. If the receipt and the in-flight file both exist after a crash, recovery completes the rename when the file matches the receipt. [006/9~A7-5-v4-Commit-protoco#30, 006/9~A7-5-v4-Commit-protoco#31, 006/9~A7-5-v4-Commit-protoco#32, 006/9~A7-5-v4-Commit-protoco#33]
 
 ### Recovery
 
-**INST-65a. Recovery decides by identity and only rolls forward.** [006/9~A7-5-v4-Commit-protoco#42]
+**INST-104. Recovery decides by identity and only rolls forward.** [006/9~A7-5-v4-Commit-protoco#42]
 
 | What it finds | What it does |
 | :-- | :-- |
@@ -452,19 +452,19 @@ A pending journal is always resumed and is never a skip.
 | `committed` or later | resumes the follow-ups |
 | `rolling-back` | finishes the rollback |
 
-**INST-65b. A resume never widens.** It uses the journal's flags, home and workspaces, not the current call's. The current call's flags can only narrow, for example by adding `--review`. They cannot ratify what the journal marked `--review`, and cannot add a workspace the journal does not name. [006/9~A7-5-v4-Commit-protoco#43, 006/9~A7-5-v4-Commit-protoco#44]
+**INST-105. A resume never widens.** It uses the journal's flags, home and workspaces, not the current call's. The current call's flags can only narrow, for example by adding `--review`. They cannot ratify what the journal marked `--review`, and cannot add a workspace the journal does not name. [006/9~A7-5-v4-Commit-protoco#43, 006/9~A7-5-v4-Commit-protoco#44]
 
-**INST-65c. Who may ratify on a resume.** The update's ratification runs only in a manual terminal `delphi update` whose journal does not carry `--review`. A resume started by the daemon, or by any caller other than the operator typing `delphi update`, leaves proposals pending. [006/9~A7-5-v4-Commit-protoco#45]
+**INST-106. Who may ratify on a resume.** The update's ratification runs only in a manual terminal `delphi update` whose journal does not carry `--review`. A resume started by the daemon, or by any caller other than the operator typing `delphi update`, leaves proposals pending. [006/9~A7-5-v4-Commit-protoco#45]
 
-**INST-65d. Recovering a `refresh-only` run.** If `refresh-receipt.json` already names the run id, the run is complete: delete the journal, then the undo storage, and restore nothing. Otherwise restore each swapped item from its undo path with a no-replace rename. If the target is absent and the undo path exists, move it back. If the target equals the staged item, resume forward. The kept names are never touched. [006/9~A7-5-v4-Commit-protoco#26, 006/9~A7-5-v4-Commit-protoco#46, 006/9~A7-5-v4-Commit-protoco#47, 006/9~A7-5-v4-Commit-protoco#48]
+**INST-107. Recovering a `refresh-only` run.** If `refresh-receipt.json` already names the run id, the run is complete: delete the journal, then the undo storage, and restore nothing. Otherwise restore each swapped item from its undo path with a no-replace rename. If the target is absent and the undo path exists, move it back. If the target equals the staged item, resume forward. The kept names are never touched. [006/9~A7-5-v4-Commit-protoco#26, 006/9~A7-5-v4-Commit-protoco#46, 006/9~A7-5-v4-Commit-protoco#47, 006/9~A7-5-v4-Commit-protoco#48]
 
 ### Rollback
 
-**INST-65e. What it restores.** `delphi update --rollback` restores the program, console and app, `state.db.bak-<version>`, and the previous `base/` and `local/ratified/`. It always targets the receipt of the last `replace` and its kept backups; a `refresh-only` run never changes that target. [006/4#18, 006/9~A7-5-v4-Commit-protoco#28]
+**INST-108. What it restores.** `delphi update --rollback` restores the program, console and app, `state.db.bak-<version>`, and the previous `base/` and `local/ratified/`. It always targets the receipt of the last `replace` and its kept backups; a `refresh-only` run never changes that target. [006/4#18, 006/9~A7-5-v4-Commit-protoco#28]
 
-**INST-65f. How it runs.** It takes the locks and first recovers any pending `refresh-only` journal. It then reads the journal if present, else the receipt, and publishes the state `rolling-back` with progress per target. It restores in the reverse order of the commit, program last, and skips a target already at the old identity. It accepts a journal that shows a partial follow-up. Interrupted, it is resumed by rerunning `--rollback`; it goes on to the old version and never resumes the install. It ends with the state `rolled-back` and a published receipt. [006/9~A7-5-v4-Commit-protoco#34, 006/9~A7-5-v4-Commit-protoco#35, 006/9~A7-5-v4-Commit-protoco#36, 006/9~A7-5-v4-Commit-protoco#37, 006/9~A7-5-v4-Commit-protoco#40, 006/9~A7-5-v4-Commit-protoco#41, 006/9~A7-5-v4-Commit-protoco#49]
+**INST-109. How it runs.** It takes the locks and first recovers any pending `refresh-only` journal. It then reads the journal if present, else the receipt, and publishes the state `rolling-back` with progress per target. It restores in the reverse order of the commit, program last, and skips a target already at the old identity. It accepts a journal that shows a partial follow-up. Interrupted, it is resumed by rerunning `--rollback`; it goes on to the old version and never resumes the install. It ends with the state `rolled-back` and a published receipt. [006/9~A7-5-v4-Commit-protoco#34, 006/9~A7-5-v4-Commit-protoco#35, 006/9~A7-5-v4-Commit-protoco#36, 006/9~A7-5-v4-Commit-protoco#37, 006/9~A7-5-v4-Commit-protoco#40, 006/9~A7-5-v4-Commit-protoco#41, 006/9~A7-5-v4-Commit-protoco#49]
 
-**INST-65g. When it refuses.** [006/4#18, 006/9~A7-5-v4-Commit-protoco#38, 006/9~A7-5-v4-Commit-protoco#39]
+**INST-110. When it refuses.** [006/4#18, 006/9~A7-5-v4-Commit-protoco#38, 006/9~A7-5-v4-Commit-protoco#39]
 
 - The workspace schema is newer than the old program supports, including when `events.jsonl` has gained events in a newer schema since the update. It prints the repair.
 - An installed file matches neither the new identity, the old identity nor a recorded refresh identity ("changed outside delphi").
@@ -472,60 +472,60 @@ A pending journal is always resumed and is never a skip.
 
 ## 11. Links and files managed by something else
 
-**INST-66a. What `delphi update` does with a link.** If Homebrew owns the program, INST-47 applies: nothing is changed. For any other link at the install path, the update prints one line naming the real file, then replaces that file and not the link (decided, not built). `install.sh` still refuses a link unless INST-66b or INST-66c covers its target; the message names the step, says that nothing changed, and gives the repair. [006/9~A7-7-v4-Symlink-and-ma#2, 006/9~A7-6-v4-install-sh#8, review:g8-d29]
+**INST-111. What `delphi update` does with a link.** If Homebrew owns the program, INST-47 applies: nothing is changed. For any other link at the install path, the update prints one line naming the real file, then replaces that file and not the link (decided, not built). `install.sh` still refuses a link unless INST-112 or INST-113 covers its target; the message names the step, says that nothing changed, and gives the repair. [006/9~A7-7-v4-Symlink-and-ma#2, 006/9~A7-6-v4-install-sh#8, review:g8-d29]
 
-**INST-66b. Delphi's own file needs no consent.** If the link's target is the real file Delphi installed, as named by path and sha256 in the receipt, `update` replaces the target, not the link. The link that `connect` makes falls here, so the default path needs no step. [006/9~A7-7-v4-Symlink-and-ma#4, 006/9~A7-7-v4-Symlink-and-ma#5]
+**INST-112. Delphi's own file needs no consent.** If the link's target is the real file Delphi installed, as named by path and sha256 in the receipt, `update` replaces the target, not the link. The link that `connect` makes falls here, so the default path needs no step. [006/9~A7-7-v4-Symlink-and-ma#4, 006/9~A7-7-v4-Symlink-and-ma#5]
 
-**INST-66c. Installs with no receipt.** The target counts as Delphi's own when it is the real path of the running program and the program's own update check accepts it. The update records the real path, the parent directory's device and inode, the target's device and inode, and its sha256 in the journal, and in the receipt on completion. Just before the rename it checks them again. A mismatch ends the run with no change and the named repair. This keeps existing linked installs updating with no step. [006/9~A7-7-v4-Symlink-and-ma#6, 006/9#3]
+**INST-113. Installs with no receipt.** The target counts as Delphi's own when it is the real path of the running program and the program's own update check accepts it. The update records the real path, the parent directory's device and inode, the target's device and inode, and its sha256 in the journal, and in the receipt on completion. Just before the rename it checks them again. A mismatch ends the run with no change and the named repair. This keeps existing linked installs updating with no step. [006/9~A7-7-v4-Symlink-and-ma#6, 006/9#3]
 
-**INST-66d. No consent step.** A link the operator made needs no approval before `delphi update` follows it, and Delphi keeps no list of consented targets. [review:g8-d29]
+**INST-114. No consent step.** A link the operator made needs no approval before `delphi update` follows it, and Delphi keeps no list of consented targets. [review:g8-d29]
 
-**INST-66e. Detecting an outside change.** Before refusing, `update` takes the destination lock and loads the journal. The file is Delphi's own if its sha256 equals the old or new identity in a *valid* journal: one with a known schema, a run id, a destination bound to this target, and identities. Without one, the file must equal the receipt; with no receipt, INST-66c decides. Otherwise `update` refuses with "target changed outside delphi" and one repair command. [006/9~A7-7-v4-Symlink-and-ma#9, 006/9~A7-7-v4-Symlink-and-ma#10, 006/9~A7-7-v4-Symlink-and-ma#11]
+**INST-115. Detecting an outside change.** Before refusing, `update` takes the destination lock and loads the journal. The file is Delphi's own if its sha256 equals the old or new identity in a *valid* journal: one with a known schema, a run id, a destination bound to this target, and identities. Without one, the file must equal the receipt; with no receipt, INST-113 decides. Otherwise `update` refuses with "target changed outside delphi" and one repair command. [006/9~A7-7-v4-Symlink-and-ma#9, 006/9~A7-7-v4-Symlink-and-ma#10, 006/9~A7-7-v4-Symlink-and-ma#11]
 
-**INST-66g. Where the other files go.** The console, backups and journal live beside the target when that is writable. If the target is elsewhere, they live in the Delphi data directory and the receipt records the path. [006/9~A7-7-v4-Symlink-and-ma#14]
+**INST-116. Where the other files go.** The console, backups and journal live beside the target when that is writable. If the target is elsewhere, they live in the Delphi data directory and the receipt records the path. [006/9~A7-7-v4-Symlink-and-ma#14]
 
 ## 12. Refreshing a workspace
 
 The files a workspace gets from a release are its **pack**. Each complete copy is a **generation**.
 
-**INST-67a. Readers never see a mixed pack.** A refresh builds the whole pack in a new directory, `<workspace home>/gen/<id>/`, with a manifest of each file's sha256, and fsyncs it. Only then does it switch the pointer file `<workspace home>/current` with an atomic rename and a directory fsync. The pointer names the new id and the previous id. [006/9~A7-8-v4-Workspace-refr#2, 006/9~A7-8-v4-Workspace-refr#3]
+**INST-117. Readers never see a mixed pack.** A refresh builds the whole pack in a new directory, `<workspace home>/gen/<id>/`, with a manifest of each file's sha256, and fsyncs it. Only then does it switch the pointer file `<workspace home>/current` with an atomic rename and a directory fsync. The pointer names the new id and the previous id. [006/9~A7-8-v4-Workspace-refr#2, 006/9~A7-8-v4-Workspace-refr#3]
 
-**INST-67b. How a reader takes a snapshot.** [006/9~A7-8-v4-Workspace-refr#4, 006/9~A7-8-v4-Workspace-refr#5, 006/9~A7-8-v4-Workspace-refr#6, 006/9~A7-8-v4-Workspace-refr#7]
+**INST-118. How a reader takes a snapshot.** [006/9~A7-8-v4-Workspace-refr#4, 006/9~A7-8-v4-Workspace-refr#5, 006/9~A7-8-v4-Workspace-refr#6, 006/9~A7-8-v4-Workspace-refr#7]
 
 1. Read the pointer, open `gen/<id>/.pin`, and take a shared lock without blocking.
 2. Check that the pointer still names the same id, the directory exists, the opened `.pin` is the file at that path (same device and inode), and the manifest verifies.
 3. If the lock or any check fails, close and retry at once, at most 5 times. Then return "workspace pack is changing, retry", and the host retries.
 
-**INST-67c. Deleting old generations.** A generation is deleted only when it is not current, not previous and not pinned, and the run is complete. The sweeper takes an exclusive non-blocking lock on `.pin`, renames the directory to `gen/.dead-<id>`, deletes it, then releases the lock. Recovery always runs before a sweep. [006/9~A7-8-v4-Workspace-refr#8, 006/9~A7-8-v4-Workspace-refr#21, 006/9~A7-8-v4-Workspace-refr#22, 006/9~A7-8-v4-Workspace-refr#23]
+**INST-119. Deleting old generations.** A generation is deleted only when it is not current, not previous and not pinned, and the run is complete. The sweeper takes an exclusive non-blocking lock on `.pin`, renames the directory to `gen/.dead-<id>`, deletes it, then releases the lock. Recovery always runs before a sweep. [006/9~A7-8-v4-Workspace-refr#8, 006/9~A7-8-v4-Workspace-refr#21, 006/9~A7-8-v4-Workspace-refr#22, 006/9~A7-8-v4-Workspace-refr#23]
 
-**INST-67d. Projections.** Some hosts read files at fixed paths outside the generations. These copies are **projections**. They are updated after the pointer switch, one atomic rename each. A projection is removed only if its digest equals the one the old generation recorded. A file the operator edited is kept and listed. Hosts that read the fixed files can see a mixed set for the short time between the first and last rename; this is a stated limit, and `doctor` reports pending projections. [006/9~A7-8-v4-Workspace-refr#9, 006/9~A7-8-v4-Workspace-refr#10, 006/9~A7-8-v4-Workspace-refr#21]
+**INST-120. Projections.** Some hosts read files at fixed paths outside the generations. These copies are **projections**. They are updated after the pointer switch, one atomic rename each. A projection is removed only if its digest equals the one the old generation recorded. A file the operator edited is kept and listed. Hosts that read the fixed files can see a mixed set for the short time between the first and last rename; this is a stated limit, and `doctor` reports pending projections. [006/9~A7-8-v4-Workspace-refr#9, 006/9~A7-8-v4-Workspace-refr#10, 006/9~A7-8-v4-Workspace-refr#21]
 
-**INST-67e. A concurrent edit is never lost.** The journal records each projection's path, old identity (or absent), new identity and state, and recovery decides by identity. Every projection write or removal, forward or abort, does this for a file expected at identity X: [006/9~A7-8-v4-Workspace-refr#12, 006/9~A7-8-v4-Workspace-refr#13, 006/9~A7-8-v4-Workspace-refr#14, 006/9~A7-8-v4-Workspace-refr#15, 006/9~A7-8-v4-Workspace-refr#16]
+**INST-121. A concurrent edit is never lost.** The journal records each projection's path, old identity (or absent), new identity and state, and recovery decides by identity. Every projection write or removal, forward or abort, does this for a file expected at identity X: [006/9~A7-8-v4-Workspace-refr#12, 006/9~A7-8-v4-Workspace-refr#13, 006/9~A7-8-v4-Workspace-refr#14, 006/9~A7-8-v4-Workspace-refr#15, 006/9~A7-8-v4-Workspace-refr#16]
 
 1. Journal `moving`, then rename the current file into `<workspace home>/aside/<run>/`.
 2. Hash it. If it is X or absent, put the new content in place with a no-replace rename, or leave the name absent for a removal.
 3. If it is anything else, it is an operator edit: put it back with a no-replace rename. If an editor has already saved a new file there, leave that file, do not place Delphi's content, and keep the aside copy.
 4. Journal `done`.
 
-**INST-67f. Aside copies are kept.** At completion every aside copy is hashed again. One that is not X was changed through a file an editor held open. One equal to X may be removed, then or on the next run, only while every writer is provably excluded until the removal. Delphi cannot prove that for an editor, so by default the copy stays. Two equal checks, or finding no holder, prove nothing. `doctor` lists each copy as "kept: not proven quiescent" with the one `mv` that restores it and the one `rm` that discards it, and never says "safe to remove" without proven exclusion. Every other copy stays until the operator restores or removes it. There is no Delphi command for this. [006/9~A7-8-v4-Workspace-refr#17, 006/9~A7-8-v4-Workspace-refr#18, 006/9~A7-8-v4-Workspace-refr#19, 006/9~A7-8-v4-Workspace-refr#20, 006/9#3]
+**INST-122. Aside copies are kept.** At completion every aside copy is hashed again. One that is not X was changed through a file an editor held open. One equal to X may be removed, then or on the next run, only while every writer is provably excluded until the removal. Delphi cannot prove that for an editor, so by default the copy stays. Two equal checks, or finding no holder, prove nothing. `doctor` lists each copy as "kept: not proven quiescent" with the one `mv` that restores it and the one `rm` that discards it, and never says "safe to remove" without proven exclusion. Every other copy stays until the operator restores or removes it. There is no Delphi command for this. [006/9~A7-8-v4-Workspace-refr#17, 006/9~A7-8-v4-Workspace-refr#18, 006/9~A7-8-v4-Workspace-refr#19, 006/9~A7-8-v4-Workspace-refr#20, 006/9#3]
 
-**INST-67g. Abort.** Before the pointer switch there is nothing to restore; the new generation is an orphan. After it, an abort first restores the pointer to the previous id, so readers get the complete old snapshot at once, then restores the projections from the journal. The restored pointer's `previous` field is the id it held before the refresh, if that directory still exists, otherwise empty. Both steps can be resumed. [006/9~A7-8-v4-Workspace-refr#11]
+**INST-123. Abort.** Before the pointer switch there is nothing to restore; the new generation is an orphan. After it, an abort first restores the pointer to the previous id, so readers get the complete old snapshot at once, then restores the projections from the journal. The restored pointer's `previous` field is the id it held before the refresh, if that directory still exists, otherwise empty. Both steps can be resumed. [006/9~A7-8-v4-Workspace-refr#11]
 
-**INST-67h. Recovery** reads the pointer and checks the named generation's manifest, falling back to the previous id if it does not verify. It completes pending projections, then sweeps. [006/9~A7-8-v4-Workspace-refr#23]
+**INST-124. Recovery** reads the pointer and checks the named generation's manifest, falling back to the previous id if it does not verify. It completes pending projections, then sweeps. [006/9~A7-8-v4-Workspace-refr#23]
 
-**INST-106. What the design states before this is built** (decided, not built). [review:g8-c37]
+**INST-125. What the design states before this is built** (decided, not built). [review:g8-c37]
 
 - How generations relate to today's folders, such as `base/` and `core/`.
 - Which files hosts read directly, that is, the list of projections.
-- Where the folders are that sections 10 to 13 use without giving a path, such as the Delphi data directory of INST-66g.
+- Where the folders are that sections 10 to 13 use without giving a path, such as the Delphi data directory of INST-116.
 - What `--no-restart` leaves running.
-- That a merge question nobody answers keeps the operator's copy (INST-55).
+- That a merge question nobody answers keeps the operator's copy (INST-75).
 
 ## 13. Locks
 
-**INST-68a. One lock protocol.** A lock is an `flock` on a persistent file beside each shared target: program, console and app. The file holds the holder's pid, process start time, boot id and phase. Lock files are never deleted, and no message advises deleting one. [006/9~A7-9-v4-Locks#2, 006/9~A7-9-v4-Locks#17]
+**INST-126. One lock protocol.** A lock is an `flock` on a persistent file beside each shared target: program, console and app. The file holds the holder's pid, process start time, boot id and phase. Lock files are never deleted, and no message advises deleting one. [006/9~A7-9-v4-Locks#2, 006/9~A7-9-v4-Locks#17]
 
-**INST-68b. Who holds what.** A process that takes more than one lock takes them in the order of this table. [006/9~A7-9-v4-Locks#4, 006/9~A7-9-v4-Locks#5, 006/9~A7-9-v4-Locks#6, 006/9~A7-9-v4-Locks#7, 006/9~A7-9-v4-Locks#9]
+**INST-127. Who holds what.** A process that takes more than one lock takes them in the order of this table. [006/9~A7-9-v4-Locks#4, 006/9~A7-9-v4-Locks#5, 006/9~A7-9-v4-Locks#6, 006/9~A7-9-v4-Locks#7, 006/9~A7-9-v4-Locks#9]
 
 | Order | Lock | Taken by | Held for | Passed to the child |
 | :-- | :-- | :-- | :-- | :-- |
@@ -533,13 +533,13 @@ The files a workspace gets from a release are its **pack**. Each complete copy i
 | 2 | home lock (`workspace-refresh`) | the workspace child only | the refresh; released before the child exits | no |
 | 3 | `connections` lock | the host command itself (`connect --update`) | the host follow-up | no |
 
-**INST-68c. No double locking.** No process takes a lock it already holds, and none waits on a lock its parent holds. The top-level process never takes `connections`; the host command is its only owner. A second acquisition is refused by a debug assertion and a test. [006/9~A7-9-v4-Locks#8, 006/9~A7-9-v4-Locks#9, 006/9~A7-9-v4-Locks#10]
+**INST-128. No double locking.** No process takes a lock it already holds, and none waits on a lock its parent holds. The top-level process never takes `connections`; the host command is its only owner. A second acquisition is refused by a debug assertion and a test. [006/9~A7-9-v4-Locks#8, 006/9~A7-9-v4-Locks#9, 006/9~A7-9-v4-Locks#10]
 
-**INST-68d. The child proves its parent.** The child checks that each inherited descriptor has the lock path's device and inode and that the holder record names the parent. It takes no destination lock. `--expect-release <sha256>` binds it to the release. [006/9~A7-9-v4-Locks#11]
+**INST-129. The child proves its parent.** The child checks that each inherited descriptor has the lock path's device and inode and that the holder record names the parent. It takes no destination lock. `--expect-release <sha256>` binds it to the release. [006/9~A7-9-v4-Locks#11]
 
-**INST-68e. Recheck under the lock.** `--only-newer` is checked again under the lock, against the installed file, before any write. [006/9~A7-9-v4-Locks#14]
+**INST-130. Recheck under the lock.** `--only-newer` is checked again under the lock, against the installed file, before any write. [006/9~A7-9-v4-Locks#14]
 
-**INST-68f. Waiting.** While the holder is verified alive (pid and start time match), a waiter waits without limit and prints a progress line every 30 seconds. Only when the holder cannot be verified and the lock is still held does it stop, after 5 minutes of monotonic time, with "timed out waiting for the lock held by pid N (started T); nothing changed" and no diagnosis. Without this limit that case would hang. [006/9~A7-9-v4-Locks#15, 006/9~A7-9-v4-Locks#16, 006/9~A7-9-v4-Locks#17, 006/9~A7-9-v4-Locks#18]
+**INST-131. Waiting.** While the holder is verified alive (pid and start time match), a waiter waits without limit and prints a progress line every 30 seconds. Only when the holder cannot be verified and the lock is still held does it stop, after 5 minutes of monotonic time, with "timed out waiting for the lock held by pid N (started T); nothing changed" and no diagnosis. Without this limit that case would hang. [006/9~A7-9-v4-Locks#15, 006/9~A7-9-v4-Locks#16, 006/9~A7-9-v4-Locks#17, 006/9~A7-9-v4-Locks#18]
 
 ## 14. The desktop app in the release
 
@@ -547,11 +547,11 @@ What the app is and how it pairs are in "The app's boundary, key and grants". Th
 
 ### Building it
 
-**INST-69a. Built only in the release.** The release workflow builds `Delphi.app` for its two macOS targets. Neither pull request CI nor the dev channel builds it; the operator said "only on release". Linux archives are unchanged, and no Linux app has been made. [122/1#3, 122/1.1#2, 122/1.1#4, 122/2#2, 122/2#10]
+**INST-132. Built only in the release.** The release workflow builds `Delphi.app` for its two macOS targets. Neither pull request CI nor the dev channel builds it; the operator said "only on release". Linux archives are unchanged, and no Linux app has been made. [122/1#3, 122/1.1#2, 122/1.1#4, 122/2#2, 122/2#10]
 
-**INST-69b. One archive.** The app travels in the same archive as the program, as `delphi-vX-<target>/Delphi.app/`, so exactly the same checks verify it and the program and app never come from different releases. The cost is about 15 MB more per macOS download, which is why a separate asset was not chosen. [122/1.2#2, 122/2#7, 122/5#3]
+**INST-133. One archive.** The app travels in the same archive as the program, as `delphi-vX-<target>/Delphi.app/`, so exactly the same checks verify it and the program and app never come from different releases. The cost is about 15 MB more per macOS download, which is why a separate asset was not chosen. [122/1.2#2, 122/2#7, 122/5#3]
 
-**INST-69c. Build steps**, on the macOS entries of the `build` job in `release.yml`: [122/2#3, 122/2#4, 122/2#5, 122/2#6, 122/2#7]
+**INST-134. Build steps**, on the macOS entries of the `build` job in `release.yml`: [122/2#3, 122/2#4, 122/2#5, 122/2#6, 122/2#7]
 
 1. Set up Node at the version CI's console job pins (the app needs 22.12 or newer).
 2. Run `npm ci --ignore-scripts`, so no install script runs, then `npm run check`.
@@ -559,47 +559,47 @@ What the app is and how it pairs are in "The app's boundary, key and grants". Th
 4. Build with the version stamped in, without editing `tauri.conf.json`: `npx tauri build --target <target> --bundles app --config '{"version":"<version>"}'`. The x86_64 build is cross-built on the arm64 runner.
 5. Package with `COPYFILE_DISABLE=1`, so macOS's `tar` adds no `._` files. Check that the archive holds `Delphi.app/Contents/MacOS/delphi-app` and no symbolic link under `Delphi.app/`.
 
-**INST-69d. The dry run builds it too**, so that a release is never the first build. A change to `.github/**` is a gate path and is its own pull request; see "Merging to main". [122/2#9, 122/2#11, 122/10.6#5]
+**INST-135. The dry run builds it too**, so that a release is never the first build. A change to `.github/**` is a gate path and is its own pull request; see "Merging to main". [122/2#9, 122/2#11, 122/10.6#5]
 
-**INST-69e. The app carries the program.** `Delphi.app/Contents/Resources/delphi` is a copy of the release's program for the same target. It is put in before the ad-hoc seal (`codesign --force --deep --sign -`, then `--verify --strict`), and the workflow checks that its `--version` equals the release's. `delphi update` replaces the whole bundle, so the copy always matches the app. [122/10.1#2, 122/10.1#5]
+**INST-136. The app carries the program.** `Delphi.app/Contents/Resources/delphi` is a copy of the release's program for the same target. It is put in before the ad-hoc seal (`codesign --force --deep --sign -`, then `--verify --strict`), and the workflow checks that its `--version` equals the release's. `delphi update` replaces the whole bundle, so the copy always matches the app. [122/10.1#2, 122/10.1#5]
 
-**INST-69f. When no `delphi` is installed**, the app still is not a dead end. It looks in its own bundle last. Its empty state says "Install the delphi command" and shows `"<path to the bundled delphi>" self-install` with a copy button, to paste in a terminal. The app itself copies nothing and writes nothing outside its own folder. [122/10.1#4, 122/10#2]
+**INST-137. When no `delphi` is installed**, the app still is not a dead end. It looks in its own bundle last. Its empty state says "Install the delphi command" and shows `"<path to the bundled delphi>" self-install` with a copy button, to paste in a terminal. The app itself copies nothing and writes nothing outside its own folder. [122/10.1#4, 122/10#2]
 
 ### Installing and updating it
 
-**INST-70a. Where it goes.** The only paths written are `~/Applications/Delphi.app` and `~/Applications/.delphi-app.prev`, in the operator's own home, never a path the archive names. The files carry no group or other write bit, because `delphi app` requires an executable that only the operator or root can change. If the app is absent, install and update add it. [122/1#4, 122/1#5, 122/4#4, 122/5#4]
+**INST-138. Where it goes.** The only paths written are `~/Applications/Delphi.app` and `~/Applications/.delphi-app.prev`, in the operator's own home, never a path the archive names. The files carry no group or other write bit, because `delphi app` requires an executable that only the operator or root can change. If the app is absent, install and update add it. [122/1#4, 122/1#5, 122/4#4, 122/5#4]
 
-**INST-70b. The installer checks the bundle.** If the archive has the app, `install.sh` extracts it alone into its temporary folder. It refuses the app when anything under it is a symbolic link or is neither a regular file nor a folder, or when the inner executable is not a regular, runnable file. The program is already installed by then, and the installer says so. An older release has no app, and nothing more happens. [122/3#2, 122/3#3, 122/3#4]
+**INST-139. The installer checks the bundle.** If the archive has the app, `install.sh` extracts it alone into its temporary folder. It refuses the app when anything under it is a symbolic link or is neither a regular file nor a folder, or when the inner executable is not a regular, runnable file. The program is already installed by then, and the installer says so. An older release has no app, and nothing more happens. [122/3#2, 122/3#3, 122/3#4]
 
-**INST-70c. The updater checks the bundle.** `delphi update` reads only entries under `<top>/Delphi.app/`: regular files or folders, with paths made only of plain names, each file within the per-file limit, at most 2,000 entries, and holding `Contents/MacOS/delphi-app`. A link, a device or any other entry type refuses the whole update before anything changes. [122/4#2, 122/4#3]
+**INST-140. The updater checks the bundle.** `delphi update` reads only entries under `<top>/Delphi.app/`: regular files or folders, with paths made only of plain names, each file within the per-file limit, at most 2,000 entries, and holding `Contents/MacOS/delphi-app`. A link, a device or any other entry type refuses the whole update before anything changes. [122/4#2, 122/4#3]
 
-**INST-70d. Placing it.** The bundle is first written whole under a temporary name in `~/Applications`, on the same volume so that the moves are renames. Folders and executable files are 0755, other files 0644. It is written and checked before the program and console are replaced, so a failure there leaves all three as they were. The swap then follows INST-64c. The kept copy's name has no `.app`, so macOS does not take it for an application. A running app keeps running, and its next start uses the new build. [122/4#5, 122/3#5]
+**INST-141. Placing it.** The bundle is first written whole under a temporary name in `~/Applications`, on the same volume so that the moves are renames. Folders and executable files are 0755, other files 0644. It is written and checked before the program and console are replaced, so a failure there leaves all three as they were. The swap then follows INST-102. The kept copy's name has no `.app`, so macOS does not take it for an application. A running app keeps running, and its next start uses the new build. [122/4#5, 122/3#5]
 
-**INST-70e. What is left alone.** Anything at `~/Applications/Delphi.app` that is not a real folder, such as Homebrew's link, is left as it is with a line saying so; the program and console are still updated. A release without the app leaves an installed app alone. [122/3#5, 122/4#4, 122/4#7]
+**INST-142. What is left alone.** Anything at `~/Applications/Delphi.app` that is not a real folder, such as Homebrew's link, is left as it is with a line saying so; the program and console are still updated. A release without the app leaves an installed app alone. [122/3#5, 122/4#4, 122/4#7]
 
-**INST-70f. Rollback** puts `.delphi-app.prev` back when it exists, with the program and console. [122/4#6]
+**INST-143. Rollback** puts `.delphi-app.prev` back when it exists, with the program and console. [122/4#6]
 
-**INST-70g. Nothing starts the app.** Installing or updating never starts, pairs or grants it anything. `delphi app` at a terminal remains the only start. [122/3#8, 122/5#2, 122/1.1#6]
+**INST-144. Nothing starts the app.** Installing or updating never starts, pairs or grants it anything. `delphi app` at a terminal remains the only start. [122/3#8, 122/5#2, 122/1.1#6]
 
-**INST-70h. Two copies.** If `/Applications/Delphi.app` also exists, install and update say that `delphi app` starts that one first, and how to remove it or set `DELPHI_APP`. [122/3#7, 122/4#8]
+**INST-145. Two copies.** If `/Applications/Delphi.app` also exists, install and update say that `delphi app` starts that one first, and how to remove it or set `DELPHI_APP`. [122/3#7, 122/4#8]
 
-**INST-70i. The app's key** is kept in a file, so an updated build reads the key the previous build stored and no keychain prompt follows. [122/5#6]
+**INST-146. The app's key** is kept in a file, so an updated build reads the key the previous build stored and no keychain prompt follows. [122/5#6]
 
-**INST-71a. Skipping the app.** `--no-app` on the installer, or `DELPHI_NO_APP=1` for the installer or the updater, skips it once. [122/3#6, 122/4#4]
+**INST-147. Skipping the app.** `--no-app` on the installer, or `DELPHI_NO_APP=1` for the installer or the updater, skips it once. [122/3#6, 122/4#4]
 
-**INST-71b. A lasting opt-out.** `delphi app opt-out` writes `<home>/app/opt-out`, an empty file of mode 0600; `delphi app opt-in` removes it. While it exists, `install.sh` and `delphi update` leave the app alone and say so in one line. An installed app is not removed. [122/10.3#2]
+**INST-148. A lasting opt-out.** `delphi app opt-out` writes `<home>/app/opt-out`, an empty file of mode 0600; `delphi app opt-in` removes it. While it exists, `install.sh` and `delphi update` leave the app alone and say so in one line. An installed app is not removed. [122/10.3#2]
 
 ### Homebrew, Apple signing and the disk image
 
-**INST-72a. Homebrew.** On macOS the formula installs `Delphi.app` into its prefix when the archive has one. Its caveats give the line that links it where `delphi app` looks: `ln -sfn #{opt_prefix}/Delphi.app ~/Applications/Delphi.app`. That link follows `brew upgrade`. There is no cask. [122/2#8, 122/1.1#5]
+**INST-149. Homebrew.** On macOS the formula installs `Delphi.app` into its prefix when the archive has one. Its caveats give the line that links it where `delphi app` looks: `ln -sfn #{opt_prefix}/Delphi.app ~/Applications/Delphi.app`. That link follows `brew upgrade`. There is no cask. [122/2#8, 122/1.1#5]
 
-**INST-72b. No Apple signing.** There is no Apple Developer ID, so the app has only its ad-hoc signature and is not notarized. Do not plan on that approach. The one-line installer is the smooth path, because files written by `curl` and by `delphi` carry no quarantine flag. A browser download does, and macOS stops it the first time. [122/1.1#3, 122/5#5, 122/10#2, 122/10.2#3]
+**INST-150. No Apple signing.** There is no Apple Developer ID, so the app has only its ad-hoc signature and is not notarized. Do not plan on that approach. The one-line installer is the smooth path, because files written by `curl` and by `delphi` carry no quarantine flag. A browser download does, and macOS stops it the first time. [122/1.1#3, 122/5#5, 122/10#2, 122/10.2#3]
 
-**INST-104. The disk image is a fallback.** Each macOS target also publishes `Delphi-vX-<target>.dmg` with its own `.sha256` and the same attestation. It holds `Delphi.app`, a link `Applications` to `/Applications`, and `READ ME FIRST.txt`. The read-me and the guide say that macOS asks for Open Anyway in System Settings (Privacy & Security), and give the line that removes the flag: `xattr -dr com.apple.quarantine /Applications/Delphi.app`. The guide puts the one-line installer first. `install.sh` and `delphi update` never read the image. [122/10.2#2, 122/10.2#3, 122/10.2#4]
+**INST-151. The disk image is a fallback.** Each macOS target also publishes `Delphi-vX-<target>.dmg` with its own `.sha256` and the same attestation. It holds `Delphi.app`, a link `Applications` to `/Applications`, and `READ ME FIRST.txt`. The read-me and the guide say that macOS asks for Open Anyway in System Settings (Privacy & Security), and give the line that removes the flag: `xattr -dr com.apple.quarantine /Applications/Delphi.app`. The guide puts the one-line installer first. `install.sh` and `delphi update` never read the image. [122/10.2#2, 122/10.2#3, 122/10.2#4]
 
 ## 15. Setting up a workspace
 
-**INST-73a. Bare `delphi` is the one command.** `delphi chat` is its explicit alias. It runs a preflight, then opens the desktop app when the app is installed, a display is there and this is a terminal, and otherwise `delphi chat`. See "First run, setup and capabilities" and "delphi chat and retiring the console". The preflight, in order: [006/3.5#3, review:g8-c59]
+**INST-152. Bare `delphi` is the one command.** `delphi chat` is its explicit alias. It runs a preflight, then opens the desktop app when the app is installed, a display is there and this is a terminal, and otherwise `delphi chat`. See "First run, setup and capabilities" and "delphi chat and retiring the console". The preflight, in order: [006/3.5#3, review:g8-c59]
 
 1. Resolve the workspace (INST-20).
 2. If none registers the project, use the `default` workspace, creating it if needed, and print one line with the exact command that registers this folder. It never asks, and it writes nothing into the project. [review:g8-d44]
@@ -608,23 +608,23 @@ What the app is and how it pairs are in "The app's boundary, key and grants". Th
 
 A workspace made for a project takes the project directory's name, with `-2`, `-3` and so on if it is taken.
 
-**INST-73b. A healthy install pays no cost.** The doctor result is remembered per workspace and release in `local/onboarded`. A new release or a changed settings file clears it, and it is never written while any check fails. It covers nothing else; see "First run, setup and capabilities". [006/3.5#7, review:g8-c60]
+**INST-153. A healthy install pays no cost.** The doctor result is remembered per workspace and release in `local/onboarded`. A new release or a changed settings file clears it, and it is never written while any check fails. It covers nothing else; see "First run, setup and capabilities". [006/3.5#7, review:g8-c60]
 
-**INST-73c. Without a terminal**, with `--no-onboard`, or with `DELPHI_NO_ONBOARD`, the workspace is still created but nothing is asked. The scripted forms are `init --non-interactive` and `setup --yes`. [006/3.5#6]
+**INST-154. Without a terminal**, with `--no-onboard`, or with `DELPHI_NO_ONBOARD`, the workspace is still created but nothing is asked. The scripted forms are `init --non-interactive` and `setup --yes`. [006/3.5#6]
 
-**INST-74a. `delphi init [--non-interactive] [--workspace <name>] [--project <path>]`** creates the workspace home, seeds it from the program and registers one or more projects by path. It writes nothing into any project and needs no network. [006/2.2#9, 006/2.2#10]
+**INST-155. `delphi init [--non-interactive] [--workspace <name>] [--project <path>]`** creates the workspace home, seeds it from the program and registers one or more projects by path. It writes nothing into any project and needs no network. [006/2.2#9, 006/2.2#10]
 
-**INST-74b. First ratification.** `init` writes `base/` and `base/manifest.lock` from the release, and `local/ratified.lock` and `local/ratified/` from `core-manifest.json`. Installing the release is what ratifies these files. From then on, anything that differs from those hashes needs ratification. [006/2.2#12, 006/2.1#2]
+**INST-156. First ratification.** `init` writes `base/` and `base/manifest.lock` from the release, and `local/ratified.lock` and `local/ratified/` from `core-manifest.json`. Installing the release is what ratifies these files. From then on, anything that differs from those hashes needs ratification. [006/2.2#12, 006/2.1#2]
 
-**INST-74c. Theme and model access.** `init` offers the built-in theme packs (Greek by default) and records the choice in `config.toml` `[theme]`. It configures endpoints and credential sources, which can also be done later with `delphi endpoints add` and `delphi auth login`. `--non-interactive` skips model access, and `doctor` then reports `warn: no endpoints configured`. See "Access, credentials and the tool bridge". [006/2.2#13, 006/2.2#14]
+**INST-157. Theme and model access.** `init` offers the built-in theme packs (Greek by default) and records the choice in `config.toml` `[theme]`. It configures endpoints and credential sources, which can also be done later with `delphi endpoints add` and `delphi auth login`. `--non-interactive` skips model access, and `doctor` then reports `warn: no endpoints configured`. See "Access, credentials and the tool bridge". [006/2.2#13, 006/2.2#14]
 
-**INST-74d. Federation identity** (deferred). `init` does not make an Ed25519 identity key pair. [006/2.2#15, 006/1.1#7]
+**INST-158. Federation identity** (deferred). `init` does not make an Ed25519 identity key pair. [006/2.2#15, 006/1.1#7]
 
 ## 16. `delphi doctor`
 
-**INST-75a. Fast, read-only and offline.** Each check reports `ok`, `warn` or `fail`; only `fail` makes the exit code `1`. A check that depends on something not present yet, such as a daemon or `state.db`, reports `skipped`. Plain `delphi doctor` probes no endpoint: it reads the stored probe results. `delphi endpoints test --probe`, or a fix the operator accepts, runs the probes. [006/5#2, 006/3.5#8, review:g8-f35]
+**INST-159. Fast, read-only and offline.** Each check reports `ok`, `warn` or `fail`; only `fail` makes the exit code `1`. A check that depends on something not present yet, such as a daemon or `state.db`, reports `skipped`. Plain `delphi doctor` probes no endpoint: it reads the stored probe results. `delphi endpoints test --probe`, or a fix the operator accepts, runs the probes. [006/5#2, 006/3.5#8, review:g8-f35]
 
-**INST-75b. The checks.** [006/5#4, 006/5#5, 006/5#6, 006/5#7, 006/5#8, 006/5#9, 006/5#10, 006/5#11, 006/3.4#3, 122/10.4#2]
+**INST-160. The checks.** [006/5#4, 006/5#5, 006/5#6, 006/5#7, 006/5#8, 006/5#9, 006/5#10, 006/5#11, 006/3.4#3, 122/10.4#2]
 
 | Check | What it looks at |
 | :-- | :-- |
@@ -638,49 +638,49 @@ A workspace made for a project takes the project directory's name, with `-2`, `-
 | 8. Hygiene | Orphaned worktree locks and stale `.git/worktrees/` entries, `0600` socket permissions, the clean-repo rule for every project, and live files against `ratified.lock`. Drift is reported as a pending proposal, not silently loaded. |
 | `app` (macOS only) | Warnings only, never a failure: the app's path and whether it is a real folder, its version against the program's, a quarantine flag, an app in both places, the opt-out, and whether the program the app would find is the running one. No app and no opt-out is "not installed (optional)". The quarantine flag is read with `getxattr`; no process is started. |
 
-**INST-75c. `delphi doctor --fix`** works at a terminal only; without one it refuses with exit `2`. It prints the report, lists the safe fixes and asks once for all of them, then reports again (decided, not built: today it asks before each fix). The reason is that a repeated question protects nothing. Ratification, sign-in, stored credentials and spending are not safe fixes in this sense: each keeps its own question. The remedies are: run the guided setup (no endpoints), sign in to Claude Code (installed but signed out), probe the endpoints (no results, or stale ones), and review a changed endpoint or access block with its diff. The last is Red tier, is never the default, and `--yes` does not imply it. [006/3.5#8, 006/6#13, review:g8-d14]
+**INST-161. `delphi doctor --fix`** works at a terminal only; without one it refuses with exit `2`. It prints the report, lists the safe fixes and asks once for all of them, then reports again (decided, not built: today it asks before each fix). The reason is that a repeated question protects nothing. Ratification, sign-in, stored credentials and spending are not safe fixes in this sense: each keeps its own question. The remedies are: run the guided setup (no endpoints), sign in to Claude Code (installed but signed out), probe the endpoints (no results, or stale ones), and review a changed endpoint or access block with its diff. The last is Red tier, is never the default, and `--yes` does not imply it. [006/3.5#8, 006/6#13, review:g8-d14]
 
-**INST-75d. No bulk ratification.** `--fix` never ratifies files in bulk. Changed or new protected files stay pending and are reviewed one at a time with `/ratify`, and the doctor says so. [006/3.5#8, 006/5#2]
+**INST-162. No bulk ratification.** `--fix` never ratifies files in bulk. Changed or new protected files stay pending and are reviewed one at a time with `/ratify`, and the doctor says so. [006/3.5#8, 006/5#2]
 
-**INST-75e. Linting a source repository.** `delphi lint --repo <path>` runs the file-level checks (schema and canonical roles, and checks 3 to 5) against a repository in the flat layout, such as Delphi's own. CI uses it. [006/5#3]
+**INST-163. Linting a source repository.** `delphi lint --repo <path>` runs the file-level checks (schema and canonical roles, and checks 3 to 5) against a repository in the flat layout, such as Delphi's own. CI uses it. [006/5#3]
 
-**INST-75f. Failed fetches are not lessons.** When the scout cannot fetch a source, that is counted in the weekly digest and is not recorded as a lesson. See "Reaching sources: connectors, triage and failed fetches". [006/0#4, review:g6-d27]
+**INST-164. Failed fetches are not lessons.** When the scout cannot fetch a source, that is counted in the weekly digest and is not recorded as a lesson. See "Reaching sources: connectors, triage and failed fetches". [006/0#4, review:g6-d27]
 
 ## 17. Release notes
 
 These rules were approved in advance on a general instruction. The operator has not read the text. [036/9#2]
 
-**INST-76a. One fragment per user-facing change.** A pull request that changes user-facing behaviour adds `changelog.d/<slug>.md` and does not edit `CHANGELOG.md`. When every pull request edited that one file they conflicted, and GitHub runs no CI on a conflicting pull request, so each conflict cost a hand merge or a refresh and a second CI run. Nothing checks that a fragment is present; that is review's job. [036/9.2#2, 036/9.1#2, 036/9.3#3]
+**INST-165. One fragment per user-facing change.** A pull request that changes user-facing behaviour adds `changelog.d/<slug>.md` and does not edit `CHANGELOG.md`. When every pull request edited that one file they conflicted, and GitHub runs no CI on a conflicting pull request, so each conflict cost a hand merge or a refresh and a second CI run. Nothing checks that a fragment is present; that is review's job. [036/9.2#2, 036/9.1#2, 036/9.3#3]
 
-**INST-76b. Fragment format.** [036/9.2#2, 036/9.3#4]
+**INST-166. Fragment format.** [036/9.2#2, 036/9.3#4]
 
 - The slug uses lowercase letters, digits, `-`, `_` and `.`. Name it after the spec and slice, so that two pull requests rarely pick the same name.
 - The frontmatter is exactly one line: `section: <Added | Changed | Removed | Fixed | Security>`.
 - The body is one or more Markdown list items and its first line starts with `- `. It has no heading, and no relative link, because the text moves to another folder and such a link cannot be right in both places.
 - `changelog.d/README.md` is the one file there that is not a fragment.
 
-**INST-76c. Checking.** `delphi release changelog` prints the next section under `## Unreleased` and changes nothing. `--check` only checks the fragments. `delphi lint --repo` fails a malformed fragment (check `changelog-fragment`), so it fails in the pull request that adds it and not at the release. [036/9.2#4]
+**INST-167. Checking.** `delphi release changelog` prints the next section under `## Unreleased` and changes nothing. `--check` only checks the fragments. `delphi lint --repo` fails a malformed fragment (check `changelog-fragment`), so it fails in the pull request that adds it and not at the release. [036/9.2#4]
 
-**INST-76d. Folding them in.** In the version-bump pull request the release author runs `delphi release changelog --write <version> [--date <YYYY-MM-DD>]`. It builds `## <version> — <date>` with the subsections Added, Changed, Removed, Fixed and Security in that order, each only when it has entries, and entries in file-name order. It puts the section above the newest release in `CHANGELOG.md`, then deletes the fragments it used. The file is written whole and renamed into place before any fragment is deleted. The author then writes the release's summary by hand above the first subsection. [036/9.2#3, 036/9.3#2]
+**INST-168. Folding them in.** In the version-bump pull request the release author runs `delphi release changelog --write <version> [--date <YYYY-MM-DD>]`. It builds `## <version> — <date>` with the subsections Added, Changed, Removed, Fixed and Security in that order, each only when it has entries, and entries in file-name order. It puts the section above the newest release in `CHANGELOG.md`, then deletes the fragments it used. The file is written whole and renamed into place before any fragment is deleted. The author then writes the release's summary by hand above the first subsection. [036/9.2#3, 036/9.3#2]
 
-**INST-76e. When it writes nothing.** It refuses a version `CHANGELOG.md` already has. It writes nothing when any fragment is malformed, and nothing when there are no fragments; that section is then written by hand. [036/9.2#3]
+**INST-169. When it writes nothing.** It refuses a version `CHANGELOG.md` already has. It writes nothing when any fragment is malformed, and nothing when there are no fragments; that section is then written by hand. [036/9.2#3]
 
-**INST-76f. The workflow does not use it.** `release.yml` publishes the notes GitHub generates and never reads `CHANGELOG.md`. The repository keeps its own changelog because it carries per-spec summaries and stated limits that generated notes lose. Making the workflow refuse a tag while fragments remain would be a gate change for the operator. [036/9.3#2, 036/9.4#3]
+**INST-170. The workflow does not use it.** `release.yml` publishes the notes GitHub generates and never reads `CHANGELOG.md`. The repository keeps its own changelog because it carries per-spec summaries and stated limits that generated notes lose. Making the workflow refuse a tag while fragments remain would be a gate change for the operator. [036/9.3#2, 036/9.4#3]
 
-**INST-107. A release step for flaky tests.** The agent preparing a release runs `dev/flaky_record.py` and gives each test that failed at random in two or more runs an owner. The operator does not have to do it. (decided, not built) [review:g5-d21]
+**INST-171. A release step for flaky tests.** The agent preparing a release runs `dev/flaky_record.py` and gives each test that failed at random in two or more runs an owner. The operator does not have to do it. (decided, not built) [review:g5-d21]
 
 ## 18. Known limits and open questions
 
-**INST-77a. Not built.** [036/7#6, 036/7#7, 076/8#4]
+**INST-172. Not built.** [036/7#6, 036/7#7, 076/8#4]
 
 - Team and local seed files (`REVIEW.md`, `context/*`, `memory/*`) are seeded once and not refreshed by an update. A signed release could refresh the ones the operator has not touched, except `REVIEW.md`, which an update never rewrites (INST-26).
 - A second signer (two of N), and an offline root that signs the list of release keys: the answer to a key stolen before it is revoked.
 - An installer check based on the release signature. It needs an already trusted `delphi`, or a public key the installer carries, so that the download does not vouch for itself.
 
-**INST-77b. Open.** [076/8#2, 122/9#3, 006/9#3]
+**INST-173. Open.** [076/8#2, 122/9#3, 006/9#3]
 
 - Which repository path, personal account or organization, is canonical. A repository has build records only where its plan supports them.
-- How long an update waits for a running task, and the name of the flag that goes ahead at once (INST-58c).
+- How long an update waits for a running task, and the name of the flag that goes ahead at once (INST-74).
 - The app on Linux. When it is built, `delphi-app` would sit beside `delphi`, and `delphi app` would look there.
 - To settle when section 10 is built: whether `verified:` lines can be printed without breaking programs that parse the "Installed" line (the assumption is that they come after it), and whether each host can disable a registration without deleting files.
 
@@ -689,66 +689,66 @@ These rules were approved in advance on a general instruction. The operator has 
 | Check | Proves |
 | :-- | :-- |
 | A simulated major update leaves canary data in `memory/` and `missions/` byte for byte identical. [006/6#2] | INST-10 |
-| (After v1) A local change to `authorized_skills` and an upstream change to another section merge with no conflict markers. [006/6#3] | INST-59a |
-| One corrupted byte in the archive aborts the update before the installed program is touched. [006/6#4] | INST-54, INST-60a |
-| An update with an idle daemon attached stops the old daemon before migration, and the next client reaches the new version. [006/6#6] | INST-58c, INST-59b |
-| With networking off, `delphi init --non-interactive --project <repo>` creates `base/`, `base/manifest.lock`, `team/`, `local/ratified.lock`, `local/ratified/` and `config.toml`; `doctor` exits `0`; the project has no new, modified or untracked file. [006/6#7] | INST-2, INST-74a, INST-74b, INST-75a |
-| Unratified edits to `team/REVIEW.md` and `core/agents/builder/AGENT.md` show as pending, and the daemon keeps loading the ratified copies. [006/6#8] | INST-24, INST-75b |
-| `delphi lint --repo .` exits `0` on the Delphi repository. [006/6#9] | INST-75e |
+| (After v1) A local change to `authorized_skills` and an upstream change to another section merge with no conflict markers. [006/6#3] | INST-76 |
+| One corrupted byte in the archive aborts the update before the installed program is touched. [006/6#4] | INST-54, INST-79 |
+| An update with an idle daemon attached stops the old daemon before migration, and the next client reaches the new version. [006/6#6] | INST-74, INST-77 |
+| With networking off, `delphi init --non-interactive --project <repo>` creates `base/`, `base/manifest.lock`, `team/`, `local/ratified.lock`, `local/ratified/` and `config.toml`; `doctor` exits `0`; the project has no new, modified or untracked file. [006/6#7] | INST-2, INST-155, INST-156, INST-159 |
+| Unratified edits to `team/REVIEW.md` and `core/agents/builder/AGENT.md` show as pending, and the daemon keeps loading the ratified copies. [006/6#8] | INST-24, INST-160 |
+| `delphi lint --repo .` exits `0` on the Delphi repository. [006/6#9] | INST-163 |
 | Two workspaces on one project: `delphi` asks for `--workspace`. One: it attaches. None: it uses `default`. [006/6#10, review:g8-d44] | INST-20 |
 | Delphi's own repository passes check 8 as a project; adding `.delphi/` makes the check `fail`. [006/6#11] | INST-17 |
-| In a fresh home, bare `delphi` creates `default`, in a repository or outside one. In an unregistered folder it asks nothing, prints one line with the command that registers the folder, and adds no file there. `--workspace <missing>` exits `2` and creates nothing. [006/6#12] | INST-21, INST-23, INST-73a |
-| Doctor remedies come from findings; the safe ones are listed and asked about in one question, and ratification, sign-in, credentials and spending each keep their own; the access-block review is left out when setup is offered; changed protected files give only the `/ratify` hint; without a terminal `--fix` exits `2`. [006/6#13] | INST-75c, INST-75d |
+| In a fresh home, bare `delphi` creates `default`, in a repository or outside one. In an unregistered folder it asks nothing, prints one line with the command that registers the folder, and adds no file there. `--workspace <missing>` exits `2` and creates nothing. [006/6#12] | INST-21, INST-23, INST-152 |
+| Doctor remedies come from findings; the safe ones are listed and asked about in one question, and ratification, sign-in, credentials and spending each keep their own; the access-block review is left out when setup is offered; changed protected files give only the `/ratify` hint; without a terminal `--fix` exits `2`. [006/6#13] | INST-161, INST-162 |
 | An update installs the console beside the program and keeps `delphi-ui.prev`; `--rollback` restores both; a release without it leaves the installed one. [006/6#14] | INST-5 |
 | `--dev` installs the build whose name matches its version, keeps `.prev`, and does nothing when it is already installed. It refuses a `dev` release with no build for this machine or a non-dev version, and errors with `--version`. The stable channel skips prereleases. The stamped version builds with `cargo build --locked`, also for a commit starting with `0`. [006/6#15] | INST-49, INST-50 |
 | An update ratifies the shipped `GOVERNANCE.md`. `--review`, `--check`, a customized `core/` file and an operator's `team/` file ratify nothing. `--rollback` ratifies the restored release. [006/6#16] | INST-26, INST-27, INST-28, INST-30, INST-31 |
 | The signer and the program agree on the files. With a signed status an interactive start-time refresh ratifies release files once, leaves customized and operator-written files pending, and does nothing when unsigned, invalid or opted out. Changing one shipped file makes `delphi release` say invalid and `delphi update` refuse. [036/6#4] | INST-29, INST-33, INST-37 |
-| Without a token a 404 gives the hint; the token goes only to GitHub's API and is dropped on a cross-host redirect; the asset API path is used; the repository names agree; a failed attestation does not fall through. [076/7#4] | INST-53, INST-54, INST-55c, INST-55d, INST-55e |
-| One table-driven test per cell of the exit table. After the rename, neither command exits 1. The uncatchable-kill row checks the next run's message. [006/9~A7-3-v4-Exit-matrix-th#19, 006/9~A7-11-v2-Acceptance-cr#3] | INST-60b, INST-60c |
-| A failure before the rename, or of the rename itself, leaves program, console and app byte-identical and removes the run's temporary files, or names one it cannot remove. [006/9~A7-11-v2-Acceptance-cr#4] | INST-60a |
-| A crash at any point leaves the old program or the new one, never a mix. The next run decides by identity, and a crash after the rename is not undone. A backup whose hash does not match is never promoted. [006/9~A7-11-v2-Acceptance-cr#5, 006/9~A7-11-v2-Acceptance-cr#6, 006/9~A7-5-v4-Commit-protoco#70] | INST-62e, INST-64d, INST-65a |
-| A test-only hook, `DELPHI_TEST_CRASH_AT=<point>`, stops the process at each named point of sections 10 and 12, before, between and after every rename and fsync and inside recovery. A normal run follows and the state is asserted. [006/9~A7-12-v2-Tests#2, 006/9~A7-5-v4-Commit-protoco#64, 006/9~A7-5-v4-Commit-protoco#69] | INST-65a, INST-67h |
-| `install.sh` given a program with the wrong version exits 1 and installs nothing; upgrading from another version keeps `delphi.prev`. [006/9~A7-11-v2-Acceptance-cr#7, 006/9~A7-12-v2-Tests#7] | INST-56f |
-| `SIGINT` and `SIGTERM` exit 130 and 143: before the commit nothing changed, after it `committed-incomplete` is printed. After `SIGKILL` the next run prints the state. [006/9~A7-11-v2-Acceptance-cr#8] | INST-56g, INST-60b, INST-60d |
-| A recorder shows the call order write, file `fsync`, rename, directory `fsync` for the program, console, app, journal and workspace pointer. This proves order, not durability on hardware. [006/9~A7-11-v2-Acceptance-cr#9, 006/9~A7-12-v2-Tests#3] | INST-62a, INST-62d, INST-67a |
-| The new program runs with the old console. [006/9~A7-5-v4-Commit-protoco#68] | INST-62b |
-| A digest mismatch before unpacking writes no journal; a resume reads completed checks from the journal; one under different expectations is unchecked and says so. [006/9~A7-5-v4-Commit-protoco#75] | INST-62c |
-| `--review` ratifies nothing, and a resume from another call does not ratify what the journal marked `--review`. [006/9~A7-5-v4-Commit-protoco#57, 006/9~A7-5-v4-Commit-protoco#58] | INST-30, INST-65b |
-| A schema newer than the program is refused for update and for rollback. [006/9~A7-5-v4-Commit-protoco#59] | INST-62b, INST-65g |
-| A failed follow-up, retried, ends in a receipt. A failed restore is reported as a state, never as "no change". [006/9~A7-5-v4-Commit-protoco#65, 006/9~A7-5-v4-Commit-protoco#56] | INST-61b, INST-64a, INST-64d |
-| A rollback killed halfway resumes; one accepts a journal with one follow-up applied and one failed; one is refused when a file changed. [006/9~A7-5-v4-Commit-protoco#60, 006/9~A7-5-v4-Commit-protoco#61, 006/9~A7-5-v4-Commit-protoco#66] | INST-65f, INST-65g |
-| An app swap killed between its renames is completed or restored. [006/9~A7-5-v4-Commit-protoco#67] | INST-64c |
-| A `refresh-only` run with a failing app swap exits per the table and keeps the earlier receipt, `delphi.prev` and rollback target. A skip creates no journal. A pending journal with `--only-newer` is resumed. [006/9~A7-5-v4-Commit-protoco#71] | INST-63a, INST-63b, INST-63c |
-| After a `replace` and then a `refresh-only`, complete or interrupted at each rename, `--rollback` returns program, console and app to the versions before the `replace`; the kept names are byte-identical throughout; an asset matching no recorded identity is refused. [006/9~A7-5-v4-Commit-protoco#63, 006/9~A7-5-v4-Commit-protoco#72, 006/9~A7-5-v4-Commit-protoco#73, 006/9~A7-5-v4-Commit-protoco#76] | INST-65d, INST-65e, INST-65g |
-| A crash after `refresh-receipt.json` is published completes without restoring and leaves `install-receipt.json` unchanged. A crash before cleanup leaves undo storage that the next run removes. [006/9~A7-5-v4-Commit-protoco#62, 006/9~A7-5-v4-Commit-protoco#74] | INST-63c, INST-63d, INST-65d |
-| A link to a Delphi-installed file updates with no step. Any other link is updated after one line that names the real file. A Homebrew program is left unchanged and the `brew upgrade` command is printed. A target changed outside Delphi, a replaced parent directory and a swap during the rename are refused. [006/9~A7-7-v4-Symlink-and-ma#17, 006/9~A7-7-v4-Symlink-and-ma#18, 006/9~A7-7-v4-Symlink-and-ma#20, 006/9~A7-7-v4-Symlink-and-ma#21, 006/9~A7-7-v4-Symlink-and-ma#22, 006/9~A7-12-v2-Tests#6] | INST-66a to INST-66e |
-| Through a link, two upgrades in a row work, as do a retry or rollback after a failed follow-up and an upgrade after a rollback. A crash at any point leaves a state the next run accepts as Delphi's own. [006/9~A7-7-v4-Symlink-and-ma#19, 006/9~A7-11-v2-Acceptance-cr#10, 006/9~A7-11-v2-Acceptance-cr#31] | INST-66c, INST-66e |
-| Interrupting a refresh during the build, after the manifest, before or at the pointer rename, after each projection write, during backup promotion, at each abort step, before the sweep or during recovery is followed by a normal run that ends consistent, with a usable previous generation. A reader loop verifies every snapshot it opens. [006/9~A7-11-v2-Acceptance-cr#11, 006/9~A7-11-v2-Acceptance-cr#12, 006/9~A7-11-v2-Acceptance-cr#13, 006/9~A7-11-v2-Acceptance-cr#14, 006/9~A7-11-v2-Acceptance-cr#15, 006/9~A7-11-v2-Acceptance-cr#16, 006/9~A7-11-v2-Acceptance-cr#17, 006/9~A7-11-v2-Acceptance-cr#18, 006/9~A7-11-v2-Acceptance-cr#19, 006/9~A7-11-v2-Acceptance-cr#20, 006/9~A7-8-v4-Workspace-refr#28, 006/9~A7-8-v4-Workspace-refr#30] | INST-67a, INST-67b, INST-67g, INST-67h |
-| An abort after the switch restores the previous pointer. A pinned generation survives the sweep. The race between reader and sweeper is run in a loop. [006/9~A7-8-v4-Workspace-refr#32, 006/9~A7-8-v4-Workspace-refr#33, 006/9~A7-8-v4-Workspace-refr#34] | INST-67b, INST-67c, INST-67g |
-| An operator save before the rename-aside, between it and the placement, or through a file held open is never lost, for a write and for a removal. An edited file is kept. [006/9~A7-8-v4-Workspace-refr#31, 006/9~A7-8-v4-Workspace-refr#37, 006/9~A7-8-v4-Workspace-refr#38, 006/9~A7-8-v4-Workspace-refr#39, 006/9~A7-12-v2-Tests#9] | INST-67d, INST-67e |
-| An aside copy equal to X stays without proven exclusion, and `doctor` never calls it "safe to remove"; it is removed only while exclusion is held through the unlink. [006/9~A7-8-v4-Workspace-refr#40, 006/9~A7-8-v4-Workspace-refr#41, 006/9~A7-8-v4-Workspace-refr#42] | INST-67f |
-| Two updates of one program from different homes serialize, and so do two app updaters. A shell install racing a daemon update writes nothing itself. `--only-newer` is rechecked under the lock. [006/9~A7-9-v4-Locks#20, 006/9~A7-9-v4-Locks#21, 006/9~A7-9-v4-Locks#22, 006/9~A7-11-v2-Acceptance-cr#22, 006/9~A7-11-v2-Acceptance-cr#23, 006/9~A7-11-v2-Acceptance-cr#24] | INST-56f, INST-68a, INST-68e |
-| With a fake clock, a waiter on a verified live holder waits past 5 minutes; an unverifiable holder times out with the fixed message. No path removes a lock file. [006/9~A7-9-v4-Locks#24, 006/9~A7-9-v4-Locks#25, 006/9~A7-9-v4-Locks#26, 006/9~A7-11-v2-Acceptance-cr#25, 006/9~A7-11-v2-Acceptance-cr#26, 006/9~A7-12-v2-Tests#4] | INST-68a, INST-68f |
-| `update --workspaces-only` completes as a child while the parent holds the destinations, and run at top level takes its own locks in order. Taking a held lock again fails. A program replaced while the child starts is refused by `--expect-release`. The plugin step runs correctly while another process holds `connections` or refreshes the home. [006/9~A7-9-v4-Locks#23, 006/9~A7-9-v4-Locks#27, 006/9~A7-9-v4-Locks#28, 006/9~A7-9-v4-Locks#30, 006/9~A7-11-v2-Acceptance-cr#27, 006/9~A7-11-v2-Acceptance-cr#32, 006/9~A7-12-v2-Tests#10] | INST-68b, INST-68c, INST-68d |
-| Every failure the process survives and can write out prints the three-part contract. `SIGKILL`, power loss and a closed stderr are excluded. [006/9~A7-11-v2-Acceptance-cr#28] | INST-61b |
-| An interactive operator meets no new prompt, flag or required command. A lock wait shows progress. [006/9~A7-11-v2-Acceptance-cr#29] | INST-61c, INST-68f |
-| Old daemon with new program, new with old and new with new, each with exits 0, 1, 3 and 4, with and without a readable `Installed` line and `--status-exit`: the approved version is verified exactly, and a skip is never read as 4. [006/9~A7-11-v2-Acceptance-cr#30, 006/9~A7-12-v2-Tests#5] | INST-60b, INST-60e |
-| Each macOS archive holds an app that runs on that architecture, with the release's version in `Info.plist`; Linux archives are unchanged; `ci.yml` and `dev.yml` build no app. A dry run of the workflow is unpacked and the app started once on arm64. [122/6#2, 122/6#3, 122/7#2] | INST-69a, INST-69c, INST-69d |
-| `install.sh` leaves `~/Applications/Delphi.app`, `delphi app` finds it, and `--no-app` leaves none. It is run against a local mirror (`DELPHI_API`, `DELPHI_DOWNLOAD`, `DELPHI_INSECURE_TEST=1`). [122/6#4, 122/7#3] | INST-70a, INST-71a |
-| `delphi update` replaces the app, keeps `.delphi-app.prev`, and `--rollback` restores it. An archive with a link, a `..` path or an odd entry changes nothing. One without the app, or `DELPHI_NO_APP=1`, leaves the installed app. [122/6#5] | INST-70c, INST-70e, INST-70f, INST-71a |
-| A failure while writing the app leaves program, console and app as they were. [122/6#6] | INST-70d |
-| The bundled program's `--version` equals the release's, and `codesign --verify --strict` passes. [122/10.5#2] | INST-69e |
-| Each macOS target has a `.dmg` with checksum and attestation; mounted, it shows the app, the link and the read-me; the installer and updater do not use it. [122/10.5#3] | INST-104 |
-| `self-install` installs atomically, refuses a link or a file that is not a `delphi`, works in an attended agent session, and is refused to an unattended agent. [122/10.5#4, review:g8-d15] | INST-57a, INST-57b |
-| With the opt-out present, install and update leave the app and say why; `opt-in` undoes it. [122/10.5#5] | INST-71b |
-| `doctor` on macOS prints the `app` check, never fails on it, and starts no process for the quarantine check. [122/10.5#6] | INST-75b |
-| With no installed `delphi`, the app's empty state names the bundled `self-install` command. [122/10.5#7] | INST-69f |
-| Unit tests cover fragment parsing, section order, folding, and refusing a repeat version or a bad fragment without writing. Lint fails a malformed fragment and passes the README. The repository's own fragments are well formed. [036/9.4#4] | INST-76b, INST-76c, INST-76d, INST-76e |
+| Without a token a 404 gives the hint; the token goes only to GitHub's API and is dropped on a cross-host redirect; the asset API path is used; the repository names agree; a failed attestation does not fall through. [076/7#4] | INST-53, INST-54, INST-57, INST-58, INST-59 |
+| One table-driven test per cell of the exit table. After the rename, neither command exits 1. The uncatchable-kill row checks the next run's message. [006/9~A7-3-v4-Exit-matrix-th#19, 006/9~A7-11-v2-Acceptance-cr#3] | INST-80, INST-81 |
+| A failure before the rename, or of the rename itself, leaves program, console and app byte-identical and removes the run's temporary files, or names one it cannot remove. [006/9~A7-11-v2-Acceptance-cr#4] | INST-79 |
+| A crash at any point leaves the old program or the new one, never a mix. The next run decides by identity, and a crash after the rename is not undone. A backup whose hash does not match is never promoted. [006/9~A7-11-v2-Acceptance-cr#5, 006/9~A7-11-v2-Acceptance-cr#6, 006/9~A7-5-v4-Commit-protoco#70] | INST-95, INST-103, INST-104 |
+| A test-only hook, `DELPHI_TEST_CRASH_AT=<point>`, stops the process at each named point of sections 10 and 12, before, between and after every rename and fsync and inside recovery. A normal run follows and the state is asserted. [006/9~A7-12-v2-Tests#2, 006/9~A7-5-v4-Commit-protoco#64, 006/9~A7-5-v4-Commit-protoco#69] | INST-104, INST-124 |
+| `install.sh` given a program with the wrong version exits 1 and installs nothing; upgrading from another version keeps `delphi.prev`. [006/9~A7-11-v2-Acceptance-cr#7, 006/9~A7-12-v2-Tests#7] | INST-66 |
+| `SIGINT` and `SIGTERM` exit 130 and 143: before the commit nothing changed, after it `committed-incomplete` is printed. After `SIGKILL` the next run prints the state. [006/9~A7-11-v2-Acceptance-cr#8] | INST-67, INST-80, INST-82 |
+| A recorder shows the call order write, file `fsync`, rename, directory `fsync` for the program, console, app, journal and workspace pointer. This proves order, not durability on hardware. [006/9~A7-11-v2-Acceptance-cr#9, 006/9~A7-12-v2-Tests#3] | INST-90, INST-94, INST-117 |
+| The new program runs with the old console. [006/9~A7-5-v4-Commit-protoco#68] | INST-91 |
+| A digest mismatch before unpacking writes no journal; a resume reads completed checks from the journal; one under different expectations is unchecked and says so. [006/9~A7-5-v4-Commit-protoco#75] | INST-92 |
+| `--review` ratifies nothing, and a resume from another call does not ratify what the journal marked `--review`. [006/9~A7-5-v4-Commit-protoco#57, 006/9~A7-5-v4-Commit-protoco#58] | INST-30, INST-105 |
+| A schema newer than the program is refused for update and for rollback. [006/9~A7-5-v4-Commit-protoco#59] | INST-91, INST-110 |
+| A failed follow-up, retried, ends in a receipt. A failed restore is reported as a state, never as "no change". [006/9~A7-5-v4-Commit-protoco#65, 006/9~A7-5-v4-Commit-protoco#56] | INST-86, INST-100, INST-103 |
+| A rollback killed halfway resumes; one accepts a journal with one follow-up applied and one failed; one is refused when a file changed. [006/9~A7-5-v4-Commit-protoco#60, 006/9~A7-5-v4-Commit-protoco#61, 006/9~A7-5-v4-Commit-protoco#66] | INST-109, INST-110 |
+| An app swap killed between its renames is completed or restored. [006/9~A7-5-v4-Commit-protoco#67] | INST-102 |
+| A `refresh-only` run with a failing app swap exits per the table and keeps the earlier receipt, `delphi.prev` and rollback target. A skip creates no journal. A pending journal with `--only-newer` is resumed. [006/9~A7-5-v4-Commit-protoco#71] | INST-96, INST-97, INST-98 |
+| After a `replace` and then a `refresh-only`, complete or interrupted at each rename, `--rollback` returns program, console and app to the versions before the `replace`; the kept names are byte-identical throughout; an asset matching no recorded identity is refused. [006/9~A7-5-v4-Commit-protoco#63, 006/9~A7-5-v4-Commit-protoco#72, 006/9~A7-5-v4-Commit-protoco#73, 006/9~A7-5-v4-Commit-protoco#76] | INST-107, INST-108, INST-110 |
+| A crash after `refresh-receipt.json` is published completes without restoring and leaves `install-receipt.json` unchanged. A crash before cleanup leaves undo storage that the next run removes. [006/9~A7-5-v4-Commit-protoco#62, 006/9~A7-5-v4-Commit-protoco#74] | INST-98, INST-99, INST-107 |
+| A link to a Delphi-installed file updates with no step. Any other link is updated after one line that names the real file. A Homebrew program is left unchanged and the `brew upgrade` command is printed. A target changed outside Delphi, a replaced parent directory and a swap during the rename are refused. [006/9~A7-7-v4-Symlink-and-ma#17, 006/9~A7-7-v4-Symlink-and-ma#18, 006/9~A7-7-v4-Symlink-and-ma#20, 006/9~A7-7-v4-Symlink-and-ma#21, 006/9~A7-7-v4-Symlink-and-ma#22, 006/9~A7-12-v2-Tests#6] | INST-111 to INST-115 |
+| Through a link, two upgrades in a row work, as do a retry or rollback after a failed follow-up and an upgrade after a rollback. A crash at any point leaves a state the next run accepts as Delphi's own. [006/9~A7-7-v4-Symlink-and-ma#19, 006/9~A7-11-v2-Acceptance-cr#10, 006/9~A7-11-v2-Acceptance-cr#31] | INST-113, INST-115 |
+| Interrupting a refresh during the build, after the manifest, before or at the pointer rename, after each projection write, during backup promotion, at each abort step, before the sweep or during recovery is followed by a normal run that ends consistent, with a usable previous generation. A reader loop verifies every snapshot it opens. [006/9~A7-11-v2-Acceptance-cr#11, 006/9~A7-11-v2-Acceptance-cr#12, 006/9~A7-11-v2-Acceptance-cr#13, 006/9~A7-11-v2-Acceptance-cr#14, 006/9~A7-11-v2-Acceptance-cr#15, 006/9~A7-11-v2-Acceptance-cr#16, 006/9~A7-11-v2-Acceptance-cr#17, 006/9~A7-11-v2-Acceptance-cr#18, 006/9~A7-11-v2-Acceptance-cr#19, 006/9~A7-11-v2-Acceptance-cr#20, 006/9~A7-8-v4-Workspace-refr#28, 006/9~A7-8-v4-Workspace-refr#30] | INST-117, INST-118, INST-123, INST-124 |
+| An abort after the switch restores the previous pointer. A pinned generation survives the sweep. The race between reader and sweeper is run in a loop. [006/9~A7-8-v4-Workspace-refr#32, 006/9~A7-8-v4-Workspace-refr#33, 006/9~A7-8-v4-Workspace-refr#34] | INST-118, INST-119, INST-123 |
+| An operator save before the rename-aside, between it and the placement, or through a file held open is never lost, for a write and for a removal. An edited file is kept. [006/9~A7-8-v4-Workspace-refr#31, 006/9~A7-8-v4-Workspace-refr#37, 006/9~A7-8-v4-Workspace-refr#38, 006/9~A7-8-v4-Workspace-refr#39, 006/9~A7-12-v2-Tests#9] | INST-120, INST-121 |
+| An aside copy equal to X stays without proven exclusion, and `doctor` never calls it "safe to remove"; it is removed only while exclusion is held through the unlink. [006/9~A7-8-v4-Workspace-refr#40, 006/9~A7-8-v4-Workspace-refr#41, 006/9~A7-8-v4-Workspace-refr#42] | INST-122 |
+| Two updates of one program from different homes serialize, and so do two app updaters. A shell install racing a daemon update writes nothing itself. `--only-newer` is rechecked under the lock. [006/9~A7-9-v4-Locks#20, 006/9~A7-9-v4-Locks#21, 006/9~A7-9-v4-Locks#22, 006/9~A7-11-v2-Acceptance-cr#22, 006/9~A7-11-v2-Acceptance-cr#23, 006/9~A7-11-v2-Acceptance-cr#24] | INST-66, INST-126, INST-130 |
+| With a fake clock, a waiter on a verified live holder waits past 5 minutes; an unverifiable holder times out with the fixed message. No path removes a lock file. [006/9~A7-9-v4-Locks#24, 006/9~A7-9-v4-Locks#25, 006/9~A7-9-v4-Locks#26, 006/9~A7-11-v2-Acceptance-cr#25, 006/9~A7-11-v2-Acceptance-cr#26, 006/9~A7-12-v2-Tests#4] | INST-126, INST-131 |
+| `update --workspaces-only` completes as a child while the parent holds the destinations, and run at top level takes its own locks in order. Taking a held lock again fails. A program replaced while the child starts is refused by `--expect-release`. The plugin step runs correctly while another process holds `connections` or refreshes the home. [006/9~A7-9-v4-Locks#23, 006/9~A7-9-v4-Locks#27, 006/9~A7-9-v4-Locks#28, 006/9~A7-9-v4-Locks#30, 006/9~A7-11-v2-Acceptance-cr#27, 006/9~A7-11-v2-Acceptance-cr#32, 006/9~A7-12-v2-Tests#10] | INST-127, INST-128, INST-129 |
+| Every failure the process survives and can write out prints the three-part contract. `SIGKILL`, power loss and a closed stderr are excluded. [006/9~A7-11-v2-Acceptance-cr#28] | INST-86 |
+| An interactive operator meets no new prompt, flag or required command. A lock wait shows progress. [006/9~A7-11-v2-Acceptance-cr#29] | INST-87, INST-131 |
+| Old daemon with new program, new with old and new with new, each with exits 0, 1, 3 and 4, with and without a readable `Installed` line and `--status-exit`: the approved version is verified exactly, and a skip is never read as 4. [006/9~A7-11-v2-Acceptance-cr#30, 006/9~A7-12-v2-Tests#5] | INST-80, INST-83 |
+| Each macOS archive holds an app that runs on that architecture, with the release's version in `Info.plist`; Linux archives are unchanged; `ci.yml` and `dev.yml` build no app. A dry run of the workflow is unpacked and the app started once on arm64. [122/6#2, 122/6#3, 122/7#2] | INST-132, INST-134, INST-135 |
+| `install.sh` leaves `~/Applications/Delphi.app`, `delphi app` finds it, and `--no-app` leaves none. It is run against a local mirror (`DELPHI_API`, `DELPHI_DOWNLOAD`, `DELPHI_INSECURE_TEST=1`). [122/6#4, 122/7#3] | INST-138, INST-147 |
+| `delphi update` replaces the app, keeps `.delphi-app.prev`, and `--rollback` restores it. An archive with a link, a `..` path or an odd entry changes nothing. One without the app, or `DELPHI_NO_APP=1`, leaves the installed app. [122/6#5] | INST-140, INST-142, INST-143, INST-147 |
+| A failure while writing the app leaves program, console and app as they were. [122/6#6] | INST-141 |
+| The bundled program's `--version` equals the release's, and `codesign --verify --strict` passes. [122/10.5#2] | INST-136 |
+| Each macOS target has a `.dmg` with checksum and attestation; mounted, it shows the app, the link and the read-me; the installer and updater do not use it. [122/10.5#3] | INST-151 |
+| `self-install` installs atomically, refuses a link or a file that is not a `delphi`, works in an attended agent session, and is refused to an unattended agent. [122/10.5#4, review:g8-d15] | INST-69, INST-70 |
+| With the opt-out present, install and update leave the app and say why; `opt-in` undoes it. [122/10.5#5] | INST-148 |
+| `doctor` on macOS prints the `app` check, never fails on it, and starts no process for the quarantine check. [122/10.5#6] | INST-160 |
+| With no installed `delphi`, the app's empty state names the bundled `self-install` command. [122/10.5#7] | INST-137 |
+| Unit tests cover fragment parsing, section order, folding, and refusing a repeat version or a bad fragment without writing. Lint fails a malformed fragment and passes the README. The repository's own fragments are well formed. [036/9.4#4] | INST-166, INST-167, INST-168, INST-169 |
 | After a signed upgrade, `delphi run` with no terminal ratifies nothing, runs on the approved files and prints the line that names `delphi update`. [review:g8-d02] | INST-29 |
 | An unsigned tagged release is refused; `--allow-unsigned` installs it; a source build and a dev build are not refused. [review:g8-d03] | INST-39 |
 | Naming an older version replaces the program and refreshes the workspace files with no second flag; a lower version nobody named is refused. [review:g8-d14] | INST-32, INST-54 |
-| With a task running, the update prints progress and asks nothing. When the time is up, or the task waits for an answer, the rest is finished, the busy workspace is unchanged and the completing command is printed. The flag goes ahead at once. [review:g8-d30] | INST-58c |
-| On an install made from a fork, a plain update prints the line about the switch, with the rollback command, before it changes anything. [review:g8-d31] | INST-56d |
+| With a task running, the update prints progress and asks nothing. When the time is up, or the task waits for an answer, the rest is finished, the busy workspace is unchanged and the completing command is printed. The flag goes ahead at once. [review:g8-d30] | INST-74 |
+| On an install made from a fork, a plain update prints the line about the switch, with the rollback command, before it changes anything. [review:g8-d31] | INST-64 |
 | `install.sh` never runs the download to ask who made it. [review:g8-c29] | INST-54 |
 | An edited `team/REVIEW.md` is neither ratified nor rewritten by an update. [review:g8-c32] | INST-26 |
-| An update started by the app leaves changed release files pending. [review:g8-c34] | INST-28, INST-65c |
+| An update started by the app leaves changed release files pending. [review:g8-c34] | INST-28, INST-106 |

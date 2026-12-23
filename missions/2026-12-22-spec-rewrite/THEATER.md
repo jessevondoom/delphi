@@ -2278,7 +2278,7 @@ Rule: INST-54
 
 ### T-241. A one-time consent command before a linked or managed target is updated
 
-Rule: INST-66d
+Rule: INST-114
 
 - **Why it may be theater:** The operator typed `delphi update`; it guards against overwriting another tool's file, which is none of the kept boundaries
 - **Boundary considered:** records later trusted: managed-targets.json exists only to serve this gate
@@ -2287,7 +2287,7 @@ Rule: INST-66d
 
 ### T-242. self-install is refused inside an agent seat
 
-Rule: INST-57a
+Rule: INST-69
 
 - **Why it may be theater:** An agent with a shell can copy the file itself, so the refusal does not stop what it claims to, and it blocks an operator who asked an agent to install
 - **Boundary considered:** unattended work
@@ -2296,7 +2296,7 @@ Rule: INST-57a
 
 ### T-243. The update pauses and asks when a task or build is running
 
-Rule: INST-58c
+Rule: INST-74
 
 - **Why it may be theater:** It is a confirmation on a command the operator just typed
 - **Boundary considered:** unattended work: it does protect running work from being cut off

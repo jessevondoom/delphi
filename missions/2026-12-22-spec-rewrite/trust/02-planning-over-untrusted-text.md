@@ -129,8 +129,9 @@ The orchestrator keeps its own chat tools: settings by prompt, timers, system in
 
 **PLAN-26.** Toolless is enforced, not assumed. The reader runs only where a zero-tool mode is deterministic and covered by a canary test. [058/24.8#12, 058/24.8#13]
 
-- **Preferred:** a direct provider API call with no harness, whatever carrier the operator uses for acting roles, when a provider key is configured. [058/24.8#13, 058/24.9#5]
-- **Otherwise:** `claude -p` in an empty temporary folder outside any repository, with no session persistence, no built-in tools, an empty strict MCP configuration, and no hooks or setting sources. [058/24.8#13]
+- **A provider API:** a direct call with no harness, whatever carrier the operator uses for acting roles, when a provider key is configured. [058/24.8#13, 058/24.9#5]
+- **Claude:** `claude -p` in an empty temporary folder outside any repository, with no session persistence, no built-in tools, an empty strict MCP configuration, and no hooks or setting sources. It needs no further operating-system isolation, because hostile text has nothing to act with. An install with only a subscription therefore keeps the reader. [058/24.8#13, review:g1-d10]
+- **Neither comes first by its kind.** For the operator's own chat turn, `auto` may use the subscription to read, and `off` is still obeyed. The order is in "Taint, provenance and launching a turn". [review:g1-d22]
 - **Any other carrier** gains full reading once a canary test proves its zero-tool mode. [058/24.9#5]
 
 **PLAN-27.** On a carrier without a proven zero-tool mode, the turn is not refused. It runs with at-or-above-threshold passages as text and below-threshold matches as pointers, and it dispatches as usual. Only the raw untrusted text is withheld. [058/24.9#4]

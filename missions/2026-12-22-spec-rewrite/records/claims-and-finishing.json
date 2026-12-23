@@ -658,8 +658,22 @@
     "135/22.14"
    ],
    "why": "record"
+  },
+  {
+   "ids": [
+    "135/16.10#15",
+    "135/16.10#7",
+    "135/16.3#2",
+    "135/16.3#3",
+    "135/16.3#4",
+    "135/16.3#5",
+    "135/16.3#6",
+    "135/16.7#9"
+   ],
+   "why": "review: replaced by g5-d18"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

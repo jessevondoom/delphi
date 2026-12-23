@@ -143,6 +143,8 @@ A label that stays on an email and not on the claim written from it protects not
 
 Each stays at every mark until it is rebuilt, reindexed or relabelled.
 
+One exception holds for a file that a host made. When its only problem is that Delphi does not know what went into it (`inputs_unknown`), the operator's export from the app goes ahead and shows the label `(decided, not built)`. A known private or held source in the file is not covered by this exception. `[review:g8-d08]`
+
 **LABEL-34. Staleness is judged by a fingerprint, not by dates.** Dates would not work, because a source's record is rewritten on every revisit. With each label the daemon stores a fingerprint of exactly the facts that decide it: the item's handling traits, a source's `private` flag, its licence when that is `private`, its `rights`, and a research record's `private` flag. A label is stale when, and only when, that fingerprint no longer matches. A revisit, a new `last_checked`, a new version of the text or a changed citation makes nothing stale. Topic origins (section 8) do not use the fingerprint. `[141/2.1#11, 141/11#26]`
 
 **LABEL-35. `delphi handling relabel` recomputes labels without calling a model.** It recomputes the label of every page from its recorded material, and of every index row. `[141/2.1#11]`
@@ -151,7 +153,7 @@ Each stays at every mark until it is rebuilt, reindexed or relabelled.
 
 No mark filters what a model is given on this install by default. The operator's reasons: use of a model on a corporate machine is governed by an operator acting appropriately, and most of the research was gathered by models in the first place, so withholding it from them protects nothing.
 
-**LABEL-36. Labelled material may enter the prompt of any configured model route,** a Council seat or writer of another model family included. Retrieval, start passages, a writer's brief and a seat's evidence are filtered by no mark. `[141/1#3, 141/1#7, 141/1#8, 141/1.1#2, 141/1.1#5, 141/2.4#16, 141/3#2, 141/8#5]`
+**LABEL-36. Labelled material may enter the prompt of any configured model route,** a Council seat or writer of another model family included. Retrieval, start passages, a writer's brief and a seat's evidence are filtered by no mark. This includes `confidential` items: under the default `all`, they go to every configured model route too. LABEL-28 limits which project a confidential claim appears in, not which model reads it. `[review:g6-c20]` `[141/1#3, 141/1#7, 141/1#8, 141/1.1#2, 141/1.1#5, 141/2.4#16, 141/3#2, 141/8#5]`
 
 **LABEL-37. `[library] private_to_models` can narrow this.** `deny` and `allow` hold back library-private entries only, never entries that carry the `personal`, `internal` or `confidential` mark alone. `[review:g1-f29]` `[141/2.4#16, 141/8#3, 141/1#15, 141/5#19, 141/10.1#8, 121/11#12]`
 
@@ -384,7 +386,7 @@ Labels follow data. The private-read mark follows a task. The four channels that
 - a host-noted entry the daemon holds as private;
 - a project-history record labelled `private`;
 - a handoff note that carries the private-read mark (LABEL-136) `(decided, not built)`; `[review:g1-d15]`
-- research from another project that contains a name on the operator's private list `(decided, not built)`. `[review:g6-d23]`
+- research from another project that contains a name on the operator's private list. It is shown with a private label and not withheld, and the mark means that later outgoing actions are checked. It stays hidden when the operator has set private text to stay away from models or has marked that project private `(decided, not built)`. `[review:g6-d23]`
 
 **LABEL-106. The handling traits do not set it.** Reading a `personal` or `internal` item leaves the mark unset. The `slack`, `email`, `wiki` and `private-doc` kinds do not set it either: marking them would mark nearly every task. `[103/2#6, 103/2#7, 121/11#4, 121/1.1#3]`
 

@@ -605,8 +605,18 @@
     "158/8#6"
    ],
    "why": "record"
+  },
+  {
+   "ids": [
+    "124/14#13",
+    "124/19#2",
+    "124/19#3",
+    "124/19#4"
+   ],
+   "why": "review: replaced by g2-f27 (moved out, NOT YET LANDED: knowledge/01-running-research.md, read in full just now, holds none of METHOD-75, METHOD-76 or METHOD-77 and none of these four clauses. Add all three rules there from agents/02-working-methods.md at commit 3fafc5e5a, section \"When research comes back empty\", or they are lost)"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

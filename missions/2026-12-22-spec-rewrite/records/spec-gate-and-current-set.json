@@ -381,8 +381,20 @@
     "090/8"
    ],
    "why": "history"
+  },
+  {
+   "ids": [
+    "070/10#15",
+    "070/10#18",
+    "070/10#20",
+    "070/10#21",
+    "070/10#53",
+    "070/10#58"
+   ],
+   "why": "review: replaced by g5-d09"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

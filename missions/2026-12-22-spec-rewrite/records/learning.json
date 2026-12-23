@@ -613,8 +613,33 @@
     "129/18"
    ],
    "why": "record"
+  },
+  {
+   "ids": [
+    "031/10#7",
+    "031/3.4#4",
+    "031/6#6",
+    "031/8#4",
+    "031/9#4"
+   ],
+   "why": "review: replaced by g8-d22"
+  },
+  {
+   "ids": [
+    "129/18#11"
+   ],
+   "why": "review: replaced by g8-c08"
+  },
+  {
+   "ids": [
+    "129/18#12",
+    "129/6#14",
+    "129/9#12"
+   ],
+   "why": "review: replaced by g8-f11"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

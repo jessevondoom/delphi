@@ -25,7 +25,7 @@ Terms used throughout:
 | Term | Meaning |
 | :-- | :-- |
 | Grant | A named permission held by the app's key, such as `read`, `private`, `answer`, `review`, `control` or `ratify`. See "The app's boundary, key and grants". |
-| Driver seat | The one client that may start and steer work at a time. |
+| Driver seat | A console-only arrangement that stops two consoles from driving one workspace at once. The app does not use it. |
 | Card | A request for approval made by the daemon. |
 | Red, Amber | The tiers of a card. See "Approval tiers, cards and answers". |
 | Drawn inert | Shown as plain text that can never become a control. |
@@ -180,7 +180,7 @@ Chat is a message thread between the operator and the roles.
 
 ### The composer
 
-**SCREEN-40. Enter sends.** In Chat's composer, Enter with no modifier does what `Send` does, and only when `Send` is enabled, with the same checks for seat, busy state and empty prompt. When `Send` is disabled, Enter does nothing; it does not add a new line. [151/13#4, 151/13#5]
+**SCREEN-40. Enter sends.** In Chat's composer, Enter with no modifier does what `Send` does, and only when `Send` is enabled, with the same checks for the `control` grant, busy state and empty prompt. No driver seat is needed. When `Send` is disabled, Enter does nothing; it does not add a new line. [151/13#4, 151/13#5, 138a/13.2#3]
 
 **SCREEN-41. Shift+Enter adds a new line, and so does Option+Enter.** [151/13#6]
 
@@ -190,20 +190,20 @@ Chat is a message thread between the operator and the roles.
 
 **SCREEN-44. These keys apply to Chat's composer only.** Other text boxes, such as notes, card answers and the Council question, keep their own behaviour. With the `@` list closed, Tab, the arrow keys and Escape pass through to the text box. [151/13#10, 151/13#11]
 
-**SCREEN-45. The composer has a `To` role picker.** There are no `@` pills under it. [151/11.1#3]
+**SCREEN-45. The composer has no `To` field.** The operator names a role by an `@` mention in the text, and the daemon decides who gets the turn ("Driving work from the app", DRIVE-42 to DRIVE-44). There are no `@` pills under the composer. [138a/13.5#2, 138a/13.3#2, 151/11.1#3]
 
-**SCREEN-46. Typing `@` first opens a list of roles.** [151/11.1#4, 151/11.1#5, 151/11.1#8, 151/12.1#2, 151/12.1#6]
+**SCREEN-46. Typing `@` opens a list of roles.** [138a/13.5#2, 138a/13.3#2, 151/11.1#4, 151/11.1#5, 151/12.1#2, 151/12.1#6]
 
-- It opens only when `@` is the first character. An `@` anywhere else stays literal and never changes `To`.
-- It lists every role the operator has not blocked (decided, not built `[review:g2-d01]`). Until that is built, it lists the interactive roles (`interactive_agents` of `session.snapshot`). Each shows the active theme's display name and its role id.
-- It is filtered by the text between the leading `@` and the caret.
+- It opens when `@` stands at the start of the text or after whitespace. An `@` inside a word, as in an email address, stays literal and opens nothing.
+- It lists every role the operator has not blocked (decided, not built `[review:g2-d01]`). Until that is built, it lists the interactive roles (`interactive_agents` of `session.snapshot`). Each shows its badge, the active theme's display name and its role id.
+- It is filtered by the text between that `@` and the caret.
 - Display names come from the `info` the window already reads. The composer makes no read of its own.
 
 **SCREEN-47. Keys in the list:** the arrow keys move, Enter or Tab picks, and Esc closes. Enter picks and does not send. [151/11.1#6, 151/13#7]
 
-**SCREEN-48. Picking a role sets `To`, exactly as the picker does.** It removes the text from `@` to the caret, plus one following space when the caret is at the end of the word. Text after the caret stays, because a pick must never delete what the operator typed there. So "@arch|itect hi" becomes "itect hi", which the operator sees before sending. [151/11.1#7, 151/12.1#3]
+**SCREEN-48. Picking a role writes the mention into the text.** The text from `@` to the caret becomes `@<display name>`, or `@<role id>` when the display name is not one plain word, followed by one space. Text after the caret stays, because a pick must never delete what the operator typed there. So "@arch|itect hi" becomes "@<display name> itect hi", which the operator sees before sending. The app sends the text as typed, with no target of its own. [138a/13.5#2, 138a/13.3#2, 151/12.1#3]
 
-**SCREEN-49. The list stays closed** while the caret is past the first word, while an input method is composing (`isComposing` or key code 229), and while this window does not hold the driver seat. [151/12.1#4]
+**SCREEN-49. The list stays closed** while the caret is outside a word that begins with `@`. While an input method is composing (`isComposing` or key code 229), no key picks from it. A console that holds the driver seat does not close it. [151/12.1#4, 138a/13.3#2, 138a/13.2#7]
 
 **SCREEN-50. Limits of the list.** Nothing is sent on a pick. A role that is not listed cannot be picked. The list does not animate. [151/11.1#9]
 
@@ -474,7 +474,7 @@ A reading is never confirmed automatically, for any tier. Text that is a bare ch
 
 **SCREEN-104. The siblings are the first two other roles in roster order that the operator can address.** That is every role not blocked (decided, not built `[review:g2-d01]`); until then, the interactive roles. There is no "More roles". A role enters the header only if the daemon names it, in `info.roles` except `operator`, or in `interactive_agents`. That covers the page's own role and each sibling. A role known only from a manifest path gets no checkbox, and the box says why. [151/11.4#9, 151/12.5#3]
 
-**SCREEN-105. `Send` calls `app.task_submit {target: "orchestrator", prompt}`.** It needs `control` and the driver seat. The prompt is a header written by code, a delimiter, and the operator's text verbatim: [151/11.4#10, 151/11.4#11, 151/11.4#12, 151/11.4#13]
+**SCREEN-105. `Send` calls `app.task_submit {target: "orchestrator", prompt}`.** It needs `control` and no driver seat. The mission, `expected_seq` and `turn_id` go with it as with any turn ("Driving work from the app", DRIVE-35). The prompt is a header written by code, a delimiter, and the operator's text verbatim: [151/11.4#10, 151/11.4#11, 151/11.4#12, 151/11.4#13, 138a/13.2#3]
 
 ```
 Teach request for roles: <role-id>[, <role-id>…]. Check the lesson below against the Rule of 25 and the roles' current lessons for contradictions; do not write any lesson yourself.
@@ -484,10 +484,10 @@ Teach request for roles: <role-id>[, <role-id>…]. Check the lesson below again
 
 The roles are the ticked ones, by role id, in checkbox order. The box shows the assembled prompt before `Send`. This one call is an exception to the rule that a prompt is sent exactly as typed, because its header is code text.
 
-**SCREEN-106. When `Send` is disabled, the box says why.** [151/11.4#14, 151/12.5#2, 151/12.5#4]
+**SCREEN-106. When `Send` is disabled, the box says why.** It never names a seat as the reason. [151/11.4#14, 151/12.5#4, 138a/13.5#2]
 
 - `control` is missing, or `orchestrator` cannot be addressed.
-- The window does not hold the driver seat. `Send` never claims it; the box points to `Drive here` in Chat's composer.
+
 - The text is too long: "Over the length limit by N characters: shorten the lesson or tick fewer roles." The limit is the prompt limit minus the header and delimiter for the ticked roles.
 
 **SCREEN-107. The tag turns green only when `app.task_submit` returns a task id.** It then shows the task id and `Open in Chat`. A refusal keeps it blue and shows the refusal. It never says that the lesson was learned. [151/11.4#15]
@@ -794,7 +794,8 @@ A note alone does not close it. No PNG is committed.
 | The preview read serves a listed image and PDF and refuses a file that is not on the Work Output list. [review:g7-c11] | SCREEN-126 |
 | `npm run build` passes; component and state tests pass; each screen is compared by eye with its reference. [151/6#3] | SCREEN-1, SCREEN-185 |
 | Enter sends once; with `Send` disabled it neither sends nor adds a line; Shift+Enter and Option+Enter add a line; with the `@` list open Enter picks; during composition it does neither. [151/13#12] | SCREEN-40, SCREEN-41, SCREEN-42, SCREEN-47 |
-| Teach Lesson: tests cover the prompt header, the refusals without the seat, the tag rule and inert drawing. [151/11.6#6] | SCREEN-105, SCREEN-106, SCREEN-107 |
+| The composer has no `To` field. `@` at the start of the text or after a space opens the list, and `@` inside a word does not. A pick writes the mention, keeps the text after the caret and sends nothing. [138a/13.5#2, 138a/13.3#2, 151/12.1#3] | SCREEN-45, SCREEN-46, SCREEN-48, SCREEN-50 |
+| Teach Lesson: tests cover the prompt header, the refusals without `control` or without an `orchestrator` that can be addressed, a send that succeeds while a console holds the driver seat, the tag rule and inert drawing. [151/11.6#6, 151/11.4#14, 138a/13.7#3] | SCREEN-105, SCREEN-106, SCREEN-107 |
 | Only `delphi app grant <name> ratify` gives `ratify`; a key without it is refused every `app.ratify_*` method; `delphi doctor` warns on the fixture carrier. [138b/19.11#2] | SCREEN-149 |
 | A preview changes no byte of the workspace or home; each mismatched, stale or expired apply is refused; a good apply matches the console's event. [138b/19.11#3] | SCREEN-152, SCREEN-153 |
 | Every Red fixture previews as Red with the whole diff; Apply refuses within 500 ms; a count of dialogs and windows stays at zero. [138b/19.11#4] | SCREEN-155 |

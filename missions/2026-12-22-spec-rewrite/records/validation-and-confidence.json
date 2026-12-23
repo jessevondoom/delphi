@@ -530,8 +530,20 @@
     "100/16"
    ],
    "why": "history"
+  },
+  {
+   "ids": [
+    "058/14#3",
+    "058/14#7",
+    "058/18#2",
+    "058/18#3",
+    "058/18#4",
+    "058/18#5"
+   ],
+   "why": "review: replaced by g6-d08"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

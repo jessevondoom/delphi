@@ -567,8 +567,35 @@
     "152/6~Options-considered#1"
    ],
    "why": "record (headings, table heads and slices)"
+  },
+  {
+   "ids": [
+    "151/11.1#7"
+   ],
+   "why": "review: replaced by 138a/13.5#2"
+  },
+  {
+   "ids": [
+    "151/11.1#8"
+   ],
+   "why": "review: replaced by 138a/13.3#2"
+  },
+  {
+   "ids": [
+    "151/12.5#2"
+   ],
+   "why": "review: replaced by 138a/13.2#2 and 138a/13.5#2"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": [
+  "138a/13.2#3",
+  "138a/13.2#7",
+  "138a/13.3#2",
+  "138a/13.5#2",
+  "138a/13.7#3",
+  "138b/20.15#10",
+  "138b/20.5#2"
+ ]
 }

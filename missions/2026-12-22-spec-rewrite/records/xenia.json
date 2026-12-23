@@ -790,8 +790,15 @@
     "022/10"
    ],
    "why": "history"
+  },
+  {
+   "ids": [
+    "007/4#3"
+   ],
+   "why": "review: replaced by g8-d36"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

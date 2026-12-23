@@ -137,7 +137,7 @@
    ]
   },
   {
-   "rule": "INST-66d",
+   "rule": "INST-114",
    "gate": "A one-time consent command before a linked or managed target is updated",
    "why": "The operator typed `delphi update`; it guards against overwriting another tool's file, which is none of the kept boundaries",
    "boundary_considered": "records later trusted: managed-targets.json exists only to serve this gate",
@@ -148,7 +148,7 @@
    ]
   },
   {
-   "rule": "INST-57a",
+   "rule": "INST-69",
    "gate": "self-install is refused inside an agent seat",
    "why": "An agent with a shell can copy the file itself, so the refusal does not stop what it claims to, and it blocks an operator who asked an agent to install",
    "boundary_considered": "unattended work",
@@ -158,7 +158,7 @@
    ]
   },
   {
-   "rule": "INST-58c",
+   "rule": "INST-74",
    "gate": "The update pauses and asks when a task or build is running",
    "why": "It is a confirmation on a command the operator just typed",
    "boundary_considered": "unattended work: it does protect running work from being cut off",
@@ -241,7 +241,7 @@
    ]
   },
   {
-   "question": "Have #1267 and #1268 merged? If so, the interim behaviour in INST-61e should go.",
+   "question": "Have #1267 and #1268 merged? If so, the interim behaviour in INST-89 should go.",
    "sources": [
     "006/9~A7-10-Spec-074-s-amend#5",
     "006/9~A7-10-Spec-074-s-amend#6",
@@ -255,7 +255,7 @@
    ]
   },
   {
-   "question": "Rule ids need one renumbering pass: some carry letter suffixes, INST-55 (core-file merge) sits after INST-58c, INST-60 (program backup) after INST-62c, and INST-104 has no neighbours.",
+   "question": "Rule ids need one renumbering pass: some carry letter suffixes, INST-75 (core-file merge) sits after INST-74, INST-93 (program backup) after INST-92, and INST-151 has no neighbours.",
    "sources": []
   }
  ],
@@ -433,8 +433,24 @@
     "122/9#2"
    ],
    "why": "superseded by 122/10.3#2"
+  },
+  {
+   "ids": [
+    "006/9~A7-7-v4-Symlink-and-ma#12",
+    "006/9~A7-7-v4-Symlink-and-ma#15",
+    "006/9~A7-7-v4-Symlink-and-ma#3",
+    "006/9~A7-7-v4-Symlink-and-ma#7"
+   ],
+   "why": "review: replaced by g8-d29"
+  },
+  {
+   "ids": [
+    "076/8#3"
+   ],
+   "why": "review: replaced by g8-c29"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

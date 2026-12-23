@@ -516,8 +516,17 @@
     "098/23.5"
    ],
    "why": "history"
+  },
+  {
+   "ids": [
+    "098/10#13"
+   ],
+   "why": "review: replaced by g3-d12"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": [
+  "106/17#2"
+ ]
 }

@@ -359,8 +359,15 @@
     "132/17.3"
    ],
    "why": "record"
+  },
+  {
+   "ids": [
+    "132/14#10"
+   ],
+   "why": "review: replaced by g4-c18"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

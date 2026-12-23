@@ -248,8 +248,52 @@
     "153/13.2#1"
    ],
    "why": "heading, or an observation of the state before the spec was built (added by the orchestrator)"
+  },
+  {
+   "ids": [
+    "133/2.4#2",
+    "133/2.4#3",
+    "133/2.4#4"
+   ],
+   "why": "review: replaced by g5-d07"
+  },
+  {
+   "ids": [
+    "133/2.4#5"
+   ],
+   "why": "review: replaced by g5-d07 and, for the clash of Council ids, g5-c06"
+  },
+  {
+   "ids": [
+    "153/13.2#15",
+    "153/13.4#3",
+    "153/13.4#4",
+    "153/13.4#5"
+   ],
+   "why": "review: replaced by g5-d02"
+  },
+  {
+   "ids": [
+    "153/13.2#16"
+   ],
+   "why": "review: replaced by g5-d04"
+  },
+  {
+   "ids": [
+    "153/13.2#17",
+    "153/13.6#5"
+   ],
+   "why": "review: replaced by g5-d03"
+  },
+  {
+   "ids": [
+    "153/13.2#18",
+    "153/13.2#19"
+   ],
+   "why": "review: replaced by g5-d02, g5-d03, g5-d04"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

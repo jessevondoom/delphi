@@ -383,8 +383,15 @@
     "135/25.7"
    ],
    "why": "record"
+  },
+  {
+   "ids": [
+    "135/19.5#9"
+   ],
+   "why": "review: replaced by g5-d18"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

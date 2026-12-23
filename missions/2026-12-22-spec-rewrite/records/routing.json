@@ -562,8 +562,33 @@
     "056/10.12"
    ],
    "why": "history"
+  },
+  {
+   "ids": [
+    "035/7#3"
+   ],
+   "why": "review: replaced by g4-d28"
+  },
+  {
+   "ids": [
+    "035/7#4"
+   ],
+   "why": "review: replaced by g4-d05"
+  },
+  {
+   "ids": [
+    "056/10.11#10"
+   ],
+   "why": "review: replaced by g4-d06"
+  },
+  {
+   "ids": [
+    "056/10.11#9"
+   ],
+   "why": "review: replaced by g4-c45, g4-d06"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

@@ -426,8 +426,30 @@
     "061/10"
    ],
    "why": "history"
+  },
+  {
+   "ids": [
+    "009/7#4",
+    "009/7#5",
+    "009/7#6",
+    "009/7#7",
+    "009/7#8",
+    "009/7#9",
+    "009/7#16",
+    "009/9#10",
+    "009/9#11",
+    "009/9#12"
+   ],
+   "why": "review: replaced by g4-c14"
+  },
+  {
+   "ids": [
+    "009/9#14"
+   ],
+   "why": "review: replaced by g4-d01"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

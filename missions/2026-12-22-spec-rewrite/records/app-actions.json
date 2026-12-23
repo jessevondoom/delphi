@@ -457,8 +457,15 @@
     "138b/18.4"
    ],
    "why": "history"
+  },
+  {
+   "ids": [
+    "138b/5#3"
+   ],
+   "why": "review: replaced by g7-c04"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }

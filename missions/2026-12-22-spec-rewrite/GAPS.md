@@ -669,9 +669,9 @@ What a builder would have to ask, because the old specs do not say.
 - **Q-499.** Where are the Delphi config directory (managed-targets.json) and the Delphi data directory? The layout names neither. (006/9~A7-7-v4-Symlink-and-ma#7, 006/9~A7-7-v4-Symlink-and-ma#14)
 - **Q-500.** What does the accept/keep/merge choice do with no terminal, or when the follow-up is resumed? (006/4#9)
 - **Q-501.** Have there been three consecutive signed releases since the key was added on 2026-12-12 (release-keys.json)? If so, the refuse-unsigned-tagged-release default is due. (036/8#3)
-- **Q-502.** Have #1267 and #1268 merged? If so, the interim behaviour in INST-61e should go. (006/9~A7-10-Spec-074-s-amend#5, 006/9~A7-10-Spec-074-s-amend#6, 006/9~A7-10-Spec-074-s-amend#7)
+- **Q-502.** Have #1267 and #1268 merged? If so, the interim behaviour in INST-89 should go. (006/9~A7-10-Spec-074-s-amend#5, 006/9~A7-10-Spec-074-s-amend#6, 006/9~A7-10-Spec-074-s-amend#7)
 - **Q-503.** Does any spec define the `--only-newer` flag? The sources use it but never introduce it. (006/9~A7-3-v4-Exit-matrix-th#4)
-- **Q-504.** Rule ids need one renumbering pass: some carry letter suffixes, INST-55 (core-file merge) sits after INST-58c, INST-60 (program backup) after INST-62c, and INST-104 has no neighbours. ()
+- **Q-504.** Rule ids need one renumbering pass: some carry letter suffixes, INST-75 (core-file merge) sits after INST-74, INST-93 (program backup) after INST-92, and INST-151 has no neighbours. ()
 
 ## First run, setup and capabilities
 

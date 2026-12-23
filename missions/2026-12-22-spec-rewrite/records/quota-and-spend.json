@@ -295,8 +295,15 @@
     "149/10.12"
    ],
    "why": "history"
+  },
+  {
+   "ids": [
+    "149/10.5#19"
+   ],
+   "why": "review: replaced by g4-d11"
   }
  ],
  "unaccounted": [],
- "unknown_citations": []
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
 }
