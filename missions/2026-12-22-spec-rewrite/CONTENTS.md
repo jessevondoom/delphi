@@ -14,6 +14,8 @@ tags: [spec-rewrite]
 
 A draft. The specs in `specs/` stay in force until the operator approves these.
 
+The operator's review is applied: [what was decided](DECISIONS.md), and [fixes that belong elsewhere](FOLLOW-UPS.md).
+
 ### Authority and approvals
 
 What Delphi may do by itself, what it must ask the operator, and how the operator answers.

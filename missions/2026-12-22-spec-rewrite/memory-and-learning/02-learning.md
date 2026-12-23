@@ -88,7 +88,7 @@ Memory scopes, the provisional tier and consolidation are in "Agent memory". Exp
 
 **LEARN-16.** Each live note is also written as one Markdown file, `<workspace>/local/staged/<mission>/<id>.md`. Its first line gives trigger, tier, time, mission, task and role. Its frontmatter `source_type` follows the tier: `L5` is `user_ratified`, `L3` is `internal_generated`, and `L0` to `L2` are `external_untrusted` or federated. The files are a projection of the logs. Failures to write them are ignored, a mission whose log has not changed since its `.synced` stamp is not read again, and dropped notes and removed missions leave the directory. `[031/7.1#30]`
 
-**LEARN-17.** Finding a staged note is opt-in, with one exception: a role that searches its memory also finds its own notes of about the last 30 days, labelled `unreviewed`, unless outside text touched them `(decided, not built)`. No other ordinary search returns one. `delphi kb search --staged`, or `kb.search` with `"staged": true`, asks for them. A note below `L3` stays hidden unless the search also includes untrusted sources. `[031/7.1#31, review:g2-d24]`
+**LEARN-17.** Finding a staged note is opt-in, with one exception: a role that searches its memory also finds its own notes of about the last 30 days, labelled `unreviewed`, unless outside text touched them. No other ordinary search returns one. `delphi kb search --staged`, or `kb.search` with `"staged": true`, asks for them. A note below `L3` stays hidden unless the search also includes untrusted sources. `[031/7.1#31, review:g2-d24]`
 
 ## Capturing notes
 

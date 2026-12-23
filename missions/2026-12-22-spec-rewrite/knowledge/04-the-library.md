@@ -151,7 +151,7 @@ What happens to a source whose licence is unknown is set by LIB-19.
 - Beyond those passages, the full text is never placed in a generated page, an export, a bundle, the federation, a promoted file or a reply to a host. `[119/3#8]` Saving, printing or copying the source on this machine, when the operator asks for it, is not one of these. It works, with a short notice, and the file keeps its mark (decided, not built). What is sent, bundled or published stays under the bounds of LIB-118. `[review:g1-c26, review:g1-d04, review:g6-d05]`
 - It is never counted as kept under an open licence, and a page's bibliography marks it `kept privately`. `[119/3#9]`
 
-**LIB-23. The `excerpts` value.** Only the passages the scout quoted are kept. Each is at most 300 characters, with up to 200 characters of context on either side. The claims' anchors resolve to them. Excerpts are indexed and can be gathered into a page as quotations. `[119/3#13]`
+**LIB-23. The `excerpts` value.** Only the passages the scout quoted are kept. A single excerpt has no limit of its own; together they stay within the total of LIB-46 (decided, not built; today each is at most 300 characters). Each is stored with up to 200 characters of context on either side. The claims' anchors resolve to them. Excerpts are indexed and can be gathered into a page as quotations. `[119/3#13, review:g6-d06]`
 
 **LIB-24. Raising the setting fetches nothing by itself.** A source already held as a pointer or as excerpts gains what the setting allows the next time it is read. Nothing is fetched again for this alone. The operator can start a backfill (LIB-80). `[119/3#13, 142/2.5#10]`
 
@@ -589,7 +589,7 @@ How pages are written and checked is in *Pages: search, summary and topic pages*
 
 **LIB-130. A page is a view, not a source.** It is generated for a topic and rebuilt when a cited claim changes status or is superseded. It cannot be edited: to change a page, change or dispute the claim. It carries the ids of the claims behind it and shows their status. `[055/6#2, 055/6#4]`
 
-**LIB-131. A page is labelled generated and not authoritative.** It carries a bibliography and a citations table, and may be written freely. Citations are checked mechanically and by the validator, and nothing on a page may contradict a known, citable truth. The claims-only page is the fallback when a page fails its checks. `[055/6#3]`
+**LIB-131. A page is labelled generated and not authoritative.** It carries a bibliography and a citations table, and may be written freely. Citations are checked mechanically and by the validator, and a statement that contradicts a validated fact is shown under Contested, beside the fact ("Topic pages", PAGE-87). The claims-only page is the fallback when a page fails its checks. `[055/6#3]`
 
 **LIB-132. A reader can dispute a sentence.** "This is wrong" on a sentence files a *contested* mark on the cited claim with the operator's note, so that reviewing becomes reading. `[055/6#5]`
 

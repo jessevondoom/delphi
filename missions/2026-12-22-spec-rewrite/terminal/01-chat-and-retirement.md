@@ -93,7 +93,7 @@ The tiers, the exact prompt words, the input boundary and the terminals that giv
 - **CHAT-25.** `/context` and `/context full` print the report of `session.context`. `[146/2.2#15, 146/6#8]`
 - **CHAT-26.** `/missions` and `/mission` work as today, and `--mission <id>` reopens a mission. On attach, `delphi chat` prints the history of the session it joins. `[146/2.2#15, 146/6#9]`
 - **CHAT-27.** `/export` is not in `delphi chat`. The app exports; `delphi sessions --full` prints a mission's sessions at a terminal. `[146/2.2#15, review:g7-f26]`
-- **CHAT-28.** `delphi chat` claims the driver seat with both of its connections, and `--take` takes it. While the app or another console holds the seat, `delphi chat` is refused with the seat's own words and exit code 4 unless `--take` is given. The app's "Take over" takes the seat back. One admission function decides for both interfaces. This rule holds until R1. The driver seat goes with the full-screen console, and `delphi chat` gets none of its own: after that the app and `delphi chat` can be open together, and the first answer to a card counts (decided, not built). The seat itself is in **The daemon, one per workspace**. `[146/2.2#16, 146/6#8, 146/7#22, review:g4-d18]`
+- **CHAT-28.** `delphi chat` claims the driver seat with both of its connections, and `--take` takes it. While another console holds the seat, `delphi chat` is refused with the seat's own words and exit code 4 unless `--take` is given. The app never holds, takes or frees the seat ("Driving work from the app"). This rule holds until R1. The driver seat goes with the full-screen console, and `delphi chat` gets none of its own: after that the app and `delphi chat` can be open together, and the first answer to a card counts (decided, not built). The seat itself is in **The daemon, one per workspace**. `[146/2.2#16, 146/6#8, 146/7#22, review:g4-d18]`
 - **CHAT-29.** When the daemon restarts, `delphi chat` reattaches, prints one line saying so, and picks up the session. `[146/2.2#17]`
 - **CHAT-30.** After the operator has answered yes to the project-history question, `delphi chat` shows the first-run history notice once, on attach, through `history.notice`. `[146/17.1#27, 146/17.1#28, 146/17.1#32]`
   - It is shown only when standard input and output are a terminal and the chat is not inside an agent seat or a host's shell. `[146/17.1#29]`
@@ -113,6 +113,8 @@ The tiers, the exact prompt words, the input boundary and the terminals that giv
   | Limits and roles | `/budget`, `/permissions`, `/solo`, `/quarantine`, `/unquarantine` |
   | Settings and curation (section 5) | `/settings`, `/pace`, `/attest`, `/validate` |
   | Reading and leaving | `/help`, `/usage`, `/models`, `/agents`, `/sources`, `/reduce-motion`, `/quit` |
+
+  `/distill` leaves `delphi chat` when the full-screen console is deleted. Distilling is then a terminal command that the app shows (row 75). (decided, not built) `[review:g8-d33]`
 
 - **CHAT-32.** Any other console command answers `not in delphi chat: <where it is>`, naming the app screen or the terminal command that does the act. `[146/2.2#19]`
 - **CHAT-33.** Every such hint must reach something that works. The hints for `/pin`, `/notes`, `/follow`, `/resume-host` and `/export` are to name the app, which now has these acts. The first four name `delphi chat --full-screen`, a flag that R1 deletes, and the last names `delphi sessions --full`, which prints and does not export. The hint that says `/sources` is not in chat is removed, because chat has its own `/sources`. (decided, not built) A test parses each hint's command against the `CMDS` table and holds each app screen name to a screen that exists. (approved, not built) `[146/17.2#2, review:g7-f26, review:g7-f29]`
@@ -276,7 +278,7 @@ R1 starts only when every row of the checklist in section 9 is closed with evide
   | 22 | `delphi decisions ratify` and `reject` on real provisional decisions, each on its own fixture, with the outcome recorded and an unratified decision still blocking the merge. A parse test of `/decisions` is not evidence `[146/14.3#7, 146/14.3#12]` |
   | 28 | `/validate` `list`, `pass`, `ratify` and `discard` on held entries, with a number from another project's list refused. The console's "promote" is `pass`, not a separate act `[146/14.3#6]` |
   | 29 | `delphi retro accept` refused while the daemon runs, with nothing applied; then accepted after a clean stop with a typed yes, and the rule still there after a restart. `reject` is exercised separately and applies nothing. The ledger line notes that accepting needs the daemon stopped `[146/14.3#8, 146/14.3#12, 146/14.5#5]` |
-  | 30 | `delphi teach` at a terminal with its typed yes, and the lesson kept with its provenance `[146/14.3#9]` |
+  | 30 | `delphi teach` at a terminal, with no typed yes, printing the rule, where it applies and the undo command; the lesson kept with its provenance (decided, not built; today it asks for a typed yes) `[146/14.3#9, review:g8-d13]` |
   | 41 | `/settings set` and `reset` on a role tier, read back; a real proposal accepted, with the change applied; and one dismissed, with the setting unchanged `[146/14.3#5]` |
   | 43 | `/pace` moving to `sprint` and to `frugal`, read back from `settings.get` `[146/14.3#4]` |
 
@@ -296,7 +298,7 @@ R1 starts only when every row of the checklist in section 9 is closed with evide
   - one digest item through `app.digest_answer` (a claim review or a staged note);
   - one through `app.digest_review` (an acquisition, a consolidation proposal, a provisional note or the accept-all card).
 - **CHAT-80.** Row 33's rehearsal answers a Council's request to choose, not only Follow. `[146/12.3#13]`
-- **CHAT-81.** Rows 1, 2, 4, 5, 6, 14, 18, 42 and 57 also need a recorded live check, passed on the bundled app. Between them the checks cover driving, Take over, cancel and Stop all, the Work view, reconnecting, reduced motion, and the title and Dock badge, each as its row needs. `[146/12.3#14]`
+- **CHAT-81.** Rows 1, 2, 4, 5, 6, 14, 18, 42 and 57 also need a recorded live check, passed on the bundled app. Between them the checks cover driving, cancel and Stop all, the Work view, reconnecting, reduced motion, and the title and Dock badge, each as its row needs. `[146/12.3#14]`
 
 ### The one-day trial
 
@@ -386,7 +388,7 @@ The status words are:
   | 27 | `/attest`: check facts taken from a saved summary | terminal: `delphi kb attest`; chat `/attest` `[146/12.2#9, 146/12.9#5]` |
   | 28 | `/validate`: held research | terminal: chat `/validate`. The app shows what is pending `[146/14.2#8]` |
   | 29 | `/retro`: accept or reject proposed rules | terminal: `delphi retro accept` and `reject`; both need a terminal and a typed yes, and `accept` needs the daemon stopped. The app lists proposed rules `[146/14.2#9]` |
-  | 30 | `/teach`: a lesson as typed | terminal: `delphi teach`, with a typed yes `[146/14.2#10]` |
+  | 30 | `/teach`: a lesson as typed | terminal: `delphi teach`, which will ask for no typed yes (decided, not built) `[146/14.2#10, review:g8-d13]` |
 
 - **CHAT-96.** Councils and sessions: `[146/5#3]`
 

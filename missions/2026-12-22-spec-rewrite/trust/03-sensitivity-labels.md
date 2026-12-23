@@ -419,7 +419,7 @@ Labels follow data. The private-read mark follows a task. The four channels that
 | Channel | For a marked task |
 | :-- | :-- |
 | Outbound: web searches and fetches (`WebSearch`, `WebFetch`) | they run without a card, and the run record shows each query `(decided, not built; until then each query shows a card with its exact text)` `[review:g1-d03]` |
-| Outbound: the sandbox proxy | each query asks the operator. The card shows the exact query text, and nothing is sent before the answer |
+| Outbound: other traffic through the sandbox proxy | each request asks the operator. The card shows the exact text, and nothing is sent before the answer. Web searches and fetches follow the row above `[review:g1-d03]` |
 | Connector | a write or draft is Red, and its card carries the fixed banner "this task read a private entry". "Allow similar" is off for the task, and a relay reply cannot approve it. A read with a query asks every time, with the banner |
 | Relay | the agent-written fields are replaced by one fixed phrase: the card `summary` and payload, `decisions.review_requested` summaries and rationale, `task.completed` `reason`, `task.failed` `error`. Ids, tier, tool name, payload hash, task id and status stay |
 | Mail | the same as Relay: mail is the relay's SMTP transport, fed by the same stream |

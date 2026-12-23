@@ -602,7 +602,7 @@ What the app is and how it pairs are in "The app's boundary, key and grants". Th
 **INST-152. Bare `delphi` is the one command.** `delphi chat` is its explicit alias. It runs a preflight, then opens the desktop app when the app is installed, a display is there and this is a terminal, and otherwise `delphi chat`. See "First run, setup and capabilities" and "delphi chat and retiring the console". The preflight, in order: [006/3.5#3, review:g8-c59]
 
 1. Resolve the workspace (INST-20).
-2. If none registers the project, use the `default` workspace, creating it if needed, and print one line with the exact command that registers this folder. It never asks, and it writes nothing into the project. [review:g8-d44]
+2. If none registers the project, use the `default` workspace, creating it if needed, and print one line with the exact command that registers this folder (that line is decided, not built). It never asks, and it writes nothing into the project. [review:g8-d44]
 3. If the workspace has no endpoints, run the guided model setup.
 4. If this install has not passed the doctor for this release, run it and offer its fixes.
 

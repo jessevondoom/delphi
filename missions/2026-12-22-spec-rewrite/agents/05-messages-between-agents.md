@@ -230,7 +230,7 @@ Presence says which sessions are there. Binding says which of them is making thi
   - the message names no single session. Its sender is shown as `one of N sessions in this app`, with the host and `role unknown`;
   - the tool's answer tells the sender that replies cannot be read there yet;
   - if any of the N sessions has read outside messages, the message carries that label;
-  - the N sessions share one sender limit (MSG-77), because Delphi cannot tell which of them sent.
+  - the N sessions share one sender limit (MSG-77), because Delphi cannot tell which of them sent (a consequence proposed here, not part of the operator's answer).
 
   Showing the sender as uncertain, with the stricter label, keeps the record honest. Reading stays refused because reading under the wrong name would file one conversation's messages under the other.
 - **MSG-54.** **A project's sessions share one scope.** Every receiver of a stored message is a session of the same project key on the same machine, and a message never leaves the machine. It crosses no scope, so MSG-33's check does not run on its subject or body (`messenger_route` runs with `leaves_scope` false). A check there would be theater: every receiver runs as the same operator on the same machine and can read the same paths and project registry itself. If messages ever leave the machine, that needs its own approved change and brings the check back. [001/6H.3#31, 001/6H.3#32, 001/6E.5#4, 001/6H.16#58]

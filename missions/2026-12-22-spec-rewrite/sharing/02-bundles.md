@@ -556,7 +556,7 @@ The command is `delphi bundle add <source> [--order N] [--no-vectors] [--skill-r
 
 ## Updating
 
-**BUND-123. `delphi bundle update [name]`** looks for a newer version at the lock's `source` and, under the continuity rule, applies it like an add. `delphi xenia sync` also looks for newer store versions. The same hash and level is "up to date". A source that now holds another bundle is refused. A bundle added from a marketplace is not updated this way: the command prints the exact command that adds the new version (see "Making bundles, and outside plugins and skills"). [024/4.3#2, 024/10.4#9, review:g8-d42]
+**BUND-123. `delphi bundle update [name]`** looks for a newer version at the lock's `source` and, under the continuity rule, applies it like an add. `delphi xenia sync` also looks for newer store versions. The same hash and level is "up to date". A source that now holds another bundle is refused. A bundle added from a marketplace is not updated this way: the command prints the exact command that adds the new version (printing it is decided, not built; see "Making bundles, and outside plugins and skills"). [024/4.3#2, 024/10.4#9, review:g8-d42]
 
 **BUND-124. The operator applies updates.** They are never applied automatically, except when the operator runs `delphi xenia sync --auto-update-bundles`, which applies updates from the same publisher. It is a flag for that one sync run, not a stored setting. [024/4.3#2, review:g8-f55]
 

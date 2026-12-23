@@ -691,7 +691,7 @@ This section gives the ideas behind bundles that the rest of the sharing design 
 
 A team can keep its shared rules and files in a git repository of its own. A teammate's change is input that is not the operator's, so a change to a protected file waits for the operator's approval.
 
-**XEN-138. A separate repository, kept with plain git.** The team folder is its own git repository, cloned into the workspace's `team/` directory, never the project repository. The team pulls and pushes with ordinary git. Delphi has no sync command for it, because shared records and bundles carry most of what one would do. `[007/1#6, 007/4#2, review:g8-d36]`
+**XEN-138. A separate repository, kept with plain git.** The team folder is its own git repository, cloned into the workspace's `team/` directory, never the project repository. The team pulls and pushes with ordinary git. Delphi has no sync command for it, because shared records and bundles carry most of what one would do. A sync command is no longer listed as something still to build. `[007/1#6, 007/4#2, review:g8-d36]`
 
 **XEN-140. An incoming change to a protected file waits for approval.** (decided, not built) This covers `context/heuristics.md` and `REVIEW.md`. `[007/4#4, review:g8-d36, review:g8-c42]`
 

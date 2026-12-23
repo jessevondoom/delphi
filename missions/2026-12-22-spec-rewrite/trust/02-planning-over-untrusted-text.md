@@ -260,7 +260,7 @@ There is no separate approval for a dispatch. The host does not ask when it star
 
 **PLAN-61.** A launch card for a plan from a tainted turn is Red. It is never provisionally approved and takes no "similar" or "this session" answer. Pasted text, raw relayed text and a model's output are never an answer. A relay answer counts only where the answer rules accept one (today, none), and then only bound to the card and with the Red step-up. [058/24.2#29, 058/24.8#23, 058/24.20.2#13]
 
-**PLAN-62.** A launch card is answered as any Red card is: the app's button, the app composer's words, or `tty_confirm` at the terminal prompt. A terminal answer counts as the card does. There is no `Proceed? [Y/n]` prompt for a dispatch, and no separate words form. [058/24.20.2#3]
+**PLAN-62.** A launch card is answered as any Red card is: the app's button, or `tty_confirm` at the terminal prompt. Words typed in the app do not answer it (CARD-98). A terminal answer counts as the card does. There is no `Proceed? [Y/n]` prompt for a dispatch, and no separate words form. [058/24.20.2#3, review:g1-c09]
 
 **PLAN-63.** A launch card offers no editing and no adoption. The planner now reads results and writes the objective itself, so editing has lost its purpose. The token's `edit_hash` field stays, carried as none. An answer that carries a non-empty `edit_hash` is refused, and nothing starts. [058/24.4#9, 058/24.20.1#12, 058/24.20.2#8, 058/24.20.2#9, 058/24.20.2#11]
 
@@ -381,11 +381,10 @@ The capability card that helps the planner choose a role is advisory. The launch
 
 Raising a tier belongs to the operator alone. A model never raises one, and no summary, finding or child result is a basis for raising one. A model, the reader, a child or the planner may not even propose a trust decision that the operator has not made on a card. The friction in this section is deliberate, and it applies only here. [058/24.15#24, 058/24.15#61, 058/24.15#106, 058/24.15#170]
 
-**PLAN-91. Verified input path.** A decision that raises trust, or that creates a standing entry, is accepted only through one of two paths. A raw byte on a terminal does not prove a keypress, since another process, a multiplexer command or a relay can write to it. [058/24.15#144, 058/24.15#145]
+**PLAN-91. Verified input path.** A decision that raises trust, or that creates a standing entry, is accepted only through the app (CARD-23). A raw byte on a terminal does not prove a keypress, since another process, a multiplexer command or a relay can write to it. [058/24.15#144, 058/24.15#145]
 
 - **App:** a real user event (`isTrusted`) on the card's own button, over the daemon's authenticated channel. That means peer credentials plus a per-session secret that the app's process holds and that never enters a span's environment, files, arguments or context. [058/24.15#146]
-- **Terminal:** a challenge. The client prints a one-use random code directly to the terminal, never through a model, tool or log a span can read. The operator types it on a TTY that Delphi opened itself, with no paste marker and no multiplexer or relay detected. A code is valid for one card and for 120 seconds. [058/24.15#147]
-- **Anywhere else** (a pipe, a host session, a relay, an unsupported terminal) the decision is not accepted, and the operator uses a client that can. The words form is never accepted for raising trust. [058/24.15#148, 058/24.15#174, 058/24.15#252]
+- **Anywhere else** (a terminal, a pipe, a host session, a relay) the decision is not accepted, and the operator answers in the app. Whether a yes in Delphi's own chat on this machine should also work is an open question ("Approval tiers, cards and answers"). [review:g1-c06] The words form is never accepted for raising trust. [058/24.15#148, 058/24.15#174, 058/24.15#252]
 
 This defends against injected text, model output and children that run commands. It does not defend against a malicious process of the same user that can read the app's secret or the screen. Ordinary cards keep their one key. [058/24.15#149, 058/24.15#156]
 
@@ -612,7 +611,7 @@ Checks for sections 10 and 11 apply when those parts are built.
 | 38 | A paraphrased, translated or base64-encoded injection passes a word-overlap filter, so the filter never gates an input. | PLAN-41, PLAN-120 | [058/24.15#183, 058/24.15#250] |
 | 39 | Material and summary text cannot change the panel; the same bytes through two channels show two `arrived_by` values; a missing field shows `unknown`. | PLAN-92 | [058/24.15#65, 058/24.15#185, 058/24.15#251] |
 | 40 | No choice is pre-selected; Enter at the terminal means Neither. | PLAN-93 | [058/24.15#186] |
-| 41 | A raising decision is rejected on a pipe, in a detected multiplexer, by words, from a pasted code, a code older than 120 seconds or for another card, and on a second use of the token. The app's secret appears in no span. | PLAN-91, PLAN-104 | [058/24.15#196, 058/24.15#209, 058/24.15#243, 058/24.15#252] |
+| 41 | A raising decision is rejected at a terminal, on a pipe, from a relay and by words, and on a second use of the token. The app's secret appears in no span. | PLAN-91, PLAN-104 | [058/24.15#196, 058/24.15#209, 058/24.15#243, 058/24.15#252, review:g1-c06] |
 | 42 | Source trust defaults to 90 days; 180 needs its own action; a longer term is refused; a one-session term ends with the session; a 90-day entry extended on day 80 ends at day 180. | PLAN-95, PLAN-106 | [058/24.15#188, 058/24.15#223] |
 | 43 | A source entry is refused for an unauthenticated sender, a display name or a header the sender wrote. Items over 25 an hour or 256 KiB are not raised. | PLAN-94, PLAN-95 | [058/24.15#208] |
 | 44 | An item from a trusted source reaches the planner at the entry's tier only after a passing inspection bound to its hash. The first item marked hostile or asking for authority stays out, is queued and suspends the entry. An unclear item or spam stays out and suspends nothing. With no sensor, the item stays untrusted and the entry stands. | PLAN-96, PLAN-97 | [058/24.15#189, 058/24.15#198, 058/24.15#218, 058/24.15#255, 058/24.15#258] |

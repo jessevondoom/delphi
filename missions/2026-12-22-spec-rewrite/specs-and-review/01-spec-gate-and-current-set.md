@@ -190,7 +190,7 @@ The compiled set is derived from the specs by a program, so that knowing what is
 | :-- | :-- |
 | `schema_version`, `generated_by` | The format and the compiler version |
 | `authoritative` | Always `false` |
-| `source` | `path` and `sha256` of the source file |
+| `source` | `path` of the source file and `sha256` of the text that was compiled. When the file has an unapproved edit, that is its last approved text; when no text is approved, it is the draft, and the file is labelled untrusted ("What a role's worker may read and write", REACH-149; decided, not built) [review:g2-c31] |
 | `spec` | `stem`, `number`, `title`, `group`, `supersedes`, `superseded_by`, `tier`. `supersedes` and `superseded_by` are copied verbatim from the frontmatter, or `null` |
 | `source_status_at_hash` | The status word, the verbatim `status:` line with its span, and the source hash it was read at |
 | `summary` | The first paragraph under the spec's scope heading, verbatim with its span and marked `kind: "quote"`, or `null` |
@@ -284,7 +284,7 @@ Every way of reading a spec starts from the compiled set and leads back to the s
 
 The MCP tools `specs_show` and `specs_list` are the counterparts of `show` and `list`. `[088/10.3#2, 088/13.2#3]`
 
-**GATE-64.** `delphi specs show` never serves a compiled file whose recorded hash differs from its source. `[088/2#8]`
+**GATE-64.** `delphi specs show` never serves a compiled file whose recorded hash differs from the text it should have been compiled from. That text is the source file, or its last approved text when the file has an unapproved edit (decided, not built; see GATE-45). `[088/2#8, review:g2-c31]`
 
 **GATE-65.** `delphi specs view` writes nothing, needs no workspace and reads no source spec. It renders from the committed JSON and `compiled/groups.toml`. `[088/14.2#2, 088/15#3]`
 
