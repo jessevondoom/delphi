@@ -382,19 +382,19 @@
     },
     {
       "level": 3,
-      "line": 743,
+      "line": 745,
       "number": "14.12",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 749,
+      "line": 751,
       "number": "14.13",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 755,
+      "line": 757,
       "number": "14.14",
       "title": "Red-team read (2026-12-23)"
     }
@@ -402,7 +402,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "0197b4b6d7732c4a4738872e5bcb1a9efde319e4a75a2bc001b5da8c749d565b"
+    "sha256": "2c1e8351ecee17d1239303e02114132b72441b2f7f0950fe9e20ca6f1adc6682"
   },
   "source_status_at_hash": {
     "line": {
@@ -415,7 +415,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "0197b4b6d7732c4a4738872e5bcb1a9efde319e4a75a2bc001b5da8c749d565b",
+    "sha256": "2c1e8351ecee17d1239303e02114132b72441b2f7f0950fe9e20ca6f1adc6682",
     "word": "approved"
   },
   "spec": {

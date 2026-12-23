@@ -655,7 +655,7 @@ Only these. A new one needs the operator's words and a row here.
 
 ### 14.6 The switcher: projects, not processes
 
-An operator picks a project. That Delphi runs a process for each is not theirs to know or manage.
+An operator picks a project. That Delphi runs a process for each is not theirs to know or manage: hiding that is Delphi's own job, "not unlike a browser manages tabs" (the operator, 2026-12-23). `specs/137` amendment 137-A2 (draft) holds the principle.
 
 1. **The menu** is the prototype's: one line for each workspace of the home, with its dot, its name and its shortcut (⌘1 to ⌘9; Ctrl elsewhere). It lists every workspace, running or not. The attached one is named "current" to a screen reader. Beside the name there may be the number waiting, "stopped unexpectedly" or "not paired", and nothing else: no button, command, path or "paired as".
 2. **Picking one opens it.** When its daemon runs, the window attaches. When none runs, the app starts it and then attaches, by the same start, in the same process-start site, as `specs/138a` §2.6 items 2, 3 and 5 allow today. Only picking that project's line (a click, Enter, Space or its shortcut), or pressing Try again or Open for it, starts it. Opening the app, restoring its window, reconnecting, a timer, a summary, a link, or listing and hovering never do.
@@ -731,14 +731,16 @@ Each slice also updates its rows in `conformance.md`. AC-A6-6's reading of Setti
 
 ### 14.11 Decisions for the operator
 
+**Answered by the operator, 2026-12-23, verbatim:** "1. yes i'm okay with this approach. 2. yes hide it in the host by default. don't ask. no one expects it to work like a daemon per project though i know why we built it that way. 3. yes." Point 1 is OD-11 (a), point 2 is OD-12 (a) without its question, point 3 is OD-10 (a). These words answer the decisions. They are not recorded as an approval of this section.
+
 - **OD-10: may an app release ship with `owed` rows?** (a) Yes, with the rows listed in the release's notes (recommended, or the brand rows would block every release). (b) No, unless the operator accepts each by name.
 - **OD-11: one process for each project, or one for all?** (a) Keep one for each, hidden (recommended for now). It is what keeps a fault, a lock and an open card inside one project, and the operator chose it on 2026-11-21 (Q1, Q2). (b) One process for the whole home. It would be a rewrite of the daemon's core, and it changes nothing the operator sees once §14.6 is built. Look again with a measured reason, such as memory use with many projects.
 
 - **OD-12: how a coding tool's session never meets a stopped daemon.** Today every host tool answers `daemon_not_running` with a command to run, and `specs/154` OD-2 says no host may start one: a tool call must not bring the operator's accounts and approvals to life by itself.
-  - (a) **Kept running by the operator's one choice (recommended).** Setup and the app ask once, "Keep Delphi running for your projects?" On yes, the operating system starts each set-up workspace at login, and again after a crash. No agent starts anything, so OD-2 stands. Its cost is a process for each project that is always there, whose memory was not measured.
+  - (a) **Kept running by default (chosen).** The operating system starts each project's process at login and again after a crash. Nothing asks. No agent and no host tool starts one, so OD-2 stands.
   - (b) A host tool starts it when needed. It is the least waiting, and it reverses OD-2.
   - (c) As today, with "Delphi isn't running" in place of the daemon's name.
-  - Whichever is chosen, it is not built from this amendment. (a) needs its own amendment to `specs/137` §4.1 (which keeps the start file out of the login folder and has no restart) and to `specs/154` §3 (the words), with its own red-team read.
+  - It is not built from this amendment: `specs/137` amendment 137-A2 holds the design, with its own red-team read and approval.
 
 ### 14.12 Simpler Alternative Considered
 
