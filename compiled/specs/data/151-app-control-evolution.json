@@ -307,12 +307,102 @@
       "line": 573,
       "number": "13",
       "title": "Amendment 151-A5: Enter sends, Shift+Enter starts a new line (approved 2026-12-15)"
+    },
+    {
+      "level": 2,
+      "line": 594,
+      "number": "14",
+      "title": "Amendment 151-A6 (approved 2026-12-23): the app follows the prototype, and the title bar and switcher first"
+    },
+    {
+      "level": 3,
+      "line": 602,
+      "number": "14.1",
+      "title": "What went wrong"
+    },
+    {
+      "level": 3,
+      "line": 612,
+      "number": "14.2",
+      "title": "The four rules"
+    },
+    {
+      "level": 3,
+      "line": 628,
+      "number": "14.3",
+      "title": "The exceptions"
+    },
+    {
+      "level": 3,
+      "line": 642,
+      "number": "14.4",
+      "title": "The conformance ledger"
+    },
+    {
+      "level": 3,
+      "line": 650,
+      "number": "14.5",
+      "title": "The title bar"
+    },
+    {
+      "level": 3,
+      "line": 656,
+      "number": "14.6",
+      "title": "The switcher: projects, not processes"
+    },
+    {
+      "level": 3,
+      "line": 674,
+      "number": "14.7",
+      "title": "One set of permissions"
+    },
+    {
+      "level": 3,
+      "line": 697,
+      "number": "14.8",
+      "title": "Chat, the least that is owed"
+    },
+    {
+      "level": 3,
+      "line": 706,
+      "number": "14.9",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 719,
+      "number": "14.10",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 732,
+      "number": "14.11",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 745,
+      "number": "14.12",
+      "title": "Simpler Alternative Considered"
+    },
+    {
+      "level": 3,
+      "line": 751,
+      "number": "14.13",
+      "title": "What is not verified"
+    },
+    {
+      "level": 3,
+      "line": 757,
+      "number": "14.14",
+      "title": "Red-team read (2026-12-23)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "918a981f4d196a08089da7f4e6efbaec00c064dd543591b71a556522864e2e16"
+    "sha256": "d93bb68ef5d2c0ffcafae8811a932e825fbe91117ec067afab2538a1cde61936"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +415,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "918a981f4d196a08089da7f4e6efbaec00c064dd543591b71a556522864e2e16",
+    "sha256": "d93bb68ef5d2c0ffcafae8811a932e825fbe91117ec067afab2538a1cde61936",
     "word": "approved"
   },
   "spec": {
@@ -340,10 +430,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1428,
+      "end": 1581,
       "end_line": 19,
       "line": 19,
-      "start": 1142
+      "start": 1295
     },
     "text": "Define the target information architecture, window chrome, and 10-panel operator experience for the Tauri + React desktop application (`app/`), advancing the transition begun in `specs/146` where `delphi` opens the desktop app and the legacy `ui/` console is retired once parity closes."
   }
