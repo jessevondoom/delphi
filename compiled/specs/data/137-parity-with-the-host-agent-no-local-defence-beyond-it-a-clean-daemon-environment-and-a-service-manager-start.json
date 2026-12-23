@@ -160,57 +160,63 @@
     },
     {
       "level": 3,
-      "line": 306,
+      "line": 309,
       "number": "13.3",
       "title": "Keys that live in a terminal"
     },
     {
       "level": 3,
-      "line": 315,
+      "line": 321,
       "number": "13.4",
       "title": "What the host says"
     },
     {
       "level": 3,
-      "line": 326,
+      "line": 332,
       "number": "13.5",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 332,
+      "line": 338,
       "number": "13.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 343,
+      "line": 349,
       "number": "13.7",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 355,
+      "line": 361,
       "number": "13.8",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 361,
+      "line": 367,
       "number": "13.9",
       "title": "Decision for the operator"
     },
     {
       "level": 3,
-      "line": 365,
+      "line": 371,
       "number": "13.10",
       "title": "What is not verified"
+    },
+    {
+      "level": 3,
+      "line": 378,
+      "number": "13.11",
+      "title": "Red-team read (2026-12-23)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/137-parity-with-the-host-agent-no-local-defence-beyond-it-a-clean-daemon-environment-and-a-service-manager-start.md",
-    "sha256": "50f7c232f3774b56304a8d52b6215f91ba40ddcaf09f3aca4b54b47db3769380"
+    "sha256": "32ff4864c9e8cf4f66dd834a25a22a65497f58b03d114b69e1f6744285e8787f"
   },
   "source_status_at_hash": {
     "line": {
@@ -223,7 +229,7 @@
       },
       "text": "status: approved   # by the operator on 2026-12-01 (\"yes both 137 ans 136 are approved\"), revision 3; revision 4 folds in Council t_0003's corrections and keeps the posture"
     },
-    "sha256": "50f7c232f3774b56304a8d52b6215f91ba40ddcaf09f3aca4b54b47db3769380",
+    "sha256": "32ff4864c9e8cf4f66dd834a25a22a65497f58b03d114b69e1f6744285e8787f",
     "word": "approved"
   },
   "spec": {
