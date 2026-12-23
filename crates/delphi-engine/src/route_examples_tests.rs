@@ -140,22 +140,31 @@ fn ac_a1_7_examples_stay_local_and_no_surface_but_the_terminal_reaches_them() {
     assert!(!facts.to_string().contains("vendor"));
 }
 
-/// With example scoring on, the `registry.search` event carries the parts as numbers and never an example's text; the answer
-/// the orchestrator reads holds none either.
+/// AC-A1-7 as settled by draft erratum 041-A1-E1: with example scoring on, the answer the orchestrator reads and the
+/// `registry.search` event carry the order and the total score only: no `example` part, and no example's text, id or count.
+/// With scoring off, the order and the totals equal the cards-only ones, and the examples remain.
 #[test]
-fn a_search_with_examples_logs_numbers_never_text() {
+fn ac_a1_7_agent_facing_results_carry_order_and_totals_only() {
     let t = tempfile::tempdir().unwrap();
     let ws = crate::workspace::tests::make_workspace(t.path());
     let mut set = Examples::default();
-    add(&mut set, "bundle:acme/x", "zebra-canary procurement of laptops", None).unwrap();
+    let (id, _) = add(&mut set, "bundle:acme/x", "zebra-canary procurement of laptops", None).unwrap();
     save(&ws.dir, &set).unwrap();
+    let ranked = |v: &serde_json::Value| v["candidates"].as_array().unwrap().iter().map(|c| (c["target"].to_string(), c["score"].to_string())).collect::<Vec<_>>();
     std::fs::write(ws.dir.join("config.toml"), "[routing]\nexamples = true\ncards = true\n").unwrap();
-    let (out, logged) = crate::agent_registry::run_search(&ws, "m-ex/a", &json!({"query": "procurement of laptops"}), None).unwrap();
-    assert!(!out.to_string().contains("zebra") && !logged.to_string().contains("zebra"), "{out} {logged}");
-    // The examples remain whatever the setting.
-    std::fs::write(ws.dir.join("config.toml"), "[routing]\nexamples = false\n").unwrap();
-    crate::agent_registry::run_search(&ws, "m-ex/b", &json!({"query": "procurement of laptops"}), None).unwrap();
+    for (n, args) in [(0, json!({"query": "procurement of laptops"})), (1, json!({"role_cards": "canonical", "query": "procurement of laptops"}))] {
+        let (out, logged) = crate::agent_registry::run_search(&ws, &format!("m-ex/a{n}"), &args, None).unwrap();
+        for s in [out.to_string(), logged.to_string()] {
+            assert!(!s.contains("zebra") && !s.contains(&id) && !s.contains("\"example") && !s.contains("examples"), "{s}");
+        }
+    }
+    // Off: the order and the totals equal those of a workspace with no examples at all, and the examples remain.
+    std::fs::write(ws.dir.join("config.toml"), "[routing]\nexamples = false\ncards = true\n").unwrap();
+    let (off, _) = crate::agent_registry::run_search(&ws, "m-ex/b", &json!({"query": "procurement of laptops"}), None).unwrap();
     assert_eq!(load(&ws.dir).unwrap(), set);
+    std::fs::remove_file(path(&ws.dir)).unwrap();
+    let (none, _) = crate::agent_registry::run_search(&ws, "m-ex/c", &json!({"query": "procurement of laptops"}), None).unwrap();
+    assert_eq!(ranked(&off), ranked(&none));
 }
 
 #[test]
@@ -262,4 +271,39 @@ fn non_regular_files_stale_staging_copies_and_ids() {
     for bad in ["", "ex_", "ex_12345", "ex_ABCDEF1234", "fix the flaky test", "ex_0123456789a"] {
         assert!(!is_id(bad), "{bad}");
     }
+}
+
+/// Red-team read t_0208 (P0): `local/` swapped for a symbolic link after it was checked, and before the write, sends nothing
+/// outside the workspace. The folder is opened once and every step after the check goes through that descriptor, so the write
+/// lands in the folder that was checked.
+#[test]
+fn local_swapped_for_a_link_between_the_check_and_the_write_writes_nothing_outside() {
+    let t = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let ws = t.path().join("ws");
+    std::fs::create_dir_all(ws.join("local")).unwrap();
+    for op in ["save", "update"] {
+        let (w, o) = (ws.clone(), outside.path().to_path_buf());
+        crate::route_examples::tests_hook::set(Some(Box::new(move || {
+            std::fs::rename(w.join("local"), w.join("local.checked")).unwrap();
+            std::os::unix::fs::symlink(&o, w.join("local")).unwrap();
+        })));
+        let mut set = Examples::default();
+        add(&mut set, "role:builder", "fix the flaky test", None).unwrap();
+        match op {
+            "save" => save(&ws, &set).unwrap(),
+            _ => update(&ws, |s| add(s, "role:writer", "draft the release notes", None)).map(|_| ()).unwrap(),
+        }
+        crate::route_examples::tests_hook::set(None);
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0, "{op}: nothing was written through the link");
+        let kept = std::fs::read_to_string(ws.join("local.checked/route-examples.json")).unwrap();
+        assert!(kept.contains("role:"), "{op}: the write landed in the checked folder");
+        // Put the checked folder back for the next round.
+        std::fs::remove_file(ws.join("local")).unwrap();
+        std::fs::rename(ws.join("local.checked"), ws.join("local")).unwrap();
+        std::fs::remove_file(ws.join("local/route-examples.json")).unwrap();
+    }
+    // A folder others can write is refused on its descriptor.
+    std::fs::set_permissions(ws.join("local"), std::fs::Permissions::from_mode(0o777)).unwrap();
+    assert!(load(&ws).unwrap_err().contains("no one else can write"));
 }

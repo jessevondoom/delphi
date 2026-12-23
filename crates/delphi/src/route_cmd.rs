@@ -29,8 +29,9 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
     if args.first().is_some_and(|a| a == "examples") {
         let ctx = crate::messages_cmd::Ctx::here();
         let mut stdin = std::io::stdin().lock();
+        let mut stdout = std::io::stdout();
         let local_model = || delphi_engine::embed::open_default(Some(home)).ok().flatten();
-        let (code, out, err) = examples(&args[1..], ctx.seat, ctx.terminal, &mut stdin, home, ws_dir, &local_model);
+        let (code, out, err) = examples(&args[1..], ctx.seat, ctx.terminal, &mut stdin, &mut stdout, home, ws_dir, &local_model);
         print!("{out}");
         eprint!("{err}");
         return code;
@@ -101,6 +102,9 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
         None
     };
     let mut found = ra::route_with(&reg.entries, &roles, &q, threshold, emb.as_deref(), examples.as_ref());
+    // Erratum 041-A1-E1: the example part is shown only at the operator's own terminal, never inside an agent seat or through a
+    // bridge (the seat markers cover both); no output here carries an example's text, id or count.
+    let show_example = !crate::messages_cmd::Ctx::here().seat;
     ra::name_roles(&mut found, &roles, &ra::named_in(&task, &roles, Some(&packs.theme_resolver())), &task, role.as_deref());
     let cards = cards_of(&found, &roles, &reg, home, ws_dir);
     if json {
@@ -108,7 +112,13 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
         let parts: Vec<Value> = found
             .candidates
             .iter()
-            .map(|c| serde_json::json!({"target": c.target, "lexical": c.lexical, "vector": c.vector, "example": c.example, "penalty": c.penalty, "card": cards.get(&c.target).map(|k| k.to_json())}))
+            .map(|c| {
+                let mut v = serde_json::json!({"target": c.target, "lexical": c.lexical, "vector": c.vector, "penalty": c.penalty, "card": cards.get(&c.target).map(|k| k.to_json())});
+                if show_example {
+                    v["example"] = serde_json::json!(c.example);
+                }
+                v
+            })
             .collect();
         out["ranking_parts"] = Value::Array(parts);
         println!("{out}");
@@ -118,9 +128,10 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
     println!(
         "role cards for the orchestrator are {} ([routing] cards); example scoring is {} ([routing] examples).",
         if settings.cards { "on" } else { "off" },
-        match &examples {
-            Some(e) => format!("on, {} examples", e.examples.len()),
-            None => "off".to_string(),
+        match (&examples, show_example) {
+            (Some(_), true) => "on",
+            (Some(_), false) => "on (its part is not shown inside an agent seat)",
+            (None, _) => "off",
         }
     );
     println!("adopt threshold {:.2} (recommended); the task looks like: {}", threshold, found.trigger);
@@ -134,7 +145,7 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
     }
     for (i, c) in found.candidates.iter().enumerate() {
         println!(
-            "{}. {}  (runs as {}, {}; locus {})  confidence {:.2}{}  [score {:.2}; lexical {:.2}, vector {}, example {}, penalty {:.2}]",
+            "{}. {}  (runs as {}, {}; locus {})  confidence {:.2}{}  [score {:.2}; lexical {:.2}, vector {}{}, penalty {:.2}]",
             i + 1,
             c.target,
             c.role,
@@ -145,7 +156,7 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
             c.score,
             c.lexical,
             c.vector.map_or("-".into(), |v| format!("{:.2}", v)),
-            c.example.map_or("-".into(), |v| format!("{:.2}", v)),
+            if show_example { format!(", example {}", c.example.map_or("-".into(), |v| format!("{:.2}", v))) } else { String::new() },
             c.penalty
         );
         println!("   {}", c.summary.chars().take(200).collect::<String>());
@@ -189,11 +200,16 @@ fn card_line(card: &delphi_engine::role_cards::Card) -> String {
 /// agent seat, for list as well as add and remove; the text of `add` is read at a prompt, never from an argument. Returns the
 /// exit code, what to print and what to print as errors. No example text reaches an error or a log. `local_model` opens the local
 /// embedder (the only one an example is ever given to); a test passes one that opens none, as the process caches the model.
+/// Printed by `delphi route examples add` before it reads the text, word for word (draft erratum 041-A1-E1).
+pub(crate) const EXAMPLES_WARNING: &str = "Examples guide agents' routing. Agents can see their effect on rankings and scores, and could confirm a guess about what you wrote. Don't put secrets in an example.";
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn examples(
     args: &[String],
     seat: bool,
     terminal: bool,
     input: &mut dyn std::io::BufRead,
+    prompt: &mut dyn std::io::Write,
     home: &std::path::Path,
     ws_dir: &std::path::Path,
     local_model: &dyn Fn() -> Option<std::sync::Arc<dyn delphi_engine::embed::Embedder>>,
@@ -251,9 +267,9 @@ pub(crate) fn examples(
             if let Err(e) = rx::load(ws_dir) {
                 return refuse(&e);
             }
-            // The prompt goes to the terminal before the read.
-            print!("Type a task the ranking should send to {target}, then Enter (one line; it stays in this workspace, never leaves the machine and is never logged):\n> ");
-            let _ = std::io::Write::flush(&mut std::io::stdout());
+            // The warning and the prompt go to the terminal before the read (erratum 041-A1-E1).
+            let _ = write!(prompt, "{EXAMPLES_WARNING}\nType a task the ranking should send to {target}, then Enter (one line; it stays in this workspace and never leaves the machine):\n> ");
+            let _ = prompt.flush();
             let mut line = String::new();
             if input.read_line(&mut line).is_err() {
                 return refuse("could not read the example; nothing was added");
@@ -469,7 +485,10 @@ mod tests {
 
     fn run_examples(a: &[&str], seat: bool, terminal: bool, typed: &str, home: &std::path::Path, dir: &std::path::Path) -> (i32, String, String) {
         let mut input = std::io::Cursor::new(typed.as_bytes().to_vec());
-        examples(&v(a), seat, terminal, &mut input, home, dir, &|| None)
+        let mut prompt = Vec::new();
+        let (code, out, err) = examples(&v(a), seat, terminal, &mut input, &mut prompt, home, dir, &|| None);
+        // What the terminal shows, in order: the prompt (written before the read), then the result.
+        (code, format!("{}{out}", String::from_utf8(prompt).unwrap()), err)
     }
 
     /// AC-A1-4 (`only_operator_written_examples`), the command half: inside an agent seat or without a terminal every form refuses
@@ -502,6 +521,9 @@ mod tests {
         // Typed at the prompt: added, embedded or lexical, kept with operator-only permissions.
         let (code, out, err) = run_examples(&["add", "strategist"], false, true, "what should the team plan cost\n", &home, &dir);
         assert_eq!(code, 0, "{err}");
+        // Draft erratum 041-A1-E1: the warning, word for word, before the text is taken.
+        assert!(out.starts_with(&format!("{EXAMPLES_WARNING}\n")), "{out}");
+        assert_eq!(EXAMPLES_WARNING, "Examples guide agents' routing. Agents can see their effect on rankings and scores, and could confirm a guess about what you wrote. Don't put secrets in an example.");
         assert!(out.contains("added ex_") && out.contains("role:strategist"), "{out}");
         assert!(!out.contains("team plan cost") && err.is_empty(), "the text is not echoed back in the confirmation");
         use std::os::unix::fs::PermissionsExt;

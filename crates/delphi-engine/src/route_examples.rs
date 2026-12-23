@@ -62,33 +62,127 @@ pub struct Examples {
     pub examples: Vec<Example>,
 }
 
-/// The workspace's `local/` folder, refused when it is a symbolic link or not a folder: the examples never leave the workspace
-/// through a redirected path (`specs/041` §14 item 4). `create` makes it (0700) when it is missing.
-fn local_dir(ws_dir: &Path, create: bool) -> Result<Option<PathBuf>, String> {
-    use std::os::unix::fs::DirBuilderExt;
-    let dir = ws_dir.join("local");
-    match std::fs::symlink_metadata(&dir) {
-        Ok(m) if m.file_type().is_symlink() => Err("the workspace's local folder is a symbolic link; the examples are not read or written through it".into()),
-        Ok(m) if !m.is_dir() => Err("the workspace's local folder is not a folder".into()),
-        Ok(_) => Ok(Some(dir)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && create => {
-            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| format!("cannot create the workspace's local folder ({})", e.kind()))?;
-            Ok(Some(dir))
+/// The examples file's name inside `local/`.
+const FILE: &str = "route-examples.json";
+/// The lock's name inside `local/`.
+const LOCK: &str = ".route-examples.lock";
+
+fn c_name(n: &str) -> std::ffi::CString {
+    std::ffi::CString::new(n).expect("a fixed name has no NUL")
+}
+
+fn errno() -> std::io::Error {
+    std::io::Error::last_os_error()
+}
+
+/// The workspace's `local/` folder, opened once as a descriptor (`O_DIRECTORY | O_NOFOLLOW`) and checked on that descriptor:
+/// a folder, owned by this user, writable by no one else. Every later create, open, rename, unlink and sync is relative to
+/// this descriptor, so swapping `local/` for a symbolic link after the check changes nothing: the write still lands in the
+/// folder that was checked, never outside the workspace (`specs/041` §14 item 4; red-team read t_0208 P0). `create` makes the
+/// folder (0700) when it is missing; without it a missing folder is `None`.
+fn open_local(ws_dir: &Path, create: bool) -> Result<Option<std::os::fd::OwnedFd>, String> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::fs::OpenOptionsExt;
+    let ws = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY).open(ws_dir) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !create => return Ok(None),
+        Err(e) => return Err(format!("the workspace folder cannot be opened ({})", e.kind())),
+    };
+    let name = c_name("local");
+    if create {
+        // SAFETY: a valid descriptor and a NUL-terminated name; EEXIST is the ordinary case and is checked below by the open.
+        if unsafe { libc::mkdirat(ws.as_raw_fd(), name.as_ptr(), 0o700) } != 0 && errno().raw_os_error() != Some(libc::EEXIST) {
+            return Err(format!("cannot create the workspace's local folder ({})", errno().kind()));
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("the workspace's local folder cannot be read ({})", e.kind())),
     }
+    // SAFETY: a valid descriptor and a NUL-terminated name; the returned descriptor is owned below.
+    let fd = unsafe { libc::openat(ws.as_raw_fd(), name.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+    if fd < 0 {
+        let e = errno();
+        return match e.raw_os_error() {
+            Some(libc::ENOENT) if !create => Ok(None),
+            Some(libc::ELOOP) | Some(libc::ENOTDIR) => Err("the workspace's local folder is a symbolic link or not a folder; the examples are not read or written through it".into()),
+            _ => Err(format!("the workspace's local folder cannot be opened ({})", e.kind())),
+        };
+    }
+    // SAFETY: `fd` was just opened and is owned by nothing else.
+    let dir = unsafe { OwnedFd::from_raw_fd(fd) };
+    // SAFETY: fstat on an open descriptor into a zeroed stat buffer.
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(dir.as_raw_fd(), &mut st) } != 0 {
+        return Err(format!("the workspace's local folder cannot be read ({})", errno().kind()));
+    }
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    if (st.st_mode as u32) & (libc::S_IFMT as u32) != libc::S_IFDIR as u32 || st.st_uid != me || (st.st_mode as u32) & 0o022 != 0 {
+        return Err("the workspace's local folder is not a folder of this user that no one else can write; the examples are not read or written through it".into());
+    }
+    #[cfg(test)]
+    tests_hook::after_check();
+    Ok(Some(dir))
+}
+
+/// Open `name` inside the checked folder, never following a link.
+fn open_at(dir: &std::os::fd::OwnedFd, name: &str, flags: libc::c_int, mode: libc::c_uint) -> std::io::Result<std::fs::File> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    let n = c_name(name);
+    // SAFETY: a valid descriptor and a NUL-terminated name; the returned descriptor is owned by the File.
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), n.as_ptr(), flags | libc::O_NOFOLLOW | libc::O_CLOEXEC, mode) };
+    if fd < 0 {
+        return Err(errno());
+    }
+    // SAFETY: `fd` was just opened and is owned by nothing else.
+    Ok(unsafe { std::fs::File::from_raw_fd(fd) })
+}
+
+fn unlink_at(dir: &std::os::fd::OwnedFd, name: &str) {
+    use std::os::fd::AsRawFd;
+    let n = c_name(name);
+    // SAFETY: a valid descriptor and a NUL-terminated name; a missing name is fine.
+    unsafe { libc::unlinkat(dir.as_raw_fd(), n.as_ptr(), 0) };
+}
+
+/// The names in the checked folder, read through a duplicate of its descriptor.
+fn names_at(dir: &std::os::fd::OwnedFd) -> Vec<String> {
+    use std::os::fd::AsRawFd;
+    let mut out = Vec::new();
+    // SAFETY: dup of an open descriptor; fdopendir takes ownership of the duplicate, closedir releases it.
+    unsafe {
+        let d = libc::dup(dir.as_raw_fd());
+        if d < 0 {
+            return out;
+        }
+        let dp = libc::fdopendir(d);
+        if dp.is_null() {
+            libc::close(d);
+            return out;
+        }
+        // fdopendir shares the offset of the duplicate; start at the beginning.
+        libc::rewinddir(dp);
+        loop {
+            let ent = libc::readdir(dp);
+            if ent.is_null() {
+                break;
+            }
+            out.push(std::ffi::CStr::from_ptr((*ent).d_name.as_ptr()).to_string_lossy().into_owned());
+        }
+        libc::closedir(dp);
+    }
+    out
 }
 
 /// Read the examples. The file must be a regular file (not a link), owned by this user, with no permission for group or others;
 /// anything else is refused rather than read. Errors name the file and the step, never an example's text.
 pub fn load(ws_dir: &Path) -> Result<Examples, String> {
+    let Some(dir) = open_local(ws_dir, false)? else { return Ok(Examples::default()) };
+    load_at(&dir)
+}
+
+fn load_at(dir: &std::os::fd::OwnedFd) -> Result<Examples, String> {
     use std::io::Read;
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    let Some(dir) = local_dir(ws_dir, false)? else { return Ok(Examples::default()) };
-    let p = dir.join("route-examples.json");
+    use std::os::unix::fs::MetadataExt;
     // Non-blocking, so a FIFO in the file's place cannot stall a search; the type is checked on the descriptor before any read.
-    let mut f = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&p) {
+    let mut f = match open_at(dir, FILE, libc::O_RDONLY | libc::O_NONBLOCK, 0) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Examples::default()),
         Err(e) => return Err(format!("the examples file cannot be opened (a link is refused) ({})", e.kind())),
@@ -107,45 +201,52 @@ pub fn load(ws_dir: &Path) -> Result<Examples, String> {
 /// Write the whole set: a new 0600 file (opened without following links, its mode set on the open descriptor) renamed over the
 /// old one, then the folder synced, so a removed text is not left in the file Delphi reads. A temporary file is removed on failure.
 pub fn save(ws_dir: &Path, set: &Examples) -> Result<(), String> {
+    let dir = open_local(ws_dir, true)?.ok_or("the workspace's local folder is missing")?;
+    save_at(&dir, set)
+}
+
+fn save_at(dir: &std::os::fd::OwnedFd, set: &Examples) -> Result<(), String> {
     use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let dir = local_dir(ws_dir, true)?.ok_or("the workspace's local folder is missing")?;
-    let p = dir.join("route-examples.json");
-    let tmp = dir.join(STAGING);
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::PermissionsExt;
     let bytes = serde_json::to_vec_pretty(set).map_err(|_| "cannot encode the examples".to_string())?;
     // A staging copy an interrupted write left behind (this name, or the per-process names of earlier builds) holds old text:
     // it goes before the new one is written.
-    for f in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let n = f.file_name().to_string_lossy().to_string();
+    for n in names_at(dir) {
         if n.starts_with(".route-examples.") && n.ends_with(".tmp") {
-            let _ = std::fs::remove_file(f.path());
+            unlink_at(dir, &n);
         }
     }
     let write = || -> Result<(), String> {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&tmp).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
+        let mut f = open_at(dir, STAGING, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
         f.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("cannot set the examples file's permissions ({})", e.kind()))?;
         f.write_all(&bytes).and_then(|_| f.sync_all()).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
         drop(f);
-        std::fs::rename(&tmp, &p).map_err(|e| format!("cannot replace the examples file ({})", e.kind()))?;
+        let (from, to) = (c_name(STAGING), c_name(FILE));
+        // SAFETY: both names are NUL-terminated and relative to the one checked descriptor.
+        if unsafe { libc::renameat(dir.as_raw_fd(), from.as_ptr(), dir.as_raw_fd(), to.as_ptr()) } != 0 {
+            return Err(format!("cannot replace the examples file ({})", errno().kind()));
+        }
         // The change is in place once renamed; syncing the folder only makes it survive a crash, so a failure there is not an
         // error the caller could retry (a retried add would duplicate, a retried remove would find nothing).
-        let _ = std::fs::File::open(&dir).and_then(|d| d.sync_all());
+        // SAFETY: fsync on an open descriptor.
+        unsafe { libc::fsync(dir.as_raw_fd()) };
         Ok(())
     };
     let r = write();
     if r.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        unlink_at(dir, STAGING);
     }
     r
 }
 
 /// Load, change and save the examples under one lock (`flock` on `local/.route-examples.lock`), so an add that waited at its
-/// prompt cannot restore an example another terminal removed meanwhile. Read the text and embed it before calling this.
+/// prompt cannot restore an example another terminal removed meanwhile. Read the text and embed it before calling this. The
+/// folder is opened and checked once; the lock, the read and the write all go through that one descriptor.
 pub fn update<T>(ws_dir: &Path, change: impl FnOnce(&mut Examples) -> Result<T, String>) -> Result<T, String> {
     use std::os::fd::AsRawFd;
-    use std::os::unix::fs::OpenOptionsExt;
-    let dir = local_dir(ws_dir, true)?.ok_or("the workspace's local folder is missing")?;
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(dir.join(".route-examples.lock")).map_err(|e| format!("cannot lock the examples file ({})", e.kind()))?;
+    let dir = open_local(ws_dir, true)?.ok_or("the workspace's local folder is missing")?;
+    let lock = open_at(&dir, LOCK, libc::O_WRONLY | libc::O_CREAT | libc::O_NONBLOCK, 0o600).map_err(|e| format!("cannot lock the examples file ({})", e.kind()))?;
     if !lock.metadata().is_ok_and(|m| m.is_file()) {
         return Err("the examples lock is not a regular file".into());
     }
@@ -153,10 +254,28 @@ pub fn update<T>(ws_dir: &Path, change: impl FnOnce(&mut Examples) -> Result<T, 
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
         return Err("cannot lock the examples file".into());
     }
-    let mut set = load(ws_dir)?;
+    let mut set = load_at(&dir)?;
     let out = change(&mut set)?;
-    save(ws_dir, &set)?;
+    save_at(&dir, &set)?;
     Ok(out)
+}
+
+/// A test-only hook run right after `local/` is opened and checked, so a test can swap the folder in that window.
+#[cfg(test)]
+pub(crate) mod tests_hook {
+    use std::cell::RefCell;
+    thread_local! {
+        static HOOK: RefCell<Option<Box<dyn FnMut()>>> = RefCell::new(None);
+    }
+    pub(crate) fn set(f: Option<Box<dyn FnMut()>>) {
+        HOOK.with(|h| *h.borrow_mut() = f);
+    }
+    pub(crate) fn after_check() {
+        let f = HOOK.with(|h| h.borrow_mut().take());
+        if let Some(mut f) = f {
+            f();
+        }
+    }
 }
 
 fn now_ms() -> u64 {

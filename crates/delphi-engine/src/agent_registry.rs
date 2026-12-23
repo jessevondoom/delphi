@@ -457,7 +457,7 @@ pub fn run_search(ws: &WorkspacePaths, key: &str, args: &Value, emb: Option<&dyn
         s.calls - 1
     };
     let reg = registry(ws);
-    let (result, parts) = search_scored(&reg.entries, &Query { text: query, domain: args["domain"].as_str().filter(|d| !d.is_empty()), role, limit }, emb, examples.as_ref());
+    let (result, _) = search_scored(&reg.entries, &Query { text: query, domain: args["domain"].as_str().filter(|d| !d.is_empty()), role, limit }, emb, examples.as_ref());
     let left = REFORMULATIONS - used.min(REFORMULATIONS);
     if let Ok(mut m) = state().lock() {
         if let Some(s) = m.get_mut(key) {
@@ -469,12 +469,10 @@ pub fn run_search(ws: &WorkspacePaths, key: &str, args: &Value, emb: Option<&dyn
     }
     let cards = settings.cards.then(|| crate::role_cards::bundle_cards(ws, &result.candidates.iter().map(|c| &c.entry).collect::<Vec<_>>()));
     let out = search_answer(&result, cards.as_ref(), left);
-    let mut logged = json!({"query": query, "domain": args["domain"], "role": role, "status": out["status"], "candidates": result.candidates.iter().zip(&parts).map(|(c, p)| {
-        let mut v = json!({"target": c.entry.target, "score": c.score, "lexical": c.lexical, "vector": c.vector, "penalty": c.penalty});
-        if let Some(p) = p {
-            v["example"] = json!(p);
-        }
-        v
+    // Erratum 041-A1-E1: the answer and the event carry the order and the total score only. The example part is left out,
+    // as is any example's text, id or count.
+    let mut logged = json!({"query": query, "domain": args["domain"], "role": role, "status": out["status"], "candidates": result.candidates.iter().map(|c| {
+        json!({"target": c.entry.target, "score": c.score, "lexical": c.lexical, "vector": c.vector, "penalty": c.penalty})
     }).collect::<Vec<_>>(), "fallback": result.fallback, "reformulations_used": used});
     if settings.cards {
         logged["cards"] = json!(true);

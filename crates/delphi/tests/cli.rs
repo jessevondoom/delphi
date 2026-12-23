@@ -919,26 +919,41 @@ fn mcp_an_unregistered_or_undecodable_named_source_keeps_the_launch_workspace_fo
 fn route_shows_cards_and_the_three_score_parts_and_creates_nothing() {
     let (_t, home) = workspace();
     let before = tree(&home);
-    let o = Command::new(DELPHI)
-        .args(["route", "what pricing strategy should we use for the team plan", "--workspace", "w", "--home"])
-        .arg(&home)
-        .env_remove("DELPHI_WORKSPACE")
-        .env_remove("DELPHI_EMBED_MODEL")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
-    let out = text(&o.stdout);
+    const SEAT_MARKERS: [&str; 9] = ["DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "DELPHI_SEAT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "COPILOT_CLI", "COPILOT_HOOK_DIR", "COPILOT_AGENT_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"];
+    let route = |seat: Option<&str>, json: bool| {
+        let mut c = Command::new(DELPHI);
+        c.args(["route", "what pricing strategy should we use for the team plan", "--workspace", "w", "--home"]).arg(&home).env_remove("DELPHI_WORKSPACE").env_remove("DELPHI_EMBED_MODEL").stdin(Stdio::null());
+        if json {
+            c.arg("--json");
+        }
+        // The test itself may run inside a host's seat: clear every marker, then set one where the case asks for it.
+        for k in SEAT_MARKERS {
+            c.env_remove(k);
+        }
+        if let Some(k) = seat {
+            c.env(k, "x");
+        }
+        let o = c.output().unwrap();
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+        text(&o.stdout)
+    };
+    let out = route(None, false);
     assert!(out.contains("   card: "), "{out}");
-    assert!(out.contains("lexical ") && out.contains("vector ") && out.contains("example "), "{out}");
+    assert!(out.contains("lexical ") && out.contains("vector ") && out.contains(", example "), "{out}");
     assert!(out.contains("role cards for the orchestrator are off"), "{out}");
+    assert!(route(None, true).contains("\"example\""));
+    // Erratum 041-A1-E1: inside an agent seat or through a bridge, the example part is left out of the text and the JSON.
+    for k in ["CLAUDECODE", "DELPHI_BRIDGE_SOCKET"] {
+        let out = route(Some(k), false);
+        assert!(out.contains("lexical ") && !out.contains(", example "), "{k}: {out}");
+        assert!(!route(Some(k), true).contains("\"example\""), "{k}");
+    }
     assert_eq!(tree(&home), before, "the dry run wrote nothing");
     // `route examples` is the operator's: refused without a terminal, and inside an agent seat.
     for (seat, want) in [(false, "terminal"), (true, "agent seat")] {
         let mut c = Command::new(DELPHI);
         c.args(["route", "examples", "--workspace", "w", "--home"]).arg(&home).env_remove("DELPHI_WORKSPACE").stdin(Stdio::null());
-        // The test itself may run inside a host's seat: clear every marker, then set one where the case asks for it.
-        for k in ["DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "DELPHI_SEAT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "COPILOT_CLI", "COPILOT_HOOK_DIR", "COPILOT_AGENT_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"] {
+        for k in SEAT_MARKERS {
             c.env_remove(k);
         }
         if seat {
