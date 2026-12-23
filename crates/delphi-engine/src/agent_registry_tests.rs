@@ -228,11 +228,18 @@ impl Embedder for BadEmbedder {
             "short" => Ok(texts.iter().map(|_| vec![1.0, 0.0]).collect()),
             "nan" => Ok(texts.iter().map(|_| vec![f32::NAN, 0.0, 0.0]).collect()),
             "error" => Err("no".into()),
+            "query-panic" | "query-short" => Ok(texts.iter().map(|_| vec![1.0, 0.0, 0.0]).collect()),
+            "overflow" => Ok(texts.iter().map(|_| vec![f32::MAX, -f32::MAX, 0.0]).collect()),
             _ => panic!("the model fell over"),
         }
     }
     fn embed_query(&self, _: &str) -> Result<Vec<f32>, String> {
-        Ok(vec![1.0, 0.0, 0.0])
+        match self.0 {
+            "query-panic" => panic!("the model fell over on the query"),
+            "query-short" => Ok(vec![1.0]),
+            "overflow" => Ok(vec![f32::MAX, f32::MAX, 0.0]),
+            _ => Ok(vec![1.0, 0.0, 0.0]),
+        }
     }
 }
 
@@ -241,7 +248,7 @@ fn a_model_that_misbehaves_leaves_the_ranking_to_words() {
     let es = entries();
     let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
     let words = rank(&es, &q, None);
-    for bad in ["short", "nan", "error", "panic"] {
+    for bad in ["short", "nan", "error", "panic", "query-panic", "query-short", "overflow"] {
         let got = rank(&es, &q, Some(&BadEmbedder(bad)));
         assert_eq!(got, words, "{bad}: the pool is ranked by words alone");
     }

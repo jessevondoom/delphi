@@ -261,11 +261,19 @@ pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, ti
         let df = docs.iter().filter_map(|d| d.get(t)).map(|w| w / NAME_WEIGHT).sum::<f32>();
         (1.0 + (n - df + 0.5) / (df + 0.5)).ln()
     };
-    let qvec = emb.and_then(|e| e.embed_query(q.text).ok().filter(|v| usable(e, v)));
-    let dvec = match (emb, &qvec) {
-        (Some(e), Some(_)) => embed_entries(e, &pool),
-        _ => None,
-    };
+    // The vector part of every entry, or of none: a model that fails, panics or gives an unusable vector or similarity leaves the
+    // whole pool to words.
+    let vectors: Option<Vec<f32>> = emb.and_then(|m| {
+        let q = guarded(|| m.embed_query(q.text).ok().filter(|v| usable(m, v)))?;
+        let floor = m.min_similarity();
+        embed_entries(m, &pool)?
+            .iter()
+            .map(|d| {
+                let cos: f32 = q.iter().zip(d).map(|(a, b)| a * b).sum();
+                cos.is_finite().then(|| (((cos - floor) / (1.0 - floor)).clamp(0.0, 1.0) * VECTOR_STEPS).round() / VECTOR_STEPS)
+            })
+            .collect()
+    });
     let mut out: Vec<Candidate> = pool
         .iter()
         .zip(&docs)
@@ -273,14 +281,7 @@ pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, ti
         .map(|(i, (e, d))| {
             let raw: f32 = qt.iter().filter_map(|t| d.get(t).map(|w| w * idf(t))).sum::<f32>() / norm(d);
             let lexical = 1.0 - (-raw / 4.0).exp();
-            let vector = match (emb, &qvec, &dvec) {
-                (Some(m), Some(q), Some(v)) => {
-                    let cos: f32 = q.iter().zip(&v[i]).map(|(a, b)| a * b).sum();
-                    let floor = m.min_similarity();
-                    Some((((cos - floor) / (1.0 - floor)).clamp(0.0, 1.0) * VECTOR_STEPS).round() / VECTOR_STEPS)
-                }
-                _ => None,
-            };
+            let vector = vectors.as_ref().map(|v| v[i]);
             let hits = e.not_for.iter().filter(|t| not_for_hits(t, &seq)).count();
             let penalty = (PENALTY * hits as f32).min(2.0 * PENALTY);
             let base = vector.map_or(lexical, |v| (1.0 - VECTOR_SHARE) * lexical + VECTOR_SHARE * v);
@@ -339,8 +340,12 @@ fn embed_entries(e: &dyn Embedder, pool: &[&RegEntry]) -> Option<Vec<Vec<f32>>> 
         if cache.len() + missing.len() > VECTOR_CACHE {
             cache.clear();
         }
+        // A pool larger than the cache is answered but not kept.
+        let keep = missing.len() <= VECTOR_CACHE;
         for (t, v) in missing.into_iter().zip(vs) {
-            cache.insert((id.clone(), t.clone()), v.clone());
+            if keep {
+                cache.insert((id.clone(), t.clone()), v.clone());
+            }
             have.insert(t, v);
         }
     }
@@ -349,6 +354,11 @@ fn embed_entries(e: &dyn Embedder, pool: &[&RegEntry]) -> Option<Vec<Vec<f32>>> 
 
 /// The most document vectors kept between calls.
 const VECTOR_CACHE: usize = 4096;
+
+/// `f`, with a panic in it taken as no answer.
+fn guarded<T>(f: impl FnOnce() -> Option<T>) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok().flatten()
+}
 
 /// A vector the ranking can use: the model's dimension, every component finite.
 pub(crate) fn usable(e: &dyn Embedder, v: &[f32]) -> bool {
@@ -365,11 +375,7 @@ fn embed_each(e: &dyn Embedder, texts: &[String]) -> Option<Vec<Vec<f32>>> {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let Some(t) = texts.get(i) else { break };
-                let v = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| e.embed_documents(std::slice::from_ref(t))))
-                    .ok()
-                    .and_then(Result::ok)
-                    .and_then(|mut v| (v.len() == 1).then(|| v.remove(0)))
-                    .filter(|v| usable(e, v));
+                let v = guarded(|| e.embed_documents(std::slice::from_ref(t)).ok().and_then(|mut v| (v.len() == 1).then(|| v.remove(0))).filter(|v| usable(e, v)));
                 out.lock().unwrap_or_else(|p| p.into_inner())[i] = v;
             });
         }
