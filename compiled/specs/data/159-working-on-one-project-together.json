@@ -70,55 +70,55 @@
     },
     {
       "level": 3,
-      "line": 173,
+      "line": 179,
       "number": "4.6",
       "title": "The brief line"
     },
     {
       "level": 3,
-      "line": 185,
+      "line": 191,
       "number": "4.7",
       "title": "Two people, one slice"
     },
     {
       "level": 2,
-      "line": 191,
+      "line": 197,
       "number": "5",
       "title": "Security and trust rules"
     },
     {
       "level": 2,
-      "line": 201,
+      "line": 207,
       "number": "6",
       "title": "Acceptance criteria and verification"
     },
     {
       "level": 2,
-      "line": 241,
+      "line": 247,
       "number": "7",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 254,
+      "line": 260,
       "number": "8",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 2,
-      "line": 262,
+      "line": 268,
       "number": "9",
       "title": "Options considered (`specs/124` §7)"
     },
     {
       "level": 2,
-      "line": 276,
+      "line": 282,
       "number": "10",
       "title": "Open decisions"
     },
     {
       "level": 2,
-      "line": 283,
+      "line": 289,
       "number": "11",
       "title": "Review"
     }
@@ -126,7 +126,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/159-working-on-one-project-together.md",
-    "sha256": "0bf53f2f49c1fdb5ded049b87926ec3887afde8cd4b471255598bafcaa8a6fc4"
+    "sha256": "a9219916e4f86d1f30da32a80b166f50f1d829b2082846c93688fbbd1ba3bb72"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +139,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "0bf53f2f49c1fdb5ded049b87926ec3887afde8cd4b471255598bafcaa8a6fc4",
+    "sha256": "a9219916e4f86d1f30da32a80b166f50f1d829b2082846c93688fbbd1ba3bb72",
     "word": "draft"
   },
   "spec": {
@@ -154,10 +154,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 860,
+      "end": 862,
       "end_line": 20,
       "line": 20,
-      "start": 672
+      "start": 674
     },
     "text": "A small group of close colleagues works on one real project from January 4, 2027. They share it through git. Each person has their own Delphi install and works mostly in their coding tool."
   }

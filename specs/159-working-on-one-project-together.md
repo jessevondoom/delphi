@@ -13,7 +13,7 @@ tags: [collaboration, projects, bundles, onboarding, host-tools, 0.7.8]
 
 # Spec 159: Working on one project together
 
-> **Release:** `0.7.8`. **Author:** `architect`. **Status:** draft, a proposal and not permission to build. Its two cross-family red-team reads are recorded in §11. It needs the operator's approval.
+> **Release:** `0.7.8`. **Author:** `architect`. **Status:** draft, a proposal and not permission to build. Its three cross-family red-team reads are recorded in §11. It needs the operator's approval.
 
 ## 1. Scope
 
@@ -65,9 +65,9 @@ Checked by reading the files on 2026-12-23, unless marked **unverified**. Each s
 19. The undo of a failed registration removes the marker when that call made the record (`home.rs:261-280`). Today such a call always wrote the marker too. A join makes a record for a marker it did not write, so the same undo would delete a committed file.
 20. A daemon reads its project list at start (`crates/delphi-engine/src/boot.rs:31-47`), so building in a project joined later needs a restart. **Unverified:** whether a configuration reload also refreshes the list.
 21. `crates/delphi-engine/src/worktree.rs:42-88` already starts git with fixed settings, a cleared environment and no user configuration. It has no time limit.
-22. `specs_status` reports any project spec with `status: approved` as `buildable`, from the file alone (`mcp_project.rs:404-409`). No daemon check stands behind it (`context/invariant-enforcement.md`, row "No Spec, No Build").
+22. `specs_status` reports any project spec with `status: approved` as `buildable`, from the file alone (`mcp_project.rs:404-409`). A build Delphi runs itself does not go by that. It needs a spec ratified in that person's own workspace, or, when no spec is named, their yes on the card "build without a ratified spec" for a small build (`crates/delphi-engine/src/engine.rs:3658-3673`, `finalize.rs:22-35`). The same is checked before a merge (`gates.rs:166-182`).
 23. An added bundle's rules, guidance and skills load for the whole workspace, not for one project (`bundle_load.rs:65`, `90`, `141`).
-24. `bundle add` already refuses links, text that is not UTF-8, and control characters, NUL included (`crates/delphi-bundle/src/tree.rs:162-179`, `213-247`).
+24. `bundle add` already refuses links, text that is not UTF-8, control characters (NUL and terminal escapes included) and direction-changing characters, in every text file of a bundle (`crates/delphi-bundle/src/tree.rs:162-179`, `195-247`).
 25. The coding tool's Delphi server holds the workspace it was started with (`mcp_host.rs:1074-1110`). **Unverified:** how it picks that workspace at start.
 
 ## 3. What this amends
@@ -132,7 +132,7 @@ Checked by reading the files on 2026-12-23, unless marked **unverified**. Each s
 `delphi bundle review [name]` is for an unsigned bundle whose recorded source is a folder.
 
 1. It compares the added copy in the cache with the folder, offline. If nothing changed, it says so and exits 0.
-2. It first runs every check that `bundle add` runs (premise 24). If one fails, it shows the failures and asks nothing. Then it shows the version, the changelog, and the text of **every** file added, removed or changed: skills, rules, guidance, roles, deny lists, knowledge and `bundle.toml`. An added file is shown whole.
+2. It first runs every check that `bundle add` runs (premise 24). If one fails, it shows the failures and asks nothing. So no text it shows can use an escape or a direction-changing character to hide a line. Then it shows the version, the changelog, and the text of **every** file added, removed or changed: skills, rules, guidance, roles, deny lists, knowledge and `bundle.toml`. An added file is shown whole.
    - Scripts are shown too, marked `never run or served by Delphi`. Only pictures, PDFs and vector caches, which `add` allows as binary, are listed by name and size.
    - A file with more than 400 added or changed lines is cut, with a line that says how many are left. `--full` shows all. While anything is cut, the question says so.
 3. It asks once, at a terminal: `Use this version? [y/N]`. There is no `--yes`. A seat is refused.
@@ -152,9 +152,9 @@ One read, three places: `delphi project news`, the read-only tool `project_news`
 3. **The mark** is the last commit both looked at and pulled. A look moves it to the newest commit that the checkout and the shared branch have in common. It never moves backward while the old mark is still in the shared branch. So an item seen before pulling is listed again after the pull.
 4. **First look, a mark no longer in the shared branch, or no common commit:** the newest 30 items, whatever their date, and the answer says so. That look sets the mark afresh, so the next one is normal again. With no common commit there is no mark yet.
 5. **Whose.** Commits by the reader's own configured `user.email` and merge commits are left out, and the answer says how many carry that address. With no email set, all are shown and the answer says so.
-6. **What.** Added and changed files, grouped as specs, plans, context, research, and added bundles that live in this project. `research/topics/` is skipped. All other files are one number. At most 30 items, newest first, then `and N more`. In the terminal, `--all` shows up to 500, the reader's own included.
+6. **What.** Added and changed files, grouped as specs, plans, context, research, and added bundles that live in this project. `research/topics/` is skipped. All other files are one number. At most 30 items, newest first, then `and N more`. `--all`, or `all` on the tool, shows up to 500, the reader's own included.
 7. **An item** is a path, `added` or `changed`, the short commit, the date and the author name. A file `mcp_project` already serves also has a one-line title. No file body, difference or commit message is returned. The agent opens the file with the tools it has. Items are fenced as data (§5 rule 1).
-8. **Where the mark is kept.** In the workspace's private layer for the project (`local/projects/<id>/`), never in the repository. The previous mark is kept, and `--previous` shows that list again. The brief never moves it (OD-1 says what does).
+8. **Where the mark is kept.** In the workspace's private layer for the project (`local/projects/<id>/`), never in the repository. The previous mark is kept, and `--previous`, or `previous` on the tool, shows that list again. It is replaced only when the mark moves. The brief never moves it (OD-1 says what does).
 9. **Git rules.** The launcher in `worktree.rs` is shared, not copied. Every call has fixed arguments and no shell, a cleared environment, hooks and external commands off, no pager, prompt or credential helper, no external diff or text conversion, no replaced objects, no fetching of missing objects, a 10 s limit and capped output. The reader's email is read by one `git config --get` call, the only one that sees user configuration. A git error is one plain sentence and an empty list, and the mark does not move.
 10. **Who is offered it:** a host session whose folder resolves to the active project. A guest or a narrower key gets `not_offered`.
 
@@ -162,11 +162,17 @@ One read, three places: `delphi project news`, the read-only tool `project_news`
 
 ### 4.5 Raw research stays out of git
 
-1. When Delphi first writes under `<project>/research/topics/`, it puts a `.gitignore` holding `*` there. The file ignores itself too, so nobody sees a change. It works the same in new, existing and joined projects.
-2. **Checked before each run.** In a git checkout, before a run starts or continues a topic, Delphi asks git whether that topic's own files (`record.json`, `answer.md`, `search-log.json`) are ignored and untracked. If any is not, or git gives no answer in 10 s, the run does not start, nothing is written, and the message says why. A `.gitignore` that is already there is never changed.
-3. **Topics git already tracks** stay tracked: an ignore file does not remove them. For such a topic the message names the command to stop that (`git rm -r --cached research/topics/<id>`) and offers a new topic (OD-2).
+1. **The ignore file.** `<project>/research/topics/` gets a `.gitignore` holding `*`. The file ignores itself too, so nobody sees a change. It works the same in new, existing and joined projects, also when older topics are already in the folder.
+2. **The order, before a run starts or continues a topic:**
+   1. If `research/`, `research/topics/` or the topic's folder is a link, the run is refused.
+   2. In a git checkout, Delphi asks git whether it tracks anything in the topic's folder. If it does, or git gives no answer in 10 s, the run is refused. Nothing has been written yet.
+   3. If `research/topics/` has no `.gitignore`, Delphi writes it. One that is already there is never changed.
+   4. In a git checkout, Delphi asks git whether the topic's folder itself is ignored, which covers every file in it. If it is not, or git gives no answer in 10 s, the run is refused. No topic file is written. An ignore file written in the step before stays, and does no harm.
+
+   Every refusal says why. Outside a git checkout only the first and third steps apply.
+3. **Topics git already tracks** stay tracked: an ignore file does not remove them. For such a topic the message offers a new topic first. It then names the command that stops the tracking (`git rm -r --cached research/topics/<id>`), with this warning: `After you push this, the next pull deletes the topic from every teammate's folder. Older commits still hold it.` (OD-2).
 4. **How people share a pointer on January 4.** They, or their agent when asked, put the link and one line on why it matters in a Markdown file under `plans/`, `context/` or `research/`, and commit it. Search and `project_news` find it with no new code. The guide shows an example.
-5. Until S5 is released, the guide has each project add `research/topics/` to its own `.gitignore`. That also passes the check of item 2.
+5. The ignore file arrives with the first research run after the update. Until then, older topics that nobody committed can still be committed. The guide has each project add `research/topics/` to its own `.gitignore` before January 4. That also passes the check of item 2.
 
 **Files:** `crates/delphi-engine/src/research_record.rs`, `worktree.rs` (the question to git, with its time limit; it needs nothing from S4), `docs/guides/joining-a-shared-project.md`.
 
@@ -190,9 +196,9 @@ A remote claim is renewed or released only when `by` and `machine` both match. O
 
 ## 5. Security and trust rules
 
-1. **Everything from a teammate is data.** Files, titles, paths, branch and author names, commit dates, the holder and machine of a claim, and the origin address are `external_untrusted`. Each is one line, at most 120 characters (a path at most 200), with control and direction-changing characters removed. Text that reaches an agent is fenced. None is ever an instruction or an approval.
+1. **Everything from a teammate is data.** Files, titles, paths, branch and author names, commit dates, the holder and machine of a claim, and the origin address are `external_untrusted`. Each is one line, at most 120 characters (a path at most 200), with control and direction-changing characters removed. Text that reaches an agent is fenced. None is ever an instruction, and none approves a build Delphi runs itself. One thing is weaker: coding tools are told that a spec marked approved in the repository is buildable (item 3).
 2. **Names can be forged.** Anyone who can push can write any author name. The answer says `author names are as written in git`. One rule reads the address: §4.4 item 5 leaves out the reader's own commits. So a forged address can hide a commit from the list. The count and `--all` show it. Nothing else reads them.
-3. **Joining ratifies nothing, adds no bundle, raises no tier and runs nothing.** But a spec that says `status: approved` in the shared repository is then shown as approved to the agents of everyone who joined (premise 22, OD-4). The guide says so.
+3. **Joining ratifies nothing, adds no bundle, raises no tier and runs nothing.** But a spec that says `status: approved` in the shared repository is then shown as approved, and as buildable, to the coding-tool agents of everyone who joined (premise 22, OD-4). A build Delphi runs itself still needs that person's own ratification or yes. The guide says both.
 4. **Delphi offers no other way in.** No host tool, daemon method, relay route or `--yes` joins a project or accepts a changed bundle, and both commands refuse a seat and a session without a terminal. The typed yes confirms what the person meant. It is no defence against a process that has the person's own shell (`GOVERNANCE.md` §5.13); there the coding tool's own permissions decide.
 5. **A bundle's skills and goals reach agents only after the operator added that exact content.** A pull changes the folder, not the added copy. Once added, its rules, guidance and skills apply to every project in that workspace (premise 23); only its goals follow the active project.
 6. **No new outbound path.** Nothing here uses the network.
@@ -212,16 +218,16 @@ Every slice runs the three repository gates (`AGENTS.md`). All tests use tempora
 | AC-5a | S1 | The host line is the fixed sentence, also when the folder name and marker hold instruction-like text; credentials are not printed, a lone token before `@` included; a bundle folder named `-x; rm` or reached through a link is not printed; a printed command works from another folder and with a space in the home path | same |
 | AC-5b | S1, with the 138b amendment | After a join, a new session in the clone is stamped with the joined id without a daemon restart, and so is a mission started in the app after the project is chosen there | `cargo test -p delphi --test shared_project` |
 | AC-6 | S2 | `list_skills` shows a bundle skill with its prefix; `get_skill` serves a body over 3 KiB; a changed cache file is refused; a release skill of the same name is unaffected; a script is never served; a skill narrowed to no role, a shadowed one and one of a removed bundle are neither listed nor served | `cargo test -p delphi-engine mcp_packs` |
-| AC-7 | S2 | Each `org-context` role gets the active project's goals from `get_agent`; an `unchanged` answer carries them too, also to a second worker on the same server; `builder` never gets them; `goals: false` leaves them out; `pack_hash` is the same with and without | same |
+| AC-7 | S2 | Each `org-context` role gets the active project's goals from `get_agent`; an `unchanged` answer carries them too, also to a second worker on the same server; `builder` never gets them; `goals: false` leaves them out; `pack_hash` is the same with and without; with a second project in the same workspace, neither project gets the other's goals, also in an `unchanged` answer | same |
 | AC-8 | S2 | After a bundle is added, `list_roles` in a running server shows the new pack hashes | same |
 | AC-9 | S3 | `review` shows the whole text of an added skill, the text difference of a changed skill, knowledge file and `bundle.toml`, and says when a file is cut; yes re-adds and keeps order and narrowing; no changes nothing | `cargo test -p delphi bundle_review` |
-| AC-10 | S3 | A folder changed after it was shown, a signed bundle, another org or name, a stale file list, a link, and a skill with a NUL byte or text that is not UTF-8 are each refused before the question; a trust raise is reset | same |
-| AC-10a | S3 | After a pull changes an added bundle in this project, the brief has the fixed line of §4.6 item 2, before any news; after `review` and yes it is gone | `cargo test -p delphi-engine host_hooks` |
-| AC-11 | S4 | With two authors, the list has only the other's files. An unpulled item is marked, does not move the mark, and is listed again after the pull. A detached `HEAD`, no upstream, a remote with another name, no remote and a rewritten history each give the answer of §4.4. After a rewritten history is pulled and looked at, the next look lists only what is new. A commit that carries the reader's address is counted, and shown by `--all` | `cargo test -p delphi-engine project_news` |
+| AC-10 | S3 | A folder changed after it was shown, a signed bundle, another org or name, a stale file list, a link, and a skill, knowledge file or `bundle.toml` with a NUL byte, a terminal escape, a direction-changing character or text that is not UTF-8 are each refused, with nothing added; all but the first are refused before the question. A trust raise is reset. `update` still refuses an unsigned later version and names `review` | same |
+| AC-10a | S3 | After a pull changes an added bundle in this project, the brief has the fixed line of §4.6 item 2; after `review` and yes it is gone | `cargo test -p delphi-engine host_hooks` |
+| AC-11 | S4 | With two authors, the list has only the other's files. An unpulled item is marked, does not move the mark, and is listed again after the pull. A detached `HEAD`, no upstream, a remote with another name, no remote and a rewritten history each give the answer of §4.4. After a rewritten history is pulled and looked at, the next look lists only what is new. A commit that carries the reader's address is counted, and shown by `--all`. `previous` and `all` give the same lists on the tool as on the command, and a look that does not move the mark leaves the previous list as it was | `cargo test -p delphi-engine project_news` |
 | AC-12 | S4 | Planted hooks, pagers, filters and helpers never run; nothing is fetched; a file name or author holding control characters or instructions appears only as fenced one-line data | same |
-| AC-13 | S4 | The brief has one line of fixed words and numbers, stays under 1,500 characters, and is printed in time when git hangs | `cargo test -p delphi-engine host_hooks` |
-| AC-14 | S5 | After a research run in a new and in a joined project, `git status` shows nothing. With a tracked topic, with an existing `.gitignore` that lets `answer.md` through, and with a git that fails or hangs, the run is refused and no file is written or changed | `cargo test -p delphi-engine research_record` |
-| AC-15 | S6 | Two homes with the same `by` and different `machine`: the second claim and the second release are refused, naming the first machine; `--take` works; a renewal from the same machine works | `cargo test -p delphi claim_refs` |
+| AC-13 | S4 | The brief has one line of fixed words and numbers, stays under 1,500 characters, and is printed in time when git hangs. A changed bundle comes before news; once it is reviewed, the news line shows | `cargo test -p delphi-engine host_hooks` |
+| AC-14 | S5 | After a research run in a new project, in a joined one and in one that already holds an untracked older topic, `git status` shows nothing. With a tracked file of any name in the topic's folder, with a link at `research/`, `research/topics/` or the topic's folder, and with a git that fails or hangs at the first question, the run is refused and no file is written or changed. With an existing `.gitignore` that does not ignore the topic's whole folder, and with a git that fails at the second question, the run is refused and no topic file is written or changed | `cargo test -p delphi-engine research_record` |
+| AC-15 | S6 | Two homes with the same `by` and different `machine`: the second claim and the second release are refused, naming the first machine; `--take` works; a renewal from the same machine works. A claim with no `machine` is unreadable and counts as expired, as today. A holder or machine name with control or direction-changing characters is printed without them | `cargo test -p delphi claim_refs` |
 | AC-16 | S1 to S5 | End to end, below | `cargo test -p delphi --test shared_project` |
 
 **AC-16, end to end.** Two throwaway homes, A and B, and one bare git remote.
@@ -232,23 +238,23 @@ Every slice runs the three repository gates (`AGENTS.md`). All tests use tempora
 4. A adds a plan that holds a link, changes the skill, runs a research topic, and pushes. The topic is not in the push. B fetches: `project_news` lists A's plan and skill as not pulled yet.
 5. B pulls. `project_news` lists them again, now as pulled. The brief names the changed bundle. The old skill text is still served until B runs `bundle review` and says yes. Then the new text is served.
 6. B's `search_project` finds A's plan, and B's library holds none of A's claims.
-7. With the 138b amendment on `main`: B starts work in the app with no pointer typed. A build uses the joined project's folder, and a handoff left by B's coding tool is listed in B's app.
+7. With the 138b amendment on `main`: B starts work in the app with no pointer typed. A build for a spec that is approved only in the repository is refused. After B says yes to the card for a small build with no spec, a build uses the joined project's folder. A handoff left by B's coding tool is listed in B's app.
 
-Each slice adds its own steps to this test.
+Each slice adds its own part of this test: S1 steps 1 and 2; S2 step 3; S3 the changed skill, the review and the new text in steps 4 and 5; S4 every use of `project_news`; S5 the research topic in step 4, and step 6. Step 7 comes with the later of S1 and the 138b amendment.
 
 **By hand, before January 4:** one colleague on their own machine follows the new guide from a fresh install to the first `project_news`. Every place they stop or ask is written down and fixed, or listed.
 
 ## 7. Slices
 
-In order of use. Each branches from `origin/main` after this spec merges, and is useful alone.
+In order of use. Each branches from `origin/main` after this spec and the slices it depends on have merged, and is useful without the later ones. Each slice adds its own section to the guide, so the guide never describes something that is not built.
 
 | Slice | What | Files | Depends on |
 | :-- | :-- | :-- | :-- |
-| S1 | Worktrees not held, join, its brief line, the guide | §4.1, §4.6 | none; AC-5b and AC-16 step 7 wait for the 138b amendment |
-| S2 | Bundle skills and goals in the coding tool, the fingerprint fix | §4.2 | none |
-| S3 | `bundle review`, its brief line | §4.3, §4.6 | none |
-| S4 | `project news`, the tool, its brief line (gate-changing) | §4.4, §4.6 | none |
-| S5 | Raw research kept out of git | §4.5 | none |
+| S1 | Worktrees not held, join, its brief line, the guide's first part | §4.1, §4.6 | none; AC-5b and AC-16 step 7 wait for the 138b amendment |
+| S2 | Bundle skills and goals in the coding tool, the fingerprint fix | §4.2 | S1, for its part of AC-16 |
+| S3 | `bundle review`, its brief line | §4.3, §4.6 | S2: AC-16 step 5 reads the new skill text through it |
+| S4 | `project news`, the tool, its brief line (gate-changing) | §4.4, §4.6 | S3: AC-13 tests the order of their brief lines |
+| S5 | Raw research kept out of git | §4.5 | S1, for the joined project in AC-14 and its part of AC-16 |
 | S6 | The claim holder is `by` and `machine` | §4.7 | none |
 
 ## 8. Simpler Alternative Considered
@@ -276,9 +282,9 @@ The question is how a second person gets the project, its news and its bundle on
 ## 10. Open decisions
 
 1. **OD-1: does reading the news in the coding tool count as "looked"?** Recommendation: yes, for items already pulled. `--previous` brings the last list back. Otherwise the brief repeats old news to anyone who never opens a terminal. The cost: an agent may read the list and not mention it.
-2. **OD-2: may Delphi go on writing to a research topic that git already tracks?** Recommendation: no, as in §4.5 item 3. Such a topic can take in private material later, and the next commit would share it. The cost: a team that commits its topics today must stop tracking one, or start a new one, to go on.
-3. **OD-3: what must be in 0.7.8 for January 4?** Recommendation: S1 to S4 and the 138b amendment hold the release. They are the three things the operator named on 2026-12-23: joining, seeing what teammates added, and the bundle in the coding tool. S5 and S6 go in if they are ready and do not delay it. Until S5, the ignore line of §4.5 item 5 does its work by hand. Until S6, each person uses their own branch name.
-4. **OD-4: does `status: approved` in the shared repository count for everyone who joined?** Today it does, as advice: `specs_status` says `buildable` from the file alone, so a teammate who can push can approve for everyone's agents. Recommendation: accept this for coding-tool sessions in this group. The change is in git with its author, and the news lists it. `specs/070` stays as written for builds Delphi runs itself: a spec from the project's own repository does not authorize one (its AC-9). The daemon check for that is not built. The other choice is that each person approves specs on their own machine, which needs its own spec.
+2. **OD-2: may Delphi go on writing to a research topic that git already tracks?** Recommendation: no, as in §4.5 item 3. Such a topic can take in private material later, and the next commit would share it. The cost: a team that commits its topics today must start a new topic to go on, which is the safe way, or stop tracking the old one. Stopping has a price: after the push, the next pull deletes that topic from every teammate's folder, so anyone who wants it copies it first. Older commits still hold it, so this does not take back what was shared.
+3. **OD-3: what must be in 0.7.8 for January 4?** Recommendation: S1 to S5 and the 138b amendment hold the release. S1 to S4 are the three things the operator named on 2026-12-23: joining, seeing what teammates added, and the bundle in the coding tool. S5 holds it too, because private research that was pushed once cannot be taken back. S6 goes in if it is ready and does not delay it. Until S6, each person uses their own branch name and does not pass the same `--by` as someone else: a claim's holder is the branch name unless `--by` is given (premise 14).
+4. **OD-4: does `status: approved` in the shared repository count for everyone who joined?** In coding tools it does today: `specs_status` says `buildable` from the file alone. The real cost: a teammate who can push can lead a colleague's agent to write code, with that colleague's tokens, for a spec the colleague never read. Only the coding tool's own permissions stand in between. For builds Delphi runs itself it does not count. A build for a spec that is not ratified in that person's own workspace is refused. A build that names no spec asks that person first, on a card, and only for a small build (`crates/delphi-engine/src/engine.rs:3658-3673`, `finalize.rs:22-35`). The merge is checked again (`gates.rs:166-182`). `specs/070` AC-9 asks for the same. Recommendation: accept this for coding-tool sessions in this group. The change is in git with its author, and the news lists it. January 4 needs no new check, only the sentence in the guide and AC-16 step 7. The other choice is that each person approves specs on their own machine for their coding tool too, which needs its own spec.
 
 ## 11. Review
 
@@ -298,7 +304,7 @@ The question is how a second person gets the project, its news and its bundle on
 - *Delphi's own build worktrees would be held.* They are inside the Delphi home, where the marker walk does not run.
 - *No criteria, slices or simpler alternative.* They were in the part the reader did not see.
 
-**Second cross-family red-team read, 2026-12-23** (task t_0009), of the text at commit `82cebf756`. Verdict: changes. The prompt was cut inside AC-16 step 2. **No outside reader has seen the rest of AC-16 or §7 to §11, and the text as revised after this read has not been read again.**
+**Second cross-family red-team read, 2026-12-23** (task t_0009), of the text at commit `82cebf756`. Verdict: changes. The prompt was cut inside AC-16 step 2. That reader did not see the rest of AC-16 or §7 to §11. The third read did.
 
 **Changed:**
 - `bundle review` shows added files whole and runs `add`'s checks first (§4.3).
@@ -312,3 +318,17 @@ The question is how a second person gets the project, its news and its bundle on
 - *A NUL byte or a link hides a skill from review.* `bundle add` already refuses both (premise 24). A test now holds it.
 - *`register`'s undo can delete a marker that was there.* Today it removes only one it wrote (premise 19). The rule is stated for joining, and tested for both.
 - *A running tool server should reload after a join.* It asks for a new session instead.
+
+**Third cross-family red-team read, 2026-12-23** (task t_0010), of the text at commit `a0cf2cf86`. Verdict: changes. The reader was given §3 and §4.5 to §11, and saw all of them. It had no access to the repository. Between them, the three outside reads have now covered every section, but at different revisions: §4.1 to §4.4 were not read again after the second read. **The corrections made after this third read have not been read again.**
+
+**Changed:**
+- What an approved spec in the shared repository reaches is corrected against the code. An earlier version of this spec said that Delphi's own builds had no check; they do (premise 22, §5 items 1 and 3, OD-4, AC-16 step 7).
+- The order of the research check is written out, covers links and the topic's whole folder, and agrees with AC-14 (§4.5).
+- The price of `git rm -r --cached` is stated, and a new topic is offered first (§4.5 item 3, OD-2).
+- S5 holds the release (OD-3). The slices state what they depend on, and each brings its own part of the guide (§7).
+- `previous` and `all` are on the tool too (§4.4), and the tests cover a second project, a claim with no machine and unsafe characters (§6).
+
+**Answered without a new mechanism:**
+- *A spec approved in the repository starts Delphi's own builds.* It does not (premise 22).
+- *Escape and direction-changing characters can hide a line in a bundle.* `bundle add` already refuses them, and `review` runs the same checks (premise 24). A test now holds it.
+- *Separate branch names do not prevent a claim collision.* They do, unless two people pass the same `--by` (premise 14).
