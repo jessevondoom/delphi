@@ -82,6 +82,12 @@ fn haystack(meta: &Value) -> std::collections::HashSet<String> {
     text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|t| t.chars().count() >= 2).map(String::from).collect()
 }
 
+/// Can `url` be shown exactly as written: at most [`URL_CHARS`] characters of printable ASCII, none of which the fence rewrites
+/// (`<`, `>`, a backtick) or which could end a quoted attribute (`"`), and no space or backslash. Otherwise the locator shows none.
+fn url_shown_exactly(url: &str) -> bool {
+    url.chars().count() <= URL_CHARS && url.bytes().all(|b| b.is_ascii_graphic() && !matches!(b, b'<' | b'>' | b'`' | b'"' | b'\\'))
+}
+
 impl Locator {
     fn of(id: &str, meta: &Value, bundle: String) -> Locator {
         let url = meta["canonical_url"].as_str().or(meta["URL"].as_str()).unwrap_or("");
@@ -96,7 +102,7 @@ impl Locator {
             bundle,
             title: field(meta, &["title"]).unwrap_or_else(|| "(untitled)".into()),
             // The exact URL or none: never a cut or rewritten one, which could name another resource.
-            url: host.is_some().then(|| url.to_string()).filter(|u| u.chars().count() <= URL_CHARS && !u.chars().any(|c| c.is_whitespace() || c.is_control())),
+            url: host.is_some().then(|| url.to_string()).filter(|u| url_shown_exactly(u)),
             licence: field(meta, &["licence"]).unwrap_or_else(|| "internal".into()),
             rights_holder: field(meta, &["rights_holder"]),
             access,
@@ -164,21 +170,22 @@ pub fn find(home: &Path, ws_dir: &Path, query: &str, limit: usize, use_: Use) ->
         return Vec::new();
     }
     let today = delphi_core::bundles::today();
-    let mut found: Vec<(usize, Locator)> = crate::library::Library::in_home(home)
+    // Scored first, and only the few kept are rendered.
+    let mut found: Vec<(usize, String, Value, usize)> = crate::library::Library::in_home(home)
         .list()
         .into_iter()
         .filter(|(id, m)| id.len() <= 64 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && m["capture_level"] == "pointer" && !crate::library::is_private(m) && m["purged"].is_null() && m["imported_from"].is_string())
         .filter_map(|(id, m)| {
             let o = m.get("bundle_origin").filter(|o| o.is_object() && o["revoked"].is_null())?;
             let (bundle, hash, kid) = (o["bundle"].as_str()?, o["hash"].as_str()?, o["kid"].as_str());
-            let entry = entries.iter().find(|e| e.is_active() && e.id() == bundle && e.hash == hash && e.publisher_kid == kid.unwrap_or("unsigned"))?;
+            let entry = entries.iter().position(|e| e.is_active() && e.id() == bundle && e.hash == hash && e.publisher_kid == kid.unwrap_or("unsigned"))?;
             let words = haystack(&m);
             let score = ws.iter().filter(|w| words.contains(w.as_str())).count();
-            (score > 0).then(|| (score, Locator::of(&id, &m, entry.label(&today))))
+            (score > 0).then_some((score, id, m, entry))
         })
         .collect();
-    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
-    found.into_iter().take(limit.clamp(1, MAX)).map(|(_, l)| l).collect()
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    found.into_iter().take(limit.clamp(1, MAX)).map(|(_, id, m, e)| Locator::of(&id, &m, entries[e].label(&today))).collect()
 }
 
 #[cfg(test)]

@@ -101,6 +101,22 @@ fn a_matching_pointer_is_listed_as_a_locator_with_its_fields_and_no_text() {
     let l3 = &find(t3.path(), &ws3, "style", 5, Use::Explore)[0];
     assert_eq!((l3.url.as_deref(), l3.access.as_str()), (None, "connector slack"));
     assert!(l3.fenced().contains("url: none shown") && !l3.fenced().contains("aaaa"), "{}", l3.fenced());
+    // A URL the fence would rewrite is left out too, so what both tools show is the address as written or none.
+    for bad in ["https://wiki.acme.example/a<b", "https://wiki.acme.example/a>b", "https://wiki.acme.example/a`b", "https://wiki.acme.example/a\"b", "https://wiki.acme.example/a b"] {
+        let mut m = style();
+        m["canonical_url"] = json!(bad);
+        let (t4, ws4, root4) = home_ws();
+        plant(t4.path(), &ws4, &[("acme-style", m)]);
+        assert_eq!(find(t4.path(), &ws4, "style", 5, Use::Explore)[0].url, None, "{bad}");
+        let out = crate::mcp_project::Project::new(&ws4, &root4).kb_retrieve_use("style", 5, "all", "all", Use::Explore).unwrap();
+        assert!(out.contains("url: none shown"), "{bad}: {out}");
+    }
+    let shown = "https://wiki.acme.example/style?q=a&b=c#top";
+    let mut m = style();
+    m["canonical_url"] = json!(shown);
+    let (t5, ws5, _) = home_ws();
+    plant(t5.path(), &ws5, &[("acme-style", m)]);
+    assert!(find(t5.path(), &ws5, "style", 5, Use::Explore)[0].fenced().contains(&format!("url: {shown}\n")), "shown exactly");
 }
 
 #[test]
