@@ -3,7 +3,8 @@ id: spec-159
 title: "159: Working on one project together: join a shared project, see what teammates added, and use the org bundle in the coding tool"
 author: architect
 timestamp: "2026-12-23T00:00:00Z"
-status: draft
+status: approved
+approved_by: operator (2026-12-23)  # at 39b5c4d74, PR #1436, "Approve both, merge 1430, 1429, 1432, 1427, 1436 and 1437"; the open decisions of section 10 as recommended
 release: "0.7.8"
 source_type: internal_generated
 confidence: medium
@@ -13,7 +14,7 @@ tags: [collaboration, projects, bundles, onboarding, host-tools, 0.7.8]
 
 # Spec 159: Working on one project together
 
-> **Release:** `0.7.8`. **Author:** `architect`. **Status:** draft, a proposal and not permission to build. Its three cross-family red-team reads are recorded in §11. It needs the operator's approval.
+> **Release:** `0.7.8`. **Author:** `architect`. **Status:** approved by the operator on 2026-12-23. Its three cross-family red-team reads are recorded in §11.
 
 ## 1. Scope
 
@@ -279,7 +280,7 @@ The question is how a second person gets the project, its news and its bundle on
    - **Test:** AC-16, with no network beyond a local bare remote.
    - **Chosen.** It uses what people already do, adds no authority, and every shared thing stays data until its reader accepts it.
 
-## 10. Open decisions
+## 10. Open decisions (answered by the operator, 2026-12-23: all as recommended)
 
 1. **OD-1: does reading the news in the coding tool count as "looked"?** Recommendation: yes, for items already pulled. `--previous` brings the last list back. Otherwise the brief repeats old news to anyone who never opens a terminal. The cost: an agent may read the list and not mention it.
 2. **OD-2: may Delphi go on writing to a research topic that git already tracks?** Recommendation: no, as in §4.5 item 3. Such a topic can take in private material later, and the next commit would share it. The cost: a team that commits its topics today must start a new topic to go on, which is the safe way, or stop tracking the old one. Stopping has a price: after the push, the next pull deletes that topic from every teammate's folder, so anyone who wants it copies it first. Older commits still hold it, so this does not take back what was shared.
