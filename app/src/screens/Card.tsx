@@ -11,7 +11,7 @@ import { Agent } from '../Badge.tsx';
 import type { Bridge } from '../bridge.ts';
 import {
   ClickGuard, DECISION_LABEL, GUARD_MS, REASON_MAX, ability, abilityWords, answerArg, answeredElsewhere, cardFields, cardsOf, coversWords, deadlineOf, launchShown, sourceLabel,
-  deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, sessionStill, stillMotion, watchMotion, watchMoves, type Ability, type Card, type Decision, type Outcome,
+  deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, watchMoves, type Ability, type Card, type Decision, type Outcome,
   SOURCE_CHOICES, SOURCE_COUNTS, SOURCE_LABEL, SOURCE_SCOPE, sourceAnswerArg, sourceCardsOf, sourceConfirm, sourceNonceItem, sourceOutcomeOf, sourceRefusedOf,
   type SourceCard, type SourceChoice, type SourceKind, type SourceOutcome,
   FETCH_CHOICES, FETCH_LABEL, FETCH_MARK_WORDS, FETCH_SUMMARY, FETCH_TYPE_WORDS, fetchAnswerArg, fetchConfirm, fetchNonceItem, fetchOutcomeOf, fetchRefusedOf,
@@ -21,6 +21,7 @@ import {
 import type { BlockedList } from '../blocked.ts';
 import { MarkFor, NoticeFor, useBlocked } from '../BlockedMark.tsx';
 import { SUMMARY_HEAD, SUMMARY_MAX, SUMMARY_TAIL, addressShown, cut, hiddenWords, hostShown, visible } from '../inert.ts';
+import { useStill } from '../still.ts';
 import type { Conn, Envelope, Info, OState } from '../types.ts';
 import { clock } from '../view.ts';
 
@@ -200,7 +201,6 @@ type Props = {
 };
 
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-const media = (): ((q: string) => MediaQueryList) | undefined => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia.bind(window) : undefined);
 
 /** The card the operator opened, read from `approval.list`, and its answer. */
 export function CardView({ bridge, info, conn, state, events, light, id, oldDaemon, onOldDaemon, onClose }: Props) {
@@ -209,7 +209,6 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [reason, setReason] = useState('');
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [workspaceStill, setWorkspaceStill] = useState(false);
   const [, tick] = useState(0);
   const guard = useRef<ClickGuard | null>(null);
   guard.current ??= new ClickGuard(now);
@@ -217,7 +216,7 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
   const inFlight = useRef(false);
 
   // Read once when the card is opened. A card that changes or goes is not redrawn as another: the reply to an answer, or the
-  // event that it was answered elsewhere, says what happened. The workspace's `/reduce-motion` comes with the session's snapshot.
+  // event that it was answered elsewhere, says what happened.
   useEffect(() => {
     if (!bridge) return;
     let gone = false;
@@ -225,7 +224,6 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
       (list) => { if (!gone) setCard(cardsOf(list).find((c) => c.approval_id === id) ?? 'gone'); },
       (e: unknown) => { if (!gone) setReadError(e instanceof Error ? e.message : String(e)); },
     );
-    bridge.session().then((s) => { if (!gone) setWorkspaceStill(sessionStill(s)); }, () => {});
     return () => { gone = true; };
   }, [bridge, id]);
 
@@ -235,9 +233,8 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
     const seen = answeredElsewhere(events, id);
     return seen && outcome?.kind === 'sending' && conn.paired && seen.by === `app:${conn.paired}` ? null : seen;
   }, [events, id, outcome, conn.paired]);
-  const still = stillMotion(info?.reduce_motion || workspaceStill, media());
-  // The system's setting can change while the card is open: draw again when it does.
-  useEffect(() => watchMotion(media(), () => tick((n) => n + 1)), []);
+  // The window's own value (`still.ts`): it can change while the card is open, and the card follows it.
+  const still = useStill();
   const can = ability(conn, bridge?.kind, oldDaemon);
 
   // What the card's layout is: when it changes, the buttons wait again (AC-5).
