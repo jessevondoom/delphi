@@ -210,6 +210,58 @@ fn the_vector_part_blends_in_when_an_embedder_is_installed() {
     assert!(rank(&es, &q, None).iter().all(|c| c.vector.is_none()));
 }
 
+/// An embedder that misbehaves in one of the ways a model can: a vector of the wrong size, a NaN, an error or a panic.
+struct BadEmbedder(&'static str);
+
+impl Embedder for BadEmbedder {
+    fn model_id(&self) -> &str {
+        self.0
+    }
+    fn dim(&self) -> usize {
+        3
+    }
+    fn min_similarity(&self) -> f32 {
+        0.0
+    }
+    fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        match self.0 {
+            "short" => Ok(texts.iter().map(|_| vec![1.0, 0.0]).collect()),
+            "nan" => Ok(texts.iter().map(|_| vec![f32::NAN, 0.0, 0.0]).collect()),
+            "error" => Err("no".into()),
+            _ => panic!("the model fell over"),
+        }
+    }
+    fn embed_query(&self, _: &str) -> Result<Vec<f32>, String> {
+        Ok(vec![1.0, 0.0, 0.0])
+    }
+}
+
+#[test]
+fn a_model_that_misbehaves_leaves_the_ranking_to_words() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    for bad in ["short", "nan", "error", "panic"] {
+        let got = rank(&es, &q, Some(&BadEmbedder(bad)));
+        assert_eq!(got, words, "{bad}: the pool is ranked by words alone");
+    }
+}
+
+#[test]
+fn every_entry_keeps_its_vector_across_a_cache_eviction() {
+    let emb = crate::embed::testing::ConceptEmbedder::new(&[&["price", "pricing", "fee"]]);
+    let base = entries();
+    let filler: Vec<RegEntry> = (0..VECTOR_CACHE).map(|i| RegEntry { target: format!("bundle:fill/a{i}"), agent: format!("a{i}"), summary: format!("filler number {i}"), ..base[0].clone() }).collect();
+    let q = Query { text: "pricing fee", limit: 5, ..Default::default() };
+    // Cache the fixture's vectors, then fill the cache past its limit with a call that mixes those hits with new texts.
+    assert!(rank(&base, &q, Some(&emb)).iter().all(|c| c.vector.is_some()));
+    let mut mixed = base.clone();
+    mixed.extend(filler);
+    assert!(rank(&mixed, &q, Some(&emb)).iter().all(|c| c.vector.is_some()));
+    let again = rank(&base, &q, Some(&emb));
+    assert!(again.iter().all(|c| c.vector.is_some()) && again.first().is_some_and(|c| c.entry.agent == "pricing-strategist"), "{again:?}");
+}
+
 #[test]
 fn the_tool_schema_is_valid_and_the_summaries_are_quoted_as_data() {
     let d = tool_def();

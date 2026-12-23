@@ -261,7 +261,7 @@ pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, ti
         let df = docs.iter().filter_map(|d| d.get(t)).map(|w| w / NAME_WEIGHT).sum::<f32>();
         (1.0 + (n - df + 0.5) / (df + 0.5)).ln()
     };
-    let qvec = emb.and_then(|e| e.embed_query(q.text).ok());
+    let qvec = emb.and_then(|e| e.embed_query(q.text).ok().filter(|v| usable(e, v)));
     let dvec = match (emb, &qvec) {
         (Some(e), Some(_)) => embed_entries(e, &pool),
         _ => None,
@@ -319,22 +319,44 @@ fn embed_entries(e: &dyn Embedder, pool: &[&RegEntry]) -> Option<Vec<Vec<f32>>> 
     static CACHE: Mutex<Option<HashMap<VecKey, Vec<f32>>>> = Mutex::new(None);
     let texts: Vec<String> = pool.iter().map(|p| format!("{}. {}. {}", p.agent.replace('-', " "), p.summary, p.tags.join(" "))).collect();
     let id = e.model_id().to_string();
-    let mut guard = CACHE.lock().ok()?;
-    let cache = guard.get_or_insert_with(HashMap::new);
-    let missing: Vec<String> = texts.iter().filter(|t| !cache.contains_key(&(id.clone(), (*t).clone()))).cloned().collect::<BTreeSet<_>>().into_iter().collect();
+    // The answer is assembled from this call's own map, and the model runs with the cache unlocked: an eviction can never leave
+    // an entry without its vector, and a slow first call holds no lock another search waits on.
+    let mut have: HashMap<String, Vec<f32>> = HashMap::new();
+    {
+        let mut guard = CACHE.lock().unwrap_or_else(|p| p.into_inner());
+        let cache = guard.get_or_insert_with(HashMap::new);
+        for t in &texts {
+            if let Some(v) = cache.get(&(id.clone(), t.clone())) {
+                have.insert(t.clone(), v.clone());
+            }
+        }
+    }
+    let missing: Vec<String> = texts.iter().filter(|t| !have.contains_key(*t)).cloned().collect::<BTreeSet<_>>().into_iter().collect();
     if !missing.is_empty() {
         let vs = embed_each(e, &missing)?;
-        if cache.len() > 4096 {
+        let mut guard = CACHE.lock().unwrap_or_else(|p| p.into_inner());
+        let cache = guard.get_or_insert_with(HashMap::new);
+        if cache.len() + missing.len() > VECTOR_CACHE {
             cache.clear();
         }
         for (t, v) in missing.into_iter().zip(vs) {
-            cache.insert((id.clone(), t), v);
+            cache.insert((id.clone(), t.clone()), v.clone());
+            have.insert(t, v);
         }
     }
-    Some(texts.iter().map(|t| cache.get(&(id.clone(), t.clone())).cloned().unwrap_or_default()).collect())
+    texts.iter().map(|t| have.get(t).cloned()).collect()
 }
 
-/// One vector per text, each embedded alone, on up to four threads; `None` if any fails.
+/// The most document vectors kept between calls.
+const VECTOR_CACHE: usize = 4096;
+
+/// A vector the ranking can use: the model's dimension, every component finite.
+pub(crate) fn usable(e: &dyn Embedder, v: &[f32]) -> bool {
+    v.len() == e.dim() && v.iter().all(|x| x.is_finite())
+}
+
+/// One vector per text, each embedded alone, on up to four threads; `None` if any fails, panics or gives a vector that is not
+/// [`usable`], and the whole pool is then ranked by words.
 fn embed_each(e: &dyn Embedder, texts: &[String]) -> Option<Vec<Vec<f32>>> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let out: Mutex<Vec<Option<Vec<f32>>>> = Mutex::new(vec![None; texts.len()]);
@@ -343,14 +365,16 @@ fn embed_each(e: &dyn Embedder, texts: &[String]) -> Option<Vec<Vec<f32>>> {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let Some(t) = texts.get(i) else { break };
-                let v = e.embed_documents(std::slice::from_ref(t)).ok().and_then(|mut v| (v.len() == 1).then(|| v.remove(0)));
-                if let Ok(mut o) = out.lock() {
-                    o[i] = v;
-                }
+                let v = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| e.embed_documents(std::slice::from_ref(t))))
+                    .ok()
+                    .and_then(Result::ok)
+                    .and_then(|mut v| (v.len() == 1).then(|| v.remove(0)))
+                    .filter(|v| usable(e, v));
+                out.lock().unwrap_or_else(|p| p.into_inner())[i] = v;
             });
         }
     });
-    out.into_inner().ok()?.into_iter().collect()
+    out.into_inner().unwrap_or_else(|p| p.into_inner()).into_iter().collect()
 }
 
 /// What `search_agent_registry` returns.
