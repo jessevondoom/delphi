@@ -21,7 +21,7 @@ The *operator* is the person who runs Delphi. The parts fit together like this:
 3. If the only model access is a Claude subscription, Delphi offers the *bridge*: a token that lets the `claude` command-line tool (CLI) serve single calls, which research and topic pages need.
 4. Later starts do only cheap checks.
 5. When a host tool (a coding tool such as Claude Code that calls Delphi) cannot reach the *daemon* (Delphi's background process), the answer says what happened and what to do.
-6. `delphi capabilities` records what each model CLI offers, and the orchestrator can ask that record.
+6. `delphi capabilities` records what each model CLI offers, and any role can ask that record.
 
 Neighbouring chapters hold the rest: "Releases, install and update" (channels, signing, the update state machine), "Projects: identity, scaffold, moves and resolution", "The daemon, one per workspace", and "delphi chat and retiring the console".
 
@@ -55,7 +55,7 @@ Neighbouring chapters hold the rest: "Releases, install and update" (channels, s
 | `delphi project register [path]` | Give a directory its own project scope without requiring Git. |
 | `delphi project init [path] [--yes]` | Create the approved project scaffold after showing what will be written. |
 | `delphi project scope` | Show the home plus the active project or default scope, and why it resolved. |
-| `delphi doctor [--fix]` | Inspect health; with `--fix`, offer separately approved repairs. |
+| `delphi doctor [--fix]` | Inspect health; with `--fix`, list the safe repairs and ask once for them. |
 | `delphi update --check` | Preview an available update without changes. |
 | `delphi update` | Apply the selected, verified update and report its effects. |
 
@@ -63,7 +63,7 @@ Neighbouring chapters hold the rest: "Releases, install and update" (channels, s
 
 ### What onboarding never does
 
-**FIRST-7.** Project choice and scaffold never happen silently. The project directory is untouched on a bare launch, a noninteractive launch and a declined registration. `delphi init` writes nothing into projects and makes no network call. [059/8#2, 059/11#3, 054/1.1#2]
+**FIRST-7.** Project choice and scaffold never happen silently. The project directory is untouched on a bare launch and a noninteractive launch. `delphi init` writes nothing into projects and makes no network call. [059/8#2, 059/11#3, 054/1.1#2]
 
 **FIRST-8.** Credentials are queried only through approved credential sources and existing harness status interfaces. Setup never reads a provider CLI's credential files or a third-party login store, and never displays a secret value. [059/8#3, 059/4.3#2]
 
@@ -77,7 +77,7 @@ The installer (`install.sh`) checks who built a download before it runs it. If i
 
 ### 2.1 Paths and preconditions
 
-**FIRST-11.** The installer script and Homebrew are both supported. Both install the CLI, and the full-screen console when the release contains it; verify the artifacts under the release trust policy; and report the installed version and the next command. That command is `delphi`, from any directory. [059/3.1#2]
+**FIRST-11.** The installer script and Homebrew are both supported. Both install the CLI, and the full-screen console when the release contains it; check the download; and report the installed version and the next command. That command is `delphi`, from any directory. The installer checks as section 2.2 says. Homebrew checks the checksum in its formula, not a build record. The release job that updates the formula failed in the last three releases, because GitHub Actions may not open pull requests. [059/3.1#2, review:g8-f43]
 
 **FIRST-12.** The installer requires no project, Git repository or model credential, and does not write into the current directory. [059/3.1#3]
 
@@ -104,7 +104,7 @@ A *build record* is GitHub's public statement of which workflow built a file.
 - **No record** (an empty list, or HTTP 404): refuse, `WHY=no-record`.
 - **Could not ask** (any other gh failure): refuse, `WHY=unavailable`. If gh's output cannot reliably separate this from "no record", both use `unavailable`; both refuse either way.
 
-**FIRST-17.** `DELPHI_SKIP_ATTESTATION=1` accepts the checksum alone. It cannot skip the check when a signed-in `gh` found a record. Any weaker verification stays explicit, opt-in and visibly labelled as weaker, and is never chosen automatically. [154/2.1#6, 154/2.1#9, 059/3.2#4, 059/11#7]
+**FIRST-17.** `DELPHI_SKIP_ATTESTATION=1` accepts the checksum alone. It cannot skip the check when a signed-in `gh` found a record. The lookup without `gh` (FIRST-18) is openly called weaker than a verified record. Anything weaker than that lookup stays explicit, opt-in and visibly labelled as weaker, and is never chosen automatically. [154/2.1#6, 154/2.1#9, 059/3.2#4, 059/11#7, review:g8-c29]
 
 **FIRST-18.** Installing a public release does not require signing into the GitHub CLI when its build record can be read publicly. Without a signed-in `gh`, `install.sh` asks `GET https://api.github.com/repos/<owner>/<repo>/attestations/sha256:<hex>`, where `<hex>` is the SHA-256 it computed itself. [059/3.2#3, 059/11#7, 154/2.1#10]
 
@@ -176,10 +176,10 @@ Each anonymous install spends two of the 60 hourly requests, so many people behi
 **FIRST-29.** The anonymous lookup is a lookup, not verified provenance, and Delphi's text claims no more. [154/2.3#3, 154/2.3#4, 154/2.3#5, 154/2.3#6, 154/1.2#5, 154/12#7]
 
 - **It establishes** that, over TLS, `api.github.com` returned from this repository's store a record naming these exact bytes and this repository's `release.yml` at the tag.
-- **It does not establish** the signer's identity, since no signature or certificate is checked, or freshness, since an old record for the same bytes passes. It catches mistakes and mix-ups, not a hostile workflow inside the repository that can write records.
+- **It does not establish** the signer's identity, since no signature or certificate is checked, or freshness, since an old record for the same bytes passes. It catches mistakes and mix-ups, not a hostile workflow inside the repository that can write records. It relies on GitHub's own access control over who can write records, which Delphi has not verified. [review:g8-c29]
 - **It is still worth having** because it is independent of the release files and the program is not run to get it. A tarball swapped on a mirror (`DELPHI_DOWNLOAD`), or a replaced asset without a matching record, is caught.
 
-**FIRST-30.** The release signature is not an install check. Getting its answer means running the unverified program and believing what it prints, and a hostile program prints `signed by …` as easily as a real one. Even a valid signature covers the seed files, not the code. It may return as an install check only through a spec that adds a verifier outside the download, never as "the build reports on itself". The release key does not affect installing. [154/2.3#7, 154/1.2#3, 154/1.2#4, 154/7#3, 154/11#3]
+**FIRST-30.** The release signature is not an install check. Getting its answer means running the unverified program and believing what it prints, and a hostile program prints `signed by …` as easily as a real one. Even a valid signature covers the seed files, not the code. It may return as an install check only through a spec that adds a verifier outside the download, never as "the build reports on itself". The release key does not affect `install.sh`. In `delphi update` the program already installed is a verifier outside the download, so the signature can count there (FIRST-123). [154/2.3#7, 154/1.2#3, 154/1.2#4, 154/7#3, 154/11#3]
 
 **FIRST-31.** If provenance cannot be checked, installation stops with a specific reason and changes no installed program. Refusing is acceptable because `curl … | sh` already trusts its origin: the checks protect a person whose `install.sh` is intact against a swapped or damaged tarball, and claim nothing beyond that. A fork that has no build records needs `DELPHI_SKIP_ATTESTATION=1`, and the `no-record` cure says so. A signed-in `gh` check cannot be bypassed where a record exists, and a gh error never falls through to running the program. [059/3.2#4, 059/11#7, 154/2.3#8, 154/2.3#9, 154/2.3#10, 154/2.3#11, 154/12#3]
 
@@ -189,7 +189,7 @@ Each anonymous install spends two of the 60 hourly requests, so many people behi
 
 ### 2.5 The completion message
 
-**FIRST-34.** Success reports the installed version and path, whether the install directory is on `PATH`, whether the full-screen console is present, and `Next: run delphi in any directory.` It does not tell the operator to `cd` into a repository. If setup was deferred, `delphi` stays the first-run command and `delphi setup` resumes setup explicitly. [059/3.3#2]
+**FIRST-34.** Success reports the installed version and path, whether the install directory is on `PATH`, whether the desktop app is present (decided, not built), and `Next: run delphi in any directory.` It does not tell the operator to `cd` into a repository. If setup was deferred, `delphi` stays the first-run command and `delphi setup` resumes setup explicitly. The console is not reported, because it is being removed. [059/3.3#2, review:g8-c59]
 
 **FIRST-35.** The installer's closing hint is `To use Delphi from another coding tool: delphi connect claude-code (or copilot, codex, agy, gemini).` [154/6#3]
 
@@ -204,16 +204,13 @@ The first run gets the operator to their actual task. Project setup and model se
 - A failure in setup is reported as `setup` reports it and does not undo the workspace.
 - `delphi setup` itself is unchanged by this. [054/1.1#3]
 
-**FIRST-37.** On an interactive first launch in a directory that is not within a registered project, the operator may: [059/4.2#2, 059/4.2#3, 059/4.2#4]
+**FIRST-37.** In a directory that is not within a registered project, Delphi starts in the default workspace, writes nothing to the directory and asks nothing. It prints one line with the exact command that registers this folder (the command in that line is decided, not built). The cost is that a new user must run one command to give the folder its own project. [059/4.2#2, 059/4.2#3, review:g8-d44]
 
-1. **use the default project** and continue without writing to the current directory; or
-2. **make this directory a project**, with or without Git: preview the exact scaffold, then explicitly register or init it.
+**FIRST-38.** The operator can make the directory a project at any time, with or without Git, by running `delphi project register` or `delphi project init`, which previews the exact scaffold first. Bare `delphi` never creates project files and never assumes that a Git root is the intended project boundary. [059/4.2#4, 059/4.2#5, 059/11#3, review:g8-d44]
 
-**FIRST-38.** The project choice is asked at most once per directory identity and session state. Declining does not block use and is not asked again on every launch. The operator can later run `delphi project register` or `delphi project init`. Bare `delphi` never creates project files and never assumes that a Git root is the intended project boundary. [059/4.2#5, 059/11#3]
+**FIRST-39.** Inside a registered project, that line is not printed, and subdirectories resolve to that project. For an existing workspace tied to a Git root, migration preserves its mapping and explains any one-time identity or scaffold action before writing project files. [059/4.2#6]
 
-**FIRST-39.** Inside a registered project, no project-choice question is shown, and subdirectories resolve to that project. For an existing workspace tied to a Git root, migration preserves its mapping and explains any one-time identity or scaffold action before writing project files. [059/4.2#6]
-
-**FIRST-40.** Delphi detects configured and usable model paths with its credential-safe probes. If a model is available, it goes on to the interface. If none is, it offers guided setup once. Declining opens the interface when a useful local path exists; otherwise Delphi shows a concise explanation and the exact resume command. [059/4.3#2, 059/4.3#3]
+**FIRST-40.** Delphi detects configured and usable model paths with its credential-safe probes. If a model is available, it goes on to the interface. While no model is set up, it offers guided setup once per launch. Declining opens the interface when a useful local path exists; otherwise Delphi shows a concise explanation and the exact resume command. [059/4.3#2, 059/4.3#3, review:g8-c62]
 
 **FIRST-41.** Setup can be resumed and is idempotent. A partial failure reports what completed and how to continue. It does not erase the home or require starting over. [059/4.3#4]
 
@@ -223,7 +220,7 @@ The first run gets the operator to their actual task. Project setup and model se
 
 **FIRST-44.** Piped, CI, `--no-onboard` and `DELPHI_NO_ONBOARD` starts do not prompt and do not scaffold project files. They may create the central home and default workspace, and they print concise next-step guidance. Existing scripting exit codes and command semantics stay stable. An explicit `delphi project init --yes` is the only noninteractive path that creates project scaffold files. [059/4.4#2]
 
-**FIRST-45.** When setup finds a model, the first prompt suggests one research question about the operator's own project. Once answered, the finding is noted in the library (status "noted") and the counter reads "+1 noted". `(approved, not built)` It waits until a person has timed the first minute and the operator has decided what the suggested question is. [054/2#3, 054/3#4, 054/5#3]
+**FIRST-45.** The app's first screen shows one or two suggested first questions about the operator's own project, as plain text the operator can edit or ignore. Nothing is sent until the operator presses send. The operator chooses the wording. Once answered, the finding is noted in the library (status "noted"). This has low priority. (decided, not built) [054/2#3, 054/3#4, 054/5#3, review:g8-d46]
 
 ## 4. When there is only a Claude subscription
 
@@ -250,9 +247,9 @@ With only a subscription, Delphi's agents can work, but nothing serves a *single
 | Case | Lines |
 | :-- | :-- |
 | FIRST-46 holds | `research and topic pages cannot run: only a Claude subscription is set up`, then `Run delphi bridge setup claude (it asks for a token from claude setup-token), or add an API key with delphi setup.` |
-| Otherwise | `research and topic pages cannot run: only subscription tools are set up`, then a line naming `delphi setup` |
+| Otherwise | `research and topic pages cannot run: only subscription tools are set up`, then a line naming `delphi setup`; when Copilot is the only subscription tool, the line also names `delphi bridge setup copilot` |
 
-Setup does not offer the Copilot bridge, because that bridge needs a model and a three-call probe. When Copilot is the only subscription tool, the doctor's line names `delphi bridge setup copilot`. `docs/troubleshooting.md` names the bridge as the first cure for a Claude-only setup, beside the API endpoint. [154/10#15, 154/1.2#8, 154/4.3#6]
+Setup does not offer the Copilot bridge, because that bridge needs a model and a three-call probe. `docs/troubleshooting.md` names the bridge as the first cure for a Claude-only setup, beside the API endpoint. [154/10#15, 154/1.2#8, 154/4.3#6, review:g8-f65]
 
 **FIRST-51.** `delphi doctor --fix` and the first bare `delphi` start offer the same flow as a remedy, behind the same gate, with default **no**. Other remedies default to yes. The first start does not offer it when guided setup already ran in the same start. If testers report the offer as noise at first start, it stays in `--fix` only. [154/4.3#5, 154/10#13, 154/1.1#10]
 
@@ -306,7 +303,7 @@ Setup does not offer the Copilot bridge, because that bridge needs a model and a
 
 **FIRST-61.** Steps 0 to 4 write nothing: no folder, file, proposal or temp file, and no keychain call. The typed token lives only in memory for the test call. A missing `config.toml` is read as empty bytes. A no, an end of input or an interrupted prompt at step 4 leaves the home and the workspace folder exactly as they were. [154/4.2#21]
 
-**FIRST-62.** A `command:` reference given at the terminal is shown, and the flow asks before running it for the test call, default no. A no stops the flow before step 2. The promise that a decline leaves nothing covers what Delphi writes (config, keychain, proposals, its own temp files), not side effects of a command the operator named and agreed to run. [154/4.2#25]
+**FIRST-62.** A `command:` reference the operator types at the terminal is run for the test call without a second question, because naming it was the consent (decided, not built: today the flow shows it and asks, default no). A `command:` reference that came from a file or a bundle is still shown first and asked about, default no, and a no stops the flow before step 2. The promise that a decline leaves nothing covers what Delphi writes (config, keychain, proposals, its own temp files), not side effects of a command the operator named or agreed to run. [154/4.2#25, review:g8-d14]
 
 **FIRST-63.** Step 3 reads `config.toml` once (`B_before`) and builds the new bytes once (`B_after`) with `toml_edit`. It parses `B_after` and stops on an error. The shown diff and the expected pin come from `B_after`, and step 7 writes those same bytes, so what is shown and what is written cannot differ. The diff is against the ratified copy, with control, bidi and other `Cf` characters escaped as `/ratify` shows them. [154/4.2#22, 154/15#20]
 
@@ -335,6 +332,8 @@ Setup does not offer the Copilot bridge, because that bridge needs a model and a
 
 **FIRST-71.** Every reader checks the ratified copy's `blake3` against the lock entry, because the copy and the lock are two writes. A mismatched pair, from a crash or a read between the two, serves the last pair that matches, or nothing for the access tables, never the candidate. A restart in that state behaves the same, and `delphi doctor` names it. [154/4.2#33]
 
+**FIRST-124.** `delphi doctor` reports a stored token that no setting refers to, such as one left by a crash during setup, and `doctor --fix` offers to delete it, with its own question (decided, not built). The token is unused, but it is still a credential. [review:g8-c61]
+
 ## 6. Routine startup
 
 A healthy start is quiet: a few cheap checks, then the interface.
@@ -345,9 +344,9 @@ A healthy start is quiet: a few cheap checks, then the interface.
 
 **FIRST-74.** The deterministic doctor runs on first use of a release, and when a relevant change invalidates the cached health state. [059/5#4]
 
-**FIRST-75.** No health cache may hide a new hard failure, a changed protected file, a revoked credential or a required release verification. [059/8#6]
+**FIRST-75.** The health cache covers only the program version and the settings file: a change to either runs the doctor again. What it does not cover is found in other ways. Changed protected files are counted each time an interface connects. A revoked credential is found by `delphi doctor` or by the next call that uses it. [059/8#6, review:g8-c60]
 
-**FIRST-76.** `delphi doctor` is read-only by default. `doctor --fix` asks before each fix, keeps the rules for Red cards (actions that always need the operator), and never bulk-ratifies protected content. [059/5#4]
+**FIRST-76.** `delphi doctor` is read-only by default. `doctor --fix` lists the safe fixes and asks once for all of them (decided, not built: today it asks before each). Ratification, sign-in, stored credentials and spending each keep their own question. It keeps the rules for Red cards (actions that always need the operator), and never bulk-ratifies protected content. [059/5#4, review:g8-d14]
 
 **FIRST-77.** A failure that blocks safe operation is reported before the interface opens, with a concise explanation and a command that fixes it. Warnings that do not block appear as a compact notice and stay available in `delphi doctor`. [059/5#5, 059/11#5]
 
@@ -362,6 +361,8 @@ How an update is verified, staged and refreshed is in "Releases, install and upd
 **FIRST-80.** `delphi update --check` changes nothing. It states the current and available versions, the release channel, a concise change summary, the verification state, and the workspace refreshes affected. [059/6#2]
 
 **FIRST-81.** `delphi update` is the operator's explicit request to install the selected update. It verifies before it replaces files, and reports the program, built-in refresh and daemon-restart outcomes separately. [059/6#3]
+
+**FIRST-123.** `delphi update` runs the installer's build-record check (section 2.2) by itself and asks nothing (decided, not built: today it checks only the checksum published beside the file). If that check cannot run on a machine, a valid release signature is enough, so nobody needs an extra tool to update. The installed program checks that signature itself and never takes the download's word for it. The reason for the check is that a download is input that is not the operator's, and updates are the most used way in. [review:g8-d04]
 
 **FIRST-82.** An ordinary start may show a non-blocking update notice when the update metadata is already on the machine. It never fetches or installs a program to show that notice. No update is applied without an explicit update command or a separately ratified future policy. [059/6#4, 059/11#6]
 
@@ -385,7 +386,7 @@ A failed write counts as `maybe` because the daemon may have read the whole requ
 
 **FIRST-86.** The answer has two lines. [154/3.2#2, 154/3.2#3, 154/3.2#4]
 
-- **Line 1**, in the stopped case, is the established `daemon_not_running: …` sentence, byte for byte, so that hosts matching it whole or by prefix keep working. For the other two words it is `<word>: <text>`.
+- **Line 1**, in the stopped case, is one fixed sentence, byte for byte, so that hosts matching it whole or by prefix keep working: ``daemon_not_running: Delphi's daemon is not running for workspace `<name>`, so nothing was recorded. Start `delphi` in a terminal from the project folder, or keep working in pack mode (roles, specs and memory still read). If this is not the workspace you are working in, start the host session again from the project folder``. With no resolved workspace it says `this workspace` in place of the name. For the other two words line 1 is `<word>: <text>`. [review:g8-f63]
 - **Line 2** is one JSON object: `{"error": "<word>", "sent": "no"|"maybe", "text": "<one plain sentence>", "next": "<one sentence>", "run_by": "operator", "starts_daemon": false}`.
 
 In the texts below, `<name>` is the workspace the MCP process resolved. When none is resolved, `--workspace` is left out.
@@ -400,11 +401,13 @@ In the texts below, `<name>` is the workspace the MCP process resolved. When non
 | `daemon_no_answer`, any other method | the same text | ``Do not send this again: Delphi may already be acting on it. Tell the operator; they can run `delphi status` in a terminal to see what is running.`` |
 | `daemon_no_answer`, first call of `host.ask_family` or `host.review` | `Delphi did not answer within <N> seconds. It may still be preparing this question and may start it and spend tokens on it; nothing here can stop it without its id.` | ``Do not ask again yet: a second ask may start a second set of jobs. Tell the operator; they can run `delphi status` in a terminal to see what is running.`` |
 
+`delphi status` shows only how many tasks run, so it cannot identify a question sent to another model. [review:g8-f68]
+
 The read-only methods are a fixed list in `mcp_daemon.rs`, such as `host.ask_result`, `host.help_result`, `host.council_status`, `host.council_result`, `host.research_result` and `host.handoff_get`. A method that is not on the list is treated as one that can act.
 
 **FIRST-88.** For a Council, `daemon_not_running` and `daemon_unreachable` become `council_unavailable` with reason `daemon_down`. Only line 1 is passed on, so the host never sees two JSON lines. `daemon_no_answer` is never mapped to `daemon_down`, because the Council may have been accepted. `request_council` then answers with the `daemon_no_answer` shape and next: ``Do not ask again: the Council may have been accepted. Tell the operator; they can run `delphi status` in a terminal.`` [154/3.2#10, 154/11#8]
 
-**FIRST-89.** The MCP server never starts the daemon. `run_by` and `starts_daemon` only describe this; tests enforce it. The reasons: the daemon acts on the operator's behalf with their endpoints, tokens and auto-approved commands; started from an agent's shell it would inherit that host's environment and process tree; and any tool call could then bring that authority into being without the operator's act. Every `next` names a command for the operator, never an action for the host. [154/3.3#2, 154/1.2#7, 154/10#9, 154/10#10, 154/10#11, 154/10#12, 154/11#9]
+**FIRST-89.** The MCP server never starts the daemon. `run_by` and `starts_daemon` only describe this; tests enforce it. The reasons: the daemon acts on the operator's behalf with their endpoints, tokens and auto-approved commands; started from an agent's shell it would inherit that host's environment and process tree; and any tool call could then bring that authority into being without the operator's act. Every `next` names a command for the operator, never an action for the host. This wording changes in one case (decided, not built): once `delphi daemon start` drops everything from its environment that Delphi does not need, and a test proves it, `next` may let the host agent run that command when the operator asks. The spread of credentials is the real concern, and the cleaned start removes it for every caller. Until that test passes, the present messages stay. The MCP server itself still never starts the daemon. [review:g8-d45, 154/3.3#2, 154/1.2#7, 154/10#9, 154/10#10, 154/10#11, 154/10#12, 154/11#9]
 
 **FIRST-90.** `host.ask_family` and `host.review` use the slow socket wait, because the daemon reads and batches the diff before it hands back an id and the socket must outlast that work. [154/5.1#2]
 
@@ -418,7 +421,7 @@ The read-only methods are a fixed list in `mcp_daemon.rs`, such as `host.ask_res
 
 ## 9. The capabilities map
 
-What each model CLI can use (connectors, plugins, skills, agents, models) differs by machine, sign-in and project. `delphi capabilities` records it in one snapshot, before any session, so that the operator can see it and the orchestrator can ask it. The map is built. [038/038#2, 038/1#2]
+What each model CLI can use (connectors, plugins, skills, agents, models) differs by machine, sign-in and project. `delphi capabilities` records it in one snapshot, before any session, so that the operator can see it and Delphi's roles can ask it. The map is built. [038/038#2, 038/1#2]
 
 **FIRST-95.** The command installs and configures nothing. It calls no model unless told to, and does not list a CLI's built-in tools, because no CLI has a command for that. [038/1#3]
 
@@ -444,6 +447,8 @@ What each model CLI can use (connectors, plugins, skills, agents, models) differ
 | :-- | :-- | :-- |
 | `claude` | `--version`, `auth status --json`, `mcp list`, `plugin list --json` | `~/.claude/skills`, `~/.claude/agents` |
 | `agy` | `--version`, `mcp list`, `plugin list`, `agents`, `models` | `~/.gemini/config/mcp_config.json`; skills in `~/.gemini/antigravity-cli/builtin/skills`, `~/.gemini/skills`, `~/.agents/skills` |
+| `codex` | `--version`, `mcp list --json`, `debug models` | none |
+| `copilot` | `--version` | only whether `~/.copilot/config.json` exists; the file is never opened, because it may hold a token |
 | `gemini` | `--version`, `mcp list`, `extensions list` | `~/.gemini/settings.json` (`mcpServers`) |
 | `ollama` | `--version`, `list` | none |
 
@@ -492,7 +497,8 @@ What each model CLI can use (connectors, plugins, skills, agents, models) differ
 | Non-zero exit | a note such as `` `agy models` exited 2: <first stderr line, 160 characters> `` |
 | Timeout | `did not answer in 45s` |
 | Exit 0, nothing on stdout, something on stderr | `printed only an error: …`; without this a broken install would read as "nothing configured" |
-| Unreadable or unparseable config file | skipped silently, since a missing file is normal |
+| Missing config file | skipped silently, since a missing file is normal |
+| Config file that exists and cannot be read or parsed | a note naming the file, because otherwise the operator cannot tell why a server is missing (decided, not built: today it is skipped silently) [review:g8-c63] |
 
 **FIRST-110.** `delphi setup` and a successful `delphi update` (neither with `--check`) start `delphi capabilities --refresh --quiet` as a detached process and do not wait, so no CLI can slow or fail them. After an update the process is the newly installed program, so `delphi_version` says which release took the snapshot. [038/8#2]
 
@@ -509,11 +515,11 @@ What each model CLI can use (connectors, plugins, skills, agents, models) differ
 - A connector that is configured but not logged in shows as listed. Only `claude`'s list reports health.
 - A CLI changed since the last refresh shows its old state until the next `setup`, `update` or `--refresh`.
 
-### 9.4 The orchestrator can ask
+### 9.4 Any role can ask
 
-**FIRST-113.** The map is not put in any prompt. The orchestrator has one read-only tool, `external_available { need: "github" }`, which answers `available:` or `not available:`. It calls the tool only when it needs to know whether something outside Delphi is possible. [038/11#2, 038/11#3]
+**FIRST-113.** The map is not put in any prompt. One read-only tool, `external_available { need: "github" }`, answers `available:` or `not available:`. A role calls it only when it needs to know whether something outside Delphi is possible. [038/11#2, 038/11#3, review:g8-d15]
 
-**FIRST-114.** Any other role's call is refused with `only the orchestrator asks what is available`. The tool is Green (it never asks the operator) and writes nothing. It reads `<home>/capabilities.json`, finding the home from the workspace's `local/` directory. [038/11#4]
+**FIRST-114.** Any role's call is answered (decided, not built: today every role but the orchestrator is refused with `only the orchestrator asks what is available`). The tool is Green (it never asks the operator) and writes nothing. It reads `<home>/capabilities.json`, finding the home from the workspace's `local/` directory. [038/11#4]
 
 **FIRST-115.** Only a usable match is a yes. Every word of `need`, with filler such as "tool" or "connector" dropped, must appear in an item's name or description. [038/11#5]
 
@@ -538,6 +544,8 @@ It is not a yes when the connector failed its health check or needs authenticati
 
 **FIRST-121.** The introduction of the generated command reference, and the man page, describe bare `delphi` as in FIRST-3. [154/6#6]
 
+**FIRST-125.** After a Claude Code plugin update, the help advises restarting the session. It does not claim that a reload is enough, because that was never checked; a restart is the cautious advice, and the server note already gives it. [review:g8-c64]
+
 **FIRST-122.** The strings added by the rules in sections 2, 4, 5, 8 and 10 use plain words. None contains a spec number, "seat", "family", "carrier", "attestation" or "Sigstore", except the variable name `DELPHI_SKIP_ATTESTATION`. [154/9#49]
 
 ## Acceptance checks
@@ -549,10 +557,11 @@ It is not a yes when the connector failed its health check or needs authenticati
 | Unit tests of the `init` question cover interactive yes, interactive no, non-interactive and non-terminal. A scratch-home run shows the non-interactive output byte-identical. [054/3#3, 054/4#2] | FIRST-36 |
 | The completion message is right in interactive and noninteractive installs, and says Delphi can run in any directory. [059/10#2] | FIRST-13, FIRST-34 |
 | A public release installs without `gh auth login`. A tampered artifact, a missing checksum, an invalid or absent required build record, and an unsupported platform each leave installed files untouched. [059/10#3] | FIRST-15, FIRST-18, FIRST-31 |
-| First launch behaves as section 3 says with a model, without one, with setup deferred, in a Git project, in an unregistered Git directory and in a non-Git directory. A declined project choice is not repeated. No project file appears without explicit register or init. [059/10#4] | FIRST-7, FIRST-37 to FIRST-42 |
+| First launch behaves as section 3 says with a model, without one, with setup deferred, in a Git project, in an unregistered Git directory and in a non-Git directory. In an unregistered directory nothing is asked and one line gives the register command. No project file appears without explicit register or init. [059/10#4, review:g8-d44] | FIRST-7, FIRST-37 to FIRST-42 |
 | Explicit project init works without Git, previews paths, preserves existing files and produces the standard layout. [059/10#5] | FIRST-5, FIRST-37 |
 | A repeated healthy start does not repeat onboarding or print the full doctor report. A blocking finding is still shown, and warnings can still be inspected. [059/10#6] | FIRST-73 to FIRST-77 |
 | A piped or headless launch neither prompts nor writes project files, and exit codes are stable. [059/10#7] | FIRST-44 |
+| `delphi update` refuses a download whose build record does not verify, asks nothing, and accepts a valid release signature when the check cannot run. [review:g8-d04] | FIRST-123 |
 | The update check changes nothing. Update output separates program replacement, workspace refresh and daemon restart, and claims no rollback or recovery. [059/10#8] | FIRST-80, FIRST-81, FIRST-84 |
 | Output respects `NO_COLOR` and reduced-motion settings. [059/10#9] | FIRST-79 |
 
@@ -588,7 +597,8 @@ It is not a yes when the connector failed its health check or needs authenticati
 | A `secret_get` error stops before `secret_set`, with nothing written. [154/9#20] | FIRST-66 |
 | The token goes to a new `bridge-<cli>-<hex>` account. The served account is unchanged, and still served, until step 8 succeeds; it is then deleted. [154/9#21] | FIRST-66, FIRST-68 |
 | A `secret_set` that writes and then errors leaves no entry. If the re-read also fails, the possible entry is reported by name. [154/9#22] | FIRST-66 |
-| A `command:` reference is not run on a no, and nothing is written. [154/9#23] | FIRST-62 |
+| A typed `command:` reference is run with no question. One that came from a file or a bundle is shown first; it is not run on a no, and nothing is written. [154/9#23, review:g8-d14] | FIRST-62 |
+| A stored token that no setting names is reported by the doctor, and is deleted only on a yes. [review:g8-c61] | FIRST-124 |
 | A fault between the ratified copy's write and the lock's keeps the earlier pair served, after a restart too, and the doctor names it. [154/9#24] | FIRST-71 |
 | Failures injected in steps 7 and 8 leave `config.toml` as `B_before`, or absent. An earlier keychain entry survives and a new one is deleted. The message names both states. [154/9#25, 154/9#26, 154/9#27, 154/9#28] | FIRST-70 |
 | A fault inside the real apply, between copy and lock, leaves the earlier ratified copy and lock in place. [154/9#32] | FIRST-69 |
@@ -606,7 +616,8 @@ It is not a yes when the connector failed its health check or needs authenticati
 | A stale socket gives `daemon_not_running`. Another connect error, or a drop in `hello`, gives `daemon_unreachable`, `sent: no`. A peer that closes after part of the request, after all of it, or never replies gives `daemon_no_answer`, `sent: maybe`. [154/9#3] | FIRST-85 |
 | Every command quoted in every `next` parses through the real CLI parser with its flags and values, `--workspace` equals the resolved workspace, and the wording is directed at the operator. [154/9#4] | FIRST-87, FIRST-89 |
 | A scan finds no process-start call in `mcp_host.rs`, `mcp_daemon.rs` or `mcp_serve.rs` outside a named allowlist with reasons, and none reachable from a failure path. A counting hook records zero launches in every failure case. [154/9#5] | FIRST-89 |
-| Each word starts the first line of the real result. A Council gives `daemon_down` for the first two words with one JSON object in the result, and `sent: maybe` with its own `next` for the third. [154/9#6] | FIRST-86, FIRST-88 |
+| Each word starts the first line of the real result. A Council gives `daemon_down` for the first two words, and the whole result holds exactly one JSON object; it gives `sent: maybe` with its own `next` for the third. [154/9#6] | FIRST-86, FIRST-88 |
+| A daemon started with `delphi daemon start` from a shell that holds unrelated variables and credentials has none of them. The host wording changes only after this passes. [review:g8-d45] | FIRST-89 |
 | A listed read-only method gets "Try once more". Every other method, unknown ones included, gets "Do not send this again". [154/9#7] | FIRST-87 |
 | `host.ask_family` and `host.review` return the slow wait. [154/9#8] | FIRST-90 |
 | Two failed `hello`s then an answer succeed on the third attempt. Three give `daemon_unreachable` with no request sent. A partial write, and a request read but never answered, each arrive exactly once, with the ask's text and no `os error`. [154/9#9] | FIRST-87, FIRST-91, FIRST-92 |
@@ -616,7 +627,7 @@ It is not a yes when the connector failed its health check or needs authenticati
 | Check | Proves |
 | :-- | :-- |
 | On a fake machine (a scripted runner and a temporary home), the parsers read connectors with status, plugin JSON and the model tables, and read "No … configured" as none. [038/9#2, 038/9#3] | FIRST-98 |
-| A missing CLI is recorded. A non-zero exit, a timeout and an exit 0 with only stderr each give a note. [038/9#4] | FIRST-109 |
+| A missing CLI is recorded. A non-zero exit, a timeout, an exit 0 with only stderr, and a config file that exists but cannot be read each give a note; a missing config file gives none. [038/9#4, review:g8-c63] | FIRST-109 |
 | Nested skills are found with descriptions, folded ones included. agy servers come from its config file when the list is free text. [038/9#5] | FIRST-98, FIRST-101 |
 | `env`, `headers`, `args` and URL queries never reach the snapshot. [038/9#6] | FIRST-106 |
 | Projects are scanned, rescanned ones replaced, vanished ones dropped and others kept. [038/9#7] | FIRST-100, FIRST-105 |
@@ -624,7 +635,7 @@ It is not a yes when the connector failed its health check or needs authenticati
 | `--ask` results are kept apart from the verified lists. [038/9#9] | FIRST-102 |
 | The background command's program and arguments are right, as is when it starts and when it does not. The real detached start has no automated test: after a real `update` or `setup`, the snapshot's age is recent. [038/9#10, 038/9#12] | FIRST-110 |
 | `delphi capabilities --help` works and the command list stays within its width. [038/9#11] | FIRST-96 |
-| The lookup and every refusal, the role gate, the Green tier, no map, yes, not usable, absent, and the unmoved trust ceiling are tested, as is an answer to the orchestrator over a Claude seat's bridge. [038/11#9] | FIRST-113 to FIRST-118 |
+| The lookup and every refusal, an answer to a role other than the orchestrator, the Green tier, no map, yes, not usable, absent, and the unmoved trust ceiling are tested, as is an answer to the orchestrator over a Claude seat's bridge. [038/11#9, review:g8-d15] | FIRST-113 to FIRST-118 |
 
 ### Help texts
 

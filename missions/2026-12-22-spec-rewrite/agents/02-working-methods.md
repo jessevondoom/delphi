@@ -39,7 +39,7 @@ Two marks are used below. A rule marked `(prompt-only)` is text a role follows; 
 
 **METHOD-5. Removing a name never grants anything.** Where a host pack expected `shell` or `fetch` only because of a name that nothing granted, that expectation goes too. [124/3#5, 124/13#3]
 
-**METHOD-6. Skills and manifests agree about who may use a skill.** `delphi lint` checks that the roles in a skill's `authorized_agents` match the manifests. A disagreement is fixed by narrowing the skill, not by widening a manifest. A skill that no manifest lists is allowed only as an on-demand skill on a fixed allowlist, which holds `reading-labels`, `work-breakdown-structures` and `critical-path-sequencing`. `fact-validation` belongs to the validator only. [124/14#12, 124/18#6]
+**METHOD-6. Skills and manifests agree about who may use a skill.** `delphi lint` checks that the roles in a skill's `authorized_agents` match the manifests. A disagreement is fixed by narrowing the skill, not by widening a manifest. A skill that no manifest lists is allowed only as an on-demand skill on a fixed allowlist, which holds four: `reading-labels`, `work-breakdown-structures`, `critical-path-sequencing` and `load-aware-scheduling`. `fact-validation` belongs to the validator only. [124/14#12, 124/18#6, review:g2-f23]
 
 **METHOD-7. A new skill says when it is done.** Each new skill has a "Done when" section. For a built-in skill without one the check is a warning. Older skills are exempt by a list that only shrinks. [124/14#12, 124/18#6]
 
@@ -51,16 +51,16 @@ Two marks are used below. A rule marked `(prompt-only)` is text a role follows; 
 
 | Role | Rule |
 | :-- | :-- |
-| `messenger` | Drafts external messages to `missions/**/comms/**` for a person to send, behind the Red-tier card. Its charter marks `gh`, webhook and MCP-inspection duties as not available. |
-| `assistant` | Holds only duties it can do. For each action item, `transcript-action-extraction` requires the verbatim line and the speaker. Its two skills have "Done when" and "Pitfalls". |
-| `administrator` | Does workspace administration only, with `inspect_system` and `propose_admin_action`. Sequencing belongs to the strategist (`roadmap-sequencing`). It does not resolve procedural deadlocks. |
+| `messenger` | Only drafts external messages, to `missions/**/comms/**`. It never sends. When the operator asks for a send, the session the operator is in may do it with the host's own tools and the host's own prompt. Its charter marks `gh`, webhook and MCP-inspection duties as not available. [review:g2-c02] |
+| `assistant` | Only reads and drafts, from what it is given or what the host's connectors return. It never sends, posts or changes a calendar; when the operator asks for one of these, the session the operator is in may do it in the same way. [review:g2-c02] Holds only duties it can do. For each action item, `transcript-action-extraction` requires the verbatim line and the speaker. Its two skills have "Done when" and "Pitfalls". |
+| `administrator` | Does workspace administration only, with `inspect_system` and `propose_admin_action`. It does not sequence work, which belongs to the strategist (`roadmap-sequencing`), or break down tasks, which belongs to the orchestrator. It does not vote in a Council or break ties. [review:g2-c01] |
 | `advocate` | Labels every finding "simulated, not observed". Each finding points at a screen or a snapshot. It has an accessibility skill, because reduce motion is a repository rule. Persona simulation and the cognitive walkthrough are one skill. |
 | `validator` | Its charter and `fact-validation` use the words and modes of "The validator and the confidence ladder". It rewrites a claim to stand alone, and keeps to a search cap per fact. |
-| `red-team` | Each finding carries a confidence (low, medium or high) beside its severity. It asks the builder to run code. |
+| `red-team` | Each finding carries a confidence (low, medium or high) beside its severity. The role has no shell and asks the builder to run code. A required cross-family review is a different actor: there, Delphi's own code runs the tests, not the reviewing model. [review:g2-c34] |
 | `writer` | Regenerates `docs/reference/` and never edits it. Hands the checking of examples to a role with a shell. Outlines a report before drafting it. |
 | `builder` | Its manifest, not only a skill, says that it never merges. |
-| `investigator` | Does not hold a SWOT skill. Its `cognitive_profile` must be reconciled with its tier and turns. |
-| `orchestrator` | Its manifest defines the "Rule of 25". It is a light pass: no responsibility is removed without the operator's say. |
+| `investigator` | Does not hold a SWOT skill. Its `fast-triage` profile sets only its thinking budget; its tier and its turn limit are set separately. [review:g2-f26] |
+| `orchestrator` | Its manifest defines the "Rule of 25". It is a light pass: no responsibility is removed without the operator's say. When no role fits a task, it offers to draft a bundle specialist under a shipped role, which is the way to add a craft (decided, not built). [review:g2-d05] |
 | `scout` | Its pack states the host `fetch` capability correctly. |
 | `architect` | Does no discovery; that is the scout's and the investigator's work. After a spec edit, `delphi specs compile` must be run. |
 | `strategist` | Has the source ladder and a path to the scout, so a claim about the outside carries a source. |
@@ -86,7 +86,7 @@ To **capture** is to stage a note for the operator's next `/retro`. The learning
 
 **METHOD-13. A staged note becomes a lesson only when the operator ratifies it.** Captured notes are never ratified automatically. A staged note never loads as a lesson, as a heuristic or into the system prompt. Neither role can write to `lessons.md`, `context/heuristics.md` or any ratified file. A note is tainted by its sources. [124/2#6, 124/5#4, 124/5#6, 124/12#2, 124/13#4, 124/18#4]
 
-**METHOD-14. Retrieval may show an unreviewed note.** For about 30 days, an untainted staged note can be shown to a later span of the same role, as a passage labelled `unreviewed note by <role>`. The charters say so. The provisional tier is described in "Agent memory". [124/18#4]
+**METHOD-14. A role may find its own unreviewed notes when it searches.** For about 30 days, a staged note can be shown to a later span of the same role, only as a search result labelled `unreviewed note by <role>`. A note touched by outside text stays out. Always-loaded instructions still need the operator's approval (METHOD-13). A wrong note may mislead one role for a while; the label and the expiry limit that. The charters say so. The provisional tier is described in "Agent memory". [124/18#4, review:g2-d24]
 
 **METHOD-15. A forecast can be proved wrong.** Every forecast the strategist writes carries the label `forecast`, a date, and a tripwire: an observable that would show it wrong. `strategy_trace` reports a labelled forecast without a date or a tripwire as `TRACE-FOR-01`. [124/5#2, 124/18#5]
 
@@ -140,9 +140,9 @@ A **falsifier** is what would show the diagnosis wrong. The **trace** is the cha
 
 ### Files and research
 
-**METHOD-24. The strategist writes in three places only.** Its write scope is `missions/**/roadmap.md`, `missions/**/councils/**` and `missions/**/strategy/**`. Strategy files are drafts in the mission folder. The scope reaches no ratified file, no `specs/` and no code. An edit outside it is refused. The skills say where a strategy file lives. [124/16#4, 124/16.2#3]
+**METHOD-24. The strategist writes in three places only.** Its write scope is `missions/**/roadmap.md`, `missions/**/councils/**` and `missions/**/strategy/**`. Strategy files are drafts in the mission folder. The scope reaches no ratified file, no `specs/` and no code. It binds the seats Delphi runs: an edit outside it is refused there. In a host session the operator attends, the host's own permissions decide, because Delphi adds no stricter limit to the host. The skills say where a strategy file lives. [124/16#4, 124/16.2#3, review:g2-c36]
 
-**METHOD-25. The strategist may ask for research and read it back.** It holds `request_research`, `research_status` and `research_result`, in a host and wherever the daemon offers them to a role. This is the least that gives it a source ladder it can use. [124/16#6, 124/16.2#2]
+**METHOD-25. The strategist may ask for research and read it back.** It holds `request_research`, `research_status` and `research_result`, in a host and wherever the daemon offers them to a role. This is the least that gives it a source ladder it can use. Beyond the read tools, its worker holds these three and `record_finding`. [124/16#6, 124/16.2#2, review:g2-f24]
 
 **METHOD-26. The strategist does not record research.** It holds none of `record_research`, `propose_kb_entry` and `record_session_summary`, and gains no fetch, search or write tool from METHOD-25. It hands facts to the scout, which records them. [124/16#6]
 
@@ -162,9 +162,9 @@ An **unconventional option** differs from the conventional design by a named met
 
 **METHOD-29. A spec records them under "Options considered".** The section sits beside "Simpler Alternative Considered" and does not replace it. The simpler-alternative rule stands: that section must survive review by the builder, the strategist and the red-team. [124/7#3, 124/1#23]
 
-**METHOD-30. The lint flags a new spec without "Options considered".** It applies to a spec numbered above 124 with frontmatter `status: draft` or later. The finding is a warning for one release, then an error. Older specs are exempt. [124/7#4]
+**METHOD-30. The lint flags a new spec without "Options considered".** It applies to a spec numbered above 124 with frontmatter `status: draft` or later. The finding is a warning and stays one. It is shown when the operator approves the spec, and approval is the real check: a heading never proved that options were weighed. The repository test does not fail on it (decided, not built; today that test fails on any such spec). Older specs are exempt. [124/7#4, review:g2-d23]
 
-**METHOD-31. An untested layer of abstraction is flagged.** The checklist flags an unconventional option that adds a layer of abstraction without a stated test, because over-building is this role's own known failure. [124/7#6]
+**METHOD-31. The checklist asks about an untested layer of abstraction.** The checklist in the skill's text tells the architect to flag an unconventional option that adds a layer of abstraction without a stated test, because over-building is this role's own known failure. No code checks it. (prompt-only) [124/7#6, review:g2-f25]
 
 **METHOD-32. `oblique-strategies` stays for deadlocks.** It links to `divergent-options`. [124/7#5]
 
@@ -209,7 +209,7 @@ Each assumption's verdict has a reason or evidence: an observation, a cited spec
 | New finding | A P0 or P1 not raised in substance by an earlier round on the same design. Restating an open finding is not new. |
 | Same design area | The same mechanism, known by what it does, not by its section number or name. Renaming, renumbering, moving or splitting the text does not reset the count. If the reviewer and the architect disagree on whether two findings share an area, they share it. |
 
-**METHOD-38. The hold covers only the affected area.** When three rounds trigger the check, the architect writes no revision that changes that design area until the check is done and recorded. Editorial fixes, and fixes outside the area, proceed. The rule adds a hold and removes none; the Council's round and seat caps are unchanged. (prompt-only) [124/20.1#11]
+**METHOD-38. The hold covers only the affected area.** When three rounds trigger the check, the architect writes no revision that changes that design area until the check is done and recorded, unless the operator tells it to go on. This is written guidance, not a gate, so the operator's direct word lifts it. Editorial fixes, and fixes outside the area, proceed. The rule adds a hold and removes none; the Council's round and seat caps are unchanged. (prompt-only) [124/20.1#11, review:g2-c35]
 
 **METHOD-39. A change of direction goes to the operator first.** If the check changes direction, the operator gets the design question before a revision is written. [124/20.1#11]
 
@@ -219,7 +219,7 @@ Each assumption's verdict has a reason or evidence: an observation, a cited spec
 
 ### The larger rethink
 
-The premise check tests one design area. The larger rethink asks whether the spec, as scoped, is still the right answer to the project's goals. Its aim is adherence to the goals and quality, not a new design for every read. The rules in this section, METHOD-42 to METHOD-54, are (approved, not built).
+The premise check tests one design area. The larger rethink asks whether the spec, as scoped, is still the right answer to the project's goals. Its aim is adherence to the goals and quality, not a new design for every read. The rules in this section, METHOD-42 to METHOD-54, are (approved, not built) until their text is added to the `spec-authoring` skill. [review:g2-f22]
 
 **METHOD-42. The larger rethink applies to specs and amendments only.** The read list, the finding ledger, its closure rule and the triggers never apply to pull requests. A pull request still merges on the operator's slice words or, ahead of time, on its number. No finding in the ledger, and no read of a later revision, holds back or reopens a merge. [124/21.4#3]
 
@@ -240,7 +240,7 @@ The premise check tests one design area. The larger rethink asks whether the spe
 
 **METHOD-47. A restart of the count needs the operator's explicit decision, tied to a material change of scope or premise.** A new revision number, title or label restarts nothing. Only the numbering starts again: open items, review gates and any trigger earned but not yet run carry forward. A carried trigger belongs to the old count and does not use up the new one's rethink. The status line records the old count, the new count and the reason, for example "reads 1-10 on revisions 1-6c; count restarted at revision 7 by the operator's words, a replacement premise". [124/21.1#11]
 
-**METHOD-48. The orchestrator counts, and the architect checks.** The orchestrator runs the reads and keeps the read list and the ledger for each spec or amendment. When a trigger fires, it tells the operator, and the architect in its brief: the read number, the trigger and the open items. The architect also checks the count when it revises, and runs the rethink if the trigger has fired, whether or not it was told. [124/21.1#12, 124/21.1#13, 124/21.1#14]
+**METHOD-48. The orchestrator counts, and the architect checks.** The orchestrator runs the reads and keeps the read list and the ledger for each spec or amendment in its mission notes, as one Markdown table per spec. Mission notes are the one place it may write. [review:g2-c37] When a trigger fires, it tells the operator, and the architect in its brief: the read number, the trigger and the open items. The architect also checks the count when it revises, and runs the rethink if the trigger has fired, whether or not it was told. [124/21.1#12, 124/21.1#13, 124/21.1#14]
 
 **METHOD-49. The rethink starts again from the goals.** The architect re-derives the problem from the project's goals: `README.md`, the operator's stated purpose and the spec's own objectives. It then asks whether this spec, as scoped, is still the right answer. Every core assumption gets a verdict with a reason or evidence. At least one alternative changes the spec's scope or the framing of the problem, not only a mechanism. [124/21.2#2]
 
@@ -248,7 +248,7 @@ The premise check tests one design area. The larger rethink asks whether the spe
 
 **METHOD-51. The architect never switches direction on its own.** A change of direction goes to the operator before any revision is written. This guards against thrashing. [124/21.2#4, 124/21.2#5, 124/21.2#8]
 
-**METHOD-52. The architect considers asking the strategist.** The strategist can offer other strategies or a radical rethink. In a host it is a `delphi:strategist` subagent; inside Delphi, `request_help`. The architect records whether it asked, and why. The answer is advice and approves nothing. Asking is optional, because the operator said "should consider" and a mandatory seat would add a step to every trigger. [124/21.2#9, 124/21.5#5]
+**METHOD-52. The architect considers asking the strategist.** The strategist can offer other strategies or a radical rethink. In a host it is a `delphi:strategist` subagent; inside Delphi, `request_specialist` (not built). [review:g2-c04] The architect records whether it asked, and why. The answer is advice and approves nothing. Asking is optional, because the operator said "should consider" and a mandatory seat would add a step to every trigger. [124/21.2#9, 124/21.5#5]
 
 **METHOD-53. The record is a "Larger rethink" subsection under "Options considered".** [124/21.2#10, 124/21.2#11, 124/21.2#12, 124/21.2#13, 124/21.2#14, 124/21.2#15, 124/21.2#16, 124/21.2#17, 124/21.2#18]
 
@@ -292,6 +292,8 @@ A compact pack is the short form of a role's instructions that a host loads. It 
 ```
 
 The full text would have made the pack 22,275 bytes, over the cap of 21,517. To make room, the first bullet of section 3 reads "an architect will over-build, or solve a requirement that shouldn't exist." [124/20.7#3, 124/20.7#6]
+
+**METHOD-98. Fixed strings cite the new rule ids once the old specs go.** A fixed string that cites a section of an old spec, such as the line in METHOD-61 (`specs/124` §21) or `§20 also` in METHOD-53, cites the matching rule id of this chapter instead: METHOD-42 to METHOD-54 for §21, METHOD-34 for §20. The change ships in the same release that replaces the old specs, because otherwise role files and tool answers would point at files that no longer exist. Until then the strings stay as written here. (decided, not built) [review:g2-c19]
 
 **METHOD-62. The larger rethink's text also goes in `spec-authoring`, next to the premise check.** The architect's charter gains no second bullet; the line in METHOD-61 names it. (approved, not built) [124/20.7#8, 124/21#6]
 
@@ -337,35 +339,7 @@ A **seat** is a role that the daemon itself runs. A host's pack lists a role's s
 
 **METHOD-74. The list's cost is measured.** The engine's prompt-size tests are measured again when the list changes the prompt. A pin that moves is changed in the same commit, with the numbers in the message, never silently. [124/17.2#4]
 
-## When research comes back empty
-
-A role that asked for research must learn why nothing came back. The `empty` field carries fixed words for that. There are 21 in all. The rest, and how research runs, are in "Running a piece of research".
-
-**METHOD-75. The research result says why it is empty, and says only what is true.** [124/14#13, 124/19#2]
-
-| Word | Meaning |
-| :-- | :-- |
-| `claims_not_stored` | Claims were drawn and the library kept no record of them, so none can be cited. `empty` is present in this case too. |
-| `search_failed` | Every engine failed for a reason other than its key: an outage, a limit, or an answer that is not results. |
-| `no_search_run` | Nothing was sent and nothing failed. |
-
-`search_failed` is also a word of the coverage report's `reason`, and of a search log line's `failed`.
-
-**METHOD-76. The advice in the result matches what happened.** [124/19#2, 124/19#4]
-
-- When a feed was leads only because the session is under the private-read mark, `leads_unread` names the mark. It does not say that the addresses are off the trusted list.
-- `leads_unread` counts every address not fetched, past the 40 that `host_leads` lists.
-- When the answer is written from claims held before the run, `next` says so and does not advise a new question.
-- A fetch refused for want of https is `not_https` in `why`.
-- `budget` also counts the check's own budget running out. At `deep`, its `next` asks for a narrower question, not a deeper run.
-- A page-reading reply that is not a claim list counts as `scout_call_failed`, not `no_claims_on_pages`.
-- The plain words do not say that pages were fetched when they were read from the library, that the question was "searched as one query" (the fixed plan sends up to three), or that sources were read when none were.
-
-**METHOD-77. The query planner does not lose the question.** [124/19#3]
-
-- A full stop that ends a sentence is trimmed before a word is checked as a private name, so the last word of a sentence stays in the query.
-- A question over 200 characters is cut at the end of a sentence only when that keeps at least half of what fits and the kept part holds a `?`. Otherwise it is cut at the last word that fits. A cut must never keep the background and drop the ask.
-- An abbreviation (`vs.`, `Dr.`, `etc.` and a short fixed list) ends no sentence.
+What a role is told when research comes back empty is in "Running a piece of research". [review:g2-f27]
 
 ## Keeping files that should agree in agreement
 
@@ -416,7 +390,7 @@ The rows for the administrator and the advocate change no selection. The scout (
 
 ### Documents tell the truth
 
-**METHOD-87. The catalog does not claim a skill that no manifest grants.** `skills/CATALOG.md` does not say that `load-aware-scheduling` is authorized on the orchestrator, builder and investigator. The skill stays on demand, and no manifest changes: granting a skill to three roles, each needing ratification, is not the way to fix a false sentence. [158/3.2#11, 158/5#7]
+**METHOD-87. The catalog does not claim a skill that no manifest grants.** `skills/CATALOG.md` does not say that `load-aware-scheduling` is authorized on the orchestrator, builder and investigator. The skill stays available on demand (METHOD-6), no role gets it permanently, and no manifest changes: granting a skill to three roles, each needing ratification, is not the way to fix a false sentence. [158/3.2#11, 158/5#7, review:g2-c33]
 
 **METHOD-88. The model documents name only what exists.** `context/model-capabilities.md` and `context/model-selection-evidence.md` do not refer to missing scripts or show the superseded downscale arrow. The evidence file has a next review date and records what was checked again. [158/3.2#12]
 
@@ -424,7 +398,7 @@ The rows for the administrator and the advocate change no selection. The scout (
 
 ### Roles that were retired
 
-**METHOD-90. The built-in registry keeps a list of retired role IDs.** Each entry has the replacement and the release that retired it. The first entry is `integrator`, replaced by `messenger`. A retired ID is reserved: a custom, team or bundle role may not take it. [158/3.3#2]
+**METHOD-90. The built-in registry keeps a list of retired role IDs.** Each entry has the replacement and the release that retired it. The first entry is `integrator`, replaced by `messenger`. A retired ID is reserved: a custom, team or bundle manifest may not take it. This is a check on files a home may hold, not a way to define a role of one's own; Delphi offers none, and a craft is added as a bundle specialist under a shipped role. [158/3.3#2, review:g2-d05]
 
 **METHOD-91. `delphi doctor` reports retired roles, read-only.** For each role manifest the home holds or has ratified whose ID is retired, it reports the ID, the replacement, and where the file or lock entry is. It writes, moves and deletes nothing. What it calls each case depends on where the manifest came from: [158/1#5, 158/3.3#2, 158/3.3#4]
 
@@ -457,17 +431,19 @@ Neither change in this section is approved. They are written down so that a late
 
 | Check | Proves |
 | :-- | :-- |
+| In the release that replaces the old specs, no fixed string in a role file, skill or tool answer cites an old spec section. [review:g2-c19] | METHOD-98 |
+| A note touched by outside text is not returned by the role's own search; an untainted one is, with its label, and not after its expiry. [review:g2-d24] | METHOD-14 |
 | The generated table lists every `execute` name. The lint fails a manifest with an unknown name and passes on `main`. [124/15#2] | METHOD-2, METHOD-3, METHOD-4 |
 | For each role in METHOD-9, a test or a catalog check holds the changed text. The administrator, assistant and advocate are in the `workspace.rs` tests. `cargo test -p delphi --test docs` passes after regeneration. [124/15#3] | METHOD-9 |
 | A scripted correction stages a note for each role. No note loads as a lesson, a heuristic or system-prompt text without ratification, and an untainted one may be retrieved with its label. [124/15#4, 124/18#4] | METHOD-11, METHOD-13, METHOD-14 |
 | A forecast without a date or tripwire is flagged. [124/15#4] | METHOD-15 |
 | `strategy_trace` fails a planted orphan action, an unfounded policy and a diagnosis with no falsifier, and passes a clean trace, with no model call. [124/15#5] | METHOD-19 |
-| A new spec without "Options considered" produces the lint finding, and `spec-authoring`'s example carries three options. [124/15#6] | METHOD-28, METHOD-29, METHOD-30 |
+| A new spec without "Options considered" produces the lint finding as a warning, the approval step shows it, and no repository test fails on it. `spec-authoring`'s example carries three options. [124/15#6, review:g2-d23] | METHOD-28, METHOD-29, METHOD-30 |
 | Each new skill has frontmatter that validates against `schemas/`, a trigger test, "Done when" and "Pitfalls". [124/15#7] | METHOD-7, METHOD-8, METHOD-22, METHOD-33 |
 | `competitive-swot-analysis` is in no manifest, catalog or test. [124/15#8] | METHOD-23 |
 | The evidence report exists and says what was and was not shown. [124/15#9] | METHOD-69 |
-| A strategist worker's tool list holds exactly the three research tools beyond the read tools, and no other role's list changes. [124/16.2#2] | METHOD-25, METHOD-26 |
-| The strategist's write scope is the three paths, and an edit outside them is refused. [124/16.2#3] | METHOD-24 |
+| A strategist worker's tool list holds exactly the three research tools and `record_finding` beyond the read tools, and no other role's list changes. [124/16.2#2, review:g2-f24] | METHOD-25, METHOD-26 |
+| The strategist's write scope is the three paths, and an edit outside them by a seat Delphi runs is refused. [124/16.2#3, review:g2-c36] | METHOD-24 |
 | Every work cited in a skill is on the list and was confirmed by a scout result recorded in the pull request. A skill that cites none keeps the secondary-sources statement. [124/16.2#4] | METHOD-66, METHOD-67, METHOD-68 |
 | An architect seat has a `skills` section with exactly its `authorized_skills`, in order, each with the skill's own description. Another role's seat has its own. A toolless seat has none. Content cannot close or forge the section, by the same nonce rule as the other sections. The tag-list test passes. [124/17.3#4] | METHOD-70, METHOD-71 |
 | The `options-considered` case is run again with the skill list: three runs, the cheapest model, at most 250,000 tokens in total. The result is reported as it is, with how few runs there were. No change in behaviour is claimed unless those runs show it. [124/17.3#5] | METHOD-69, METHOD-70 |

@@ -17,17 +17,17 @@ The **daemon** is the long-running Delphi process that serves one workspace. It 
 The parts fit together like this:
 
 - One daemon runs per workspace, held to one by a lock.
-- The daemon listens on sockets in the Delphi home's `run/` folder. The socket a client uses decides what it may do.
+- The daemon listens on five sockets in the Delphi home's `run/` folder. The socket a client uses decides what it may do.
 - Everything that matters is an event in the mission's log. A database is derived from the log and can be rebuilt.
 - After a crash, the daemon rebuilds the work from the log and asks about anything it cannot know.
 - Each daemon announces itself with a small **presence file**, so the app and `delphi workspaces` can list every workspace.
-- Consoles take turns through a **driver seat**: one console types into a workspace at a time.
+- Consoles take turns through a **driver seat**: one console types into a workspace at a time. This rule goes when the full-screen console is deleted.
 - A daemon can start at login, if the operator turns that on.
 - Errors from every Delphi program go to one **error log**.
 
 Three terms are used throughout. The **home** is `DELPHI_HOME`, else `~/.delphi`; it is written `<home>` or `$DELPHI_HOME`. The **workspace hash**, written `<h>`, names every file of a workspace's daemon. A **mission** is one piece of work, with its own event log.
 
-The daemon's clean environment and its single starter are in *Security posture and authority invariants*. How cards are answered is in *Approval tiers, cards and answers*. What the app may do is in *The app's boundary, key and grants* and *Driving work from the app*.
+The daemon's clean environment and its single starter are in *Security posture and authority invariants*. How cards are answered is in *Approval tiers, cards and answers*. The app may start a workspace, stop work, answer cards and send messages, each under its own permission; the rules are in *The app's boundary, key and grants* and *Driving work from the app*. [review:g4-c31]
 
 ## One daemon per workspace
 
@@ -52,7 +52,7 @@ A workspace has exactly one daemon. A second one stops with a clear message inst
 
 **DAEM-4.** The lock is a coordination rule: two daemons must not race for one workspace's sockets. It is not a defence against a local agent, which runs as the operator and can stop or replace the daemon in other ways. [136/3.1#3]
 
-**DAEM-5.** A client that finds no daemon starts one without any setup. Every start path goes through `delphi daemon start`. The daemon signals that it is ready through its socket and presence file, which carry the start attempt's id. The starter is specified in *Security posture and authority invariants*. [005/2.1#2, 136/3.1#2]
+**DAEM-5.** A client that finds no daemon starts one without any setup. Every start path goes through `delphi daemon start`. The daemon signals that it is ready through its socket and presence file, which carry the start attempt's id. The normal start waits up to 15 seconds for that signal. The starter is specified in *Security posture and authority invariants*. [005/2.1#2, 136/3.1#2, review:g4-f36]
 
 **DAEM-6.** Starts that happen together do not race. A launcher retries the connection after waiting for its turn, because a daemon may have started meanwhile. A stale socket is removed only by a process that holds the lock. PID files are informational and never trusted, so a recycled PID cannot wedge a start. [005/2.1#4, 005/2.1#5]
 
@@ -94,20 +94,20 @@ The socket a client connects to decides its scope. A capability token is needed 
 
 **DAEM-19.** A connection that takes its scope from a token must present that token. The daemon closes one that presents none. With no token a process gets no events, no snapshot and no Council streams, so an untrusted local process learns nothing. The app's socket uses a signed key instead of a token (see *The app's boundary, key and grants*). [005/2.1#10, 005/2.1#16]
 
-**DAEM-20.** Tokens are issued only to clients attached to an interactive terminal, over the start channel or a terminal challenge, never through the environment or a file. After a daemon restart the token is issued again when the console reattaches through the terminal, so recovered approvals can still be answered. [005/2.1#10, 005/2.1#19]
+**DAEM-20.** Tokens are issued only to clients attached to an interactive terminal, over the start channel or a terminal challenge. A program that starts the daemon gets its token by presenting a one-use secret from a private file, which is read once and deleted. The token itself is never in a file or in the environment. A pre-authorized run, which keeps the direct path of DAEM-7, receives it over the readiness pipe. After a daemon restart the token is issued again when the console reattaches through the terminal, so recovered approvals can still be answered. [005/2.1#10, 005/2.1#19, review:g4-c33]
 
 **DAEM-21.** The socket fixes the scope, never what a client claims. A narrator token on the console socket, or a console token on the narrator socket, closes the connection without an answer. `auth.issue` on a socket issues only that socket's kind of token. [005/2.1#13]
 
 | Scope | May do |
 | :-- | :-- |
 | console | privileged calls (`approval.resolve`, `/budget`, `/permissions`, ratification, `/rewind`) and reading |
-| narrator | reading; pause and inspect are named for a later step |
+| narrator | reading only; it cannot pause anything |
 
-[005/2.1#11, 005/2.1#12]
+[005/2.1#11, 005/2.1#12, review:g4-c32]
 
-**DAEM-22.** The narrator socket answers a fixed list of read methods and refuses every other name with `FORBIDDEN`. So a new method that changes something cannot be reached from it until someone adds it on purpose. A test names the list and tries every method that changes state. The list is `session.ping`, `events.subscribe`, `session.snapshot`, `observe.snapshot`, `observe.state`, `observe.diff`, `kb.search`, `usage.get`, `budget.get`, `approval.list`, `permissions.get` and `ratify.list`. [005/2.1#13]
+**DAEM-22.** The narrator socket answers a fixed list of read methods and refuses every other name with `FORBIDDEN`. So a new method that changes something cannot be reached from it until someone adds it on purpose. A test names the list and tries every method that changes state. The list is `session.ping`, `events.subscribe`, `session.snapshot`, `observe.snapshot`, `observe.state`, `kb.search`, `kb.get`, `usage.get`, `budget.get`, `approval.list`, `permissions.get` and `ratify.list`. [005/2.1#13, review:g4-f35]
 
-**DAEM-23.** Who attaches where: [136/2#8, 136/2#10, 136/2#11, 136/2#12, 136/2#13]
+**DAEM-23.** A daemon has five sockets. Who attaches where: [136/2#8, 136/2#10, 136/2#11, 136/2#12, 136/2#13, review:g4-f36]
 
 | Socket | Clients |
 | :-- | :-- |
@@ -125,9 +125,11 @@ The socket a client connects to decides its scope. A capability token is needed 
 - For an agent that has only Delphi's tools and bridge they are a boundary. It gets no console token through them.
 - Against a process with the operator's own reach (a host agent, or a seat's native shell) they are a confirmation, not a defence. Such a process can use a terminal, read the operator's files and act as the operator does.
 
-**DAEM-26.** While an unsandboxed (Amber) command runs, a new console or narrator attachment needs confirmation from a console that is already attached. [005/2.1#18]
+**DAEM-26.** A new console or window can always attach, also while a command runs outside the sandbox. The reason: such a command already has the operator's own access, so a check would guard nothing and could block the operator's own window. The unused check in the code is removed *(decided, not built)*. [005/2.1#18, review:g4-d19]
 
 **DAEM-27.** The first JSON-RPC 2.0 call is `hello {protocol_version, binary_version}`. If the major versions differ, the client refuses to attach and tells the operator to run `delphi daemon restart`. This happens, for example, after `delphi update` replaces the binary under a running daemon. [005/2.1#20]
+
+**DAEM-149.** After an update, a client may replace an older daemon by itself only when no task runs and no card waits. This is safe and saves the operator a manual restart. [review:g4-c35]
 
 ## The live stream
 
@@ -138,6 +140,29 @@ The socket a client connects to decides its scope. A capability token is needed 
 **DAEM-30.** Each client has a bounded outbound queue, 1,024 frames by default. When it overflows, the daemon drops that client's queued frames and sends `resync_required`; the client then fetches `SessionSnapshot` again. So a stalled client never grows the daemon's memory or slows the others. [005/2.1#22]
 
 **DAEM-31.** `SessionSnapshot` is the answer to `session.snapshot`: the state of the mission's task graph, open approvals and the agents, built from `state.db`. It is not an event and is never stored. [005/2.2#11]
+
+### Stopping a task and the live picture
+
+**DAEM-150.** `task.cancel` works in the console scope only. It stops one task or all of them. The app's own way to stop work is in *Driving work from the app*. [005d/8#2, review:g7-c20]
+
+- The task ends as `task.cancelled`, and recovery never offers it again.
+- The model call in flight is charged its full reservation, because its real usage cannot be known. A crash follows the same rule.
+- Approvals that wait on the task are closed.
+- A build's worktree is kept and nothing is merged.
+- A command already running in a sandbox finishes or times out on its own, and its result is ignored.
+- Each event commit runs as its own task, so an abort can never leave a gap in the sequence.
+
+**DAEM-151.** `observe.state` is read-only. The daemon computes the picture once, so every client agrees. Streamed text is never part of it. [005d/8#3, review:g7-c20]
+
+**DAEM-152.** Each node in `observe.state` carries `endpoint`, `model`, `tier`, `waiting`, `started_ms`, `ended_ms` (absent while it runs) and `after`, the ids of the nodes it follows. `after` comes from the event when the plan records it; otherwise it is derived from the parent and the order of creation, and the field's documentation says so. `pace` holds the last twelve per-minute token totals. Each task carries its `tokens`. [005/4.1#2, 005f/7#4, 005e/9.3#2, 005e/16#12, 005g/4#7, review:g7-c20]
+
+### Alerts
+
+**DAEM-153.** The daemon writes `monitor.alert` events. `{kind: "loop", tool, n, failed}` is written once, when a span's streak reaches six identical calls in a row or three failures in a row. `{kind: "cap", pct: 80 or 95}` is written once for each level. Loops need their own signal because an agent can return success while it spends its budget on retries. [034/5#11, 034/3#6, 034/2#7, review:g7-c20]
+
+**DAEM-154.** An alert goes nowhere by itself. An operator hook on `monitor.*` carries it out. The relay does not, because it carries only its six approval and completion kinds, and sending alerts to a phone would be a decision of its own. [034/5#11, 034/5#21, review:g7-c20]
+
+**DAEM-155.** There is no alert for silence: it would need a timer in the daemon. [034/5#18, review:g7-c20]
 
 ## The event log
 
@@ -323,12 +348,14 @@ Each daemon announces itself with a small file. It lets a reader find daemons wi
 | `narrator_socket`, `app_socket` | absolute socket paths |
 | `started_from` | how it was started (DAEM-15) |
 | the start attempt's id | which start produced it (DAEM-5) |
+| `update_available` | optional: the newest stable release found, when it is newer than the one running |
+| `restart_pending` | optional: an update was applied and the daemon still runs the old code |
 
-[130/2#3, 136/3.1#2, 136/3.1#11]
+[130/2#3, 136/3.1#2, 136/3.1#11, review:g4-f39]
 
 **DAEM-50.** The file holds no secret: no token, key or ticket. A test fails if it has a field whose name contains `token`, `secret`, `ticket` or `key`. [130/2#5]
 
-**DAEM-51.** A crash leaves a stale file, so a reader never trusts one. A daemon counts as **running** only when its narrator socket accepts a connection, answers `hello`, and the answer's instance equals the file's `instance`. While the narrator's `hello` answer carries no instance, a reader compares the `pid`. That is weaker: a recycled pid on a reused socket path would pass. Otherwise the daemon is shown as **stopped**. A reader never deletes a presence file; the daemon's own restart overwrites it. [130/2#6]
+**DAEM-51.** A crash leaves a stale file, so a reader never trusts one. A daemon counts as **running** only when its narrator socket accepts a connection, answers `hello`, and the answer matches the file. The narrator's `hello` answer still carries no daemon id, so a reader matches the `pid`. That is weaker than matching the `instance`: a recycled pid on a reused socket path would pass. Otherwise the daemon is shown as **stopped**. A reader never deletes a presence file; the daemon's own restart overwrites it. [130/2#6, review:g4-f39]
 
 **DAEM-52.** A narrator socket with no presence file beside it is listed as `older daemon`, with only its hash and whether it answers. [130/2#7, 130/1.2#4]
 
@@ -385,22 +412,22 @@ A workspace started by path from outside `<home>/workspaces/` is listed while it
 
 **DAEM-63.** A renamed folder is a new workspace with a new hash. Its old history stays where it was. There are no display names chosen by the user. [136/3.3#4, 136/1.1#6]
 
-**DAEM-64.** Every command that Delphi prints or offers to copy names its workspace without ambiguity, through one **selector**: [136/3.3#5, 136/3.3#6, 136/3.3#7, 136/3.3#8, 136/3.3#9]
+**DAEM-64.** Every command that Delphi prints or offers to copy names its workspace without ambiguity, through one **selector**: [136/3.3#5, 136/3.3#6, 136/3.3#7, 136/3.3#8, 136/3.3#9, review:g4-c34]
 
 - It is `--workspace <name>`, plus `--home <home>` when the home is not the default.
-- Each value is quoted for a POSIX shell: single quotes, with an embedded `'` written `'\''`.
+- A value is quoted only when it contains characters that a POSIX shell treats specially, or begins with `~` or `-`. It is then put in single quotes, with an embedded `'` written `'\''`. A plain name is printed without quotes.
 - A workspace that is not `<home>/workspaces/<name>` gets no command, only its path, because no `--workspace` value reaches it.
 - One function builds it for the launcher's messages and `delphi workspaces`. The app holds its own copy for its copy buttons, kept equal by a fixture of hostile names: spaces, quotes, `$` and a leading `-`.
 
 ### The start screen, the title row and switching
 
-**DAEM-65.** At start the app attaches directly when exactly one daemon runs or `DELPHI_WORKSPACE` names one. With several and no name it shows the start screen. With none it shows the empty state. [130/3.2#3, 130/1#6]
+**DAEM-65.** At start the app attaches directly when exactly one daemon runs or `DELPHI_WORKSPACE` names one. With several and no name it opens the workspace used last, if that one is running, and shows its name clearly with the list one click away. The clear name keeps the operator from working in the wrong workspace. If the last one is not running, it shows the start screen. *(reopening the last workspace: decided, not built; until then it shows the start screen)* With none it shows the empty state. [130/3.2#3, 130/1#6, review:g4-d20]
 
 **DAEM-66.** The start screen has one card per workspace: name, shortened path, version, state, the counts of DAEM-60, and whether this app is read-only or paired there, and under which name. A card of a running daemon is a button that attaches. [130/4#2, 130/1#5]
 
-**DAEM-67.** A `needs you` card says "answer it in the console". Picking it attaches and does nothing more. [130/4#3, 136/3.6#5]
+**DAEM-67.** Picking a `needs you` card in the list attaches and answers nothing by itself. The operator then answers the request in that workspace, in the app under its permission to answer, or in a terminal. [130/4#3, 136/3.6#5, review:g4-c31]
 
-**DAEM-68.** A card with no running daemon shows `delphi daemon start` with the selector and a copy button. The list itself has no button that starts a process. A Start button belongs to *Driving work from the app*. [130/4#4, 136/1.1#2, 136/3.6#6]
+**DAEM-68.** A card with no running daemon shows `delphi daemon start` with the selector and a copy button. The app may also start the workspace, under its own permission for that; the rules are in *Driving work from the app*. [130/4#4, 136/1.1#2, 136/3.6#6, review:g4-c31]
 
 **DAEM-69.** When the daemon's version differs from the app's, the card shows both ("daemon 0.6.4, app 0.6.5") and says that `delphi update` restarts idle daemons. [130/4#5]
 
@@ -422,7 +449,7 @@ A workspace started by path from outside `<home>/workspaces/` is listed while it
 
 **DAEM-78.** Not offered in this chapter: [130/1.1#4, 136/1.1#6, 136/1.1#7]
 
-- notifications, a Dock badge or a menu-bar item. Each needs a Tauri plugin, which the app's dependency gate refuses;
+- a menu-bar item. It needs a Tauri plugin, which the app's dependency gate refuses. How the app tells the operator about a Red item is in the chapter on the app's screens; [review:g7-d19]
 - stopping a workspace from the app;
 - a `/workspace` command in the console;
 - opening a console from the app, restarting when idle, showing the seat's holder on a card, or needs-you across workspaces in the dot. Each needs its own approved change.
@@ -447,7 +474,7 @@ A workspace started by path from outside `<home>/workspaces/` is listed while it
 
 ## The driver seat
 
-The driver seat belongs to whoever types into a workspace's console. One console holds it at a time. A second console is refused, or takes the seat over with `--take`. Every other client attaches without it. The seat exists because two consoles typing into one session, and two screens answering one card, are confusing. [136/1.2#3, 136/3.2#2, 136/1#5]
+The driver seat belongs to whoever types into a workspace's console. One console holds it at a time. A second console is refused, or takes the seat over with `--take`. Every other client attaches without it. The seat exists because two consoles typing into one session, and two screens answering one card, are confusing. It goes when the full-screen console is deleted (DAEM-110). [136/1.2#3, 136/3.2#2, 136/1#5, review:g4-d18]
 
 **DAEM-84.** The seat guards against confusion. It is not a security boundary. Any process running as the operator can attach without claiming it, or use `--take`. The console token's terminal check likewise confirms intent and stops no agent. The seat changes no authority. [136/3.2#72, 136/13.1#2, 136/4#4]
 
@@ -480,7 +507,7 @@ The driver seat belongs to whoever types into a workspace's console. One console
 
 ### Admission
 
-**DAEM-92.** One function decides each claim, under one lock. The rows are read from top to bottom, and the first that matches decides. [136/3.2#19, 136/3.2#21, 136/3.2#22, 136/3.2#23, 136/3.2#24, 136/3.2#25, 136/3.2#26, 136/3.2#27, 136/3.2#28, 136/3.2#29, 136/3.2#30, 136/3.2#32]
+**DAEM-92.** One function decides each claim, under one lock. The rows are read from top to bottom, and the first that matches decides. [136/3.2#19, 136/3.2#21, 136/3.2#22, 136/3.2#23, 136/3.2#24, 136/3.2#25, 136/3.2#26, 136/3.2#27, 136/3.2#28, 136/3.2#29, 136/3.2#30, 136/3.2#32, review:g4-f38]
 
 | Seat | The claim presents | Result |
 | :-- | :-- | :-- |
@@ -490,7 +517,8 @@ The driver seat belongs to whoever types into a workspace's console. One console
 | held by this instance | no generation | answered with the current generation; an older connection of the same role is closed first |
 | held by this instance | the current generation | admitted; an older connection of the same role is closed first |
 | held by this instance | another generation | admitted and rebound at the current generation, which the reply carries; an older connection of the same role is closed first |
-| held by another instance | anything without `take` | refused: `driver_seat_held {pid, tty, since}` |
+| held by another instance | a generation, without `take` | refused: `driver_seat_lost` |
+| held by another instance | no generation and no `take` | refused: `driver_seat_held {pid, tty, since}` |
 | free | the generation last granted, same instance | reclaimed at that generation |
 | free | any other generation | refused: `driver_seat_lost` |
 | any | `take` and no generation | taken (DAEM-95) |
@@ -507,7 +535,7 @@ The driver seat belongs to whoever types into a workspace's console. One console
 
 **DAEM-97.** The daemon sends the old console no notice, because a console cannot tell a take from a crash or a network fault by its connections closing. A closed connection always means "reconnect". The reconnect is refused because the seat is held, and that refusal ends the old console and names the holder's terminal. [136/3.2#39]
 
-**DAEM-98.** The old driver is fenced at commit. Every request that changes state and arrives on a driver connection (answering a card, sending a turn, `/ratify`, a setting) is checked against the seat's current generation when it commits, not when it arrives. A mismatch is refused with `driver_seat_lost`. The check and the commit are one critical section with the take, so every commit falls strictly before or after each take. [136/3.2#41]
+**DAEM-98.** The old driver is fenced at commit. Every request that changes state and arrives on a driver connection (answering a card, sending a turn, `/ratify`, a setting) is checked against the seat's current generation when it commits, not when it arrives. A mismatch is refused with `driver_seat_lost`. The list of these methods is fixed in the code (`crates/delphi-core/src/seat.rs`). The check and the commit are one critical section with the take, so every commit falls strictly before or after each take. [136/3.2#41, review:g4-f38]
 
 **DAEM-99.** Open cards and running turns survive a take. [136/3.2#42]
 
@@ -531,7 +559,9 @@ The driver seat belongs to whoever types into a workspace's console. One console
 
 **DAEM-103.** At start, before a screen is drawn, the refused console prints: [136/3.2#54, 136/3.2#55, 136/3.2#57]
 
-`A console is already open for "research" on ttys003 (since 09:14). Use that one, or take it over here with: delphi --workspace research --take. To watch without typing, use the desktop app.`
+`A console is already open for "research" on ttys003 (since 09:14). Use that one, take it over here with: delphi --workspace research --take, or use the desktop app.`
+
+The app is named as a full choice because it can also send messages. *(this wording is decided, not built)* [review:g4-f37]
 
 Its command uses the selector of DAEM-64.
 
@@ -545,7 +575,7 @@ Its command uses the selector of DAEM-64.
 
 **DAEM-107.** The seat is about which console drives, not about who may answer a card. Every answer still passes the card checks: the card's identity, its payload hash, its deadline, and the rules on which channel may answer it. Only one answer to a card commits; a second, from any client, is refused as already answered. [136/3.2#69, 136/3.2#70, 136/3.2#71]
 
-**DAEM-108.** The methods that drive are listed by name: sending a turn, `/ratify`, settings, and any other method that drives. A connection without `driver` that sends one is refused with `driver_seat_required`. The lists hold no `app.*` method and no card answer. The refusal applies once the daemon and every open console run a release that has the seat. Until then, such a request is admitted. [136/12.2#3, 136/13.1#5]
+**DAEM-108.** The methods that only a driver should send are a second list, fixed in the same file as the list of DAEM-98. It holds no `app.*` method and no card answer. A connection without `driver` that sends one of them is admitted. The code has a refusal for that case, `driver_seat_required`, which is never switched on and is removed from the code *(decided, not built)*. [136/12.2#3, 136/13.1#5, review:g4-d18, review:g4-f38]
 
 **DAEM-109.** One driving console is not guaranteed during an upgrade. [136/3.2#63, 136/3.2#64, 136/3.2#65, 136/3.2#66]
 
@@ -553,7 +583,7 @@ Its command uses the selector of DAEM-64.
 - An old console on a new daemon sends no `driver` and is admitted without driving. A new console beside it is not refused.
 - `delphi update` restarts the daemon. Consoles already open keep their old program until they exit.
 
-**DAEM-110.** The seat stays until the full-screen console is retired. Whether `delphi chat` then keeps one is left to *delphi chat and retiring the console*. [136/13.1#8]
+**DAEM-110.** The seat and its rules are removed together with the full-screen console, and `delphi chat` gets none *(decided, not built)*. The app and chat can then be open together, and the first answer to a card counts. The reason: the seat prevents confusion, not misuse, and a separate check already lets an approval be answered only once (DAEM-107). [136/13.1#8, review:g4-d18]
 
 ## Starting at login
 
@@ -577,9 +607,9 @@ Its command uses the selector of DAEM-64.
 
 **DAEM-116.** `enable` is the only way the login folders are written. Ordinary starts write nothing to `~/Library/LaunchAgents`. [155/10#3, 155/7#10]
 
-**DAEM-117.** The command is refused for a scratch home, inside an agent seat, and without a terminal. These confirm the operator's intent. They are no defence against a process with the operator's reach. [155/3.1#7]
+**DAEM-117.** The command is refused for a scratch home and inside an agent seat, so Delphi's own agents cannot use it. It needs no terminal: a host session may run it when the operator asks. The reason: Delphi cannot prove that the words were the operator's, but a terminal never proved that either. `delphi doctor` shows when start-at-login is on and how to turn it off. These rules are no defence against a process with the operator's reach. *(decided, not built)* [155/3.1#7, review:g4-d10]
 
-**DAEM-118.** Delphi gives an agent no way to install the item: no MCP tool, no hook, no `--yes` and no app button. A process with the operator's reach could still write such a file itself; Delphi neither claims nor tries to prevent that. [155/2#3, 155/4#2]
+**DAEM-118.** Delphi gives its own agents no way to install the item: no MCP tool, no hook, no `--yes` and no app button. A process with the operator's reach could still write such a file itself; Delphi neither claims nor tries to prevent that. [155/2#3, 155/4#2]
 
 **DAEM-119.** The item runs the same starter, with the same cleared environment, as a start at a terminal. It widens nothing a start can do. [155/4#3]
 
@@ -624,7 +654,9 @@ Its command uses the selector of DAEM-64.
 
 **DAEM-128.** The line is fixed words and carries no text from another session: [155/3.2#4, 155/4#4]
 
-`No running Delphi daemon was detected for this workspace: tools that need it (search_kb, ask_family, Councils, handoffs, research) will answer daemon_not_running. Tell the operator; they can run delphi daemon start at a terminal, or delphi daemon login enable to start it at each login. Do not start it yourself.`
+`No running Delphi daemon was detected for this workspace: tools that need it (search_kb, ask_family, Councils, handoffs, research) will answer daemon_not_running. Tell the operator; they can run delphi daemon start at a terminal, or delphi daemon login enable to start it at each login. Do not start it unless the operator asks.`
+
+Starting the daemon is an ordinary command that the operator may ask for. The last sentence stays `Do not start it yourself.` until `delphi daemon start` drops everything from the environment that Delphi does not need, and a test proves it. *(decided, not built)* [review:g4-c23, review:g8-d45]
 
 When a login item is installed, it ends instead: `the login item is installed but no running daemon was detected; the operator can look at delphi logs`.
 
@@ -750,6 +782,9 @@ Tests use a temporary home and stand-in `launchctl` and `systemctl` programs. No
 | A launcher that cannot attach prints the paragraph and exits non-zero; the lock loser logs it; with an absent or stale presence file both print the "no details yet" form. [136/6#3] | DAEM-10 to DAEM-13 |
 | A missing, unlisted, over-long or control-character `started_from` shows as `unknown` in the message, `delphi workspaces` and the app's card. [136/6#24] | DAEM-15 |
 | A test names the narrator's method list and tries every method that changes state. [005/2.1#13] | DAEM-22 |
+| A new console attaches while a command runs outside the sandbox. [review:g4-d19] | DAEM-26 |
+| After an update, a client replaces an older daemon by itself only with no task running and no card waiting. [review:g4-c35] | DAEM-149 |
+| `task.cancel` stops a task that waits on an approval, and the approval is closed. [005d/10#2, review:g7-c20] | DAEM-150 |
 | The daemon writes the presence file when ready, with the stated fields and mode `0600`; a clean shutdown removes it. [130/6#2] | DAEM-49 |
 | No field of the file is a token, key or ticket. [130/6#3] | DAEM-50 |
 | Given a live file, a stale one, one that is not JSON, a symbolic link and one over 4 KiB, the daemon list has the first as running and the second as stopped, and skips the rest. [130/6#4] | DAEM-51, DAEM-55 |
@@ -758,10 +793,10 @@ Tests use a temporary home and stand-in `launchctl` and `systemctl` programs. No
 | The summary uses only `observe.state`; the narrator list and `app_grants.toml` are unchanged. [130/6#6, 136/6#32] | DAEM-60, DAEM-74 |
 | With 70 folders and more than 8 daemons, nothing unchecked is shown as `idle`, and the overflow line gives the count and names `delphi workspaces`. A late event from A is not shown under B. [136/6#42] | DAEM-59, DAEM-76 |
 | Copied commands with hostile names and a non-default home reach the intended workspace through `sh -c`; a workspace outside the home gets no command. [136/6#41] | DAEM-64 |
-| Two daemons and no `DELPHI_WORKSPACE` show the start screen; one attaches; none shows the empty state with the command. [130/6#7] | DAEM-65, DAEM-70 |
+| Two daemons and no `DELPHI_WORKSPACE` open the workspace used last when it runs, with its name shown, and otherwise show the start screen; one attaches; none shows the empty state with the command. [130/6#7, review:g4-d20] | DAEM-65, DAEM-70 |
 | `attach` with a hash not in the last list is refused and changes nothing. [130/6#8] | DAEM-75 |
 | `needs you` sorts first and offers no answer; the name is a button with one workspace; a shared name shows its path. [130/6#9, 136/6#27, 136/6#28, 136/6#29, 136/6#30] | DAEM-56, DAEM-62, DAEM-67, DAEM-71 |
-| A card with no daemon offers a copy button and nothing that starts a process. [130/6#10, 136/6#31] | DAEM-68 |
+| A card with no daemon offers a copy button. Without the app's permission to start a workspace, nothing on it starts a process. [130/6#10, 136/6#31, review:g4-c31] | DAEM-68 |
 | Under reduced motion nothing on the start screen, title row or list animates. [130/6#11, 136/6#25] | DAEM-73 |
 | A key paired at A works at B of the same home with the same grants; another home's key is refused; after a revoke at A, B refuses the next call and closes the open stream. [136/6#10, 136/6#11, 136/6#12, 136/6#13, 136/3.5#7] | DAEM-79, DAEM-81 |
 | The spawn-site gate scans `app/src-tauri/`, lists exactly the app's four sites, and fails when one is added. [136/6#26] | DAEM-83 |
@@ -775,10 +810,11 @@ Tests use a temporary home and stand-in `launchctl` and `systemctl` programs. No
 | A console never locks itself out when a connection drops during start or during a take; the holder's own mismatch is rebound, and another instance's is refused. [136/6#43, 136/6#44, 136/6#45, 136/6#46] | DAEM-92, DAEM-93 |
 | A commit stalled between its check and its write while a take runs lands before the take or is refused, never under the new generation (run 100 times). [136/6#47] | DAEM-98 |
 | `driver` or `take` is refused with `driver_not_allowed` on the app socket (for every key), and on the host, relay and narrator sockets; without `driver` each attaches. The job runner sends none. [136/6#48, 136/6#49, 136/6#50, 136/6#51, 136/6#52, 136/6#53, 136/13.1#4, 136/13.3#2] | DAEM-91 |
-| Each seat-only method is tested; a card id from before a restart is not found; the instance id differs between two starts and from the attempt secret. [136/12.2#3, 136/12.2#4, 136/12.2#5] | DAEM-90, DAEM-101, DAEM-108 |
+| A card id from before a restart is not found; the instance id differs between two starts and from the attempt secret. [136/12.2#4, 136/12.2#5] | DAEM-90, DAEM-101 |
+| A connection without `driver` is never refused with `driver_seat_required`. [review:g4-d18] | DAEM-108 |
 | On macOS `enable` writes one plist of mode `0600` with separate arguments and no environment block. [155/7#3] | DAEM-113 |
 | On Linux `enable` writes one unit and enables it. [155/7#4] | DAEM-113 |
-| `enable` refuses a scratch home, a seat, no terminal and a missing stable path, each naming its cause; elsewhere it prints the command line. [155/7#5] | DAEM-112, DAEM-113, DAEM-117 |
+| `enable` refuses a scratch home, a seat and a missing stable path, each naming its cause, and runs without a terminal; elsewhere it prints the command line. `delphi doctor` shows when the login item is on and how to turn it off. [155/7#5, review:g4-d10] | DAEM-112, DAEM-113, DAEM-117 |
 | With an unmarked file, `enable` and `disable` refuse and make no service-manager call; `disable` unloads then removes a marked item, does nothing the second time, and leaves a running daemon running. [155/7#6] | DAEM-121, DAEM-122 |
 | `enable` lists what a login start may lack. [155/7#7] | DAEM-124 |
 | The arguments parsed from the generated files record `origin: login`; `status` shows each of the three outcomes. [155/7#8] | DAEM-125 |

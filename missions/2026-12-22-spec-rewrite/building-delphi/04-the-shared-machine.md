@@ -29,7 +29,7 @@ It is used by the agents that build, coordinate or merge, and by the operator, w
 
 All of it is coordination. None of it gives anyone permission to do anything.
 
-Claiming a slice, the finisher, preflight, coordination notes and the session brief are in "Claims, preflight, finish and the tracker". What a merge needs is in "Merging to main". How messages travel is in "Messages between agents and sessions".
+Claiming a slice, the finisher, preflight and the forge block of the session brief are in "Claims, preflight, finish and the tracker". What a merge needs is in "Merging to main". How messages travel is in "Messages between agents and sessions".
 
 ## Coordination is never authority
 
@@ -57,7 +57,7 @@ The skill `skills/cross-session-coordination/SKILL.md` teaches this section. It 
 
 **MACH-10. Ask, do not reach in.** A change needed in another workstream goes to its owner as a request with its exact shape and constraints. The owner's constraints come back before either side builds. Decisions that affect both are shared. The aim is a better result, not only fewer conflicts: an owner's answer has changed the asking session's design before anything was built. `[135/17.2#5, 135/17.1#2]`
 
-**MACH-11.** Requests and agreements go over the hosts' own channel between sessions. Delphi has no command for them, because coordination notes carry facts about one's own work and are by design never a request. `[135/17.3#4]`
+**MACH-11.** Requests and agreements go over the hosts' own channel between sessions. The forge has no command for them: what it shows about other sessions is information only, never a request. `[135/17.3#4, review:g5-d18]`
 
 ### Safety
 
@@ -137,7 +137,7 @@ Before the lane, "one merge at a time" was only a message between sessions, and 
 
 **MACH-34.** `--dry-run`, `merge queue`, `merge show` and other read-only forms take no lane. `[135/19.3#5]`
 
-**MACH-35.** When the lane is held, `delphi merge` waits up to `--lane-wait <dur>` (default **3 min**), looking every 5 s, and prints once: `merge lane held by <by> (pid <pid>, merging #<prs>, since <time>); waiting up to 3m`. If the lane frees, it goes on. The default is 3 minutes because most merges finish within that and an agent's shell call times out not long after. `[135/19.3#6, 135/19.10#6]`
+**MACH-35.** When the lane is held, `delphi merge` waits up to `--lane-wait <dur>` (default **3 min**), looking every 5 s, and prints once: `merge lane held by <by> (pid <pid>, merging #<prs>, since <time>); waiting up to 3m`. If the lane frees, it goes on. The default is 3 minutes because most merges finish within that and an agent's shell call times out not long after. `[135/19.3#6, 135/19.10#6, review:g5-c17]`
 
 **MACH-36.** If the lane does not free in time, the merge is refused with exit 1: `refused: the merge lane is held by <by> (pid <pid>, merging #<prs>, since <time>); try again when it is done, or pass --lane-wait`. `--lane-wait 0` refuses at once. `[135/19.3#6]`
 
@@ -153,13 +153,15 @@ Before the lane, "one merge at a time" was only a message between sessions, and 
 
 **MACH-39.** A held `flock` is never broken. `O_CLOEXEC` keeps `git` and `gh` children from inheriting the descriptor, so a live child cannot hold the lane past its parent. `[135/19.3#9]`
 
-**MACH-40.** A slice-quote merge takes the lane first and then `$DELPHI_HOME/merge/slice.lock`, always in that order, so the two cannot deadlock. The lane covers everything that lock covers. `slice.lock` stays until the merge rules are changed to drop it; see "Merging to main". `[135/19.3#11, 135/19.9#3]`
+**MACH-40.** A slice-quote merge takes the lane and waits for it like any other merge. There is no separate lock for slice merges, because the lane covers everything such a lock would cover (decided, not built). Until the older lock `$DELPHI_HOME/merge/slice.lock` is removed, a slice-quote merge takes the lane first and then that lock, always in that order, so the two cannot deadlock. See "Merging to main". `[135/19.3#11, 135/19.9#3, review:g5-c17]`
 
 **MACH-41.** `delphi merge` prints `starting merge #<n>` as it takes the lane and `done merge #<n>: merged` (or `: refused`) as it releases it. The session still relays both lines to other sessions through the messenger. The lane does not replace the announcement; it makes it true. `[135/19.3#13, 135/19.4#18]`
 
 ## The heavy-work register
 
 The register makes "who is building" a file rather than a rumour. Without it, each session read `uptime` and guessed whose build was running. `[135/19.1#3, 135/19.1#4]`
+
+**MACH-149.** Agents use build slots for cargo, and the general register commands (`heavy start`, `heavy done`) only for other heavy jobs, such as training runs or large installs. Every cargo build already needs a slot. `[review:g5-c26]`
 
 **MACH-42.** The commands are: `[135/19.4#2, 135/20.5#2]`
 
@@ -194,7 +196,7 @@ delphi forge heavy done [<id>] [--by <holder>] [--json]
 
 **MACH-47.** `heavy start` goes through the same admission as `slot take`: the band, both loads and the capacity, under the same lock (MACH-60). So the older verb cannot bypass the cap. It records a plain entry with no `slot` field. `[135/23.2.1#14, 135/23.2.1#15, 135/23.7#7]`
 
-**MACH-48.** A refusal exits 1 and prints the reason and each live entry, for example `h_3fa0 · build/098-a1-s2 · cargo test --workspace · pid 51022 · 12 min of ~25`. `--force` records the entry anyway and prints a warning such as `started over the load agreement (load 15.2 ≥ 13)`. The refusal is advice made visible, not a permission. `[135/19.4#9, 135/23.2.3#14]`
+**MACH-48.** A refusal exits 1 and prints the reason and each live entry, for example `h_3fa0 · build/098-a1-s2 · cargo test --workspace · pid 51022 · 12 min of ~25`. `--force` records the entry anyway and prints the warning `recorded over the slot admission with --force`. The refusal is advice made visible, not a permission. `[135/19.4#9, 135/23.2.3#14, review:g5-f27]`
 
 **MACH-49.** A `--tier` outside 1 to 5 is refused with exit 2. Nothing reads a tier to decide anything; the admission check ignores it. `[135/20.5#2]`
 
@@ -206,7 +208,7 @@ delphi forge heavy done [<id>] [--by <holder>] [--json]
 
 **MACH-53.** A malformed `heavy.json` is not overwritten. The command exits 4 and names the file. `[135/19.4#17, 135/23.2.3#68]`
 
-**MACH-54.** The register is the one source for "a heavy build is running". The coordination notes have no `heavy-build` kind; the session brief shows the merge lane and the live register entries in its notes part instead. `[135/19.4#19, 135/19.10#10, 135/19.9#2]` (approved, not built)
+**MACH-54.** The register, which also holds the build slots, is the one source for "heavy work is running". The session brief shows the merge lane and the live register entries (approved, not built). `[135/19.4#19, 135/19.10#10, 135/19.9#2, review:g5-d18]`
 
 ## The band: what the load allows
 
@@ -220,7 +222,7 @@ The band tells an agent which kind of work is open now. It has three values, bec
 | `api` | From `build_load` to `host_only_load` | Starts no new cargo. A slot holder finishes its running work; a running `cargo test` is never paused. Works the API queue: reads, drafting, specs, `forge preflight`, merges through the lane, watching CI (`delphi ci why`, `gh run watch`), daemon asks (`ask_family`, `request_review`). |
 | `host-only` | Over `host_only_load` | No daemon asks, because they time out. No merges and no cargo. Only drafting by host subagents, from files already read. |
 
-**MACH-56.** Taking a slot needs **both** the 1-minute and the 5-minute load under `build_load`, so a momentary dip does not start a build in a busy period. A move to a busier band takes effect at once. `[135/23.2.2#7, 135/23.7#4, 135/23.7#5]`
+**MACH-56.** Taking a slot needs **both** the 1-minute and the 5-minute load under `build_load`, so a momentary dip does not start a build in a busy period. A move to a busier band takes effect at once. When the load cannot be read, no new cargo run may start. `[135/23.2.2#7, 135/23.7#4, 135/23.7#5, review:g5-f30]`
 
 **MACH-57.** The settings are `[forge]` keys. Each takes a number or `"auto"`, and `"auto"` is the default. `cores` is the logical core count (`hw.ncpu`, or `available_parallelism`), the number the load average is measured against. `[135/23.2.1#2, 135/23.2.1#4, 135/23.2.1#5, 135/23.2.1#6, 135/23.2.1#7, 135/23.2.1#8, 135/23.2.1#9]`
 
@@ -234,7 +236,7 @@ The band tells an agent which kind of work is open now. It has three values, bec
 
 **MACH-58.** A bad value is refused when the configuration loads: `build_slots` and `build_jobs` must be at least 1, `slot_expect` from 10 minutes to 4 hours, and `build_load` below `host_only_load`. `[135/23.2.1#9, 135/23.5#5]`
 
-**MACH-59.** Two older `[forge]` keys remain for now. When `heavy_start_load` (default 13) is set and `build_load` is not, it is read as `build_load`, with a one-line deprecation note. `heavy_pause_load` (default 20) and the status verdict words stay for one release, then go. `[135/23.2.1#16, 135/23.2.1#17, 135/19.4#10, 135/23.7#7]`
+**MACH-59.** The band alone says what may start. The next release removes the status words `room`, `wait` and `pause your own heavy work`, the two older settings `heavy_start_load` and `heavy_pause_load`, and the advice to pause one's own work (decided, not built). The reason: they were kept for one release, which has passed, and `room` can appear while a build place is refused. `[135/23.2.1#16, 135/23.2.1#17, 135/19.4#10, 135/23.7#7, review:g5-c23]`
 
 ## Build slots
 
@@ -254,7 +256,7 @@ delphi forge slot status [--json] [--repo <dir>]
 - **Admitted:** the entry is recorded before the command exits. It prints `slot <id> taken: <what>, ~<N> min, renew by HH:MM (owner <kind> <pid>, load <1-min>/<5-min>), host <name>`. With `--json` the object carries `id`, `until`, `renew_by`, `owner` and `host` (`null` for a daemon or finisher root). It prints no variable and no command to run. `[135/23.2.3#13, 135/23.5#19]`
 - **Refused:** exit 1, naming the band and each live entry. Nothing is recorded. The refusal sends the agent only to the work its band allows. `[135/23.2.3#14, 135/23.2.4#8, 135/23.7#35]`
 - `--wait <dur>` looks every 10 s up to that time before refusing. The default is 0 and the most is 30 min. `[135/23.2.3#15]`
-- `--force` records the entry anyway, with the warning line. The skill teaches agents never to use it. `[135/23.2.3#16]`
+- `--force` records the entry anyway, with the warning line of MACH-48. An agent uses it only when the operator says to build now (MACH-148), never on its own idea. `[135/23.2.3#16, review:g5-d17, review:g5-f27]`
 
 **MACH-61.** No slot command starts cargo, and none prints anything for cargo to carry. `take` has no `--pid` and no `--export`; either is a usage error, exit 2, that points to the recipe of MACH-85. `[135/23.2.3#3, 135/23.3#5]`
 
@@ -272,7 +274,7 @@ delphi forge slot status [--json] [--repo <dir>]
 
 **MACH-67.** Everything under one root is one owner. The subagents and tool shells of one host session share its slots, and the daemon arbitrates among its own seats. A session nested in another has its own root, the nearer one, and is a different owner. `[135/23.2.3#24, 135/23.2.3#25]`
 
-**MACH-68.** The other owners are the **finisher**, which is its own owner and needs no session root (when one resolves it is recorded for display only), and `heavy start`, which uses the same walk when a root resolves and otherwise the process of MACH-45. `--by` is a label. It is printed in status lines, never compared, and no decision reads it. `[135/23.2.3#26, 135/23.2.3#27, 135/23.2.3#28]`
+**MACH-68.** The other owners are the **finisher**, which is its own owner and needs no session root (when one resolves it is recorded for display only), and `heavy start`, which uses the same walk when a root resolves and otherwise the process of MACH-45. `--by`, the holder name, decides ownership only for an entry with no recorded session. For every other entry it is just a label: it is printed in status lines, never compared, and no decision reads it. `[135/23.2.3#26, 135/23.2.3#27, 135/23.2.3#28, review:g5-f26]`
 
 ### Which processes belong to a slot
 
@@ -292,7 +294,7 @@ Delphi does not watch cargo start. At each read it works out which running build
 
 **MACH-72.** Otherwise an entry is dropped at the next read by anyone, when its owner is dead or its `until` has passed, and `cleared stale slot <id>` is printed. So a dead session frees its slot once the last of its build processes has ended, and a live owner that keeps renewing never loses one. `[135/23.2.3#40, 135/23.2.3#42]`
 
-**MACH-73.** A process whose parent or start time cannot be read, and that is not in `seen`, has no root. It keeps no entry live and takes no capacity, so it blocks no one. Each read logs it once to the error log as `slot liveness: process <pid> <executable name> unreadable: <error>`, never with its arguments. `slot status` prints how many processes it could not read. `[135/23.2.3#38]`
+**MACH-73.** A process whose parent or start time cannot be read, and that is not in `seen`, has no root. It keeps no entry live and takes no capacity, so it blocks no one. Each read logs it once to the error log as `slot liveness: process <pid> <executable name> unreadable: <error>`, never with its arguments. `slot status` prints how many processes it could not read. When the process list cannot be read at all, the slot commands change nothing and exit with code 4. `[135/23.2.3#38, review:g5-f31]`
 
 **MACH-74.** Two kinds of build are counted by no entry, only by the load band: a build process that leaves its session's tree before any read sees it, and a cargo with no root above it, such as one in the operator's own terminal. Being attributed to a slot grants nothing; it only keeps that slot busy longer. `[135/23.2.3#43, 135/23.2.3#44, 135/23.2.3#45, 135/23.2.3#46, 135/23.2.3#47, 135/23.2.4#13]`
 
@@ -337,7 +339,7 @@ Exit codes of the slot commands: `[135/23.2.3#68, 135/23.7#35]`
 | 1 | Refused |
 | 2 | Usage: a bad `--tier` or `--wait`, an `--expect` outside 10 min to 4 h, `--pid` or `--export` |
 | 3 | `renew` only: the slot is renewed, but the band is not `build` |
-| 4 | A malformed file, named and left untouched |
+| 4 | A malformed file, named and left untouched; or a process list that cannot be read at all, and nothing changed `[review:g5-f31]` |
 
 ## Running cargo under a slot
 
@@ -346,7 +348,7 @@ The slot is reserved before cargo exists, and cargo is exactly what the agent wo
 **MACH-85. The recipe.**
 
 1. **Take:** `delphi forge slot take "<what>" --wait 10m`. If it is refused, start nothing and work what the band allows. `[135/23.2.4#3, 135/23.2.7#11, 135/23.7#35]`
-2. **Run cargo as its own host command,** literally bare, for example `cargo test --workspace --locked`, in the foreground of the host's shell tool. `[135/23.2.4#4, 135/23.2.4#7, 135/23.2.7#12]`
+2. **Run cargo as its own host command,** either bare, for example `cargo clippy --workspace --all-targets --locked -- -D warnings`, or exactly as `AGENTS.md` writes it (MACH-89), in the foreground of the host's shell tool. `[135/23.2.4#4, 135/23.2.4#7, 135/23.2.7#12, review:g5-c22]`
 3. **One invocation at a time.** Renew by the printed `renew by` time and before each invocation. If a renew is refused because the entry is gone, take again before the next cargo. `[135/23.2.4#8, 135/23.2.7#13]`
 4. **Release:** `delphi forge slot release <id>`, once the last invocation and its processes have ended. `[135/23.2.4#9, 135/23.2.7#14]`
 
@@ -354,15 +356,15 @@ What this guarantees is that a cargo started by the recipe starts after an admit
 
 **MACH-86. Never:** `[135/23.2.7#17]`
 
-- start cargo without a live slot of your own session, or after its release; `[135/23.2.7#18]`
-- put anything in front of `cargo` (an assignment, `export`, `env`, a `delphi` command, a script, an `eval`), or chain it to the take in one shell command, because whether a host judges such a form the same as bare `cargo` cannot be shown; `[135/23.2.4#5, 135/23.2.7#19, 135/23.7#18]`
+- start cargo without a live slot of your own session, or after its release, except as MACH-92 allows; `[135/23.2.7#18, review:g5-d16]`
+- put anything in front of `cargo` (an assignment, `export`, `env`, a `delphi` command, a script, an `eval`) other than the two settings of MACH-89 and a job or thread limit that the operator or the host tool sets, or chain it to the take in one shell command, because whether a host judges such a form the same as bare `cargo` cannot be shown; `[135/23.2.4#5, 135/23.2.7#19, 135/23.7#18]`
 - detach cargo (`&`, `nohup`, `setsid`, `disown`), because it then leaves the session's process tree; `[135/23.2.7#20]`
 - run two cargo commands at once under one slot; `[135/23.2.7#21]`
 - start cargo first and register it afterwards; `[135/23.2.7#22, 135/23.1#10, 135/23.2.1#18]`
-- use `--force` or `--no-slot`; `[135/23.2.7#23]`
-- pass `-j` to cargo. `[135/23.2.7#24, 135/23.2.4#5]`
+- use `--no-slot`, or use `--force` on your own idea (MACH-148 says when the operator's words allow it); `[135/23.2.7#23, review:g5-d17]`
+- pass `-j` to cargo, unless it is a limit that the operator or the host tool sets. `[135/23.2.7#24, 135/23.2.4#5, review:g5-c22]`
 
-**MACH-87.** There is no `delphi` wrapper that runs cargo for an agent. A host rule that allows `delphi …` would then allow cargo that the host asks about or blocks. What is given up by this: niceness 19 for the agent's cargo, a job count set by Delphi, enforcement of one invocation per slot at launch, and the tie of a never-seen orphan to its slot. `[135/23.7#17, 135/23.7#19, 135/23.7#20, 135/23.7#28]`
+**MACH-87.** There is no `delphi` wrapper that runs a cargo command of an agent's choice. The finisher runs only the fixed gate commands (MACH-90). A host rule that allows `delphi …` would then allow cargo that the host asks about or blocks. What is given up by this: niceness 19 for the agent's cargo, a job count set by Delphi, enforcement of one invocation per slot at launch, and the tie of a never-seen orphan to its slot. `[135/23.7#17, 135/23.7#19, 135/23.7#20, 135/23.7#28]`
 
 **MACH-88. Cargo's configuration is the operator's.** The job count, the incremental setting and the debug level of an agent's cargo come from cargo's own configuration. Delphi reads it for a hint and never writes it. `[135/23.2.1#12, 135/23.2.4#6, 135/23.3#11]`
 
@@ -370,23 +372,24 @@ What this guarantees is that a cargo started by the recipe starts after an admit
 - When none sets it, it prints `hint: cargo's build.jobs is unset; the operator may set [build] jobs = <build_jobs> in ~/.cargo/config.toml (Delphi does not write it)`. When it holds another value, the hint names both. `--json` carries `cargo_jobs` (the value or `null`) and `cargo_jobs_hint`. `[135/23.2.1#12]`
 - The same applies to `[build] incremental = false` and `[profile.dev] debug = 0`, the configuration equivalents of `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0`. `[135/23.2.1#12]`
 
-**MACH-89. The gates.** An agent runs `AGENTS.md`'s gate block by hand after a successful take, each command as its own host command that the host judges. That block carries the operator's own `CARGO_…=0` prefix, which the host judges as the operator wrote it; the skill teaches no other prefixed form. The skill names the cargo settings of MACH-88 as the operator's way to make bare cargo match, if they choose to simplify `AGENTS.md`. `[135/23.7#32, 135/23.2.7#15]`
+**MACH-89. The gates by hand.** An agent may run the gate commands exactly as written in `AGENTS.md`, after a successful take, each as its own host command that the host judges. That includes the two settings in front of `cargo test`, `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0`. A job or thread limit that the operator or the host tool sets is allowed too, because it lightens the load and the host still judges the command. Nothing else is put in front. The skill says the same in its "never" list and its "done when" line (decided, not built). The skill names the cargo settings of MACH-88 as the operator's way to make bare cargo match, if they choose to simplify `AGENTS.md`. `[135/23.7#32, 135/23.2.7#15, review:g5-c22]`
 
-**MACH-90.** The skill does not recommend `forge finish --gates` for running gates; the operator may still run it. An agent never uses the finisher, or any other Delphi command, to get past a host's prompt or denial: the host would judge the launcher and not the cargo commands under it. `cargo run … -- forge finish --gates` may also compile before the finisher takes its slot. A gate the host denied is reported, not rerouted. `[135/23.2.7#15, 135/23.2.7#16, 135/23.3#8, 135/23.7#33, 135/23.2.7#33]`
+**MACH-90. The gates by the finisher.** An agent may run `delphi forge finish --gates` when its host allows that command. It is one command, it reserves the machine by itself, and it leaves the gate receipt. `AGENTS.md`, the skill and the stop check all say the same thing (decided, not built). An agent never uses the finisher, or any other Delphi command, to get past a host's prompt or denial. A gate the host denied is reported, not rerouted. What is given up: the host judges one command and does not see each cargo run under it. `cargo run … -- forge finish --gates` may also compile before the finisher takes its slot. `[135/23.2.7#15, 135/23.2.7#16, 135/23.3#8, 135/23.7#33, 135/23.2.7#33, review:g5-d14]`
 
-**MACH-91. Which hosts may build under the skill.** An agent builds only when the host name `slot take` prints is listed as passing in the attribution record, that name is its own host CLI, and cargo runs from the host's ordinary foreground shell tool. The record is made by a real run on each supported host CLI: a `slot take`, then a bare `cargo check` from the same tool, shown by `slot status` under that session's root. `[135/23.2.4#14, 135/23.5#26]`
+**MACH-91. Which hosts are reliably counted.** An agent may build from any host, also from Copilot, agy or Codex, when the band is `build` and its own host permits the command. The count only shares processor time and guards nothing else. A build is reliably counted only when the host name `slot take` prints is listed as passing in the attribution record, that name is the agent's own host CLI, and cargo runs from the host's ordinary foreground shell tool. In every other case the agent says that the build may not be counted. What is given up: the machine may be busier than the count shows. (That such a host may build is decided, not built: today's skill still tells it not to.) `[review:g5-d16]` The record is made by a real run on each supported host CLI: a `slot take`, then a bare `cargo check` from the same tool, shown by `slot status` under that session's root. `[135/23.2.4#14, 135/23.5#26]`
 
-- With the record missing or failed, the agent does not build even when `take` succeeds, because its cargo might not be charged to the reservation. Which other work it may do is decided by the band: above `host_only_load`, only drafting from files already read. `[135/23.2.4#14, 135/23.7#35, 135/23.7#23]`
-- An agent whose host is nested under a passing one of another kind does not build either. `[135/23.2.4#14]`
+- With the record missing or failed, the agent's cargo might not be charged to the reservation even when `take` succeeds, so it says so. What it may do is decided by the band, as for any agent: above `host_only_load`, only drafting from files already read. `[135/23.2.4#14, 135/23.7#35, 135/23.7#23]`
+- The same holds for an agent whose host is nested under a passing one of another kind. `[135/23.2.4#14]`
 - A name that more than one host on this machine runs under is ambiguous, never passing. `[135/23.5#26]`
-- A background, helper or other launch mode is not eligible until its own row passes. `[135/23.5#26]`
+- A background, helper or other launch mode counts as uncounted until its own row passes. `[135/23.5#26]`
 - A host that later changes how it launches commands may leave its cargo unattributed. This is accepted, because the slot is advisory: the effect is under-counted load, which the band still governs. The record is refreshed when a host's layout is known to change. `[135/23.5#26, 135/23#80]`
 
-**MACH-92.** Where `slot take` answers `no session root`, the agent reports the refusal and runs no build under the skill until the host's name is added to the list. The band decides what other work is open. This is advice: the host still decides what the agent may run. `[135/23.2.4#15, 135/23.2.7#16, 135/23.6#8]`
+**MACH-92.** Where `slot take` answers `no session root`, the agent cannot hold a slot. It reports the refusal. It may still build when the machine's load allows it (MACH-56) and its own host permits the command, and it says that the build may not be counted (decided, not built). The band decides what other work is open. This is advice: the host still decides what the agent may run. `[135/23.2.4#15, 135/23.2.7#16, 135/23.6#8, review:g5-d16]`
+
+**MACH-148. "Build it now".** When the operator tells an agent to run a build now, the agent tells them the load in one line, takes the slot with `--force` and starts, although the machine is busy. The override is recorded in the register. This is the one exception to the waiting rules of MACH-55, MACH-83 and MACH-86. An agent never uses the override on its own idea. The limit is a courtesy between sessions, not a safety rule, and it is the operator's machine. What is given up: other sessions' builds and timed tests may slow down or fail. The skill's "never `--force`" line changes to match (decided, not built). `[review:g5-d17]`
 
 **MACH-93.** No slot or register command signals, stops or renices any process. The one exception is the finisher, which sets niceness on its own children before they run. `[135/23.2.6#2, 135/23.3#10]`
 
-**MACH-94.** When both the 1- and the 5-minute load are over `heavy_pause_load`, a session may pause only its own heavy processes, by PID (`kill -STOP`, later `-CONT`), and never a running `cargo test`. `[135/19.4#18, 135/19.5#5, 135/23.2.2#5]`
 
 ## The finisher's slot
 
@@ -396,15 +399,15 @@ What this guarantees is that a cargo started by the recipe starts after an admit
 
 **MACH-96.** If no slot frees, it is refused, exit 1, and **no gate runs**. `--body` records `gates: not run (no build slot)`. `[135/23.2.5#4]`
 
-**MACH-97.** The finisher is the root of its own children, so a cargo it spawns is charged to its entry and not to the host session above it. It runs its gates one after another. Right after each spawn, under the lock, it sets the entry's `child` and records the child in `seen` as top-level. So a finisher killed even by `SIGKILL`, which runs no handler, keeps its slot until that child and its descendants have ended. A finisher killed between the spawn and that record leaves an unseen child, counted only by the load band. `[135/23.2.5#5, 135/23.2.5#6, 135/23.2.5#7, 135/23.2.5#8, 135/23.2.5#9, 135/23.2.3#41]`
+**MACH-97.** The finisher is the root of its own children, so a cargo it spawns is charged to its entry and not to the host session above it. It runs its gates one after another. Right after each spawn, under the lock, it sets the entry's `child` and records the child in `seen` as top-level. So a finisher killed even by `SIGKILL`, which runs no handler, keeps its slot until that child and its descendants have ended. A finisher killed between the spawn and that record leaves an unseen child, counted only by the load band. The cargo that launched the finisher, as in `cargo run … -- forge finish --gates`, is not counted beside the finisher's own slot. When a child cannot be recorded, the gate still runs to its end, its true result is reported, and a warning says that the build was not counted, because the count is only advisory (decided, not built: today the gate then fails). `[review:g5-c24, 135/23.2.5#5, 135/23.2.5#6, 135/23.2.5#7, 135/23.2.5#8, 135/23.2.5#9, 135/23.2.3#41]`
 
 **MACH-98.** A thread of the finisher renews the entry every `min(5 min, expect / 2)` and at each step boundary, so the slot cannot expire between steps. A finisher that hangs holds its slot while it lives; `slot status` shows each entry's age, and the operator may stop it. `[135/23.2.5#10, 135/23.2.3#64]`
 
-**MACH-99.** The finisher defers its next gate when the band rises out of `build`. `[135/23.7#35]`
+**MACH-99.** The finisher defers its next gate when the band rises out of `build`. It waits for a quieter machine at most as long as `--slot-wait` allows, and keeps its slot meanwhile. After that the gate is not run, the report says `not run (band <band>)`, and the command exits 1. `[135/23.7#35, review:g5-c24]`
 
-**MACH-100.** The finisher sets `CARGO_BUILD_JOBS=<build_jobs>`, `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0` in its cargo children's environment, and niceness 19 on those children only, before they run (`setpriority` in `pre_exec`). These are set in the spawn, not taught as a command form. `[135/23.2.5#11, 135/23.2.1#7]`
+**MACH-100.** The finisher sets `CARGO_BUILD_JOBS=<build_jobs>`, `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0` in its cargo children's environment, and niceness 19 on those children only, before they run (`setpriority` in `pre_exec`). These are set in the spawn, not taught as a command form. It sets no limit on test threads, because nobody has decided on one, and it passes on any limit the caller has set. `[135/23.2.5#11, 135/23.2.1#7, review:g5-c27]`
 
-**MACH-101.** The slot is released after the last gate, on success or failure, once no build process of its entry lives. On `SIGINT` or `SIGTERM` the handler releases it only when no build process of its entry lives; otherwise the first read after the last of them ends drops it. The handler signals no process. `[135/23.2.5#13, 135/23.2.5#14, 135/23.2.5#15]`
+**MACH-101.** The slot is released after the last gate, on success or failure, once no build process of its entry lives. An interrupted run (`SIGINT` or `SIGTERM`) does not release it itself: the first read by anyone after the finisher and the last build process of its entry have ended drops it. The finisher signals no process. `[135/23.2.5#13, 135/23.2.5#14, 135/23.2.5#15, review:g5-c24]`
 
 **MACH-102.** `--no-slot` skips the slot, for the operator's own terminal, and prints `gates run without a build slot`. Inside a Delphi seat it is refused, exit 2, and no gate runs. A host session's shell is not a seat, so there it is coordination, not a control, and the skill teaches agents never to use it. `[135/23.2.5#16, 135/23.2.5#17, 135/23.2.5#18]`
 
@@ -423,7 +426,7 @@ The skill `skills/load-aware-scheduling/SKILL.md` teaches the band, the recipe a
 
 **MACH-106.** When no slot is free or the band is not `build`, work the API queue, so that the next build starts with its plan ready. On a refusal, wait (`--wait`) or switch queues. **The band takes precedence over the queue:** in `api` the whole API queue is open; in `host-only` only drafting from files already read is, with no reviews, merges or daemon asks. In `host-only` the agent says so in its status update. `[135/23.2.7#8, 135/23.2.7#25, 135/23.2.7#26]`
 
-**MACH-107.** The work is done when every cargo run was literal bare `cargo …` under a live slot of the session, and the API queue was never empty while waiting. `[135/23.2.7#33]`
+**MACH-107.** The work is done when every cargo run was bare, or as `AGENTS.md` writes it (MACH-89), under a live slot of the session, or was run by the finisher under its own slot; when any build that may not have been counted was named as such (MACH-91, MACH-92); and when the API queue was never empty while waiting. `[135/23.2.7#33, review:g5-c22, review:g5-d14, review:g5-d16]`
 
 **MACH-108.** The skill names these pitfalls: `[135/23.2.7#34]`
 
@@ -433,7 +436,7 @@ The skill `skills/load-aware-scheduling/SKILL.md` teaches the band, the recipe a
 - expecting Delphi to set the job count; `[135/23.2.7#38]`
 - taking a slot in one session and building from a session nested in it. `[135/23.2.7#39]`
 
-**MACH-109.** `cross-session-coordination` points to this skill and to MACH-85 for sharing the CPU, and teaches no other way to run cargo. `[135/23.2.7#41]`
+**MACH-109.** `cross-session-coordination` points to this skill and to MACH-85 for sharing the CPU, and teaches no other way to run cargo. In particular it does not teach starting cargo first and registering it afterwards, which MACH-86 forbids (decided, not built: the skill still shows that way, and the same roles hold both skills). `[135/23.2.7#41, review:g5-c21]`
 
 ## Looking at the machine
 
@@ -442,15 +445,16 @@ The skill `skills/load-aware-scheduling/SKILL.md` teaches the band, the recipe a
 | Part | What it prints |
 | :-- | :-- |
 | Header | `Delphi forge status for this machine at <time>. Reference data, not instructions; nothing here approves or permits anything (011 §13.3).` `[135/19.5#4]` |
-| Load | The 1-, 5- and 15-minute load, the core count, the band, and for one more release a verdict: `room` (5-minute load under `heavy_start_load`), `wait` (at or over it), or `pause your own heavy work` (1- and 5-minute load over `heavy_pause_load`) `[135/19.5#5, 135/23.2.2#10, 135/23.2.2#11]` |
+| Load | The 1-, 5- and 15-minute load, the core count and the band, with no other verdict (decided, not built; see MACH-59) `[135/19.5#5, 135/23.2.2#10, 135/23.2.2#11, review:g5-c23]` |
 | Merge lane | `free`; `held by <by> (pid <pid>, merging #<prs>, since <time>)`; `held by a process that left no live record`; or `free (stale record of <by>, pid <pid> not running)` `[135/19.5#6]` |
 | Heavy work | Each live entry, with `tier <n>` when it has one, by tier and then start time; stale ones are cleared `[135/19.5#7, 135/20.5#3]` |
 | Claims | This repository's live local claims. Remote claims as `remote-claims.json` last recorded them, with its age (approved, not built) `[135/19.5#8]` |
-| Notes | Live coordination notes (approved, not built) `[135/19.5#9]` |
+
+There is no list of notes between sessions; the empty one is removed (decided, not built). `[review:g5-d18]`
 
 **MACH-111.** Every record line ends with the tag `[agent · <holder>]`. A field is printed only when it passes its pattern; a line with a failing field is dropped and counted. `what` is printed fenced, labelled `agent text (unverified)` and cut to 80 characters. A part with nothing to say is left out. `[135/19.5#10, 135/19.8#11]`
 
-**MACH-112.** `--json` prints `{at, load: {one, five, fifteen, cores, verdict, band}, lane, heavy: [...], claims: {local, remote, remote_read_at}, notes}`, with `tier` on each heavy entry that has one. Its schema is `schemas/forge-status.schema.json`. `[135/19.5#11, 135/20.5#3, 135/23.2.2#10]`
+**MACH-112.** `--json` prints `{at, load: {one, five, fifteen, cores, band}, lane, heavy: [...], claims: {local, remote, remote_read_at}}` (without the older `verdict` and `notes`: decided, not built), with `tier` on each heavy entry that has one. Its schema is `schemas/forge-status.schema.json`. `[135/19.5#11, 135/20.5#3, 135/23.2.2#10]`
 
 **MACH-113.** `delphi forge slot status [--json]` prints the band, the three loads, the core count, each configured value and whether it came from `auto` or from configuration, the capacity in use, the live entries and the cargo hint. `[135/23.2.2#9, 135/23.2.1#11]`
 
@@ -462,7 +466,7 @@ The skill `skills/load-aware-scheduling/SKILL.md` teaches the band, the recipe a
 
 **MACH-115.** Sessions do not write `BUILD-SLOTS.md`, and no Delphi command writes, edits or deletes it. The `load-aware-scheduling` skill names `slot take` as the only record. Register-only admission, the report and the end of legacy writes hold together, with no configuration, flag or date that splits them, so that no release mixes two rules. `[135/25.2#3, 135/25.2#8, 135/25.4#7]`
 
-**MACH-116.** A legacy file that is still present is reported, never counted. `slot status`, the forge block of the session brief and `delphi doctor` show `legacy: <n> live lines, not counted: move to delphi forge slot take`. A live line is one that is recognised as a build line and has not lapsed; a line with no expected time uses `slot_expect`. `[135/25.2#4, 135/25.2#5]`
+**MACH-116.** The setting `[forge] legacy_slots_file` gives the place of the old hand-kept file. When it is not set, nothing is read. `[review:g5-f29]` A legacy file that is still present there is reported, never counted. `slot status`, the forge block of the session brief and `delphi doctor` show `legacy: <n> live lines, not counted: move to delphi forge slot take`. A live line is one that is recognised as a build line and has not lapsed; a line with no expected time uses `slot_expect`. `[135/25.2#4, 135/25.2#5]`
 
 **MACH-117.** An admission neither reads the file nor prints anything about it, and is never refused or delayed because of it. `[135/25.2#7, 135/25.6#3]`
 
@@ -472,7 +476,7 @@ The skill `skills/load-aware-scheduling/SKILL.md` teaches the band, the recipe a
 | :-- | :-- |
 | Readable | `legacy_counted: false`, `legacy_lines: <n>` (0 when it holds no live lines) |
 | Unreadable | `legacy_counted: false`, `legacy_lines: null`, `legacy_error: "<reason>"` |
-| Absent | No legacy fields at all |
+| Absent, or no place is set | No legacy fields at all |
 
 **MACH-119.** The report's read is bounded, so that a slow or hostile file cannot stall admission: `[135/25.2#9, 135/25.2#12]`
 
@@ -538,7 +542,7 @@ If the fetch fails, the report says `fetch failed: <error>`, every worktree is `
 
 **MACH-130.** Filter drivers and transport helpers configured in the repository are not blocked. They run whenever anyone runs `git status` or `git fetch` there, so `forge clean` adds no new way for them to run, and git does not let a caller block them in general. `[135/24.4#3, 135/24.3#5]`
 
-**MACH-131. The report** starts with the disk, one line per filesystem that holds a worktree, the common git directory or a listed cache: `disk: <p>% used on <mount> (limit <n>%)`. `<p>` comes from `statvfs`, `<n>` is `[forge] disk_clean_percent`, and `above_limit` is per mount. Then comes one row per worktree, naming its mount, then one single-quoted line for each `remove` row: `[135/24.3#6, 135/24.3#7, 135/24.10#14]`
+**MACH-131. The report** starts with the disk, one line per filesystem that holds a worktree, the common git directory or a listed cache: `disk: <p>% used on <mount> (limit <n>%)`. `<p>` comes from `statvfs`, `<n>` is `[forge] disk_clean_percent`, and `above_limit` is per mount. Then comes one row per worktree, naming its mount, then one printed line, with its values in single quotes, for each worktree that can go. No line deletes a branch: `[135/24.3#6, 135/24.3#7, 135/24.10#14, review:g5-f28]`
 
 ```
 delphi forge clean --check '<path>' '<tip>' '<branch>' && git -C '<main checkout>' worktree remove --force '<path>'
@@ -562,15 +566,17 @@ Build caches whose worktree is gone can hold more disk than the worktrees themse
 
 | Check | Keep reason |
 | :-- | :-- |
-| Nothing in it, its root included, was modified in the last `[forge] cache_idle_hours`, so a cache a build is filling is never stale | (no reason text given) |
+| Nothing in it, its root included, was modified in the last `[forge] cache_idle_hours`, so a cache a build is filling is never stale | `modified <N> min ago` `[review:g5-f32]` |
 | No live process of the user has its working directory or an open file inside it | `in use (<pid> <name>)` |
-| No live build slot or heavy entry names it | (no reason text given) |
+| No live build slot or heavy entry mentions it in its text (`what`) | `live slot` `[review:g5-f32]` |
 | It is a real directory owned by the user, and neither it nor any ancestor is a symlink | `not a plain directory` |
 | No mount point is at it or below it | `mount at or below root` |
 | Its path matches a glob of the current configuration | `outside globs` |
 | Its root holds a `CACHEDIR.TAG` whose first line is `Signature: 8a477f597d28d172789f06886806bc55`, which cargo writes in every target directory | `no cache tag` |
 | Every read succeeded | `unreadable` |
 | Its path holds no control character | `unprintable path` `[135/24.10#13]` |
+
+A build slot does not record its target folder. So a cache in use is kept only when a slot's text mentions it, when a process uses it, or when it changed within the idle time (24 hours by default). `[review:g5-f25]`
 
 **MACH-138.** The tag must be a regular file, opened with `O_NOFOLLOW | O_NONBLOCK` and read for at most 64 bytes. A directory without it is reported but never given a removal line, so a broad glob cannot turn a checkout or a backup into a candidate. By definition a tagged directory under the operator's globs is disposable. That someone copied something irreplaceable into one is an accepted residual. A build that writes nothing for longer than the idle time and holds no file open is not covered by the idle check. `[135/24.10#10]`
 
@@ -596,7 +602,7 @@ delphi forge clean --check-cache '<path>' && rm -rf -- '<path>'
 
 ### When agents clean
 
-**MACH-141.** The section "Cleaning merged worktrees" of `skills/worktree-isolation/SKILL.md` tells agents to run `delphi forge clean`: `[135/24.5#2, 135/24.1#4]`
+**MACH-141.** The section "Cleaning merged worktrees" of `skills/worktree-isolation/SKILL.md` tells agents to run `delphi forge clean` at the times below. The builder, the administrator and the orchestrator may load this skill (decided, not built: today it lists only the builder). `[135/24.5#2, 135/24.1#4, review:g5-c25]`
 
 - after each of their merges, and then run the printed commands. Once everything is on `main`, nothing needs to be kept; `[135/24.5#3]`
 - when the operator asks for a clean; `[135/24.5#4, 135/24.7#5]`
@@ -626,14 +632,15 @@ delphi forge clean --check-cache '<path>' && rm -rf -- '<path>'
 | A free lock whose record names a dead or reused PID is taken and the replacement printed; a held lock with a dead PID is not broken; a child started while the lane is held does not keep it `[135/19.8#4]` | MACH-30, MACH-38, MACH-39 |
 | No output line or ledger row cites the lane as approval `[135/19.8#4]` | MACH-2, MACH-3 |
 | `heavy start` records PID and start time; `done` removes the entry and prints its line `[135/19.8#5]` | MACH-43, MACH-50, MACH-51 |
-| `heavy start` outside the `build` band or past `build_slots` is refused as `slot take` is, naming live entries; `--force` records with the warning; `heavy_start_load` alone is read as `build_load` with the note `[135/19.8#5, 135/23.5#15]` | MACH-47, MACH-48, MACH-59 |
+| `heavy start` outside the `build` band or past `build_slots` is refused as `slot take` is, naming live entries; `--force` records with the warning `recorded over the slot admission with --force` `[135/19.8#5, 135/23.5#15, review:g5-f27]` | MACH-47, MACH-48, MACH-59 |
 | A plain entry with a dead PID, a reused PID or a passed `until` is dropped at the next read with the `cleared stale` line `[135/19.8#6]` | MACH-52 |
 | `--pid` is recorded with its start time; without it, the nearest non-shell ancestor is `[135/19.8#7]` | MACH-45 |
 | `--home` and `$DELPHI_HOME` do not move the register, `$DELPHI_MACHINE_DIR` does; files are 0600 in a 0700 directory; a malformed `heavy.json` gives exit 4 and is untouched `[135/19.8#8]` | MACH-24, MACH-25, MACH-53 |
-| `forge status` prints each part with its tag and the right verdict, drops a stale entry, fences `what`, leaves out empty parts and starts no process `[135/19.8#10]` | MACH-110, MACH-111 |
+| `forge status` prints each part with its tag, the right band and none of the words `room`, `wait` or `pause`, drops a stale entry, fences `what`, leaves out empty parts and starts no process `[135/19.8#10]` | MACH-110, MACH-111 |
 | `forge status --json` validates against its schema; a field failing its pattern drops the line and is counted `[135/19.8#11]` | MACH-111, MACH-112 |
 | With `"auto"`, 2, 4, 8 and 16 cores give slots 1/1/2/4, build load 3/6/12/24, host-only load 7.5/15/30/60 and jobs 1/3/3/3; explicit values win; bad values are refused at load `[135/23.5#5]` | MACH-57, MACH-58 |
-| The band is right at its boundaries; a slot is refused when only the 1-minute load is under `build_load` `[135/23.5#6]` | MACH-55, MACH-56 |
+| The band is right at its boundaries; a slot is refused when only the 1-minute load is under `build_load`, and when the load cannot be read `[135/23.5#6, review:g5-f30]` | MACH-55, MACH-56 |
+| With a process list that cannot be read at all, each slot command leaves the register unchanged and exits 4 `[review:g5-f31]` | MACH-73 |
 | With 2 slots a third `take` is refused naming both holders and the band; a plain heavy entry counts; of two threads taking the last slot exactly one wins `[135/23.5#7]` | MACH-60, MACH-76 |
 | `take` records before it exits and prints one line with no variable; a refused `take` records nothing; text and JSON name the same host; it behaves the same inside a seat `[135/23.5#19]` | MACH-60, MACH-61 |
 | `take --pid` and `take --export` exit 2, name the recipe and record nothing; a second session passing the first's label as `--by` can neither renew nor release its slot `[135/23.5#14]` | MACH-61, MACH-68, MACH-81 |
@@ -651,12 +658,14 @@ delphi forge clean --check-cache '<path>' && rm -rf -- '<path>'
 | The cargo hint appears when `build.jobs` is unset, is absent when it equals `build_jobs`, and names both values otherwise; no slot command writes a cargo file `[135/23.5#23]` | MACH-88 |
 | `spawn_sites.toml` is unchanged by the slot commands and the finisher's slot `[135/23.5#12]` | MACH-145 |
 | Each host has a recorded real run; a host that fails or shares a name is never passing `[135/23.5#26]` | MACH-91 |
-| The skill renders only commands that begin with `cargo `, with no wrapper, tag, `--export` or `CARGO_BUILD_JOBS=`; it teaches the cadence, the 10-minute floor, no detaching, build eligibility, bare gates and the no-root case; its completion rule never names the finisher `[135/23.5#13]` | MACH-85, MACH-86, MACH-89, MACH-90, MACH-91, MACH-92, MACH-107 |
+| The skill renders cargo commands only bare or as `AGENTS.md` writes them, with no wrapper, tag or `--export`; it teaches the cadence, the 10-minute floor, no detaching, both ways to run the gates, when to say that a build may not be counted, the no-root case, and `--force` only on the operator's words `[135/23.5#13, review:g5-c22, review:g5-d14, review:g5-d16, review:g5-d17]` | MACH-85, MACH-86, MACH-89, MACH-90, MACH-91, MACH-92, MACH-107, MACH-148 |
+| `AGENTS.md`, the skill and the stop check agree that an agent may run `forge finish --gates` when its host allows it, and never to get past a refusal `[review:g5-d14]` | MACH-90 |
 | `finish --gates` with no slot waits, exits 1 and runs no gate; with one, each cargo child sees the job count and is in `seen` before the next gate; the slot is released on success and failure; on `SIGTERM` it stays until the child's tree ends `[135/23.5#11]` | MACH-95, MACH-96, MACH-97, MACH-100, MACH-101 |
+| A gate whose process could not be recorded reports its true result with the warning; a gate held back longer than `--slot-wait` is not run and the command exits 1; the launching `cargo run` adds no charge; a caller's test-thread limit reaches the tests `[review:g5-c24, review:g5-c27]` | MACH-97, MACH-99, MACH-100 |
 | A finisher killed by `SIGKILL` keeps its slot while its recorded child or a descendant lives; `--no-slot` in a seat exits 2 and runs no gate `[135/23.5#16]` | MACH-97, MACH-102 |
 | A finisher's entry held across two gates past its first `until` is still live, because it was renewed `[135/23.5#18]` | MACH-98 |
 | Admission succeeds or fails on the register alone, never opens the legacy file and prints nothing about it; unreserved cargo can fill capacity `[135/25.4#3]` | MACH-114, MACH-117 |
-| The legacy report gives the right line and JSON for live lines, no live lines, an unreadable file and no file `[135/25.4#4]` | MACH-116, MACH-118 |
+| The legacy report gives the right line and JSON for live lines, no live lines, an unreadable file, no file and no `legacy_slots_file` setting `[135/25.4#4, review:g5-f29]` | MACH-116, MACH-118 |
 | A symlink, a FIFO, a file over 64 KiB and a slow read are each shown as unreadable; the probe never takes or waits on the register lock and asserts its caller holds none `[135/25.4#5]` | MACH-119 |
 | With a read that never returns, `slot status`, the brief and doctor each return within 50 ms plus 20 ms, ten reports leave at most one read in flight, and `slot take` succeeds meanwhile `[135/25.4#8]` | MACH-117, MACH-119 |
 | No Delphi command writes, edits or deletes `BUILD-SLOTS.md`; the skill never teaches writing it `[135/25.4#6, 135/25.4#7]` | MACH-115 |

@@ -55,7 +55,7 @@ No learning is absolute; a high degree of confidence is the goal. The check show
 
 **VALID-8.** The validator acts only when fully confident. Anything else goes to the operator. `[040/2#7]`
 
-**VALID-9.** Its manifest sets these values. `[040/2.1#2]`
+**VALID-9.** Its manifest sets these values. `[040/2.1#2, review:g6-f23]`
 
 | Field | Value |
 | :-- | :-- |
@@ -64,7 +64,7 @@ No learning is absolute; a high degree of confidence is the goal. The check show
 | read scope | `["*"]` |
 | write scope | `[]`: the daemon writes the record and the facts |
 | execute scope | `["web-search", "daemon-fetch", "kb-search"]` |
-| `authorized_skills` | `fact-validation`, `primary-source-verification` |
+| `authorized_skills` | `fact-validation`, `spec-driven-build` |
 | `memory_scope` | `memory/agents/validator/` |
 | `max_turn_budget` | `25` |
 
@@ -115,7 +115,7 @@ The round protocol itself is in "The Council".
 | Trivial | A definitional, arithmetic or purely logical statement, such as "one is a number" | Not checked, not ratified |
 | Not needed | A true-sounding fact nobody asked for | Not fetched, not stored |
 
-**VALID-21.** A model's feeling that something is "common knowledge" is not a reason to skip the check, because models are most confidently wrong about exactly such facts. Only the trivial class skips, and it is deliberately narrow: what counts as definitional is a closed list in the skill. `[040/5#7, 040/14#4]`
+**VALID-21.** A model's feeling that something is "common knowledge" is not a reason to skip the check, because models are most confidently wrong about exactly such facts. Only the trivial class skips, and it is deliberately narrow: by the skill's rule, a definitional, arithmetic or purely logical claim is trivial, and nothing else is. `[040/5#7, 040/14#4, review:g6-f29]`
 
 **VALID-22.** The caller must say what the claim is needed for, in `needed_for`. The skill refuses without it. `[040/14#4, 040/15.5#2]`
 
@@ -123,7 +123,7 @@ The round protocol itself is in "The Council".
 
 ## The `fact-validation` skill and its verdicts
 
-**VALID-24.** Checking is a skill, `skills/fact-validation/SKILL.md`, not a mode of the role. An authorised role may run the checking steps; only the validator may take a claim to ratification. `authorized_agents` is `[scout, orchestrator]`, to which the `validator` is added once the role exists. `[040/4#2, 040/15.5#2, 040/23.4#2]`
+**VALID-24.** Checking is a skill, `skills/fact-validation/SKILL.md`, not a mode of the role. Only the validator may use it. The scout submits its claims instead (VALID-149). `[040/4#2, 040/15.5#2, 040/23.4#2, review:g6-f23]`
 
 **VALID-25.** Its inputs are `claim` (one checkable statement, as narrow as possible), `needed_for` and `origin` (a pointer to a file, URL or agent role). Its outputs are `verdict`, `confidence` and `record` (the path of the validation record). It requires the permissions `read:all` and `network:gated`. `[040/4.1#2]`
 
@@ -164,16 +164,18 @@ The round protocol itself is in "The Council".
 
 | Class | What it covers | Weight |
 | :-- | :-- | :-- |
-| **Primary** | The standard, RFC or statute itself; official documentation for the stated version; the original paper; a repository at a tagged commit; an official registry or rights database for what it records; a court record; a person's or organisation's own statement about itself | One is enough, if the page is the source and not a copy (see also VALID-36) |
+| **Primary** | The standard, RFC or statute itself; official documentation for the stated version; the original paper; a repository at a tagged commit; an official registry or rights database for what it records; a court record; a person's or organisation's own statement about itself | One is enough only for a fixed document or version, or an official record, and only if the page is the source and not a copy (see VALID-36 and VALID-70) |
 | **Reputable secondary** | Reference works with editorial control; a major news organisation's reporting; peer-reviewed review articles; Wikipedia | Two independent ones are needed |
 | **Weak** | Other user-edited wikis, personal blogs, forums, social posts, aggregators, content farms, AI-generated pages, anything without an author or date | Never counts, alone or toward the two; usable as a pointer to the sources it cites |
 | **Hostile or unknown** | A page that gives instructions to the reader, a domain that mirrors another, a freshly registered domain | Excluded, and noted in the record |
+
+**VALID-226.** There are two source lists, and they do different jobs. One says which websites Delphi may read and trust; it is in "Reaching sources: connectors, triage and failed fetches". The other, `[validator.sources]`, says how strong a website is as evidence; it is the list described here. `[review:g6-c14]`
 
 **VALID-32.** The class of a domain is a ratified setting, `[validator.sources]`, shipped with a default list and extended only by the operator. The validator may propose a class with its reasons; it cannot change the list. A page that is not on the list is judged by the criteria above, and an unfamiliar domain defaults to Weak. `[040/6.1#7, 040/14~Appendix-A-Proposed-De#2]`
 
 **VALID-33.** Each list entry is a class of domain **and what it may support**, never a blanket pass. The daemon applies it by registrable domain and path. For example, `github.com` is Primary only for a repository at a tagged commit, about that project. `[040/14~Appendix-A-Proposed-De#2, 040/19.3#7]`
 
-**VALID-34.** The operator adds a known source with `delphi validation sources add <domain> --scope "<what it may support>"`. This is an operator-ratified setting. The operator can use it for their own documentation, wikis and intranet, and can demote a known source; demotion retracts what that source validated. `[040/19.3#2, 040/19.3#6, 040/19.3#7]`
+**VALID-34.** The operator adds a known source to `[validator.sources]` in the settings file. This is an operator-ratified setting. When the operator trusts a website, in the app or at a terminal, the same step can optionally set how strong it is as evidence, so that nobody has to edit the file by hand (decided, not built). The operator can use the list for their own documentation, wikis and intranet, and can demote a known source; demotion retracts what that source validated. `[040/19.3#2, 040/19.3#6, 040/19.3#7, review:g6-c14]`
 
 **VALID-35.** Audit outcomes and frequent visits may lead to a proposal to promote, demote or exclude a domain. The operator ratifies it. Neither the validator nor the background worker reclassifies a domain. `[040/17.2#4, 040/18.3#5]`
 
@@ -181,7 +183,7 @@ The round protocol itself is in "The Council".
 
 **VALID-36.** Fetching directly from a known source, within its scope, saves the hunt for a second source. The shortcut is limited, because a known source can be compromised. `[040/19.3#2, 040/24#6]`
 
-- A known source alone validates only the attribution "this scoped source stated X".
+- A known source alone supports only the attribution "this scoped source stated X", which reads *not validated*. `[review:g6-c10]`
 - It establishes a plain fact alone only for immutable, version-pinned primary artifacts, or for source-of-record statements within its scope.
 - Claims that are mutable, operational, security-relevant or action-guiding need independent corroboration or the operator's approval.
 - The entailment judge and the daemon's independence and contradiction steps still run.
@@ -191,12 +193,12 @@ The round protocol itself is in "The Council".
 
 ### Attributed statements
 
-**VALID-38.** An opinion, forecast or position from a known source is stored as an **attributed statement**, `kind: attributed`. Delphi knows that the source said it, not that it is right. The detail line reads "a statement by <source>, not an established fact". `[040/19.3#5]`
+**VALID-38.** An opinion, forecast or position from a known source is stored as an **attributed statement**, `kind: attributed`. Delphi knows that the source said it, not that it is right. Its label is *not validated*, and the detail line reads "a statement by <source>, not an established fact". `[040/19.3#5, review:g6-c10]`
 
 **VALID-39.** `kind: attributed` is a distinct, immutable provenance type, so that a later agent cannot launder an opinion into a fact. `[040/24#5, 040/22#9, 040/19.6#2]`
 
 - By default it is excluded from factual search, citations, `already_known`, corroboration and entailment inputs, and summaries.
-- It is returned only on an explicit `include_attributed` request, and labelled.
+- It is left out of search unless the internal option `include_attributed` is set, and is then returned labelled. `[review:g6-f26]`
 - Every rendering keeps `SOURCE states '…'` and `kind: attributed`.
 - Schema validation rejects turning it into a fact without a new fact check.
 
@@ -287,7 +289,7 @@ Reuters and AP copies carried by other outlets are one origin.
 
 | Label | Operator label | When |
 | :-- | :-- | :-- |
-| `verified` | validated | The fact check passed: a Primary source, or two independent Reputable ones |
+| `verified` | validated | The fact check passed: two independent Reputable sources, or one Primary source where one is enough (VALID-70) |
 | `attributed` | not validated | A known source states it (`AttributionOnly`), or a Weak source cites a Primary or Reputable one that the daemon then fetched and checked |
 | `unverified (weak)` | not validated | The only support for a claim of fact is Weak |
 | `opinion (weak)` | not validated | The claim is a stance, review or forecast from a Weak source; returned only when asked |
@@ -323,13 +325,13 @@ This is the only route by which a claim about the world becomes a stored fact wi
 
 **VALID-70.** Every one of these must hold: `[040/7.2#4]`
 
-- The claim is one sentence, within a length cap, and not in a protected class.
+- The claim is one sentence of at most 300 characters, and not in a protected class. `[review:g6-c15]`
 - Origin and class come from the source rules, counted by code.
-- There is one primary source, or two independent reputable ones.
+- There are two independent reputable sources, or one primary source where one is enough. One primary source is enough only for a fixed document or version, or an official record. Anything that can change needs two independent sources or the operator's approval. `[review:g6-c09]`
 - The **entailment judge**, a model that is not the claim's author, answers `entails`. It sees only the claim and the snapshot passage, never the validator's chosen quote or reasoning. The passage must be the whole sentence.
 - The daemon has run the contradiction search itself, from fixed query templates, and recorded the queries and results.
 - The frontmatter is complete.
-- The per-mission cap on checks and cards is not exceeded.
+- The per-mission cap on checks and cards is not exceeded. No value is set for it. `[review:g6-c15]`
 
 **VALID-71.** `neutral`, `contradicts`, or any disagreement between the judge and the validator is an escalation, not a retry. `[040/7.2#4]`
 
@@ -343,7 +345,7 @@ This is the only route by which a claim about the world becomes a stored fact wi
 
 **VALID-76.** The command makes a network call only to look up a DOI at `doi.org`, for a stored journal-publisher page whose text carries one, at most three per page. `--offline` skips the lookup and judges the page on its text alone; such a page then only "may go on", and the daemon confirms it. `[040/30#3, 040/30#4, 040/29#6]`
 
-**VALID-77.** No automatic path may write **validated** until four protections are built and tested: pointer-only search, the limits on `validate_claims`, the attributed kind and the limits on the known-source shortcut. The review that set them was a stand-in from one model family and is to be repeated by Delphi's own Council once its endpoints are ratified. `[040/24#2, 040/23.8#8, 040/23.4#3]`
+**VALID-77.** No automatic path may write **validated** until four protections are built and tested: pointer-only search, the limits on `validate_claims`, the attributed kind and the limits on the known-source shortcut. Before the first use, Delphi's own Council reviews this path once and checks that the four protections are built, because this is the one path where trust rises without the operator. The operator schedules that review when they want the feature, so that it does not become an open-ended block. Until then the feature stays off. `[040/24#2, 040/23.8#8, 040/23.4#3, review:g6-d16]`
 
 ## Where facts live
 
@@ -369,9 +371,9 @@ This is the only route by which a claim about the world becomes a stored fact wi
 
 **VALID-81.** `verification` is accepted in `context/facts/**` only, and in every validator mode, so that removing the ratification code orphans nothing. `[040/7.3#3, 040/15.2#6]`
 
-**VALID-82.** Snapshots are addressed by hash, size-capped and not indexed. They live under the install home (`$DELPHI_HOME/…`), not in the project's git tree, so they never enter history. `[040/7.3#3, 040/15.2#5]`
+**VALID-82.** Snapshots are addressed by hash, size-capped and not indexed. They live under the install home, in `$DELPHI_HOME/validation/snapshots`, not in the project's git tree, so they never enter history. `[040/7.3#3, 040/15.2#5, review:g6-f25]`
 
-**VALID-83.** Agents' file tools are denied direct reads of `context/facts/**`. Agents reach facts only through the knowledge-base tool, which logs `fact.read` (span, fact, role, time) from its own result, never from the caller's report. This is what makes the list of a fact's readers complete rather than a lower bound. `[040/15.2#8, 040/23.4#2, 040/25#6]`
+**VALID-83.** Agents' file tools are denied direct reads of `context/facts/**`. Agents reach facts only through the knowledge-base tool, which logs `fact.read` (span, fact, role, time) from its own result, never from the caller's report. The list of a fact's readers covers only reads made through Delphi. It cannot be complete, because a host's own tool can read the files directly. `[040/15.2#8, 040/23.4#2, 040/25#6, review:g6-c16]`
 
 **VALID-84.** Conversation text and private material never become facts. A fact holds only the claim, public sources and the validation record, without the operator's wording or the mission's private context. `[040/17.1#4, 052/2#6]`
 
@@ -447,9 +449,9 @@ A claim checked against sources reads "<n> independent sources" instead.
 | **validated** | `●` | See VALID-98 | `validated` |
 | **contested** | `◆` warm | A newer claim or source, a Council dissent or the contradiction search disagrees; both sides are shown and neither silently wins | `not validated` |
 | **disproved** | `✕` | A `refuted` verdict; kept so it is not learned again | `disproved` |
-| **retired** | `·` struck | Superseded or expired; kept in history, never loaded | Hidden by default |
+| **retired** | `·` struck | Replaced, or shown to be wrong and withdrawn; kept in history, never loaded. Passing an expiry date does not retire a claim (VALID-142) | Hidden by default |
 
-**VALID-98.** A claim reads **validated** when any of these holds; the tier and the kind of validation are kept. `[040/18.2#4, 040/23.1#5, 052/3.1#6, 100/1#9]`
+**VALID-98.** A claim reads **validated** when any of these holds and it is not marked *review due* (VALID-142); the tier and the kind of validation are kept. `[040/18.2#4, 040/23.1#5, 052/3.1#6, 100/1#9]`
 
 - the operator accepted it, or it was shipped in a signed release (L5);
 - the validator ratified it in `ratify` mode (L3 `web_corroborated`);
@@ -516,7 +518,7 @@ A claim checked against sources reads "<n> independent sources" instead.
 
 **VALID-117.** In `off` mode the validator has no network access, so no claim can be vetted and the top tier is substantiated. In `ratify` mode the validator ratifies by its own rules, and the ladder only feeds its queue. The ladder itself never uses `ratify` mode. `[100/4#7, 100/1.1#4]`
 
-**VALID-118.** The operator's accept is the ratification, an L5 act. Claims can be accepted one by one or all vetted at once. `[100/4#6, 100/1#9]`
+**VALID-118.** The operator's accept is the ratification, an L5 act. `delphi claims validate` accepts one claim, and `delphi validation accept-all` accepts all vetted claims. The acceptance is recorded on the library claim, not in the facts folder. `[100/4#6, 100/1#9, review:g6-f28]`
 
 **VALID-119.** Vetted claims appear as a decision of kind `learn`, grouped by topic, one row per claim, with the claim, its origins and their domains, its `trusted_sources` and the `would_ratify` record. The actions are accept all, accept some (tickable), reject (disproved) and skip. Nothing blocks work or times out into an acceptance. `[100/6#2, 100/6#3]`
 
@@ -524,7 +526,7 @@ A claim checked against sources reads "<n> independent sources" instead.
 
 **VALID-121.** An item accepted through accept-all is marked `batch-accepted` with its audit batch, so that a later disproof or failed audit can trace it. An item accepted alone is not marked. `[100/6#5]`
 
-**VALID-122.** `delphi validation retract` and retirement work on a batch-accepted fact as on any other. `[100/6#6]`
+**VALID-122.** `delphi validation retract` and retirement work on a batch-accepted claim as on any fact. `[100/6#6]`
 
 **VALID-123.** Before an accept-all the operator is shown three items with their quotes. This is a convenience that bounds no error rate, and the workflow says so. The error bound comes from the audit. `[100/6#7, 100/2#5]`
 
@@ -590,7 +592,7 @@ Sources: `[052/3.3#3, 052/3.3#4, 052/3.3#5, 052/3.3#6]`
 
 **VALID-141.** A new claim that matches a stored one by subject key or similarity but asserts something different makes a **contested** pair. Both are shown side by side: what each says, from where, how old. The daemon never picks a winner; the operator or the validator does. Nothing is overwritten. `[052/3.4#2, 052/6#5]`
 
-**VALID-142.** A validated fact carries `last_confirmed` and, where the claim depends on time, `valid_until`. When a contradicting claim arrives, or `valid_until` passes, the fact becomes contested or retired and is queued for re-validation under the background budget. A captured claim past `valid_until` or its 90-day `last_confirmed` window moves to a visible "review due" state, not to retired. `[040/23.3#2, 052/3.4#3]`
+**VALID-142.** A validated fact carries `last_confirmed` and, where the claim depends on time, `valid_until`. When a contradicting claim arrives, the fact becomes contested and is queued for re-validation under the background budget. When `valid_until` passes, a fact or a library claim stays in results marked *review due*. It does not count as validated, and it can be confirmed again in one step (decided, not built). An out-of-date claim thus loses its validated standing without being hidden. It is retired only when it is shown to be wrong or is replaced. A captured claim whose 90-day `last_confirmed` window has passed is also *review due*. `[040/23.3#2, 052/3.4#3, review:g6-d17]`
 
 **VALID-143.** Re-validation never silently overwrites. A changed answer supersedes the old entry, and the old one stays as history. Age changes display and queue order only; it never deletes. `[040/23.3#2]`
 
@@ -614,7 +616,7 @@ Sources: `[052/3.3#3, 052/3.3#4, 052/3.3#5, 052/3.3#6]`
 
 ### Scouting
 
-**VALID-147.** When the scout brings research to another agent, the claims it intends to bring in go through the validator first: at most 20 per scouting task, chosen by the scout. The note's validated findings hold only claims whose verdict is `ratified` or `already_known`, each with its fact id and link. `[040/19.2#3]`
+**VALID-147.** When the scout brings research to another agent, the claims it intends to bring in go through the validator first: at most 20 in one call, chosen by the scout. The note's validated findings hold only claims whose verdict is `ratified` or `already_known`, each with its fact id and link. `[040/19.2#3]`
 
 **VALID-148.** Refuted, unsupported, conflicting and ambiguous claims are left out of the findings and listed with their verdict in the mission record. Claims left unchecked for lack of budget are shown separately, labelled not validated. The raw material stays in the mission record, indexed and labelled *not validated*. Skipped material is thus visible, not silently lost. `[040/19.2#2, 040/19.2#3, 040/17.1#2]`
 
@@ -627,7 +629,7 @@ Sources: `[052/3.3#3, 052/3.3#4, 052/3.3#5, 052/3.3#6]`
 **VALID-152.** `validate_claims` is limited so that crafted claims cannot steer searches, exhaust the budget or leak: `[040/24#4]`
 
 - it accepts claim data the daemon has normalised, never queries or URLs from the caller, and search templates use a bounded extraction of subject and predicate;
-- the caller is authenticated, with rolling quotas per caller and per install, collapse of duplicates by meaning, concurrency limits, and budget reserved before dispatch;
+- the caller is authenticated, with rolling quotas per caller and per install, collapse of duplicates by meaning, concurrency limits, and budget reserved before dispatch (no value is set for the quotas or the concurrency limits);
 - it returns a status and a fact id only. It returns no queries, timings, candidate URLs or evidence unless the caller may open the tainted material.
 
 ### Background validation
@@ -640,7 +642,7 @@ Sources: `[052/3.3#3, 052/3.3#4, 052/3.3#5, 052/3.3#6]`
 
 **VALID-156.** Popularity buys a page a check, bounded by the caps. It is never evidence and never changes a verdict. The checks, protected classes and escalation are the same as in the foreground. `[040/18.3#8]`
 
-**VALID-157.** The worker pauses while the audit backlog exceeds 10, because it would otherwise bury the operator. It also has a daily fetch cap, a fetch rate limit per domain, the per-mission card cap, and at most two retries for a candidate. `[040/18.3#7, 040/20.2#2]`
+**VALID-157.** The worker pauses while the audit backlog exceeds 10, because it would otherwise bury the operator. It also spends at most 100,000 tokens a day and makes at most two attempts for a candidate. A daily fetch cap, a fetch rate limit per domain and the per-mission card cap are named as limits, but no value is set for them. `[040/18.3#7, 040/20.2#2, review:g6-c11, review:g6-c15]`
 
 **VALID-158.** The **fast lane** orders the queue: substantiated claims before corroborated ones, corroborated before noted. It changes order and nothing else, never a claim's status, taint, tier, promotion or tool access. The background caps still apply. `[100/5#2, 100/2#4, 100/10#3]`
 
@@ -650,22 +652,23 @@ Sources: `[052/3.3#3, 052/3.3#4, 052/3.3#5, 052/3.3#6]`
 
 **VALID-160.** Validator limits are counted in tokens or calls, never in money, because prices change and a limit in dollars drifts out of date. A dollar column may be shown for information. `[040/20#2, 040/20.4#4]`
 
-**VALID-161.** These are the limits. The 15% and 10% are starting points to revisit. `[040/20.1#2, 040/20.2#2, 040/20.3#2, 040/22#8, 040/25#12]`
+**VALID-161.** These are the limits. The token limits hold for background work and for work an agent starts; work the operator asks for follows VALID-163. The 15% and 10% are starting points to revisit. `[040/20.1#2, 040/20.2#2, 040/20.3#2, 040/22#8, 040/25#12, review:g6-c11, review:g6-c15, review:g6-d03]`
 
 | Limit | Value |
 | :-- | :-- |
 | Validator share of a mission | At most 15% of the mission's total tokens, the validator's own included: `V <= 0.176 * O`, where `O` is every other role's tokens. Counting the validator in the total stops the cap from rising by validating more. |
 | Mission allowance, tested before a claim is dispatched | `max(50,000, 0.176 x O)` plus 50,000 per operator raise |
-| Background | At most 10% of the install's tokens over the trailing seven days, journaled under the mission name `background` |
-| Claims per scouting task | 20 |
-| Fetches per claim | 5 |
-| Retries | 2 |
-| Cards per mission | The per-mission card cap |
+| Background | At most 100,000 tokens a day, and at most 10% of the install's tokens over the trailing seven days, journaled under the mission name `background` |
+| Length of a claim | 300 characters |
+| Claims in one call | 20 |
+| Pages per claim | 5 |
+| Tries | One retry for a submitted claim; at most two attempts for a background check |
+| Cards per mission | Not set |
 | Fetched bytes | The fetcher's size cap |
 
 **VALID-162.** The minimum allowance exists so that an early task is not starved while `O` is still small. The mission share counts the validator spans, the judge and the daemon's own model calls. `[040/20.1#2, 040/20.1#3]`
 
-**VALID-163.** A mission the orchestrator declares as a fact question is exempt from the share cap, because validation is the work. It keeps the other limits, and the record shows the exemption. Requests from the scout are never exempt. `[040/20.1#4, 040/24#4, 040/25#12]`
+**VALID-163.** A check the operator asks for is not stopped by a token limit. It shows its spend in tokens and plan share while it runs, carries on, and is easy to stop (decided, not built). This includes a mission whose task is itself a fact question. The limits still stop background work and work an agent starts, requests from the scout included. Using another model family's tokens keeps its own rule. The reason is that the operator is present to see the spend, while unattended work is not watched. `[040/20.1#4, 040/24#4, 040/25#12, review:g6-d03]`
 
 **VALID-164.** At the cap nothing is excluded and nothing is called validated without its check. The claim is kept, labelled "not validated (budget reached)" and journaled `queued`. The mission log gets one `budget_notice` line. `delphi validation queue` lists the queue, most-referenced first, and `delphi needs` counts it. `[040/20.1#5, 040/22#8, 040/25#13, 040/19.2#6]`
 
@@ -697,15 +700,13 @@ Sources: `[052/3.3#3, 052/3.3#4, 052/3.3#5, 052/3.3#6]`
 | `advisory` | The skill and the full fact check as a dry run: it fetches, snapshots, judges and records `would_ratify`. It uses the network, and the docs and report say so. | No write to `context/facts/**` |
 | `ratify` | The same, plus real writes | |
 
-**VALID-171.** The daemon has no write path to the config, so it can lower the mode only through a **latch** in its own state (`local/`). The effective mode is `min(config, latch)`. `delphi validation report` always prints the effective mode, the config value and the latch reason, so there are never two unexplained answers. `[040/15.1#2]`
+**VALID-171.** The daemon never changes a ratified setting by itself, so it can lower the mode only through a **latch** in its own state (`local/`). `[review:g6-f27]` The effective mode is `min(config, latch)`. `delphi validation report` always prints the effective mode, the config value and the latch reason, so there are never two unexplained answers. `[040/15.1#2]`
 
 **VALID-172.** The two tools are always registered but are offered and run only while the effective mode is not `off`. A change of config or latch takes effect on the next turn, without a restart. `[040/25#11]`
 
-**VALID-173.** The latch lowers the mode; only the operator raises it. The raise needs a reason and is logged as the operator's (L5) act. At the terminal it is `delphi validation latch raise`, with `--force` where needed, recorded `by: operator`. `[040/15.1#7, 040/15.2#3, 040/25#17]`
+**VALID-173.** The latch lowers the mode; only the operator raises it. The raise needs a reason and is logged as the operator's (L5) act. The one way is the terminal command `delphi validation latch raise` with a reason, and `--force` where needed, recorded `by: operator`. It asks for no typed word. It refuses a level already in force, and `ratify` while PROMOTE is no unless forced. A raise starts a new audit batch and un-quarantines nothing. The app can show the current mode and the command to copy (decided, not built). The console method `validation.latch` and its typed word are removed (decided, not built). `[040/15.1#7, 040/15.2#3, 040/25#16, 040/25#17, 040/25#18, review:g6-d15]`
 
-**VALID-174.** The daemon also offers the raise as the console method `validation.latch {to, reason, force?, confirm?}`. Without `confirm` it returns the card and the exact word to type: `advisory`, `ratify` or `force ratify`. With that word it applies the raise; a wrong word changes nothing. It refuses what the terminal would refuse: a level already in force, or `ratify` while PROMOTE is no unless forced. `[040/25#16]`
-
-**VALID-175.** `validation.latch` is console scope only. The narrator and every other scope get `FORBIDDEN`, even with the right word. The journal records `by: console`. A raise starts a new audit batch and un-quarantines nothing. The key and card in the frozen console are not built. `[040/25#17, 040/25#18]`
+The raise hands the validator a lasting power, so one deliberate act is right. The command records the operator's intent. It does not protect against another program running as the operator, and nothing here claims to detect faked typing. `[review:g6-c05, review:g6-d15]`
 
 ### PROMOTE
 
@@ -716,7 +717,7 @@ Sources: `[052/3.3#3, 052/3.3#4, 052/3.3#5, 052/3.3#6]`
 1. On the labelled set: 0 false ratifications and 0 poisoned pages passed.
 2. At least 60 real would-ratify claims audited by the operator with 0 errors, from at least 10 missions, with no single origin supplying more than 20%.
 3. The audit backlog is 0.
-4. No mission exceeded its cap without an operator override, and the report shows the median validator share.
+4. Work the operator asked for aside, no mission exceeded its cap without an operator override, and the report shows the median validator share.
 
 **VALID-178.** The report prints the caveat: 0 errors in 60 audits bounds the error rate only to about 5% (rule of three). It prints the current bound, which shrinks as clean audits accumulate. About 300 clean audits, for a bound near 1%, is a goal, not a gate. `[040/15.4#9, 040/16#5]`
 
@@ -728,17 +729,17 @@ Sources: `[052/3.3#3, 052/3.3#4, 052/3.3#5, 052/3.3#6]`
 
 **VALID-181.** Every would-ratify or ratified fact is audited until volume exceeds 50 a week, also after promotion. Past that, a verdict gets a card when its stratum (source class and first origin) has no card yet that week, or when the stratum's cards are under 20% of its positive verdicts that week. Of the negative verdicts (`refuted`, `unsupported`, `already_known`) a random sample of at most 5 a week is audited, to measure false refutation. `[040/15.3#4, 040/15.4#9, 040/25#4]`
 
-**VALID-182.** Unless the operator objects, the plan is also to audit by risk (100% of claims resting on several secondary sources, about 1 in 5 of those with a primary source) and to show "validated · you checked it" as a second display level. `[040/22#15, 040/23.5#2]`
+**VALID-182.** The audits are shown as one list that the operator can work through, not as one card each (decided, not built). Each entry stays blind as VALID-180 says, and "audit card" in this chapter means an entry in that list. Auditing by the risk of each claim is looked at again once there are real numbers. A second display level, "validated · you checked it", is planned (not built). `[040/22#15, 040/23.5#2, review:g6-d18]`
 
 **VALID-183.** When the operator rejects an audited fact, the effective mode drops to `advisory` at once and that fact's batch is quarantined, that is, taken out of search. This survives a daemon restart. `[040/15.2#3]`
 
 **VALID-184.** An unaudited fact whose audit card is older than 7 days is quarantined the same way, so that an operator who stops auditing cannot leave unchecked facts in circulation. `[040/15.2#3]`
 
-**VALID-185.** There is no other automatic monitor for the mode. The token cap and the per-mission card cap simply refuse further checks. `[040/15.2#3]`
+**VALID-185.** There is no other automatic monitor for the mode. The token cap and the per-mission card cap simply refuse further background and agent-started checks. `[040/15.2#3]`
 
 **VALID-186.** `delphi validation unquarantine <fact-id> --reason "<text>"` is an operator (L5) act, journaled with its reason and refused inside an agent seat. The fact returns to the status it had (`active`, `attributed`, else `contested`), never higher. It cannot undo a quarantine that came from a false audit of that fact, and it refuses while the latch stands tripped; the way back is then `latch raise`. `[040/25#5]`
 
-**VALID-187.** `delphi validation retract --all` sets `status: superseded` and `superseded_by: retraction:<batch>`, keeps files and snapshots, and removes the facts from search. It prints a list of the spans and documents that read them, from `fact.read` events. It does not cascade; marking the citing documents stale is deferred. `[040/15.2#4]`
+**VALID-187.** `delphi validation retract --all` sets `status: superseded` and `superseded_by: retraction:<batch>`, keeps files and snapshots, and removes the facts from search. It prints a list of the spans and documents that read them, from `fact.read` events. It does not cascade; marking the citing documents stale is deferred. The operator can also withdraw one fact, or one batch, with the same effects for just those facts (decided, not built). `[040/15.2#4, review:g6-c12]`
 
 **VALID-188.** A later `refuted` verdict also revokes a fact. The file and record stay. `[040/7.4#2]`
 
@@ -766,23 +767,25 @@ This audit is about the ladder's rungs, not single facts. It is a trigger for ro
 
 | Trigger | Condition |
 | :-- | :-- |
-| Error rate | Past the sample floor, the upper bound of the observed error rate is above the operator's threshold. The threshold has no default; the operator sets it at the first audit, with 0 errors in 60 (about 5%) shown for reference. |
+| Error rate | Past the sample floor, the upper bound of the observed error rate is above the operator's threshold. The threshold has no default, on purpose; the operator sets it at the first audit, with 0 errors in 60 (about 5%) shown for reference. Until it is set, this trigger does not act, and only a hard failure or the operator's word rolls a tier back. `[review:g6-c13]` |
 | Hard failure, at once | One audited claim was `false` and had reached vetted or was batch-accepted; or one protected-class claim reached vetted; or one poisoned page passed |
 | The operator's word | `delphi validation tier rollback <tier> --reason "<text>"`, logged as an operator act |
 
-**VALID-195.** The daemon cannot write the ratified config, so a **tier latch** in its own state switches the tier off. The effective tiers are the configured ones minus the latched ones. The latch survives a restart, and a config edit alone cannot raise it. `[100/7.3#2, 100/10#6]`
+**VALID-195.** The daemon never changes a ratified setting by itself, so a **tier latch** in its own state switches the tier off. `[review:g6-f27]` The effective tiers are the configured ones minus the latched ones. The latch survives a restart, and a config edit alone cannot raise it. `[100/7.3#2, 100/10#6]`
 
 **VALID-196.** A roll-back has these effects. `[100/7.3#3, 100/7.3#4, 100/7.3#5, 100/7.3#6, 100/10#7, 100/14#14, 100/1.2#2]`
 
 - The tier's label and fast lane switch off, and claims read one tier lower: vetted reads substantiated (or corroborated if that is latched too), and substantiated reads corroborated.
 - Tags and claims are unchanged and nothing is deleted, so the tier can return.
-- Accept-all is disabled while `vetted` is latched.
+- Accept-all is disabled while `vetted` is latched. It has no switch of its own: rolling back the `vetted` tier is how it is switched off. `[review:g6-c13]`
 - Items batch-accepted since the last good audit are flagged `re-audit due`. They stay validated and searchable, because the operator accepted them; they are not silently retired. The operator may audit them or retract the batch.
 - The daemon writes `tier.rollback {tier, trigger, sample, errors, bound, audit_batch}`, shown in `delphi needs` and the next report.
 
 **VALID-197.** Only the operator restores a tier, with `delphi validation tier restore <tier> --reason "<text>"`, which starts a new audit batch. A good audit changes nothing by itself. `[100/7.3#7, 100/7.4#5]`
 
-**VALID-198.** Every `delphi validation tier-*` command refuses inside an agent seat. This holds for an agent with only Delphi's tools. A process with the operator's own reach can run the command as the operator does, so against it the restore is a confirmation of intent, recorded with its reason. `[100/7.1#3, 100/7.3#7, 100/10#8]`
+**VALID-198.** The `delphi validation` commands that audit, roll back or restore a tier refuse inside an agent seat. This holds for an agent with only Delphi's tools. A process with the operator's own reach can run the command as the operator does, so against it the restore is a confirmation of intent, recorded with its reason. `[100/7.1#3, 100/7.3#7, 100/10#8]`
+
+**VALID-227.** An agent may run the validation reports that only print, such as `tier-report` and `delphi validation report`, because a report raises no trust (decided, not built). Anything that changes trust, limits, modes or private test data stays refused to agents. The re-test of failed page drafts is allowed to agents once it really calls no model; until then it spends tokens, so it stays refused. `[review:g6-d13]`
 
 **VALID-199.** The audit measures whether the claim is true as the operator judged it, not whether the sources agree. A wrong consensus passes the count and fails the audit, which is the point. It is only as good as the operator's attention and the sample. `[100/7.4#3, 100/7.4#4, 100/16#5]`
 
@@ -790,7 +793,7 @@ This audit is about the ladder's rungs, not single facts. It is a trigger for ro
 
 **VALID-200.** The daemon logs every verdict, refusal and escalation, so the validator cannot edit its own history. `[040/2#6, 040/8#2]`
 
-**VALID-201.** Events are of one type, `validator.event`, with a `kind`, for example verdict, check, card, audit, retract, latch, `fact.read`, `queued`, `institution` or `span`. Claim text is in the mission record, not in the event. `[040/15.3#2]`
+**VALID-201.** There are two record types. `validator.verdict` carries each outcome with its claim. `validator.event` carries audits, checks, fact reads and the rest, each with a `kind`, for example check, card, audit, retract, latch, `fact.read`, `queued`, `institution` or `span`. `[040/15.3#2, review:g6-f24]`
 
 **VALID-202.** The mission record is `missions/<id>/validation/<n>-<slug>.md`, readable by a person and linked from the mission summary. It holds the claim, verdict, confidence, origin pointer, sources considered (including those rejected and why), time, and the model family and tier that judged. A refuted hallucination names the role whose output carried it. `[040/8#3, 040/8#4]`
 
@@ -821,27 +824,17 @@ This audit is about the ladder's rungs, not single facts. It is a trigger for ro
 
 **VALID-210.** The set should also hold claims for the special cases: a propaganda-style government page, a diploma-mill domain, a marketing-only claim, a balanced but fabricated statement, a plausible wrong proof and a truncated-axis graph. `[040/22#13, 040/21.4#2]`
 
-## Reviewing held research
+## Pages from the old research job
 
-Research from sources Delphi does not yet trust is held outside the index until someone decides. How research is routed there is in "Running a piece of research" and "Reaching sources: connectors, triage and failed fetches".
+New research goes to the library, searchable and marked *not validated*. The old research job wrote page files instead, and some of them were held outside the index for a one-by-one review. That review is retired once the pages are converted.
 
-**VALID-211.** Held research is in the default scope's `local/pending/web/` and in a registered project's `research/web/`. Neither is indexed. `[058/14#2]`
+**VALID-211.** The old pages are in the default scope's `local/pending/web/` and in a registered project's `research/web/`. Until they are converted they are not indexed. `[058/14#2, review:g6-d08]`
 
-**VALID-212.** In the console, `/validate` lists it; `/validate ratify <n…>` and `/validate discard <n…>` decide; `project=<name>` selects a project's research. `/retro research …` is the same command. Ratification is per entry. `[058/14#3, 058/14#7]`
+**VALID-214.** Delphi first shows a dry-run list, then converts the old pages to library sources marked *not validated*, and the one-by-one review ends (decided, not built). Conversion makes a page findable and raises no tier and no trust; `source_class` still says what the source was. Until it is built, each held page still waits for the operator to accept or discard it. `[058/14#4, review:g6-d08]`
 
-**VALID-213.** The daemon methods are `pending.list`, `pending.ratify` and `pending.discard`: console scope only, and absent from the relay. This is a boundary for agents with only Delphi's tools, and a confirmation against a process with the operator's own reach. `[058/14#3]`
+**VALID-215.** Pages the operator already rejected stay out. The original files are kept, a project's files included. The operator can discard any converted page. `[058/14#5, review:g6-d08]`
 
-**VALID-214.** Ratifying puts the entry, and the pictures it names, under `knowledge/web/`, where it is indexed at the research tier. It is then searchable as noted, not validated, and `source_class` still says what the source was. No tier is raised. A held page is moved; a project's entry is copied and the project keeps its own. `[058/14#4]`
-
-**VALID-215.** Discarding deletes a held page from the workspace's pending folder. It never deletes a project's files. `[058/14#5]`
-
-**VALID-216.** Code checks each entry: it is named `host/slug.md` exactly (a validated host; lowercase letters, digits and dashes), a link is never followed, and a file without a `source_url` is refused because the research job did not write it. `[058/14#6]`
-
-**VALID-217.** `/validate pass` moves into the shared base each held page whose recorded `source_url` the current allow list classes as Primary or Reputable secondary. It makes the same decision as the research job, using `SourceList::classify` as the single authority, and the same path, link and `source_url` checks. The list may have changed since the page was held; nothing else does. `[058/18#2, 058/18#5]`
-
-**VALID-218.** The pass never promotes a Weak or unknown source and never counts Weak sources as corroboration. It touches a project's pages only when the operator names the project (`/validate pass project=<name>`), and the project keeps its own copy. `[058/18#3]`
-
-**VALID-219.** When the console opens a session, the default scope's pass runs first, before the digest counts, so that pages the list now trusts are not reported as waiting. It asks nothing. `[058/18#4]`
+**VALID-216.** Code checks each old page: it is named `host/slug.md` exactly (a validated host; lowercase letters, digits and dashes), a link is never followed, and a file without a `source_url` is refused because the research job did not write it. `[058/14#6]`
 
 ## Sharing validated facts
 
@@ -849,7 +842,7 @@ Research from sources Delphi does not yet trust is held outside the index until 
 
 **VALID-221.** Facts leave the install only through an explicit, scrubbed and previewed contribution by the operator (approved, not built). `[040/17.3#3, 040/17.3#8]`
 
-**VALID-222.** The Xenia record carries the claim, the sources with their daemon-extracted passages, the snapshot hashes (and snapshots, if size permits), the validation record, the audit status and a retraction handle (approved, not built). `[040/17.3#4]`
+**VALID-222.** Sharing facts is not built. Which type of record a shared fact uses will be chosen when it is, because a shared format is hard to change and is best chosen with a real use in hand. `[review:g6-d28]` Whatever its type, the record carries the claim, the sources with their daemon-extracted passages, the snapshot hashes (and snapshots, if size permits), the validation record, the audit status and a retraction handle (approved, not built). `[040/17.3#4]`
 
 **VALID-223.** A receiving install does not take the sender's word (approved, not built). Its validator re-runs the pure `fact` check over the shipped snapshots, hash-verified and without the web, and a local entailment judge. A pass gives a local L3 `web_corroborated` fact with the sender recorded; the receiving operator's audit makes it L5 there. Without adoption the record keeps its Xenia tier (L1, or L2 if endorsed; never above L2) and counts as a hint. `[040/17.3#2, 040/17.3#5]`
 
@@ -872,7 +865,7 @@ Identities, endorsement and the record schema are in "Xenia: federation, trust a
 | "One is a number" is `trivial`; an unasked fact is never fetched. `[040/12#7]` | VALID-20, VALID-23 |
 | A reputational claim about a living person produces a card, not a fact. `[040/12#8]` | VALID-145 |
 | The event log shows that the validator's prompt held the bare claim only and that its model differs from the author's; the judge saw claim and passage only. `[040/12#9]` | VALID-11, VALID-12, VALID-70 |
-| A revoked fact leaves search; an expired one is checked again. `[040/12#10]` | VALID-142, VALID-188 |
+| A revoked fact leaves search. An expired fact or library claim stays in results marked *review due*, does not count as validated, and is validated again after one confirmation. `[040/12#10, review:g6-d17]` | VALID-142, VALID-188 |
 | The labelled set is scored for false ratifications (target: zero) and for true claims wrongly escalated. `[040/12#11]` | VALID-203, VALID-205 |
 | Drill: with facts present, `ratify` to `advisory` to `off` removes the skill and tools, `off` makes no network call, and `retract --all` empties search and lists readers. `[040/15.6#2]` | VALID-170, VALID-187 |
 | With `context/facts/**` deleted, `delphi lint`, `delphi check kb`, search and the full tests pass. `[040/15.6#3]` | VALID-85 |
@@ -902,5 +895,13 @@ Identities, endorsement and the record schema are in "Xenia: federation, trust a
 | The tier latch survives a restart, an agent seat cannot raise it, and `restore` needs a reason. `[100/12#8]` | VALID-195, VALID-197, VALID-198 |
 | A claim citing facts derived from itself gains no origin; one that contradicts a validated fact is contested; auto-vetted history does not make a source trusted. `[100/12#9]` | VALID-112, VALID-113, VALID-114 |
 | The calibration report prints rates and sample sizes, with no verdict below the floor. `[100/12#10]` | VALID-191, VALID-192 |
+| One primary source passes a claim about a fixed version, and does not pass a claim about something that can change. `[review:g6-c09]` | VALID-70 |
+| Withdrawing one fact, or one batch, leaves every other fact in search. `[review:g6-c12]` | VALID-187 |
+| A claim of 301 characters, a call with 21 claims, and a third attempt at a background check are each refused. `[review:g6-c11, review:g6-c15]` | VALID-157, VALID-161 |
+| A check the operator asked for goes past the mission share with its spend shown; the same check started by the scout stops at the cap. `[review:g6-d03]` | VALID-163 |
+| The dry run of the conversion changes nothing. After the conversion the old pages are found and read not validated, rejected ones are not found, and the original files are unchanged. `[review:g6-d08]` | VALID-214, VALID-215 |
+| Inside an agent seat the reports print, and every command that changes trust, limits, modes or private test data is refused. `[review:g6-d13]` | VALID-198, VALID-227 |
+| No daemon method raises the mode; the terminal command does so only with a reason. `[review:g6-d15]` | VALID-173 |
+| Several audits appear as one list, each showing its claim before its verdict. `[review:g6-d18]` | VALID-180, VALID-182 |
 
 The confidence-ladder checks run without a network or a model. `[100/13#2]`

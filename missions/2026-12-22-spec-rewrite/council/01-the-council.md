@@ -36,7 +36,7 @@ Terms:
 
 **COUN-1. Three fixed rounds.** `delphi-core` runs a Council as a deterministic state machine. Round 1 is blind stances in parallel. Round 2 is cross-examination. Round 3 is the synthesis: a ruling plus the Minority Report. A Council never has more than three rounds (two of deliberation plus synthesis), so agents cannot enter an endless polite argument. A flat group chat, where every agent reads one transcript, is not used: studies show its tokens explode, the first speaker anchors the rest, and it fails often. [003/1#5, 003/1.1#2, 003/1.1#3, 003/4#2, 003/4.1#5]
 
-**COUN-2. Framing and seats.** The orchestrator frames the proposition, picks three to five roles and assigns models. A Council raised by a host always has the three default seats: architect, strategist and red-team. A host cannot choose other seats or lenses. [003/4#3, 062/7.3#3, 123/6#7, 123/16#3]
+**COUN-2. Framing and seats.** The orchestrator frames the proposition. Whoever starts a Council in Delphi may name its seats: three to five different available roles, but not the orchestrator, which writes the ruling. Section 2 says which model family each seat gets. A Council raised by a host always has the three default seats: architect, strategist and red-team. A host cannot choose other seats or lenses. [003/4#3, 062/7.3#3, 123/6#7, 123/16#3, review:g3-c36]
 
 **COUN-3. What each seat is for in Round 2.**
 
@@ -48,7 +48,7 @@ Terms:
 
 [003/4#3]
 
-**COUN-4. Raised on demand, never lowered.** A seat sits at its role's default tier. `/council --tier frontier` raises every seat to that tier for this Council. A request for less than a seat's default is refused: a Council is never lowered to save cost. A seat steps down only through failover, when its model is unavailable. See "Choosing a model, and failing over". [003/4.2#4]
+**COUN-4. Raised on demand, lowered only when the operator asks.** A seat sits at its role's default tier. `/council --tier frontier` raises every seat to that tier for this Council. The operator may also ask for a quick Council on smaller models. Its record labels the ruling as run on smaller models, so that a light ruling cannot pass as a full one. A quick Council is never the default, and it does not count as the required review of a spec unless the operator says so. `(decided, not built: today a request below a seat's default is refused)` Delphi never lowers a Council by itself. Without the operator's request, a seat steps down only through failover, when its model is unavailable. See "Choosing a model, and failing over". [003/4.2#4, review:g3-d19]
 
 **COUN-5. `request_council`.** A host calls `request_council({ question, options?, context_pointers, stakes? })`. The question and context are untrusted input at the host's tier. Context goes as pointers, which are read as each seat's role; the host server names them in the proposition and does not read them. The call returns a Council id at once. [062/7.1#2, 062/7.3#3]
 
@@ -58,7 +58,7 @@ Terms:
 
 | Argument | Values | Effect |
 | :-- | :-- | :-- |
-| `tier` | `fast`, `workhorse`, `frontier` | As the console's `--tier`: raises every seat, never lowers. A lower tier is refused with the console's sentence. |
+| `tier` | `fast`, `workhorse`, `frontier` | As the console's `--tier`: raises every seat. A lower tier is accepted only when the operator asked for it (COUN-4; decided, not built). Until then it is refused with the console's sentence. |
 | `author_family` | a configured family name | The family that drafted the material. Red-team and strategist are kept off it. An unknown family is refused. |
 | `require_families` | 1 to 3 | See COUN-8. |
 | `earlier_rulings` | boolean, default `true` | See COUN-68. |
@@ -73,17 +73,19 @@ Terms:
 
 | State | Meaning |
 | :-- | :-- |
+| `convening` | Accepted; the seats are being chosen |
 | `deliberating` | Running; the answer gives the round |
 | `decided` | A ruling exists |
 | `needs_operator` | The Council escalated to the operator |
 | `not_decided` | Too few seats answered |
 | `failed` | The Council failed |
+| `cancelled` | The Council was stopped before it ended |
 
-The state and the ruling are read from the mission's log, so a daemon restart loses nothing, and only the session that raised the Council can read them. [062/7.3#3]
+The state and the ruling are read from the mission's log, so a daemon restart loses nothing, and only the session that raised the Council can read them. [062/7.3#3, review:g3-f22]
 
 ## 2. Which model family sits where
 
-**COUN-11. Only configured families are planned.** A family is available when an endpoint of it is allowed and has a usable model. Each role gets the family that `role_family` gives it. A seat moves off that family only so that the Council spans two families, or because `require_families` asks. An endpoint with no role mapped to it may therefore sit idle. [131/7#3, 131/7#4]
+**COUN-11. Only configured families are planned.** A family is available when an endpoint of it is allowed and has a usable model. Each role gets the family that `role_family` gives it. A seat moves off that family only so that the Council spans two families, because `require_families` asks, or because of the spread below. With three or more usable families, a seat that shares a family with another moves to a family no seat holds yet, unless the operator chose two (`[seats] spread = "two"`). An endpoint with no role mapped to it may still sit idle. [131/7#3, 131/7#4, review:g3-f21]
 
 **COUN-12. At least two families, and an independent red-team.** When two or more families are configured, each seat gets the best-fit model for its role from the capability matrix, under two constraints. The seats span at least two families, and red-team is never on the family of the proposal's author (the architect). One family served by two providers still counts as one. [003/1#5, 003/4.1#4]
 
@@ -99,7 +101,7 @@ The state and the ruling are read from the mission's log, so a daemon restart lo
 
 **COUN-17. A seat that times out abstains.** A timed-out seat is recorded as `abstained`, and the barrier no longer waits for it. [003/4.1#2]
 
-**COUN-18. Clean framing.** Round 1 seats get only the proposition and pointers. They do not get the orchestrator's preferred answer. They do not get earlier Council verdicts on the topic unless the operator attaches them. A seat is also excluded from the passages that other agents get at start. Both keep Round 1 blind. [003/4.1#3, 123/1#12, 123/9#4]
+**COUN-18. Clean framing.** Round 1 seats get only the proposition and pointers. They do not get the orchestrator's preferred answer. They do not get earlier Council verdicts on the topic. A seat is also excluded from the passages that other agents get at start. Past Council records are left out of everything a Round 1 seat can search: the knowledge base, file search and remembered notes `(decided, not built: today the knowledge base search returns them)`. All of this keeps Round 1 blind, because a ruling is worth more when the first opinions are independent. The accepted cost: a seat may repeat ground already covered. If the question names a ruling, or the operator attaches one, the seats may read it. [003/4.1#3, 123/1#12, 123/9#4, review:g3-d18]
 
 **COUN-19. Stances are not shown while the Council runs.** A status call stays fixed-form. The stances are on the decided ruling, in `seat_positions`. [123/10#3]
 
@@ -159,11 +161,11 @@ The state and the ruling are read from the mission's log, so a daemon restart lo
 
 - an unresolved `P0`;
 - conflicting recommendations in Round 2;
-- a Round 2 that could not be read;
-- fewer than two seats heard in Round 1 (COUN-42);
+- a red-team Round 2 that could not be read;
+- a red-team that does not concur and lists no `P0` or `P1`;
 - a ceiling reached (COUN-55).
 
-[003/4.1#11, 003/4#3, 099/1#2, 131/3.4#5, 123/4#2]
+A `P1` is serious but does not block: it goes into the Minority Report and does not by itself send the decision to the operator. Another seat's unreadable Round 2 also goes into the Minority Report, and does not escalate. A Council in which fewer than two seats were heard is not an escalation: it ends as `not_decided` (COUN-42). [003/4.1#11, 003/4#3, 099/1#2, 131/3.4#5, 123/4#2, review:g3-c29, review:g3-c30, review:g3-c31]
 
 **COUN-32. A decision and next steps.** The synthesis ends in a fixed shape that the daemon parses, because a verdict that ends in prose moves nothing forward:
 
@@ -178,7 +180,7 @@ There are one to five `NEXT` lines, in order. [003/4.2#2]
 
 **COUN-34. Bad or missing steps.** A step naming the orchestrator, or a role that does not exist, is dropped. If the arbiter gives no usable steps and the Council did not escalate, the open P0 and P1 findings become the steps, for the architect to resolve. The verdict is never only a description. [003/4.2#2]
 
-**COUN-35. The Minority Report is required and copied by the daemon.** The record must contain `## Accepted Risks & Minority Report (Red-Team / Dissent)`; the linter rejects it otherwise. `delphi-core` fills the section by copying every unresolved `P0` and `P1` verbatim from the critics' Round 2 output. The orchestrator can add context, but cannot edit or drop an item. [003/4.1#7, 003/4.1#8, 003/4#3]
+**COUN-35. The Minority Report is required and copied by the daemon.** The record must contain `## Accepted Risks & Minority Report (Red-Team / Dissent)`; `lint_artifact`, the check that `delphi lint` runs on a Council record, rejects it otherwise. `delphi-core` fills the section by copying every unresolved `P0` and `P1` verbatim from the critics' Round 2 output. The orchestrator can add context, but cannot edit or drop an item. [003/4.1#7, 003/4.1#8, 003/4#3, review:g3-f20]
 
 **COUN-36. No invented dissent.** If the critics raised no unresolved items, the section must read exactly `Unanimous — no unresolved P0/P1 (Red-Team concurs).`, which requires red-team's explicit `concur: true`. This removes the incentive to invent dissent to satisfy the linter. [003/4.1#10]
 
@@ -188,7 +190,7 @@ There are one to five `NEXT` lines, in order. [003/4.2#2]
 
 **COUN-39. What a host gets.** The result is structured, not console layout: the decision, the options considered, each seat's position, the dissent verbatim from the record, the reasoning and the Council id. A ruling is advice to the host and binds nothing in the host. The record stays in the host mission for the operator to read. [062/7.3#2, 062/7.3#3]
 
-**COUN-40. What a host may not do through a Council.** A host cannot approve an action, raise its own trust or start work. It cannot resolve a decision, except in the one case of COUN-64. [123/11#2, 123/15#8]
+**COUN-40. What a host may not do through a Council.** A host cannot approve an action, raise its own trust or start work. It cannot resolve a decision, except by relaying the operator's choice as COUN-64 allows. [123/11#2, 123/15#8]
 
 ## 6. Who was heard
 
@@ -196,9 +198,9 @@ A family counts only when one of its seats was heard. Before this rule, seats th
 
 **COUN-41. Heard.** Round 1: non-empty text that is not a decline and not a complaint that the prompt was cut. Round 2: a readable critique. `council.stance` and `council.critique` carry `heard` and, when it is false, `why`: `declined`, `cut_complaint`, `unreadable`, `empty` or `abstained`. [131/3.4#4, 131/11#6]
 
-**COUN-42. Fewer than two heard escalates.** The Round 1 threshold counts heard seats. Below two, the Council escalates with a sentence that names the seats and the cause, for example "the red-team's Round 1 says its prompt was cut". [131/3.4#5]
+**COUN-42. Fewer than two heard: not decided.** The Round 1 threshold counts heard seats. Below two, the Council ends as `not_decided`, with a sentence that names the seats and the cause, for example "the red-team's Round 1 says its prompt was cut". It is not reported as needing the operator, because there are no options to choose between. When a small local model fills a seat because nothing else could, its answer is labelled and does not count toward the two `(decided, not built)`. [131/3.4#5, review:g3-c29, review:g4-d28]
 
-**COUN-43. Families are counted on heard seats.** `families`, `require_families_met` and `homogeneous` in the ruling come from the served families of seats heard in Round 1 and Round 2. A seat released only in Round 1 counts as heard in Round 1, and the ruling says "round 1 only". A seat that ran but was not heard is listed under `seats_run_by_delphi` with `heard: false` and its `why`, and does not count toward families. Its tokens still count as spent. [131/3.4#6]
+**COUN-43. Families are counted on heard seats.** `families`, `require_families_met` and `homogeneous` in the ruling come from the served families of the seats heard in Round 1. A seat heard only in Round 1 counts its family too, and the ruling labels it "round 1 only" `(decided, not built: today a seat must be heard in both rounds)`. The reason: its first answer was still an independent opinion, and Round 2 is skipped when the token ceiling is reached. A seat that ran but was not heard in Round 1 is listed under `seats_run_by_delphi` with `heard: false` and its `why`, and does not count toward families. Its tokens still count as spent. [131/3.4#6, review:g3-c33]
 
 **COUN-44. The orchestrator is not a seat.** The synthesis writes a receipt too, but only the planned seats' receipts count for the families, the per-seat block and diversity. [123/16#5]
 
@@ -243,9 +245,14 @@ While a Council deliberates, its status carries `homogeneous` from `council.star
 
 ## 8. What it costs
 
-**COUN-55. A token ceiling.** `[budget] council_budget_tokens` is the ceiling of one Council. The default is 400,000; 0 turns it off. It counts the input plus output tokens of every `agent.usage` event of the task. It is checked after Round 1, before the repair turn and before the synthesis. Reaching it escalates with "the Council token ceiling (N tokens) was reached after <step>; nothing was decided". [123/4#2, 123/15#11]
+**COUN-55. A token ceiling.** `[budget] council_budget_tokens` is the ceiling of one Council. The default is 400,000; 0 turns it off. It counts the input plus output tokens of every `agent.usage` event of the task. It is checked after Round 1, before the repair turn and before the synthesis. What happens at the ceiling depends on whether the operator is present:
 
-**COUN-56. The money ceiling stays for workspaces that set it.** `[budget] council_budget_usd` (default 20.0) is read from `config.toml` and still checked. The example config marks it as kept for compatibility and names the token key first. [123/4#3, 123/16#6, 123/1#7]
+- **Present:** the Council pauses, shows the tokens used, and lets the operator continue in one step `(decided, not built)`. Only a Council with the operator present can go past the ceiling.
+- **Unattended:** it stops and escalates with "the Council token ceiling (N tokens) was reached after <step>; nothing was decided". The seats' answers stay in the record, so that the operator can finish the Council later without paying for them twice `(decided, not built)`.
+
+Until the pause is built, every Council stops as an unattended one does. [123/4#2, 123/15#11, review:g3-d21]
+
+**COUN-56. A money ceiling only when the operator sets one.** `[budget] council_budget_usd` has no default `(decided, not built: today the default is 20.0)`. A value set in `config.toml` is still checked. The reason: limits are in tokens or counts, and the token ceiling already covers a Council. The example config marks the key as kept for compatibility and names the token key first. [123/4#3, 123/16#6, 123/1#7, review:g3-c32]
 
 **COUN-57. Spend shown while it runs.** `council_status` gives `tokens: {spent, ceiling}`, with a null ceiling when it is off. The progress line ends "; 62k of 300k tokens" when a ceiling is set, and "; 62k tokens" otherwise. For a Panel, `spent` counts only the seats Delphi ran, and `tokens.scope: "delphi_seats"` says so. The card's **Cost** line includes the ceiling: "62,000 of 300,000 tokens on Delphi's seats". [123/4#4, 123/4#5]
 
@@ -281,9 +288,9 @@ The card of the escalated Council ends "Raised for your decisions pane as RD-00n
 | Council | Effect |
 | :-- | :-- |
 | Delphi-orchestrated: a daemon Council, or a Panel in which, by the receipts, Delphi ran at least one seat on a family other than the host's | The choice **resolves** the decision. `decision.resolved` has `by: "host-relayed"`, `surface: "host"` and the host session, so the record shows it did not come from a console. |
-| Same-family Panel: every seat on the host's family | The decision **stays open**. The choice is shown as its recommendation: "the host reported the operator chose <label> after a same-family Panel". The operator confirms it in one step in the decisions pane. |
+| Same-family Panel: every seat on the host's family | The choice **resolves** the decision with the same fields, and the record also says that the Panel was one family `(decided, not built: today the decision stays open until the operator confirms it in Delphi)`. The label replaces a second question. |
 
-The effect is still only `record`: nothing starts. The answer to `council_choose` says which happened and where the decision is. This covers only this kind of decision and these conditions; a host can resolve no other raised decision. [123/15#5, 123/15#6, 123/15#7, 123/15#8, 123/8#3]
+The operator can reopen a decision resolved this way. The effect is still only `record`: nothing starts, and it never approves a spec, a merge or a card. The answer to `council_choose` says what happened and where the decision is. This covers only decisions of kind `council`; a host can resolve no other raised decision. [123/15#5, 123/15#6, 123/15#7, 123/15#8, 123/8#3, review:g3-d20]
 
 ## 11. Earlier rulings
 
@@ -295,7 +302,7 @@ The effect is still only `record`: nothing starts. The answer to `council_choose
 
 **COUN-68. Turning it off.** `[council] earlier_rulings = false` turns it off everywhere. A caller of `council_open` or `request_council` can pass `earlier_rulings: false` for one call, whatever the config says. The record's front matter then has `earlier_rulings_off: by the caller`, and a daemon Council's `council.started` has `earlier_off: true`. A value that is not a boolean is refused before anything is recorded. Its use is an experiment whose runs must not see each other's rulings. [123/9#6, 123/17#4]
 
-**COUN-69. Agents can search the records.** Council records stay untrusted and stay out of the zones a span starts from, so no span starts on model-written text. The search an agent calls (`kb_search`, and `search_kb` for a host) returns them, labelled as a Council record with venue, number, date, decided or escalated, and tier. [123/15#9]
+**COUN-69. Agents can search the records.** Council records stay untrusted and stay out of the zones a span starts from, so no span starts on model-written text. The search an agent calls (`kb_search`, and `search_kb` for a host) returns them, labelled as a Council record with venue, number, date, decided or escalated, and tier. The one exception is a Round 1 seat, whose searches leave them out (COUN-18). [123/15#9, review:g3-d18]
 
 **COUN-70. Records stay in their project.** For both COUN-65 and a host's search, only records from missions the reader may see are used. A record of a mission with no project scope is shared. A record of a project's mission is shown only inside that same project, never in another. [123/16#8]
 
@@ -305,14 +312,14 @@ A command-line carrier can cut a long prompt without saying so. In one test the 
 
 ### Pointers
 
-**COUN-71. What one pointer shows.** The daemon turns each context pointer into a context slice. A pointer shows at most 400 lines: from line 1, or from the start of a range in its URI (`path#La-Lb`). At most 256 KiB of the file is read. A Council question carries at most ten pointers. The window stays at 400 lines because a wider one would move the cut from a visible line boundary to the byte budget of COUN-75. [099/2~R3-Say-why-a-separate#3, 099/8.1#7, 099/8.3.1#2, 099/8.3.1#3, 131/1.1#6, 128/2~S1-A-seat-that-reads-p#5]
+**COUN-71. What one pointer shows.** The daemon turns each context pointer into a context slice. A pointer shows at most 400 lines: from line 1, or from the start of a range in its URI (`path#La-Lb`). At most 256 KiB of the file is read. A Council question carries at most ten pointers. The window stays at 400 lines by default because a wider one would move the cut from a visible line boundary to the byte budget of COUN-75. A setting, off by default, allows a wider excerpt of up to 1,000 lines `(decided, not built)`. [099/2~R3-Say-why-a-separate#3, 099/8.1#7, 099/8.3.1#2, 099/8.3.1#3, 131/1.1#6, 128/2~S1-A-seat-that-reads-p#5, review:g3-c34]
 
-**COUN-72. A cut excerpt says so.** The slice ends with one fixed line: `[excerpt cut: lines 1 to N of M; read the rest with read_file]`, or a line in bytes when the byte cap applied. A caller's range that fits the window gets no notice. A Panel's host seats read pointers with their own tools, so no notice applies there. [099/2~R3-Say-why-a-separate#3, 099/8.2#4]
+**COUN-72. A cut excerpt says so.** The slice ends with one fixed line: `[excerpt cut: lines 1 to N of M; read the rest with read_file]`, or a line in bytes when the byte cap applied. A caller's range that fits the window gets no notice. This is for seats that Delphi runs. A Panel's host seats have their own file tools and can read past an excerpt. [099/2~R3-Say-why-a-separate#3, 099/8.2#4]
 
 **COUN-73. Better pointer reports (approved, not built).** Today a cut line can name a tool the seat does not have, a range past the byte cap is refused with a wrong file length, and an unknown pointer field is dropped silently. The change:
 
 1. **The tools say how.** `ask_family`, `request_council`, `council_open`, `council_frame` and `handoff_put` each carry: "a range goes in the uri, `path#L401-L800`; one pointer shows at most 400 lines; a longer file takes several ranged pointers".
-2. **An unknown field is named, not refused**, because refusing it would break existing callers. The pointer is read as if the field were absent, and the answer names it: ``pointer field `lines` was ignored; put a range in the uri, as path#L401-L800``. A key is shown only if it matches `[A-Za-z0-9_]{1,32}`; any other is counted. The daemon checks, so every caller of the host socket is covered.
+2. **An unknown field is named, not refused**, because refusing it would break existing callers. The pointer is read as if the field were absent, and the answer names it: ``pointer field `lines` was ignored; put a range in the uri, as path#L401-L800``. A key is shown only if it matches `[A-Za-z0-9_]{1,32}`; any other is counted. The daemon checks, so every caller of the host socket is covered. [review:g3-c35]
 3. **`read_pointer` returns what it cut**: `requested`, `shown`, `kind` and `next`. A partial last line of the 256 KiB prefix is never shown.
 
    | `kind` | When | `next` |
@@ -353,7 +360,7 @@ The token estimates in `carrier_plan.rs` are plan figures for the operator, not 
 
 **COUN-80. The task at both ends.** For `agy`, `codex-cli` and `copilot-acp`, the prompt opens with a `task` section holding the objective and the output contract, and one fixed sentence saying the task is repeated at the end. The contract at the end is unchanged. A lost tail therefore still leaves the task. The head copy holds no context and is never larger than the contract. It is escaped like every section, so a caller's text cannot close it or forge another. Claude seats are unchanged. [131/3.3#2, 131/3.3#3, 131/3.3#4, 131/3.3#5, 131/3.3#6]
 
-**COUN-81. Measuring the real ceiling (approved, not built).** The operator runs an extension of `delphi endpoints test --probe`. It sends no-tool prompts of 100, 150, 200 and 250 KB of filler with a code word at the very end, and records the largest size answered correctly and the smallest that was not. It costs about four calls, so it runs only on the operator's yes or the ratified standing consent. The record is keyed to the endpoint and the `agy --version`, has a time limit, and never writes config. A new version falls back to the default. The effective budget is then the smaller of the config key and 80 percent of the largest size answered. `delphi doctor` prints the budget and its source, for example "150,000, default, unmeasured". [131/8#3, 131/4#6, 131/11#7]
+**COUN-81. Measuring the real ceiling.** The operator runs an extension of `delphi endpoints test --probe`. It sends no-tool prompts of 100, 150, 200 and 250 KB of filler with a code word at the very end, and records the largest size answered correctly and the smallest that was not. It costs about four calls, so it runs only on the operator's yes or the ratified standing consent. The record is keyed to the endpoint and the `agy --version`, and never writes config. It is trusted for as long as the `agy` gate record is, by the same constant in the code (`GATE_TTL_SECS`). A new version falls back to the default. The effective budget is then the smaller of the config key and 80 percent of the largest size answered. `delphi doctor` prints the budget and its source, for example "150,000, default, unmeasured". [131/8#3, 131/4#6, 131/11#7, review:g3-f18, review:g3-f37]
 
 **COUN-82. A complaint never lowers a budget.** A model's words are not a measurement, so a complaint only makes `heard` false. The one use of a smaller budget is the single retry of COUN-88. [131/8#3, 131/3.4#2]
 
@@ -365,7 +372,7 @@ The token estimates in `carrier_plan.rs` are plan figures for the operator, not 
 
 **COUN-85. No tools once a seat reads its peers.** Round 2 and repair seats run with the handoff marked `toolless`: the mark is set before the seat runs and removed after, on every path out. The `agy` gate allows nothing, the bridge is empty, a Claude seat keeps only its structured-output tool, and the receipt lists no tools. The accepted cost: a seat cannot check a claim with a tool in Round 2, so a verification belongs in Round 1. An instruction alone was not enough; seats ignored it. [128/2~S1-A-seat-that-reads-p#2, 128/2~S1-A-seat-that-reads-p#3, 128/2~S1-A-seat-that-reads-p#6, 128/3#2, 128/1.2#2, 128/8#4]
 
-**COUN-86. The synthesis seat.** It receives the Round 2 words as fenced data and keeps its read tools. [128/2~S1-A-seat-that-reads-p#4, 062/7.4#4]
+**COUN-86. The synthesis seat.** It receives the Round 2 words as fenced data and keeps its read tools, so that it can check a fact before it writes the ruling. This is safe because its tools only read, and because the daemon, not this seat, works out whether to escalate and writes the Minority Report. [128/2~S1-A-seat-that-reads-p#4, 062/7.4#4, review:g3-d27]
 
 **COUN-87. A host's Council is read-only from its first turn.** Every seat runs under the limits of a host-raised task: no write globs or write tools, `execute` cut, no connector tools, and a call to a tool it was not offered refused. The reason: a seat holding its role's write tools could write the very records that later moderators read. Round 1 and synthesis seats keep read tools, because pointers are read as each seat's role. The host mark is kept by mission and task id, so it narrows only the host's own task. Which tools a read-only task keeps is in "Where agents run, and the MCP server". [062/7.4#3, 062/7.4#4, 062/7.4#5, 062/7.4#6]
 
@@ -387,11 +394,11 @@ The token estimates in `carrier_plan.rs` are plan figures for the operator, not 
 
 ### The checkout guard and Delphi's own writes
 
-The checkout guard discards an `agy` seat's answer when a registered project's `git status` changed during its run. When it keeps an answer instead is in "Panels and seats from other families". The rules here stop Delphi's own research writes from being blamed on the seat.
+The checkout guard notices when a registered project's `git status` changed during an `agy` seat's run. What then happens to the answer is one rule for Councils and Panels, in "Panels and seats from other families", section 12. In short: the answer is kept. If the seat could have made the change, the answer opens with a warning and does not count toward the Council's result until the operator accepts it `(decided, not built)`. The rules here stop Delphi's own research writes from being blamed on the seat. [review:g3-c39, review:g3-d25]
 
 **COUN-92. A ledger of Delphi's own writes.** `research_record::write_atomic`, the one writer of `research/topics/<id>/` files, records each path it writes: absolute path, time, and the blake3 of the bytes. The ledger is process-wide and keeps the last 4,096 entries, none older than one hour. Only Delphi's own writer can add to it, never a tool a seat is offered. [128/2~S3-The-checkout-guard#2, 128/3#6]
 
-**COUN-93. The guard subtracts the ledger.** A changed path is left out when the ledger holds it with a time at or after the seat's start **and** the file's current blake3 equals the ledger's. If those are the only differences, the run is kept. A path edited after Delphi wrote it, or one the ledger does not hold, counts as a change and discards the run. `.claude/worktrees/` is also ignored, and no other prefix is: ignoring `research/topics/` whole would hide a seat that wrote there. [128/2~S3-The-checkout-guard#3, 128/2~S3-The-checkout-guard#5, 128/3#5, 128/1.1#3, 128/8#2]
+**COUN-93. The guard subtracts the ledger.** A changed path is left out when the ledger holds it with a time at or after the seat's start **and** the file's current blake3 equals the ledger's. If those are the only differences, the run is kept. A path edited after Delphi wrote it, or one the ledger does not hold, counts as a change, and the answer is then handled as "Panels and seats from other families" says. `.claude/worktrees/` is also ignored, and no other prefix is: ignoring `research/topics/` whole would hide a seat that wrote there. [128/2~S3-The-checkout-guard#3, 128/2~S3-The-checkout-guard#5, 128/3#5, 128/1.1#3, 128/8#2]
 
 **COUN-94. The writer's temporary file.** `write_atomic` notes its temporary file (`.<name>.<pid>.<n>.tmp`) before creating it, marked as temporary, with the hash of the bytes it will hold. It is left out when it still has exactly those bytes, or when it is gone. The name pattern alone excuses nothing. A half-written file does not match and counts, so the guard fails closed. [128/2~S3-The-checkout-guard#6]
 
@@ -461,12 +468,16 @@ There is no `rejected` value, because no event tells a refusal from "not yet ans
 | The receipt's `pointer_cuts` holds paths, numbers and kinds only; the preamble keeps its order when both lines apply (approved, not built) | COUN-73 | 099/8.5#9 |
 | Status names each seat's family (plan, then receipt) and model; the card has the per-seat block | COUN-49, COUN-51 | 123/14#2 |
 | A one-family Council and a one-family Panel each print the one-family line | COUN-52 | 123/14#3 |
-| A Council over `council_budget_tokens` escalates with the token sentence and decides nothing; status shows `spent` and `ceiling` | COUN-55, COUN-57 | 123/14#4 |
+| An unattended Council over `council_budget_tokens` escalates with the token sentence and decides nothing; status shows `spent` and `ceiling` | COUN-55, COUN-57 | 123/14#4 |
+| With the operator present, a Council at the ceiling pauses, shows the tokens used, and goes on after one step. An unattended one keeps the seats' answers in its record, and finishing it later does not run those seats again (decided, not built) | COUN-55 | review:g3-d21 |
+| With no `council_budget_usd` set, no money ceiling is checked (decided, not built) | COUN-56 | review:g3-c32 |
 | A timed-out seat's abstention names family and endpoint; a long error is cut at 300 characters with the pointer; the whole error is in the log | COUN-53, COUN-54 | 123/14#5 |
 | `tier`, `author_family` and `require_families` reach the Council; an unmeetable `require_families` is refused before any event is written | COUN-7, COUN-8 | 123/14#6 |
 | `delphi council watch --once` prints header, tail and state; on a live log it exits 0 when the Council ends; a marker in seat text never appears | COUN-58, COUN-59, COUN-60 | 123/14#7 |
-| An escalated host Council raises one `council` decision with the ruling's options; a relayed choice resolves it for a Delphi-orchestrated Council and leaves it open after a same-family Panel | COUN-62, COUN-64 | 123/14#8, 123/15#6, 123/15#7 |
+| An escalated host Council raises one `council` decision with the ruling's options; a relayed choice resolves it for a Delphi-orchestrated Council. After a same-family Panel it also resolves it, is recorded as reported by the host and one family, and can be reopened (decided, not built) | COUN-62, COUN-64 | 123/14#8, 123/15#6, 123/15#7, review:g3-d20 |
 | A matching earlier record appears in Round 2 and the synthesis, never in Round 1, and is listed in the record | COUN-65, COUN-66, COUN-67 | 123/14#9 |
+| A Round 1 seat's knowledge base search, file search and memory search return no Council record; the same searches by another agent do; a ruling named in the question can be read (decided, not built) | COUN-18, COUN-69 | review:g3-d18 |
+| A lower tier that the operator asked for runs, and the record says the ruling was run on smaller models; without that request no seat is planned below its default (decided, not built) | COUN-4, COUN-7 | review:g3-d19 |
 | A seat answer with `$HOME/x`, `file://$HOME/x` and `$HOME` is written `~/x`, `~/x` and `~`; `/Users/alice2` is unchanged for home `/Users/alice` | COUN-96 | 123/18.3#2 |
 | The same holds for an agenda, and a fixture token in it is masked | COUN-96 | 123/18.3#3 |
 | `council.*` event payloads carry the redacted text, Round 2 included | COUN-96 | 123/18.3#4 |
@@ -478,7 +489,7 @@ There is no `rejected` value, because no event tells a refusal from "not yet ans
 | With `DELPHI_LOG` unset, a failed run writes one `harness_failed` with the stderr tail; a spent quota is `warn` and absent at `error` | COUN-91 | 128/5#6 |
 | `harness.no_answer` carries the counts and no text | COUN-89 | 128/5#7 |
 | A run during which Delphi's writer wrote a topic is kept, with `own_writes_count = 2` | COUN-93, COUN-95 | 128/5#8 |
-| For a run the guard judges, a file the ledger does not hold, or one edited after Delphi wrote it, discards it; the same run with a ledger write is kept | COUN-93 | 128/5#9, 128/5#10 |
+| For a run the guard judges, a file the ledger does not hold, or one edited after Delphi wrote it, counts as a change; the same run with a ledger write does not | COUN-93 | 128/5#9, 128/5#10 |
 | The ledger obeys its hash match, age bound and size bound | COUN-92 | 128/6#5 |
 | `prompt_bytes` equals the bytes written to the CLI, on the event and the receipt, Claude included | COUN-76 | 131/9#2 |
 | Under budget the prompt is byte-identical; each CLI carrier defaults to 150,000 and `api` to none; one carrier's key changes only that carrier | COUN-75, COUN-77 | 131/9#3 |
@@ -489,11 +500,12 @@ There is no `rejected` value, because no event tells a refusal from "not yet ans
 | The pinned list of section tags includes `task`, and exactly one `<contract` appears | COUN-80 | 131/9#7 |
 | A decline, each form of cut complaint and an empty answer are `heard: false` with the right `why`; a normal stance is `heard: true` | COUN-41, COUN-45 | 131/9#8 |
 | The matcher does not tag a long answer about truncation or a code-heavy answer | COUN-45 | 131/10#6 |
-| Two of three seats not heard escalates and names them; two heard deliberate | COUN-42 | 131/9#9 |
-| A second family's unreadable Round 2 gives `require_families_met = false` and `heard: false`, and its tokens still count; a readable one gives true | COUN-43 | 131/9#10 |
+| Two of three seats not heard gives `not_decided` and names them, with no decision raised; two heard deliberate | COUN-42 | 131/9#9, review:g3-c29 |
+| A `P1` alone does not escalate and appears in the Minority Report. An unreadable Round 2 escalates for the red-team only. A red-team that does not concur and lists no `P0` or `P1` escalates | COUN-31 | review:g3-c30, review:g3-c31 |
+| A second family that was heard only in Round 1 counts, gives `require_families_met = true` and is labelled "round 1 only"; one not heard in Round 1 gives false and `heard: false`, and its tokens still count (decided, not built) | COUN-43 | 131/9#10, review:g3-c33 |
 | `ask_family` returns `unanswered` for a cut complaint and carries `context_cut` for a cut prompt | COUN-48, COUN-79 | 131/9#11 |
 | A cut complaint is retried once at half the budget; a second one abstains; the failure line carries counts and no text | COUN-88, COUN-90 | 131/9#12 |
 | A Round 1 seat's `tools_offered` is exactly the reading set; a call to another tool is denied; a span outside a Council is unchanged | COUN-84 | 131/9#13 |
 | Round 2 seats stay toolless and the ledger tests still pass alongside the reading-only offer | COUN-84, COUN-85, COUN-93 | 131/9#14 |
-| With a fake CLI that cuts at a known size, the probe records that size within one step, `doctor` prints the budget and its source, and another version's record is ignored (approved, not built) | COUN-81 | 131/9#15 |
+| With a fake CLI that cuts at a known size, the probe records that size within one step, `doctor` prints the budget and its source, and another version's record is ignored | COUN-81 | 131/9#15 |
 | Scorecard: a test Council's cost equals the sum of its usage rows and is not zero; `council.verdict` is byte-identical before and after the answer; each choice gives its value and no answer gives none; the report never reaches a seat; the `/retro` footer matches a manual count (draft, not approved) | COUN-99 to COUN-103 | 078/6#2 |

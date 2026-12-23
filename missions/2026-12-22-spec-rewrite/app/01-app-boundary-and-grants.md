@@ -22,9 +22,9 @@ What the app may do depends on what it can prove:
 - **With a paired key** it attaches to the **app socket**. **Pairing** is the act by which the operator, at a terminal, has the daemon record the app's public key. The app then proves that key on every connection.
 - A **grant** is a named list of methods that a key may call. A key starts with few grants, and the operator adds others one at a time.
 
-This chapter covers the app's boundary, how it is built, pairing, the proof, the grants `read`, `request` and `update`, the consent action and the key store. Answering cards and starting work are in "Driving work from the app". Later actions are in "The app's other actions and hardening". Settings are in "Settings and ratification in the app". The current screen design is in "Screens".
+This chapter covers the app's boundary, how it is built, pairing, the proof, the grants `read`, `request` and `update`, the one permission the app may give itself, and the key store. Answering cards and starting work are in "Driving work from the app". Later actions are in "The app's other actions and hardening". Settings are in "Settings and ratification in the app". The current screen design is in "Screens".
 
-Everything here is approved. Sections 11, 12 and 13 are marked `(approved, not built)`.
+A rule or a section that the software does not follow yet says so in brackets, such as `(approved, not built)` or `(decided, not built)`.
 
 ## 1. What the app is, and its boundary
 
@@ -48,7 +48,7 @@ The app attaches to two sockets at most, listens on none, and runs nothing that 
   - The page's content policy allows no remote resource, and the window loads nothing from the network.
   - A picture beside a workspace document is asked of the daemon, which decodes it and sends pixels. A picture on the web is named, and opens outside the app.
   - A document's front matter is shown as its facts and tags.
-- **APPB-8. Files the app writes.** The app writes no file under a project. Under the Delphi home it writes its key in `<home>/app/` (APPB-38) and, once built, its consent credential there (APPB-107). A file that another chapter gives the app is defined there. The window's own preferences, such as its theme and which sections are folded, are kept in the window's local storage. [111/2#5, 120/12#4, 120/15#4]
+- **APPB-8. Files the app writes.** The app writes no file under a project. Under the Delphi home it writes only in `<home>/app/`: its key (APPB-38), the operator's marks on pages, and exported pages. It also keeps its cache in the app data folder ("Driving work from the app"). A file that another chapter gives the app, such as a mission export, is defined there. The window's own preferences, such as its theme and which sections are folded, are kept in the window's local storage. [111/2#5, 120/12#4, review:g7-f05]
 - **APPB-9. Three things outside its window.** Each is started by a click. [111/2#7, 111/2#8, 111/2#9, 111/2#10]
 
   | Action | Limits |
@@ -59,13 +59,13 @@ The app attaches to two sockets at most, listens on none, and runs nothing that 
 
   A deck is HTML and belongs in the browser, as do pictures and recordings. An opened page runs in the browser, not in the app.
 - **APPB-10. Processes the app starts.** The app starts `delphi daemon where`, whose output it reads as data, and the system opener (`/usr/bin/open -R`, and `open` or `xdg-open`) for the three clicks above, each on a target the bridge has checked. Starting a daemon from the app is in "Driving work from the app". Nothing that the daemon, an agent or a document sent is ever run. Each process start is listed in `crates/delphi/tests/spawn_sites.toml`, whose test scans the app. [111/2#10, 111/7#4]
-- **APPB-11. What is not a candidate for a grant.** Merging, releasing and editing governed files are not on the list of possible grants. Merges stay as "Merging to main" says. [111/7#5, 120/5#10]
+- **APPB-11. What no grant covers.** Merging, releasing, files under `specs/`, pairing, permissions and gate-path merges stay out of every grant. The one permission the app may give itself is in section 12. A key that holds `ratify` may change settings and governed files, as "Settings and ratification in the app" says. Merges stay as "Merging to main" says. [111/7#5, 120/5#10, review:g7-c01]
 
 ## 2. How the app is put together
 
 The bridge does the talking and holds the fixed list of calls. The window only draws.
 
-- **APPB-12. Where it lives.** The app is in `app/`, outside the Cargo workspace. `app/src` is the window (TypeScript and React), and `app/src-tauri` is the bridge (Rust). The app has its own lock files. The workspace's dependency policy and CI do not cover it until a later spec brings it into a release. [111/3.1#2]
+- **APPB-12. Where it lives.** The app is in `app/`, outside the Cargo workspace. `app/src` is the window (TypeScript and React), and `app/src-tauri` is the bridge (Rust). The app has its own lock files. The app ships in releases, and its tests run on pull requests. Its native part gets the same check for licences and security advisories as the main workspace, daily and on every pull request (decided, not built; today the check covers only the main workspace). The reason: the app holds the operator's key and shows untrusted text, so a known flaw in it should be noticed. Existing findings are fixed, or waived with an end date, in the change that adds the check, so that other work is not blocked. [111/3.1#2, review:g7-d18]
 - **APPB-13. Finding the daemon.** The bridge runs `delphi daemon where`, which prints the socket paths, the roles with their colours, the avatar table and the name pool. [111/3.2#2, 111/3.2#3, 111/8#2]
   - It looks for `delphi` in `DELPHI_EXE`, then `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, because a window started from the Finder has no shell `PATH`.
   - It always names a workspace: `DELPHI_WORKSPACE`, else `default`. Without a named workspace the command resolves one from the folder it runs in, and fails outside a project.
@@ -73,7 +73,7 @@ The bridge does the talking and holds the fixed list of calls. The window only d
 - **APPB-14. Attaching to the narrator socket.** The bridge calls `auth.issue` with scope `narrator`, then `hello` with protocol major 1. It keeps two connections, one for calls and one for `events.subscribe`. It uses its own small client of newline-delimited JSON-RPC. It does not depend on `delphi-core`, which would bring SQLite and an async runtime into a program that needs neither. [111/2#2, 111/3.2#4]
 - **APPB-15. A fixed list of calls.** The window's code cannot name a method. It calls the bridge's commands, and each command stands for one listed method. On the narrator socket the list is a subset of the daemon's narrator allowlist: `session.ping`, `events.subscribe`, `session.snapshot`, `observe.state`, `observe.snapshot`, `kb.search`, `kb.get`, `usage.get` and `approval.list`. Through `kb.get` the bridge asks for six reads only: `/v1/search`, `/v1/documents`, `/v1/doc`, `/v1/image`, `/v1/kinds` and `/v1/collections`. Methods on the app socket are bounded by the grants in section 7. [111/2#3]
 - **APPB-16. Passing things on.** The bridge forwards the daemon's notifications (`event`, `delta.frame`, `resync_required`) to the window, coalesced. [111/3.2#5]
-- **APPB-17. Not connected.** The bridge does not start a daemon by attaching: that would attach as the console, which needs a terminal. With no daemon, the window says so and says how to start one. The bridge keeps retrying, and attaches again when the daemon restarts. A refusal from the daemon reaches the window as an error, not as a crash. [111/3.2#6, 111/6#15]
+- **APPB-17. Not connected.** The bridge does not start a daemon by attaching: that would attach as the console, which needs a terminal. With no daemon, the window says so. The app starts a daemon when the operator clicks Start ("Driving work from the app"). The bridge keeps retrying, and attaches again when the daemon restarts. A refusal from the daemon reaches the window as an error, not as a crash. [111/3.2#6, 111/6#15, review:g7-f03]
 - **APPB-18. How the window stays current.** The window keeps no folded state of its own. It asks for `observe.state` at start and after a reconnect, and again at most every 300 ms after an event. The activity stream is `observe.snapshot` (the newest events of the kinds the daemon folds) plus what arrives live. [111/3.3#2, 111/9#3, 111/9#4]
   - `delta.frame` carries live text only. The bridge forwards it and the window does not draw it yet.
   - Tool calls reach the stream only while the window is attached, because the daemon's snapshot leaves them out. An earlier tool call is not shown after a restart.
@@ -130,7 +130,12 @@ The operator runs `delphi app` at a terminal. Starting the app that way is the v
 - **APPB-38. The key.** On first run the app makes an Ed25519 key pair. The private key is kept in `<home>/app/key.json`, readable and writable only by the operator (mode 0600, in a directory of mode 0700), on every system, while the app is not signed with a stable identity. The key never leaves the machine and the daemon never sees it. [120/2#5, 120/12#4]
 - **APPB-39. Why a file and not the keychain.** macOS ties a keychain item to the code signature of the build that wrote it. An unsigned or ad-hoc-signed app has a new identity at every build. After each update it could not read its own key until the operator allowed it in a system dialog or paired again. A dialog that comes with every update teaches the operator to allow without reading. When the app is signed with a stable identity, a later amendment makes the keychain the store on macOS again, moves an existing key into it and deletes the file. [120/12#3, 120/12#6]
 - **APPB-40. A key left in the keychain by an older build.** It is read once, written to the file and removed from the keychain. When it cannot be read (the system's dialog was refused), the app falls back to read-only, and `delphi app` pairs it again. [120/12#7]
-- **APPB-41. What the daemon records.** The app connects to the app socket and sends `app.pair {ticket, public_key, app_version}`. The daemon checks the ticket and then discards it. It records the public key in `operator/app-keys.json`, a protected path that no agent can write, with the time, a short name that the terminal printed, and the grants `read` and `request`. The terminal prints the key's short name and its grants. "Driving work from the app" says when pairing at a terminal gives more. [120/2#6, 120/2#7]
+- **APPB-41. What the daemon records.** The app connects to the app socket and sends `app.pair {ticket, public_key, app_version}`. The daemon checks the ticket and then discards it. It records the public key in `operator/app-keys.json`, a protected path that no agent can write, with the time, a short name that the terminal printed, and the grants. The terminal prints the key's short name and its grants. This is the **terminal pairing list**, and other chapters point here: [120/2#6, 120/2#7, review:g7-f04]
+
+  | Carrier sandbox | Grants given |
+  | :-- | :-- |
+  | on: unattended seats cannot reach the key | `read`, `request`, `answer`, `control` and `review`; `private` is offered with a question whose default is yes |
+  | off | `read` and `request` |
 - **APPB-42. Later starts need no ticket.** From a terminal or from the Finder, the key is enough. An app with no paired key attaches on the narrator socket and reads. [120/2#8]
 - **APPB-43. Listing and expiry.** `delphi app list` shows the keys with their grants and last use. A key unused for 180 days is removed. [120/2#9]
 
@@ -138,12 +143,12 @@ The operator runs `delphi app` at a terminal. Starting the app that way is the v
 
 An app that was opened on its own shows a short code. The operator types that code at a terminal.
 
-- **APPB-44. The request.** An app with no key sends `app.pair_request {public_key, app_version}` on the app socket. It is one of three methods that an unauthenticated connection may call, with `app.pair` and `app.hello`. The daemon keeps the request pending and answers `{code, expires_in}`. The code is 7 characters in the style `K7Q-4M2`, from an alphabet with no look-alikes. It comes from the daemon's random source and is bound to this public key and this connection's instance. [120/13.1#2]
+- **APPB-44. The request.** An app with no key sends `app.pair_request {public_key, app_version}` on the app socket. It is one of three methods that an unauthenticated connection may call, with `app.pair` and `app.hello`. The daemon keeps the request pending and answers `{code, expires_in}`. The code is six characters, shown with a dash as in `K7Q-4M2`, from an alphabet with no look-alikes. It comes from the daemon's random source and is bound to this public key and this connection's instance. [120/13.1#2, review:g7-f07]
 - **APPB-45. What the app shows.** The code, with the words "Waiting for you to approve this at your terminal". The app cannot approve, widen or skip. [120/13.1#3]
 - **APPB-46. Approving.** `delphi app approve` lists the pending requests (the key's fingerprint, the app's version, how long ago) and asks the operator to type the code shown in the app's window. A matching code records the key. Pressing Enter alone approves nothing, so a local process that files a request and waits for an Enter is not approved. The command refuses with no terminal and inside an agent seat. The daemon makes its own check, `at_terminal(peer.pid)`, the one `auth.pair_ticket` uses. No agent can approve. [120/13.1#4]
 - **APPB-47. No card for pairing.** A card needs a task and a span, and a pairing request has neither. A card is also answered by a click and not by typing the code, which would give up the point of the code. So the terminal command is the approval. [120/13.1#4]
-- **APPB-48. Limits.** At most 3 requests are pending, each good for 2 minutes and one approval. At most 6 are made in an hour. Past a limit the request is refused with the limit named, and an `app.refused` event is written. A second request from the same public key replaces its first. A wrong code is a refusal, and 3 wrong codes against one request cancel it. [120/13.1#5]
-- **APPB-49. Grants.** A key approved by code holds `read` only. `delphi app approve --grant request`, typed at the same prompt, or a later `delphi app grant <name> request` gives `request`. [120/13.1#6]
+- **APPB-48. Limits.** At most 3 requests are pending, each good for 2 minutes and one approval. There is no hourly limit, because any local program could use it up and keep the operator waiting (decided, not built; today at most 6 are made in an hour). Past a limit the request is refused with the limit named, and an `app.refused` event is written. The app says which limit it was and when it clears (decided, not built). A second request from the same public key replaces its first. A wrong code is a refusal, and 3 wrong codes against one request cancel it. [120/13.1#5, review:g7-d06]
+- **APPB-49. Grants.** Approving a code at the terminal offers the same grants as pairing from the terminal: the list in APPB-41, with the `private` question and its default of yes where the carrier sandbox is on, and `read` and `request` where it is off. The terminal lists what the key will get before the operator accepts. (decided, not built; today a code gives `read`, and `request` with `delphi app approve --grant request`.) The operator still approves the exact code at a terminal, and the wide set is offered only where unattended agents cannot reach the key. What this gives up: approving a wrong code by mistake gives away more. [120/13.1#6, review:g7-d04]
 - **APPB-50. After approval.** `app.pair_requested` and `app.pair_approved` are recorded, and `delphi app log` prints them with the key's name. The key is then proved like any other. The path changes only how a key comes to be recorded. [120/13.1#7, 120/13.1#8]
 
 ## 6. Every connection proves the key
@@ -156,7 +161,7 @@ A signature over a fresh challenge opens a session. There is nothing to store or
 - **APPB-54. A refusal.** A bad signature, an unknown key or a revoked key closes the connection and writes an `app.refused` event. [120/3#5]
 - **APPB-55. No lockout.** The daemon always sends the challenge, and a valid key's signature is never refused for the failures of others. A refusal costs the caller, not the listener. [120/3#5]
   - After a connection's first failure the daemon waits before it answers the next from the same peer. The wait doubles, to a cap of five seconds.
-  - The daemon limits the unproven connections that one peer may hold at once, and those that the whole socket may hold.
+  - The daemon limits the unproven connections held at once: 8 for the whole socket and 3 for one peer. At most 16 connections wait out a refusal. [review:g7-f11]
   - The cost is kept per peer (the process id where the platform gives it, else the user id), per key name claimed in the hello, and for the socket as a whole. A process running as the operator can start new processes and so change its process id. The per-peer cost stops accidents and noise. The global ceiling and the per-name cost stop the rest from locking a valid key out.
   - The reason: the proof is an Ed25519 signature and the ticket is single use, so guessing is not the threat. A lockout let any process of the operator's keep the app out with 5 knocks a minute. A hostile process running as the operator can always interrupt its own daemon. The goal is that no cheap or accidental process can.
 - **APPB-56. The refusal log.** After the first twenty `app.refused` events in a minute, each further one adds to a count that is written once a minute. [120/3#5]
@@ -168,15 +173,15 @@ A key may call what its grants list, and nothing else.
 
 - **APPB-58. One table and one gate file.** The lists live in one table in code and in `crates/delphi/tests/app_grants.toml`, which is in `merge-gates.toml`. A pull request that changes that file cannot be merged on a chat quote and needs the operator at a terminal. A test fails when the app socket can reach a method that the file does not list under a grant. [120/4#2]
 - **APPB-59. How a new grant comes to exist.** An approved spec or amendment names it and lists its methods, the gate file lists them, and tests cover them. [120/5#2]
-- **APPB-60. No key gains a grant by an upgrade** of the app or the daemon. The operator gives it at a terminal with `delphi app grant <name> <grant>`, and takes it away with `delphi app grant <name> --remove <grant>`. [120/5#3]
+- **APPB-60. No key gains a grant by an upgrade** of the app or the daemon. The operator gives it at a terminal with `delphi app grant <name> <grant>`, and takes it away with `delphi app grant <name> --remove <grant>`. The one exception is in section 12. [120/5#3, review:g7-d03]
 - **APPB-61. `read`.** Everything the narrator scope reads, plus the read methods of the encyclopedia. Nothing in it writes. Other chapters add reads to it, and the gate file is the full list. [120/4.1#2]
-- **APPB-62. Other grants.** This chapter defines `read`, `request` and `update`. `jobs`, `answer`, `control`, `private`, `review` and `ratify` are listed in the gate file and defined by the neighbouring app chapters. Some grants were foreseen here, and naming one approves nothing. Those entries carry these limits: [120/5#4, 120/5#5, 120/5#6, 120/5#7, 120/5#8, 120/5#9]
+- **APPB-62. Other grants.** This chapter defines `read`, `request` and `update`, and section 12 covers `pin`. `jobs`, `answer`, `control`, `private`, `review` and `ratify` are listed in the gate file and defined by the neighbouring app chapters. Some grants were foreseen here, and naming one approves nothing. Those entries carry these limits: [120/5#4, 120/5#5, 120/5#6, 120/5#7, 120/5#8, 120/5#9]
 
   | Grant | Would allow | Limit |
   | :-- | :-- | :-- |
   | `curate` | pin a topic for everyone, start a topic, reading lists, mark a page read for agents to see | touches only library and topic files |
   | `review` | keep or drop a provisional note, mark an item wrong, confirm a claim | writes memory that the operator alone may write, so it needs its own red-team pass |
-  | `settings` | change config keys from a fixed list | never keys that widen an agent's authority |
+  | `settings` | change settings | what may change, and how a widening change is confirmed, is in "Settings and ratification in the app" |
   | `answer` | answer an approval card | the widest; to be the last considered, because it amends the rule that Red actions are answered at a terminal |
 
 ## 8. The `request` grant
@@ -194,8 +199,8 @@ A key may call what its grants list, and nothing else.
 
   `app.research_cancel`, also under this grant, is in "The app's other actions and hardening".
 - **APPB-64. Ids and typed text only.** The app sends identifiers and what the operator typed into a field. It never sends text taken from a page, a source or an agent. The daemon looks up what an id refers to. So nothing a document says can become a request. A parameter that the table does not list is refused. [120/4.2#8, 120/4.2#9, 120/7#8]
-- **APPB-65. The daemon's rules still apply.** A request runs as the operator's, under the same budgets, limits and trusted-list rules as the same command at a terminal. Anything in it that would raise a card raises it where cards are raised. The app shows that something waits. No `request` method answers a card; the `answer` grant is in "Driving work from the app". [120/4.2#10, 120/12#5]
-- **APPB-66. Limits.** 30 requests an hour for each key, and 4 running at once. Past a limit the call is refused with the limit named. [120/4.2#11]
+- **APPB-65. The daemon's rules still apply.** A request runs as the operator's, under the same budgets, limits and trusted-list rules as the same command at a terminal. Anything in it that would raise a card raises it where cards are raised. The app shows that something waits. No `request` method answers a card. The `answer` grant does, through `app.approval_resolve` ("Driving work from the app"). [120/4.2#10, 120/12#5, review:g7-f02]
+- **APPB-66. Limits.** 30 requests an hour for each key, and 4 running at once. Past a limit the call is refused with the limit named. The app says which limit it was and when it clears (decided, not built). The hourly limit holds down what a stolen key can spend in tokens. [120/4.2#11, review:g7-d06]
 - **APPB-67. The record.** Each request writes an `app.request` event with the key's name, the method and the ids. `delphi app log` prints them. [120/4.2#12]
 - **APPB-68. Typed text.** It is the operator's and carries no taint. It is at most 2,000 characters, and is data to the scout, as a console prompt is. [120/4.2#13]
 - **APPB-69. What the window shows.** With a key that holds `request`, the four page actions are buttons. Without one they copy a command to the clipboard, and the app says how to pair (`delphi app`). The title row shows whether the window is read-only or paired, and the grants it holds. Each request shows its state from events the app already reads: queued, running, done, refused and why, or waiting on a card elsewhere. [120/6#2, 120/6#3, 120/6#4]
@@ -219,14 +224,14 @@ A key may call what its grants list, and nothing else.
 
 ## 10. The `update` grant
 
-`update` lets the app ask the daemon to install the latest stable release. It is off by default, and each update is approved at a terminal unless the operator has said otherwise.
+`update` lets the app ask the daemon to install the latest stable release. It is off by default. Once a key holds it, one click installs the update, and typing a code at a terminal for each update is an option (APPB-78).
 
 ### Asking and approving
 
-- **APPB-75. How it is given.** Never at pairing, and never through an upgrade. `delphi app grant <name> update` at a terminal gives it, and `--remove` takes it away. [120/13.2#2]
+- **APPB-75. How it is given.** Never at pairing, and never through an upgrade. `delphi app grant <name> update` at a terminal gives it, and `--remove` takes it away. When it is given, the terminal says that one click in the app will then install the newest stable release (decided, not built). [120/13.2#2, review:g7-d05]
 - **APPB-76. One method, no parameters.** `app.update_apply` takes nothing. The app cannot name a version, URL, channel or path, and a call with any parameter is refused. The daemon applies only what `delphi update` would apply on its own. [120/13.2#3, 120/13.3#6]
 - **APPB-77. The gate file.** `app_grants.toml` lists `update` with its one method, and the tests that hold the table cover it. [120/13.2#11]
-- **APPB-78. Approval by a typed code.** Without the standing `--auto`, a call becomes a **pending update request**. [120/13.2#6]
+- **APPB-78. The permission is enough; a typed code is an option.** When a key holds `update`, one click installs the newest stable release (decided, not built; today every call without the standing `--auto` needs the code). The reason: the operator approves at a terminal when giving the permission, the daemon picks the version, and changed agents and skills still wait for review. The operator may choose the typed code instead. A key that was given `update` while the code was required keeps the code until the operator agrees once, so that no such key gains power silently. Where the code applies, a call becomes a **pending update request**. [120/13.2#6, review:g7-d05]
   - One request waits at a time, and a second key's request is refused while it does. It is good for 10 minutes, and is then dropped and changes nothing.
   - It has a short code, made as a pairing code is. The code is returned only to the app connection that filed the request. The app shows it with "Waiting for you to approve this at your terminal: type this code".
   - `delphi app approve` lists what waits and asks the operator to type that code. Enter alone, or a wrong string, approves nothing. 3 wrong codes cancel the request. So a local program can cancel a request by guessing, which is a nuisance and no more.
@@ -234,12 +239,12 @@ A key may call what its grants list, and nothing else.
   - The proof is two things together: a client attached to a terminal, and a code that only the app's window shows.
   - There is no console card, for the reason in APPB-47.
 - **APPB-79. The two terminal methods.** `app.update_pending` lists the request with the key's name and the release that the daemon found, and never the code. `app.update_approve {code}` compares the code in constant time, and needs console scope and `at_terminal(peer.pid)`. [120/13.2#6]
-- **APPB-80. Standing authorization.** `delphi app grant <name> update --auto`, at a terminal, records that this key's update requests skip the approval. It covers nothing but `app.update_apply`. It is a visible record in the key store: `delphi app list` shows `update (auto)`, and an `app.granted` event names it. `--remove` or `delphi app revoke` ends it. [120/13.2#2, 120/13.2#7]
-- **APPB-81. Limits.** Only a version newer than the installed one, on the stable channel. There is no downgrade: `--rollback` and `--allow-downgrade` stay at a terminal. One apply an hour for each key. For any key, none until 10 minutes after a failed apply or an hour after an install, and none while one runs. [120/13.2#8]
+- **APPB-80. Standing authorization.** `delphi app grant <name> update --auto`, at a terminal, records that the update requests of a key that uses the typed code skip it. It covers nothing but `app.update_apply`. It is a visible record in the key store: `delphi app list` shows `update (auto)`, and an `app.granted` event names it. `--remove` or `delphi app revoke` ends it. [120/13.2#2, 120/13.2#7]
+- **APPB-81. Limits.** Only a version newer than the installed one, on the stable channel. There is no downgrade: `--rollback` and `--allow-downgrade` stay at a terminal. One update runs at a time. There is no wait after an update or after a failed one, so the operator can retry at once (decided, not built; today a key may apply once an hour, and no key may until 10 minutes after a failed apply or an hour after an install). The dropped waits only made the operator wait. [120/13.2#8, review:g7-d06]
 
 ### Applying
 
-- **APPB-82. The same checks as `delphi update`, no more.** They are the SHA-256 of the tarball against the release's `.sha256` asset, a run of the new program's `--version`, and the app rules in "Releases, install and update". Nothing checks the release's attestation (`gh attestation verify` is documented, not run). So an update from the app is exactly as authentic as one at a terminal, and a compromised release would reach the machine either way. [120/13.2#4]
+- **APPB-82. The same checks as `delphi update`, no more.** They are the SHA-256 of the tarball against the release's `.sha256` asset, a run of the new program's `--version`, and the app rules in "Releases, install and update". Today nothing checks the release's attestation (`gh attestation verify` is documented, not run); when `delphi update` checks who built the download, an update from the app does too (decided, not built) [review:g8-d04]. So an update from the app is exactly as authentic as one at a terminal, and a compromised release would reach the machine either way. [120/13.2#4]
 - **APPB-83. How the daemon applies it.** The daemon starts the program it is running as (`std::env::current_exe`) with: [120/13.2#5]
 
   ```
@@ -247,14 +252,14 @@ A key may call what its grants list, and nothing else.
   ```
 
   - The child is detached, with no terminal, no inherited descriptor above 2, a private temporary directory and a minimal environment. The daemon ends the child's whole process group when it is done or out of time.
-  - `<approved>` is the release that the daemon found and the operator approved, or that a standing `--auto` covered. The daemon makes it from what `update --check` printed, never from the app.
+  - `<approved>` is the release that the daemon found and the operator approved, or that the key's `update` permission covered. The daemon makes it from what `update --check` printed, never from the app.
   - An install of any other release is a failure, written as `app.update_refused` with the reason `installed_different_release`.
 - **APPB-84. `--review`.** The release's changes to the built-in agents and skills stay pending for `/ratify` instead of being ratified unseen. The operator reviews them in `delphi chat` afterwards. Until then agents keep running the ratified copies. [120/13.2#5]
 - **APPB-85. Which program may be started.** It must be the canonical path of the installed `delphi`, owned by the user. Every folder above it must be owned by the user or root and closed to group and other writers. [120/13.2#5]
-- **APPB-86. The process-start site.** It is listed in `crates/delphi/tests/spawn_sites.toml`, a gate file, with two clauses: apply, and the read-only check. Nothing else may start it. [120/13.2#5]
+- **APPB-86. The process-start site.** It is listed in `crates/delphi/tests/spawn_sites.toml`, which is not a gate path, with two clauses: apply, and the read-only check. Nothing else may start it. [120/13.2#5]
 - **APPB-87. No lock is shared** with a `delphi update` run at a terminal or with an install, and none is added: `delphi update` takes none, and replaces the file by renaming. What stands in its place is the daemon's own in-process flag, the limits of APPB-81, and `--only-newer`. With it, `delphi update --version` refuses a release that is not newer than the program installed at that moment (exit 3, nothing installed). So a program updated by hand after the daemon looked is never put back. The refusal is written as `app.update_refused` with the reason `not_newer`. [120/13.2#8]
 - **APPB-88. A daemon that stops during an apply** ends the child and its group first. A marker file beside the presence file (`<run>/<h>.update.lock`, holding the child's process id and start time, mode 0600) is written when the child starts and removed when it ends. A new daemon uses it to see an apply that outlived an earlier daemon, and starts none while that process is alive. [120/13.2#8]
-- **APPB-89. After an apply.** The daemon does not restart itself, so running daemons stay on the old code. The daemon sets `restart_pending`, which its presence file and its `app.update_state` events carry. The start screen shows it as "restart when idle", with a copy button for `delphi daemon restart`. The running app keeps running, and its next start uses the new build. [120/13.2#9]
+- **APPB-89. After an apply.** The daemon does not restart itself, so running daemons stay on the old code. The daemon sets `restart_pending`, which its presence file and its `app.update_state` events carry. Once section 11 is built, the flag is true exactly when the installed program differs from the running one (APPB-101). The start screen shows it as "restart when idle", with a copy button for `delphi daemon restart`. The running app keeps running, and its next start uses the new build. [120/13.2#9, review:g7-c15]
 - **APPB-90. The record.** Every request writes an `app.request` event (key name, method) and the outcome: `app.updated` with the versions, or `app.update_refused` with the reason. `delphi app log` prints them. [120/13.2#10]
 
 ### Knowing that a release exists
@@ -310,7 +315,7 @@ This section is the contract between the daemon's update caller (`crates/delphi-
 
 ### The approved digests
 
-- **APPB-104. What an approval records.** An approval is of a version, for the platform this app runs on. At approval the app reads the release's signature-verified checksum file and records, for that platform, every digest it lists: `archive_sha256` (the release archive) and, when listed, `exe_sha256` (the extracted executable). The caller never takes a digest from the updater's output. It passes what it recorded in the child's environment, as `DELPHI_EXPECT_ARCHIVE_SHA256` and `DELPHI_EXPECT_EXE_SHA256`. [120/14#29, 120/14#30, 120/14#31, 120/14#32, 120/14#33]
+- **APPB-104. What an approval records.** An approval is of a version, for the platform this app runs on. At approval, typed or given by the key's permission, the daemon reads the release's checksum file and records, for that platform, every digest it lists [review:g7-f01]: `archive_sha256` (the release archive) and, when listed, `exe_sha256` (the extracted executable). The caller never takes a digest from the updater's output. It passes what it recorded in the child's environment, as `DELPHI_EXPECT_ARCHIVE_SHA256` and `DELPHI_EXPECT_EXE_SHA256`. [120/14#29, 120/14#30, 120/14#31, 120/14#32, 120/14#33]
 - **APPB-105. What a supporting updater does.** [120/14#34, 120/14#35, 120/14#36, 120/14#37, 120/14#38, 120/14#3]
   - It hashes the archive before unpacking it. A mismatch exits 1, with nothing staged and nothing changed.
   - It hashes the staged executable in the verification step, before any backup or journal is written. A mismatch exits 1, with nothing changed.
@@ -321,122 +326,45 @@ This section is the contract between the daemon's update caller (`crates/delphi-
   - If an aggregate `digest_enforced` is kept, it is `enforced` only when every supplied digest is, `unverified` when any supplied digest is not, and `not_supplied` when none was supplied.
   - After the call the caller reads the installed file. With `exe_sha256`, `approved_verified` reports `identity`. A mismatch is reported as a wrong install that was not prevented, because an older updater cannot check. Without it, `approved_verified` reports `version`, from `--version`, and never claims more.
 
-## 12. The consent action (approved, not built)
+## 12. The one permission the app may give itself (decided, waits for the charter change)
 
-A consent action lets the operator give one named permission inside the app, with no terminal step. It is neither a request nor a grant. It exists because the daemon authenticates a key, not a click: a method that a key could call to widen itself would let any raw caller do the same. [120/15#3]
+The app may give its own key one permission inside the app, with no terminal step: to set a host session's project (the grant `pin`). The charter keeps permissions at a terminal, so this needs one narrow exception in GOVERNANCE.md. Until the operator ratifies it, `pin`, like every other grant, is given only at a terminal. [120/15#3, review:g7-d03]
 
-### What it is
-
-- **APPB-107. The consent credential.** The app has a second key pair for consent. The public half is recorded in the key's own entry in `operator/app-keys.v2.json`, with the key's `pin_epoch` and its used challenge nonces. The private half stays in `<home>/app/consent.json` (mode 0600, directory 0700) and is never sent. A key without a credential gets `consent_unavailable`. [120/15#4]
-- **APPB-108. When it is recorded.** Only at an act where the operator is present, and by no other path: [120/15#4]
-  - pairing with `delphi app`;
-  - `delphi app approve`, where the code typed covers both public keys;
-  - a second-factor verification of the kind GOVERNANCE §5.10 describes, typed in the app and bound to this key and this home.
-- **APPB-109. The methods.** `app.consent_begin` and `app.consent_commit` sit under no grant, in a "consent" list that the gate file names. Any key may call them on its own authenticated connection, and the same check applies to a `read`-only key and a `request` key. The daemon refuses unless the key has a registered credential and the signature verifies. [120/15#5]
-- **APPB-110. The challenge.** Random, 128 bits, single use, valid 60 seconds. It is bound to the home id, the key's fingerprint, the grant (`pin`), the action (`allow`), the daemon's boot id, the key's `pin_epoch` and the purpose (`pin` or `commit_spec`), and, for `commit_spec`, the binding id. The app signs its canonical encoding with the consent credential. [120/15#6]
-- **APPB-111. Two uses, and no others.** Each is its own purpose, bound to exactly what it names: the grant `pin` with the action `allow`, and the action `commit_spec`. What `pin` gives is in "Projects: identity, scaffold, moves and resolution". Another grant or action needs its own amendment. [120/15#77, 120/15#78, 120/15#79, 120/15#83]
-- **APPB-112. `commit_spec`.** It writes one operator authorization for one spec binding, and nothing else. It gives no grant and is single use. The authorization itself is in "What a role's worker may read and write". [120/15#79, 120/15#80, 120/15#81, 120/15#82]
-  - The signed challenge carries the binding id, the binding's sha256, its scope (repository, task, path, base commit, amendment number), the operator's correction choice (`none` or `same_scope`), the home id, the key's fingerprint, the daemon boot id and the purpose. Changing any of them invalidates the signature.
-  - The daemon writes the authorization only if the binding is still the latest for its scope at that moment, under the lock on the authorization store. Otherwise it returns `superseded` and writes nothing.
-  - It returns `consent_unavailable` while `SPEC_COMMIT_ENABLED` is false in the build, or while GOVERNANCE.md at the binding's base commit does not carry the §1.4 bound-commit exception. A user of the repository without that text gets no `commit_spec`.
-
-### Committing and withdrawing
-
-- **APPB-113. The commit is one transaction.** Under the home-wide lock (APPB-120) the daemon does these steps in order: [120/15#7, 120/15#13, 120/15#14, 120/15#15, 120/15#16, 120/15#17, 120/15#18, 120/15#19, 120/15#20, 120/15#21, 120/15#22]
-  1. Re-read the key store.
-  2. Check that the key is live.
-  3. Check that the key's `pin_epoch` equals the challenge's.
-  4. Check that the digest of the key's entry (its grants, fingerprint and consent record) equals the digest bound at `app.consent_begin`.
-  5. Mark the challenge nonce used, in the same write.
-  6. Apply the grant.
-  7. Add `app.consent` and `app.granted` to `pending_audit` in the same replacement, with a transaction id. They are published after the commit, never before it.
-  8. Commit as one atomic replacement. Success is returned only after the rename and the directory fsync.
-
-  A failure in steps 2 to 4 returns `consent_invalid` (revoked, or a stale epoch) or `consent_stale` (the entry changed), and nothing is written.
-- **APPB-114. Taking it away.** `delphi app grant <name> --remove pin`, `delphi app revoke <name>` and the app's `app.pin_remove` each raise the key's `pin_epoch` and delete its pending challenges. A challenge or signature from an older epoch fails with `consent_invalid`. So a pending Allow cannot restore a removed grant. [120/15#84]
-
-### A key that has no credential yet
-
-- **APPB-115. Enrolling in the app.** `app.consent_enroll_begin` and `app.consent_enroll_commit` sit in the consent list, under no grant. The app generates the consent key pair and sends the public half. The operator types the home's second-factor code in the app, and the daemon itself verifies it. The app never decides it. The challenge is bound to the key's fingerprint, the home id, the new public key, the daemon boot id and the key's `pin_epoch`. It is single use and valid 60 seconds. One dialog may combine enrollment and the Allow, with one code entry for the enrollment and the Allow signed afterwards with the new credential. [120/15#69, 120/15#70, 120/15#71, 120/15#72, 120/15#75, 120/15#76]
-- **APPB-116. Attempt limits.** Five wrong codes for a home in ten minutes, then a lock-out that doubles with each repeat. Every attempt is audited with the key name and the outcome, never the code. [120/15#73]
-- **APPB-117. No silent replacement.** A key that already has a credential gets `consent_exists`. Replacing it needs the operator at a terminal (`delphi app approve` for that key). That is an equal alternative to enrolling in the app. [120/15#74]
-
-### When it is available, and what it is worth
-
-- **APPB-118. Only when every daemon honours the lock.** Each daemon reports `lock_capability: 2` in its `app.hello` and `doctor` output. The daemon finds the home's other daemons with `workspaces::discover` (presence files, then sockets, then a `hello` with a 2-second timeout) and requires every one to report it. If any does not, `app.consent_begin`, `app.consent_commit` and enrollment return `consent_unavailable`. These count as not capable: a scan that was cut short, a socket with no presence file, and a probe that went unanswered. [120/15#23, 120/15#24, 120/15#25, 120/15#26, 120/15#27]
-- **APPB-119. How the operator learns of it.** `doctor` names the workspace or socket to restart. The app shows the terminal text for that key in place of the Allow, and the Allow returns by itself once the daemon is restarted. Consent is a confirmation, not a defence. It defeats a caller that holds the pairing key and the socket but not the consent credential. It does not defeat a process running as the operator that can read both files. [120/15#24, 120/15#28, 120/15#29, 120/15#85]
+- **APPB-107. One plain confirmation, with the existing key.** The app asks once, in plain words, and on a yes the permission is added to its own key. It uses the key it already has. There is no second signing key, no second-factor enrolment and no code. The reason: a second key would sit beside the first with the same file access, so it would add little defence. (decided, waits for the charter change) [review:g7-d03]
+- **APPB-109. The method.** It sits under no grant, in a "consent" list that the gate file names. A key calls it on its own authenticated connection. (decided, waits for the charter change) [120/15#5, review:g7-d03]
+- **APPB-111. One use, and no other.** The app may give itself `pin` and nothing else. What `pin` gives is in "Projects: identity, scaffold, moves and resolution". Another grant or action needs its own amendment. [120/15#77, 120/15#83, review:g7-d03]
+- **APPB-112. Approving a spec commit stays at the terminal.** The app has no act for it until that act gets its own design. [review:g7-d03]
+- **APPB-113. How it is written and logged.** The change goes through the one way to change the key store (APPB-120): the daemon reads the store again, checks that the key is still live, and adds the permission. It writes an `app.granted` event. (decided, waits for the charter change) [120/15#7, 120/15#13, 120/15#14, review:g7-d03]
+- **APPB-114. Taking it away.** `delphi app grant <name> --remove pin`, `delphi app revoke <name>` and the app's `app.pin_remove` each end it. [120/15#84, review:g7-d03]
+- **APPB-119. What it is worth.** It is a confirmation, not a defence: the daemon authenticates a key, not a click. What is given up: a caller that holds a stolen app key could give itself this one permission. [120/15#3, 120/15#85, review:g7-d03]
 
 ## 13. The key store (approved, not built)
 
-Today the store is `operator/app-keys.json`, and each daemon guards it with a lock of its own. This section moves it to `operator/app-keys.v2.json`, with one lock for the whole home. A key or grant that was revoked must never come back, whatever crashes or whichever older daemon writes late. [120/15#8]
+The store is `operator/app-keys.json`, and today each daemon guards it with a lock of its own. This section gives it one lock for the whole home. The file and its form stay: there is no second store and no migration. [120/15#8, review:g7-d03]
 
-### Writing
+- **APPB-120. One way to change it.** `KeyStore::transact` takes a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), re-reads the store, applies the change and saves. Every writer uses it: pair, approve, revoke, `delphi app grant` (including `--remove pin`), the prune of unused keys, the `last_used` write, `app.pin_remove` and the app's own permission (section 12). The reason: a writer that saves a stale copy could bring back a key that a revoke had just removed, with its grants. A daemon of an older build does not take this lock, so the rule holds only once every daemon of the home runs a build that has it. [120/15#8, 120/15#9, 120/15#10, 120/15#11, review:g7-d03, review:g7-f08]
+- **APPB-121. `last_used`** is written at most once every 60 seconds for each key, which keeps the lock off the proof path. Only the 180-day expiry (APPB-43) uses it. [120/15#12, review:g7-f10]
+- **APPB-122. A commit is one atomic replacement.** `transact` writes a temp file, fsyncs it, renames it and fsyncs the folder. Success is returned only after that. The one file holds the keys and their grants, so readers never see a split snapshot. [120/15#65, 120/15#150]
+- **APPB-123. `save` is for tests only.** It is public only under `#[cfg(any(test, feature = "test-support"))]`, with the same folder fsync. A source-scan test fails if a non-test file mentions `.save(` on a key store. [120/15#68, 120/15#65, 120/15#136]
 
-- **APPB-120. One way to change it.** `KeyStore::transact` takes a home-wide file lock (`<home>/operator/app-keys.lock`, `flock`), re-reads the store, applies the change and saves. Every writer uses it: pair, approve, revoke, `delphi app grant` (including `--remove pin`), the prune of unused keys, the `last_used` write, `app.pin_remove`, consent enrollment, `app.consent_commit` and `delphi app keys-restore`. The reason: a writer that saves a stale copy could bring back a key that a revoke had just removed, with its grants. [120/15#8, 120/15#9, 120/15#10, 120/15#11]
-- **APPB-121. `last_used`** is written at most once every 60 seconds for each key, which keeps the lock off the proof path. The field is informational, and no behaviour is meant to depend on it. [120/15#12]
-- **APPB-122. A commit is one atomic replacement.** `transact` writes a temp file, fsyncs it, renames it and fsyncs the folder. Success is returned only after that. The cutover does the same after each of its renames and after its `mkdir`. The one file holds the keys, grants, consent credentials, epochs, used nonces and pending audit entries, so readers never see a split snapshot. [120/15#65, 120/15#150]
-- **APPB-123. `save` is for tests only.** It is public only under `#[cfg(any(test, feature = "test-support"))]`, and writes the v2 store with the same folder fsync. A source-scan test fails if a non-test file mentions `.save(` on a key store. [120/15#68, 120/15#65, 120/15#136]
-- **APPB-124. Readers move too.** Every reader of the old file, in the server, `app_requests.rs`, `app_update.rs` and `doctor.rs`, reads the v2 file or uses `transact`. The `--auto` record lives in the key store. [120/15#136]
 
-### Moving from the old file
 
-- **APPB-125. When it happens.** Once, by one daemon under the home lock, when every daemon found is capable (APPB-118). The check runs again under the lock immediately before. While a legacy daemon is running, nothing changes and consent stays off. [120/15#28, 120/15#31, 120/15#64]
-- **APPB-126. The fence.** The retired path `operator/app-keys.json` becomes an empty directory (mode 0500). An older build cannot load keys from a directory and cannot rename a file over one (`EISDIR`). So it serves no key and loses none, because the keys live in the v2 file. A scan alone only observes; the fence has to be one that an older writer cannot write past. [120/15#30, 120/15#32, 120/15#145]
-- **APPB-127. The cutover.** In this order, under the lock: [120/15#32, 120/15#33, 120/15#34, 120/15#35, 120/15#42, 120/15#43]
-  1. Rename `app-keys.json` to `app-keys.json.retired`. These bytes are the final legacy state and hold every legacy write acknowledged before the rename.
-  2. Build `app-keys.v2.json` from the `.retired` bytes, with `cutover: "pending"`. Fsync it and the folder. It serves no authority yet.
-  3. `mkdir app-keys.json` (mode 0500), then fsync the folder. On `EEXIST`, a legacy save landed a file in the gap. Rename it to `app-keys.json.retired.N`, merge it by APPB-128, rewrite the pending v2 file and retry. After five attempts, leave v2 `pending`, serve no authority and have `doctor` name the case. A later retry picks up from there. The cutover stays pending for no other reason, and never to wait for an operator.
-  4. Rewrite v2 with `cutover: "done"` and fsync. Then remove the `.retired*` files and `app-keys.json.tmp`.
-
-  A `.tmp` left by a paused legacy save is never read as authority. If one is found after step 4, `doctor` reports "an old build wrote to the retired key path" and removes it.
-- **APPB-128. Merging a late file: revocation wins.** Start from A, the bytes retired in step 1. For each late file B, keep a key (by `public_key`) only if it is in both, and keep a key's grant (by name) only if it is in both. Neither file counts as newer authority, so the result can never restore a key or grant that either one lacks. An empty B, saved by a legacy revoke of the last key, empties the result. A key found only in a B is dropped, not imported. `doctor` names every key or grant the merge removed, with "a key paired during the cutover must be paired again" for a dropped key. [120/15#36, 120/15#37, 120/15#38, 120/15#39]
-- **APPB-129. What the merge costs.** An ambiguous late file costs capability, never safety: it can drop keys that were not revoked, and the operator pairs those again. It needs a legacy daemon that started after the check and a legacy write in a gap of milliseconds. Merging automatically instead of pausing for the operator, and dropping a key found only in B, are defaults that still wait for the operator's word, because they add friction in a rare case. [120/15#41, 120/11#15, 120/15#176, 120/15#180]
-- **APPB-130. Recovery recomputes.** Before marking the cutover `done`, and on every resume, the daemon rebuilds the result from A and every retained `.retired.N`, under the lock. The order does not matter, so a crash at any step ends in the same result. The `.retired*` files are deleted only after `done` is durable. [120/15#40]
-- **APPB-131. No authority before `done`.** No daemon serves an app authority check until `cutover` is `done`. A daemon that starts and finds `pending` finishes from step 3, under the lock, first. [120/15#44]
-- **APPB-132. An untested platform counts as not capable.** The fence test runs on macOS, and Linux needs its own run before the cutover is enabled there. [120/15#108]
-
-### Recording what happened
-
-- **APPB-133. Audit follows the commit.** Each `pending_audit` entry records `{event_id, txn, destination: {workspace, mission}, event}`, with one entry for each destination. The event gains `event_id` with `#[serde(default)]`, so older files still load. The publisher appends synchronously and returns its error, to the entry's destination and not the daemon's default mission. The entry is cleared only after the event and its id are durable. Live events use the same call, so no event is lost on an error. [120/15#66]
-- **APPB-134. No duplicates on replay.** Before the first append of an entry, the publisher durably records `replay_checkpoint: {segment, offset}`, the log's current end, in the entry. It then checks an id file, `<workspace>/local/missions/<id>/event-ids` (one id per line, append-only, created on first use with the mission folder's mode), and searches the log from the checkpoint to its end for the `event_id`. It appends the event, fsyncs, appends the id and fsyncs. The id file sits beside `events/`, not inside it, so nothing that lists `events/` sees it. [120/15#66]
-- **APPB-135. Each daemon publishes for its own workspace.** It does so at start, after each `transact` it commits, and when a retry timer fires. An entry for another workspace waits, untouched, until a daemon that serves it runs. No daemon calls another: there is no hand-off method and no credential for one. A `Locked` result is retried and never cleared. If the mission was deleted, the entry is cleared and `doctor` reports "audit event dropped: mission gone". A late entry is acceptable, because audit order is not an authority check. [120/15#66, 120/15#168]
-- **APPB-136. Recovery comes first.** After a start, a daemon finishes a pending cutover and publishes any `pending_audit`, under the home lock, before it serves any app authority check. With nothing pending, it writes nothing. [120/15#67]
-
-### Going back to an older build
-
-- **APPB-137. A downgrade disables app access, safely.** An older build trusts no key, because it cannot load the directory. The release note says so and names the way back, `delphi app keys-restore`. That command is for rollback only and is never needed going forward. [120/15#45]
-- **APPB-138. `delphi app keys-restore`** runs at a terminal only and is refused inside an agent seat, by the check that covers every form of `delphi app`. No daemon needs stopping, because daemons re-read keys on every call. It adds no further confirmation, because it exports only what v2 already authorizes and so never widens. It takes the home lock and does this: [120/15#46, 120/15#47, 120/15#48, 120/15#49, 120/15#50, 120/15#51, 120/15#162, 120/15#165]
-  1. Rewrite v2 with `authority: "exported"` and `export: {state: "pending", digest, file: "app-keys.json.export"}`, and fsync. From here every v2 daemon refuses all app authority. A revoke or grant in flight finishes before this step or is refused after it.
-  2. Publish `pending_audit`. Then export, from the current v2 and never from a retired file, the live keys and every grant by its plain name. An older build ignores names it does not know.
-  3. Write the export, as version 1, to `app-keys.json.export` and fsync it. Then `rmdir app-keys.json`, rename the export into place and fsync the folder. Record `export.state: "done"`.
-  4. Print "app access needs the previous build", and keep v2 as `authority: "exported"` with the export digest.
-- **APPB-139. Resuming it.** A v2 daemon that finds `pending` prints "run `delphi app keys-restore` to finish". Run again, the command decides by what is there: [120/15#51, 120/15#52, 120/15#53, 120/15#54, 120/15#55, 120/15#56, 120/15#57, 120/15#58]
-
-  | At `app-keys.json` | `app-keys.json.export` | Action |
-  | :-- | :-- | :-- |
-  | a directory | present | `rmdir`, rename, fsync, mark `done` |
-  | absent | present | rename, fsync, mark `done` |
-  | a regular file | gone | the export was already published: mark `done` without touching the file |
-  | a directory | gone | make the export again from v2 and resume; v2 is still authoritative, because `exported` blocks its authority and no legacy daemon could write |
-
-  A regular file is never overwritten, so a revoke made on the older build stays. Its keys are compared with the export digest for information only, and a difference is reported as "n changes since the export".
-- **APPB-140. What is exported.** For each key: `name`, `public_key`, `paired_at`, `last_used`, `app_version`, its grants by plain name, and `update_auto`. `update_auto` is copied as its own field. It is never inferred from the `update` grant, and never set when v2 has none. A key that lacks a required field is not exported, and the command names it. Consent credentials, epochs, nonces and `pending_audit` are not exported, and the command prints one line for each kind of loss. [120/15#48, 120/15#59, 120/15#60, 120/15#61, 120/15#62]
-- **APPB-141. Upgrading again.** The migration finds `exported`, renames the old v2 file to `app-keys.v2.json.exported` and never reads it as authority again. It builds a new v2 from the active legacy file, with `generation` incremented. Consent data is kept only for keys still present in that legacy file. [120/15#63]
 
 ## 14. What this protects against, and what it does not
 
 - **APPB-142. A document or a web page** can do nothing more than before. The app loads nothing from the network and draws stored text as data, and requests take only ids and typed text. [120/8#3]
 - **APPB-143. Another user on the machine** can do nothing: the socket's file permissions and the check of the peer's user id stop them. [120/8#4]
 - **APPB-144. Software running as the operator is not defended against.** It can read the key file and act with the key's grants, or drive the app's window. It can already type at the operator's terminal. The keychain, where it works, would stop it from reading the key, but that waits for a signed app. What still holds: a request asks and never approves, `delphi app revoke` removes a key at once, and an unused key is removed after 180 days. [120/1.1#5, 120/8#5, 120/12#5]
-- **APPB-145. What the terminal code proves.** It proves that the approving client has a controlling terminal and types a code that the daemon handed only to the app connection that filed the request. A process running as the operator that files a request is handed its own code. It can allocate a pseudo-terminal (`script` does) and approve its own request, or set `--auto`. That is not worse than the ticket path, but it does not satisfy "no path may approve its own action" against an agent that has a pseudo-terminal. This is why `update` is off by default. It should not be given, or given `--auto`, to a key on a machine where agents run shell commands as the operator. [120/8#8]
+- **APPB-145. What the terminal code proves.** It proves that the approving client has a controlling terminal and types a code that the daemon handed only to the app connection that filed the request. A process running as the operator that files a request is handed its own code. It can allocate a pseudo-terminal (`script` does) and approve its own request, or set `--auto`. That is not worse than the ticket path, but it does not satisfy "no path may approve its own action" against an agent that has a pseudo-terminal. This is why `update` is off by default. It should not be given to a key on a machine where agents run shell commands as the operator. [120/8#8, review:g7-d05]
 - **APPB-146. A stolen key** can do what its grants allow, and revocation is one command. [120/8#6, 120/13.2#12]
 
   | Grant | What a stolen key can do |
   | :-- | :-- |
   | `request` | The requests of section 8, within their limits: token spend on research and page rebuilds, and disputes on claims. No approvals, settings, file edits or merges. |
-  | `update` | Ask for the latest stable release once an hour, without the operator's approval only under `--auto`. That is churn and, if a release were compromised, a faster path to it. So the grant is off by default, and terminal approval is on by default. |
+  | `update` | Install the latest stable release, with no further approval unless the key uses the typed code. That is churn and, if a release were compromised, a faster path to it. So the grant is off by default. |
+  | any | Give itself the one permission of section 12, to set a host session's project (decided, waits for the charter change). |
 
-- **APPB-147. No agent can pair, grant or revoke.** All three are terminal commands, and `operator/app-keys.json` is a protected path. [120/8#7]
+- **APPB-147. No agent can pair, grant or revoke.** All three are terminal commands, and `operator/app-keys.json` is a protected path. The one permission that an app key may give itself is in section 12. [120/8#7, review:g7-d03]
 
 ## 15. The terminal narrator is retired
 
@@ -452,6 +380,10 @@ The app replaced the terminal's read-only narrator window.
   - The theme pack's `labels.narrator` and the config key `[tui] auto_spawn_narrator`, which are still read without error so that an existing theme or config loads. The key does nothing.
 - **APPB-150. What was lost.** A read-only view over ssh or in tmux. The console and `delphi status` remain there. The app needs a desktop. [111/10#15]
 
+## Open questions
+
+- Setting a host session's project: does it keep a permission of its own, which the app may give itself (section 12, review:g7-d03), or does it sit under the existing `request` permission, so that an app that can only read cannot do it (review:g4-d22)? Today neither is built.
+
 ## Acceptance checks
 
 ### Boundary, build and screens
@@ -459,6 +391,7 @@ The app replaced the terminal's read-only narrator window.
 | Check | Rules | Source |
 | :-- | :-- | :-- |
 | The dependency gate and type check pass. State-to-screen tests pass on the recorded fixture. | APPB-19, APPB-20 | [111/6#14] |
+| The licence and advisory check reads the lock file of the app's native part, daily and on a pull request, and fails on a finding with no waiver or an expired one (decided, not built). | APPB-12 | [review:g7-d18] |
 | A chip is drawn from the avatar table for every role in every activity: three face cells dark on the role's colour, with the brighter fill on a light window. An agent is always its chip, its name and its role. | APPB-22, APPB-23 | [111/6#14] |
 | A blind round shows no seat's words. | APPB-29 | [111/6#14] |
 | Markup in a reply or document is escaped, never read as HTML. | APPB-7 | [111/6#14, 111/8#5] |
@@ -470,7 +403,7 @@ The app replaced the terminal's read-only narrator window.
 
 | Check | Rules | Source |
 | :-- | :-- | :-- |
-| `delphi app` at a terminal starts the app, which pairs with no prompt. The store holds one key with `read` and `request`. | APPB-36, APPB-41 | [120/7#2] |
+| `delphi app` at a terminal starts the app, which pairs with no prompt. The store holds one key with the grants of APPB-41, tested with the carrier sandbox on and off. | APPB-36, APPB-41 | [120/7#2, review:g7-f04] |
 | With its input not a terminal, `delphi app` refuses and no ticket is issued. | APPB-36 | [120/7#3] |
 | A ticket used twice, or after 60 seconds, is refused. | APPB-37 | [120/7#4] |
 | A replayed signature, a signature by another key and a revoked key each close the connection and write `app.refused`. | APPB-53, APPB-54 | [120/7#5] |
@@ -486,17 +419,18 @@ The app replaced the terminal's read-only narrator window.
 | On a real machine: pair from a terminal, quit, start from the Finder, ask a follow-up, revoke. | APPB-36, APPB-42, APPB-63, APPB-70 | [120/9#5] |
 | An Enter at the terminal does not approve a waiting request; only the typed code does. | APPB-46 | [120/13.3#2] |
 | `delphi app approve` refuses with no terminal and inside an agent seat. The daemon refuses an approve from a client with no controlling terminal. | APPB-46 | [120/13.3#3] |
-| A fourth pending request, a seventh in an hour, a third wrong code and an expired request are each refused with the limit named and an `app.refused` event. | APPB-48 | [120/13.3#4] |
-| A key approved by code holds `read` only. `request` comes only from the prompt's flag or `delphi app grant`. | APPB-49 | [120/13.3#5] |
+| A fourth pending request, a third wrong code and an expired request are each refused with the limit named and an `app.refused` event. A seventh request in an hour is accepted (decided, not built). | APPB-48 | [120/13.3#4, review:g7-d06] |
+| The terminal lists the grants before it accepts a code. A key approved by code then holds the grants of APPB-41, with `private` only on a yes and only where the carrier sandbox is on. With the sandbox off it holds `read` and `request` (decided, not built). | APPB-49 | [120/13.3#5, review:g7-d04] |
 
 ### The `update` grant
 
 | Check | Rules | Source |
 | :-- | :-- | :-- |
 | `app.update_apply` is refused without `update`, and with any parameter. | APPB-76 | [120/13.3#6] |
-| Without `--auto`, the call creates a pending request that names the daemon's release. Enter, a typed version, a wrong code, a denial or an expiry changes nothing. Neither the console's list nor any event holds the code. | APPB-78, APPB-79 | [120/13.3#7] |
+| For a key that uses neither the typed code nor an older grant of `update`, one call installs the newest stable release with no code. An older key keeps the code until the operator agrees once (decided, not built). | APPB-78 | [review:g7-d05] |
+| Where the typed code applies, the call creates a pending request that names the daemon's release. Enter, a typed version, a wrong code, a denial or an expiry changes nothing. Neither the console's list nor any event holds the code. | APPB-78, APPB-79 | [120/13.3#7] |
 | The daemon's only process start for this is the clause in `spawn_sites.toml`, with nothing taken from the app. | APPB-83, APPB-86 | [120/13.3#8] |
-| A release no newer than the installed one, or a second call within the hour, is refused with the reason. | APPB-81 | [120/13.3#9] |
+| A release no newer than the installed one, or a call while an update runs, is refused with the reason. A call right after a failed update is accepted (decided, not built). | APPB-81 | [120/13.3#9, review:g7-d06] |
 | After an apply, `delphi app log` shows the request and the outcome, and the start screen shows that a restart is pending. | APPB-89, APPB-90 | [120/13.3#10] |
 
 ### Judging an update (approved, not built)
@@ -519,40 +453,21 @@ The app replaced the terminal's read-only narrator window.
 | Both digests supplied with only the archive line printed: archive `enforced`, exe `unverified`, aggregate `unverified`. Only the archive supplied, with its line: aggregate `enforced`. | APPB-106 | [120/14#74] |
 | A pending journal without the digests is resumed and printed as unchecked. One with the same digests is checked. | APPB-105 | [120/14#71, 120/14#72] |
 
-### Consent (approved, not built)
+### The app's own permission (decided, waits for the charter change)
 
 | Check | Rules | Source |
 | :-- | :-- | :-- |
-| Two daemons share a home; one removes the key or `pin` while the other commits a pending Allow, 200 interleavings. The grant is never present for a removed key, and the nonce is used at most once. | APPB-113, APPB-114 | [120/15#87] |
-| With a daemon that does not report `lock_capability` (an older build, a socket without a presence file, a cut scan, an unanswered probe), consent and enrollment return `consent_unavailable` and write nothing. After a restart on a capable build they succeed. | APPB-118 | [120/15#88, 120/15#99, 120/15#133] |
-| A key entry changed between begin and commit fails with `consent_stale`. | APPB-113 | [120/15#88] |
-| A correct code records one credential for exactly this key and home. | APPB-115 | [120/15#89, 120/15#90] |
-| A wrong code, and an expired, replayed or other key's challenge, are each refused. The sixth attempt in the window is locked out. | APPB-115, APPB-116 | [120/15#91, 120/15#92] |
-| A key with a credential gets `consent_exists`, and no path gives a second one without the terminal act. | APPB-117 | [120/15#93, 120/15#94] |
-| A `commit_spec` signature does not give `pin`, nor the reverse. A superseded or consumed binding is refused. A `request` key and a `read`-only key both fail the raw call. | APPB-109, APPB-111, APPB-112 | [120/15#95] |
-| Changing only the correction choice invalidates the signature. A binding superseded between begin and commit is refused `superseded`. With the build flag off, `commit_spec` is refused. | APPB-112 | [120/15#132] |
+| One yes in the app adds `pin` to the calling key and to no other key, and writes `app.granted`. | APPB-107, APPB-113 | [review:g7-d03] |
+| The method gives no grant but `pin`, and no method of the app approves a spec commit. | APPB-111, APPB-112 | [review:g7-d03] |
+| Two daemons with the lock share a home; one removes the key or `pin` while the other adds `pin`, 200 interleavings. The grant is never present for a removed key. | APPB-113, APPB-114, APPB-120 | [120/15#87] |
 
 ### The key store (approved, not built)
 
 | Check | Rules | Source |
 | :-- | :-- | :-- |
-| Each writer races a consent commit, 200 interleavings each, and a proof races a revoke. No stale save restores a removed key, grant or epoch. | APPB-120 | [120/15#96, 120/15#97] |
+| Each writer in the list of APPB-120 races a revoke, 200 interleavings each, and a proof races a revoke. No stale save restores a removed key or grant. | APPB-120 | [120/15#96, 120/15#97, review:g7-f08] |
 | `last_used` is not written twice within 60 seconds. | APPB-121 | [120/15#98] |
 | A source scan fails if a non-test file calls `.save(` on a key store. | APPB-123 | [120/15#99] |
-| A build from `main`, started after the migration, errors on load, trusts no key, and changes nothing in v2. | APPB-126, APPB-137 | [120/15#100] |
+
 | Crashes before the temp file, after it, after the rename and after the directory fsync each leave the whole old or whole new state. No success is reported before the rename and fsync. | APPB-122 | [120/15#101, 120/15#126] |
-| After a crash, the first call reads one consistent file, and pending audit is published exactly once. | APPB-134, APPB-136 | [120/15#102] |
-| A legacy save paused before its rename fails with `EISDIR` after the cutover, and a key revoked since is refused on both sockets. | APPB-126, APPB-127 | [120/15#103] |
-| A crash after cutover step 1, 2 or 3 is finished on restart. Nothing serves authority before `done`, and no acknowledged legacy revoke is lost. | APPB-127, APPB-130, APPB-131 | [120/15#104, 120/15#105, 120/15#106, 120/15#107] |
-| A legacy revoke acknowledged before the retirement, or landed between steps 1 and 3, is in the final v2. | APPB-127, APPB-128 | [120/15#109, 120/15#110] |
-| A stale late file restores no revoked key or grant: with a revoke in A, with an empty A, and with two late files in a row. | APPB-128 | [120/15#111, 120/15#112, 120/15#114, 120/15#117] |
-| A legacy revoke of the last key saves an empty late file and stays revoked, also across a crash before the result is saved. | APPB-128, APPB-130 | [120/15#113, 120/15#115] |
-| A key that a late file lacks, because it was paired later, is dropped and named. | APPB-128, APPB-129 | [120/15#116] |
-| A key revoked before, during or after a downgrade is absent after the re-upgrade. | APPB-138, APPB-141 | [120/15#118, 120/15#119, 120/15#120] |
-| A crash between `exported` and the rename, then a re-run, completes the export once. `update` with and without `update_auto` round-trips unchanged. | APPB-139, APPB-140 | [120/15#121] |
-| A crash after the rename, then a legacy revoke: the retry marks `done` and leaves the file as it is, and the key does not come back. | APPB-139 | [120/15#122] |
-| A build from `main` loads the exported file with the same keys and with `paired_at` and `last_used` intact. The exported set is a subset of v2's live keys and grants. | APPB-140 | [120/15#123, 120/15#125] |
-| `delphi app keys-restore` in an agent seat is refused. | APPB-138 | [120/15#124] |
-| No `app.granted` appears before its commit, and a replay publishes it once. | APPB-133, APPB-134 | [120/15#127] |
-| A replay finds an event once across segments, also after a rollover and more than 64 later events. | APPB-134 | [120/15#129, 120/15#130] |
-| With events pending for two workspaces, each daemon publishes only its own, once, on the real `local/missions/<id>/` path. The other entry waits. | APPB-135 | [120/15#128, 120/15#131] |
+| After a crash, the first call reads one consistent file. | APPB-122 | [120/15#102] |

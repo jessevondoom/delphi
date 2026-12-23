@@ -29,7 +29,7 @@ Terms used throughout:
 - The **content hash** is a hash the daemon computes over an item and sends with it.
 - A **bound act** is an act that must send back the hash of what was drawn.
 - A **nonce** is a one-time value the bridge issues for one drawn item or form.
-- The **driver seat** is the claim that one console holds on a workspace.
+- The **driver seat** is the claim that one console holds on a workspace. No app method needs it.
 
 ## What every action obeys
 
@@ -48,66 +48,67 @@ Terms used throughout:
 - **ACT-13. No method here is reachable by an agent that has only Delphi's tools**, or by a model seat in either sandbox. No Delphi tool, bridge method or token leads to one. This is a boundary. [138b/3#31, 138b/5#2]
 - **ACT-14. Local only.** Everything here is the app talking to a daemon on this machine over the app socket. There is no new remote channel, and nothing is answered from off the machine. [138b/1.1#3, 138b/3#44]
 - **ACT-15. No extra local defence.** There is no arming step, no daemon dialog and no typed code before an answer: the app does not defend beyond what the host agent does. [138b/1.1#2]
-- **ACT-16. No claim that a human acted.** Nothing here proves that the operator typed a string or clicked a button. The call-site test and the nonce raise the cost of a scripted act in the main window. They do not authenticate one. [138b/1.1#6, 138b/3#38]
+- **ACT-16. No claim that a human acted.** Nothing here proves that the operator typed a string or clicked a button. The call-site test raises the cost of a scripted act in the main window. It does not authenticate one. The half-second guard is protection against misclicks only. [138b/1.1#6, 138b/3#38, review:g7-d14]
 - **ACT-17. New reach.** These actions add one place where the app writes data out, the bridge's write of the daemon-built export. They add no new place that starts a process. [138b/3#12]
 
 ## The nonce and the half-second wait
 
-A bound act needs a nonce, so that it needs a drawn item and a short wait.
+An act tied to shown content (an answer, the acceptance of a rule, a ratification) needs a nonce, so that it needs a drawn item and a short wait. A reject, a discard, a dismiss and the validator's pass need none. The table in ACT-23 says which method needs one. [review:g7-c06]
 
 - **ACT-18. Issue.** When a view draws an item that can be acted on, or opens a form that needs one, it asks the bridge for a nonce bound to the item's id and content hash, or to the form. The bridge keeps 128 random bits in memory with the id, the hash and the time, and never puts them on disk or in a log. [138b/2.5#7, 138b/2.1#9]
-- **ACT-19. Refusal.** The bridge refuses the act when the nonce is unknown, already used, issued for another item or hash, past the item's deadline, or issued less than 500 ms before. A nonce is used once. [138b/2.5#8, 138b/2.1#9]
+- **ACT-19. Refusal.** The bridge refuses the act when the nonce is unknown, already used, issued for another item or hash, past the item's deadline, or issued less than 500 ms before. A nonce is used once. For an item with no deadline, a nonce lives one hour by default. [138b/2.5#8, 138b/2.1#9, review:g7-f14]
 - **ACT-20. The daemon never sees it.** The bridge checks the nonce and strips it before the call. The daemon binds by the content hash instead. [138b/2.1#9, 138b/2.5#8]
 - **ACT-21. Layout changes start the wait again.** `guard_rearm {item}` voids an item's nonce and issues a new one after a change such as a tick or "Show all". [138b/2.5#8]
-- **ACT-22. What it is worth.** The nonce is hardening, not a boundary. Code running in the main window can ask for a nonce and wait. It moves the 500 ms guard out of the view's reach, but does not prove a human clicked, and the daemon cannot tell. [138b/2.5#9, 138b/3#38]
+- **ACT-22. What it is worth.** The nonce and its wait protect against misclicks. They are not a boundary. Code running in the main window can ask for a nonce and wait. It moves the 500 ms guard out of the view's reach, but does not prove a human clicked, and the daemon cannot tell. [138b/2.5#9, 138b/3#38, review:g7-d14]
+- **ACT-115. The half-second guard is on every button,** for routine acts as well as approvals: a button works only 500 ms after it is drawn. The reason: it stops a click from landing on the wrong item when the screen moves. During that time the button is shown as not ready, so that an early click is not lost without a sign (decided, not built). [review:g7-d14]
 
 ## Grants and methods
 
 ### Which method is under which grant
 
-- **ACT-23.** The table gives each method's grant and whether it needs the seat and a nonce. The seat column records the source text; read it with ACT-28, because the code has no app method on the seat lists.
+- **ACT-23.** The table gives each method's grant and whether it needs a nonce. [review:g7-c04, review:g7-c06, review:g7-c07, review:g7-d07]
 
-| Method | Grant | Seat (source text) | Nonce | What it is |
-| :-- | :-- | :-- | :-- | :-- |
-| `app.owed_list`, `app.handoff_list`, `app.missions_list`, `org.view` | `read` | no | no | lists with no bodies |
-| `app.settings_get` | `read` | no | no | the values `/settings` shows, and a count of waiting proposals |
-| `app.research_running` | `read` | no | no | running research by id, age and state; no topic |
-| `app.research_ask`, `app.research_continue` | `request` | yes | no | start research |
-| `app.research_cancel` | `request` | no | no | stops one run |
-| `history.view`, `app.notes_get`, `app.session_context`, `app.handoff_get`, `app.decision_get`, `app.rules_list`, `app.pending_list` | `private` | no | no | private reads, with the daemon's hash where an act follows |
-| `app.setting_proposals` (approved, not built) | `private` | no | no | private read |
-| `app.export` | `private` | no | yes | the daemon-built export |
-| `app.decision_resolve`, `app.digest_answer` | `answer` | no | yes | answers, bound by hash |
-| `app.digest_review` | `review` | yes | yes | starts a capture, moves memory or changes validation |
-| `app.retro_accept`, `app.pending_ratify` | `review` | yes | yes | write rules or the index, bound by hash |
-| `app.retro_reject`, `app.pending_pass`, `app.pending_discard` | `review` | yes | no | the other review acts |
-| `app.lesson_teach` | `review` | no | yes | the operator's own lesson |
-| `app.lesson_unteach` | `review` | no | no | withdraws one lesson |
-| `app.decisions_review` | `review` | no | yes | answers a provisional decision, bound by hash |
-| `app.council_start`, `app.council_follow` | `control` | yes | no | start work |
-| `app.build_start` (approved, not built) | `control` | yes | no | starts a build |
-| `app.session_new`, `app.mission_open`, `app.recovery_resume` | `control` | yes | yes | start or change work, bound by hash |
-| `app.handoff_resume` | `control` | yes | yes | starts work from host content |
-| `app.recovery_pause` | `control` | no | no | leaves tasks paused |
-| `app.agent_quarantine` (approved, not built) | `control` | no | no | narrows |
-| `app.notes_pin`, `app.kb_save` | `control` | no | yes, for a reply or passage | records the operator's selection |
-| `app.settings_set`, `app.settings_accept` (approved, not built) | `settings` | yes | yes | narrow a setting |
-| `app.settings_dismiss`, `app.session_solo` (approved, not built) | `settings` | yes | no | dismiss a proposal; turn solo mode on |
+| Method | Grant | Nonce | What it is |
+| :-- | :-- | :-- | :-- |
+| `app.owed_list`, `app.handoff_list`, `app.missions_list`, `org.view` | `read` | no | lists with no bodies |
+| `app.settings_get` | `read` | no | the values `/settings` shows, and a count of waiting proposals |
+| `app.research_running` | `read` | no | running research by id, age and state; no topic |
+| `app.research_ask`, `app.research_continue` | `request` | no | start research |
+| `app.research_cancel` | `request` | no | stops one run |
+| `history.view`, `app.notes_get`, `app.session_context`, `app.handoff_get`, `app.decision_get`, `app.rules_list`, `app.pending_list` | `private` | no | private reads, with the daemon's hash where an act follows |
+| `app.setting_proposals` (approved, not built) | `private` | no | private read |
+| `app.export` | `private` | yes | the daemon-built export |
+| `app.decision_resolve`, `app.digest_answer` | `answer` | yes | answers, bound by hash |
+| `app.digest_review` | `review` | yes | starts a capture, moves memory or changes validation |
+| `app.retro_accept`, `app.pending_ratify` | `review` | yes | write rules or the index, bound by hash |
+| `app.retro_reject`, `app.pending_pass`, `app.pending_discard` | `review` | no | the other review acts |
+| `app.lesson_teach` | `review` | yes | the operator's own lesson |
+| `app.lesson_unteach` | `review` | no | withdraws one lesson |
+| `app.decisions_review` | `review` | yes | answers a provisional decision, bound by hash |
+| `app.agent_quarantine`, and lifting a quarantine (decided, not built) | `review` | no; one confirm | puts a role in quarantine, or lifts it |
+| `app.council_start`, `app.council_follow` | `control` | no | start work |
+| `app.build_start` (approved, not built) | `control` | no | starts a build that is not optimistic |
+| `app.session_new`, `app.mission_open`, `app.recovery_resume` | `control` | yes | start or change work, bound by hash |
+| `app.handoff_resume` | `control` | yes | starts work from host content |
+| `app.recovery_pause` | `control` | no | leaves tasks paused |
+| `app.notes_pin`, `app.kb_save` | `control` | yes, for a reply or passage | records the operator's selection |
+| `app.settings_set`, `app.settings_accept` (approved, not built) | `settings` | yes | change a setting (ACT-95) |
+| `app.settings_dismiss`, `app.session_solo` (approved, not built) | `settings` | no | dismiss a proposal; turn solo mode on or off (ACT-95) |
 
 [138b/3#4, 138b/3#5, 138b/3#6, 138b/3#8, 138b/3#9, 138b/3#10, 138b/3#15, 138b/3#16, 138b/3#17, 138b/3#18, 138b/3#19, 138b/3#20, 138b/3#21, 138b/3#22, 138b/3#23, 138b/3#24, 138b/3#25, 138b/3#26, 138b/3#27, 138b/16.1#11, 138b/17.1#22, 138b/18.1#54, 138b/18.2#31, 138b/18.2#32, 138b/18.2#33, 138b/18.2#34]
 
 ### How a key gets a grant
 
-- **ACT-24. Three added grants.** `private`, `settings` and `review` go beyond `read`, `request`, `answer` and `control`. No existing key gains any of them by an upgrade, and pairing by code never gives them. `settings` is approved, not built. [138b/3#3, 138b/3#7, 138b/9#5]
+- **ACT-24. Three added grants.** `private`, `settings` and `review` go beyond `read`, `request`, `answer` and `control`. No existing key gains any of them by an upgrade. A code approved at a terminal offers the same set as pairing from the terminal ("The app's boundary, key and grants", APPB-41 and APPB-49; decided, not built: today a code gives none of the three). `settings` is approved, not built. [138b/3#3, 138b/3#7, 138b/9#5, review:g7-d04]
 - **ACT-25. `settings` and `review`** are given at terminal pairing where the carrier guards the key, without a question. Otherwise `delphi app grant <name> settings|review` gives them. [138b/3#7, 138b/9#5, 138b/15#2]
-- **ACT-26. `private`** covers the operator's private records and every body that can quote the operator. Terminal pairing on a proven setup offers it with an explicit question whose default is yes, and it can be declined. `delphi app grant <name> private` gives it to any key. It is named `private`, not `private-read`, so that it is not confused with the existing `delphi private-read` command. [138b/3#4, 138b/3#7, 138b/9#6]
+- **ACT-26. `private`** covers the operator's private records and every body that can quote the operator. Pairing at a terminal, by `delphi app` or by approving a code (by code: decided, not built), offers it with an explicit question whose default is yes, only where the carrier guards the key. It can be declined. `delphi app grant <name> private` gives it to any key. It is named `private`, not `private-read`, so that it is not confused with the existing `delphi private-read` command. [138b/3#4, 138b/3#7, 138b/9#6]
 - **ACT-27. When `private` causes friction.** The operator may roll its methods back into `control` (not `read`), by an amendment, in either of these cases: they must re-pair or re-grant to read History, the notebook or a decision more than about once a week; or `delphi app log --stats` shows more than about five `private` refusals a week from views they opened. Background refreshes are not counted. [138b/9#6]
 
 A key that already holds `read`, `request`, `answer` or `control` gains the methods listed under that grant when Delphi is upgraded. [138b/3#11, 138b/18.2#29]
 
 ### The driver seat
 
-- **ACT-28. Which acts need the seat.** The source text says that a method that starts or queues work, or changes the session, the mission or a setting, is on `seat::SEAT_ONLY` and `seat::FENCED`: it is refused without the seat, and the seat's generation is checked again at commit, under the seat's lock. A method that stops or narrows work, answers, reads, or records the operator's selection needs no seat. **Open conflict:** `crates/delphi-core/src/seat.rs` and the gate file put no `app.*` method on either list, and cite spec 138a §13.2, under which the app never drives. That text belongs to "Driving work from the app". Until the operator confirms which holds, a builder should read the seat column of ACT-23 as contested. [138b/2.1#5, 138b/18.2#18, 138b/18.2#20]
+- **ACT-28. No app method needs the seat.** The app never drives ("Driving work from the app"), so no `app.*` method is on `seat::SEAT_ONLY` or `seat::FENCED`, and none is refused because a console holds the seat. [138b/2.1#5, 138b/18.2#18, 138b/18.2#20, review:g7-c04]
 
 ## What waits on the operator
 
@@ -135,6 +136,7 @@ A key that already holds `read`, `request`, `answer` or `control` gains the meth
 [138b/2.2#33, 138b/2.2#34, 138b/15.1#5, 138b/15.1#6, 138b/15.1#7]
 
 - **ACT-37. Accepting a whole batch of claims stays at a terminal.** [138b/2.2#34]
+- **ACT-116. Two more choices, under `review`** (decided, not built). The app offers asking the validator to check a claim, and promoting a staged note. Both are under the `review` grant, which already covers the other answers that change validation or memory. [review:g7-c08]
 
 ### Councils
 
@@ -143,7 +145,7 @@ A key that already holds `read`, `request`, `answer` or `control` gains the meth
 
 ## The operator's private records
 
-- **ACT-40. History** shows the records as `history.view` returns them. With history off, the view says so. It offers no export, copy to page, pin or save, and the export leaves history out. [138b/2.2#27]
+- **ACT-40. History** shows the records as `history.view` returns them. With history off, the view says so. It offers copy, pin and save (decided, not built; today it offers none of them), because these are the operator's records on their own machine. A pinned or saved record keeps the private label, which guards later sharing. Save is turned on only once readers without the permission skip private entries (ACT-52). Bulk exports leave history out. [138b/2.2#27, review:g7-d09]
 - **ACT-41. The notebook.** `app.notes_get {mission_id}` returns the mission notebook's entries, each with its attribution, taint and `selected_by`. [138b/2.2#28]
 - **ACT-42. Context.** `app.session_context {full?}` returns the context report. It is under `private` because it quotes the operator's prompts and the replies. [138b/2.2#43]
 - **ACT-43. Without `private`**, the History, Notebook and decision views say what the grant is and how to give it, and show nothing else. These six workflows need it: answering raised decisions, choosing for a Council, export, History, a handoff's body, and the notebook. [138b/2.2#29, 138b/1#8, 138b/12.2#18]
@@ -165,8 +167,8 @@ A key that already holds `read`, `request`, `answer` or `control` gains the meth
 ### Save a reply to the knowledge base
 
 - **ACT-50. The save.** The window sends `{from, task_id, content_blake3, mission, nonce}` for `app.kb_save`, and the bridge refuses any other field, a path included. The nonce is bound to `save:<mission>:<task>`, so a pin's nonce cannot be spent on a save. The daemon imports the reply through the path `delphi kb import` uses. It needs no seat: a save is the operator's selection, queues no work, and its twin runs without a console. [138b/2.2#46, 138b/2.2#48, 138b/18.1#17, 138b/18.1#46]
-- **ACT-51. A save raises nothing.** It keeps `kb import`'s trust fields (`external_untrusted`, `validation: none`, `inclusion: ratified`) and its label, `summary · operator-imported · external_unvalidated`. In place of `operator-import` it names the role, or "a file dropped on the app", and adds `source_taint` and `selected_by: app:<key name>`. [138b/2.2#46, 138b/18.1#47]
-- **ACT-52. Replies that are refused.** A saved entry can be read by any key with `read`, because the app's `kb.search` and `kb.get` do not skip private entries. So the daemon refuses a reply that: [138b/2.2#46, 138b/18.1#31, 138b/18.1#32, 138b/18.1#33, 138b/18.1#34, 138b/18.1#35, 138b/18.1#36, 138b/18.1#37, 138b/18.1#38, 138b/18.1#39, 138b/18.1#40, 138b/18.1#41]
+- **ACT-51. A save raises nothing.** It keeps `kb import`'s trust fields (`external_untrusted`, `validation: none`, `inclusion: ratified`) and its label, `summary · operator-imported · external_unvalidated`. `external_untrusted` is the stored trust value; `external_unvalidated` is only wording in the label [review:g7-f13]. In place of `operator-import` it names the role, or "a file dropped on the app", and adds `source_taint` and `selected_by: app:<key name>`. [138b/2.2#46, 138b/18.1#47]
+- **ACT-52. Replies that quote the operator or are private.** Such a reply is saved, and the entry is labelled private (decided, not built). The read side is built first: every knowledge search and read, including those for host tools, bundles and exports, must skip private entries unless the reader may see them. Until that works the refusals below stay, because any key with `read` can read a saved entry: the app's `kb.search` and `kb.get` do not skip private ones. After that, a private label or a shared run no longer refuses a save; the other refusals stay. Today the daemon refuses a reply that: [review:g7-d08, 138b/2.2#46, 138b/18.1#31, 138b/18.1#32, 138b/18.1#33, 138b/18.1#34, 138b/18.1#35, 138b/18.1#36, 138b/18.1#37, 138b/18.1#38, 138b/18.1#39, 138b/18.1#40, 138b/18.1#41]
   - has a private label, or no label, whatever grants the key holds;
   - quotes more of a held source than may be kept, as a pin is refused;
   - shares a run of 40 characters, with whitespace collapsed, with the operator's own words in the mission's log. Those words are every `task.created` prompt, timer notes, approval reasons, decision notes and conditions, setting quotes and reasons, mission notes, and `operator.shell` commands. The refusal reads "this reply quotes your prompts; save it at a terminal".
@@ -188,20 +190,20 @@ A key that already holds `read`, `request`, `answer` or `control` gains the meth
 - **ACT-62. Resume a handoff.** "Resume" appears only on an opened handoff. `app.handoff_resume {handoff_id, payload_blake3}` is refused when the id is missing or the hash does not match; there is no fallback to the latest one. The daemon uses the mission's own project folder. The task goes to the bound `target_agent`, or to the orchestrator when that role cannot work, which the card says beforehand. It carries the handoff's taint, with the host as author. [138b/2.2#41]
 - **ACT-63. New session.** `app.session_new {session_blake3}` is refused when the drawn session has changed. The view clears only on `session.started`. Its nonce is bound to that session. [138b/2.2#42, 138b/16.1#4, 138b/16.1#5]
 - **ACT-64. Reopen a mission.** `app.missions_list` gives each mission's id, last activity and whether it is open, and its title only when that is not operator text. "Reopen" calls `app.mission_open {mission_id, payload_blake3}` with the hash of the drawn row, and its nonce is bound to that row. A held mission is refused. [138b/2.2#44, 138b/16.1#8, 138b/16.1#9]
-- **ACT-65. Build** (approved, not built). `app.build_start {prompt, optimistic}` starts the console's build on the composer's role. `optimistic` is a checkbox, unticked by default. The method takes no `target`. [138b/2.2#50, 138b/5#11]
-- **ACT-66. Quarantine** (approved, not built). "Quarantine" on a role calls `app.agent_quarantine {role}`. Lifting a quarantine stays at a terminal. [138b/2.2#50, 138b/2.2#18]
+- **ACT-65. Build** (approved, not built). `app.build_start {prompt}` starts the console's build on the composer's role. The method takes no `target`. Starting an optimistic build stays at a terminal, and the app has no way to ask for one. [138b/2.2#50, 138b/5#11, review:g7-c07]
+- **ACT-66. Quarantine** (decided, not built). The app can put a role in quarantine, with `app.agent_quarantine {role}`, and lift the quarantine. Both need the `review` grant and one confirm. The app is becoming the main interface, so it should not be less capable here than a terminal. [138b/2.2#50, 138b/2.2#18, review:g7-c07]
 
 ## After a daemon restart
 
 - **ACT-67. The banner.** When a restart leaves tasks held, a banner offers "Resume" and "Leave paused". It never acts on its own. [138b/2.2#52, 138b/17.1#26]
 - **ACT-68. Resume is bound to the banner.** `app.recovery_resume {payload_blake3, task_ids?}` carries the hash of the banner as drawn: the mission, and each held task's id, role and planned action, from one snapshot. The daemon checks the hash and the ids and reserves the tasks under the recovery lock. A changed banner is refused with `BANNER_CHANGED` and nothing is reserved. [138b/17.1#5, 138b/17.1#6, 138b/17.1#7]
-- **ACT-69. All drawn tasks, named.** `task_ids` must be every task drawn (`ALL_DRAWN`). A subset is refused, and leaving the field out does not mean "all". Task ids have the form `t_` and digits. [138b/17.1#8]
+- **ACT-69. The ticked tasks, named.** The operator ticks the tasks to resume, and all are ticked at first. `task_ids` names the ticked ones, which must be among the tasks drawn. The rest stay paused. (decided, not built; today only every task drawn is accepted, `ALL_DRAWN`.) Leaving the field out does not mean "all". Task ids have the form `t_` and digits. Resuming fewer tasks is the safer choice, and the check still ties the answer to the list that was shown. [138b/17.1#8, review:g7-d11]
 - **ACT-70. Recorded, then launched.** After the reservation a `recovery.resumed {task_ids, by: app:<key name>}` event is written, and then the tasks start. Both steps run in one task that continues when the caller goes away, so no task starts without its record and none is left recorded and not started. [138b/17.1#9]
 - **ACT-71. When that fails.** If the record fails, the reservation is released and the act is refused with `NOT_RECORDED`. If the outcome is in doubt, the answer is `IN_DOUBT`: it is logged, the tasks stay reserved and unstarted, and the banner does not offer them again, so there is no blind retry. The operator clears them after a check with chat `/resume` or a daemon restart. [138b/17.1#9]
 - **ACT-72. Its guard.** Resume takes a nonce bound to the banner hash. Cut rows or shortened text disarm it until the banner has been shown whole. [138b/17.1#10]
 - **ACT-73. Leave paused.** `app.recovery_pause {mission_id}` is refused with `MISSION_CHANGED` when the mission drawn is no longer the one open. It needs no seat and no nonce, and is offered to any key with `control`. [138b/17.1#11]
 - **ACT-74. A steady banner.** The slot reserves its height before the first read, and the list scrolls in a bounded area. Rows hold still while the pointer is over them and for 1 s after a click. A new bridge, a connection change (the bridge's `epoch`), or a change of mission, key or workspace starts a new read, and nothing is armed until that read returns. A missing method is replaced in place by an "update the daemon" notice of the same size. [138b/17.1#13, 138b/17.1#14, 138b/17.1#15, 138b/17.1#16]
-- **ACT-75. Too many tasks.** With more than 64 tasks the banner offers no Resume and points to chat `/resume`. [138b/17.1#17]
+- **ACT-75. Many tasks.** Above 64 tasks the banner shows them in pages (decided, not built; today it offers no Resume and points to chat `/resume`). [138b/17.1#17, review:g7-d11]
 - **ACT-76. The app has no timers.** It does not set, list, cancel or read one, and its key holds no timer method; `/timer` stays at a terminal, where timers behave as before. Bringing them into the app needs a later amendment with a decided rule for what a timer does when the seat changes hands, including the app's own reconnect. [138b/17.1#2, 138b/17.2#5]
 - **ACT-77. No timer text leaks.** Events and observe views for the app drop a timer's note and the prompt of a task a timer woke, for a key without `private`. `session.snapshot` gives any caller other than the console no timer collection. [138b/17.1#18, 138b/17.1#19]
 
@@ -229,16 +231,16 @@ The daemon side of both cards belongs to "Reaching sources: connectors, triage a
 - **ACT-89. "Show claims"** opens the source's claims in a separate view labelled "untrusted text", drawn inert. It reads a capped, paged daemon method. [138b/2.4#4, 138b/14.2#2]
 - **ACT-90. The `fetch_request` card** holds up to 10 items, each marked in words as "web address" or "search query". A web address is shown in full and in ASCII, with its host's raw and punycode forms, and marked when it has a query string, a fragment or a path over 120 characters. A search query is shown exactly, never shortened silently, with its search provider. [138b/2.4#8]
 - **ACT-91. Its answer is built from ticks.** Every item starts unticked. The answer is `{"choice": "approve", "selected": [<index>, …]}`, ascending over the one list, or `{"choice": "decline"}`. "Approve" with no tick cannot be sent. An approved item is fetched or sent once, and no redirect is followed. Each tick calls `guard_rearm`, so the next act waits 500 ms. [138b/2.4#9, 138b/2.4#10, 138b/2.4#11, 138b/9#10]
-- **ACT-92. Links to rejected hosts are marked.** The daemon refuses to fetch from a rejected host or its subdomains, but the app would otherwise draw links to them like any other. Wherever the app draws an outside link whose host is listed in `sources.blocked`, or is a subdomain of a listed host, it adds a "rejected source" mark, and `open_url` asks once before opening it. The list is read once for each attach and again on a source event. If the read fails, nothing is marked and the view's footer says so; a link is never blocked silently. [138b/14.1#3, 138b/14.2#6]
+- **ACT-92. Links to rejected hosts are marked.** The daemon refuses to fetch from a rejected host or its subdomains, but the app would otherwise draw links to them like any other. Wherever the app draws an outside link whose host is listed in `sources.blocked`, or is a subdomain of a listed host, it adds a "rejected source" mark. The link opens at once in the browser, with no question (decided, not built; today `open_url` asks once). Rejecting a source controls what Delphi reads, not what the operator visits. What is given up: one pause before a planted link, which could carry data in its address; the mark still warns. The list is read once for each attach and again on a source event. If the read fails, nothing is marked, one notice says so, and no link asks; a link is never blocked silently. [138b/14.1#3, 138b/14.2#6, review:g7-d13]
 
 ## Settings and research
 
-- **ACT-93. Settings shows each role's settings.** `app.settings_get {}`, the twin of `settings.get`, returns each role's shipped tier and override, the pace, the token budget, and the number of proposals waiting. It returns no proposal's title, text or quote to any key. Role tiers, overrides, pace and budget are shown under `Routing & Quotas`; reduce motion is shown read-only under `Workspace & Theme`. The new fields are in tokens, never dollars. [138b/18.2#4, 138b/18.2#5, 138b/18.2#6, 138b/18.2#7, 138b/18.2#8, 138b/18.2#10, 138b/18.2#11, 138b/18.2#13]
-- **ACT-94. This view changes nothing.** Each row names the terminal command that changes it: `/settings`, `/pace` or `/budget`, and `/ratify` for rows marked `◆`. Proposals are answered at a terminal. Changing `config.toml` keys from the app is a separate path, in "Settings and ratification in the app". [138b/18.2#9, 138b/18.2#12]
-- **ACT-95. Settings that only narrow** (approved, not built; the later text in ACT-94 keeps these changes at a terminal). `app.settings_set {key, value}` would accept `reduce_motion` (either value) and `pace` only toward `frugal` from its current value; `app.session_solo {solo: true}` would only turn solo mode on. Every other move, including `frugal` to `balanced`, is refused, and `role_tier.<role>` cannot be set, because a tier change can raise spend or reduce model diversity. One function decides this for the app and `delphi chat`: `settings_narrow::allowed(current, key, value)` in `crates/delphi-core`, with no second list in `service.rs`. [138b/2.3#2, 138b/2.3#3, 138b/3#33, 138b/12.2#23, 138b/12.5#3]
-- **ACT-96. Solo mode lowers review diversity** (approved, not built), because it turns off peer consultations. It would be allowed from the app because fewer agents act and no consultation calls are made. Turning it off stays at a terminal, with `/solo off` in `delphi chat`. [138b/2.3#4]
-- **ACT-97. Nothing else widens** (approved, not built). After each allowed change, effective permissions, `mission_budget_usd` and the other budgets and caps, and provider restrictions read back unchanged. Council and review diversity do too, except for solo mode. [138b/2.3#5, 138b/2.3#4]
-- **ACT-98. Setting proposals** (approved, not built). `app.setting_proposals` reads them under `private`, since a reason can quote the operator. `app.settings_accept {id, proposal_blake3}` and `app.settings_dismiss {id}` act only on a proposal ACT-95 allows from the current value. For any other, the app points to `/settings accept <id>` in `delphi chat`. [138b/2.3#6, 138b/2.3#7]
+- **ACT-93. Settings shows each role's settings.** `app.settings_get {}`, the twin of `settings.get`, returns each role's shipped tier and override, the pace, the token budget, and the number of proposals waiting. It returns no proposal's title, text or quote to any key. Role tiers, overrides, pace and budget are shown under `Routing & Quotas`; reduce motion is shown read-only under `Workspace & Theme`. Settings shows tokens and never dollars. [review:g7-f15, 138b/18.2#4, 138b/18.2#5, 138b/18.2#6, 138b/18.2#7, 138b/18.2#8, 138b/18.2#10, 138b/18.2#11, 138b/18.2#13]
+- **ACT-94. Every setting can be changed in the app, except four kinds** (decided, not built). The four kinds are secrets, remote access and its second factor, untrusted folders, and the dollar budget. They are blocked by kind, so a new setting of one of those kinds is blocked from the start. How a change is previewed and applied is in "Settings and ratification in the app". Until this is built, a row that the app cannot change names the terminal command that does: `/settings`, `/pace` or `/budget`, and `/ratify` for rows marked `◆`. [138b/18.2#9, 138b/18.2#12, review:g7-d07]
+- **ACT-95. Pace and solo mode work in both directions** (decided, not built), through `app.settings_set {key, value}` and `app.session_solo {solo}`. `app.settings_set` also takes `reduce_motion`, either value. A change that widens what Delphi may do shows the full diff and takes one confirm, as "Settings and ratification in the app" says. [138b/2.3#2, 138b/2.3#3, 138b/3#33, 138b/12.2#23, 138b/12.5#3, review:g7-d07]
+- **ACT-96. Solo mode lowers review diversity** (approved, not built), because it turns off peer consultations. With it on, fewer agents act and no consultation calls are made. [138b/2.3#4]
+- **ACT-97. A change moves only what it names** (approved, not built). After a change of pace, solo mode or `reduce_motion`, effective permissions, `mission_budget_usd` and the other budgets and caps, and provider restrictions read back unchanged. Council and review diversity do too, except for solo mode. [138b/2.3#5, 138b/2.3#4]
+- **ACT-98. Setting proposals** (approved, not built). `app.setting_proposals` reads them under `private`, since a reason can quote the operator. `app.settings_accept {id, proposal_blake3}` and `app.settings_dismiss {id}` act on a proposal for a setting that the app may change (ACT-94). For any other, the app points to `/settings accept <id>` in `delphi chat`. [138b/2.3#6, 138b/2.3#7, review:g7-d07]
 - **ACT-99. Ask a research question.** "Research this", beside the search on the Research front page, sends the typed topic as `app.research_ask {topic}`, with the same checks as `/research <topic>`. Content checks on an expansion of existing content stay as they are; a typed question does not pass through them. [138b/18.2#15, 138b/18.2#16, 138b/18.2#17, 138b/18.2#22]
 - **ACT-100. Running research.** `app.research_running {}` returns each run's id, age, state and a fixed label, and not the topic, which is the operator's typed text. The front page draws the list with a `Cancel` on each row. [138b/18.2#26, 138b/18.2#27]
 - **ACT-101. Cancel research.** `app.research_cancel {run_id}` stops only the named run, checked against the key's mission at the point of stopping. There is no "current run" fallback. It is refused when the run is not running or belongs to another mission. A key may stop any running research of its mission, including a run started by another key or at a terminal. A stop never asks for confirmation. [138b/18.2#23, 138b/18.2#24, 138b/18.2#25]
@@ -252,7 +254,7 @@ The daemon side of both cards belongs to "Reaching sources: connectors, triage a
 - **ACT-106. The daemon says what it serves.** `app.hello`'s reply carries `methods`: the `app.*` methods this daemon serves that the key's grants list. A card on a daemon without `app.approval_resolve` says "update this daemon" whatever the key holds. [138b/2.5#11]
 - **ACT-107. Rows do not move under the pointer.** Needs-you, the owed list and the Work view never move a row while the pointer is over the list or within 1 s of a click. New rows wait behind "3 new: show". [138b/2.5#12]
 - **ACT-108. Unusual names open.** Each openable item carries its raw id beside its escaped display form, and the raw id is what is sent back. [138b/2.5#13]
-- **ACT-109. Stop work in a workspace the app is not attached to.** A running row has Stop for a key holding `control`. The bridge opens a short connection with the home's key, sends only `app.daemon_stop {}`, claims no seat, and closes. It asks for one confirmation, naming the count, only when that workspace has running tasks. [138b/2.5#14, 138b/9#7]
+- **ACT-109. Stop work in a workspace the app is not attached to.** A running row has Stop for a key holding `control`. The bridge opens a short connection with the home's key, sends only `app.daemon_stop {}`, claims no seat, and closes. It asks for one confirmation, saying how many tasks will stop, only when that workspace has running tasks. Stopping one task or the attached workspace stays instant. [138b/2.5#14, 138b/9#7, review:g7-d12]
 - **ACT-110. Linux is measured and fixed from source, not released.** `nap.rs` does nothing off macOS, no Dock badge call is made off macOS, and the app's tests run in Linux CI. There is no Apple code signing. [138b/2.5#15, 138b/1.1#8, 138b/9#11]
 
 ## Live checks and the rehearsal
@@ -261,7 +263,7 @@ The daemon side of both cards belongs to "Reaching sources: connectors, triage a
   - pairing by `delphi app` gives `answer` and `control` and offers `private`;
   - a real Red card is answered from the app;
   - cancel, Stop all, and stopping and starting a workspace work, with a real start through launchd;
-  - driving, a console `--take` and Take over work;
+  - a turn sent from the app works while a console holds the driver seat;
   - App Nap is held while attached, and the Dock badge and title are as drawn.
 - **ACT-112. Six workflows have no fallback once the console is gone**, so each is rehearsed end to end in the app only, and each must pass: [138b/2.5#18]
   - a raised decision that is not a Council's, answered from the generic card;
@@ -274,30 +276,33 @@ The daemon side of both cards belongs to "Reaching sources: connectors, triage a
 
 ## Not decided yet
 
-- **ACT-114. Left for a later spec** (not approved here): OS notifications for waiting cards, after a check that the unsigned app can send them; an activity feed with undo where an act has one; batch answers of one tier and one origin, never Red; "What this will execute" on merge and run cards; and per-project trust profiles with a merge classifier. [138b/10#2, 138b/10#4, 138b/10#5, 138b/10#6, 138b/10#7, 138b/10#8, 138b/10#9]
+- **ACT-114. Left for a later spec** (not approved here): OS notifications for waiting cards that are not Red, after a check that the unsigned app can send them (the notice for a Red item is in "Screens: chat, decisions, councils and work output") [review:g7-d19]; an activity feed with undo where an act has one; batch answers of one tier and one origin, never Red; "What this will execute" on merge and run cards; and per-project trust profiles with a merge classifier. [138b/10#2, 138b/10#4, 138b/10#5, 138b/10#6, 138b/10#7, 138b/10#8, 138b/10#9]
 
 ## Acceptance checks
 
 | Check | Proves |
 | :-- | :-- |
-| Each method is under its one grant and refused without it. An old key gains no added grant on upgrade. A revoke between two calls refuses the second. Accepting the default at terminal pairing gives `private`, declining does not. `settings` and `review` come at pairing only where the carrier guards the key. An agent with only Delphi's tools reaches none of the methods. [138b/5#2] | ACT-3, ACT-13, ACT-24, ACT-25, ACT-26 |
-| Each method marked for the seat is refused without it, and a `--take` before commit fails it with `driver_seat_lost`; an accepted acquisition then starts no capture. Each other method works without the seat. Research start is tested in all three forms: a new question, an expansion and a continue. (Contested; see ACT-28.) [138b/5#3, 138b/18.2#21] | ACT-28 |
+| Each method is under its one grant and refused without it. An old key gains no added grant on upgrade. A revoke between two calls refuses the second. Accepting the default at terminal pairing gives `private`, declining does not; the same holds when a code is approved at a terminal (decided, not built). `settings` and `review` come at pairing only where the carrier guards the key. An agent with only Delphi's tools reaches none of the methods. [138b/5#2] | ACT-3, ACT-13, ACT-24, ACT-25, ACT-26 |
+| Every method works while a console holds the seat, and none is on the seat lists. Research start is tested in all three forms: a new question, an expansion and a continue. [138b/18.2#21, review:g7-c04] | ACT-28 |
 | The set of methods the app socket accepts equals the gate file's. [138b/5#4] | ACT-4 |
 | Live text is appended only, paced, bounded with a count, inert, and replaced by the finished reply. [138b/5#5] | ACT-78 |
 | The owed list holds every raised and digest kind, carries no planted marker text, and starts nothing. The badge counts cards only. A hostile id (`$(…)`, `;`, a quote, a newline) never enters a command. [138b/5#6] | ACT-29, ACT-30, ACT-31, ACT-32 |
-| Every `private` method is refused to a key holding only `read`, `answer` and `control`, and the view says how to grant it. History offers no export, copy, pin or save. Notebook entries show attribution, taint and `selected_by`. [138b/5#7] | ACT-40, ACT-41, ACT-43 |
+| Every `private` method is refused to a key holding only `read`, `answer` and `control`, and the view says how to grant it. A record pinned or saved from History keeps its private label, save is off until private entries are skipped by readers without the permission, and a bulk export holds no history (decided, not built). Notebook entries show attribution, taint and `selected_by`. [138b/5#7] | ACT-40, ACT-41, ACT-43 |
 | Every raised and digest kind opens and is answered, bound by hash, and is refused when expired, answered or changed. Each digest method refuses the other's kinds. Of a console and an app answer at once, exactly one commits. Notes are bounded at 400 characters. [138b/5#8, 138b/15.2#3] | ACT-33, ACT-34, ACT-35, ACT-36 |
 | A handoff resume without an id, or with a changed hash or `target_agent`, is refused; it takes no folder and keeps the taint and the host as author. A new session clears the view only on `session.started`. A held mission is refused. The missions list carries no operator text. [138b/5#9, 138b/16.2#4] | ACT-61, ACT-62, ACT-63, ACT-64 |
 | Export is refused to `control` without `private`, holds every session across a reconnect and a restart, excludes what it must, says what it left out, and is written `0600` under a name from the id and time. [138b/5#10, 138b/16.2#4] | ACT-44, ACT-45, ACT-46, ACT-47 |
+| A saved reply that quotes the operator is labelled private, and no search or read returns it to a reader without the permission: app keys, host tools, bundles and exports are each tested. Before the read side works, the save is refused. (decided, not built) [review:g7-d08] | ACT-52 |
 | A pin or save of a changed item is refused. A path from the window is refused. A drop path is taken only from a local client of the operator's own user and is bound to the dropped bytes. Only a regular, owned `.md` file under the limit, not a link, is read. Cite inserts only a checked pointer. [138b/5#10, 138b/18.3#8] | ACT-48, ACT-49, ACT-50, ACT-54, ACT-55, ACT-57, ACT-59 |
-| A build is optimistic only when ticked and takes no `target`; there is no unquarantine. The restart banner never acts on its own. [138b/5#11, 138b/17.1#26] | ACT-65, ACT-66, ACT-67 |
+| No app method starts an optimistic build, and a build takes no `target`. Quarantine and its lifting are refused without `review` and each take one confirm. The restart banner never acts on its own. [138b/5#11, 138b/17.1#26, review:g7-c07] | ACT-65, ACT-66, ACT-67 |
+| Resuming a subset of the drawn tasks starts those and leaves the rest paused. A task that was not drawn is refused. A list of more than 64 is shown in pages. (decided, not built) [review:g7-d11] | ACT-69, ACT-75 |
 | The Org view is inert and offers no change. [138b/5#12] | ACT-79 |
-| Widening moves, `role_tier.*` and solo off are refused from both set and accept, and permissions, budgets and providers read back unchanged. [138b/5#13] | ACT-95, ACT-96, ACT-97, ACT-98 |
+| Pace and solo mode change in both directions. A setting of a blocked kind, a new one included, is refused from both set and accept. After a change of pace or solo mode, permissions, budgets and providers read back unchanged. (decided, not built) [138b/5#13, review:g7-d07] | ACT-94, ACT-95, ACT-97, ACT-98 |
 | A changed rule or a wider scope is refused. The lesson form is never pre-filled. Held research is ratified only by id and hash. A provisional decision is bound by its hash, under `review` only. [138b/5#14] | ACT-80, ACT-81, ACT-83, ACT-85 |
 | The `source` card shows no page text and preselects no kind. Trust needs a kind, no button is focused or answers on Enter, and an answer without a nonce is refused. [138b/5#15] | ACT-87, ACT-88 |
 | The `fetch_request` card marks at most 10 items by type, starts them unticked, answers with ascending indices or a decline, and waits 500 ms after each tick. [138b/5#16] | ACT-90, ACT-91 |
 | The policy holds the added directives and loosens nothing. Navigation away and new windows are refused. External links open only through `open_url`. [138b/5#17] | ACT-103, ACT-104 |
 | Every act that needs a nonce is refused with none, a used one, an unknown one, another item's, or one under 500 ms old. The nonce is stripped and never written to disk or a log. [138b/5#18] | ACT-18, ACT-19, ACT-20 |
+| A button is drawn as not ready for its first 500 ms (decided, not built). [review:g7-d14] | ACT-115 |
 | An older daemon's card says "update". No row moves under the pointer or within 1 s of a click. Items whose names hold a bidirectional mark, a control character and a look-alike open. [138b/5#19] | ACT-106, ACT-107, ACT-108 |
 | Stop elsewhere sends only `app.daemon_stop`, claims no seat, and confirms once with the count only when tasks run. [138b/5#20] | ACT-109 |
 | No macOS-only call fails off macOS, and the app's tests run in Linux CI. [138b/5#21] | ACT-110 |
@@ -305,6 +310,6 @@ The daemon side of both cards belongs to "Reaching sources: connectors, triage a
 | The hostile fixture is inert in every view, acting commands are called only from their named buttons, and nothing moves under reduce motion. [138b/5#23] | ACT-10, ACT-11, ACT-12, ACT-105 |
 | An item pinned, saved, dropped or resumed keeps its most-tainted level and author when it is retrieved later. A mission exported, dropped back and saved is stored untrusted and not as the operator's. [138b/5#24] | ACT-9, ACT-58 |
 | Every bound item carries the daemon's hash. An act on a cut item is refused, then sent after "Show all" and 500 ms. [138b/5#25] | ACT-7, ACT-8, ACT-21 |
-| A link to a rejected host or its subdomain is marked and asks before opening; any other link is drawn as before. [138b/14.3#3] | ACT-92 |
+| A link to a rejected host or its subdomain is marked and opens without a question; any other link is drawn as before. When the list cannot be read, one notice shows and no link asks. (decided, not built) [138b/14.3#3, review:g7-d13] | ACT-92 |
 | A marker planted in a setting proposal's text, quote and title is absent from `app.settings_get`, for `read` alone and with `review`. Settings draws each role's values from that method. [138b/18.2#8, 138b/18.2#50] | ACT-93 |
 | An exact run is cancelled. A run of another mission or a finished run is refused. Topics are absent from `app.research_running` and from the `app.request` record. The new research methods are refused without their grant and after a revoke. [138b/18.2#36, 138b/18.2#37, 138b/18.2#38, 138b/18.2#39] | ACT-3, ACT-100, ACT-101 |

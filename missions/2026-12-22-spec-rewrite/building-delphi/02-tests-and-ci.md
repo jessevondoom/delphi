@@ -45,7 +45,7 @@ The kind of event decides which jobs run.
 | Event | What must pass | What may be skipped |
 | :-- | :-- | :-- |
 | Ordinary pull request | every Linux job | macOS |
-| Pull request on the fast path | `changes`, `lint`, `deny`, `commits`, and the spec checks in `test-linux-integration` | macOS, `test-linux-lib`, `ui`, `linux-sandbox` |
+| Pull request on the fast path | `changes`, `lint`, `deny`, `commits`, `app` (it passes with its steps skipped), and the spec checks in `test-linux-integration` | macOS, `test-linux-lib`, `ui`, `linux-sandbox` |
 | Ready rollup, off the fast path | every job, macOS included | nothing |
 | Push to `main` | every job except `commits` | `commits` |
 
@@ -56,6 +56,22 @@ The kind of event decides which jobs run.
 **CI-3. How the Linux tests are split.** `test-linux-lib` runs the library unit tests. `test-linux-integration` runs the binaries' tests and the integration tests. Doc tests run with `cargo test --doc`. The macOS jobs run all three kinds. `[125/10.5#2]`
 
 **CI-4. The review-date test.** Pull request CI can skip this test through a nextest filter. The Linux integration job and each macOS half check that the filter's name matches exactly one test; each half checks this over the whole archive. When the skip applies belongs to the dependency policy, not to this chapter. `[125/10.5#2, 125/11.2#4]`
+
+**CI-78. What each job runs.** This list follows `.github/workflows/ci.yml`. `[review:g5-f40, review:g5-f34]`
+
+| Job | What it runs |
+| :-- | :-- |
+| `changes` | the self-tests of `docs_only.sh` and `ci_gate.sh`, then the fast-path decision |
+| `test-linux-lib` | the library unit tests |
+| `test-linux-integration` | the static spec checks (`spec_refs`, `compiled_specs`), then the binaries' tests and the integration tests, then the doc tests |
+| `build-macos`, `clippy-macos`, `test-macos` | see "The macOS jobs" |
+| `lint` | Clippy, the repository lint, and four data or script checks: `delphi train validate`, `delphi bundle validate dev/bundles/acme-platform --claude`, the self-test of `dev/bench/bench.py` and the self-test of `dev/train/avail.py` |
+| `deny` | `cargo deny`, the dependency policy |
+| `ui` | the terminal console: its dependency gate, type check and tests, then tests against the real daemon, from source and with the compiled executable |
+| `app` | the desktop app: the window's dependency gate, type check, tests and build, then the tests and Clippy of its native part (`app/src-tauri`) |
+| `linux-sandbox` | the sandbox tests with bubblewrap installed, which must run and not skip |
+| `commits` | see CI-21 |
+| `ci-gate` | the judgement of all the others (CI-5) |
 
 ## The one required check: `ci-gate`
 
@@ -68,21 +84,31 @@ The kind of event decides which jobs run.
 | `build-macos`, `clippy-macos`, `test-macos` | a pull request that is a draft, is not a rollup, or is on the fast path | a ready rollup off the fast path; a push to `main` |
 | `test-linux-lib`, `ui`, `linux-sandbox` | a pull request on the fast path | every other pull request; a push to `main` |
 | `commits` | a push to `main` | a pull request |
-| `changes`, `test-linux-integration`, `lint`, `deny` | never | always required |
+| `changes`, `test-linux-integration`, `lint`, `deny`, `app` | never. On the fast path `app` skips its steps and succeeds, so the gate needs no skip rule for it `[review:g5-f34]` | always required |
 
 A draft may skip macOS because GitHub cannot merge a draft, and marking it ready reruns the whole workflow. `[094/12.2#2]`
 
 **CI-7. `changes` must succeed.** When `changes` fails, every job runs (each condition starts with `!cancelled()`) and the gate still fails, even if all of them pass. The run is rerun, never judged on a guess. `[094/20.3#10, 094/14.2#16]`
 
-**CI-8. The judgement is a tested script.** It lives in `.github/scripts/ci_gate.sh` so that it can be tested. `changes` runs the self-tests of both scripts, this one and `docs_only.sh`, before it answers, so a script that answers wrong fails the run. `[094/20.3#4, 094/20.3#10]`
+**CI-8. The judgement is a tested script.** It lives in `.github/scripts/ci_gate.sh` so that it can be tested. `changes` runs the self-tests of both scripts, this one and `docs_only.sh`, before it answers, so a script that answers wrong fails the run. The self-test of `ci_gate.sh` includes the `app` job among its sample results (decided, not built). `[094/20.3#4, 094/20.3#10, review:g5-f34]`
 
-**CI-9. `ci-gate` holds no extra power.** It uses no token beyond the default `contents: read` and no third-party action. GitHub Actions alone satisfies it, so Delphi stays optional for merging. It is GitHub's own status check: it restricts merges, and gives no identity, no review requirement and no signed ledger. `[094/12.2#2, 094/12.2#8, 094/12.4#2]`
+**CI-9. `ci-gate` holds no extra power.** It checks out only the `.github/scripts` folder, for its script. It uses no token beyond the default `contents: read` and no third-party action `[review:g5-f37]`. GitHub Actions alone satisfies it, so Delphi stays optional for merging. It is GitHub's own status check: it restricts merges, and gives no identity, no review requirement and no signed ledger. `[094/12.2#2, 094/12.2#8, 094/12.4#2]`
 
 **CI-10. Only `ci-gate` is required, by name.** The ruleset on `main` ("main branch protection", id `25768711`) names `ci-gate` alone, with `integration_id` `15368`. That is the GitHub Actions app, so only a check from Actions satisfies the name. Jobs are not required one by one, because a renamed job would block every merge and an added job would silently not be required. A job that is added or renamed is covered as soon as it is in `ci-gate`'s `needs`, and the required name never changes. `[094/12.2#3, 094/12.2#4, 094/12.2#5, 094/12.3#3, 094/12.3#4]`
 
 **CI-11. What the requirement does.** A pull request with no checks, such as one that conflicts with `main`, cannot merge. The rule also applies to a direct push to `main`; none is expected, because every change arrives by pull request and a release tags `main` without pushing to it. The setting that would make every pull request catch up with `main` first ("strict") is off, because under it every merge puts every other pull request behind. `[094/12.2#5, 094/20.3#13, 094/20.3#15]`
 
-**CI-12. Only the operator changes the ruleset.** An agent never does. The change is one call, `gh api -X PUT repos/jessevondoom/delphi/rulesets/25768711`. A ruleset update replaces the whole rule list, so the call must restate the two other rules, `deletion` and `non_fast_forward`. To switch the requirement off, make the same call without the `required_status_checks` rule. `[094/12.2#3, 094/12.2#4, 094/12.2#5, 094/12.4#2]`
+**CI-12. Only the operator changes the ruleset.** An agent never does. The change is one call. A ruleset update replaces the whole rule list, so the call must restate the two other rules, `deletion` and `non_fast_forward`. It must also keep the strict setting `false`, because `true` would make every pull request catch up with `main` again (CI-11). To switch the requirement off, make the same call without the `required_status_checks` rule. `[094/12.2#3, 094/12.2#4, 094/12.2#5, 094/12.4#2, review:g5-f33]`
+
+```sh
+gh api -X PUT repos/jessevondoom/delphi/rulesets/25768711 --input - <<'EOF'
+{"rules":[{"type":"deletion"},{"type":"non_fast_forward"},
+ {"type":"required_status_checks","parameters":{
+   "strict_required_status_checks_policy":false,
+   "do_not_enforce_on_create":false,
+   "required_status_checks":[{"context":"ci-gate","integration_id":15368}]}}]}
+EOF
+```
 
 **CI-13. No GitHub Merge Queue.** It is offered for repositories owned by an organization, and the operator decided not to move this one. `[094/12.3#5, 094/20.3#14]`
 
@@ -115,6 +141,7 @@ The fast path lets a pull request that changes only documentation or specs merge
 **CI-18. What the fast path skips, keeps and gives up.** `[094/20.3#3]`
 
 - Skipped: `test-linux-lib`, `ui`, `linux-sandbox`, macOS, and Clippy inside the `lint` job.
+- Passed without running its steps: `app`. `[review:g5-f34]`
 - Shortened: `test-linux-integration` runs only its first step, the static spec checks `spec_refs` and `compiled_specs`.
 - Kept: the repository lint, `deny` and `commits`.
 - Given up: any other test that reads a spec's text runs on `main` after the merge, not on the pull request. Examples are `train_options`, and the `about/` seed that `crates/delphi/build.rs` embeds.
@@ -183,13 +210,17 @@ GitHub's pool of hosted macOS machines is sometimes short. A job that gets no ma
 
 One retry keeps a chance failure from turning the run red. The record of that retry keeps the failure from being forgotten.
 
-**CI-36. One retry, never two.** Every failing test is run once more, alone, in a fresh process. If it passes, it counts as passed, the run goes on, and the test is recorded as flaky. If it fails again, the run fails. `[125/10.2#2]`
+**CI-36. One retry, never two.** Every failing test is run once more, alone, in a fresh process. If it passes, it counts as passed, the run goes on, and the test is recorded as flaky. If it fails again, the run fails. CI makes this one retry by itself. Rerunning the whole job after that is a person's choice, made after reading the failure. `[125/10.2#2, review:g5-f35]`
 
 **CI-37. A flaky pass is visible.** The job's summary page lists every flaky test by name. The JUnit report, kept as an artifact of the run, records the first failure with its output (`<flakyFailure>`). The test log marks it `FLAKY`. `[125/10.2#3]`
 
-**CI-38. A test flaky twice gets an owner.** A test recorded flaky in two runs, on `main` or on any pull request, gets an issue that names the runs, and a person who owns it. The owner delivers a fix (CI-46) or a written finding why no fix is possible. The retry never closes such an issue. `[125/10.2#4]`
+**CI-38. A test flaky twice gets an owner.** A test recorded flaky in two runs, on `main` or on any pull request, gets an issue that names the runs, and a person who owns it. The owner delivers a fix (CI-46) or a written finding why no fix is possible. The retry never closes such an issue. The check for such tests is made before each release (CI-39). `[125/10.2#4, review:g5-d21]`
 
 **CI-39. The flaky record across runs.** `dev/flaky_record.py` downloads the `junit-*` artifacts of the last N `ci` runs, read-only. For each test that was flaky or failed in any of them it prints the flaky count, the failed-twice count, the runs it ran in, and the first and last run. It then lists the tests flaky in two or more runs under "needs an owner". It files no issue, so it needs no new token permission: the operator or a builder files it, naming the runs it prints. `self-test` checks it on built-in samples. `[125/10.8#5]`
+
+The script covers all recent `ci` runs, of any branch. `delphi ci why` counts fewer (CI-68). `[review:g5-f36]`
+
+The release steps hold one line for it (decided, not built): run the script, and give each test that failed at random in two or more runs an owner. The agent preparing the release does this, not the operator. It is a release step and not an unattended job, so nothing gets new rights. What is given up: a flaky test may wait until the next release to be noticed. `[review:g5-d21]`
 
 **CI-40. Doc tests are not retried.** nextest does not run them. They stay on `cargo test --doc`, and none has been seen to fail by load. `[125/10.2#5]`
 
@@ -275,16 +306,16 @@ A test that fails on a pull request it has nothing to do with costs a job each t
 
 **CI-63. What it judges.** Given a pull request, it judges the newest run of each workflow on the head and reports the worst. It is read-only on GitHub and writes only its cache, under `<home>/ci/`. `[135/15.4#1, 135/15.4#2]`
 
-**CI-64. The classes.** They are tried in this order, so that a cancelled job is never called a test failure, and an outage is checked before a failure is blamed on the code. `[135/15.4#3, 135/15.4#4, 135/15.4#5, 135/15.4#6, 135/15.4#7, 135/15.4#8, 135/15.4#9, 135/15.4#10]`
+**CI-64. The classes.** They are tried in this order, so that a cancelled job is never called a test failure, and an outage is checked before a failure is blamed on the code. A real failure decides the result even when another test in the run passed on its retry. A run whose only oddity is such a retry is green. `[review:g5-f39, 135/15.4#3, 135/15.4#4, 135/15.4#5, 135/15.4#6, 135/15.4#7, 135/15.4#8, 135/15.4#9, 135/15.4#10]`
 
 | Class | Evidence | Recommended action (`next`) |
 | :-- | :-- | :-- |
 | `no-run` | no run on the head, and `mergeStateStatus` is `DIRTY` | `delphi forge sync <PR>` |
 | `starvation` | a job ended `cancelled` with no steps and no runner name and carries GitHub's annotation "The job was not acquired by Runner of type hosted"; or a job is still `queued` after more than 15 minutes | on the first attempt, with `macos-rerun.yml` due to rerun it: wait (`who: wait`), "the rerun workflow reruns it once". Otherwise `gh run rerun <run> --failed` |
 | `outage` | GitHub's status page reports Actions, API Requests, Git Operations, Pull Requests or Webhooks not `operational` now, or an incident naming one of them that overlaps the run's start and end | wait (`who: wait`): "GitHub reports <component>: <status> (<incident title>); do not push or rerun until it is resolved, then `delphi ci why <run>` again" |
-| `flake` | the failing test is recorded flaky in this run, or in at least one of the last `--runs` (default 20) `ci` runs on `main` or this pull request | a flaky pass in this run is not a failure: nothing to do. A test that failed both tries here but is flaky elsewhere: `gh run rerun <run> --failed`, once. Flaky in two or more runs: also "needs an owner (spec 125-A1 rule 3): open an issue naming runs <ids>" |
+| `flake` | the test that failed both tries here is recorded flaky in at least one of the last `--runs` (default 20) `ci` runs on `main` or this pull request | `gh run rerun <run> --failed`, once. Flaky in two or more runs: also "needs an owner (spec 125-A1 rule 3): open an issue naming runs <ids>" |
 | `failure` | anything else that failed (CI-65) | see CI-65 |
-| `green` | every job passed | `delphi forge preflight <PR>` |
+| `green` | every job passed, also when a test passed only on its retry | `delphi forge preflight <PR>` |
 | `pending` | some jobs still run | wait, `gh run watch <run>` |
 
 **CI-65. What `failure` reports.** It gives the first failing test and its assertion: the JUnit report's `<failure>` message and the first `panicked at` or `assertion` line of its output. With no test, it gives the first failing step and its first `error` line from `gh run view <run> --log-failed`. It also says whether the test's file is in the pull request's diff, and whether the same test failed in the newest `ci` run on `main`. The action depends on that: `[135/15.4#8]`
@@ -292,12 +323,13 @@ A test that fails on a pull request it has nothing to do with costs a job each t
 - Related to the diff: `cargo test -p <crate> <test> -- --exact`, to reproduce it, then fix it.
 - Already failing on `main`: "not this pull request's: report it", `who: operator`.
 - Neither: the reproduce command, and "read it against the diff".
+- GitHub's own artifact or cache service failed: `gh run rerun <run> --failed`, once. This is recognised from three known error texts, `/twirp/github.actions.`, `Failed to CreateArtifact` and `Failed to FinalizeArtifact`, even when the status page is green. The evidence says that the service failed and not the code. `[review:g5-f41]`
 
 **CI-66. The one outside call.** Only the outage check leaves GitHub. It makes one HTTPS GET of `https://www.githubstatus.com/api/v2/summary.json`. For a run that ended more than 10 minutes ago it also makes one of `https://www.githubstatus.com/api/v2/incidents.json`. Each has a 10-second timeout and sends no credentials, no cookies, no body, a generic user agent, and nothing from the run or the repository. `--offline` skips it. If a fetch fails, the evidence says `outage: unknown` and classification goes on. `[135/15.4#11]`
 
 **CI-67. Status-page text is data.** It is printed truncated and stripped of control characters. Only a component's status value decides anything. `[135/15.4#11]`
 
-**CI-68. The flake record is computed on demand.** No record is committed. The command applies the rules of CI-39: it downloads the runs' `junit-*` artifacts, read-only, caches each run's report under `<home>/ci/junit/<run>/`, and reads the `<flakyFailure>` and `<failure>` elements. A finished run's artifacts never change, so the cache stays valid. A run whose artifacts have expired counts as not seen. `[135/15.4#12]`
+**CI-68. The flake record is computed on demand.** No record is committed. The command reads reports by the rules of CI-39, but counts random failures only in runs on `main` and on this pull request. The separate script of CI-39 covers all recent runs. The command downloads the runs' `junit-*` artifacts, read-only, caches each report under `<home>/ci/junit/<run>/<attempt>/`, and reads the `<flakyFailure>` and `<failure>` elements. A finished attempt's artifacts never change, so the cache stays valid. A run whose artifacts have expired counts as not seen. `[135/15.4#12, review:g5-f36, review:g5-f38]`
 
 **CI-69. Output.** `--json` prints the object below. The shape of `next` is in "Claims, preflight, finish and the tracker". `[135/15.4#13]`
 
@@ -343,7 +375,7 @@ It exists because the rules were spread over many specs, and none was written so
 
 | Check | Proves |
 | :-- | :-- |
-| The `ci_gate.sh` self-test passes an ordinary pull request with macOS skipped, a draft, a fast-path pull request, a rollup with every job green, and a push with only `commits` skipped. It fails a ready rollup off the fast path with macOS skipped or failed, a push with macOS skipped, and a pull request with `commits` skipped. `[094/20.3#10]` | CI-1, CI-5, CI-6, CI-7, CI-8 |
+| The `ci_gate.sh` self-test passes an ordinary pull request with macOS skipped, a draft, a fast-path pull request, a rollup with every job green, and a push with only `commits` skipped. It fails a ready rollup off the fast path with macOS skipped or failed, a push with macOS skipped, and a pull request with `commits` skipped. It also fails any run with `app` skipped (decided, not built). `[094/20.3#10, review:g5-f34]` | CI-1, CI-5, CI-6, CI-7, CI-8 |
 | A failed or cancelled job fails `ci-gate`. `[094/12.6#2]` | CI-5 |
 | `docs_only.sh`, on a scratch repository, answers `true` for a guide, the readme with the changelog and a mission note, a new fragment, a new nested guide, a spec, and compiled views. `[094/14.6#2, 094/20.3#3]` | CI-15, CI-16 |
 | `docs_only.sh` answers `false` for `docs/reference/`, a guide with code, `AGENTS.md`, a deletion, a rename, a non-Markdown file under `docs/`, `*.md.sh`, a `README.md` under `crates/`, a quoted name, an empty diff, a push and an unreadable base. `[094/14.6#2]` | CI-15, CI-17 |
@@ -354,6 +386,7 @@ It exists because the rules were spread over many specs, and none was written so
 | `macos_rerun.sh` with `DRY_RUN=1` on real runs reruns a starved newest run. It refuses a run with a newer one on its branch, a second attempt, and a run with nothing starved. `[125/12.7#2]` | CI-32 |
 | A CI run shows the summary page (a list, or "no flaky tests"), the JUnit artifact, and in the integration job's log the review-date test filtered out with the once-only check passing. `[125/10.7#3]` | CI-4, CI-37, CI-42 |
 | `dev/flaky_record.py self-test` passes. `[125/10.8#5]` | CI-39 |
+| `delphi ci why`, on sample runs: a run with one failed test and one test that passed on its retry reports the failed test; a run with only the retry is `green`; each of the three service error texts gives the rerun; a flaky run on another branch is not counted; the cache path holds the attempt number. `[review:g5-f36, review:g5-f38, review:g5-f39, review:g5-f41]` | CI-64, CI-65, CI-68 |
 | Each fixed test passes 50 runs in a row while busy loops hold every core, and the pull request reports the counts before and after. Where the old failure could be forced, the same forcing no longer fails. `[125/9#9]` | CI-46, CI-48 |
 | With the stop at the call switched off in the engine, the stopped-tool test fails (checked by hand once). `[125/9#10]` | CI-57 |
 | No test is ignored, removed or retried by a fix, and the count of tests does not fall. `[125/9#11]` | CI-46, CI-47 |

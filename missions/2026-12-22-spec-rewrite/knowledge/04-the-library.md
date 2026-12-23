@@ -49,7 +49,7 @@ Neighbouring chapters hold the rest: how research runs (*Running a piece of rese
 
 **LIB-5. Licence rules here are engineering policy, not legal advice.** An operator or organisation with stricter rules sets them in config, and the stricter rule wins. Whether keeping a given text is lawful is not something code decides. Where licence terms or an employer's policy bear on keeping text, that is a question for counsel, and `[library] unknown_licence` can be lowered at any time. `[055/1.1#2, 118/0#2, 142/0#2, 142/3#8, 142/7#10]`
 
-**LIB-6. The folder of a source.** Each source has the folder `sources/<id>/` in the library. `<id>` is a short, stable id made from the canonical URL or identifier, not from the content, so a source keeps its id across versions. `[055/3.2#2, 142/2.1#2]`
+**LIB-6. The folder of a source.** Each source has the folder `library/sources/<id>/`. `<id>` is a short, stable id made from the canonical URL or identifier, not from the content, so a source keeps its id across versions. `[055/3.2#2, 142/2.1#2]`
 
 | File | Holds |
 | :-- | :-- |
@@ -87,7 +87,7 @@ What happens to a source whose licence is unknown is set by LIB-19.
 | open, share-alike | CC BY-SA (Wikipedia) | full; a page that quotes it substantially carries the same licence note | full text, with the share-alike note |
 | public domain, recorded basis | Project Gutenberg, public archives | full | full text |
 | own or organisation | the operator's specs, an org's documentation, proprietary definitions (`internal`) | full | yes, internal by default; publishing outside the org is the operator's confirmed judgement |
-| restricted, quotation | all rights reserved, unknown | excerpts within LIB-46, or as LIB-19 sets | warns (`source-licence`) when the bundle is `public`; never refused for its licence. Held text is also bounded by LIB-118 |
+| restricted, quotation | all rights reserved, unknown | excerpts within LIB-46, or as LIB-19 sets | an unknown licence alone only warns (`source-licence`, when the bundle is `public`). Long passages of held text are refused (LIB-118) |
 | private archival, flagged by the operator | schematics, instructions or unique details whose licence does not permit copying | full, for the operator's own use, flagged `private` | never: not in bundles, exports or Xenia, and never used externally |
 
 **LIB-10. Public domain is recorded with its basis.** The record stores the jurisdiction and the basis, for example "published before 1930, United States", and never a bare "public domain". Status depends on place and date, so the claim must be checkable later. `[055/3.3#9]`
@@ -146,7 +146,7 @@ What happens to a source whose licence is unknown is set by LIB-19.
 
 **LIB-22. `private_text` keeps the text as a private source.** "Private" here is a matter of licence. It is not the `personal` handling trait of *Private, internal and confidential*. `[119/3#2, 119/3#5]`
 
-- The text is indexed for the operator's own agents, and for the operator's console and app, on this machine. `[119/3#6]`
+- The text is indexed on this machine and labelled private, so that the operator's own agents, and the operator in the console and the app, can find it (decided, not built: today it is not indexed). Whether it may reach a model follows `[library] private_to_models` (LIB-116). Reading it marks the agent's work as private, and it stays out of web queries, bundles and exports. `[119/3#6, review:g6-d09]`
 - An agent or a page may quote at most 300 characters per citation, with the source named and linked. `[119/3#7]`
 - Beyond those passages, the full text is never placed in a generated page, an export, a bundle, the federation, a promoted file or a reply to a host. `[119/3#8]`
 - It is never counted as kept under an open licence, and a page's bibliography marks it `kept privately`. `[119/3#9]`
@@ -200,7 +200,7 @@ A version keeps at most 100 revisits, and then a count.
 | :-- | :-- |
 | `text` | the text the host read, at most 256 KiB. The daemon keeps it and, where its rules let it fetch the address, compares (LIB-38) |
 | `file` | the path of a file the host saved, at most 8 MiB, in the session's project folder or its handover folder `<home>/handover/<session>/` |
-| neither | asks the daemon to capture the address under its own rules. An address it may not fetch is answered `not fetched: hand over the text`, and nothing is stored but the pointer |
+| neither | asks the daemon to capture the address under its own rules. An address it may not fetch is answered `not fetched: hand over the text`, and nothing is stored when no text is handed over |
 
 The host's worker file names the tool and the handover folder. File handover costs no output tokens. `[142/2.2#4, 142/6.1#3]`
 
@@ -235,13 +235,13 @@ A statement leaves this state only when it gains other support: a public source 
 
 **LIB-42. Limits on handover.** `[142/2.2#16, 142/8#13]`
 
-| Limit | Value |
-| :-- | :-- |
-| sources in one call | 20 |
-| one session, per hour | 120 sources, and 16 MiB (`[library] handover_session_mib`) |
-| all sessions together, per hour | 300 sources, and 64 MiB (`[library] handover_hour_mib`), so that several sessions cannot do together what one may not |
+| Figure | Value | Past it |
+| :-- | :-- | :-- |
+| sources in one call | 20 | the call is refused with the limit named, and nothing is written |
+| one session, per hour | 120 sources, and 16 MiB (`[library] handover_session_mib`) | the text is saved, with one notice |
+| all sessions together, per hour | 300 sources, and 64 MiB (`[library] handover_hour_mib`) | the text is saved, with one notice |
 
-Past a limit the call is refused with the limit named, and nothing is written. A host capture cannot push out text in use: if keeping it would evict a capture used in the last seven days, it is refused with `cache full: pin less or raise the cap`, and nothing is evicted. Obvious secrets are redacted on capture and the workspace's identifiers are masked. `[142/2.2#16]`
+The size limits of LIB-33 on each item also stay. The notice names the session and the amount and is easy to see, and one session's additions are easy to remove (decided, not built; today the call is refused past an hourly figure). Saving anyway is acceptable because everything stored stays marked untrusted; the notice matters because openly licensed text is never cleared out automatically. `[review:g6-d04]` A host capture cannot push out text in use: if keeping it would evict a capture used in the last seven days, it is refused with `cache full: pin less or raise the cap`, and nothing is evicted. Obvious secrets are redacted on capture and the workspace's identifiers are masked. `[142/2.2#16]`
 
 **LIB-43. Metadata from a host adds and never lowers.** `[142/2.2#17, 142/3#4, 142/8#9]`
 
@@ -265,7 +265,7 @@ Each finding is `{field, problem, fix}`. It is either an `error` (the item is re
 
 ## Excerpts and anchors
 
-**LIB-46. Limits on excerpts from restricted works.** A source may have several excerpts, including from a restricted work, where the quotation is in analysis. Each records its locator (page, section, paragraph or character range), the exact text, and the purpose it was kept for. The bounds are at most 4 KiB per excerpt, and in total at most 10% of the work or 16 KiB, whichever is smaller, per restricted source. A quotation on a generated page is at most 1 KiB. Excerpts are quotation, not a substitute copy: code checks the bound, and the Markdown of a restricted work is never reassembled from its excerpts. `[055/1#3, 055/3.1#7, 055/13#3]`
+**LIB-46. Limits on excerpts from restricted works.** A source may have several excerpts, including from a restricted work, where the quotation is in analysis. Each records its locator (page, section, paragraph or character range), the exact text, and the purpose it was kept for. Where the full text is already kept on this machine, no limit applies to what is saved as excerpts, because the text is there anyway and every exit has its own limit (LIB-118). For a page that Delphi deliberately keeps as excerpts, such as one with a rights notice or a summary-only entry, the excerpts add up to at most 10% of the work or 16 KiB, whichever is smaller. There is no limit on a single excerpt's size beside that total (decided, not built). A quotation on a generated page is at most 1 KiB. For a page kept as excerpts, excerpts are quotation, not a substitute copy: code checks the total, and the Markdown of the work is never reassembled from them. `[055/1#3, 055/3.1#7, 055/13#3, review:g6-d06]`
 
 **LIB-47. What an anchor holds.** An anchor names `source_id`, `version`, `locator`, and either the exact quote (a short span within the licence bound) or, for a full capture, a character range and a quote hash. It always stores a short `prefix` and `suffix` of the surrounding text, so the place can be found again when the source changes. In the terms of the W3C annotation model it is a text quote and a text position (`start`, `end`), with `text_sha256` naming the text the position counts in. `[055/4.1#3, 142/2.3#2]`
 
@@ -293,6 +293,8 @@ An unconfirmed host capture counts for no corroboration before or after eviction
 
 **LIB-54. A claim record.** Claims are separate records, because one claim may cite several sources. The fields are `id`, `text`, `kind` (fact, episode, procedure, or `attributed`), `status` (derived), `scope`, `created`, `last_confirmed`, `valid_until`, `supersedes`, `contested_by` and `anchors[]`. The default for `valid_until` comes from the kind of source (news short, reference works long), and the operator can override it. There is no second lifecycle beside these fields. `[055/4.1#2, 055/9#3, 055/13#4]`
 
+**LIB-161. An expired claim stays visible.** When `valid_until` passes, a claim stays in results marked *review due*. It does not count as validated, and it can be confirmed again in one step. It is retired only when it is shown to be wrong or is replaced. An out-of-date claim thus loses its validated standing without being hidden. (decided, not built: today an expired claim is retired and cannot be confirmed again) `[review:g6-d17]`
+
 **LIB-55. An opinion stays an opinion.** A claim from a source that states an opinion is stored as `kind: attributed`. It is immutable, never corroborates, and is never turned into a plain fact without a new validation record. `[055/4.2#2]`
 
 **LIB-56. A claim may have no anchor.** An operator observation or a mission finding needs none, and it reads *not validated*. A validated claim needs at least the anchors that *The validator and the confidence ladder* requires. Validation reads the library's stored snapshots with a hash-checked read-back, and its judge sees only source excerpts. `[055/1.1#3, 055/4.1#3, 055/9#4]`
@@ -314,13 +316,13 @@ An unconfirmed host capture counts for no corroboration before or after eviction
 **LIB-63. Eviction takes the least recently used, in two passes.** It runs when a capture would take the cache past its cap. `[142/2.4#4]`
 
 1. The `raw` files of the least recently used captures go first, because `raw` is most of the bytes and serves only re-extraction and verification. `[142/2.4#4, 142/6.1#7, 142/8#7]`
-2. If the cache is still over, their text goes. The capture just kept is evicted last.
+2. If the cache is still over, their text goes. The capture just kept comes last: when nothing else can go, it gives up its own text. `[review:g6-f43]`
 
 The record with its digests and `evicted`, the excerpts, and the claims with their anchors all stay. Among captures equally unused, an unconfirmed host capture that was never used goes before any capture the daemon made. A capture used in the last seven days is evicted only for a capture the daemon itself made, never for a host's. `[142/2.4#4]`
 
-**LIB-64. Never evicted:** text under an open licence (it is not in this cache), a source the operator added by hand, and a source the operator pinned with `delphi sources pin <id>`. `[142/2.4#5]`
+**LIB-64. Never evicted:** text under an open licence (it is not in this cache), a source the operator added by hand, and a source the operator pinned with `delphi sources cache pin <id>`. Pinning protects both the text and the `raw` file. `[142/2.4#5, review:g6-f43, review:g6-f38]`
 
-**LIB-65. Cache commands.** `delphi sources cache list | purge | pin | unpin`. `list` shows size, last use and whether `raw` is held. `purge` removes kept text and leaves pointers and claims; for private text it takes `--older-than <days>`. The old spelling `delphi sources private list | purge` still works. `[119/3#11, 142/2.4#6]`
+**LIB-65. Cache commands.** `delphi sources cache list | purge | pin | unpin`. `list` shows size, last use and whether `raw` is held. `purge` removes kept text and leaves pointers and claims; for private text it takes `--older-than <days>`. The older `delphi sources private` spelling is still accepted. `[119/3#11, 142/2.4#6, review:g6-f38]`
 
 ## A summary of every source
 
@@ -347,13 +349,13 @@ The record with its digests and `evicted`, the excerpts, and the claims with the
 
 **LIB-72. It is kept and used.** A summary is not in the cache and is never evicted. It survives a purge of the text; a takedown (LIB-78) removes it. Summaries are indexed beside source text. For a source held only as a pointer, the summary is what a search, a page's seed and a bibliography have. `[142/2.6#10, 142/2.6#11]`
 
-**LIB-73. Pending summaries block nothing.** With no model that can serve a single call, summaries stay `pending` and nothing else waits. `delphi kb health` counts sources with text, with a summary, and pending. `delphi kb summarize [--pending | <source>]` writes them for sources that hold text or excerpts, and prints what it will spend before it starts. A pointer whose text was never kept has nothing to summarise until it is read again. `[142/2.6#12, 142/2.6#12]`
+**LIB-73. Pending summaries block nothing.** With no model that can serve a single call, summaries stay `pending` and nothing else waits. `delphi kb health` counts sources with text, with a summary, and pending. `delphi kb summarize [--pending | <source>]` writes them for sources that hold text or excerpts, and prints what it will spend before it starts. When the operator runs it, it shows its spend in tokens and plan share and carries on past the weekly budget, which limits only the summaries the daemon makes by itself (decided, not built). `[review:g6-d03]` A pointer whose text was never kept has nothing to summarise until it is read again. `[142/2.6#12, 142/2.6#12]`
 
 **LIB-74. The private-read mark does not stop a summary.** A source read under the mark is summarised like any other. The mark governs what the session may send out, not what the daemon's own summariser reads. `[142/3#7, 142/8#10]`
 
 ## Keeping sources current
 
-**LIB-75. A source is rechecked when it is opened.** If `last_checked` is more than 30 days old, the daemon makes one conditional request through the fetcher (ETag or `If-Modified-Since`, else a hash comparison). The check spends no tokens. Offline, it is skipped and says so. A source that has never been opened is not rechecked. A daily cap and a per-host politeness delay are set in config. `[055/1#3, 055/3.5#2, 055/3.5#6, 055/13#8]`
+**LIB-75. A source is rechecked when it is opened.** If `last_checked` is more than 30 days old, the daemon makes one conditional request through the fetcher (ETag or `If-Modified-Since`, else a hash comparison). The check spends no tokens. Offline, it is skipped and says so. A source that has never been opened is not rechecked. At most 20 rechecks run in a day, a number fixed in code. No delay per website is needed, because one opening makes one request. `[055/1#3, 055/3.5#2, 055/3.5#6, 055/13#8, review:g6-f40]`
 
 **LIB-76. What a recheck does.** `[055/3.5#3, 055/3.5#4, 055/3.5#5]`
 
@@ -372,15 +374,15 @@ The record with its digests and `evicted`, the excerpts, and the claims with the
 **LIB-80. The operator can backfill pointers.** `delphi sources recheck --pointers [--limit <n>]` reads again the sources that hold no text. `[142/2.7#3, 142/2.7#4, 142/2.7#5, 142/2.7#6]`
 
 - It prints first what it would read and spend.
-- It runs within the job limits for single calls, passes them only by a typed confirmation, and never passes the ceiling.
+- The operator asked for it, so it shows its spend in tokens and plan share, carries on past the job limits, and is easy to stop (decided, not built). Until then it runs within the job limits for single calls, passes them only by a typed confirmation, and never passes the ceiling. `[review:g6-d03]`
 - Each source read gains its text (under the setting in force), its summary, its pinned excerpts and its resolved anchors.
 - A pointer the daemon may not fetch is listed as `needs a host capture`, with its locator, for a host to hand over.
 
 ## Retracted papers
 
-**LIB-81. Retraction data is a local copy.** It is a mirror of the Retraction Watch snapshot, imported by the operator with `delphi research retractions import <file-or-url>`. Import is manual, with no timer. No per-DOI call goes to any outside service, because a DOI reveals the topic of the research. `[101/4#4, 101/7#4, 101/12#4, 101/16#5, 101/16#10]`
+**LIB-81. Retraction data is a local copy.** It is a mirror of the Retraction Watch snapshot, imported by the operator with `delphi research retractions import <file>`. It is imported from a file only; an address is refused. Import is manual, with no timer. `[review:g6-f42]` No per-DOI call goes to any outside service, because a DOI reveals the topic of the research. `[101/4#4, 101/7#4, 101/12#4, 101/16#5, 101/16#10]`
 
-**LIB-82. What a hit does.** The daemon looks up a DOI when a source is captured or rechecked. A hit marks the source `retracted` (or `corrected` or `expression_of_concern`, when the snapshot says so) and records the date and the snapshot's version. It then: `[101/4#5, 101/4#6, 101/4#7, 101/4#8, 101/9#6]`
+**LIB-82. What a hit does.** The daemon looks up a DOI when a source is captured or rechecked. A hit marks the source `retracted` (or `corrected` or `expression_of_concern`, when the snapshot says so) and records the date and the snapshot's version. A correction is only a label. A retraction or an expression of concern stops the paper counting: `[review:g6-f32]` Delphi then: `[101/4#5, 101/4#6, 101/4#7, 101/4#8, 101/9#6]`
 
 - drops the citation from every origin count, so a `corroborated` claim may fall back;
 - moves a claim to *contested* if no other counted origin supports it;
@@ -402,12 +404,12 @@ These marks are details on a source, not rungs of the confidence ladder. `[101/9
 
 **LIB-87. Delphi may read an existing archived copy of a failed page.** It only looks up copies. It never asks an archive to save a page, because saving publishes the URL. It never looks for a page that fetched fine. A lookup may follow a permanent or repeated failure, after the fetcher's own retries and one pass on the next recheck, or a live page that no longer contains the quote. `[101/5#5, 101/5#6, 101/16#5, 101/16#11]`
 
-**LIB-88. The operator's lookup.** `delphi sources archive`, or `delphi sources show` with `archive_fallback` on, looks up a copy for a public, daemon-verified claim. A private claim, or one whose private flag is unknown, sends nothing. The request carries the URL without its query string or fragment, unless the original public citation had one verbatim. It goes through the shared egress check to the pinned endpoint. These lookups are not journalled. `[101/5#7, 101/5#13, 101/16#5]`
+**LIB-88. The operator's lookup.** `delphi sources archive`, or `delphi sources show` with `archive_fallback` on, looks up a copy for a public, daemon-verified claim. A private claim, or one whose private flag is unknown, sends nothing. The request carries the address exactly as the source had it. `[review:g6-f34]` It goes through the shared egress check to the pinned endpoint. These lookups are not journalled. This command is separate from the lookup a research run may make (LIB-89), which the run records in its own status (LIB-98). `[101/5#7, 101/5#13, 101/16#5, review:g6-f31]`
 
 **LIB-89. A research run's lookup.** A run asks once per address when all of these hold: `[119/18#8, 119/18#9, 119/18#10, 119/18#11, 119/18#12, 119/18#13]`
 
 - `[research] archive_fallback` is on.
-- The fetch failed with HTTP 401, 403, 404, 410 or 429, or a bot challenge (`cloaked`).
+- The fetch failed with HTTP 401, 403, 404, 410 or 429, or with the word `cloaked`.
 - The address is the exact one in the daemon's failed-fetch record, and this run's search returned it. A trusted host alone does not qualify an address, because a path on the trusted list can be written by a model. An address that appears only in model text is never looked up.
 - The address has no query string and no userinfo (`user@`), because the archive would learn whatever the query carries.
 - The failure is not an off-host redirect (`redirect`), because the search never returned the page the redirect named.
@@ -442,7 +444,7 @@ These marks are details on a source, not rungs of the confidence ladder. `[101/9
 
 **LIB-101. Only public DOIs are sent.** A DOI qualifies when it comes from a public, daemon-verified claim or from a result the daemon resolved itself. A private claim, or one whose flag is unknown, is never chained. `[101/6#6]`
 
-**LIB-102. Answers are data.** The call returns records `{doi, title?, year?}`. The daemon validates every DOI and drops anything else. No URL from the response is fetched as such. `[101/6#7]`
+**LIB-102. Answers are data.** The call returns records `{doi, title?, year?}`. The daemon validates every DOI and drops anything else. No URL from the response is fetched as such. The one exception to the rule that no address from a lookup is fetched is in LIB-104: the first https address in a DOI's own record is read once. `[101/6#7, review:g6-f35]`
 
 **LIB-103. Bounds.** They are starting values, to be calibrated from the search log. Deeper chaining needs the operator to raise a limit. A work already seen in the run is skipped. `[101/6#8, 101/6#13, 101/16#5, 101/16#12]`
 
@@ -469,7 +471,7 @@ No other address from any response is fetched, and no link on the fetched page i
 
 **LIB-107. Every research run keeps a search log beside its result,** so that a reader can see what was asked of whom, when, and how much came back. Each search is one line, `{rung, source, query, at, hits, kept}`. `source` is one of `kb`, `trusted`, `host:<tool name>`, `search:<provider id>`, `doi:<provider id>`, `archive:<provider id>` or `citation:<provider id>`. `[101/3#3, 101/3#4, 101/3#8]`
 
-**LIB-108. Each run has a flow summary:** `found`, `duplicates_removed`, `kept` (as noted), and `not_kept` with a reason from a closed list. It is arithmetic over the lines, with no model in it. `[101/3#5]`
+**LIB-108. Each run has a flow summary:** `found`, `duplicates_removed`, `kept` (as noted), and `not_kept` with one of eight reasons: `page_cap`, `budget`, `refused`, `fetch_failed`, `capture_failed`, `lead_not_stored`, `not_followed` or `lead`. It is arithmetic over the lines, with no model in it. `[101/3#5, review:g6-f41]`
 
 **LIB-109. The log leaks nothing private.** The logged query is the same redacted topic string that was sent. It is never the text of a private claim or text read from a private source. A query withheld because its claim is private, or its flag is unknown, reads `withheld: private` with no query text. The log takes the strictest `private` flag of the claims it served and is itself kept off the outbound paths of LIB-114. `[101/3#6]`
 
@@ -483,30 +485,50 @@ No other address from any response is fetched, and no link on the fetched page i
 
 | Use | Endpoint | Data sent |
 | :-- | :-- | :-- |
-| Retraction data | an operator-imported file, or one pinned download URL | nothing per research run |
-| Archived copy | `https://archive.org/wayback/available` (`[research] archive_endpoint`); read-only | a public URL, no query string |
+| Retraction data | none: an operator-imported file | nothing |
+| Archived copy | `https://archive.org/wayback/available` (`[research] archive_endpoint`); read-only | a public address. A run never sends one with a query string; the operator's own lookup sends the address exactly as the source had it |
 | Reference lists | `https://api.opencitations.net/index/v2` (`[research] citation_endpoint`): `GET /references/{id}`, `GET /citations/{id}` | a public DOI |
 | DOI resolution | `https://doi.org/api/handles/<doi>` | a public DOI |
 
-**LIB-113. Each behaviour has a switch.** The switches are `[research] search_log`, `retractions`, `archive_fallback` and `citation_chaining`. The approved text sets each to `false` until its exit criterion passes. The shipped configuration reference differs: it has the last three on and `search_log` removed. Turning a switch off deletes nothing: logs, marks and copies stay, and retraction marks keep their effect on counts, because a retraction does not un-happen. `[101/1.2#2, 101/8#3, 101/8#4, 101/8#5, 101/8#6, 101/8#7]`
+**LIB-113. Three behaviours have a switch, and all three are on by default.** Retraction checks (`[research] retractions`), archived copies (`archive_fallback`) and citation chaining (`citation_chaining`) are on with no setup question. The search log has no switch. Turning a switch off deletes nothing: logs, marks and copies stay, and retraction marks keep their effect on counts, because a retraction does not un-happen. `[101/1.2#2, 101/8#3, 101/8#4, 101/8#5, 101/8#6, 101/8#7, review:g6-f08]`
 
 ## What may leave the machine
 
-**LIB-114. A `private` source leaves by no path.** Daemon checks, not convention, keep it and any restricted body out of bundles, Xenia, exports, `delphi debug bundle` and logs, the relay, connectors and mail, web-search queries and any outbound request, and telemetry. "Any outbound request" means one that carries text from a private source. A fetch of a URL that the daemon's own search returned carries none. `[055/7#6, 055/10.1#2, 055/10.1#5, 055/13#2]`
+**LIB-114. A `private` source leaves by no path.** Daemon checks, not convention, keep it and any restricted body out of bundles, Xenia, exports, `delphi debug bundle` and logs, the relay, connectors and mail, web-search queries and any outbound request, and telemetry. "Any outbound request" means one that carries text from a private source. A fetch of a URL that the daemon's own search returned carries none. What happens when the operator saves, prints or copies a private page on their own machine is in *Private, internal and confidential*. `[055/7#6, 055/10.1#2, 055/10.1#5, 055/13#2]`
 
 **LIB-115. The list of exits is kept in code.** The authoritative list is the egress enumeration in `crates/delphi-engine/src/egress.rs`, which fails when a channel has no row. Besides the paths of LIB-114 it holds the model-prompt path, the archive and citation lookups, and `delphi update`, which carries no entry text. Each channel is marked as guarded, shown to carry no entry text, or not yet audited. `delphi doctor` prints the three counts. `[055/10.1#3]`
 
-**LIB-116. Private sources and model prompts.** `[library] private_to_models` decides whether private text may appear in prompts to the operator's own configured model providers, which it may by default. `deny` keeps it out of every prompt, and agents then see only the citation and the operator's notes. The operator decided on 2026-11-25 that private research may go to the configured model routes. Seats of another model family are in conflict between the sources: one text bars them always. `[055/10.1#3, 055/10.1#5, 055/13#2, 142/1#7, 142/3#7]`
+**LIB-116. Private sources and model prompts.** Private, internal and personal items may go to every model the operator has configured, other companies' models included, unless the operator changes `[library] private_to_models`. `[055/10.1#3, 055/10.1#5, 055/13#2, 142/1#7, 142/3#7, review:g6-c20]`
+
+| Value | Effect |
+| :-- | :-- |
+| `all` (default, on every install) | they may go to every configured model |
+| `allow` | a model of the host's own family may read private entries; one of another family may not |
+| `deny` | they are kept out of every prompt, and agents see only the citation and the operator's notes |
+
+**LIB-162. The marks are separate.** A source or anything made from it may carry one or more of these marks. They are not a ladder, and a thing made from several others carries all their marks. Every outgoing check asks one shared function, `decide` in `crates/delphi-engine/src/label.rs`, what a thing's marks allow; for held text that function uses LIB-118. `[review:g6-f45]`
+
+| Mark | Name in code | Shown as |
+| :-- | :-- | :-- |
+| private source | `library_private` | private (library) |
+| internal | `internal` | internal |
+| personal | `personal` | private |
+| confidential | `confidential` | confidential |
+| held text | `text_held` | text kept for local reading |
+
+What the handling marks (internal, personal, confidential) mean is in *Private, internal and confidential*.
 
 **LIB-117. Text written after a private read is marked, not filtered.** The relay, mail, connectors and outbound web requests carry text an agent wrote, so there is no record to check. The daemon keeps a per-task private-read mark, set when a task is handed the text of a private entry. `[055/10.1#4]`
 
 - A marked task's relay and mail text is replaced by one fixed phrase. Its card can be denied but not allowed by a relay reply.
-- Its connector calls and web requests go to the operator as Red cards that only the console can approve. Which surface may answer a card today is in *Approval tiers, cards and answers*.
+- Its connector calls go to the operator as Red cards. Where a card is answered is in *Approval tiers, cards and answers*. Its web searches and fetches run without a card, and the run record shows each query (decided, not built; until then they are Red cards too). A task that has also read untrusted text still gets that separate card. `[review:g6-f33, review:g1-d03]`
 - The mark covers everything a marked task wrote, however reworded, and nothing a task that never read the entry wrote.
-- It is not inherited by a child task or by another session of the same host. The host's own tools are outside it.
+- It is not inherited by a child task or by another session of the same host, with one exception: a handoff note carries it into the next session that reads the note (decided, not built). The host's own tools are outside it. `[review:g1-d15]`
 - The lists of readers are `READS`, `HOST_SURFACE` and `MCP_SURFACE` in `crates/delphi-engine/src/private_read.rs`.
 
-**LIB-118. One check decides what held text an output may carry.** The function `body_may_leave(source, output)` decides for everything that can carry held text, and nothing else does. It checks two things: `[142/2.5#5, 142/2.5#6, 142/2.5#7, 142/8#12]`
+**LIB-118. One check decides what held text an output may carry when it leaves the machine.** To leave the machine means to be sent, bundled or published. An unknown licence alone gives only a warning, but long passages of held text are refused wherever they would leave. Copying, printing and writing a local file do not leave the machine: they work, with a short notice that the licence is unknown (decided, not built; today they are refused past the bound). The operator can open the same page in a browser, so a refusal there protected nothing. A written file keeps its mark, so Delphi still refuses to send, bundle or publish long passages from it. What Delphi cannot check is a file the operator shares by hand. `[review:g6-c17, review:g6-d05]`
+
+The function `body_may_leave(source, output)` decides for everything that can carry held text, and nothing else does. It checks two things: `[142/2.5#5, 142/2.5#6, 142/2.5#7, 142/8#12]`
 
 - **Each run:** no run of more than 300 characters of the source's text.
 - **The whole:** all shared runs of 40 characters or more add up to at most 1,200 characters and at most a tenth of the source's text, whichever is less. Without this, a source could leave whole in pieces that are each under the bound.
@@ -520,15 +542,15 @@ No other address from any response is fetched, and no link on the fetched page i
 | the registered channels | the body is refused, as for a private source |
 | `kb seed-export` | writes no vector of a chunk of it |
 | `kb serve` on a non-loopback address | returns no chunk of it |
-| a page of any outcome, seed pages included, written to a file outside the library or printed | checked |
+| a page of any outcome, seed pages included, written to a file outside the library or printed | works, with a notice; the file keeps its mark and is checked when it is sent, bundled or published |
 | a bundle (`sources/` and its knowledge files) | checked before the bundle code is called |
-| a document or a deck | checked |
+| a document or a deck written on this machine | works, with a notice; the file keeps its mark and is checked when it is sent, bundled or published |
 | the daemon's own push | the files of the pushed range are checked |
-| the app's source view | the paired app on this machine shows the text and says it may not be exported. Export, copy and print past the bound are refused. A client not on this machine is sent none |
+| the app's source view | the paired app on this machine shows the text and says that its licence is unknown. Saving, copying and printing work, with a notice. A client not on this machine is sent none |
 
 `delphi handling check` asks the same function. A topic page the writer wrote may hold held text inside the library, because model calls are not exits, and it is checked at every exit. Seed pages and claims-only pages are cut to fit when they are built. `[142/2.5#5, 142/2.5#7]`
 
-**LIB-121. Cut or refused.** An output that fails is cut to fit where code makes it (a seed block, a summary). It is refused where a model or a person made it (a page draft fails its check, an export is refused). `[142/2.5#7]`
+**LIB-121. Cut or refused.** An output that fails is cut to fit where code makes it (a seed block, a summary). It is refused where a model or a person made it (a page draft fails its check; a send, a bundle or a publish is refused). `[142/2.5#7]`
 
 **LIB-122. Held text never promotes.** A span given held text has that text's taint. Nothing it writes can reach heuristics, lessons or skills without deterministic verification or the operator's ratification. `[142/1#3, 142/2.5#8]`
 
@@ -538,7 +560,7 @@ No other address from any response is fetched, and no link on the fetched page i
 
 The formats and trust rules are in *Org bundles: format, trust and use* and *Xenia: federation, trust and records*. These rules say what the library puts into them.
 
-**LIB-124. Xenia carries facts, not sources** (deferred, not built). A signed `fact` record holds the claim, its status evidence, its scope and anchors by reference: canonical URL or identifier, content hash, locator, a quote of at most 1 KiB and a compact citation. It never carries a source body. The receiving install fetches the source itself or takes it from a bundle, judges the licence itself, and its own validator checks again. The kind is called `fact` because `claim` already names a work claim. It is provisional and needs a review of the Xenia spec before it is built. `[055/7#3, 055/11#12, 055/13#4]`
+**LIB-124. Xenia carries facts, not sources** (deferred, not built). The type of record will be chosen when sharing facts is built, because a shared format is hard to change `[review:g6-d28]`. Whatever its type, the signed record holds the claim, its status evidence, its scope and anchors by reference: canonical URL or identifier, content hash, locator, a quote of at most 1 KiB and a compact citation. It never carries a source body. The receiving install fetches the source itself or takes it from a bundle, judges the licence itself, and its own validator checks again. It cannot be called `claim`, because that already names a work claim. It needs a review of the Xenia rules before it is built. `[055/7#3, 055/11#12, 055/13#4]`
 
 **LIB-125. Bundles may carry full text.** A bundle's `sources/` section may hold full text and images of sources whose licence class allows redistribution, so that a team's reading list works for retrieval on any install. Its size limits are separate from the rest of the bundle. Sources leave the install only as their licence class allows. `[055/1.1#4, 055/7#4, 055/13#3]`
 
@@ -548,7 +570,7 @@ The formats and trust rules are in *Org bundles: format, trust and use* and *Xen
 - `distribution` is `internal` by default. An unknown value is an error, and so is `private`. `[055/11.1#2]`
 - `delphi bundle sources add` copies a library source into a bundle. `[055/11#12]`
 
-**LIB-126. Publishing asks once.** `bundle package` (for a public bundle), `bundle publish`, the Xenia store upload and any mirror write ask the operator to confirm when licence warnings exist or the bundle is `internal`. There is no `--yes`, and an agent process is refused. `.delphi-bundle/report.json` records `licence_acknowledged: [{id, class}]` and a time. With no terminal, no file is written and the exit code is non-zero. The refusal holds for an agent with only Delphi's tools. Against a process with the operator's own reach, the confirmation records an acknowledgement and guards against a mistake, not against that process. `[055/7#4, 055/11.1#4]`
+**LIB-126. Publishing asks once; packaging does not ask.** `bundle package` prints the licence warnings and finishes, because it only writes a file on the operator's own disk (decided, not built). `bundle publish`, the Xenia store upload and any mirror write ask the operator to confirm when licence warnings exist or the bundle is `internal`. They show the same warnings again, inside their one approval. There is no `--yes`, and an agent process is refused. `.delphi-bundle/report.json` records `licence_acknowledged: [{id, class}]` and a time. Without that approval nothing is published, uploaded or mirrored, and the exit code is non-zero. Where the approval can be given is in *Org bundles: format, trust and use*. `[review:g6-d07]` The refusal holds for an agent with only Delphi's tools. Against a process with the operator's own reach, the confirmation records an acknowledgement and guards against a mistake, not against that process. `[055/7#4, 055/11.1#4]`
 
 **LIB-127. Adopted sources are vouched for.** A source from an added bundle enters as *validated, vouched by <org>*, at the capture level the bundle shipped, with its licence record intact and `origin { bundle, hash, kid? }` recorded. `[055/7#5, 055/9#6, 055/11.1#5, 055/11.1#7]`
 
@@ -579,7 +601,15 @@ How pages are written and checked is in *Pages: search, summary and topic pages*
 
 **LIB-134. Code decides a picture's licence, one picture at a time.** Accepted: Creative Commons BY, BY-SA, CC0 and public domain, or the operator's own trusted-list entry that says a host's pictures may be kept. Refused: non-commercial, no-derivatives, GFDL, fair use and anything unrecognised. No model decides a licence. Widening the rule is the operator's decision, with counsel where it matters. `[118/0#2, 118/1#3, 118/1.1#2, 118/9#2]`
 
-**LIB-135. Every kept picture has a licence record beside it:** `source_id`, the picture's own address, `licence` (a fixed identifier), `licence_evidence` (which of the three checks decided it, and the address of the evidence), `author`, `credit_url`, `share_alike`, `retrieved`, the file's hash, width and height. The file is kept rather than linked, because the app loads nothing from the network, links break, and a hot link shows the picture without its credit. `[118/1.2#2, 118/2#2]`
+**LIB-135. Every kept picture has a licence record beside it:** `source_id`, the picture's own address, `licence` (a fixed identifier), `licence_evidence` (which of the three checks decided it, and the address of the evidence), `author`, <!-- see the table below --> `credit_url`, `share_alike`, `retrieved`, the file's hash, width and height. The file is kept rather than linked, because the app loads nothing from the network, links break, and a hot link shows the picture without its credit. `[118/1.2#2, 118/2#2]`
+
+The three checks are recorded by these fixed words. The first evidence found decides. `[review:g6-f44]`
+
+| Word | What decided the licence |
+| :-- | :-- |
+| `commons` | the Wikimedia Commons record of the picture's file |
+| `figure_link` | a Creative Commons licence link on the picture's own figure |
+| `host_entry` | the trusted-list entry of the picture's web host, which says that its pictures carry its licence |
 
 **LIB-136. No record, no picture.** A picture without a record is not served to a page, the console or the app. The image method answers `no licence record`, and the app shows that refusal, not a broken picture. `[118/2#3, 118/6#8]`
 
@@ -587,7 +617,7 @@ How pages are written and checked is in *Pages: search, summary and topic pages*
 
 **LIB-138. The credit is always shown.** Under a picture on a page the daemon, not the writer, writes the author, the licence name and the credit address. The page check fails a page whose figure lacks that line. A share-alike picture carries its notice to the exported page. `[118/2#5, 118/2#6]`
 
-**LIB-139. Research captures pictures.** It is on by default for trusted hosts and switched by `[research] images`. The gates are a trusted host, alternative text, at least 48 pixels a side, a size cap, and per-source and per-run limits. Captured pictures are library assets tied to their source, so a page citing the source can show them. `[118/3#2, 118/3#3]`
+**LIB-139. Research captures pictures.** Research keeps openly licensed pictures by default, from trusted hosts; `[research] images` switches this. The gates are a trusted host, alternative text, at least 48 pixels a side, at most 8 MiB, and per-source and per-run limits. `[review:g6-c21, review:g6-f44]` Captured pictures are library assets tied to their source, so a page citing the source can show them. `[118/3#2, 118/3#3]`
 
 **LIB-140. A host may name picture addresses, never hand over bytes.** `record_research` may name them on a public source, and the daemon applies the same gates and decision. `[118/3#4]`
 
@@ -599,7 +629,7 @@ How pages are written and checked is in *Pages: search, summary and topic pages*
 
 **LIB-143. SVG capture is off by default.** `[research] svg` is `false`. While it is off, an SVG is refused before it is parsed and recorded as `svg_off`. It stays off by default until the drawing runs in a child process with memory and CPU limits (approved, not built). Other formats are not affected. `[118/11#5]`
 
-**LIB-144. Size.** The image method takes `max`, in pixels a side, up to 1,600; the default is 160. The stored file is never enlarged. `[118/4#4]`
+**LIB-144. Size.** The app shows a picture at up to 1,600 pixels. The image method takes `max`, in pixels a side, up to that figure; the default is 160. `[review:g6-c21]` The stored file is never enlarged. `[118/4#4]`
 
 **LIB-145. The app may request library pictures that have a licence record.** Its bridge list gains that form of the image read and nothing else. `[118/4#5]`
 
@@ -659,19 +689,19 @@ Checks run without a network or a live model, using fakes for outside services. 
 | :-- | :-- |
 | A loopback site serving a full page, a page of unknown licence and a redirecting page gives the right levels, metadata and caps, with no model call `[055/12#2]` | LIB-7, LIB-12, LIB-16 |
 | An agent cannot raise a restricted source to full, and a private source never appears in a bundle export (the export is tested, not the flag) `[055/12#3]` | LIB-11, LIB-114, LIB-125 |
-| An excerpt over the bound is refused, and a restricted work cannot be rebuilt from its excerpts `[055/12#4]` | LIB-46 |
+| For a page kept as excerpts, an excerpt that takes the total over the bound is refused, and the work cannot be rebuilt from its excerpts. A source whose full text is kept takes excerpts of any size `[055/12#4, review:g6-d06]` | LIB-46 |
 | An unchanged source updates `last_checked`; a changed one makes version 2, moves a resolvable anchor and contests an unresolvable one; a gone one retires and keeps its claims `[055/12#5]` | LIB-50, LIB-76 |
 | A page shows the status of every claim it cites, and a disputed sentence contests the claim `[055/12#6]` | LIB-130, LIB-132 |
 | A mission starts with pointers only, and a poisoned source title never reaches an untainted span `[055/12#7]` | LIB-4, LIB-58 |
 | A CSL-JSON round trip through a standard processor gives the same APA text `[055/12#8]` | LIB-14, LIB-60 |
-| With no terminal, no bundle file is written and the exit is non-zero; with the confirmation, the report lists the ids `[055/11.1#4]` | LIB-126 |
+| Packaging with licence warnings prints them, writes the file and asks nothing. Without the approval, publish, upload and mirror send nothing and the exit is non-zero; with it, the report lists the ids `[055/11.1#4, review:g6-d07]` | LIB-126 |
 | A document that claims `validated` in its own frontmatter stays *noted* without a lock entry; each outcome of removing a bundle holds `[055/11.1#5, 055/11.1#6]` | LIB-127, LIB-128 |
 | `raw` and `source.md` hash to their digests; `capture.json` names the extractor, its version and who captured it `[142/5#2]` | LIB-25, LIB-28 |
 | The same bytes add a revisit; different bytes with the same text add `raw_changed` and touch no anchor; different text makes version 2 and leaves version 1 byte for byte as it was `[142/5#3]` | LIB-26, LIB-27 |
 | `sources verify` reports a hand-edited `source.md` and changes nothing; no code outside store, eviction and purge writes a version's files `[142/5#4, 142/6#23]` | LIB-26, LIB-29 |
 | Changing the extractor's output without raising its version fails; `reextract --apply` makes one new version with the same `raw_sha256`, and a second run changes nothing `[142/5#16]` | LIB-28 |
 | A host's text is kept and found by a search as not validated; a call with both `text` and `file`, a file outside the two folders, a link, or an item over a limit is refused and writes nothing `[142/5#5]` | LIB-33, LIB-34, LIB-37 |
-| A path through a link, a path with `..`, and a file swapped mid-check are refused or read as first opened; the seventeenth megabyte in an hour is refused with the limit named `[142/5#24]` | LIB-34, LIB-42 |
+| A path through a link, a path with `..`, and a file swapped mid-check are refused or read as first opened; the seventeenth megabyte in an hour is saved, with one notice that names the session and the amount `[142/5#24, review:g6-d04]` | LIB-34, LIB-42 |
 | A quote in a host capture gains `in: host_capture`, stays `host-reported` and adds no corroboration, in either order of arrival `[142/5#6]` | LIB-37, LIB-41 |
 | A daemon fetch with the same text confirms the capture; with different text it does not, and is a new version `[142/5#7]` | LIB-38 |
 | In a marked session `capture_source` makes no request, and the source is `library_private` and sent by no outbound path `[142/5#8]` | LIB-40 |
@@ -681,14 +711,15 @@ Checks run without a network or a live model, using fakes for outside services. 
 | Corrections are listed; an unknown field, a locator with credentials and text that is not UTF-8 are refused with the field named; the dry-run record equals the stored one byte for byte `[142/5#18]` | LIB-44, LIB-45 |
 | A claimed `CC-BY-4.0` that the daemon does not find stays `held` with `licence_claimed`, and no exit sends its body `[142/5#19]` | LIB-43 |
 | By default a page of unknown licence is kept whole with `rights: held` and is not library-private; under `excerpts` only the quoted passages are kept; a page with a rights notice is kept as excerpts `[142/5#9]` | LIB-19, LIB-20, LIB-21, LIB-23 |
-| No exit carries a run of more than 300 characters of held text, more than the aggregate, or a vector of its chunks; removing the check from any one exit fails the test, and so does a sender the test does not cover `[142/5#10]` | LIB-118, LIB-120 |
+| Copying, printing and writing a local file with a long passage of held text work and show the notice, and the written file keeps its mark `[review:g6-d05]` | LIB-118, LIB-120 |
+| No exit that sends, bundles or publishes carries a run of more than 300 characters of held text, more than the aggregate, or a vector of its chunks; removing the check from any one exit fails the test, and so does a sender the test does not cover `[142/5#10]` | LIB-118, LIB-120 |
 | Ten quotations of 290 characters from one source are cut or refused; four from a long source pass; from a source of 2,000 characters at most 200 in all pass `[142/5#28]` | LIB-118 |
 | A 400-character quotation of a held source that no record names is cut or refused; evicting or purging a capture removes its blocks `[142/5#32]` | LIB-119 |
 | A span given held text is `external_untrusted`, and its proposed lesson, heuristic or skill is refused `[142/5#11]` | LIB-122 |
 | Hostile text in a summary or held passage changes no tool, tier or status, and reaches a Council seat only inside the data fence `[142/5#25]` | LIB-123 |
 | With a 16 MiB cap and 20 MiB held, `raw` goes first, then text, by least recent use; records, digests, excerpts and claims stay `[142/5#12]` | LIB-63 |
 | A capture a search returned yesterday outlives one last used a month ago; with only `private_text_max_mib = 20` set, the cap is 20 MiB `[142/5#13]` | LIB-61, LIB-62 |
-| Three sessions together cannot pass the hourly limit; a full cache refuses a host capture and evicts nothing, while a daemon capture evicts the least recently used `[142/5#30]` | LIB-42, LIB-63 |
+| Three sessions that together pass the hourly figure have their text saved, with one notice; a full cache refuses a host capture and evicts nothing, while a daemon capture evicts the least recently used `[142/5#30]` | LIB-42, LIB-63 |
 | A pinned source is never evicted; `cache list` shows its three facts; `purge` leaves records; the old spelling works `[142/5#31]` | LIB-64, LIB-65 |
 | A matching `text_sha256` resolves by position; a new version resolves by quote, then context, or shows an orphan with its reason `[142/5#14]` | LIB-49, LIB-52 |
 | Orphans show in all four places; an evicted anchor counts with a pinned excerpt and is barred without one `[142/5#15]` | LIB-52, LIB-53 |
@@ -712,6 +743,9 @@ Checks run without a network or a live model, using fakes for outside services. 
 | A private claim, or one with an unknown flag, causes no outbound request and leaves no query text `[101/12#3]` | LIB-88, LIB-101, LIB-109 |
 | Every outside call goes through the egress check to a pinned endpoint `[101/15#9]` | LIB-112 |
 | Each switch off restores the earlier behaviour, and nothing reads the new fields as a permission `[101/14#7, 101/15#8]` | LIB-113, LIB-157 |
+| A claim past `valid_until` is still returned, marked *review due*, does not count as validated, and can be confirmed again in one step `[review:g6-d17]` | LIB-161 |
+| Under `private_text`, an agent's search finds the text labelled private, and no web query, bundle or export carries it `[review:g6-d09]` | LIB-22 |
+| Every result a run did not keep has one of the eight reasons `[review:g6-f41]` | LIB-108 |
 | A picture captured with an expanded page has its record and its credit line `[118/6#2]` | LIB-135, LIB-138 |
 | An asset without a record is refused and listed by `assets check` `[118/6#3]` | LIB-136, LIB-137 |
 | A host run keeps an openly licensed picture, refuses an unlicensed one and records why `[118/6#4]` | LIB-134, LIB-139, LIB-141 |

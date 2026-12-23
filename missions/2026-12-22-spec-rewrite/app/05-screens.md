@@ -94,8 +94,6 @@ A screen must never make invented data look real. These rules apply to every pan
 - a "featured" flag for articles;
 - the capability matrix's live status column;
 - a Council's dissent count, where `OState.councils` lacks it;
-- a role's live state, where `observe.state` lacks it;
-- a "verdict followed" field on a Council;
 - the write paths behind the controls in SCREEN-10.
 
 **SCREEN-14. These are also not served:** [151/11.5#7, 151/11.5#9, 151/11.5#10, 151/11.5#11, 151/11.5#15, 151/11.5#16, 151/11.5#19, 151/11.5#20, 151/11.5#21, 151/11.5#22, 151/11.5#23, 151/11.5#24]
@@ -117,11 +115,11 @@ What is and is not served about roles and skills is in SCREEN-92 and SCREEN-93.
 
 **SCREEN-17. The workspace switcher is as wide as the workspace name.** Its menu lists each workspace with a status dot and ⌘1 to ⌘9. It carries a badge with the number of items waiting across workspaces. A workspace that was not checked shows `not checked`, never `0`. [138b/19.3#3, 151/9.2#23]
 
-**SCREEN-18. The connection shows a dot and "Connected".** A click opens a popover with the pairing id, the daemon's version, the workspace, and "Updating…" while a refresh runs. [138b/19.3#3]
+**SCREEN-18. The connection shows a dot and "Connected".** A click opens a popover with the pairing id, the key's grants, the daemon's version, the workspace, and "Updating…" while a refresh runs. [138b/19.3#3, review:g7-f16]
 
-**SCREEN-19. The connection words and grants stay in the title row.** They are small text beside the dot: `paired · <grants>`, `read-only` or `not attached`. They have the same contrast as body text. They are never truncated: the grants wrap or shorten to their names, never to an ellipsis. The grants are also in `aria-label`. The prototype has no place for these words, but that does not override another approved requirement. (See the record: SCREEN-18 and this rule do not fully agree.) [151/9.2#21, 151/9.2#22]
+**SCREEN-19. The title row shows only the dot and one short word.** The word says how the window is connected. It has the same contrast as body text and is never truncated. The key's grants are in the popover, where they wrap and are never cut to an ellipsis, and in the indicator's `aria-label`. [151/9.2#21, 151/9.2#22, review:g7-f16]
 
-**SCREEN-20. The sidebar lists, in order:** Chat, Decisions, Councils; Library, Work Output; History, Agents & Skills; then Settings. Missions and Handoffs are not in the sidebar, because they are reached from History. "Library" is the name of the Research screen; its pages are described in "Pages: search, summary and topic pages". [138b/19.3#2]
+**SCREEN-20. The sidebar has three groups, then Settings.** In order: **NOW** (Chat, Decisions, Councils), **KNOWLEDGE** (Library, Work Output), **ARCHIVE & TEAM** (History, Agents & Skills). Missions and Handoffs are not in the sidebar, because they are reached from History. "Library" is the name of the Research screen; its pages are described in "Pages: search, summary and topic pages". [138b/19.3#2, review:g7-f17]
 
 **SCREEN-21. The sidebar holds only its groups and Settings.** The groups can be collapsed and each item has an icon. There is no list of single Councils under the groups; the Councils front page lists them. [151/2.1#3, 151/2.1#8, 151/9.2#20, 151/9.5#5]
 
@@ -140,7 +138,7 @@ What is and is not served about roles and skills is in SCREEN-92 and SCREEN-93.
 - The number of live Councils is in the item's accessible name ("2 councils in session") and tooltip. It is never announced.
 - An escalated Council, or a verdict waiting on `Choose & Follow`, is a row in Decisions, never the dot.
 
-**SCREEN-24. The Decisions row for a verdict waiting on `Choose & Follow` cannot be built yet.** `observe.state` does not say whether a verdict was followed. Until a read for it exists, `Councils` still has no count badge: the dot says a Council is running, an escalated Council is a Decisions row, and an unfollowed verdict is visible on the Council's own page. This is revisited when the read is built. (approved, not built) [151/10.4#2, 151/10.6#3, 151/10.6#6]
+**SCREEN-24. A verdict waiting on `Choose & Follow` is a row in Decisions.** (approved, not built) The council list serves where a verdict was chosen, so the read this row needs exists. Until the row is built, `Councils` still has no count badge: the dot says a Council is running, an escalated Council is a Decisions row, and an unfollowed verdict is visible on the Council's own page. [151/10.4#2, 151/10.6#3, 151/10.6#6, review:g7-f21]
 
 **SCREEN-25. Dark (`#1a1816`) and Light (`#f7f5f2`) modes are both supported.** In light mode, role labels must use darkened hues that meet WCAG AA, not the raw dark-mode hexes. [151/2.1#9]
 
@@ -168,7 +166,7 @@ Chat is a message thread between the operator and the roles.
 
 **SCREEN-34. A reply is rendered once.** Its raw Markdown is never shown beside it. A long reply is clamped with "Show more". Pin to notebook, Save and Copy are in a ⋯ menu on the reply, and use `app.notes_pin` and `app.kb_save`. [138b/19.4#2]
 
-**SCREEN-35. A short thread sits at the bottom.** "Stop all" is a plain button. [138b/19.4#3]
+**SCREEN-35. A short thread sits at the bottom.** "Stop all" asks once and says how many tasks will stop (the count: decided, not built). So does stopping another workspace that has running tasks. Stopping one task, or the workspace the window is attached to, acts at once. The question guards against lost work and costs one click on a rare act. [138b/19.4#3, review:g7-d12]
 
 **SCREEN-36. One segmented control filters the thread:** Replies only (the default), All activity, Tool calls, Recorded changes, and All relays. All relays stays empty until relays of host sessions are served. [138b/19.4#4]
 
@@ -195,7 +193,7 @@ Chat is a message thread between the operator and the roles.
 **SCREEN-46. Typing `@` first opens a list of roles.** [151/11.1#4, 151/11.1#5, 151/11.1#8, 151/12.1#2, 151/12.1#6]
 
 - It opens only when `@` is the first character. An `@` anywhere else stays literal and never changes `To`.
-- It lists the interactive roles (`interactive_agents` of `session.snapshot`). Each shows the active theme's display name and its role id.
+- It lists every role the operator has not blocked (decided, not built `[review:g2-d01]`). Until that is built, it lists the interactive roles (`interactive_agents` of `session.snapshot`). Each shows the active theme's display name and its role id.
 - It is filtered by the text between the leading `@` and the caret.
 - Display names come from the `info` the window already reads. The composer makes no read of its own.
 
@@ -241,7 +239,7 @@ Ids, metadata and text about where it is answered are behind Details.
 | Lesson | Keep, Drop, Mark, in one click | `app.lesson_*`, `app.retro_*`, under `review` |
 | Grouped item ("staged learn notes") | expands to one row each, with "Keep all" | one bound answer sent per row |
 
-**SCREEN-58. Defer is a snooze.** `app.decision_snooze {id, hash, until}`, under `answer`, records it in the daemon, so host sessions and the app agree. [138b/19.5#7, 138b/19.17#6, 138b/19.15#4]
+**SCREEN-58. Defer on a decision is a snooze shared by all sessions.** `app.decision_snooze {id, hash, until}`, under `answer`, records it in the daemon, so host sessions and the app agree. Defer on a card is different: see SCREEN-59. [138b/19.5#7, 138b/19.17#6, 138b/19.15#4, review:g7-c10]
 
 | Choice | Ends |
 | :-- | :-- |
@@ -251,17 +249,21 @@ Ids, metadata and text about where it is answered are behind Details.
 
 A snooze hides the item and changes nothing else. It never answers, expires or delays any work. A Red card can never be snoozed. The timer that brings the item back only changes what is shown.
 
-**SCREEN-59. Deferring never extends a card's expiry.** A card that times out is denied. A Red card's row and detail show when it expires. [151/9.2#14]
+**SCREEN-59. Defer on a card or a Red item only moves its row down the operator's list.** It never changes the expiry, and a card that times out is denied. A Red card's row and detail show when it expires. [151/9.2#14, review:g7-c10]
 
-**SCREEN-60. The list is steady.** Cards never move under the pointer. New ones wait behind "N new: show", which also says how many are Red ("2 new, 1 Red: show"). An answered one stays marked. [151/9.2#14, 151/9.2#16]
+**SCREEN-60. The list is steady.** Cards never move under the pointer. New ones wait behind "N new: show", which also says how many are Red ("2 new, 1 Red: show"). [151/9.2#14, 151/9.2#16]
 
-**SCREEN-61. Answered items leave the inbox and are found in History.** [138b/19.5#10]
+**SCREEN-61. An answered item stays marked until the operator moves on.** Then it leaves the inbox and is found in History. [138b/19.5#10, 151/9.2#14, review:g7-c09]
 
 **SCREEN-62. An item from a host session carries a tag naming the session:** `claude-code · <thread name>`, from the record's host field. (approved, not built: neither `app.decision_get` nor `app.owed_list` returns the host field, so no tag is drawn) [138b/19.5#8, 138b/19.17#16, 138b/19.17#29]
 
-**SCREEN-63. Only Red cards and decisions that block a running task raise a system notification.** Its text is the kind and the role, never the item's text. No kind served today blocks a running task, so today only Red items notify; a blocking kind added later notifies too. [138b/19.5#9, 138b/19.17#7]
+**SCREEN-63. Only Red cards and decisions that block a running task raise a system notification.** Its text is fixed words for the kind and the role, never the item's text, because it can show on a locked screen. No kind served today blocks a running task, so today only Red items notify; a blocking kind added later notifies too. [138b/19.5#9, 138b/19.17#7]
 
-**SCREEN-64. The system notification itself is not raised yet.** The app has no notification permission or plugin. A Red item bounces the Dock icon while the window is out of sight. How to raise a real notification (a new dependency, or the system API from a bundled app) is the operator's decision and has not been taken. (approved, not built) [138b/19.17#17, 138b/19.17#30]
+**SCREEN-64. The app calls the system's notification service directly.** (decided, not built) No package is added. When a Red item arrives and the window is hidden, the operator gets a system notice, and clicking it opens the item. Reason: an unseen Red item is denied when it times out, so a notice prevents lost work. It approves nothing. [138b/19.17#17, 138b/19.17#30, review:g7-d19]
+
+- It is tested first in the unsigned release build, because macOS may limit an app without Apple signing.
+- If macOS refuses it, the app keeps the Dock bounce and the badge, and says so.
+- Until it is built, a Red item bounces the Dock icon while the window is out of sight, and the badge shows a count.
 
 **SCREEN-65. Two parts of the inbox are still owed.** (approved, not built) [138b/19.17#14, 138b/19.17#15, 138b/19.17#27, 138b/19.17#28]
 
@@ -376,11 +378,11 @@ The daemon makes a card's brief when the card first appears, not when the view o
 
 ### Resolving
 
-**SCREEN-83. Only the operator resolves a decision.** `decision.resolve`, `approval.resolve`, `approval.relay_resolve` and `decisions.review` accept a call only from a console or relay client, and the recorded `by` names it. An agent, a brief, a recommendation, a model's reading of typed words, or a timer cannot call them. No code path here acts outside the sandbox, approves its own action or raises the trust of outside content. How the app answers is in "Driving work from the app". [044/1.3#7, 044/6.1#2, 044/10#2]
+**SCREEN-83. Only the operator resolves a decision.** A decision may be answered only by a console, a relay, or an app key with the `answer` permission. (The app's answer to a provisional decision is under `review`; see "The app's other actions and hardening".) `decision.resolve`, `approval.resolve`, `approval.relay_resolve` and `decisions.review` accept a call only from a console or relay client; the app has its own methods. The recorded `by` names the client. An agent, a brief, a recommendation, a model's reading of typed words, or a timer cannot call them. No code path here acts outside the sandbox, approves its own action or raises the trust of outside content. How the app answers is in "Driving work from the app". [044/1.3#7, 044/6.1#2, 044/10#2, review:g7-c05]
 
 **SCREEN-84. What that rule protects against, said plainly.** It is a broker boundary for an agent that has only Delphi's tools, because no Delphi tool resolves a decision. Against a process with the operator's own reach it is only a confirmation: such a process can open a console as the operator does. The recorded `by` is the operator's intent, not proof that no such process pressed the key. A relay answer comes from off the machine and follows the relay rules in "Approval tiers, cards and answers". [044/6.1#2]
 
-**SCREEN-85. A decision is tickable only when the daemon finds all of these true.** An agent never supplies the answer. [044/1.3#4, 044/5.4#2, 044/5.4#3, 044/5.4#4, 044/5.4#5, 044/5.4#6, 044/5.4#7, 044/10#3]
+**SCREEN-85. Bulk ticks are dropped.** The app has none, and none is planned. This rule and SCREEN-86 hold only for the frozen console's pane, until `ui/` is deleted. There, a decision is tickable only when the daemon finds all of these true. An agent never supplies the answer. [review:g7-f22, 044/1.3#4, 044/5.4#2, 044/5.4#3, 044/5.4#4, 044/5.4#5, 044/5.4#6, 044/5.4#7, 044/10#3]
 
 1. Its `tier` is not `red`, and SCREEN-69 marks its kind tickable.
 2. It has a recommendation, and `brief.state` is `authored` or `generated`, not `plain`.
@@ -390,9 +392,9 @@ The daemon makes a card's brief when the card first appears, not when the view o
 
 A decision that stops meeting these loses its tick, with a note. Red decisions are never tickable, never batched, and never resolved by a reading without an explicit confirm.
 
-**SCREEN-86. Several safe defaults can be accepted together, and each is checked again.** At acceptance, each item's `payload_blake3` must still be the one shown. A changed item is skipped and reported (`changed since you looked`), and the rest proceed. Items run one at a time through their own method. One failure does not stop the others, and each result is shown. [044/1#5, 044/2#11, 044/5.5#3, 044/5.5#4]
+**SCREEN-86. In that pane, several safe defaults can be accepted together, and each is checked again.** At acceptance, each item's `payload_blake3` must still be the one shown. A changed item is skipped and reported (`changed since you looked`), and the rest proceed. Items run one at a time through their own method. One failure does not stop the others, and each result is shown. [044/1#5, 044/2#11, 044/5.5#3, 044/5.5#4]
 
-**SCREEN-87. The operator may answer in their own words.** [044/1#6, 044/2#9, 044/6.3#2, 044/6.3#3, 044/6.3#4, 044/6.3#5, 044/6.3#6, 044/6.3#7, 044/6.3#8, 044/10#5]
+**SCREEN-87. Typed answers in the operator's own words are dropped.** The app answers with an item's choices, and no typed reading is planned for it. The steps below hold only for the frozen console's pane, until `ui/` is deleted. [review:g7-f22, 044/1#6, 044/2#9, 044/6.3#2, 044/6.3#3, 044/6.3#4, 044/6.3#5, 044/6.3#6, 044/6.3#7, 044/6.3#8, 044/10#5]
 
 1. The typed text goes to one `fast`-tier call with no tools. The call also gets the record, its brief, its choices and the saved thread. The record and brief are fenced as untrusted data, because an agent wrote them. The typed text is the operator's.
 2. It returns a question (`intent: question`, with a reply) or an answer (`intent: answer`, a `choice_id`, and zero to three short plain-text `conditions`).
@@ -407,7 +409,7 @@ A reading is never confirmed automatically, for any tier. Text that is a bare ch
 
 ### The roster and the role page
 
-**SCREEN-88. The roster lists the 13 roles in two groups: Working now and Available.** `info.roles` holds 14 because it includes `operator`, which is the human, not an agent. A role's status is one line built in code from its current task's step events, never the operator's prompt. The labels "No seat in this mission" and "not served yet" are removed. [151/2.4#4, 151/10.2#2, 138b/19.8#9]
+**SCREEN-88. The roster lists the 13 roles in two groups: Working now and Available.** A role's row shows one of those two states and no other. `info.roles` holds 14 because it includes `operator`, which is the human, not an agent. A role's status is one line built in code from its current task's step events, never the operator's prompt. [151/2.4#4, 151/10.2#2, 138b/19.8#9, review:g7-f18]
 
 **SCREEN-89. A role's page leads with who the role is.** That is its manifest's persona core. Then come what it is doing and what it has learned: its accepted lessons, readable. Tier, turn budget, write scopes and tools are behind Details. [138b/19.8#10]
 
@@ -424,10 +426,11 @@ A reading is never confirmed automatically, for any tier. Text that is a bare ch
 **SCREEN-92. What is served about a role:** [151/11.5#12, 151/11.5#13, 151/11.5#18, 151/12.3#15, 151/12.3#16, 151/12.3#17, 151/12.3#18]
 
 - its manifest's `default_tier`, `max_turn_budget`, `authorized_skills`, and the `read`, `write` and `execute` lists of `default_access_scope`, from `AGENT.md` through `kb.get /v1/doc`. The `write` list is drawn as the write scope and `execute` as the deterministic tools. These are the manifest's **defaults**, not the role's effective permissions;
+- its configured tier, from `app.settings_get`; `[review:g7-f19]`
 - its lessons and open notes, from `memory.role`;
 - the per-role counts of lesson files and open notes, from `memory.roles`.
 
-**SCREEN-93. What is not served:** the configured tier; a skill's hardening; the skills a role is not allowed; the skills it loads by default; local customizations; authorization counts; and skill counts beyond the manifest's `authorized_skills`. No read counts grants or skills used per role. One sentence on the screen names what is not served. [151/11.2#5, 151/12.3#19, 151/12.3#20, 151/12.3#21, 151/12.3#22, 151/12.3#23, 151/12.3#24]
+**SCREEN-93. What is not served:** a skill's hardening; the skills a role is not allowed; the skills it loads by default; local customizations; authorization counts; and skill counts beyond the manifest's `authorized_skills`. No read counts grants or skills used per role. One sentence on the screen names what is not served. [151/11.2#5, 151/12.3#19, 151/12.3#20, 151/12.3#21, 151/12.3#22, 151/12.3#23, 151/12.3#24]
 
 **SCREEN-94. The page should label every manifest default as a default.** Only Default Tier is labelled "the manifest's default". Turn Budget, Write Scope and Deterministic Tools are defaults too and carry no label. (approved, not built) [151/12.6#3]
 
@@ -441,7 +444,7 @@ A reading is never confirmed automatically, for any tier. Text that is a bare ch
 | `workspace` (`local/memory/agents/<role>/lessons.md`) | "Workspace lessons file · not ratified" |
 | any other | "Lessons file (<source>) · not ratified" |
 
-**SCREEN-97. The app has no Quarantine control.** Quarantine stays at `/quarantine` in `delphi chat`. [151/11.3#2]
+**SCREEN-97. The app gets a switch that blocks a role.** (decided, not built) Until it exists, the app has no Quarantine control, and quarantine is `/quarantine` in `delphi chat`. [151/11.3#2, review:g2-d14]
 
 ### Skills
 
@@ -465,7 +468,7 @@ A reading is never confirmed automatically, for any tier. Text that is a bare ch
 4. Then a text area ("Write the lesson or guardrail to teach…") and the row "Also prompt <orchestrator> to apply to:", with this agent checked and two sibling roles unchecked.
 5. After `Send to <orchestrator>` succeeds, the tag turns green ("Sent to <orchestrator> for review") and the button is disabled ("Sent to <orchestrator> ✓"). Opening another agent resets the box.
 
-**SCREEN-104. The siblings are the first two other interactive roles in roster order.** There is no "More roles". A role enters the header only if the daemon names it, in `info.roles` except `operator`, or in `interactive_agents`. That covers the page's own role and each sibling. A role known only from a manifest path gets no checkbox, and the box says why. [151/11.4#9, 151/12.5#3]
+**SCREEN-104. The siblings are the first two other roles in roster order that the operator can address.** That is every role not blocked (decided, not built `[review:g2-d01]`); until then, the interactive roles. There is no "More roles". A role enters the header only if the daemon names it, in `info.roles` except `operator`, or in `interactive_agents`. That covers the page's own role and each sibling. A role known only from a manifest path gets no checkbox, and the box says why. [151/11.4#9, 151/12.5#3]
 
 **SCREEN-105. `Send` calls `app.task_submit {target: "orchestrator", prompt}`.** It needs `control` and the driver seat. The prompt is a header written by code, a delimiter, and the operator's text verbatim: [151/11.4#10, 151/11.4#11, 151/11.4#12, 151/11.4#13]
 
@@ -479,7 +482,7 @@ The roles are the ticked ones, by role id, in checkbox order. The box shows the 
 
 **SCREEN-106. When `Send` is disabled, the box says why.** [151/11.4#14, 151/12.5#2, 151/12.5#4]
 
-- `control` is missing, or `orchestrator` is not interactive.
+- `control` is missing, or `orchestrator` cannot be addressed.
 - The window does not hold the driver seat. `Send` never claims it; the box points to `Drive here` in Chat's composer.
 - The text is too long: "Over the length limit by N characters: shorten the lesson or tick fewer roles." The limit is the prompt limit minus the header and delimiter for the ticked roles.
 
@@ -527,7 +530,7 @@ The Library is the operator's own encyclopedia. How its pages are made is in "Pa
 
 **SCREEN-119. The front page has** a prominent recessed search bar, **Bookmarked Pages** (kept in step with each article's `☆ Bookmark` / `★ Bookmarked` toggle), **Recently built** (the four pages built last), and **Topics & Knowledge Sources**, where mounted org bundles are first-class sources. "Recently built" stands in for featured articles, because no "featured" flag is served. There is no search in the head and no `All / Topics / Lessons / Sources` pills: the front page's own search does that work. [151/2.3#3, 151/11.2#3]
 
-**SCREEN-120. Navigation is a breadcrumb trail, not a back button.** `Research › <Topic> › <Page>` can be clicked at every level. No assumed hierarchy is built in. [151/2.3#4]
+**SCREEN-120. Navigation is a breadcrumb trail, not a back button.** `Library › <Topic> › <Page>` can be clicked at every level. No assumed hierarchy is built in. [151/2.3#4, review:g7-f20]
 
 **SCREEN-121. A page has** inline `<figure>` images and a sticky side panel on the right (`wiki-infobox`) with the `Vetted` status, metadata and `Contents`. Internal Markdown and spec links open in an in-app reader. External URLs (`↗`) open in the system browser. There is no `Vouched by` row, because the page reply has no such field. [151/2.3#5, 151/11.2#3]
 
@@ -537,13 +540,13 @@ The Library is the operator's own encyclopedia. How its pages are made is in "Pa
 
 **SCREEN-123. Work Output holds deliverables only:** documents, reports, one-pagers, decks, HTML and other artifacts, designs, images, and specs. It is for documents made as part of the goal; everything else that happened belongs to History. [138b/19#5, 138b/19.8#2]
 
-**SCREEN-124. `app.outputs_list {group?, before?}`, under `read`, supplies the list.** It lists files written by the workspace's tasks that `delphi_core::artifact::classify` places in `Artifact`, plus `specs/` files grouped by area. Research records, Council records, status files and Markdown notes are not listed; they are in the Library or History. [138b/19.8#3]
+**SCREEN-124. `app.outputs_list {group?, before?}`, under `read`, supplies the list.** It lists files written by the workspace's tasks that `delphi_core::artifact::classify` places in `Artifact`, plus `specs/` files grouped by subject folder (SCREEN-129). Research records, Council records, status files and Markdown notes are not listed; they are in the Library or History. [138b/19.8#3]
 
 **SCREEN-125. It opens on a grid.** `?view=list` gives the list. [151/11.2#4]
 
 **SCREEN-126. A card shows a preview and the document's own title.** [138b/19.8#4]
 
-- Images and PDFs preview as images.
+- Images and PDFs preview as images, through a daemon read that serves only files on the Work Output list (decided, not built). The limit stops that read from opening other files. `[review:g7-c11]`
 - A deck shows its first slide when the format allows, else its title.
 - An HTML artifact previews in a sandboxed frame with scripts, forms, navigation and network off. Its policy is `default-src 'none'; img-src data:; style-src 'unsafe-inline'`.
 
@@ -551,7 +554,7 @@ The Library is the operator's own encyclopedia. How its pages are made is in "Pa
 
 **SCREEN-128. "Made for" links the card to the moment in History that started it.** The link comes from the daemon's prompt log. The prompt's text is shown only under `private`. [138b/19.8#5]
 
-**SCREEN-129. Specs are grouped by area:** App, Daemon, Plugin & hosts, Knowledge, Governance, Other. There are pills for approved and draft, and an "All specs" view. The area is a fixed map in code from a spec's number range and title words. [138b/19.8#6]
+**SCREEN-129. Specs are grouped by their subject folder,** not by number ranges, because readable chapters replace the numbers. (decided, not built) There are pills for approved and draft, and an "All specs" view. [138b/19.8#6, review:g7-c12]
 
 **SCREEN-130. Items made in host sessions carry the session tag.** They appear once host capture exists. (approved, not built) [138b/19.8#7]
 
@@ -571,7 +574,7 @@ The Library is the operator's own encyclopedia. How its pages are made is in "Pa
 
 **SCREEN-137. History is a read-only audit log and is excluded from export.** [151/2.4#2]
 
-**SCREEN-138. A mission opens into a Mission Notebook that helps a person pick up where they left off.** It holds **Human Intent & Why**, **Guardrails & Non-Goals**, **Where We Left Off**, linked **Workstreams**, an editable **Operator Scratchpad** and `Continue in Chat`. Intent, guardrails and workstreams are `not wired`. [151/2.3#7, 151/9.3#19]
+**SCREEN-138. The Mission Notebook is a Missions view, opened from a chapter of History.** It helps a person pick up where they left off. It holds **Human Intent & Why**, **Guardrails & Non-Goals**, **Where We Left Off**, linked **Workstreams**, an editable **Operator Scratchpad** and `Continue in Chat`. Intent, guardrails and workstreams are `not wired`. [151/2.3#7, 151/9.3#19, review:g7-f23]
 
 **SCREEN-139. Each mission row has a status line** from `app.missions_list`: `last_active`, `open` and `current`. The count of tasks waiting for a model exists for the current mission only, so other rows show only the `app.missions_list` fields. [151/11.5#8]
 
@@ -589,12 +592,14 @@ What each setting is and how a change is written is in "Settings and ratificatio
 | :-- | :-- |
 | `Connectors & CLIs` | The Model & Host Capability Matrix: `claude`, `agy`, `copilot`, `codex`, `gemini` CLI, `anthropic-api`, `gemini-api` and `local-ollama` across Host, Seat and Bridged (`✓` / `~` / `—`). Also Keychain credential references and `[connectors.*]`. |
 | `Routing & Quotas` | Use and remaining allowance (`oauth` / `gh` `quota_source`, the `[bridge.limits]` ledger, API spend), and `[routing]` and `[budget]`: `assignment` (`static` or `discovered`), `enable_dynamic_scaling`, `cross_provider_builder_critic`, `max_cost_class ◆`, `single_call_harness`, the budget cap and `emergency_endpoint`. |
-| `Workspace & Theme` | Window appearance (`Dark` / `Light`), `[theme] name` (`greek`, `ponies`, `adventure`), reduce motion, `[privacy] default_mode`, and the daemon guardrails, which only narrow. |
+| `Workspace & Theme` | Window appearance (`Dark` / `Light`), `[theme] name` (`greek`, `ponies`, `adventure`), reduce motion, `[privacy] default_mode`, and the daemon guardrails (SCREEN-148). |
 | `config.toml` | A live preview that marks `◆` sections, with `Run delphi doctor` and `Propose Ratified Changes (◆)`. |
 
 **SCREEN-142. The screen never prints fixed text as if it were the operator's `config.toml`.** The capability matrix is labelled as reference. [151/9.1#7, 151/9.3#12]
 
-**SCREEN-143. The operator edits and ratifies settings in place, under the `ratify` grant.** Only pairing and grants are held back from this screen. [138b/19#3, 138b/19#8]
+**SCREEN-143. The operator edits and ratifies settings in place, under the `ratify` grant.** Pairing, grants, and the guarded kinds of setting listed in "Settings and ratification in the app" (SET-36) are held back from this screen. The screen's text and subtitle say that settings can be changed here, never that Settings only shows them (the wording fix: decided, not built). A row or checklist that names a terminal command records only that a terminal way exists too. [138b/19#3, 138b/19#8, review:g7-c02, review:g7-d07]
+
+**SCREEN-192. Settings shows the app key's real permissions.** It lists the grants the key holds, and never a fixed "read-only", which is wrong for a paired key and misleads the operator about what the window can do. (decided, not built) [review:g7-c03]
 
 **SCREEN-144. A setting that cannot be changed in the app says where it is set.** Its row shows its value once a read serves it. Until then it reads "set at a terminal" and names the command where one exists: `delphi chat`, `/settings`, `/pace`, `/budget`, or `/ratify` for `◆`. There is no `Change` or `Narrow` control on such a row. The words name `delphi chat`, not "the console", because the console is frozen. [151/11.3#4, 151/11.3#5, 151/11.3#7, 151/12.3#12]
 
@@ -604,7 +609,7 @@ What each setting is and how a change is written is in "Settings and ratificatio
 
 **SCREEN-147. Use is shown in tokens, not dollars.** Limits are tokens, never money. The figures come from `usage.get`. The cap is shown only as "set at a terminal". [151/11.3#8, 151/11.7#4, 151/11.7#7, 151/12.4#3]
 
-**SCREEN-148. The daemon guardrails on this screen only narrow.** Lifting a role's quarantine goes through `/ratify` or `delphi chat`. [151/3#3]
+**SCREEN-148. The daemon guardrails on this screen change in both directions.** A change that widens is Red: it shows the full diff and takes one confirm. (decided, not built) Until that is built they only narrow, and lifting a role's quarantine goes through `/ratify` or `delphi chat`. [151/3#3, review:g7-d07]
 
 ### Ratifying in the app: what protects it
 
@@ -636,9 +641,9 @@ What each setting is and how a change is written is in "Settings and ratificatio
 
 **SCREEN-157. A setting is secret by its name, whatever its value.** That is any setting whose name, or any part of its path, is `api_key`, `token`, `secret` or `password`, or ends in `_key`, `_token`, `_secret` or `_password`. It is masked and has no Apply. The check for secrets in a diff reads only added and removed lines. [138b/19.17#23]
 
-**SCREEN-158. The `setting` kind covers only the ratified blocks of `config.toml`.** It does not cover the overrides store that `settings.set` writes; such a target is refused with `ratify_unsupported`. `SPEC.md` is not pinned in `ratified.lock`, so a preview of it is refused as not governed. [138b/19.17#12]
+**SCREEN-158. The `setting` kind covers only the ratified blocks of `config.toml` today.** It does not cover live keys, or the overrides store that `settings.set` writes; such a target is refused with `ratify_unsupported`. It will cover every setting except the guarded kinds in SET-36 of "Settings and ratification in the app" (decided, not built). `SPEC.md` is not pinned in `ratified.lock`, so a preview of it is refused as not governed. [138b/19.17#12, review:g7-d07]
 
-**SCREEN-159. A target is one plain value.** It names a key inside a block, so it has at least two parts. A whole block (`relay`, `hooks`) is refused, and so is an inline table at any depth, also inside a list. Each is refused with `ratify_unsupported`. [138b/19.17#24]
+**SCREEN-159. A target is one plain value.** It names a key inside a block, so it has at least two parts. A whole block (`relay`, `hooks`) is refused, and so is an inline table at any depth, also inside a list. Each is refused with `ratify_unsupported`, until settings in table form can be changed in the app (SET-17 of "Settings and ratification in the app"; decided, not built). [138b/19.17#24, review:g7-d07]
 
 **SCREEN-160. Paths are checked for links and letter case.** A target is refused when the path from the workspace or home down to the served file, the edit path, the ratified copy, `ratified.lock` or `config.toml` passes through a symbolic link. A name that differs only in letter case from a pinned name or a name on disk is refused too. The check runs at preview, at apply, and again under the scope's ratification lock. There, `ratified.lock`, the live bytes and `config.toml`'s previous contents are checked again before the write and any rollback. A file preview over an edit nobody ratified is refused with `ratify_pending`. [138b/19.17#22]
 
@@ -646,7 +651,7 @@ What each setting is and how a change is written is in "Settings and ratificatio
 
 **SCREEN-162. The local-peer check needs a process id above 0 and runs only for app connections.** Its refusal carries `reason: "ratify_not_local"`. [138b/19.17#25]
 
-**SCREEN-163. In Delphi's own repository, a ratification never edits the file in place.** In a repository holding `merge-gates.toml`, applying to a listed path or a charter-class file leaves the working tree as it was and creates the branch `ratify/<preview_id>` with exactly the previewed diff. The app then shows one command to copy that pushes the branch and opens the pull request. The daemon does not push, because that would add a place where it starts a process, and a gate-path change ends at a terminal anyway. This may be revisited if the extra step proves a burden. The branch uses the engine's existing git worktree code, and the app starts no process. [138b/19.11#6, 138b/19.10#6, 138b/19.15#2]
+**SCREEN-163. In Delphi's own repository, a ratification never edits the file in place.** In a repository holding `merge-gates.toml`, applying to a listed path or a charter-class file leaves the working tree as it was and creates the branch `ratify/<preview_id>` with exactly the previewed diff. The app then shows one command to copy that pushes the branch and opens the pull request. The daemon does not push, because that would add a place where it starts a process, and a gate-path change ends at a terminal anyway. `[review:g7-f51]` The branch uses the engine's existing git worktree code, and the app starts no process. [138b/19.11#6, 138b/19.10#6, 138b/19.15#2]
 
 **SCREEN-164. A batch with one stale member applies nothing.** Neither ratify method takes a batch yet; the slice that adds a batch form must meet this. (approved, not built) [138b/19.17#19, 138b/19.17#32]
 
@@ -654,25 +659,29 @@ What each setting is and how a change is written is in "Settings and ratificatio
 
 The operator can run `delphi connect <host>` from the `Connectors & CLIs` tab without leaving the app. The command itself is described in "The plugin, the launch path and delphi connect".
 
-**SCREEN-165. It covers five hosts:** `claude-code`, `agy`, `copilot`, `codex` and `gemini`. It uses the same dry-run plan and typed confirmation phrase as the command. A command to copy was not enough by itself: it forces the operator out of the app for routine setup that the daemon can already plan without a terminal. [152/1#2, 152/1.2#3]
+**SCREEN-165. It covers five hosts:** `claude-code`, `agy`, `copilot`, `codex` and `gemini`. It uses the same dry-run plan as the command, and one click in place of the command's question. A command to copy was not enough by itself: it forces the operator out of the app for routine setup that the daemon can already plan without a terminal. [152/1#2, 152/1.2#3]
 
 **SCREEN-166. Three daemon methods serve it.** [152/2#3, 152/2#4, 152/2#5, 152/3#2]
 
 | Method | Grant | What it does |
 | :-- | :-- | :-- |
 | `app.connect_status` | `read` | Runs the read-only `--status` check for the five hosts. Returns the status (`configured`, `missing`, `stale`, `incompatible` or `unknown`), the channel and the next action. |
-| `app.connect_plan` | `read` | Runs `--dry-run` for a host and `connect`, `update` or `remove`. Returns the exact `argv`, target paths, the binary's `sha256`, `plan_blake3` and the confirmation phrase. |
+| `app.connect_plan` | `read` | Runs `--dry-run` for a host and `connect`, `update` or `remove`. Returns the exact `argv`, target paths, the binary's `sha256` and `plan_blake3`. |
 | `app.connect_run` | `control`, with a 500 ms click guard and a nonce | Runs exactly the planned operation. |
 
 The first two write nothing.
 
-**SCREEN-167. A run needs a matching plan and phrase.** `app.connect_run` runs only when `plan_blake3` and the phrase the operator typed match the latest dry-run plan. Otherwise it refuses, and the app falls back to showing the CLI command. The reason is that changing a host's configuration without showing and binding the exact target paths weakens the operator's review. [152/2#5, 152/3#3, 152/6~Options-considered#2, 152/6~Options-considered#3]
+**SCREEN-167. A run needs a matching plan and one click, with no typed phrase.** (decided, not built) `app.connect_run` runs only when `plan_blake3` matches the latest dry-run plan. Otherwise it refuses, and the app falls back to showing the CLI command. The reason is that changing a host's configuration without showing and binding the exact target paths weakens the operator's review. [152/2#5, 152/3#3, 152/6~Options-considered#2, 152/6~Options-considered#3, review:g7-d01]
+
+- The daemon passes the operator's consent on to the command it starts. The consent is tied to that one plan and works once. Without it the run fails, because the command would ask its own question at a terminal the daemon does not have.
+- There is no public command-line option that skips the question.
+- Until this is built, the screen asks for a typed phrase and the run fails for that reason.
 
 **SCREEN-168. No existing check is weakened.** The path and owner checks, the binary `sha256` verification and the refusal inside agent seats all stay. The host binary's digest is checked again before it runs. [152/1.1#2, 152/3#3]
 
-**SCREEN-169. Nothing connects, updates or removes by itself.** Each needs a fresh dry-run plan and the operator's explicit confirmation. [152/1.1#3]
+**SCREEN-169. Nothing connects, updates or removes by itself.** Each needs a fresh dry-run plan and the operator's click on `Confirm & Run`. [152/1.1#3, review:g7-d01]
 
-**SCREEN-170. The matrix has a `Host Connect` column** with `Connect…`, `Update…` and `Remove…` on rows that can be hosts. An action calls `app.connect_plan` and opens an inline **Dry-Run Plan & Consent** card. The card shows the exact command, the binary's digest, the target paths, the phrase input and `Confirm & Run`. When the window lacks `control`, it offers `Copy CLI Command` instead. [152/2#7, 152/2#8]
+**SCREEN-170. The matrix has a `Host Connect` column** with `Connect…`, `Update…` and `Remove…` on rows that can be hosts. An action calls `app.connect_plan` and opens an inline **Dry-Run Plan & Consent** card. The card shows the exact command, the binary's digest, the target paths, `Confirm & Run` and `Copy Command`. When the window lacks `control`, it offers only `Copy Command`. (`Remove…` and `Copy Command`: decided, not built) [152/2#7, 152/2#8, review:g7-d01]
 
 **SCREEN-171. The app does not start `delphi connect` itself.** The daemon does, because the app must stay behind the key's grants and the fixed list of places that may start a process. [152/6~Options-considered#4]
 
@@ -763,7 +772,7 @@ A note alone does not close it. No PNG is committed.
 | The 52px title bar, switcher, connection indicator and collapsible sidebar render in dark and light; light-mode role labels meet WCAG AA. [151/5#2, 151/9.5#4] | SCREEN-15, SCREEN-17, SCREEN-18, SCREEN-21, SCREEN-25 |
 | Every text input, search bar and scratchpad uses the recessed tokens. [151/5#3, 151/9.5#10] | SCREEN-26 |
 | Chat shows operator bubbles on the right, role bubbles on the left under theme headers, tool pills that expand, no thinking text and no right rail. [151/5#4, 151/9.5#9] | SCREEN-33, SCREEN-38 |
-| The connection words are in the title row in the read-only and paired states, and the `FIXTURE DATA` banner is present. [151/9.5#11] | SCREEN-9, SCREEN-19 |
+| In the read-only and paired states, the title row shows the dot and one short word, the popover shows the grants, and the `FIXTURE DATA` banner is present. [151/9.5#11, review:g7-f16] | SCREEN-9, SCREEN-18, SCREEN-19 |
 | With the sidebar collapsed, the waiting count is in the title row. [151/9.5#12] | SCREEN-22 |
 | In each fixture state, every waiting card is reachable from Decisions; a card of each kind opens from there, and one opens from its entry in the thread. [151/9.5#13, 151/9.2#18] | SCREEN-38, SCREEN-54 |
 | Decisions separates approvals, reversible lessons and sources, with a command preview verified by the daemon. [151/5#5] | SCREEN-55 |
@@ -773,6 +782,11 @@ A note alone does not close it. No PNG is committed.
 | Work Output shows image previews and an inline image view, and opens HTML in the browser. [151/5#9] | SCREEN-126, SCREEN-127 |
 | Agents & Skills shows all 13 roles, the skill layers and filters, unboxed role prose, and Teach Lesson through the `orchestrator`. [151/5#10] | SCREEN-88, SCREEN-90, SCREEN-98, SCREEN-102 |
 | Settings shows its four tabs, the matrix, use, routing and the `◆` boundary. [151/5#11] | SCREEN-141 |
+| Settings lists exactly the grants the key holds, for a read-only key and for a paired key, and nowhere says that it never changes settings. [review:g7-c02, review:g7-c03] | SCREEN-143, SCREEN-192 |
+| "Stop all", and stopping another workspace with running tasks, ask once with the task count; stopping one task or the attached workspace asks nothing. [review:g7-d12] | SCREEN-35 |
+| Defer on a card moves its row down and leaves its expiry unchanged. An answered item stays marked until the selection moves, then is gone from the inbox and present in History. [review:g7-c09, review:g7-c10] | SCREEN-59, SCREEN-61 |
+| In the unsigned release build, a Red item that arrives while the window is hidden raises a notice of fixed words, and a click opens the item; where macOS refuses it, the Dock bounce and badge remain and the app says so. [review:g7-d19] | SCREEN-63, SCREEN-64 |
+| The preview read serves a listed image and PDF and refuses a file that is not on the Work Output list. [review:g7-c11] | SCREEN-126 |
 | `npm run build` passes; component and state tests pass; each screen is compared by eye with its reference. [151/6#3] | SCREEN-1, SCREEN-185 |
 | Enter sends once; with `Send` disabled it neither sends nor adds a line; Shift+Enter and Option+Enter add a line; with the `@` list open Enter picks; during composition it does neither. [151/13#12] | SCREEN-40, SCREEN-41, SCREEN-42, SCREEN-47 |
 | Teach Lesson: tests cover the prompt header, the refusals without the seat, the tag rule and inert drawing. [151/11.6#6] | SCREEN-105, SCREEN-106, SCREEN-107 |
@@ -783,11 +797,11 @@ A note alone does not close it. No PNG is committed.
 | In a fixture core repository, the working tree is unchanged and `ratify/<preview_id>` holds exactly the previewed diff. [138b/19.11#6] | SCREEN-163 |
 | `if_accept` and `if_decline` match fixtures for each fixed kind; supplied lines are inert, labelled, limited and hashed, and a changed line refuses the answer; a snooze changes nothing else; a Red card cannot be snoozed; a notification carries only kind and role. [138b/19.11#7] | SCREEN-56, SCREEN-58, SCREEN-63 |
 | `app.history_timeline` returns no operator text and no bodies; a key without `private` sees milestones only; rewind needs `ratify`. [138b/19.11#8] | SCREEN-132, SCREEN-133, SCREEN-135 |
-| `app.outputs_list` lists exactly the fixture's `Artifact` files and specs; the HTML preview runs no script, loads nothing from the network and cannot navigate; each spec fixture lands in its area. [138b/19.11#9] | SCREEN-124, SCREEN-126, SCREEN-129 |
+| `app.outputs_list` lists exactly the fixture's `Artifact` files and specs; the HTML preview runs no script, loads nothing from the network and cannot navigate; each spec fixture lands in the group of its subject folder. [138b/19.11#9, review:g7-c12] | SCREEN-124, SCREEN-126, SCREEN-129 |
 | Each changed screen matches v2 in a recorded side-by-side capture; no text is cut at 1,024 px; nothing animates under reduce motion; every new string not typed by the operator passes the inert fixtures. [138b/19.11#10] | SCREEN-1, SCREEN-15, SCREEN-23, SCREEN-37, SCREEN-190 |
 | `app.connect_status` and `app.connect_plan` write no file and start no host CLI. [152/5#2, 152/6#3] | SCREEN-166 |
-| `app.connect_run` refuses without `control` and on a wrong plan hash or phrase, and runs only the verified fixed `argv`. [152/5#3] | SCREEN-167, SCREEN-168 |
-| Settings shows the `Host Connect` actions, and `Confirm & Run` waits for the typed phrase. [152/5#4, 152/6#4] | SCREEN-170 |
+| `app.connect_run` refuses without `control` and on a wrong plan hash, and runs only the verified fixed `argv`. One click completes a real connect, update and remove with no terminal; the consent is refused for another plan and on a second use. [152/5#3, review:g7-d01] | SCREEN-167, SCREEN-168 |
+| Settings shows the `Host Connect` actions, `Remove…` and `Copy Command` included, and `Confirm & Run` asks for no typed phrase. [152/5#4, 152/6#4, review:g7-d01] | SCREEN-170 |
 | In the console pane, the list, filtered list, confirm page and empty state have no prompt bar; every screen has the footer; the detail view has both. [044/11.1#2] | SCREEN-180 |
 | A fixture with one Red card, one Amber card, one provisional and three raised decisions yields six entries in order. [044/11.1#3] | SCREEN-67, SCREEN-68, SCREEN-174 |
 | Titles are coloured by tier; tier and kind are printed; the text is the same with `NO_COLOR`. [044/11.1#4] | SCREEN-175 |
@@ -797,6 +811,6 @@ A note alone does not close it. No PNG is committed.
 | With no model, a card's brief is `plain`, says so and has no recommendation; `r` retries once. [044/11.1#8] | SCREEN-76, SCREEN-81 |
 | A batch skips and reports an item whose payload changed; the others proceed; each is signed `by` the console. [044/11.1#9] | SCREEN-86 |
 | A typed answer resolves nothing until confirmed; an unknown `choice_id` is discarded; a condition is saved and delivered, never executed; the call has no tools and agent text is fenced. [044/11.1#10] | SCREEN-87 |
-| `decision.resolve` refuses an agent span or bundle agent; `raise_decision` refuses `builder`, `scout` and bundle agents; the raiser cannot resolve; an eleventh open one is refused; a repeat updates. [044/11.1#11] | SCREEN-72, SCREEN-73, SCREEN-83 |
+| `decision.resolve` refuses an agent span or bundle agent; an app key without `answer` cannot answer a raised decision; `raise_decision` refuses `builder`, `scout` and bundle agents; the raiser cannot resolve; an eleventh open one is refused; a repeat updates. [044/11.1#11] | SCREEN-72, SCREEN-73, SCREEN-83 |
 | The thread survives a daemon restart and reopens with no model call. [044/11.1#12] | SCREEN-82 |
 | At 80×24 and 100×34 every console screen matches its golden, and the 300 ms guard ignores an early answering key. [044/11.1#13] | SCREEN-183, SCREEN-184 |

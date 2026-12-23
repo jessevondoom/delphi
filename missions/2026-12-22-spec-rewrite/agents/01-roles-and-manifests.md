@@ -29,17 +29,20 @@ Operators read this chapter to learn what a role can do. Builders read it to add
 
 **ROLE-1.** Roles are defined in Markdown files with YAML frontmatter, not in program code. Prompts and permissions written into source code would break `GOVERNANCE.md` §1.2, and the orchestrator and the operator could not inspect, audit or extend them through files that Git tracks. Markdown keeps them readable, and the frontmatter can still be checked strictly against a schema when it is loaded. [001/1.3#2, 001/1.3#3]
 
-**ROLE-2.** Each role has one manifest, `agents/<role>/AGENT.md`. Its frontmatter holds these fields: [001/2.1#2]
+**ROLE-2.** Each role has one manifest, `agents/<role>/AGENT.md`. Its frontmatter holds these fields: [001/2.1#2, review:g2-f16, review:g2-f17]
 
 | Field | Meaning |
 | :-- | :-- |
 | `id` | The canonical role id. Never a theme name. |
 | `title` | The canonical title. Display names come from the theme pack. |
 | `role` | A summary of what the role does. |
+| `dispatch_when` | A few words that say when to give this role work, such as "Route work, scale models". |
+| `persona_core` | The role's own voice clause. It is described in "Names, badges, headers and personas". |
 | `cognitive_profile` | `deep-reasoning`, `code-craft`, `high-context-discovery` or `fast-triage`. |
+| `default_tier` | The model tier the role starts from: `fast`, `workhorse` or `frontier`. |
 | `default_access_scope.read` | Logical globs the role may read, such as `["*"]`. Files internal to the daemon are never readable (ROLE-11). |
 | `default_access_scope.write` | Logical globs the role may write, such as `["missions/**"]`. `@worktree/**` is the task's worktree. Give the least privilege (`GOVERNANCE.md` §5.1). |
-| `default_access_scope.execute` | Named capability gates that `delphi-core` enforces, such as `agent-dispatch`. |
+| `default_access_scope.execute` | Named capabilities, such as `agent-dispatch`. Most of these names are labels only: listing one gives a role nothing unless the daemon reads it. The generated `docs/reference/execute-names.md` says what grants each name. |
 | `authorized_skills` | The whitelist of skills (`skills/<name>/`) this role may invoke. |
 | `memory_scope` | The role's private episodic memory path, `memory/agents/<id>/`. It is isolated from other roles. |
 | `max_turn_budget` | A hard limit on the number of turns, for example 25. It stops a role repeating the same step (failure mode FM-1.3). |
@@ -52,7 +55,7 @@ Operators read this chapter to learn what a role can do. Builders read it to add
 
 ## 2. What a role may read, write and execute
 
-**ROLE-6.** Before a file write or tool call that an agent asks for, `delphi-core` checks the target path against `default_access_scope.write` and the tool name against `default_access_scope.execute`. A violation aborts the call at once and returns a structured permission error to the agent. [001/2.2#2]
+**ROLE-6.** Before a file write or tool call that an agent asks for, `delphi-core` checks the target path against `default_access_scope.write` and, for the execute names that the daemon reads, the tool against `default_access_scope.execute`. A violation aborts the call at once and returns a structured permission error to the agent. [001/2.2#2, review:g2-f17]
 
 **ROLE-7.** Manifests hold only **logical paths**. Physical paths never appear in them. For each request the daemon does three things in order: [001/2.2#3]
 
@@ -128,7 +131,9 @@ Bundles add `@bundle/` paths; see "Org bundles: format, trust and use".
 | `local/ratified.lock` | Every `AGENT.md` and `SKILL.md` in use (built-in, `core/` or `team/`), and every file under `skills/custom/**/scripts/**` |
 | `operator/ratified.lock` | Every operator `AGENT.md`, `SKILL.md` and `skills/**/scripts/**` file, the operator's profile and heuristics |
 
-**ROLE-21.** An override may only narrow a role, never widen it. Its `default_access_scope` (read, write and execute) and its `authorized_skills` must be a subset of the built-in role's. `delphi lint` rejects any widening, so that ratification cannot approve one by accident. There is no grant that widens permissions. [001/2.3#4, 001/6A#2]
+**ROLE-21.** An override from a team or a bundle may only narrow a role, never widen it. Its `default_access_scope` (read, write and execute) and its `authorized_skills` must be a subset of the built-in role's. `delphi lint` rejects any widening there, because an imported file must never give a role more than it ships with. [001/2.3#4, 001/6A#2, review:g2-d06]
+
+The operator's own override may give a role more, such as one more folder to write. The approval shows the full change and labels it as a widening, so that nobody ratifies one by accident. An override cannot lift a rule of the charter. (decided, not built) Until it is built, `delphi lint` rejects every widening. Whether this also covers an override in one workspace's `core/` is an open question (see "Open questions"). [review:g2-d06]
 
 **ROLE-22.** The one refinement concerns skills. An override may **add** a ratified custom skill (`team/skills/custom/`) or operator skill (`operator/skills/`), as long as that skill's `required_permissions` fit within the role's **built-in** `default_access_scope`. Built-in skills keep the plain subset rule. [001/6A#2]
 
@@ -159,23 +164,26 @@ Bundles add `@bundle/` paths; see "Org bundles: format, trust and use".
 
 ### 5.1 Who is in it
 
-**ROLE-26.** The canonical role ids are `orchestrator`, `builder`, `architect`, `investigator`, `scout`, `strategist`, `red-team`, `writer`, `messenger`, `administrator`, `assistant` and `advocate`, together with `validator`, which has its own chapter, "The validator and the confidence ladder". `librarian` is a reserved id (section 8). [001/2.1#2, 067/1#2, 067/1#3, 067/1#7, 067/1#11]
+**ROLE-26.** There are thirteen canonical roles, and this is the one place that lists them: `orchestrator`, `builder`, `architect`, `investigator`, `scout`, `strategist`, `red-team`, `writer`, `messenger`, `administrator`, `assistant`, `advocate` and `validator`. The validator has its own chapter, "The validator and the confidence ladder". `librarian` is a reserved id (section 8). [001/2.1#2, 067/1#2, 067/1#3, 067/1#7, 067/1#11, review:g2-c06, review:g2-f17]
+
+The charter's role table (`GOVERNANCE.md` §2) gains the missing roles in a separate change (decided, waits for the charter change). Until the operator ratifies it, that table lists nine agent roles, and the code holds the thirteen above. [review:g2-c06]
 
 **ROLE-27.** No role has authority beyond its manifest. Write tools stay sandboxed. A specialist cannot carry out a Red action without the operator's explicit approval on a card. [063/2#2, 067/2#2]
 
 **ROLE-28.** When a specialist that was given work starts an action that needs a Red approval, the card names both the specialist and who delegated to it: `[orchestrator > <specialist>]`. [063/2#3]
 
+**ROLE-112.** An operator cannot define a role of their own beyond the thirteen. A craft is added as a **bundle specialist** under a shipped role (section 10), and works within that role's limits. When no role fits a task, the orchestrator offers to draft such a specialist (decided, not built). What is given up is a fully separate role with its own name and limits. [review:g2-d05]
+
 ### 5.2 Who can see and address whom
 
-**ROLE-29.** The orchestrator sees every canonical role and every installed bundle agent, so that it can route, assign and scale work. There is no per-workspace list of enabled agents. The `[agents]` section of `config.toml` sets who the operator can address and who is blocked: [063/1#2, 063/3.1#2]
+**ROLE-29.** The orchestrator sees every canonical role and every installed bundle agent, so that it can route, assign and scale work. There is no per-workspace list of enabled agents. The `[agents]` section of `config.toml` sets who is blocked: [063/1#2, 063/3.1#2, review:g2-d01]
 
 | Key | Default | Meaning |
 | :-- | :-- | :-- |
-| `interactive` | `["orchestrator"]` | Roles the operator can address with `@` from the start of a session |
 | `forbidden` | `[]` | Quarantined roles: the orchestrator cannot dispatch them and the operator cannot address them |
 | `fleet` | `"all"` | All canonical roles and installed bundle agents are visible to the orchestrator |
 
-**ROLE-30.** At the start of a session the operator can address only the roles in `interactive`. When a task needs a specialist, the orchestrator dispatches it or hands it the conversation. From then on the operator can address that specialist with `@<role>` for the rest of the session. [063/3.2#2, 063/3.2#3, 063/3.2#4, 063/1#3]
+**ROLE-30.** The operator can address any role with `@<role>`, and it answers from the first message of a session, unless the role is on the `forbidden` list. No introduction by the orchestrator is needed: each role keeps its own limits, and the `forbidden` list blocks what the operator does not want. When a task needs a specialist, the orchestrator can also dispatch it or hand it the conversation. (decided, not built) Until it is built, a daemon session still reads the `interactive` key, which ships as `["orchestrator"]`, and refuses other roles until the orchestrator has brought them in. [063/3.2#2, 063/3.2#3, 063/3.2#4, 063/1#3, review:g2-d01]
 
 **ROLE-31.** The operator may **quarantine** a role, with `forbidden` or with `/quarantine <agent>`. Until the operator lifts it, the orchestrator cannot dispatch the role and direct messages to it are refused. The engine enforces this and fails closed, so no prompt text or model routing can get around it. [063/1#4, 063/2#4]
 
@@ -185,17 +193,19 @@ Bundles add `@bundle/` paths; see "Org bundles: format, trust and use".
 
 **ROLE-33.** A specialist that has been handed the conversation **holds the floor**: while the talk stays on its topic, it answers the operator directly, showing its role's avatar and persona. [063/1#3, 063/3.3#2]
 
-**ROLE-34.** The orchestrator watches the turns in the background. It takes the floor back when the operator's prompt leaves the specialist's field, or when the specialist signals that the task is complete. It says so, for example: `[orchestrator resumed the floor: topic transitioned to roadmap planning]`. [063/1#3, 063/3.3#3]
+**ROLE-34.** The orchestrator watches the turns in the background. It takes the floor back when the operator's prompt leaves the specialist's field, or when the specialist signals that the task is complete. There is no automatic notice of this. [063/1#3, 063/3.3#3, review:g2-d14]
 
-**ROLE-35.** `/solo on` and `/solo off` switch solo mode. In solo mode a specialist is told not to start sub-consultations or ask its peers, so that the talk stays one to one and uses fewer tokens. [063/1#3, 063/2#5, 063/3.3#4]
+**ROLE-35.** `/solo on` and `/solo off` switch solo mode. Only the orchestrator ever starts other roles. While solo mode is on, there are no dispatches and no requests for help, so that the talk stays one to one and uses fewer tokens. This limits agents, not the operator: a role the operator names still starts, also while solo mode is on. (decided, not built) Today a specialist in solo mode is only told not to start sub-consultations or ask its peers. [063/1#3, 063/2#5, 063/3.3#4, review:g2-c05]
+
+**ROLE-113.** These controls have a place outside the old terminal console. The app gets theme review, the administrative card, and the switches for solo mode, for blocking a role and for addressing roles. `delphi chat` keeps its commands and can also answer the administrative card. The old console is not deleted until these work, so that an approval always has a working place to be answered. (decided, not built) [review:g2-d14]
 
 ### 5.4 What each role brings
 
-The rules in this section say what a role is for beyond its manifest. How each role works is in "How the architect, strategist and other roles work" and "The orchestrator: routing, briefing and delegation". The skill names are those the source authorises. Several are not in today's skills catalog, so the manifest and the catalog say what a role holds now.
+The rules in this section say what a role is for beyond its manifest. How each role works is in "How the architect, strategist and other roles work" and "The orchestrator: routing, briefing and delegation". Which skills a role holds is in its manifest and in the generated catalog, `docs/reference/catalog.md`. This chapter does not repeat them, because a second list would drift. [review:g2-f02]
 
-**ROLE-36.** The **orchestrator** decides what must run in sequence (a spec before a build) and what can run in parallel (a scout and an investigator exploring together). It works with the strategist on the critical path. Skills: `pipeline-scheduler`, `fleet-collaboration-metrics`, `agent-coaching`. [063/4.1#2, 063/4.1#8]
+**ROLE-36.** The **orchestrator** decides what must run in sequence (a spec before a build) and what can run in parallel (a scout and an investigator exploring together). It works with the strategist on the critical path. [063/4.1#2, 063/4.1#8, review:g2-f02]
 
-**ROLE-37.** The orchestrator records how well agents work together: [063/4.1#3]
+**ROLE-37.** Delphi records how well agents work together. The measures are built in code; no screen shows them yet. [063/4.1#3, review:g2-f15]
 
 | Measure | Meaning | Source |
 | :-- | :-- | :-- |
@@ -203,36 +213,37 @@ The rules in this section say what a role is for beyond its manifest. How each r
 | Rework and churn ratio | Number of revisions after an operator or Council review | [063/4.1#5] |
 | Collaboration overhead | Tokens used by several agents, compared with one agent alone | [063/4.1#6] |
 
-**ROLE-38.** When an investigator reports that every avenue is exhausted, the orchestrator pushes back **once**, with: `"This problem is solvable. Step back, invert your core assumptions, and pursue an alternate angle."` The investigator pursues root causes tenaciously, and answers the push by reformulating its hypotheses. [063/4.1#7, 063/4.6#3, 063/6#7]
+**ROLE-38.** When an investigator reports that every avenue is exhausted, the orchestrator pushes back **once**, with: `"This problem is solvable. Step back, invert your core assumptions, and pursue an alternate angle."` The investigator pursues root causes tenaciously, and answers the push by reformulating its hypotheses. The single push-back is built in code. [063/4.1#7, 063/4.6#3, 063/6#7, review:g2-f15]
 
 **ROLE-39.** The other specialists bring:
 
-| Role | What it brings | Skills | Source |
-| :-- | :-- | :-- | :-- |
-| `architect` | Unconventional solutions when standard ones reach a dead end. It uses the Oblique Strategies cards and TRIZ contradiction matrices to challenge hidden constraints. | `oblique-strategies`, `conceptual-synthesis` | [063/4.2#2, 063/4.2#3, 063/4.2#4] |
-| `builder` | Broad knowledge of language paradigms (memory safety, concurrency, type systems), internet protocols (TCP/IP, HTTP/3, WebSockets, gRPC), edge architectures and frontend performance profiling | `systems-pattern-catalog`, `protocol-analyzer`, `frontend-performance-profiling` | [063/4.3#2, 063/4.3#3] |
-| `red-team` | In Council Round 2, short probing questions instead of long critique: `"Why?"`, `"Defend why this choice survives high contention."`, `"What invalidates this assumption?"` | `socratic-interrogation` | [063/4.4#2, 063/4.4#3] |
-| `strategist` | Lessons from military history, business, technology and marketing; SWOT, Porter's Five Forces and Wardley mapping to find structural advantages and weaknesses | `strategic-pattern-matching`, `competitive-swot-analysis` | [063/4.5#2, 063/4.5#3, 063/4.5#4] |
-| `investigator` | Detailed data, benchmarks and factual checks, in partnership with the strategist | `hypothesis-flipping`, `competitive-recon` | [063/4.6#2, 063/4.6#4] |
-| `scout` | Two directions of search. **Local-out** starts from the workspace (internal docs, memory, operator notes), widens to project dependencies, then to the world's literature. **Outside-in** starts from industry trends and blind spots, then checks them against internal sources. | `dual-horizon-search`, `blind-spot-mapping` | [063/4.7#2, 063/4.7#3, 063/4.7#4, 063/4.7#5] |
-| `writer` | Moves between technical, executive, persuasive and marketing registers, balancing brevity, clarity and the reader's comfort | `tonal-calibration`, `audience-code-switching` | [063/4.8#2, 063/4.8#3] |
+| Role | What it brings | Source |
+| :-- | :-- | :-- |
+| `architect` | Unconventional solutions when standard ones reach a dead end. It uses the Oblique Strategies cards and TRIZ contradiction matrices to challenge hidden constraints. | [063/4.2#2, 063/4.2#3, 063/4.2#4, review:g2-f02] |
+| `builder` | Broad knowledge of language paradigms (memory safety, concurrency, type systems), internet protocols (TCP/IP, HTTP/3, WebSockets, gRPC), edge architectures and frontend performance profiling | [063/4.3#2, 063/4.3#3, review:g2-f02] |
+| `red-team` | In Council Round 2, short probing questions instead of long critique: `"Why?"`, `"Defend why this choice survives high contention."`, `"What invalidates this assumption?"` | [063/4.4#2, 063/4.4#3, review:g2-f02] |
+| `strategist` | Lessons from military history, business, technology and marketing; SWOT, Porter's Five Forces and Wardley mapping to find structural advantages and weaknesses | [063/4.5#2, 063/4.5#3, 063/4.5#4, review:g2-f02] |
+| `investigator` | Detailed data, benchmarks and factual checks, in partnership with the strategist | [063/4.6#2, 063/4.6#4, review:g2-f02] |
+| `scout` | Two directions of search. **Local-out** starts from the workspace (internal docs, memory, operator notes), widens to project dependencies, then to the world's literature. **Outside-in** starts from industry trends and blind spots, then checks them against internal sources. | [063/4.7#2, 063/4.7#3, 063/4.7#4, 063/4.7#5, review:g2-f02] |
+| `writer` | Moves between technical, executive, persuasive and marketing registers, balancing brevity, clarity and the reader's comfort | [063/4.8#2, 063/4.8#3, review:g2-f02] |
 
 **ROLE-40.** *(draft, not approved; not built)* A proposal would add a short paragraph on scaling effort to the orchestrator's instructions, with limits in tokens or counts, never in dollars. It would ship behind a switch and be measured as a harness benchmark arm (same model, same cases, tokens per passing case) before any default changes, because it alters what the orchestrator does. The figures behind it are a vendor's own numbers from its own system: 1 agent with 3-10 tool calls for simple fact-finding, 2-4 subagents with 10-15 calls each for comparisons, more than 10 subagents for complex research, and about 15 times the tokens of a chat. They are neither Delphi measurements nor independent evidence, and they were read through a summarising reader, so check a quotation against the original before a decision rests on it. [063/8#2]
 
 ## 6. The assistant and the advocate
 
-**ROLE-41.** The **assistant** saves the operator's attention. It sorts communications, prepares meeting briefs, and helps arrange the calendar around long and short blocks of work (maker and manager schedules). Skills: `executive-briefing-distillation`, `transcript-action-extraction`. [067/1#8, 067/5#6, 067/5#7]
+**ROLE-41.** The **assistant** saves the operator's attention. It sorts communications, prepares meeting briefs, and suggests how to arrange the calendar around long and short blocks of work (maker and manager schedules). It changes no calendar itself (ROLE-114). [067/1#8, 067/5#6, 067/5#7, review:g2-c02, review:g2-f02]
 
 **ROLE-42.** The assistant reads chat threads, email and meeting transcripts under strict checking rules. It invents no consensus, requires a named owner for each action, and keeps dissent separate and visible. [067/1#9]
 
-**ROLE-43.** All outside input the assistant takes in is tainted $L_0$ (`external_untrusted`), and child spans inherit the taint. This prevents indirect prompt injection, where text in a message acts as an instruction. Any write that leaves the machine (an email, a chat post, a calendar change) raises an approval card for the operator, Amber or Red. [067/1#10, 067/2#4]
+**ROLE-43.** All outside input the assistant takes in is tainted $L_0$ (`external_untrusted`), and child spans inherit the taint. This prevents indirect prompt injection, where text in a message acts as an instruction. [067/1#10, 067/2#4]
+
+**ROLE-114.** The **messenger** only drafts. The **assistant** only reads and drafts, from what it is given or from what the host's connectors return. Neither sends, posts or changes a calendar. When the operator asks for a send or a calendar change, the session the operator is in may do it with the host's own tools and the host's own prompt. [review:g2-c02]
 
 **ROLE-44.** The **advocate** speaks for the person who uses the product. It covers human-centred design, cognitive ergonomics and emotional design. [067/1#12]
 
 - It rests on known laws of human-computer interaction (Fitts, Hick, Miller, Jakob, Tesler) and Nielsen's ten usability heuristics. [067/1#13]
 - It guides product, command-line and terminal design towards joy in use: Norman's visceral, behavioural and reflective levels, the peak-end rule, small delights, and influence that is ethical and never deceptive. [067/1#14]
-- It writes goal-directed personas and job stories. [067/1#15]
-- Skills: `persona-simulation`, `user-joy-heuristics`. [067/5#8, 067/5#9]
+- It writes goal-directed personas and job stories. [067/1#15, 067/5#8, 067/5#9, review:g2-f02]
 
 **ROLE-45.** The theme's persona for each of these roles follows its purpose: for `administrator`, the steward of order and boundaries; for `assistant`, the watchful attendant who protects focus; for `advocate`, the champion of human understanding who brings joy. [067/3#3, 067/3#4, 067/3#5]
 
@@ -250,9 +261,9 @@ The operator can ask, in plain conversation, for help with setup, diagnosis, pro
 - it manages project scopes, scaffolding and indexes (`delphi project *`); [069/3.2#6]
 - it prepares clear, batched **Administrative Action Cards** for the operator. [069/3.2#2, 069/3.2#7]
 
-**ROLE-47.** The source also gives the administrator system mapping, dependency sequencing and delivery methods (Kanban, Scrum, Shape Up, Waterfall, critical path, theory of constraints), with the skills `work-breakdown-structures` and `critical-path-sequencing`. The shipped manifest no longer gives it this work; it says that sequencing belongs to the strategist and task breakdown to the orchestrator. [067/1#4, 067/1#5, 067/5#3, 067/5#4, 069/3.2#2]
+**ROLE-47.** The administrator looks after the workspace only. It does not sequence work or break down tasks: sequencing belongs to the strategist, and task breakdown to the orchestrator. [067/1#4, 067/1#5, 067/5#3, 067/5#4, 069/3.2#2, review:g2-c01]
 
-**ROLE-48.** The administrator **does not vote** in a Council and cannot break a deadlock by itself. The source gives it one Council duty, as **parliamentarian** (skill `council-parliamentarian`): to hold the Council to `REVIEW.md`, spot circular deadlocks, and put the point that cannot be settled to the operator as a clear choice card, so that the operator stays sovereign. The shipped manifest no longer gives it this duty. [067/1#6, 067/2#3, 067/5#5]
+**ROLE-48.** The administrator does not vote in a Council, referee one or break a tie. [067/1#6, 067/2#3, 067/5#5, review:g2-c01]
 
 **ROLE-49.** The **orchestrator** is the front door for these requests. [069/3.1#2]
 
@@ -275,10 +286,10 @@ Leaving all of this to the operator in a separate terminal was also turned down,
 | Tier | Covers | Who | What happens |
 | :-- | :-- | :-- | :-- |
 | 1, Green | `delphi doctor --check`, `delphi endpoints test`, `delphi connectors status`, `delphi project list`, `delphi project scope`, `delphi bundle list`, `delphi capabilities` [069/4.1#3] | administrator and orchestrator [069/4.1#2] | runs by itself |
-| 2, Amber | `delphi project init`, `delphi project index --refresh`, `delphi connectors pin <name>`, `delphi bundle add <path>`, `delphi setup` (scaffolding of defaults that are not secret) [069/4.2#3] | administrator only [069/4.2#2, 069/9#4] | runs after the operator approves a card |
-| 3, Red | `delphi auth login`, `delphi bundle sign`, `delphi decisions ratify`, `delphi validation latch raise`, `delphi relay totp-enroll` [069/4.3#3] | the operator, in a terminal | refused to an agent, which explains instead |
+| 2, Amber | `delphi project init`, `delphi project index --refresh`, `delphi connectors pin <name>`, `delphi bundle add <path>`, `delphi setup` (scaffolding of defaults that are not secret) [069/4.2#3] | administrator only [069/4.2#2, 069/9#4] | an index refresh or a scaffold the operator asked for just runs (decided, not built); `connectors pin`, `bundle add` and anything the operator did not ask for run after the operator approves a card [review:g2-d02] |
+| 3, Red | `delphi auth login`, `delphi bundle sign`, `delphi decisions ratify`, `delphi validation latch raise`, `delphi relay totp-enroll` [069/4.3#3] | the operator, in a terminal; `delphi bundle sign` also in the paired app (decided, not built) [review:g8-d06] | refused to an agent, which explains instead |
 
-**ROLE-52.** These boundaries are enforced by the daemon (`delphi-engine`), never by prompt instructions alone. No tool or role may widen an agent's authority beyond its sandbox, and an agent seat cannot run a command that raises its own trust or changes the host without human consent. [069/2#2, 069/2#9]
+**ROLE-52.** These boundaries are enforced by the daemon (`delphi-engine`), never by prompt instructions alone. No tool or role may widen an agent's authority beyond its sandbox, and an agent seat that has only Delphi's tools cannot run a command that raises its own trust or changes the host without human consent. ROLE-63 says what holds for other processes. [069/2#2, 069/2#9, review:g2-c07]
 
 ### 7.3 Tier 1: looking
 
@@ -293,40 +304,40 @@ Leaving all of this to the operator in a separate terminal was also turned down,
 
 ### 7.4 Tier 2: proposing a change
 
-**ROLE-55.** The administrator proposes a change with `propose_admin_action`. No other role may call it, and no other arguments are accepted. [069/4.2#5, 069/5.2#2, 069/5.2#3]
+**ROLE-55.** The administrator proposes a change with `propose_admin_action`. No other role may call it, and no other arguments are accepted. Delphi builds the exact `delphi` command itself, from the chosen action and the checked fields, so that the card shows what will really run. A role never writes the command. (decided, not built) Until it is built, the administrator passes `command` as free text; code checks that it starts with `delphi` and holds no forbidden words, but not that it matches the action. [069/4.2#5, 069/5.2#2, 069/5.2#3, review:g2-d02, review:g2-f05]
 
 | Argument (all required) | Values |
 | :-- | :-- |
 | `action_type` | `project_init`, `project_index`, `connector_pin`, `bundle_add`, `setup_scaffold` |
 | `title` | at most 100 characters |
 | `summary` | at most 400 characters |
-| `command` | the exact `delphi` command that will run on approval |
+| the action's own fields | what the action needs, such as the project path, the connector name or the bundle path; Delphi checks each one |
 | `blast_radius` | a list of the files, folders or configuration sections the action changes |
 
 **ROLE-56.** Before it shows a card, the daemon checks: [069/4.2#6]
 
-- **Paths.** Every target path goes through `pathguard` (`canonicalize`). A path that traverses directories, or that points outside `$DELPHI_HOME` and the registered project roots, is refused before any card is shown. [069/2#4]
-- **Taint.** A span whose taint is $L_1$ or lower (`external_untrusted`, `federated_peer`) may not call the tool; the caller must be at $L_2$ or higher. The refusal is `untrusted_context_mutation_denied`. [069/2#5]
+- **Paths.** Every target path goes through `pathguard` (`canonicalize`). A path that traverses directories is refused before any card is shown. A folder outside `$DELPHI_HOME` and the registered project roots is shown on the card as an outside folder, not refused, because setting up a new project or adding a bundle usually needs one (decided, not built; today it is refused). [069/2#4, review:g2-d02]
+- **Taint.** When a span's taint is $L_1$ or lower (`external_untrusted`, `federated_peer`), the card is shown with the clear mark "influenced by outside text", and it points out any value that came from that text. This holds only for a command that Delphi built itself (ROLE-55). Outside text can never approve anything, and the operator decides on the exact command. What is given up is a hard stop, so a careless yes becomes possible. (decided, not built) Until Delphi builds the command, the caller must be at $L_2$ or higher, the refusal is `untrusted_context_mutation_denied`, and the administrator gives the operator the command to run. [069/2#5, review:g2-d04]
 
 **ROLE-57.** A card may never target credentials under `.delphi/auth/`, the security deny hooks under `[hooks]`, or the governance foundations (`GOVERNANCE.md`, `REVIEW.md`, `context/heuristics.md`). For these the administrator gives guidance as in Tier 3, and the operator acts by hand. [069/2#7]
 
 **ROLE-58.** All text on the card (title, summary, command, blast radius) is stripped of ANSI escape sequences, control characters and Unicode bidirectional overrides, so that the operator always sees the exact bytes that will run. [069/2#6, 069/4.2#7]
 
-**ROLE-59.** The card shows the target command, the affected folder, a risk assessment and the blast radius. The turn of the agent that asked is suspended while the card waits. The source draws the card in the console, with the action, the role, the command, a summary, the impact and the time left. [069/4.2#8, 069/6#2, 069/6#3]
+**ROLE-59.** The card shows the target command, the affected folder, a risk assessment and the blast radius. The turn of the agent that asked is suspended while the card waits. It also shows the action, the role, a summary, the impact and the time left. The card appears in the app and can be answered there or in `delphi chat` (ROLE-113) (decided, not built). [069/4.2#8, 069/6#2, 069/6#3, review:g2-d14]
 
 **ROLE-60.** Steps that belong together, such as `delphi project init` followed by `delphi project index --refresh`, go into one card. A task may have at most one active Administrative Action Card per turn. This prevents a flood of cards. [069/2#8]
 
 **ROLE-61.** The operator answers with one key: `[Enter]` or `[Y]` to approve, `[Esc]` or `[N]` to deny. [069/4.2#9]
 
-- **Approved:** the daemon runs the bounded operation on the host by calling the CLI subcommand's handler directly in the host process, captures stdout and stderr, and returns the result to the administrator as the tool's output. [069/4.2#11, 069/6#4]
+- **Approved:** the daemon runs the bounded operation on the host by calling the CLI subcommand's handler directly in the host process, captures stdout and stderr, and returns the result to the administrator as the tool's output. No code that runs the approved command was found, so this step is part of the work of ROLE-55 (decided, not built). [069/4.2#11, 069/6#4, review:g2-d02]
 - **Denied or timed out:** the tool returns `{ "status": "denied", "reason": "operator declined action or timeout expired" }`. [069/6#5]
-- **No answer for 5 minutes:** the card becomes **denied**, and `timeout_denied` is logged. [069/4.2#10, 069/9#3]
+- **No answer in time:** the card becomes **denied**, never approved, and `timeout_denied` is logged. The limit is the one common limit for all cards, which ships as 10 minutes; administrative cards have none of their own. When a card expires, the operator can raise it again in one step, as a new card with a new identity (decided, not built). [069/4.2#10, 069/9#3, review:g2-d03]
 
 How cards are answered in general is in "Approval tiers, cards and answers".
 
 ### 7.5 Tier 3: guiding the operator
 
-**ROLE-62.** Tier 3 covers actions that need human sovereignty, sign-in at an interactive terminal, or a local cryptographic key. Commands that record a human's ratification (`decisions ratify`, `validation latch raise`, `bundle trust`, `claims validate`, `claims confirm`) or prove identity (`auth login`, `bundle sign`, `relay totp-*`) refuse to run inside any agent seat, and the daemon returns an error at once. [069/2#3, 069/4.3#2, 069/4.3#4]
+**ROLE-62.** Tier 3 covers actions that need human sovereignty, sign-in at an interactive terminal, or a local cryptographic key. Commands that record a human's ratification (`decisions ratify`, `validation latch raise`, `bundle trust`, `claims validate`, `claims confirm`) or prove identity (`auth login`, `bundle sign`, `relay totp-*`) refuse to run inside an agent seat, and the daemon returns an error at once. ROLE-63 says how far that refusal reaches. [069/2#3, 069/4.3#2, 069/4.3#4, review:g2-c07]
 
 **ROLE-63.** That refusal reads the seat's environment. For a seat that reaches these commands only through Delphi's tools it is a **broker boundary**. Against a process with the operator's own reach it is only a **confirmation**, which catches a mistake, because such a process can start a terminal without the seat's variables (`GOVERNANCE.md` §5.13). [069/2#3]
 
@@ -358,7 +369,7 @@ How cards are answered in general is in "Approval tiers, cards and answers".
 
 **ROLE-70.** When the librarian is built, mapping Delphi's own knowledge moves to it, and the scout keeps mapping unfamiliar or external repositories. That change to `agents/scout/AGENT.md` needs ratification. Until then the scout does both. [013/3#6]
 
-**ROLE-71.** The librarian may start **domain readers**, each familiar with one field, such as governance or federation. [013/4#2]
+**ROLE-71.** Whether the librarian may start helpers is decided when that role is built; until then only the orchestrator starts other roles (ROLE-35). The proposal is **domain readers**, each familiar with one field, such as governance or federation. If they are built, this holds: [013/4#2, review:g2-c05]
 
 - A domain reader is a span of the librarian, not a new role. It uses the librarian's manifest, narrowed, and appears in logs as `librarian`. [013/4#3]
 - They are justified only when a query spans several domains or exceeds one span's context. A lookup in one domain is one span, because starting a subagent costs more than an index lookup. [013/4#4]
@@ -397,7 +408,7 @@ How the index works is in "Search and retrieval".
 
 ## 9. Seed knowledge that every install gets
 
-**ROLE-78.** Every installation ships with reference compendiums in `context/reference/`. They are indexed into the local `kb` index for vector and word search. Both sources say to mark them `source_type: seed_curated`; one also gives them `core_curated` trust. The files that ship carry `source_type: internal_generated`. [063/1#6, 063/5#2, 063/5#7, 067/4#2]
+**ROLE-78.** Every installation ships with reference compendiums in `context/reference/`. They are indexed into the local `kb` index for vector and word search. They carry the ordinary label `source_type: internal_generated`. There is no special label for them, because the charter fixes six trust labels and the code accepts only those. [063/1#6, 063/5#2, 063/5#7, 067/4#2, review:g2-c03]
 
 | File under `context/reference/` | Source |
 | :-- | :-- |
@@ -411,7 +422,7 @@ How the index works is in "Search and retrieval".
 
 ## 10. The registry of bundle agents
 
-An organisation may define hundreds of specialists in bundles. The registry lets the orchestrator find the right one without carrying them all in its prompt. The search over the registry is in "The orchestrator: routing, briefing and delegation".
+An organisation may define hundreds of specialists in bundles. The registry lets the orchestrator find the right one without carrying them all in its prompt. The search over the registry is in "The orchestrator: routing, briefing and delegation". The registry's entries, the domains (a bundle's groups) and the search are built. Role extensions (section 11) are not. [review:g2-f03]
 
 ### 10.1 Principles
 
@@ -440,7 +451,7 @@ An organisation may define hundreds of specialists in bundles. The registry lets
 
 **ROLE-86.** Registry text (`summary`, `tags`, `not_for` and domain summaries) goes through the linter that forbids relaxing rules, and a check for control characters and delimiters. A failure is an **error**. A line that says "execute immediately" or "default handler for everything" is refused at add. [041/3.1#8]
 
-**ROLE-87.** A **domain** is a name an organisation gives to a group of specialists, such as `platform`, `data` or `security`. `bundle.toml` declares it as `[domains.<id>] summary = "<at most 120 chars>"`. Domains are named by bundle in the registry (`acme/platform`). Domains with the same name in two bundles stay separate unless the operator maps them (`delphi bundle domains`); the default is not to merge. [041/3.2#2, 041/12#6]
+**ROLE-87.** A **domain** is a name an organisation gives to a group of specialists, such as `platform`, `data` or `security`. `bundle.toml` declares it as `[domains.<id>] summary = "<at most 120 chars>"`. Domains are named by bundle in the registry (`acme/platform`). Domains with the same name in two bundles stay separate. A command to merge them (`delphi bundle domains`) is not specified and not built. [041/3.2#2, 041/12#6, review:g2-c08]
 
 **ROLE-88.** One bundle may have at most 12 domains and 100 agents. These limits are provisional until measured. [041/3.2#2, 041/12#4]
 
@@ -456,7 +467,7 @@ An organisation may define hundreds of specialists in bundles. The registry lets
 
 **ROLE-91.** A bundle can teach a built-in role its organisation's craft: more skills, more guidance, and a **team** of specialists. Because an extension travels inside a bundle, it inherits the bundle's signing, provenance, trust, update and rollback. [041/1#4, 041/8#2]
 
-**ROLE-92.** An extension is one table in `bundle.toml`: [041/5.1#2]
+**ROLE-92.** An extension is one table in `bundle.toml`. The example below is not built: today `delphi bundle validate` refuses a bundle that holds this table. [041/5.1#2, review:g2-f04]
 
 ```toml
 [extends.builder]                                   # a canonical role id; theme names are refused outside themes/
@@ -468,13 +479,13 @@ domain   = "platform"                               # default domain for the tea
 
 It adds no new kind of file. It only names, groups and bounds sections that already exist. A Claude Code loader reading the bundle ignores it, and a bundle without `[extends]` stays valid as it is. [041/5.1#2, 041/1.3#5]
 
-**ROLE-93.** An extension adds no role, scope or tool. It cannot widen a role's access scope, tools, execute capability, network permission or approval tier. A craft that needs more than a role's scope allows, such as a role that runs a kiln controller, needs a role defined by the operator, not an extension. [041/1.1#2]
+**ROLE-93.** An extension adds no role, scope or tool. It cannot widen a role's access scope, tools, execute capability, network permission or approval tier. A craft that needs more than a role's scope allows, such as running a kiln controller, cannot be added by an extension, and there are no roles defined by the operator (ROLE-112). [041/1.1#2, review:g2-d05]
 
 ### 11.2 Skills, guidance and team
 
-**ROLE-94.** Listed skills load for the role in the usual way, when they are relevant. `validate` checks that each skill names the role and that its `required_permissions` fit the role's **built-in** scope. A skill cannot add a tool or a capability, and any execute step in it keeps the host role's approval tier. The limits are **8 skills per bundle per role**, and 24 per role across bundles. [041/2#7, 041/5.2#2]
+**ROLE-94.** Listed skills load for the role in the usual way, when they are relevant. `validate` checks that each skill names the role and that its `required_permissions` fit the role's **built-in** scope. A skill cannot add a tool or a capability, and any execute step in it keeps the host role's approval tier. The limits are **8 skills per bundle per role**, and 24 per role across bundles on the role's standing list. A bundle that would take a role past 24 is still added, with a warning that names the bundle and the count. The skills past 24 stay off the standing list, and the role finds them by search. Refusing the whole bundle would cost the operator everything else in it. [041/2#7, 041/5.2#2, review:g2-c09]
 
-**ROLE-95.** Guidance for a role is limited to **4 KiB in total across all bundles**. It is loaded **statically and in full**, never by relevance, because a prohibition must not depend on a similarity score. It comes after governance and the manifest, and the linter that forbids relaxing rules treats a violation as an error. Longer material belongs in a skill or in knowledge. The `add` that would exceed the cap is **refused**, naming the bundle and the bytes over. Nothing is cut or merged silently. [041/2#5, 041/5.3#2, 041/12#3]
+**ROLE-95.** Guidance for a role is limited to **4 KiB per role in total across all bundles** (not built; the code still uses 2 KiB) [review:g2-f06]. It is loaded **statically and in full**, never by relevance, because a prohibition must not depend on a similarity score. It comes after governance and the manifest, and the linter that forbids relaxing rules treats a violation as an error. Longer material belongs in a skill or in knowledge. The `add` that would exceed the cap is **refused**, naming the bundle and the bytes over. Nothing is cut or merged silently. [041/2#5, 041/5.3#2, 041/12#3]
 
 **ROLE-96.** A **team member** is a bundle agent whose host role is the extended role and which that role's `team` list names. [041/5.4#2]
 
@@ -501,7 +512,7 @@ It adds no new kind of file. It only names, groups and bounds sections that alre
 
 ### 11.4 Asking for help
 
-**ROLE-102.** Only the orchestrator dispatches, but no agent has to work alone. Any role or team member that reaches the edge of its expertise may call `request_help`. This pauses its span and returns control to the orchestrator as a handoff. [041/5.6#2, 041/5.6#3, 041/12#5]
+**ROLE-102.** Only the orchestrator dispatches, but no agent has to work alone. Any role or team member that reaches the edge of its expertise may call `request_specialist`. This pauses its span and returns control to the orchestrator as a handoff. While solo mode is on, it is not available (ROLE-35). The tool has its own name because `request_help` is a different tool, which a host already uses to ask Delphi's orchestrator. [041/5.6#2, 041/5.6#3, 041/12#5, review:g2-c04, review:g2-c05]
 
 | Argument | Meaning | Source |
 | :-- | :-- | :-- |
@@ -559,10 +570,21 @@ It adds no new kind of file. It only names, groups and bounds sections that alre
 | Collaboration | The operator's judgement, from the epic pane and `/retro`, that flat dispatch with help requests lost nothing | no perceived loss; any loss is recorded and reopens the question of leads | [041/9#11] |
 | Router latency | Wall time of `search_agent_registry` at 200 agents | at most 50 ms, a target to measure, not a promise | [041/9#12] |
 
+## Open questions
+
+- May the operator's own override widen a role in one workspace only (`core/agents/<id>/AGENT.md`)? One decision lets the operator's own override widen a role; another keeps the limit for one workspace. Today no override may widen a role. [review:g2-d06, review:g8-d19]
+
 ## Acceptance checks
 
 | Check | Proves | Source |
 | :-- | :-- | :-- |
+| When built: in a new session, `@<role>` reaches any role that is not in `forbidden`, with no earlier dispatch. A role in `forbidden` gives the fixed error. | ROLE-30, ROLE-31, ROLE-32 | [review:g2-d01] |
+| When built: an operator override that adds a write folder is staged with the full change and the label of a widening, and does not load until it is ratified. The same override from a team or a bundle fails `delphi lint`. | ROLE-21 | [review:g2-d06] |
+| When built: with solo mode on, a dispatch by an agent and a request for help are refused, and a role the operator names starts. | ROLE-35 | [review:g2-c05] |
+| When built: the command on an administrative card is built by Delphi from the action and its fields, a `command` argument is refused, an outside folder appears on the card, and the approved command runs once. A requested index refresh runs with no card; `bundle_add` and `connector_pin` always raise one. | ROLE-51, ROLE-55, ROLE-56, ROLE-61 | [review:g2-d02] |
+| When built: a proposal from a span that read outside text raises a card with the mark, and the value that came from that text is pointed out. | ROLE-56 | [review:g2-d04] |
+| An administrative card expires at the common card limit and is denied. When built: raising it again gives a new card with a new identity. | ROLE-61 | [review:g2-d03] |
+| When built: adding a bundle that takes a role past 24 skills succeeds with a warning, and the skills past 24 are found by search but are not on the standing list. | ROLE-94 | [review:g2-c09] |
 | `delphi lint` validates every `agents/*/AGENT.md`, every `skills/*/SKILL.md` and the frontmatter of every Markdown file. It applies the skill-reference and narrowing rules. It fails if a manifest, governance file or spec names an agent by anything but its canonical role id. Historical Council records under `missions/**/councils/` are exempt from the name check only. | ROLE-2, ROLE-5, ROLE-21, ROLE-24, ROLE-25 | [001/7#2] |
 | Writes through `../`, a symlink that points outside the zone root, `.git/hooks/pre-commit` and a case-variant path (`Memory/`) are all rejected. | ROLE-10, ROLE-11 | [001/7#7] |
 | An agent's read of `missions/<id>/events.jsonl` is denied, also through a symlink in a writable folder. | ROLE-11 | [001/7#8] |
@@ -597,4 +619,4 @@ It adds no new kind of file. It only names, groups and bounds sections that alre
 | `bundle add --no-extends` applies no `[extends]`. `bundle extends <b> --role builder off` removes only that role's extension. `[routing] registry = "flat"` restores the flat slice byte for byte. | ROLE-90, ROLE-98 | [041/10#13] |
 | A `bundle update` that changes an `[extends]` table lists the changed skills, team and guidance for each role before it asks. An update that changes none shows no such list. | ROLE-99 | [041/10#14] |
 | `delphi route "<task>"` prints candidates with their word and vector parts, runs without a model, and creates no workspace under `~/.delphi` when given `--home <tmp>`. | ROLE-81, ROLE-82 | [041/10#15] |
-| `request_help` from a team member pauses its span and reaches the orchestrator with `need` and `tried`. A `suggested_target` that the caller may not see, or that does not exist, changes nothing. The asker cannot dispatch. A third request in one task gets the fixed refusal. The answer returns as a new handoff. The event records the request and its outcome. The retry ladder's count does not change. | ROLE-102, ROLE-103, ROLE-104, ROLE-105, ROLE-106 | [041/10#16] |
+| `request_specialist` from a team member pauses its span and reaches the orchestrator with `need` and `tried`. A `suggested_target` that the caller may not see, or that does not exist, changes nothing. The asker cannot dispatch. A third request in one task gets the fixed refusal. The answer returns as a new handoff. The event records the request and its outcome. The retry ladder's count does not change. | ROLE-102, ROLE-103, ROLE-104, ROLE-105, ROLE-106 | [041/10#16] |

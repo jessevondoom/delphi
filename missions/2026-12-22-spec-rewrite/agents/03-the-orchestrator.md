@@ -43,7 +43,7 @@ The operator can address any role by its role id or by its theme name. `@delphi`
 
 **ORCH-2. It answers in the session, not in the background.** The orchestrator is adopted in the host session. `@delphi` does not spawn a detached process, because an operator in an interactive tool expects an immediate conversation, and a background dispatch adds delay and polling. The orchestrator may delegate to the daemon (`request_council`, `request_research`) when heavy computation or worktree isolation is needed. [077/4~Alternative-2-Treating#2, 077/4~Alternative-2-Treating#3]
 
-**ORCH-3. What the mention does.** On `@delphi` or the orchestrator's alias, the host calls `consult_orchestrator` once with the task, adopts the orchestrator's pack if it does not hold it, and prints the orchestrator's display line. The `delphi` skill, the prompt hook and `--print-claude-md` say this in the same words. `--print-claude-md` serves an operator without hooks. [077/3.1#3, 107/3#2, 107/3#5, 107/7#4, 107/8.3#3]
+**ORCH-3. What the mention does.** On `@delphi` or the orchestrator's alias, the host calls `consult_orchestrator` once with the task, adopts the orchestrator's pack if it does not hold it, and prints the orchestrator's display line. That line has the common form (badge, name, then the role and "via delphi" in parentheses), which *Names, badges, headers and personas* defines [review:g2-f13]. The `delphi` skill, the prompt hook and `--print-claude-md` say this in the same words. `--print-claude-md` serves an operator without hooks. [077/3.1#3, 107/3#2, 107/3#5, 107/7#4, 107/8.3#3]
 
 **ORCH-4. Two names for every role.** `@<display name>` and `@<role id>` both work. Names resolve against the workspace's active theme (`config.toml`, `[theme] name`). [077/1#5, 077/3.2#1]
 
@@ -55,7 +55,7 @@ The operator can address any role by its role id or by its theme name. `@delphi`
 
 **ORCH-8. A missing theme is not an error.** If the workspace names a theme that does not exist or has unratified files, resolution falls back to canonical role ids. It never panics and never stops an MCP server. [077/2#5]
 
-**ORCH-9. Mention tags and specialisations.** The table lists the specialisations that the mention surface describes. The roster itself is in *Roles, manifests and the registry*. [077/3.2~Mapping-Table#1, 077/3.2~Mapping-Table#2, 077/3.2~Mapping-Table#4, 077/3.2~Mapping-Table#5, 077/3.2~Mapping-Table#6, 077/3.2~Mapping-Table#7, 077/3.2~Mapping-Table#8, 077/3.2~Mapping-Table#9, 077/3.2~Mapping-Table#10, 077/3.2~Mapping-Table#11, 077/3.2~Mapping-Table#12]
+**ORCH-9. Mention tags and specialisations.** The table lists the specialisations that the mention surface describes. It is not the roster: the one list of the thirteen canonical roles is in *Roles, manifests and the registry* [review:g2-c06]. [077/3.2~Mapping-Table#1, 077/3.2~Mapping-Table#2, 077/3.2~Mapping-Table#4, 077/3.2~Mapping-Table#5, 077/3.2~Mapping-Table#6, 077/3.2~Mapping-Table#7, 077/3.2~Mapping-Table#8, 077/3.2~Mapping-Table#9, 077/3.2~Mapping-Table#10, 077/3.2~Mapping-Table#11, 077/3.2~Mapping-Table#12]
 
 | Tag | Specialisation |
 | :-- | :-- |
@@ -79,7 +79,7 @@ The operator can address any role by its role id or by its theme name. `@delphi`
 
 **ORCH-14. A mention never widens permissions.** Mentioning an agent or resolving an alias cannot widen an external host's permissions. Tool schemas shown to a host stay bounded by the static `AGENT.md` manifest and the fail-closed taint gates. [077/2#4]
 
-**ORCH-15. Consultations in a host are recorded.** On a task handoff, an external consultation is logged to `missions/<active-id>/sessions.jsonl`, so that work outside Delphi can be audited like work inside it. [077/1#9]
+**ORCH-15. Findings and session summaries are the record of outside consultations.** Delphi keeps no separate log of them in the mission folder. [077/1#9, review:g2-d28]
 
 ## 2. `route`: who should do this
 
@@ -101,7 +101,7 @@ The operator can address any role by its role id or by its theme name. `@delphi`
 | `research_default` | The scout, leading because the task asks for research |
 | `duty_default` | The role that takes this kind of task when none is named |
 
-**ORCH-18. The adopt threshold.** `adopt` is true when `confidence` is at or above `[routing] adopt_threshold`. Below it, the host adopts no role and carries on as itself. The default is 0.55. It is provisional: it must come from a labelled set of at least 30 tasks, chosen so that the precision of `adopt = true` meets a bar the operator sets, and that evidence run still needs the operator's own labelled tasks. ORCH-24 to ORCH-31 give the cases in which a role is adopted whatever its confidence. [098/8#4, 098/8#5, 107/6#3, 041/13#5]
+**ORCH-18. The adopt threshold.** `adopt` is true when `confidence` is at or above `[routing] adopt_threshold`. Below it, the host adopts no role and carries on as itself. The default is 0.55. It is provisional. The bar is that 9 in 10 of the results with `adopt = true` are correct, measured on at least 30 real tasks with the right role marked. That figure is a judgement, not a measurement. Delphi drafts the labels from past sessions, and the operator only corrects them in one pass. Until the bar is met, a role above the threshold is shown as a suggestion. One known miss is to be fixed: a pricing-strategy question ranks the red-team first and does not surface the strategist. (decided, not built) ORCH-24 to ORCH-31 give the cases in which a role is adopted whatever its confidence. [098/8#4, 098/8#5, 107/6#3, 041/13#5, review:g2-d13]
 
 **ORCH-19. The same question gets the same answer.** Ties break by the lexical score, then by the role order in the roster, then by the target name. [098/8#5]
 
@@ -170,14 +170,13 @@ The host guidance also says first that research naming no other role goes to the
 | `audit` | `audit`, optionally followed by `the`, when one of these follows within three words: `installer`, `updater`, `install`, `update`, `script`, a `*.sh` file name, `failure mode` | `investigator` |
 | `outbound` | `draft`, `write` or `compose`, then `a` or `an`, then up to two words, then `email`, `message`, `reply` or `announcement`; also `reply to the contributor` | `messenger` |
 
-**ORCH-33. `spec_commit` is switched off.** `SPEC_COMMIT_ENABLED = false` keeps the row inert until the bound commit is built. A test asserts it. The bound commit is described in *What a role's worker may read and write*. [107/12.5#28]
+**ORCH-33. `spec_commit` is switched off.** `SPEC_COMMIT_ENABLED = false` keeps the row inert. A test asserts it. The row stays off, because the special commit path it was meant for is dropped: the session the operator is in commits the architect's text. See *What a role's worker may read and write*. [107/12.5#28, review:g2-d18]
 
 **ORCH-34. How action phrases are matched.** This matcher applies to the duty rows only: [107/12.5#19, 107/12.5#20, 107/12.5#21, 107/12.5#22, 107/12.5#23, 107/12.5#24]
 
-1. Lower-case the text. Replace with a space anything in backticks or code fences, and anything between matching quotation marks.
+1. Lower-case the text. If the request holds any markup (such as backticks or a code fence), any quotation marks or a negative word, no duty row fires. The negative words are `don't`, `do not`, `dont`, `never`, `no`, `not`, `without`, `skip`, `avoid`, `yet` and `later`. This is narrow on purpose: a miss only falls back to normal routing. [review:g2-c13]
 2. Split into clauses at `;`, `?`, `!`, a newline, `then`, `but` and `instead`. Split at `.` and `:` only when followed by whitespace or the end of the text, so that `install.sh` stays whole.
-3. Drop any clause that contains `don't`, `do not`, `dont`, `never`, `no`, `not`, `without`, `skip`, `avoid`, `yet` or `later`.
-4. Remove one leading polite prefix: `please`, `can you`, `could you`, `would you`, `i need you to`, `let's`, `now`, `go and`. A phrase matches only if it now begins the clause.
+3. Remove one leading polite prefix: `please`, `can you`, `could you`, `would you`, `i need you to`, `let's`, `now`, `go and`. A phrase matches only if it now begins the clause.
 
 Nouns are not actions. `research` counts as an action only when a clause begins with `research`, `look into` or `investigate`; "research note" does not count.
 
@@ -187,13 +186,13 @@ Nouns are not actions. `research` counts as an action only when a clause begins 
 
 **ORCH-37. Precedence.** A named role comes first. Then `council`, `red_team` and `panel`. Then `fact_check`, then `research`, then the other duty rows. [107/12.5#4, 107/12.5#27]
 
-**ORCH-38. Mixed intents promote nothing.** If two different duty rows match, or a duty row and a research action match in different clauses, no duty default is promoted and the trigger is what it would be without the duty rows. "Research the evidence, then fact-check the claims" therefore stays with the scout. "Research the evidence; don't fact-check yet" also goes to the scout, because the second clause is dropped. [107/12.5#26, 107/12.5#27]
+**ORCH-38. Mixed intents promote nothing.** If two different duty rows match, or a duty row and a research action match in different clauses, no duty default is promoted and the trigger is what it would be without the duty rows. "Research the evidence, then fact-check the claims" therefore stays with the scout. "Research the evidence; don't fact-check yet" also goes to the scout, because its negative words switch the duty rows off. [107/12.5#26, 107/12.5#27, review:g2-c13]
 
 **ORCH-39. A promoted role keeps its own score.** It gets `adopt: true` and `duty_default: "<role>"`. The hook reads `duty_default` as it reads `research_default`. [107/12.5#30]
 
 **ORCH-40. The caller's role filter wins.** With `route(role=…)`, promotion runs after the filter. A duty default is promoted only if its role is inside the filter. Otherwise nothing is promoted and no `duty_default` is set. A filtered call is never reordered by a duty row. [107/12.5#31]
 
-**ORCH-41. The messenger from a host.** The messenger cannot be served on a host. `route` returns it with `duty_default: "messenger"` and `locus: inside`, and has no `next` key. The routing sentences tell the host to call `request_help` with `suggested_target: messenger`. That target is advice, so the orchestrator chooses who answers. The deliverable is a redacted draft returned as text in the help answer, signed by `answered_by`, which the host shows the operator to send. The help run is read-only, so no file is promised. [107/12.5#32]
+**ORCH-41. The messenger from a host.** The messenger role is to be served to a host like the other roles (decided, not built) [review:g3-d09]. Until then this holds. `route` returns it with `duty_default: "messenger"` and `locus: inside`, and has no `next` key. The routing sentences tell the host to call `request_help` with `suggested_target: messenger`. That target is advice, so the orchestrator chooses who answers. The deliverable is a redacted draft returned as text in the help answer, signed by `answered_by`, which the host shows the operator to send. The help run is read-only, so no file is promised. [107/12.5#32]
 
 **ORCH-42. Where a routing fix belongs.** Change first what the ranking reads: the role's `role:` line, its skill names and its skills' `description:` text. The trigger table holds only what must override the ranking, because a trigger beats a role that ranks higher. [107/12.5#1, 107/12.5#2]
 
@@ -230,13 +229,14 @@ One call gives the host what it needs to act as the orchestrator for this task: 
 
 **ORCH-50. Pointers and previews are other people's words.** They are carried as pointers with short previews, never as instructions. [107/5#3]
 
-**ORCH-51. The kind of task.** `kind` is `software`, `analysis` or `document`. When it is left out it is inferred: `software` when the task has a build verb (`build`, `implement`, `fix`, `refactor`, `add`, `write code`, `patch`, `migrate`) or names a path or a file with a source extension; otherwise `analysis`. The answer says which kind was used and that it was inferred. The fixed rule exists because a default of `software` gave a report the spec and gate lines. Section 9 adds a fourth kind. [107/2#5, 107/7#5]
+**ORCH-51. The kind of task.** `kind` is `software`, `analysis` or `document`. When it is left out it is inferred: `software` when the task has a build verb (`build`, `implement`, `fix`, `refactor`, `add`, `write code`, `patch`, `migrate`) or names a path or a file with a source extension, or when the request begins with a word such as `rename`, `remove` or `delete` (decided, not built); otherwise `analysis`. A real change request should not be treated as analysis. The answer says which kind was used and that it was inferred. The fixed rule exists because a default of `software` gave a report the spec and gate lines. ORCH-53 says when the spec line is shown. Section 9 adds a fourth kind. [107/2#5, 107/7#5, review:g2-c18]
 
 **ORCH-52. The recommended level.** A task whose words name no software change is never above Level 2 and is never told it needs a spec. Level 4 is offered only when the trigger is `council` or `panel`, or when the caller passed `blast_radius: "system-wide"` for software. The levels are in section 6. [107/2#5]
 
 **ORCH-53. Constraints are true of the project.** [107/2#8]
 
-- The No Spec, No Build line appears only for `kind: "software"`.
+- The No Spec, No Build line appears only for `kind: "software"`, and only when the request is about software in a project that requires specs: Delphi's own repository, or a project the operator opted in. "Remove this paragraph", or work in the operator's other projects, does not get it. (decided, not built) [review:g2-c18, review:g5-d09]
+- The line also mentions the exemption for small bounded changes (ORCH-91), because the merge command applies it (decided, not built). [review:g2-c14]
 - The gate line names commands only when the caller passed them in `done_when` or the project's own instruction file names them. A gate is never invented.
 - The attribution line is always there.
 
@@ -317,6 +317,8 @@ Before a specialist answers, the host says in one line who answers, why that rol
 
 **ORCH-74. The orchestrator does not build.** It never edits code, specs, skills, manifests or docs. It diagnoses only as far as a brief needs, then dispatches the builder for code, the architect for a spec or amendment, or the writer for docs. The exceptions are its own mission notes and handoff records, and the approval lines reserved to the session that holds the operator's words. It does not build to save a dispatch. [107/10.2#1, 107/10.2#2, 107/10.2#3, 107/10.2#4, 107/10.2#18, 107/10.7#5]
 
+One more exception: when the operator tells it to, the orchestrator makes a small code or docs edit itself. Specs and other governed files keep their own rules, and the operator's merge and spec approvals still apply to the result. What is given up, for that one edit, is some separation between directing and building. (decided, waits for the charter change) Until the operator ratifies that change, the charter says the orchestrator may not write production code, and it hands such an edit on. [review:g2-d11]
+
 **ORCH-75. A cross-family read counts only on its receipt.** It counts when `family_served` differs from `host_family` and `cross_family` is `true`. It is a red-team read only with `seat: red-team`. An answer with `family_substituted`, or with `cross_family` false or null, is shown to the operator with that fact first. The orchestrator never counts a strategist seat as red-team; that is the operator's ruling. See *Red-team reads and cross-family review*. [107/10.2#5, 107/10.2#6]
 
 **ORCH-76. Merges follow the steps.** Only on the operator's own words for that merge, and from the repository's checkout: [107/10.2#7, 107/10.2#8, 107/10.2#9, 107/10.2#10, 107/10.2#11, 107/10.4#4]
@@ -387,7 +389,7 @@ Inside Delphi, the orchestrator splits a mission into a graph of tasks (a DAG). 
 | SpecReview | `strategist` and `red-team` may ask for changes | SpecDrafting, or Ratified when the operator ratifies the spec and its exact hash is pinned |
 | Ratified | The spec is approved | IsolatedBuild, in `.delphi/worktrees/<task-id>` |
 | IsolatedBuild | `builder` works test-first | PRVerification, when tests are green and a pull request is open |
-| PRVerification | The gates run | IsolatedBuild on a CI failure or a P0/P1 finding; Escalated when the retry ladder or the budget is exhausted; CoachingRetro when the gates are green and the operator merges |
+| PRVerification | The gates run | IsolatedBuild on a CI failure or a P0/P1 finding; Escalated when the retry ladder, or an unattended run's budget, is exhausted; CoachingRetro when the gates are green and the operator merges |
 | Escalated | The operator decides: amend the spec, raise the budget or abandon | End |
 | CoachingRetro | The orchestrator stages proposals; the operator ratifies them at `/retro` | End |
 
@@ -399,7 +401,7 @@ Inside Delphi, the orchestrator splits a mission into a graph of tasks (a DAG). 
 | :-- | :-- |
 | 1 | Tests are green in the sandboxed worktree |
 | 2 | Deterministic CI and lint checks pass, including `lint_manifests` and `verify_provenance` |
-| 3 | `Implements-Spec:` points to a spec the operator ratified (its exact content hash is in `ratified.lock`), or the change meets the bounded exemption |
+| 3 | `Implements-Spec:` points to a spec the operator ratified (its exact content hash is in `ratified.lock`), or the change meets the bounded exemption, or the work is not software (ORCH-91) |
 | 4 | The audit against the base branch's `REVIEW.md` has no open `P0` or `P1` finding |
 | 5 | The operator approves the merge (a Red gate) |
 | 6 | For a build started with `--optimistic`: the operator has reviewed and ratified every provisional decision that allowed something. Red if any was rejected. A task with no provisional decisions is green. |
@@ -414,7 +416,8 @@ The gate 5 card is not shown while gate 6 is red. When that card is answered, ga
 
 - Only the operator approves specs. `delphi-core` rejects any agent write that sets or changes `status: approved` or `approved_sections`. Approval records the spec's `(zone, path, blake3)` in `local/ratified.lock` with tier L5. Any later edit changes the hash and voids the approval until the spec is ratified again.
 - `delphi-core` blocks the builder from `IsolatedBuild`, and blocks gate 3, unless the linked spec's current hash is ratified. The frontmatter `status` field alone proves nothing.
-- **The bounded exemption.** An L2 change may proceed without a spec only if all of these hold: at most 2 files and 100 changed lines; no `host_exec_paths` file, dependency manifest or lockfile; nothing under `GOVERNANCE.md`, `REVIEW.md`, `agents/**` or `skills/**`; and the operator approves it at worktree creation and again at gate 5. The bounds are fixed because "non-trivial" is never an agent's judgement call.
+- The approved-spec check does not apply to documents and other non-software work. Such work needs no spec, only an entry in the prompt log. (decided, not built) [review:g2-c48]
+- **The bounded exemption.** An L2 change may proceed without a spec only if all of these hold: at most 2 files and 100 changed lines; no `host_exec_paths` file, dependency manifest or lockfile; nothing under `GOVERNANCE.md`, `REVIEW.md`, `agents/**` or `skills/**`; and the operator approves it. When the operator is present, Delphi makes the worktree at once and asks only once, at gate 5, where the operator approves the real result (decided, not built). Unattended work keeps both approvals, at worktree creation and at gate 5. The bounds are fixed because "non-trivial" is never an agent's judgement call. [review:g2-d08]
 
 **ORCH-92. Delphi's own repository.** The hash rule governs work run through a daemon on specs inside a workspace's tree (`team/specs/**`, or a registered project). Delphi's core repository is also built in host sessions outside any daemon. There, the gate is the file and the record: a spec is approved when its frontmatter says `status: approved` with `approved_by: operator (<date>)`, written on the operator's instruction in the session, and it reaches `main` through a merge the operator approved (`delphi merge` or a native merge). No hash pin is required, and `/ratify` has nothing to show for these specs. [003/3.1#6]
 
@@ -429,13 +432,19 @@ The gate 5 card is not shown while gate 6 is red. When that card is answered, ga
 | 1 | Dispatch | The scaler chooses the tier |
 | 2 | Attempt 1 failed verification | Raise the tier, and the thinking budget at least 2×. History is kept. |
 | 3 | Attempt 2 failed | Context circuit breaker: fresh context, a deterministic diagnostic and a different model family. With only one family configured or allowed, use a different model of that family and record `homogeneous_retry: true`. The span's `external_ceiling` carries over. |
-| None | Attempt 3 failed, or `mission_budget_usd` was reached | Halt the node as `Escalated`. The operator decides. No further automatic attempts. |
+| None | Attempt 3 failed, or an unattended run reached its mission ceiling (ORCH-98) | Halt the node as `Escalated`. The operator decides. No further automatic attempts. |
 
 **ORCH-96. What counts as a failure.** Failed verification means a deterministic check failed. Only tests that existed before the task, and that the task did not modify, may be rerun once to detect flakes. A pass on rerun is recorded as `flaky` and is not a strike. A failure of any test the task added or modified always counts, because intermittent failures are how races show up. [003/3.2#7]
 
 **ORCH-97. Turns within an attempt.** `max_turn_budget` bounds the tool-use turns inside one attempt. [003/3.2#9]
 
-**ORCH-98. The budget is enforced by code.** `delphi-core` enforces the ceiling from the usage ledger, not an agent. Before each model call the daemon reserves that call's worst-case cost against the remaining budget. If the reservation does not fit, the call is refused. When the stream ends, the reservation is reconciled to the actual cost. Parallel calls therefore cannot jointly overshoot the cap. [003/3.2#8]
+**ORCH-98. The budget is enforced by code.** `delphi-core` enforces the ceiling from the usage ledger, not an agent. Before each model call the daemon reserves that call's worst-case cost against the remaining budget. When the stream ends, the reservation is reconciled to the actual cost. What happens when a reservation does not fit depends on who is there: [003/3.2#8, review:g2-d09]
+
+- **The operator is present:** Delphi shows a warning, in tokens or as a share of the plan, and keeps working. The warning must be easy to see, because an attended mission on a paid API key has no automatic stop.
+- **The run is unattended:** the call is refused. This is a hard stop, in the same units, and parallel calls cannot jointly overshoot it.
+- **Seats on other model families** keep their own caps in both cases.
+
+This split and its units are (decided, not built). Until it is built, a call that does not fit is refused in both cases, and `mission_budget_usd` applies. How the reservation is worked out:
 
 - The worst case is estimated input, `ceil(utf8_bytes / 4) × 1.5`, at the input rate (with cache-write pricing where a breakpoint is written), plus `max_tokens` at the output rate.
 - Rates are per token class for the resolved `(endpoint_id, model_id)`. Thinking is billed at the output rate: inside `max_tokens` on Claude, additional on Gemini.
@@ -444,11 +453,11 @@ The gate 5 card is not shown while gate 6 is red. When that card is answered, ga
 
 | Setting | Default |
 | :-- | :-- |
-| `mission_budget_usd` | 5 |
+| `mission_budget_usd` | 5, until a default in tokens or plan share for unattended runs replaces it (decided, not built) |
 | `council_budget_usd` | 20, a separate ceiling for each Council |
 | `max_parallel_agents` | 4 |
 
-**ORCH-99. A ceiling never lowers quality silently.** Reaching a ceiling halts the node and escalates. It never quietly moves to a smaller model. [003/3.2#8]
+**ORCH-99. A ceiling never lowers quality silently.** In an unattended run, reaching a ceiling halts the node and escalates. While the operator is present, it warns and work goes on (ORCH-98). In neither case does Delphi quietly move to a smaller model. [003/3.2#8, review:g2-d09]
 
 ## 8. Handoffs and finding a specialist
 
@@ -469,7 +478,7 @@ A handoff points at what the receiver needs and says what finished looks like. I
 | `context_pointers` | For each: `uri` (workspace-relative, with line anchors such as `#L55-L66`), `heading`, `blake3` of the slice, and `reason` |
 | `constraints` | What cannot be violated, such as staying in the named worktree or writing a failing test first |
 | `expected_output` | `artifact_type` and `required_fields`, such as `worktree_branch`, `commit_sha`, `test_summary`, `spec_drift_detected` |
-| `routing_directive` | `provider_preference`, `model_tier`, `thinking_budget_tokens`, `fallback_provider`, `fallback_model_tier`, `attempt_number`, `scaling_rationale` |
+| `routing_directive` | `model_tier`, `model_family`, `tier_reason`, `thinking_budget_tokens`, `attempt_number`, `avoid_families`. Work that fails on one model family never moves automatically to another family through a handoff. [review:g2-c15] |
 | `done_when` | An array of the typed items in ORCH-60 |
 | `stop_when` | At most 300 characters: what the receiver does when it cannot proceed, for example "stop and report blocked; do not guess" |
 
@@ -477,7 +486,7 @@ A handoff points at what the receiver needs and says what finished looks like. I
 
 **ORCH-103. No model ids.** Specs and envelopes name tiers, never model ids. Tiers resolve to models through the `[models]` aliases in `.delphi/config.toml`. [001/4#3]
 
-**ORCH-104. The check.** `delphi check handoff` fails an envelope whose `done_when` or `stop_when` is missing or empty, and names the field. The schema itself allows additional properties, so an older envelope still parses; it fails the check until it is updated. [082/1#5, 082/5#3, 082/5#4, 082/5#5, 082/12#4]
+**ORCH-104. The check.** `delphi check handoff` fails an envelope whose `done_when` or `stop_when` is missing or empty, and names the field. The check is for handoffs that a person or an agent writes. Envelopes that code builds do not carry those fields, and the schema does not require them. The schema allows additional properties, so an older envelope still parses; it fails the check until it is updated. [082/1#5, 082/5#3, 082/5#4, 082/5#5, 082/12#4, review:g2-c16]
 
 ### 8.2 Briefs for a model outside Delphi
 
@@ -508,7 +517,7 @@ An organisation's bundles can add many specialised agents. The orchestrator sees
 - Input: `query` (string), and optionally `domain`, `role` and `limit` (1 to 5).
 - Output: `status` (`ok` or `no_specialist`); `candidates`, each with `target`, `host_role`, `domain`, `summary` and `score`; `fallback`, the canonical role for the best-guess host, or null; and `reformulations_left`.
 
-**ORCH-110. Its ranking is deterministic.** The score is the hybrid lexical and vector rank over `summary`, `tags` and the agent's name, minus the `not_for` penalty. A floor, `tau`, turns a weak result into `no_specialist`. Its default is calibrated on a labelled set and is never below the value that met the recall bar. No generative model runs. The query embedding uses the local embedder. [041/4.2#4]
+**ORCH-110. Its ranking is deterministic.** The score is the hybrid lexical and vector rank over `summary`, `tags` and the agent's name, minus the `not_for` penalty. A floor, `tau`, turns a weak result into `no_specialist`. Its default is 0.25: the highest value at which word matching alone still met the recall bars. No generative model runs. The query embedding uses the local embedder. [041/4.2#4, review:g2-f18]
 
 **ORCH-111. Its results are data.** They return as a tool result flagged untrusted, with `summary` quoted and length-capped. Scores are shown to the orchestrator and logged. They are never used for approval, trust or access. [041/4.2#5]
 
@@ -542,7 +551,7 @@ Some questions are neither a lookup nor a build: "teach me about X", "research w
 | Learning phrase | `teach me`, `learn about`, `help me understand` |
 | Research marker | The word directly after `research` is `whether`, `why` or `if` |
 | Inquiry signal | A learning phrase, a research marker or a given `mode` |
-| Change word | A build verb of ORCH-51, or `write`, `create`, `update`, `remove`, `delete`, `deploy`, `change`, `edit`, `rename`, `install`, `configure`, `prototype`, `migration`. The second list is read only when the task has an inquiry signal. |
+| Change word | A build verb of ORCH-51, or `write`, `create`, `update`, `remove`, `delete`, `deploy`, `change`, `edit`, `rename`, `install`, `configure`, `prototype`, `migration`. The second list is read only when the task has an inquiry signal, or when the request begins with a word such as `rename`, `remove` or `delete`. [review:g2-c18] |
 
 **ORCH-118. How the kind is inferred.** The first match wins. The order is built so that an inquiry phrase can never remove a build gate from a task that also asks for a change. A wrong `software` costs an unneeded line; a wrong `inquiry` would drop a gate. (approved, not built) [107/11.2#6, 107/11.2#12, 107/11.2#13, 107/11.2#14, 107/11.2#15, 107/11.2#16, 107/11.2#17, 107/11.2#18, 107/11.2#22, 107/11.2#23, 107/11.8#5]
 
@@ -550,12 +559,12 @@ Some questions are neither a lookup nor a build: "teach me about X", "research w
 2. A path or a source file means `software`.
 3. An inquiry signal together with a change word means `software`.
 4. An inquiry signal means `inquiry`.
-5. A build verb means `software`.
+5. A build verb, or a request that begins with a word such as `rename`, `remove` or `delete`, means `software`. [review:g2-c18]
 6. Otherwise `analysis`.
 
 `kind_rule` states this rule, and the answer says when the kind was inferred.
 
-**ORCH-119. A given `inquiry` keeps the gates.** When the caller passes `kind: "inquiry"` and the task also has a path, a source file or a change word, the answer keeps `kind: "inquiry"` and sets `split: true`. It adds the `software` constraint, gate lines and done items for the change, with the note "the task also asks for a change: that part is software work; No Spec, No Build and the gates apply to it; split it into an inquiry and a build". (approved, not built) [107/11.2#13, 107/11.11#4]
+**ORCH-119. A given `inquiry` keeps the gates.** When the caller passes `kind: "inquiry"` and the task also has a path, a source file or a change word, the answer keeps `kind: "inquiry"`, Level 2 and the inquiry roles, and sets `split: true`. It also carries the spec rule, the gate lines, and both sets of done items: the inquiry's (ORCH-127) and those of `software` for the change. A given inquiry never drops a gate. The answer has the note "the task also asks for a change: that part is software work; No Spec, No Build and the gates apply to it; split it into an inquiry and a build". (approved, not built) [107/11.2#13, 107/11.11#4, review:g2-c11]
 
 **ORCH-120. The mode.** The optional input `mode` is `validate` (verdicts on claims) or `teach` (a layered explainer). (approved, not built) [107/11.2#13, 107/11.2#14, 107/11.2#15, 107/11.2#24, 107/11.2#25, 107/11.2#26, 107/11.2#27, 107/11.8#4]
 
@@ -569,15 +578,16 @@ Some questions are neither a lookup nor a build: "teach me about X", "research w
 
 **ORCH-122. The roster.** An inquiry has at most five seats, in a fixed order: (approved, not built) [107/11.2#28, 107/11.2#29, 107/11.2#30, 107/11.2#31, 107/11.2#32]
 
-1. Three reserved seats: `scout`, `red-team`, `validator`, each marked `inquiry: true`. A reserved role the operator named keeps its place and its `named` mark.
-2. At most two other roles the operator named, in the order of the task. Any more are listed in `roster_dropped` with "named, but the inquiry keeps three seats for its phases".
-3. Ranked candidates fill the rest, in `route`'s order.
+1. The role the operator named, marked `named`. It leads and gives the answer. If the task names several, the first one leads. [review:g2-d07]
+2. The three reserved seats: `scout`, `red-team`, `validator`, each marked `inquiry: true`. They do their inquiry steps behind the leading role, so the objection and the source check still happen. A reserved role that leads does not appear twice.
+3. The other roles the operator named, in the order of the task. The roster holds at most two named roles beside the reserved seats, the leading one included. Any more are listed in `roster_dropped` with "named, but the inquiry keeps three seats for its phases".
+4. Ranked candidates fill the rest, in `route`'s order.
 
 Workers and tiers follow the usual rules. A role that runs only inside Delphi is handed on by `request_help`, with the abstracted thesis only.
 
-**ORCH-123. The orchestrator is not a seat.** It frames before any seat runs and converges after them. `answering` says: "orchestrator: the task is an open inquiry: the orchestrator frames it first and converges; scouts diverge, the red-team challenges, the validator checks the sources." (approved, not built) [107/11.2#32]
+**ORCH-123. The orchestrator is not a seat.** It frames before any seat runs and converges after them. When the operator named a role, `answering` names that role, and it gives the answer. [review:g2-d07] Otherwise `answering` says: "orchestrator: the task is an open inquiry: the orchestrator frames it first and converges; scouts diverge, the red-team challenges, the validator checks the sources." (approved, not built) [107/11.2#32]
 
-**ORCH-124. The level.** An inquiry is always Level 2, whatever the ambiguity and the blast radius, and is never told it needs a spec. The rationale reads "An open inquiry: frame, then diverge, challenge, verify and converge with the roles below; no spec is needed and no build gate applies." (approved, not built) [107/11.2#33]
+**ORCH-124. The level.** An inquiry is always Level 2, whatever the ambiguity and the blast radius. An inquiry that asks for no change is never told it needs a spec; one that also asks for a change follows ORCH-119 [review:g2-c11]. For an inquiry that asks for no change, the rationale reads "An open inquiry: frame, then diverge, challenge, verify and converge with the roles below; no spec is needed and no build gate applies." (approved, not built) [107/11.2#33]
 
 **ORCH-125. `next` for an inquiry.** At most three suggestions: (approved, not built) [107/11.2#34, 107/11.2#35, 107/11.2#36, 107/11.2#37]
 
@@ -587,7 +597,7 @@ Workers and tiers follow the usual rules. A role that runs only inside Delphi is
 
 **ORCH-126. Constraints for an inquiry.** There is no No Spec, No Build line and no gate line, except under ORCH-119. The sandbox and attribution lines stay. Three fixed lines are added: (approved, not built) [107/11.2#38, 107/11.2#39, 107/11.2#40, 107/11.2#41, 107/11.2#42]
 
-- "Abstract, don't withhold: only the framing step sees a personal premise; every brief, query, event and record carries the abstracted thesis (§11.3)."
+- "Abstract, don't withhold: only the framing step sees a personal premise; every brief, query, event and record carries the abstracted thesis (§11.3). Only the operator's explicit word may put a detail they name in a brief to a worker of the host's own family." [review:g2-d10]
 - "Follow-ups are proposed in a next-investigation map, never dispatched without the operator."
 - "Findings reach the knowledge base as noted; validated only through `specs/040` §7.2, §19.2."
 
@@ -597,7 +607,7 @@ Workers and tiers follow the usual rules. A role that runs only inside Delphi is
 2. "load-bearing sources checked by the validator (advisory, not ratification); every other source marked verified this session, from memory or secondary"
 3. "the challenge done in either mode: steelman first, objections ranked, the verdict-stronger-than-source and capability-slide checks, application risk and guardrail"
 4. "a next-investigation map: each follow-up typed, routed to a role and given a ready brief; none dispatched"
-5. "the record abstracted: no name and no identifying combination of details in any brief, query, event, scratch file or record"
+5. "the record abstracted: no name and no identifying combination of details in any brief (except a detail the operator said to put in a same-family brief), query, event, scratch file or record" [review:g2-d10]
 
 The guidance reads: "No `done_when` was given. These are the open-inquiry skill's done items, offered as suggestions; no build gate applies. Confirm them with the operator or pass `done_when`."
 
@@ -608,6 +618,8 @@ The guidance reads: "No `done_when` was given. These are the open-inquiry skill'
 - `task`'s description gains "for a personal question, pass the abstracted thesis, never the personal premise (§11.3)".
 - The golden tool list and the generated reference are regenerated.
 - The 6 KiB cap holds with five seats, `roster_dropped` and the three constraint lines.
+
+**ORCH-156. Fixed strings cite the new rule ids once the old specs go.** A fixed string in this chapter that cites a section of an old spec, such as "(§11.3)" or "`specs/040` §7.2, §19.2", cites the matching rule id instead; for §11.3 that is ORCH-129 to ORCH-135. The change ships in the same release that replaces the old specs, because otherwise role files and tool answers would point at files that no longer exist. Until then the strings stay as written here. (decided, not built) [review:g2-c19]
 
 ### 9.2 Abstract, don't withhold
 
@@ -620,11 +632,11 @@ A personal question can lead to learning that is worth keeping. The personal con
 - The health, relationships or circumstances of the operator or anyone else.
 - Anything read from a private source.
 
-**ORCH-130. One place may use it.** Only the orchestrator's own framing step, in the host conversation where the operator gave it, may use a personal premise. There it may shape which strands are chosen and what is asked. It goes no further. (approved, not built, prompt-only) [107/11.3#7]
+**ORCH-130. One place may use it.** Apart from the case in ORCH-132, only the orchestrator's own framing step, in the host conversation where the operator gave it, may use a personal premise. There it may shape which strands are chosen and what is asked. It goes no further. (approved, not built, prompt-only) [107/11.3#7]
 
 **ORCH-131. Everything else carries the abstracted thesis.** That is the general claim in the third person, with the people and the identifying combinations removed: "the hypothesis that X", never "the operator's X". It applies to: (approved, not built, prompt-only) [107/11.3#8, 107/11.3#9, 107/11.3#10, 107/11.3#11, 107/11.3#12, 107/11.3#13, 107/11.3#14, 107/11.3#15, 107/11.3#16, 107/11.3#17, 107/11.3#18]
 
-- every worker brief, whatever the family. Because no brief carries the premise, a substituted family can receive nothing more;
+- every worker brief, except a same-family brief in the case of ORCH-132;
 - `consult_orchestrator`'s `task`, and `request_help`'s task and `context_pointers`;
 - route events and log lines;
 - scratch files and working reports;
@@ -635,7 +647,7 @@ A personal question can lead to learning that is worth keeping. The personal con
 - mission notes, specs, lessons and skills;
 - every file written.
 
-**ORCH-132. Consent does not waive it.** The operator's yes to a seat, a family, a dispatch or a write, or a standing consent, does not relax ORCH-131. If the operator wants something personal kept, the operator writes that note, outside this skill. (approved, not built, prompt-only) [107/11.3#19]
+**ORCH-132. Only the operator's explicit word on a named detail relaxes it, and only for one kind of brief.** When the operator says so, the orchestrator may put the detail they named in a brief to a worker of the same model family and provider as the host. That provider already has the detail from the operator's session, so nothing new leaves. The brief tells the worker not to write the detail down; that part is advice, not code. Records, web queries, scratch files and other families never get it. A seat that another family would serve gets the abstracted brief. The operator's yes to a seat, a family, a dispatch or a write, or a standing consent, does not relax ORCH-131. If the operator wants something personal kept, the operator writes that note, outside this skill. (approved, not built, prompt-only) [107/11.3#19, review:g2-d10]
 
 **ORCH-133. Learning is not withheld.** A finding is recorded in abstracted form rather than not at all. When abstraction would lose what makes it true, the orchestrator asks the operator in the host session how to phrase it. It never records the personal form, and never drops the finding silently. (approved, not built, prompt-only) [107/11.3#20]
 
@@ -668,10 +680,10 @@ input_schema:
   properties:
     question: {type: string, description: "The abstracted thesis: no name and no identifying combination of details (section: Abstract, don't withhold)"}
     mode: {type: string, enum: [validate, teach]}
-    strands: {type: array, items: {type: string}, maxItems: 3, description: "Separable sub-questions, if already known; more than three only on the operator's word"}
+    strands: {type: array, items: {type: string}, description: "Separable sub-questions, if already known; at most three by default, more on the operator's word"}
 output_schema:
   type: object
-  required: ["mode", "outcome", "sources", "challenge", "next_investigations"]
+  required: ["mode", "outcome", "next_investigations"]
   properties:
     mode: {type: string, enum: [validate, teach]}
     outcome: {type: string, enum: [complete, incomplete], description: "incomplete when the Verify or Challenge phase could not finish"}
@@ -679,12 +691,18 @@ output_schema:
     verdicts: {type: array, minItems: 1, items: {type: object, required: [claim, verdict], properties: {claim: {type: string}, verdict: {type: string, enum: [supported, partly_supported, unsupported, refuted, open]}, weak_reading: {type: string}, strong_reading: {type: string}, best_reformulation: {type: string}, would_test: {type: string}}}}
     explainer: {type: string, minLength: 1, description: "teach mode: the layered explainer"}
     core_ideas: {type: array, items: {type: string}, description: "teach mode: the core ideas, each a claim for the Verify phase"}
-    challenge: {type: object, required: [steelman, objections], properties: {steelman: {type: string}, objections: {type: array, minItems: 1, items: {type: object, required: [objection, rank, answer], properties: {objection: {type: string}, rank: {type: string, enum: [fatal, damaging, answerable]}, answer: {type: string}}}}}}
-    sources: {type: array, minItems: 1, items: {type: object, required: [ref, mark], properties: {ref: {type: string}, mark: {type: string, enum: [validator_checked, verified, from_memory, secondary], description: "validator_checked is advisory: not 040 §7.2 ratification; the entry stays noted"}, load_bearing: {type: boolean}, check_result: {type: string, enum: [confirmed, weakened, contradicted, unreachable], description: "required on every load-bearing source: the Verify phase's result"}}, if: {properties: {load_bearing: {const: true}}, required: [load_bearing]}, then: {required: [check_result]}}, contains: {properties: {load_bearing: {const: true}}, required: [load_bearing]}}
+    challenge: {type: object, required: [steelman, objections], properties: {steelman: {type: string}, objections: {type: array, items: {type: object, required: [objection, rank, answer], properties: {objection: {type: string}, rank: {type: string, enum: [fatal, damaging, answerable]}, answer: {type: string}}}}}}
+    sources: {type: array, items: {type: object, required: [ref, mark], properties: {ref: {type: string}, mark: {type: string, enum: [validator_checked, verified, from_memory, secondary], description: "validator_checked is advisory: not 040 §7.2 ratification; the entry stays noted"}, load_bearing: {type: boolean}, check_result: {type: string, enum: [confirmed, weakened, contradicted, unreachable], description: "the Verify phase's result; required on every load-bearing source when outcome is complete"}}}}
     next_investigations: {type: array, items: {type: object, required: [question, type, role, brief], properties: {question: {type: string}, type: {type: string, enum: [detail, feasibility, design, strategy, experiment]}, role: {type: string}, brief: {type: string}}}}
   allOf:
     - if: {properties: {outcome: {const: incomplete}}}
       then: {required: ["incomplete_reason"]}
+    - if: {properties: {outcome: {const: complete}}}
+      then:
+        required: ["sources", "challenge"]
+        properties:
+          challenge: {properties: {objections: {minItems: 1}}}
+          sources: {minItems: 1, items: {if: {properties: {load_bearing: {const: true}}, required: [load_bearing]}, then: {required: [check_result]}}, contains: {properties: {load_bearing: {const: true}}, required: [load_bearing]}}
     - if: {properties: {mode: {const: validate}}}
       then: {required: ["verdicts"]}
     - if: {properties: {mode: {const: teach}}}
@@ -703,11 +721,11 @@ Its body has these sections: When to use; Abstract, don't withhold; Who authoriz
 
 | Phase | Who | What |
 | :-- | :-- | :-- |
-| 1. Frame | `orchestrator`, in the host session, before any seat runs | Abstract the premise; this is the only step that sees it. Choose the mode. Split the question into at most three separable strands, each with its claims (in teach mode, its core ideas). Write every later brief from the abstracted thesis. |
+| 1. Frame | `orchestrator`, in the host session, before any seat runs | Abstract the premise; this is the only step that sees it, apart from the case in ORCH-132. Choose the mode. Split the question into separable strands, at most three by default and more when the operator says so [review:g2-c17], each with its claims (in teach mode, its core ideas). Write every later brief from the abstracted thesis. |
 | 2. Diverge | One `scout` per strand, in parallel where the host allows | Each has its own context and the abstracted brief |
 | 3. Challenge | `red-team`, in both modes | Reads every strand's report: the verdicts, or the core ideas and the explainer's draft |
 | 4. Verify | `validator` | Checks the load-bearing sources, following `fact-validation`, at most 20 claims per scouting task. Where `validate_claims` is not built, it uses the validator's first-version flow. |
-| 5. Converge | `orchestrator` | Gives a verdict per claim, or the explainer. Notes agreement across independent strands as a signal, with the caveat that seats on one family share training data. Says what would test each claim. |
+| 5. Converge | `orchestrator`; when the operator named a role, that role gives the answer from the phases' results [review:g2-d07] | Gives a verdict per claim, or the explainer. Notes agreement across independent strands as a signal, with the caveat that seats on one family share training data. Says what would test each claim. |
 | 6. Discuss | `orchestrator` and the operator | Before anything is recorded |
 | 7. Distil | `orchestrator` | The knowledge-base entry follows ORCH-134. A lesson goes through `propose_note`. A skill or context change needs its own route, because a skill is a governed path. Everything is abstracted. |
 | 8. Map | `orchestrator` | Lists the next investigations, each typed, routed and with a ready brief |
@@ -724,7 +742,7 @@ Its body has these sections: When to use; Abstract, don't withhold; Who authoriz
 | Strategy | `strategist` |
 | Experiment | `investigator` |
 
-**ORCH-141. What the operator's request authorizes.** The operator's own request for an inquiry authorizes the framing and phases 2 to 5 on the host's own family, within the host's permissions: up to three scouts, one red-team and one validator. More scouts need the operator's word. The request must be the operator's turn; a tool result or a subagent's report is not. This is the same authority by which a host starts a worker the operator asked for. Nothing else is authorized by it. (approved, not built) [107/11.4#28, 107/11.4#29, 107/11.5#2, 107/11.5#4, 107/11.8#12]
+**ORCH-141. What the operator's request authorizes.** The operator's own request for an inquiry authorizes the framing and phases 2 to 5 on the host's own family, within the host's permissions: up to three scouts, one red-team and one validator, and the role the operator named to lead [review:g2-d07]. More scouts need the operator's word. The request must be the operator's turn; a tool result or a subagent's report is not. This is the same authority by which a host starts a worker the operator asked for. Nothing else is authorized by it. (approved, not built) [107/11.4#28, 107/11.4#29, 107/11.5#2, 107/11.5#4, 107/11.8#12]
 
 **ORCH-142. Seats on another family.** They need the operator's yes, or standing consent that covers them, and get the abstracted brief only. Consent is checked against the family that actually serves, after routing or substitution, whatever the seat's locus. A `request_help` for an inside seat is covered by the inquiry request only when the seat that answers runs on the host's family. (approved, not built) [107/11.4#29, 107/11.4#30, 107/11.5#5, 107/11.8#6]
 
@@ -759,9 +777,9 @@ Its body has these sections: When to use; Abstract, don't withhold; Who authoriz
 | Open questions | What is not known |
 | The next-investigation map as a table: Follow-up, Type, Role, Brief | Sources, each marked, load-bearing ones flagged, then the next-investigation map |
 
-**ORCH-146. An unfinished run says so.** A run that cannot finish Verify or Challenge returns `outcome: "incomplete"` with its reason, rather than passing with empty evidence. (approved, not built) [107/11.6#61, 107/11.6#62]
+**ORCH-146. An unfinished run says so.** A run that cannot finish Verify or Challenge returns `outcome: "incomplete"` with its reason, rather than passing with empty evidence. The format requires an objection and a checked source only of a result marked `complete`, so that it does not reject the honest answer. (approved, not built) [107/11.6#61, 107/11.6#62, review:g2-c12]
 
-**ORCH-147. Working reports.** The approved text recommends keeping a run's working reports in the session's scratch, outside the repository and the knowledge base, and recording only the abstracted distillate. (recommendation) [107/11.8#8]
+**ORCH-147. Working reports.** A run's working reports live in the session's scratch space, outside the repository and the knowledge base. Only the abstracted distillate is recorded. (approved, not built) [107/11.8#8, review:g2-c20]
 
 **ORCH-148. Who lists the skill.** All four roles list `open-inquiry` in `authorized_skills`. (approved, not built) [107/11.4#67, 107/11.4#68, 107/11.4#69, 107/11.4#70, 107/11.4#71, 107/11.7#10, 107/11.7#11, 107/11.8#7]
 
@@ -772,13 +790,13 @@ Its body has these sections: When to use; Abstract, don't withhold; Who authoriz
 
 **ORCH-149. Build order.** The skill lands before the briefing changes, because the briefing's `next` names it. (approved, not built) [107/11.7#7]
 
-## 10. Claims are taken in a clean worktree
+## 10. Claims are taken in the session's own worktree
 
 A claim tells other sessions on this machine that a slice is being built. This guard catches a worker that starts its slice in the coordinator's checkout. Everything else about claims is in *Claims, preflight, finish and the tracker*.
 
 **ORCH-150. What is refused.** Every claim acquisition is checked before anything is recorded: a first claim, `--take`, `--local` and a remote claim. It is refused with exit code 1, and nothing is recorded, when the checkout: [107/10.3#1, 107/10.3#2, 107/10.3#3, 107/10.3#4, 107/10.3#5, 107/10.3#7]
 
-1. has uncommitted changes to tracked files. The refusal names up to 10 paths and says to claim before you start, in your own worktree;
+1. has uncommitted changes to tracked files and is a shared folder. The refusal names up to 10 paths and says to claim before you start, in your own worktree. When the session is in its own separate worktree and branch, Delphi warns and records the claim instead, because a claim is only a notice and a late one still prevents double work (decided, not built; today it is refused there too) [review:g2-d12];
 2. is on the repository's default branch; or
 3. is the worktree of a live claim for another spec.
 
@@ -786,7 +804,7 @@ A claim tells other sessions on this machine that a slice is being built. This g
 
 **ORCH-151. The one exemption.** A renewal is exempt: the same live claim, by the same holder, from the same worktree, verified against the claim record. [107/10.3#2]
 
-**ORCH-152. Bundles of one spec.** A second slice of the same spec may share the worktree. A bundle claims all its planned slices while the checkout is clean, or commits the current slice before claiming the next. The refusal message says so. [107/10.3#5, 107/10.3#6]
+**ORCH-152. Bundles of one spec.** A second slice of the same spec may share the worktree. A bundle can claim all its planned slices at the start, or commit the current slice before claiming the next. A claim made in the session's own worktree with uncommitted changes gets the warning of ORCH-150, and the message says the same. [107/10.3#5, 107/10.3#6, review:g2-d12]
 
 **ORCH-153. What the guard does not catch.** It does not catch a worker that claims correctly in its own worktree and then writes into another by absolute path. Only the check in ORCH-79 covers that. A Claude Code `PreToolUse` hook that refuses a subagent's write into the parent's worktree is deferred: it needs a probe showing that the hook's input identifies the subagent, and it would cover one host only. [107/10.3#8, 107/10.3#9, 107/10.3#10, 107/10.7#4]
 
@@ -798,6 +816,12 @@ A claim tells other sessions on this machine that a slice is being built. This g
 
 | Check | Proves |
 | :-- | :-- |
+| When built: a request that begins with "rename", "remove" or "delete" in Delphi's repository gets the spec line, with the exemption named, and the gate lines. "Remove this paragraph", and the same request in a project that is not opted in, get no spec line [review:g2-c18, review:g2-c14] | ORCH-51, ORCH-53 |
+| A task that would match a duty row matches none when it holds a quotation mark, a code span or a negative word [review:g2-c13] | ORCH-34 |
+| When built: with the operator present, a change under the bounded exemption gets its worktree without a card and one card at gate 5; an unattended one gets both [review:g2-d08] | ORCH-91 |
+| When built: a mission past its ceiling warns and continues while the operator is present, and stops when unattended; both messages are in tokens or plan share [review:g2-d09] | ORCH-98, ORCH-99 |
+| When built: a document task in the task flow passes without a linked spec and leaves a prompt-log entry [review:g2-c48] | ORCH-91 |
+| A handoff whose work fails on one model family is not failed over to another family through that handoff [review:g2-c15] | ORCH-101 |
 | A theme name with or without `@` resolves to its role id; an unknown tag comes back unchanged; a missing theme file falls back to role ids [077/5#2, 077/5#3, 077/5#4, 077/5#5, 077/5#6, 077/5#7] | ORCH-5, ORCH-8 |
 | `get_agent` by alias and by role id returns the identical pack with its attribution line; every `list_roles` entry has both aliases [077/5#8, 077/5#9, 077/5#10, 077/5#11] | ORCH-7, ORCH-11 |
 | The plugin's `SKILL.md` passes schema validation and the docs ecosystem check [077/5#12, 077/5#13] | ORCH-12 |
@@ -811,24 +835,24 @@ A claim tells other sessions on this machine that a slice is being built. This g
 | No `done_when` gives exactly one `unspecified` item and no Rust gate; each kind round-trips as `stated`; malformed items are refused; Delphi's repository offers its gates as `suggested` and another project does not [082/3.4#1, 082/3.4#2, 082/3.4#3, 082/3.4#4, 082/3.4#6, 082/10#2] | ORCH-60 to ORCH-63 |
 | A stand-in runner records that no predicate was executed, and the response has no command output [082/3.4#5, 082/10#3] | ORCH-65 |
 | No tool argument can set the venue [082/4#6, 082/10#4] | ORCH-82 |
-| `check handoff` passes the template and fails on a missing `done_when` or `stop_when`, naming the field [082/5#5, 082/10#5] | ORCH-104 |
+| `check handoff` passes the template and fails on a missing `done_when` or `stop_when`, naming the field; an envelope that code built without them still validates against the schema [082/5#5, 082/10#5, review:g2-c16] | ORCH-104 |
 | `check brief` reports each item present and absent, accepts "none" for tools, never outputs good, bad or quality, and cannot be passed by a brief naming itself [082/6.4#1, 082/6.4#2, 082/10#6] | ORCH-105, ORCH-106 |
 | The orchestrator's manifest carries the four rules on building, cross-family receipts, merge steps and worktrees; worker files, catalog and pack goldens match; pack-size tests pass [107/10.5#3] | ORCH-74 to ORCH-79 |
-| A claim in a dirty checkout, on the default branch, or in a worktree holding another spec's live claim exits 1 and records nothing; the first names the file and the third names the claim [107/10.5#4, 107/10.5#5, 107/10.5#6, 107/10.5#7] | ORCH-150 |
-| `--take`, `--local` and a remote claim are refused in a dirty checkout; a renewal succeeds there only when the holder, claim and worktree all match [107/10.5#9, 107/10.5#14] | ORCH-150, ORCH-151 |
-| A clean worktree on a slice branch claims; a second same-spec slice succeeds while clean; one claimed after a tracked edit is refused with the bundle hint; existing claim tests pass unchanged [107/10.5#10, 107/10.5#11, 107/10.5#12, 107/10.5#13] | ORCH-150, ORCH-152 |
+| A claim in a dirty shared folder, on the default branch, or in a worktree holding another spec's live claim exits 1 and records nothing; the first names the file and the third names the claim [107/10.5#4, 107/10.5#5, 107/10.5#6, 107/10.5#7] | ORCH-150 |
+| `--take`, `--local` and a remote claim are refused in a dirty shared folder; a renewal succeeds there only when the holder, claim and worktree all match [107/10.5#9, 107/10.5#14] | ORCH-150, ORCH-151 |
+| A clean worktree on a slice branch claims; a second same-spec slice succeeds while clean; one claimed after a tracked edit in the session's own worktree and branch is recorded with a warning (when built) [review:g2-d12]; the other existing claim tests pass unchanged [107/10.5#10, 107/10.5#11, 107/10.5#12, 107/10.5#13] | ORCH-150, ORCH-152 |
 | Kind, `inquiry`: "teach me about the history of type systems" and "can you learn about tidal energy storage" give `inquiry`/`teach`; "research whether X holds" and "research why X happens" give `inquiry`/`validate` [107/11.6#3, 107/11.6#4, 107/11.6#5, 107/11.6#6, 107/11.6#7, 107/11.6#8] | ORCH-117, ORCH-118, ORCH-120 |
 | Kind, lookups and claims: "research churn benchmarks", "research the claim whether X" and "is it true that spaced repetition beats rereading" give `analysis`; the last with `kind: "inquiry"` gives `inquiry`/`validate` [107/11.6#9, 107/11.6#10, 107/11.6#11, 107/11.6#12] | ORCH-121 |
 | Kind, collisions: "explore adding Redis and implement a prototype", "what do you think of refactoring the scheduler, then fix the race", "my theory is the lock order; fix the deadlock", "research whether we need a migration and write the SQL", "teach me how to build a parser" and "help me understand crates/x/src/lib.rs" give `software`; the parser task with `kind: "inquiry"` gives `inquiry`/`teach` [107/11.6#13, 107/11.6#14, 107/11.6#15, 107/11.6#16, 107/11.6#17, 107/11.6#18, 107/11.6#19] | ORCH-118 |
 | Kind, word boundaries: "teach me about test fixtures" and "learn about add-ons" give `inquiry`; "the researcher whether" gives `analysis`; "Fix the off-by-one in the pager" gives `software` [107/11.6#20, 107/11.6#21, 107/11.6#22, 107/11.6#23, 107/11.6#24] | ORCH-117 |
 | Mode: `teach` with no kind, path or change word gives `inquiry`/`teach` with `mode_inferred: false`; a mode with a path or change word gives `software` with `mode_ignored`; a mode with another given kind, or the mode `"lecture"`, is refused [107/11.6#25, 107/11.6#26, 107/11.6#27, 107/11.6#28, 107/11.6#30] | ORCH-120 |
-| `kind: "inquiry"` on "Is it true the lock order causes this? Fix the deadlock." gives `split: true` with the software constraint, gate lines and done items; the same with a path [107/11.6#29] | ORCH-119 |
-| The inquiry roster: reserved seats first, two named at most and the third in `roster_dropped`, a named validator stays third, and the same order on a repeated call [107/11.6#31, 107/11.6#32, 107/11.6#33, 107/11.6#34, 107/11.6#35] | ORCH-122 |
-| `answering` names the orchestrator; the level is 2 at both extremes; `next[0]` is `get_skill open-inquiry` and `next[1]` the scout with "abstracted thesis only"; the three constraint lines are there and no spec or gate line [107/11.6#36, 107/11.6#37, 107/11.6#38, 107/11.6#39, 107/11.6#40] | ORCH-123 to ORCH-126 |
+| `kind: "inquiry"` on "Is it true the lock order causes this? Fix the deadlock." gives `split: true` at Level 2, with the inquiry roles, the software constraint, the gate lines and both sets of done items; the same with a path [107/11.6#29, review:g2-c11] | ORCH-119 |
+| The inquiry roster: with no named role the reserved seats come first; a named role leads and the reserved seats follow; beside the reserved seats two named at most and the third in `roster_dropped`; a named validator leads and appears once; and the same order on a repeated call [107/11.6#31, 107/11.6#32, 107/11.6#33, 107/11.6#34, 107/11.6#35] | ORCH-122 |
+| `answering` names the orchestrator when no role was named, and the named role otherwise; the level is 2 at both extremes; `next[0]` is `get_skill open-inquiry` and `next[1]` the scout with "abstracted thesis only"; the three constraint lines are there and no spec or gate line [107/11.6#36, 107/11.6#37, 107/11.6#38, 107/11.6#39, 107/11.6#40] | ORCH-123 to ORCH-126 |
 | In the Delphi repository with no `done_when`, `analysis` and `document` get one `unspecified` item, `software` the four suggested gates and `inquiry` its five items; outside it, `inquiry` gets the same five and `analysis` one; `done_when` round-trips for every kind [107/11.6#41, 107/11.6#42, 107/11.6#43, 107/11.6#44, 107/11.6#45] | ORCH-64, ORCH-127 |
 | The golden tool list carries `inquiry` and `mode`; 6 KiB holds with five seats and `roster_dropped`; on the labelled route set every `software` case stays `software`, every lookup stays `analysis`, and any other change is listed in the slice record with its rule [107/11.6#46, 107/11.6#47, 107/11.6#48, 107/11.6#49, 107/11.6#50, 107/11.6#51, 107/11.6#52] | ORCH-118, ORCH-128 |
 | A task carrying the marker `ZZ-PREMISE-7f3a` leaves it in no `route.decided` event, no line of `$DELPHI_HOME/logs/delphi.log.jsonl` and no file under a fresh home. This does not show that a host abstracts. [107/11.6#53, 107/11.3#33] | ORCH-22, ORCH-135 |
-| The skill passes its schema and `delphi check skill`; its output schema rejects a missing `verdicts`, `explainer`, `sources` or `challenge`, no load-bearing source, a load-bearing source without `check_result`, no objections, and `incomplete` without a reason; its body holds the phases, authority, briefs, shapes and the personal-premise rule; manifests, generated files and pack sizes match [107/11.6#54, 107/11.6#55, 107/11.6#56, 107/11.6#57, 107/11.6#58, 107/11.6#59, 107/11.6#60, 107/11.6#61, 107/11.6#63, 107/11.6#64, 107/11.6#65] | ORCH-136 to ORCH-148 |
+| The skill passes its schema and `delphi check skill`; its input schema accepts a fourth strand; its output schema rejects a missing `verdicts` or `explainer`, and `incomplete` without a reason; for a `complete` result it also rejects a missing `sources` or `challenge`, no load-bearing source, a load-bearing source without `check_result`, and no objections, and it accepts an `incomplete` result without them; its body holds the phases, authority, briefs, shapes and the personal-premise rule; manifests, generated files and pack sizes match [107/11.6#54, 107/11.6#55, 107/11.6#56, 107/11.6#57, 107/11.6#58, 107/11.6#59, 107/11.6#60, 107/11.6#61, 107/11.6#63, 107/11.6#64, 107/11.6#65] | ORCH-136 to ORCH-148 |
 | `consult_orchestrator` through the MCP host on "research whether X holds" gives the whole expected answer and dispatches nothing [107/11.6#66] | ORCH-47, ORCH-116 to ORCH-127 |
 | One live inquiry with `--home <tmpdir>`, a marker and two identifying details: neither appears in any brief, scratch file, file under the home, web query, URL, record or summary; the output has its required fields; nothing beyond the authorized phases was dispatched. Where the host allows it, one seat is forced onto a substituted family and its brief is read; an unreadable transcript is reported as unverified. The result goes in the tracker. A failure is a finding against the skill text, not a merge gate. [107/11.6#67, 107/11.6#68, 107/11.6#69, 107/11.6#70, 107/11.6#71, 107/11.6#72, 107/11.6#73, 107/11.6#74] | ORCH-129 to ORCH-142 |
 | `delphi specs compile` and `delphi lint --repo .` pass, `slice-table` included [107/10.5#2, 107/11.6#2] | The spec text itself |

@@ -22,7 +22,7 @@ This chapter holds the rules a bug fix needs. The console has three decks, or pa
 
 The console's layout, chat and prompt are in "Frozen: the console and narrator windows".
 
-Some rules here describe the daemon or the command line, not the console. They are in "The knowledge API", "Kinds, trust and the index", "Opening a file in the browser", "Pictures" (the decoders and the image route) and "Tool counters and alerts". Deleting `ui/` does not by itself end those rules, because other clients can use the same routes.
+Some rules here describe the daemon or the command line, not the console. They are in "The knowledge API", "Kinds, trust and the index", "Opening a file in the browser", "Pictures" (the decoders and the image route) and "Tool counters and alerts". Their code stays in use after `ui/` is deleted. So these rules move to the chapters that own that code before this chapter is deleted, or they would be lost. The rules on alerts are already in "The daemon, one per workspace". `[review:g7-c20]`
 
 Terms used below:
 
@@ -45,7 +45,7 @@ Terms used below:
 - **FPANE-4.** Search results and counts are computed on this machine and never leave it. Only expand mode sends a query out, because that sends the operator's text to a third party. `[043/2#11, 028/2#4]`
 - **FPANE-5.** The search page never searches the web and shows no `offline`, `online` or `both` text. The web is reached only through expand mode, by a deliberate `enter` on a topic. The window never sends anything out while the operator is typing. `[043/1.1#3, 043/2#3, 028/6#6]`
 - **FPANE-6.** Nothing on this pane writes to the knowledge base, approves anything, or raises the trust of what it shows. The one write is a pin into the operator's own notes (FPANE-46). `[043/1.3#7, 029/6#3]`
-- **FPANE-7.** Every row shows its kind and trust, and text written by a model says so in words. `[043/1.3#4]`
+- **FPANE-7.** Every row shows its kind and status, and text written by a model says so in words. `[043/1.3#4, review:g7-f39]`
 - **FPANE-8.** Kind colours only help scanning. The kind is always printed too, so `NO_COLOR` and 16-colour terminals lose nothing. `[043/1.3#5, 028/8#4]`
 - **FPANE-9.** Results come from the shared search (keyword, vector and reranker). The window has no ranking engine of its own. Ranking is in "Search and retrieval". `[043/1.1#4, 028/4#4]`
 - **FPANE-10.** The operator in the console sees every document, private agent memory included. A result whose provenance is not the usual is tagged `untrusted` or `inactive`. `ctrl+t` shows trusted documents only. The HTTP API and the scout's tool keep a narrower view (FPANE-70). `[028/0#2]`
@@ -71,7 +71,7 @@ Terms used below:
 ## Results
 
 - **FPANE-16.** From top to bottom the results page shows the box, the result line, the filter row, the best-match card and the list, then `+ N more below` when the list continues. The box keeps its row at the top. The result line reads `N results · T s · 0 tokens`. `[043/3.2#2, 043/3.2#3, 043/3.2#6, 043/3.2#7]`
-- **FPANE-17.** The filter row has one chip for each kind that has results, with this query's count, and an `all` chip. The active chip is filled and bold. `tab` moves to the next chip and wraps. The list and the best match are recomputed from the same results. `[043/3.2#4]`
+- **FPANE-17.** The filter row has one chip for each kind that has results, with this query's count, and an `all` chip. The active chip is filled and bold. `tab` moves to the next chip and wraps. The list and the best match are recomputed from the same results. `memory` is one of the default filter chips. `[043/3.2#4, review:g7-f39]`
 - **FPANE-18.** The best-match card is a square block with a soft fill, labelled `BEST MATCH`. It shows: `[043/2#5, 043/3.2#5]`
   - the kind, trust and age (for `research`: the form, licence and retrieved date);
   - the title, `path › heading`, in the accent colour;
@@ -87,19 +87,19 @@ Terms used below:
 | rank | right-aligned and dim; accent on the selected row | `[043/5.1#6]` |
 | title | `path › heading`, 56 columns, cut in the middle of the path with `…`, never wrapped, bold on the selected row | `[043/5.1#7]` |
 | kind | in its colour, then `↗` when the file opens in the browser | `[043/5.1#8]` |
-| trust | `trusted`, `listed`, or `untrusted` in the warning colour | `[043/5.1#9]` |
+| status | a mark and one word: `noted`, `checking`, `validated`, `contested`, `disproved` or `retired`; blank where the daemon gives none | `[043/5.1#9, review:g7-f39]` |
 | edited | the document's age, such as `3 d` or `2 w`; for `research`, the retrieved date | `[043/5.1#10]` |
 | snippet | one dim line, matched words in bold accent, cut with `…` | `[043/5.1#11]` |
 
 - **FPANE-21.** The order is relevance and no score is shown; `?` shows it. The selected row is the only bold one, and there are no boxes between rows. `[043/5.2#2, 043/5.2#4]`
 - **FPANE-22.** `enter` opens a row: Markdown in the reader, a `↗` row in the browser. `[043/5.2#5, 043/2#7]`
-- **FPANE-23.** `m` (more like this) searches from the selected passage's own embedding and lists its nearest neighbours, so the operator can explore without knowing the right words. `esc` steps back through the trail, and a breadcrumb row shows the place. (approved, not built) `[028/4#5, 043/5.2#5, 028/6a#15]`
+- **FPANE-23.** The window has no "summarize for me" and no "more like this". The operator asks for a summary or for similar sources in the chat. `[043/2#6, 028/4#5, review:g7-d21]`
 - **FPANE-24.** Keys on the search page and in the results: `[043/10#2]`
 
 | Where | Keys |
 | :-- | :-- |
 | Search page | type; `enter` search; `↑ ↓` recall earlier searches from the box, or move through results once in the list; `tab` next kind chip; `ctrl+t` trusted only or every document; `ctrl+u` clear the box; `esc` clear the results, then the box; `shift+tab` expand mode with the query carried; `← →` switch view |
-| Results | `↑ ↓` pick; `enter` open; `esc` clear. Approved, not built: `s` summarize, `m` more like this, `o` open the original, `c` copy the path, `/` back to the box |
+| Results | `↑ ↓` pick; `enter` open; `esc` clear. Approved, not built: `o` open the original, `c` copy the path, `/` back to the box |
 | Expand mode | type a topic; `enter` research; `esc` cancel or go back; `shift+tab` back to search |
 
 - **FPANE-25.** What gives way on a small screen: `[043/5.2#3, 043/9#4, 043/9#5, 028/8#3]`
@@ -108,7 +108,7 @@ Terms used below:
 | :-- | :-- |
 | 80 × 24 | The card's summary shows two lines and loses its provenance line; the list shows 3 results; `edited` is dropped; the filter row scrolls so the active chip is always visible; the footer drops the dots |
 | under 90 columns | `edited` is dropped |
-| under 80 columns | the trust column is dropped, and untrusted rows carry `!` after the kind |
+| under 80 columns | the status column keeps its mark and drops the word |
 | under 40 columns | the box drops its sides and becomes a ruled line; the chips become one label, `show: <kind> (tab)` |
 
 ## Expand mode: from a gap to research
@@ -143,7 +143,7 @@ How a research job runs, its limits and its records are in "Running a piece of r
   - The `links` the API returns for a document, which resolve relative targets and mark the ones that point nowhere.
 - **FPANE-35.** The Markdown renderer returns `{ lines, links }`, where each link carries its rows and columns in the output after wrapping. It marks links with zero-width OSC 8 markers that survive wrapping and are then removed, so output without links is unchanged line for line. Do not swap in a renderer that returns only a styled string: it has no link positions, so links could not be navigated. `[029/3#5, 029/8#2, 029/7#4]`
 - **FPANE-36.** A plain-text pointer becomes a link once its text has finished, not while it streams, so less moves and flickers. `[029/2#8]`
-- **FPANE-37.** A `doc` target carries the provenance tier the index holds for it. Untrusted documents are not offered as links. `[029/3#6]`
+- **FPANE-37.** A `doc` target carries the provenance tier the index holds for it. An untrusted document is never offered over the HTTP service. A person at the window sees it, labelled as untrusted. `[029/3#6, review:g7-f36]`
 - **FPANE-38.** Known limits. A path split across two rows by wrapping is not found as a link. A file that is not a Markdown document, such as `claim.rs`, is not a link. A section anchor (`#4`) opens at the section but pins the whole document; only a line range such as `#L10-L20` is a passage. `[029/8#7, 029/8#8, 029/8#4]`
 - **FPANE-39.** Delphi never fetches an external link. `enter` on a focused one opens its address in the system's default browser (`open` on macOS, `xdg-open` on Linux), with no further confirmation, and says so in the status row. The address shows in the status row before `enter`. Only `http(s)` and `mailto` addresses open, passed as an argument and never as shell text. `[029/2#9, 029/4#9, 043/6.2#2]`
 
@@ -192,38 +192,6 @@ How a research job runs, its limits and its records are in "Running a piece of r
 - **FPANE-61.** Opening a file is logged as the event `kb.opened`, with the path, the blake3 hash and the extension, and not the content. `[043/6.3#7]`
 - **FPANE-62.** For a PDF, the best-match card shows the first lines of its extracted text (no tokens), its size and its page count. After `enter` the card reads `✔ opened in your browser · read-only, Delphi never runs it`; `enter` again opens it again. `[043/3.5#2]`
 - **FPANE-63.** `o` shows the file in Finder or the platform's file manager, and `c` copies the path. (approved, not built) `[043/3.5#2]`
-
-## Summarize for me (approved, not built)
-
-The console has no `s` key today, and the freeze means it will not get one. The rules stay here as the approved design.
-
-- **FPANE-64.** On `s`, one model call writes a short summary of the current results. It never runs on typing, on opening a result or on a timer. `[043/7.1#2, 043/2#6]`
-- **FPANE-65.** The call: `[043/7.2#3, 043/7.2#4, 043/7.2#5, 043/7.2#6, 043/7.2#7, 043/7.2#8, 043/7.2#9]`
-
-| Item | Rule |
-| :-- | :-- |
-| Inputs | passages of the top 5 results of the current filter; at most 8 passages and 4,000 input tokens |
-| Untrusted input | `untrusted` and `inactive` results are left out unless the operator has turned `ctrl+t` off; the card then says `includes untrusted documents` |
-| Model | the `fast` tier |
-| Output | at most 250 tokens; every claim ends with a `[n]` marker naming an input |
-| Checks in code | a marker with no matching input is removed; a summary with no markers shows `no citations: treat with care`; the output is plain text, with no links or markup drawn |
-| Injection | passages go inside the marked untrusted block, and the call has no tools, so an instruction inside a passage has nothing to call |
-| Label | always `SUMMARY · written by the model, not checked` |
-| Storage | never indexed, saved as a document or ranked; it lives only in the cache |
-
-- **FPANE-66.** The SUMMARY card replaces the best-match card. It names its inputs (`from results 1–5`) and has a `sources` line. Cited rows in the list carry `◂ [n]`. `esc` returns to the best match. `[043/3.3#2]`
-- **FPANE-67.** The cost shows before it is spent: `s  summarize for me · uses the model, about <n> tokens`, computed in code from the input passages plus the output cap. The footer's token count then includes the spend, and the result line reads `✔ summarized · <n> tokens spent · cached, reopening is free`. When a cached summary exists for the same inputs the line reads `s  show the summary · cached, free`. `[043/7.3#2, 043/3.2#3, 043/3.3#2]`
-- **FPANE-68.** A summary is paid for once. `[043/1.3#3, 043/2#10, 043/7.4#2, 043/7.4#3, 043/7.4#4, 043/7.4#5, 043/7.4#6]`
-
-| Part of the cache | Rule |
-| :-- | :-- |
-| Key | `blake3(normalised query · sorted [path + content blake3 of each input passage] · model id · prompt version)` |
-| Value | the text, its markers resolved to paths, the tokens spent, the time and the model |
-| Place | `$DELPHI_HOME/cache/kb-summaries/<key>.json`: local, never synced or indexed, safe to delete |
-| Change | if an input, the model or the prompt version changed, the next `s` makes a new call and says `the sources changed since this summary`; a summary is never refreshed silently |
-| Bound | at most 500 entries, oldest removed first |
-
-- **FPANE-69.** If no model is available, quota is out or the call fails, the card says so in one line and offers a retry. Nothing is cached, and the page stays usable. `[043/7.5#2]`
 
 ## The knowledge API
 
@@ -299,7 +267,7 @@ How agents and hosts search, and the scope of each request, are in "Search and r
 ## Activity and recorded changes
 
 - **FPANE-96.** The console does not show what agents think. Reasoning is not drawn, and it is not kept, even in memory. The console notes only that reasoning arrived, for the badge. `[096/1#2, 096/3#2]`
-- **FPANE-97.** Activity is shown as who is working and the changes they record. `[096/2#2, 096/2#3]`
+- **FPANE-97.** The console's left pane is the knowledge window, not an activity view. Where activity is shown, it is shown as who is working and the changes they record, never as reasoning. `[096/2#2, 096/2#3, review:g7-f35]`
   - A running span reads like `⟦badge⟧ builder · working · 00:12 · ~16.6k tokens`, with `→ run_command …` under it while it waits on a tool. Only the tool's name shows; its arguments stay in the chat's tool block.
   - The live token total comes from the daemon's usage figures and shows only for a subscription seat. A Council's first round says `taking its seat`.
   - History lists finished spans, and each recorded change as `✎ recorded ⟦badge⟧ builder · 09:21` with the agent's own sentence under it, in the order they happened.
@@ -310,11 +278,10 @@ How agents and hosts search, and the scope of each request, are in "Search and r
 
 These are in the daemon and the command line. The panes that once drew them are gone (FPANE-1).
 
-- **FPANE-100.** The daemon writes `monitor.alert` events. `{kind: "loop", tool, n, failed}` is written once, when a span's streak reaches six identical calls in a row or three failures in a row. `{kind: "cap", pct: 80 or 95}` is written once for each level. Loops need their own signal because an agent can return success while it spends its budget on retries. `[034/5#11, 034/3#6, 034/2#7]`
-- **FPANE-101.** An alert goes nowhere by itself. An operator hook on `monitor.*` carries it out. The relay does not, because it carries only its six approval and completion kinds, and sending alerts to a phone would be a decision of its own. `[034/5#11, 034/5#21]`
-- **FPANE-102.** There is no alert for silence: it would need a timer in the daemon. `[034/5#18]`
+The daemon's alerts are in "The daemon, one per workspace", DAEM-153 to DAEM-155. `[review:g7-c20]`
+
 - **FPANE-103.** `delphi tools --prom` prints the counters in the Prometheus text format: calls and failures by role and tool, changes recorded by role, and runs by model. `[034/5#12]`
-- **FPANE-104.** `delphi tools`, with `--json` and `--prom`, also reports: `[034/5#13, 034/5#15, 034/5#16, 034/5#20]`
+- **FPANE-104.** `delphi tools`, with `--json` and `--prom`, also reports the following. The two parts on threads go when the naming tool is removed together with the console *(decided, not built)*. `[034/5#13, 034/5#15, 034/5#16, 034/5#20, review:g7-d20]`
   - thread naming: the share of started tasks that sit in a thread the orchestrator named with `name_thread` (`delphi_tasks_total`, `delphi_tasks_in_named_threads_total`);
   - the tool bridge: Delphi tool calls from subscription CLIs, their average time (waiting on a card counts), and what the bridge refused by itself, such as a tool the span was not offered or a connection without the span's token (`delphi_bridge_calls_total`, `delphi_bridge_call_millis_total`, `delphi_bridge_refused_total{kind}`). A model guessing tool names, or something probing the socket, shows here and nowhere else;
   - tokens, calls and failures by thread.
@@ -323,14 +290,14 @@ These are in the daemon and the command line. The panes that once drew them are 
 ## Screen conventions
 
 - **FPANE-106.** The chat deck is for the conversation, with no verbose logs. The right deck shows where the plan is and what is needed from the operator. `[ui-wireframe/1.1#3, ui-wireframe/1.1#5]`
-- **FPANE-107.** The console shows no cost or spend figures, to prevent distraction. The left of the footer shows the session's tokens, and the approval mode when it is not the default; the right shows `← / ? →` and unbracketed dots, so they are not confused with badges. `[ui-wireframe/1.3#2]`
+- **FPANE-107.** The console shows no cost or spend figures, to prevent distraction. The left of the footer shows the session's tokens and the approval mode, which is always shown; the right shows `← / ? →` and unbracketed dots, so they are not confused with badges. `[ui-wireframe/1.3#2, review:g7-f34]`
 - **FPANE-108.** The top line shows the badges, with no label. The line under it gives `delphi`, the version, the path and the pane's name; the pane name is the last item. `[ui-wireframe/1.2#6, ui-wireframe/1.2#7]`
 - **FPANE-109.** A badge's brackets and mouth take the role's colour and its eyes contrast. There are no emojis; indentation, weight and colour carry the structure. `[ui-wireframe/1.3#3, ui-wireframe/1.3#4]`
 - **FPANE-110.** The slash-command menu is unboxed, sits just above the prompt and filters by fuzzy match. The decision list groups waiting requests by tier, with batch approval offered for Amber. Which cards may be approved together is in "Approval tiers, cards and answers". `[ui-wireframe/2.11#4, ui-wireframe/2.10#4]`
 
 ## Colour and glyphs
 
-- **FPANE-111.** Each colour means one thing: who spoke, what state this is, or what needs the operator. The loudest style is reserved for "needs you", so a calm screen means nothing is waiting. `[053/2#2, 053/2#5]`
+- **FPANE-111.** Each colour means one thing: who spoke, what state this is, or what needs the operator. Only cards say "needs you", so a screen with no such card means nothing is waiting. A failure shares the alert colour but has a different sign, `✕`. `[053/2#2, 053/2#5, review:g7-f38]`
 - **FPANE-112.** Every colour distinction also has a glyph or a weight, so the screen reads under `NO_COLOR`, `TERM=dumb`, 16 colours or colour blindness. `[053/2#3, 053/9#2]`
 - **FPANE-113.** Weight comes before borders: bold, dim and indentation separate content, and boxes stay rare. Metadata is dim by default. `[053/2#4]`
 - **FPANE-114.** Role ids choose a role's colour, never theme names. A theme may change only the display text. `[053/2#6, 053/1.1#3]`
@@ -351,14 +318,14 @@ These are in the daemon and the command line. The panes that once drew them are 
 
 - **FPANE-116.** `ui/src/theme.ts` alone owns this table, and every other file uses the meaning's name. A test fails on a colour written anywhere else. `[053/3#14, 053/7#4, 073/7#9]`
 - **FPANE-117.** Each transcript block has a one-column gutter at its left with one mark: the speaker's role bullet for a message, or the status glyph for a claim, tool, card or task step. The block's text is not coloured to repeat it. A running tool shows `◐`; a finished one shows `●` or `✕`. Claims show their status and age, such as `● validated · 3d`. Below 60 columns the gutter is the glyph with no padding. `[053/4#2, 053/4#3, 053/4#4, 053/4#6]`
-- **FPANE-118.** Cards show `▲`, and are the only things in the alert colour on a screen. `[053/4#5]`
+- **FPANE-118.** Cards show `▲`, and only cards say "needs you". Failures share the alert colour and show `✕`. `[053/4#5, review:g7-f38]`
 - **FPANE-119.** For a role's own tool step, the status colour wins over the role colour in the gutter. This is a provisional answer; the operator has not settled it. `[053/8#9]`
 - **FPANE-120.** One dim line under the prompt shows the workspace and mission, the active org bundles, the mode, and a counter of what this session added to the library, such as `+3 noted · 1 to review`. The counter is never alert-coloured and never blocks. `[053/5#2]`
 - **FPANE-121.** Anything that changes over time takes its answer from the helpers in `ui/src/motion.ts` (`stillMotion`, `spinner`, `pulseOn`, `faceOf`), never from a clock of its own. `[053/2#7, 053/1.1#2, 073/1.1#4, 073/7#11]`
 
 ## Contrast on dark and light terminals
 
-- **FPANE-122.** Every style must be readable on dark and light terminals under WCAG 2.1 AA, because colours chosen for a dark screen nearly vanish on a light one. `[073/1#3, 073/1#10, 073/2#2, 073/2~Targets#2, 073/2~Targets#3, 073/2~Targets#4, 073/4#2]`
+- **FPANE-122.** Every style must be readable on dark and light terminals under WCAG 2.1 AA, because colours chosen for a dark screen nearly vanish on a light one. `[073/1#3, 073/1#10, 073/2#2, 073/2~Targets#2, 073/2~Targets#3, 073/2~Targets#4, 073/4#2, review:g7-f37]`
 
 | What | Least contrast |
 | :-- | :-- |
@@ -366,32 +333,37 @@ These are in the daemon and the command line. The panes that once drew them are 
 | Large text, headings, status glyphs, badges and their brackets | 3.0:1 |
 | Hairlines and tinted blocks, against the terminal's background | 1.2:1 |
 
+  Known exceptions:
+  - Role colours are tested at 3.0:1 on dark backgrounds and 4.0:1 on light ones, although they are also used as label text.
+  - The light `retired` style is below 3.0:1 when the background colour is unknown.
+  - The meaning colours and `dim` on a dark terminal are the terminal's own, so their contrast depends on its theme and is not measured.
+
 - **FPANE-123.** Contrast is `(L1 + 0.05) / (L2 + 0.05)`, with L1 the lighter. `L = 0.2126 R + 0.7152 G + 0.0722 B` over linearized components, where a component C from 0 to 1 becomes `C / 12.92` when `C ≤ 0.04045`, and otherwise `((C + 0.055) / 1.055)^2.4`. `[073/2#3, 073/2#4, 073/2#5]`
-- **FPANE-124.** The palette: `[073/3#4, 073/3#5, 073/3#6, 073/3#7, 073/3#8, 073/3#9, 073/3#10, 073/3#11, 073/3#12, 073/3#13]`
+- **FPANE-124.** The palette. On a dark terminal every style but `auto` uses the terminal's own colours, so its theme decides the exact shade. `[073/3#4, 073/3#5, 073/3#6, 073/3#7, 073/3#8, 073/3#9, 073/3#10, 073/3#11, 073/3#12, 073/3#13, review:g7-f37]`
 
 | Style | Dark terminal | Light terminal | Light, 16 colours |
 | :-- | :-- | :-- | :-- |
 | `body` | terminal default (`#E2E8F0`) | terminal default (`#0F172A`) | default (0) |
-| `muted` / `dim` | `#94A3B8` | `#475569` | grey (8) |
-| `accent` | `#38BDF8` | `#0369A1` | blue (4) |
-| `link` | `#38BDF8`, underlined | `#0369A1`, underlined | blue (4) |
-| `ok` | `#34D399` | `#15803D` | green (2) |
-| `warn` | `#FCD34D` | `#92400E` | yellow/brown (3) |
-| `alert` | `#EF4444`, bold | `#B91C1C`, bold | red (1) |
-| `auto` | `#F97316`, bold | `#C2410C`, bold | red/magenta (1) |
-| `heading` | `#FDE047`, bold | `#78350F`, bold | yellow/brown (3) |
-| `retired` | Slate-500, struck through | Slate-400, struck through | grey (8) |
+| `muted` / `dim` | the dim attribute | `#475569` | grey (8) |
+| `accent` | cyan | `#0369A1` | blue (4) |
+| `link` | cyan, underlined | `#0369A1`, underlined | blue (4) |
+| `ok` | green | `#15803D` | green (2) |
+| `warn` | yellow | `#92400E` | yellow/brown (3) |
+| `alert` | red, bold | `#B91C1C`, bold | red (1) |
+| `auto` | `#F97316`, bold; bright red in 16 colours | `#C2410C`, bold | red/magenta (1) |
+| `heading` | yellow, bold | `#78350F`, bold | yellow/brown (3) |
+| `retired` | the dim attribute, struck through | `#94A3B8`, struck through | grey (8) |
 
-- **FPANE-125.** Role colours come from the Rust avatar library, whose `RoleTheme` holds a dark and a light colour and an ANSI number for each. `avatar-spec.json` is kept in step with `avatar.rs`, and `roleColor` picks by the current palette. `[073/4#3, 073/4#4, 073/4~Role-Color-Pairings#3, 073/4~Role-Color-Pairings#4, 073/4~Role-Color-Pairings#5, 073/4~Role-Color-Pairings#6, 073/4~Role-Color-Pairings#7, 073/4~Role-Color-Pairings#8, 073/4~Role-Color-Pairings#9, 073/4~Role-Color-Pairings#10, 073/6#5]`
+- **FPANE-125.** Role colours come from the Rust avatar library, whose `RoleTheme` holds a dark and a light colour and an ANSI number for each. `avatar-spec.json` is kept in step with `avatar.rs`, and `roleColor` picks by the current palette. `[073/4#3, 073/4#4, 073/4~Role-Color-Pairings#3, 073/4~Role-Color-Pairings#4, 073/4~Role-Color-Pairings#5, 073/4~Role-Color-Pairings#6, 073/4~Role-Color-Pairings#7, 073/4~Role-Color-Pairings#8, 073/4~Role-Color-Pairings#9, 073/4~Role-Color-Pairings#10, 073/6#5, review:g7-f37]`
 
 | Role | Dark | Light | Light ANSI |
 | :-- | :-- | :-- | :-- |
-| `orchestrator` | `#A855F7` | `#7E22CE` | 5 |
-| `architect` | `#38BDF8` | `#0369A1` | 4 |
-| `builder` | `#F59E0B` | `#B45309` | 3 |
-| `red-team` | `#EF4444` | `#B91C1C` | 1 |
-| `strategist` | `#14B8A6` | `#0F766E` | 6 |
-| `scout` | `#FFFF00` | `#854D0E` | 3 |
+| `orchestrator` | `#A855F7` | `#8F23F3` | 5 |
+| `architect` | `#38BDF8` | `#076D9D` | 4 |
+| `builder` | `#F59E0B` | `#AB4907` | 3 |
+| `red-team` | `#EF4444` | `#CE1010` | 1 |
+| `strategist` | `#14B8A6` | `#067369` | 6 |
+| `scout` | `#FFFF00` | `#6D6900` | 3 |
 | `operator` | `#94A3B8` | `#475569` | 8 |
 
 - **FPANE-126.** Dark or light is decided in this order: `[073/5#3, 073/5#4, 073/5#5, 073/5#6]`
@@ -400,10 +372,10 @@ These are in the daemon and the command line. The panes that once drew them are 
   3. `COLORFGBG`, when OSC 11 times out or is not supported.
   4. Dark, with the background unknown.
 - **FPANE-127.** An OSC 11 reply is checked, to prevent escape-sequence injection. It must match `^rgb:([0-9a-fA-F]{2,4})/([0-9a-fA-F]{2,4})/([0-9a-fA-F]{2,4})$` or `#([0-9a-fA-F]{6})`. A reply with control characters or unescaped ANSI sequences, or longer than 64 bytes, is discarded. If none comes within 100 ms, detection falls back to dark with an unknown background, so an unresponsive terminal cannot block the start. `[073/5.1#2, 073/5.1#3, 073/5.1#4, 073/5.1#5]`
-- **FPANE-128.** When the background colour is known, `ensureContrast(fg, bg, targetRatio)` shifts a colour's luminance to reach its target on unusual backgrounds such as Solarized Light. `[073/5.1#6, 073/1#13]`
+- **FPANE-128.** When the light palette is in use, the background colour is known and the terminal has true colour, `ensureContrast(fg, bg, targetRatio)` shifts a colour's luminance to reach its target on unusual backgrounds such as Solarized Light. Dark-palette colours are not shifted. `[073/5.1#6, 073/1#13, review:g7-f37]`
 - **FPANE-129.** `theme.ts` holds the current palette (`usePal`, `currentPal`), so call sites need no palette argument. All styles are computed when the palette is set, at start or on an OSC 11 reply. No contrast is calculated while drawing, because drawing runs for every token. `[073/3.1#2, 073/3.1~Performance-Invariant#2, 073/1#11]`
 - **FPANE-130.** A test that draws in light mode calls `resetPal()` or uses `withPal()`, so its palette does not leak into later tests. `[073/3.1#3, 073/7#12]`
-- **FPANE-131.** `NO_COLOR` and `TERM=dumb` suppress every colour code. Contrast rules never override them. `[073/1.1#5, 073/7#10]`
+- **FPANE-131.** `NO_COLOR` and `TERM=dumb` suppress every colour code. Attributes such as bold and dim stay under `NO_COLOR`. Contrast rules never override them. `[073/1.1#5, 073/7#10, review:g7-f37]`
 - **FPANE-132.** The Rust inline console and observer code use the same light role colours and the same palette tokens, not hard-coded bright codes. `[073/6#2, 073/6#3, 073/6#4]`
 
 ## Renderer and runtime
@@ -417,7 +389,7 @@ These are in the daemon and the command line. The panes that once drew them are 
 - **FPANE-139.** Production dependencies are pinned to exact versions, locked by integrity hash and free of install scripts. `ui/dev/check-deps.mjs` checks them, and its allow-list and package limit match the locked tree. `[060/3#2]`
 - **FPANE-140.** CI runs the dependency gate, typecheck, unit tests and the pseudo-terminal end-to-end flows against a real daemon, from source and against the compiled executable. `[060/3#7, 060/4#4]`
 - **FPANE-141.** Do not merge or release while a required gate fails. `[060/5#2]`
-- **FPANE-142.** Before the renderer is declared ready for operators, the checklist in `ui/TERMINALS.md` is completed and recorded in Terminal.app, iTerm2, Ghostty and tmux. It covers dark and light themes, `NO_COLOR`, reduced motion, resize, keyboard input and terminal restoration. Each failure is fixed, or left as a tracked limitation before release. Golden screens alone do not show glyph width or font coverage. `[060/3#9, 060/4#9, 053/9#2]`
+- **FPANE-142.** The by-hand checklist in `ui/TERMINALS.md` for Terminal.app, iTerm2, Ghostty and tmux is waived and was never done, because the console is frozen and due for deletion. It would have covered dark and light themes, `NO_COLOR`, reduced motion, resize, keyboard input and terminal restoration. Golden screens alone do not show glyph width or font coverage, so those remain unchecked. `[060/3#9, 060/4#9, 053/9#2, review:g7-c19]`
 - **FPANE-143.** A change to a golden screen is made in the same pull request as the change that caused it, and its diff is reviewed. `[053/7#6]`
 
 ## Acceptance checks
@@ -430,8 +402,6 @@ These are in the daemon and the command line. The panes that once drew them are 
 | Every path in a fixture tree gets its kind by the table, including one that matches two rows; a document cannot set its own kind `[043/11.1#5]` | FPANE-76, FPANE-77 |
 | A PDF, DOCX or EPUB is found by a phrase in its text; an oversized or corrupt one is listed by name with the reason; media is found by file name only `[043/11.1#6]` | FPANE-80 |
 | A fake opener gets an argument vector for an allowed, indexed file. It is never called for `svg`, `html`, a path outside the index, a path from document text, or a symlink that leaves the roots `[043/11.1#7]` | FPANE-56, FPANE-57, FPANE-58 |
-| `s` makes exactly one fake-model call; the same query over unchanged documents makes none and shows `cached, free`; changing an input changes the key and says so; a marker with no input is removed; a failed call caches nothing (approved, not built) `[043/11.1#8]` | FPANE-64, FPANE-65, FPANE-68, FPANE-69 |
-| Untrusted passages reach the model only when the operator widened the filter, and the card says so (approved, not built) `[043/11.1#9]` | FPANE-65 |
 | `shift+tab` from a thin result carries the query into the expand box and starts nothing; no web search starts while typing `[043/11.1#10]` | FPANE-5, FPANE-27 |
 | Screens at 80×24 and 100×34 match their goldens under `ui/test/snapshots*`; under `NO_COLOR` the kind is printed on every row `[043/11.1#11, 043/9#6]` | FPANE-8, FPANE-25 |
 | Truncated and corrupted files of each picture format give an error or a partial picture, never a panic `[029/10.3#4]` | FPANE-87 |
@@ -439,8 +409,8 @@ These are in the daemon and the command line. The panes that once drew them are 
 | At 16 colours the role colours, alert and ok are pairwise distinct on both backgrounds `[053/7#3]` | FPANE-115, FPANE-125 |
 | No colour is written outside `ui/src/theme.ts` (`ui/test/theme.test.ts`) `[073/7#9]` | FPANE-116 |
 | `ui/test/reduce-motion.test.ts` passes unchanged and no new clock appears `[053/7#5]` | FPANE-121 |
-| `ui/test/contrast.test.ts` checks every meaning and role against `#000000`, `#0F172A`, `#282A36`, `#FFFFFF` and `#FDF6E3`: text at least 4.5:1, badge glyphs at least 3.0:1 `[073/7#2, 073/7#3, 073/7#4, 073/7#5, 073/7#6, 073/7#7, 073/7#8]` | FPANE-122, FPANE-124, FPANE-125 |
-| Under `NO_COLOR=1` or `TERM=dumb` no ANSI escape sequence is written, on dark or light `[073/7#10]` | FPANE-131 |
+| `ui/test/contrast.test.ts` checks role colours at 3.0:1 or more on dark backgrounds and 4.0:1 or more on light ones, and the light palette's `accent`, `ok`, `warn`, `alert`, `auto`, `heading` and `muted` at 4.5:1 or more on light backgrounds. It does not check the dark meaning colours, `dim` or `retired` `[073/7#2, 073/7#3, 073/7#4, 073/7#5, 073/7#6, 073/7#7, 073/7#8, review:g7-f37]` | FPANE-122, FPANE-124, FPANE-125 |
+| Under `NO_COLOR=1` or `TERM=dumb` no colour code is written, on dark or light `[073/7#10, review:g7-f37]` | FPANE-131 |
 | Frame geometry, keyboard and paste, approval cards and their guard timing, motion settings, colour fallback, scrolling and observer navigation stay covered by tests `[060/3#6]` | FPANE-133, FPANE-134 |
 | `cd ui && npm ci --ignore-scripts --no-audit --no-fund`, then `npm run check-deps && npm run typecheck && npm test` `[060/4#2, 060/4#3]` | FPANE-139, FPANE-140 |
 | `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo test --workspace --locked`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo run -q --locked -p delphi -- lint --repo .` `[060/4#5, 060/4#6, 060/4#7]` | FPANE-141 |

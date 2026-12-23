@@ -37,7 +37,7 @@ Pairing, the key itself and how grants widen are in "The app's boundary, key and
 
 **DRIVE-5. No Apple signing.** There is no Apple code signing or notarization, and none is proposed. The app is never a signed Mac app. `[138a/1#2, 138a/1.1#6]`
 
-**DRIVE-6. Remote control of the screen is a stated limit.** An answer that arrives from off the machine is a relay answer, whatever carries it. So an answer given in the app through screen sharing or remote-desktop input is an off-machine answer, and so is one typed at a console over SSH. Delphi cannot detect either. Nothing here claims to tell them apart. `[138a/3#17, 138a/8#6, 138a/9#6]`
+**DRIVE-6. The operator's answer on this machine's screen is local.** The operator's own answer on this machine's screen counts as local, even when they reach the screen through screen sharing (decided, waits for the charter change). Delphi cannot see who moves the mouse. An agent that controls the screen must still never answer for the operator. Until the operator ratifies the new wording in GOVERNANCE.md, today's rule holds: an answer that arrives from off the machine is a relay answer, whatever carries it, screen sharing included, although Delphi cannot detect it. An answer typed at a console over SSH is an off-machine answer in either case. Email and chat relays keep their stricter rule, because their input may not be the operator's. `[138a/3#17, 138a/8#6, 138a/9#6, review:g7-d17]`
 
 ### What each check protects against
 
@@ -49,7 +49,7 @@ Pairing, the key itself and how grants widen are in "The app's boundary, key and
 | text drawn in the webview | text the operator did not type | a boundary (DRIVE-26) |
 | the app socket's file mode and peer user id | other OS users | a boundary |
 | the driver seat | consoles | coordination, not a boundary |
-| the place that starts a daemon | the gate file for process-start sites | a review rule on the code: only the listed clause may start a process |
+| the place that starts a daemon | the list of process-start sites (`spawn_sites.toml`) | a review rule on the code: only the listed clause may start a process |
 
 **DRIVE-7.** Each check has the class the table gives it. `[138a/3#5, 138a/3#6, 138a/3#7, 138a/3#8, 138a/3#9, 138a/3#10, 138a/3#11, 138a/3#12, 138a/3#13]`
 
@@ -71,13 +71,12 @@ Pairing, the key itself and how grants widen are in "The app's boundary, key and
 
 There is one `control` grant for cancelling, stopping and sending. A separate `drive` grant was rejected: these are one power (running work), and a second grant would be a second command for no gain. `[138a/9#5, 138a/15.8#9]`
 
-**DRIVE-11. Who gets the grants.** `[138a/2.1#7, 138a/2.1#13, 138a/9#3, 138a/3#4]`
+**DRIVE-11. Who gets the grants.** `[138a/2.1#7, 138a/2.1#13, 138a/9#3, 138a/3#4, review:g7-d04, review:g7-f04]`
 
 | How the key was paired | Grants it holds |
 | :-- | :-- |
-| from a terminal with `delphi app`, where the carrier sandbox denies unattended seats the key file and the app socket | `read`, `request`, `answer`, `control` |
-| from a terminal with `delphi app`, where the carrier sandbox is off | `read`, `request` |
-| by code | `read` |
+| from a terminal with `delphi app` | the terminal pairing list of "The app's boundary, key and grants" (APPB-41). It includes `answer` and `control` only where the carrier sandbox denies unattended seats the key file and the app socket |
+| by a code approved at a terminal | the same list, shown at the terminal before the operator accepts (decided, not built; today `read`, and `request` with a flag) |
 | before these grants existed | what it held; an upgrade gives nothing |
 
 - Pairing at a terminal is the operator, so a separate grant step would be friction without security. The condition is there because, without the sandbox, an unattended seat could use the key.
@@ -85,7 +84,7 @@ There is one `control` grant for cancelling, stopping and sending. A separate `d
 - In the other cases the operator runs `delphi app grant <name> answer` and `delphi app grant <name> control`, once per home. `--remove` takes a grant away.
 - One home's key works at every daemon of the home, so one grant covers every workspace.
 
-**DRIVE-12. The `pin` grant (draft, not approved).** A proposed amendment adds a `pin` grant (`app.pin_set`, `app.pin_clear`), a read method `app.projects`, and a read-only `carrier_profile` field on `app.hello`. `pin` would be the one grant that does not wait for a verified sandbox profile. It would be given at pairing by `delphi app`, or in the app to existing keys when a second factor is enrolled, or by one terminal grant as an equal alternative. Pairing by code would stay read-only. `[138a/2.1#2, 138a/2.1#7]`
+**DRIVE-12. The `pin` grant (draft, not approved).** A proposed amendment adds a `pin` grant (`app.pin_set`, `app.pin_clear`), a read method `app.projects`, and a read-only `carrier_profile` field on `app.hello`. `pin` would be the one grant that does not wait for a verified sandbox profile. How a key gets it, and the open question whether it stays a grant of its own, are in "The app's boundary, key and grants" (section 12 and its open questions). `[138a/2.1#2, 138a/2.1#7, review:g7-d03, review:g4-d22]`
 
 **DRIVE-13. How each call is handled.**
 
@@ -133,6 +132,7 @@ There is one `control` grant for cancelling, stopping and sending. A separate `d
 - They re-arm (the wait starts again, with a new nonce) on resize, on focus and on a visibility change. They also re-arm when the title bar is pressed (`pointerdown` on the drag region) and when the window moves (`tauri://move`). The reason: a window dragged against a screen edge stops while the pointer goes on, so Allow can end up under the pointer.
 - A card never opens or reorders on its own. The operator opens it.
 - Allow never has keyboard focus by default.
+- Every answer needs a one-time nonce that the bridge issued for the card as drawn. The bridge refuses an answer without one ("The app's other actions and hardening", ACT-18 to ACT-20). `[review:g7-f44]`
 
 **DRIVE-24. Deadline.** The deadline is shown as a time ("expires 09:14"). A countdown appears only when motion is allowed; `prefers-reduced-motion` and `DELPHI_REDUCE_MOTION=1` show the time alone. `[138a/2.2#17]`
 
@@ -176,7 +176,7 @@ The app draws one title bar of its own, so the page must be able to ask the syst
 
 ### No driver seat
 
-**DRIVE-33. The app never drives.** An `app.hello` that carries `driver` or `take` is refused `driver_not_allowed` for every key, `control` included. `app.seat_release` does not exist and is refused as an unknown method. The app never holds, claims, takes or frees a console's seat, and never makes a console use `--take`. A console holding the seat never refuses the app. Consoles still keep the seat against other consoles. The reason: the seat is coordination and not security, host sessions already run side by side without one, and exclusivity in the app was friction with no protection. Claiming the seat silently, or giving each kind of client its own seat, was rejected for the same reason. `[138a/13#4, 138a/13.1#2, 138a/13.2#2, 138a/13.2#7, 138a/13.6#4, 138a/13.10#3, 138a/13.10#4]`
+**DRIVE-33. The app never drives.** An `app.hello` that carries `driver` or `take` is refused `driver_not_allowed` for every key, `control` included. `app.seat_release` does not exist and is refused as an unknown method. The app never holds, claims, takes or frees a console's seat, and never makes a console use `--take`. A console holding the seat never refuses the app. Consoles keep the seat against other consoles until the old console is deleted, and the rule goes with it (decided, not built) `[review:g4-d18]`. The reason: the seat is coordination and not security, host sessions already run side by side without one, and exclusivity in the app was friction with no protection. Claiming the seat silently, or giving each kind of client its own seat, was rejected for the same reason. `[138a/13#4, 138a/13.1#2, 138a/13.2#2, 138a/13.2#7, 138a/13.6#4, 138a/13.10#3, 138a/13.10#4]`
 
 **DRIVE-34. No other app method needs the seat either.** `app.council_start`, `app.council_follow`, `app.digest_review`, `app.handoff_resume`, `app.session_new`, `app.mission_open`, `app.recovery_resume`, `app.research_ask` and `app.research_continue` keep all their other checks (hash binding, grants, the token confirmation). `app.session_new` and `app.mission_open` change what the app works in, never what a console works in. `[138a/13.2#9]`
 
@@ -187,7 +187,7 @@ The app draws one title bar of its own, so the page must be able to ask the syst
 | Field | Meaning |
 | :-- | :-- |
 | `mission` | an open mission of the attached workspace; the daemon makes missions, and the app never names a new one |
-| `prompt` | the operator's typed text only, 1 to 20,000 characters |
+| `prompt` | the operator's typed text only, from 1 character to what the chosen model can take (DRIVE-104; decided, not built: today at most 20,000 characters) |
 | `expected_seq` | the mission's app turn sequence, as the app last saw it |
 | `turn_id` | 16 random bytes the app makes for each send |
 | `target` | optional: the role to send to |
@@ -246,13 +246,15 @@ Sending every turn without a mention to whoever replied last was rejected, becau
 
 **DRIVE-45. No model breaks ties.** The knowledge base's reranker is not used to choose a target. A test on 46 labelled turns showed no gain: the short-reply rule alone got 36, the rule with the reranker at best 37, and always choosing the orchestrator 38. The reranker scores topic overlap and not reply structure, and its training data is licensed for research use only. Its use is not widened without a clear gain, and a different small model needs its own amendment. The measurement is repeated once the app has 100 to 200 labelled real chat turns. Before any later reranker call, the operator's turn must be trimmed as well as the candidate messages, because the tokenizer refuses an over-long turn. `[138a/13.3#7, 138a/13.11#4, 138a/13.11#5, 138a/13.11#6, 138a/13.11#7, 138a/13.11#9]`
 
-**DRIVE-46. The screen does not say where a turn went.** The reply's badge says who answered. This holds for every turn: a host handoff, a timer turn or a delegation shows its sender only, as the operator's own turn shows "You". `turn.routed` keeps `how` in the event log for audits. `[138a/13.3#10, 138a/14.8#9]`
+**DRIVE-46. The app does not show where a turn went.** The reply's badge says who answered. An attached console prints one line (DRIVE-40). This holds for every turn: a host handoff, a timer turn or a delegation shows its sender only, as the operator's own turn shows "You". `turn.routed` keeps `how` in the event log for audits. `[138a/13.3#10, 138a/14.8#9, review:g7-f46]`
 
 ### The composer
 
 **DRIVE-47. Writing a turn.** The composer has no "To" field. Typing `@` opens an autocomplete of the interactive roles, with badge, display name and role, filtered as the operator types. No screen offers or mentions a seat, and no refusal sends the operator to one. The turn's output streams into the view from events the app already reads. `[138a/13.5#2, 138a/2.5#12]`
 
 **DRIVE-48. When the thread has moved on.** The app reads `app_seq` from `observe.state` when it draws a thread, and after that from the last `turn.accepted` it drew. On `thread_seq_mismatch` it redraws the thread and keeps the operator's text in the composer, unsent. Each app process makes its own `turn_id`s. Two windows or processes on one key are two senders, ordered by the mission's lock. `[138a/13.5#3, 138a/13.5#4, 138a/14.8#8]`
+
+**DRIVE-104. Long prompts** (decided, not built). The operator can paste a prompt as long as the chosen model can take, and the app shows its size in tokens. When it is too long, the app offers to attach it as a file and keeps the text in the composer. The daemon uses the same limit as the app. The text is the operator's own, and token budgets still limit spending. `[review:g7-d15]`
 
 ### Showing that the turn was taken
 
@@ -264,6 +266,7 @@ The aim is to show engagement without lying and without making the agent seem mo
 2. On `turn.routed` the app waits a random 300 to 1,800 ms, then opens a small reply bubble under the target's badge with three dots that pulse in turn. Its accessible label is "<name> is working" (working, not typing). `[138a/13.4#3]`
 3. After 30 seconds without an answer, that bubble is completed with one line, and a second bubble with dots opens to hold the answer. Code builds the line from the task's own step events (for example "Reading specs/138a and Work.tsx; 4 tool calls so far"). It never comes from a model or from agent-written prose, and it is inert text. The line updates in place every 30 seconds. Past five minutes it adds "see Work view". `[138a/13.4#4]`
 4. The answer replaces the dots. An approval card raised by the task shows at once, whatever delay is pending. `[138a/13.4#5]`
+5. When the task fails, is cancelled, is blocked or ends with no answer, one built-in line that says so replaces the dots, in the words the Work view uses (decided, not built). `[review:g7-c13]`
 
 Under `prefers-reduced-motion`, `DELPHI_REDUCE_MOTION=1` or `NO_COLOR`, the dots are a static "•••" and there is no delay. `[138a/13.4#3]`
 
@@ -273,11 +276,11 @@ Under `prefers-reduced-motion`, `DELPHI_REDUCE_MOTION=1` or `NO_COLOR`, the dots
 
 **DRIVE-51. Cancel tasks.** `app.task_cancel` takes `{task_id}` for one task, `{mission}` for that mission's running tasks, or `{all: true}` for every running task in the attached workspace. It is the console's `task.cancel`. A task id unknown to this daemon is refused. Stop on a running turn is this call. A cancelled task that is resumed later keeps its inputs' lowest taint. `[138a/2.3#2, 138a/2.3#5, 138a/2.5#15, 138a/13.2#11, 138a/3#15, 138a/5#8]`
 
-**DRIVE-52. Stop the daemon.** `app.daemon_stop {}` shuts the daemon down exactly as `delphi daemon stop` does. Open cards end as that shutdown ends them. `[138a/2.3#3]`
+**DRIVE-52. Stop the daemon.** `app.daemon_stop {}` shuts the daemon down exactly as `delphi daemon stop` does. It does not deny open cards: they expire at the next start, and the action is asked again. `[138a/2.3#3, review:g7-f47]`
 
 **DRIVE-53. Stopping never needs a seat,** so an operator can always stop a runaway task. `[138a/2.3#2]`
 
-**DRIVE-54. The buttons.** Stop is on a running task's row and Stop all is in the Work view. Stop workspace is on a running workspace's card in the list. Stop on a task and Stop workspace are one click and never confirm. Only Stop all confirms, with one button that names how many tasks are running, and only when any are. `[138a/2.3#4, 138a/9#9]`
+**DRIVE-54. The buttons.** Stop is on a running task's row and Stop all is in the Work view. Stop workspace is on a running workspace's card in the list. Stop on a task, and stopping the workspace the app is attached to, are one click and never confirm. Two acts ask once and say how many tasks will stop, and only when any are running: Stop all, and stopping another workspace. The reason is lost work, not trust. `[138a/2.3#4, 138a/9#9, review:g7-d12]`
 
 ## 7. Live status
 
@@ -309,7 +312,7 @@ All of this section is **approved, not built**, except where a rule says it is i
 
 ### Who, and how
 
-**DRIVE-65. Only the operator closes or reopens a mission.** No agent tool, host method, bridge method, timer, digest item, relay reply, raised decision or token does so, even through a card the operator answers. That would be a path to the act that an agent starts. An agent may suggest a close in a reply, and the operator runs the command. Closing by idle time automatically was rejected, because it is an act nobody chose. `[138a/15.2#2, 138a/15.5#2, 138a/15.8#3, 138a/15.8#10, 138a/15.9#7]`
+**DRIVE-65. A mission closes only on the operator's words.** The operator closes a mission, or tells a host session in explicit words to close it, and the session does. An agent never closes a mission without those words; it may suggest a close in a reply. Reopening stays the operator's own act. No timer, digest item, relay reply, raised decision or token closes or reopens a mission, even through a card the operator answers, because that would be a path to the act that an agent starts. Closing by idle time automatically was rejected, because it is an act nobody chose. `[138a/15.2#2, 138a/15.5#2, 138a/15.8#3, 138a/15.8#10, 138a/15.9#7, review:g7-d10]`
 
 **DRIVE-66. The ways in.** `[138a/15.2#3, 138a/15.2#4, 138a/15.2#5, 138a/15.2#6, 138a/15.9#4, 138a/15.9#9, 138a/15.8#11]`
 
@@ -323,7 +326,7 @@ Both ways call the same two engine functions: `close_mission(id, by, cancel_runn
 
 - The id has the form of DRIVE-37, and its folder exists.
 - It is not a `host-*` mission.
-- It is not the daemon's default mission while that daemon runs.
+- The daemon's default mission may be closed while that daemon runs. The daemon then moves to the next one (DRIVE-86). `[review:g7-d10]`
 - A held mission may be closed, because closing only narrows.
 
 **DRIVE-68. Repeats.** Closing a closed mission is refused `ALREADY_CLOSED`. Reopening an open one is refused `MISSION_NOT_CLOSED`. Neither writes anything. `[138a/15.2#8]`
@@ -399,17 +402,17 @@ Both ways call the same two engine functions: `close_mission(id, by, cancel_runn
 
 - A closed mission leaves the daemon's mission map once no app or console has it as its current mission, and its recovery plan goes with it.
 - Its turn-lock entry is removed only while nothing else holds it.
-- Closing the app's current mission does not move the app. It keeps the mission as current, read-only, with Reopen.
+- Closing the app's current mission does not move the app, unless it is the default mission (DRIVE-67). The app keeps the mission as current, read-only, with Reopen.
 
 **DRIVE-85. The mission list.** `app.missions_list` gains `closed`, and its `open` field is renamed `loaded`. A closed mission's cached rows are drawn as before, labelled closed. `[138a/15.3#35, 138a/15.9#8, 138a/15#3]`
 
-**DRIVE-86. The default mission is never a closed one.** The daemon, and `delphi chat` with no `--mission`, take the newest mission that is not closed, or make a new one. `[138a/15.3#36]`
+**DRIVE-86. The default mission is never a closed one.** The daemon, and `delphi chat` with no `--mission`, take the newest mission that is not closed, or make a new one. The daemon does the same when its default mission is closed while it runs, and the operator is moved to that mission. `[138a/15.3#36, review:g7-d10]`
 
 ### Old missions
 
 **DRIVE-87. Closing idle missions.** `delphi missions` gains a `closed` column and `--idle <days>`, a whole number from 1 to 3650; anything else is refused. A mission is idle since its newest event file, or since its folder's own time when it has no events. `[138a/15.4#2, 138a/15.1#9]`
 
-`delphi missions close --idle <days>` prints the list, asks once at a terminal (y/N, no `--yes`, refused without a tty), then closes each one, with one `mission.closed` per mission. It leaves out missions already closed, `host-*` missions, the default mission while a daemon runs, missions with a live task, and missions another process holds open; those are listed as skipped. It never runs on its own: no timer and no daemon sweep. The operator plans to run it once with `--idle 30` when it is built. `[138a/15.4#3, 138a/15.9#5]`
+`delphi missions close --idle <days>` closes each idle mission, with one `mission.closed` per mission, and prints the list of what it closed. It asks no question, because a close deletes nothing and can be undone. A preview option prints the list and closes nothing. It leaves out missions already closed, `host-*` missions, the default mission while a daemon runs, missions with a live task, and missions another process holds open; those are listed as skipped. It never runs on its own: no timer and no daemon sweep. The operator plans to run it once with `--idle 30` when it is built. `[138a/15.4#3, 138a/15.9#5, review:g7-d10]`
 
 ## 10. The app cache
 
@@ -448,7 +451,7 @@ The daemon also serves a **forget epoch** in `observe.state`: a counter it raise
 
 Views kept without an epoch are never drawn. `[138a/14.8#13]`
 
-**DRIVE-94. The first draw.** `[138a/14.9#5, 138a/14.9#6, 138a/14.9#7, 138a/14.9#8, 138a/14.9#12, 138a/15.9#3]`
+**DRIVE-94. The first draw.** The split between "no daemon" and "connecting" is approved, not built `[review:g7-f48]`. `[138a/14.9#5, 138a/14.9#6, 138a/14.9#7, 138a/14.9#8, 138a/14.9#12, 138a/15.9#3]`
 
 | State | How the bridge tells | What the app draws |
 | :-- | :-- | :-- |
@@ -482,11 +485,11 @@ It adds no storage, prints no card text and uses no network.
 
 **DRIVE-101. Why it is measured.** The cost of asking the operator is otherwise not known. Cards that time out unanswered are the friction that matters, and the app's share of answers shows whether it is the interface in use. `[138a/2.7#4]`
 
-**DRIVE-102. The forecast (due 2027-01-15).** The app answers at least half of all answered cards, and the count of cards denied on timeout does not rise against the two weeks before the app could answer cards. If the app's share is under 25% after two weeks of use, the counts go to the operator before more app controls are written. `[138a/2.7#5, 138a/8#8]`
+**DRIVE-102. The forecast (due 2027-01-15).** The app answers at least half of all answered cards, and the count of cards denied on timeout does not rise against the two weeks before the app could answer cards. On that date the orchestrator gives the operator one line with the share of cards answered in the app. The number helps the operator choose when to delete the old console. It holds nothing back. `[138a/2.7#5, 138a/8#8, review:g7-d22]`
 
 ## 12. How changes to this part are merged
 
-**DRIVE-103. Gate paths.** A change to `crates/delphi/tests/app_grants.toml` is merged by the operator at a terminal, and that file travels in the same change as the code of the grant. `app/src-tauri/capabilities/**` and `app/src-tauri/tauri.conf.json` are gate paths too, because they hold the window's permissions and its content security policy. "Merging to main" holds the full list. `[138a/3#20, 138a/14.8#4, 138a/15.10#2, 138a/12.9#3, 138a/12.9#4]`
+**DRIVE-103. Gate paths.** A change to `crates/delphi/tests/app_grants.toml` is merged by the operator at a terminal, and that file travels in the same change as the code of the grant. `app/src-tauri/capabilities/**` and `app/src-tauri/tauri.conf.json` are gate paths too, because they hold the window's permissions and its content security policy. `crates/delphi/tests/spawn_sites.toml` is not a gate path. "Merging to main" holds the full list. `[138a/3#20, 138a/14.8#4, 138a/15.10#2, 138a/12.9#3, 138a/12.9#4, review:g7-f45]`
 
 ## Acceptance checks
 
@@ -499,7 +502,7 @@ It adds no storage, prints no card text and uses no network.
 | HTML, script tags, links, `javascript:` addresses, and bidirectional or control characters draw as inert text in every view; a static test finds each acting command's call sites and fails on any other; the content security policy has no `unsafe-inline` or `unsafe-eval` for scripts and no remote source; Mermaid uses `strict` | DRIVE-26 | `[138a/5#6]` |
 | On a card, whitespace is visible and cuts show head, tail and count; the 500 ms wait holds after a draw and a layout change; Allow is not focused; an older daemon shows no buttons | DRIVE-21, DRIVE-23, DRIVE-25 | `[138a/5#6]` |
 | An agent with only Delphi's tools reaches none of the acting methods, cannot grant or pair, and cannot connect to the app socket or read `key.json`, tested inside the real sandbox profiles; `key.json` is in no export; an app answer raises no taint | DRIVE-8, DRIVE-9, DRIVE-19 | `[138a/5#7]` |
-| Cancel works for one task, a mission and all; an unknown id is refused; the daemon stops as `delphi daemon stop` does; both are refused without `control`; only Stop all confirms, with the count | DRIVE-51, DRIVE-52, DRIVE-54 | `[138a/5#8, 138a/13.2#11]` |
+| Cancel works for one task, a mission and all; an unknown id is refused; the daemon stops as `delphi daemon stop` does; both are refused without `control`; Stop all, and stopping another workspace with running tasks, each confirm once with the count, and no other stop confirms | DRIVE-51, DRIVE-52, DRIVE-54 | `[138a/5#8, 138a/13.2#11]` |
 | After a reconnect, resync or focus the Work view is rebuilt and shows no ended task as running; the title total counts every running workspace, and an unanswered one reads `not checked` | DRIVE-55, DRIVE-56, DRIVE-57 | `[138a/5#9]` |
 | Under reduced motion the deadline is static, and the Work view and title row do not animate | DRIVE-24, DRIVE-59 | `[138a/5#10]` |
 | With the window hidden, badge and title show a number only, even when a card's text holds marker words; with no waiting card both are cleared | DRIVE-58 | `[138a/5#17]` |
@@ -510,6 +513,8 @@ It adds no storage, prints no card text and uses no network.
 | `app.task_submit` starts the same task as the console's, with the same checks and the app's `by`, and refuses an unknown mission | DRIVE-35, DRIVE-36, DRIVE-37 | `[138a/13.7#4]` |
 | With `control`, every method named in DRIVE-41 is refused | DRIVE-41 | `[138a/13.7#5]` |
 | In 100 races of two connections with the same `expected_seq`, one commits and one is refused; a repeated `turn_id` starts nothing; `app_seq` survives a restart; two missions and a console turn run at once; two builder turns get two worktrees | DRIVE-38, DRIVE-39 | `[138a/13.7#6]` |
+| A task that fails, is cancelled, is blocked or ends with no answer leaves one built-in line in place of the dots (decided, not built) | DRIVE-49 | `[review:g7-c13]` |
+| A prompt at the chosen model's limit is accepted by the app and the daemon; one past it is refused by both, the app keeps the text and offers to attach it as a file (decided, not built) | DRIVE-104 | `[review:g7-d15]` |
 | Display names in lower and title case and role ids route correctly; an email address, a path, inline code and a package scope are not mentions; two mentions go to the orchestrator | DRIVE-42, DRIVE-43 | `[138a/13.7#7]` |
 | The inferred target is always a candidate or the orchestrator; a quarantined author is never chosen; `builder` only when it spoke last; scoring holds no lock; a thread with untrusted text keeps that taint | DRIVE-44, DRIVE-39 | `[138a/13.7#8]` |
 | Short turns that are not replies are tested: a new four-word question, and a three-word ratify command | DRIVE-44 | `[138a/13.11#7]` |
@@ -518,7 +523,7 @@ It adds no storage, prints no card text and uses no network.
 | Only the title bar is a drag region; a click on its button, icon or label starts no drag; a double click sends no toggle; `cleanSvg` drops `data-tauri-*` in any case | DRIVE-29, DRIVE-31, DRIVE-32 | `[138a/12.5#4, 138a/12.5#5]` |
 | A window move or a press on the title bar re-arms the answer buttons in both card views | DRIVE-23 | `[138a/12.5#6]` |
 | By hand on macOS: the window moves by its bar, the bar's buttons click, a double click does nothing, and the traffic lights are clear of the dots | DRIVE-29, DRIVE-31 | `[138a/12.6#4]` |
-| After reading private, `personal`, `confidential`, `text_held` and private-read rows, a byte scan of the cache (the SQLite file, its `-wal` and the webview's data folder) finds no title, body or daemon id of theirs | DRIVE-88, DRIVE-89 | `[138a/14.4#2]` |
+| After reading rows that were private when they were written (`private`, `personal`, `confidential`, `text_held` and private-read), a byte scan of the cache (the SQLite file, its `-wal` and the webview's data folder) finds no title, body or daemon id of theirs | DRIVE-88, DRIVE-89 | `[138a/14.4#2, review:g7-c14]` |
 | With the daemon unreachable every screen draws from the cache, private rows as placeholders, and no page shows "Waiting for the daemon's state." | DRIVE-94, DRIVE-95 | `[138a/14.4#3]` |
 | A row forgotten, redacted or made private while the app was closed is absent at the next start at which the daemon accepts the connection, before the first refresh completes, and a byte scan finds none of it; with no daemon the cache is drawn as it is | DRIVE-93, DRIVE-94, DRIVE-97 | `[138a/14.9#9]` |
 | An act on a cached row whose hash has changed is refused and the row redrawn | DRIVE-98 | `[138a/14.4#5]` |
@@ -532,9 +537,10 @@ It adds no storage, prints no card text and uses no network.
 | In a closed mission nothing is approved automatically, new cards are denied, a late answer gets `Gone`, reopening a task does not lift the mark, and the broker keeps no per-task entry | DRIVE-78, DRIVE-79 | `[138a/15.6#14, 138a/15.6#15, 138a/15.6#16, 138a/15.6#17]` |
 | After a reopen, tasks at or below the watermark, crashed ones included, get no approval; old "allow similar" grants do not return; session grants apply to new tasks | DRIVE-80, DRIVE-81 | `[138a/15.6#18]` |
 | Reopen removes the record and logs `ended_up_to`; the next task id follows the highest; repeats are refused and write nothing | DRIVE-68, DRIVE-76, DRIVE-83 | `[138a/15.6#19]` |
-| Host and default missions cannot be closed; a malformed id is refused offline too, with no folder made; no agent, host, relay, narrator or bridge call reaches the four methods; the app methods need `control`, refuse a stale hash, and log ids only | DRIVE-65, DRIVE-66, DRIVE-67 | `[138a/15.6#20, 138a/15.6#21, 138a/15.6#22, 138a/15.6#23, 138a/15.6#24]` |
+| A host session told to close a mission closes it with the command; closing the default mission of a running daemon moves it to the next one | DRIVE-65, DRIVE-67, DRIVE-86 | `[review:g7-d10]` |
+| `host-*` missions cannot be closed; a malformed id is refused offline too, with no folder made; no tool of a Delphi agent and no relay, narrator or bridge call reaches the four methods; the app methods need `control`, refuse a stale hash, and log ids only | DRIVE-65, DRIVE-66, DRIVE-67 | `[138a/15.6#20, 138a/15.6#21, 138a/15.6#22, 138a/15.6#23, 138a/15.6#24]` |
 | A closed mission leaves the map once no client holds it; the app keeps its closed current mission read-only; a turn lock in use is never removed; a daemon start never defaults to a closed mission | DRIVE-84, DRIVE-86 | `[138a/15.6#25]` |
 | A close raises no forget epoch and deletes no cached row; the mission list carries `closed` and `loaded` | DRIVE-83, DRIVE-85 | `[138a/15.6#26]` |
-| `--idle N` refuses an N below 1, lists only eligible missions, closes nothing without one yes at a tty, and writes one event per mission | DRIVE-87 | `[138a/15.6#27]` |
+| `--idle N` refuses an N below 1, closes only eligible missions, prints what it closed, and writes one event per mission; the preview option closes nothing | DRIVE-87 | `[138a/15.6#27, review:g7-d10]` |
 | A close racing a submit ends with the turn counted or the turn refused, never a `task.created` after `mission.closed`; an offline close racing a daemon's load leaves one of them locked out, and the daemon agrees with `closed.json` | DRIVE-69, DRIVE-77 | `[138a/15.6#28]` |
 | Live: answer one real Red card from the app; cancel a running task; stop and start a workspace; each is recorded in the tracker | DRIVE-15, DRIVE-51, DRIVE-61 | `[138a/2.7#6, 138a/7#19]` |

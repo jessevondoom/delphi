@@ -30,7 +30,7 @@ The parts fit together like this. A role asks for a tier (or, under discovered a
 
 **ROUTE-1. Models are chosen by fit, not by vendor.** The router matches what a task needs against every configured model and picks the cheapest one that meets the need at the needed tier. A provider is only how a model is reached, and no routing rule names one or favours one. [002/4#2, 056/1#6]
 
-**ROUTE-2. No model name appears in code or in a spec.** Names live only in the knowledge base under `context/`, as dated examples, and in the operator's configuration. Code reads attributes and measured results. Specs and envelopes name no model version, so that a model release does not make them stale. [056/1#2, 002/4#13]
+**ROUTE-2. No model name appears in code or in a spec.** Names live only in the knowledge base under `context/`, as dated examples, in the shipped family table that gives the maker of each known model (ROUTE-59), and in the operator's configuration. Code reads attributes and measured results. Specs and envelopes name no model version, so that a model release does not make them stale. [056/1#2, 002/4#13, review:g4-c44]
 
 **ROUTE-3. Choosing a model never widens authority.** It changes quality and cost, never what a role may do. A model outside the ratified pool is never used, and a seat's tools stay as its own chapter says. [056/1#7]
 
@@ -51,12 +51,12 @@ The route function is `resolve_route` in `crates/delphi-engine/src/route.rs`. [0
 
 Delphi never joins prompt strings directly. It builds one neutral structure, the **Intermediate Prompt Representation (IPR)**, and compiles it for each provider. This section says what goes in the prompt. Where a request is sent, and with which credentials, is in "Access, credentials and the tool bridge". [002/2#2, 002/2#13]
 
-**ROUTE-6. The IPR has seven blocks in a fixed order.** The most important text sits at the top and the bottom, where attention is highest. [002/2#2, 002/2#3]
+**ROUTE-6. The IPR has seven blocks in a fixed order.** The most important text sits at the top and the bottom, where attention is highest. [002/2#2, 002/2#3, review:g4-f01]
 
 | Position | Block | Contents |
 | :-- | :-- | :-- |
 | Top | 1. Governance preambles | the ratified `GOVERNANCE.md` invariants, plus the ratified `REVIEW.md` for a critic |
-| Top | 2. Agent role | `agents/<role>/AGENT.md`, the names only of the Tier-1 skill catalog, and the persona slot (a voice line of at most 400 characters from the ratified theme pack) |
+| Top | 2. Agent role | `agents/<role>/AGENT.md`, the names only of the Tier-1 skill catalog, and the persona slot (at most 400 characters; empty by default, and filled as the `persona` setting says, a voice line from the ratified theme pack included) |
 | Middle | 3. Systemic heuristics | release, then team, then operator, then workspace |
 | Middle | 4. Private lessons | this role's operator lessons, then workspace lessons, then the operator profile summary; at most 12 KB of memory in total |
 | | cache breakpoint A | stable for the whole task |
@@ -93,7 +93,7 @@ Delphi never joins prompt strings directly. It builds one neutral structure, the
 
 **ROUTE-14. Delphi uses thin native drivers, not a generic chat-completions proxy.** Flattening turns to OpenAI's older chat format strips Claude's `thinking.signature` and Gemini's `Part.thoughtSignature`. That causes `400 Invalid signature` and `400 INVALID_ARGUMENT` failures in tool loops, and it loses Anthropic's prompt caching and Gemini's `cachedContents`. [002/1.1#2, 002/1.1#3]
 
-**ROUTE-15. The Claude, Gemini and compat passes are in version 1.** The OpenAI Responses and Local/DeepSeek passes are the design of record for later (approved, not built). [002/2.1#2]
+**ROUTE-15. The Claude, Gemini and compat passes are in version 1.** The OpenAI Responses pass is still not built and is deferred; OpenAI-style services are reached through the compat chat format (ROUTE-18). The Local/DeepSeek pass is not built either. The columns for both in ROUTE-16 are the design of record for later (approved, not built). [002/2.1#2, review:g4-f08]
 
 **ROUTE-16. Each pass maps the IPR as follows.** [002/2.1#3, 002/2.1#4, 002/2.1#5, 002/2.1#6, 002/2.1#7]
 
@@ -184,7 +184,7 @@ The full retry ladder is in "The orchestrator: routing, briefing and delegation"
 
 **ROUTE-34. The Orchestrator never lowers a role to save cost.** Asking for less than the default is refused. Saving is what the default is for; a model steps down only when the one it needs is unavailable. This holds under both assignments: the ratchet (ROUTE-78) may lower a class, but the Orchestrator's own discretion may not. [035/3#16, 035/3#17, 056/3.2#3, 002/4#9]
 
-**ROUTE-35. A Council is raised on demand and lowered only by failover.** `/council --tier frontier` raises every seat. Asking for less than a seat's default is refused. A seat whose model is unavailable steps down like any task: save-point, then card or policy. [035/3#22]
+**ROUTE-35. A Council is raised on demand, and lowered only by failover or by the operator's own command.** `/council --tier frontier` raises every seat. When the operator types the command with a tier below a seat's default, Delphi prints what it will use and runs it, because only cost and quality are at stake (decided, not built: today it is refused). When an agent asks for less than a seat's default, it is refused, so that an agent cannot weaken a Council. How such a ruling is labelled is in "The Council". A seat whose model is unavailable steps down like any task: save-point, then card or policy. [035/3#22, review:g4-d07]
 
 **ROUTE-36. The operator can change a default by asking.** The shipped defaults are tuned in `agents/*/AGENT.md`. The operator's changes live in the workspace, in `local/settings.toml`, never in the release, and are read afresh when a span starts. [035/3#19, 002/4#9]
 
@@ -210,15 +210,15 @@ This section applies to every dispatch. The ranking of candidates under `discove
 **ROUTE-41. Hard requirements come first and are never traded away.** A pair must meet all of these: [002/4.1#14, 002/4.1#16]
 
 - its endpoint is in `allowed_endpoints`;
-- for a role that writes, it has write tools and an approval bridge (among harnesses, only `claude` has one);
+- for a role that writes, it has write tools and, on a subscription CLI, either an approval link or a gate proven for the installed version (the Copilot case is in "The carrier contract and each CLI"); [review:g4-c01]
 - its known context window is large enough (an unknown window never counts as too small);
 - a call can be priced from the catalog or is metered by a subscription;
-- its cost class is within the role's cap (ROUTE-86). [056/10.5#6]
+- its cost class is within the role's cap, if the operator has set one (ROUTE-88). [056/10.5#6, review:g4-d06]
 
 **ROUTE-42. Preferences give way; constraints do not.** [002/4.1#28, 002/4.1#29]
 
-- *Preferences* are family separation between author and critic, the Council's "at least 2 families", long-context routing, and tier choice. With one family or tier left, the request degrades to a different tier of the same family, then to a fresh-context pass of the same model. The result is marked `homogeneous` or `degraded_tier`.
-- *Constraints* are taint rules, approvals, the `[access]` endpoint policy, budgets, and the read-only limit of a harness without an approval bridge. No promotion relaxes them.
+- *Preferences* are family separation between author and critic, the Council's "at least 2 families", long-context routing, and tier choice. With one family or tier left, the request degrades to a different tier of the same family, then to a fresh-context pass of the same model. The result is marked as one family (ROUTE-47 for a build retry, ROUTE-92 for a Council) or `degraded_tier`.
+- *Constraints* are taint rules, approvals, the `[access]` endpoint policy, budgets, and the read-only limit of a harness without an approval link or a proven gate. No promotion relaxes them.
 
 **ROUTE-43. Preferences order the eligible pairs like this:** [002/4.1#17, 035/3#4, 035/3#24, 035/5#2]
 
@@ -241,13 +241,13 @@ An explicit `[routing.pool] order` overrides the failover order and the endpoint
 | `frugal` (token efficiency) | subscription and local providers go first, so the metered ones are kept for when they are needed |
 | `balanced` | the usual order |
 
-A stand-in is still found by the ladder, and a lower or reduced model still needs the card. The reply is exact and is logged as `setting.changed` (`pace`). That either order actually speeds up or saves anything is assumed, not measured. [035/3#24]
+A stand-in is still found by the ladder, and a lower or reduced model still follows ROUTE-60. The reply is exact and is logged as `setting.changed` (`pace`). That either order actually speeds up or saves anything is assumed, not measured. [035/3#24]
 
 **ROUTE-46. An agent's routing hint is only advice.** Something like `routing_directive.fallback_provider` can never select an endpoint outside the ratified policy. [002/3.1#6]
 
-**ROUTE-47. With one family, a different model of that family stands in for "a different family".** Another tier or version is used, and the result is marked `homogeneous_retry: true`. [002/4#12]
+**ROUTE-47. With one family, a different model of that family stands in for "a different family".** Another tier or version is used, and a build retry of this kind is marked `homogeneous_retry: true`. A Council has its own label (ROUTE-92). [002/4#12, review:g4-f05]
 
-**ROUTE-48. A harness that answers only in text is shown, not asked about.** When a role that normally has tools is served by a harness without Delphi's tools, no confirmation is raised: listing the harness in `allowed_endpoints` is the consent. The `harness.fallback` event says the role is text-only there. The weaker-model card is about model capability, not about the method. Which tools a harness seat has is in "Access, credentials and the tool bridge". [002/4.1#26]
+**ROUTE-48. A harness that answers only in text is shown, not asked about.** When a role that normally has tools is served by a harness without Delphi's tools, no confirmation is raised: listing the harness in `allowed_endpoints` is the consent. The `harness.fallback` event says the role is text-only there. The weaker-model card is about model capability, not about the method. A subscription CLI has Delphi's tools when its tool link is on. Which tools a harness seat has is in "Access, credentials and the tool bridge". [002/4.1#26, review:g4-c01]
 
 ## When a model runs out
 
@@ -259,7 +259,7 @@ A stand-in is still found by the ladder, and a lower or reduced model still need
 | `cooling_down` | rate limited (`429` or `529`) | `retry-after` or the backoff limit passes |
 | `exhausted` | quota, subscription window or budget used up | a known reset time passes, or a capped probe call succeeds (probe after 15 minutes, doubling to 4 hours) |
 
-**ROUTE-50. A rate limit is retried before any failover.** `429` and `529` are retried on the same provider with exponential backoff and jitter, honouring `retry-after`, up to a configured wall-clock limit. Only then does Delphi fail over, and only to an endpoint in `allowed_endpoints`. Backoff and failover never count as a verification attempt. [002/3.1#6]
+**ROUTE-50. A rate limit is retried before any failover.** `429` and `529` are retried on the same provider with exponential backoff and jitter, honouring `retry-after`, for at most 60 seconds in total. Only then does Delphi fail over, and only to an endpoint in `allowed_endpoints`. Backoff and failover never count as a verification attempt. [002/3.1#6, review:g4-f06]
 
 **ROUTE-51. Exhaustion is not retried with backoff.** The pair is marked `exhausted` and the next eligible one takes over. [002/3.1#7]
 
@@ -300,23 +300,28 @@ These rules hold under `static`. Under `discovered` the role's floor decides ins
 
 1. The same model on another endpoint. Silent.
 2. Any model at least as capable: the closest tier first (equal before higher), and at one tier the model's own lineage before another. Silent.
-3. A step down within the model's own lineage, the most capable first. Save-point and card.
-4. A step down in another lineage, with a reduced model last. Save-point and card.
+3. A step down within the model's own lineage, the most capable first. Save-point, then ROUTE-60 decides whether to ask.
+4. A step down in another lineage, with a reduced model last. Save-point, then ROUTE-60.
 5. Nothing usable: the task parks.
 
 An equal tier beats a higher one because it is cheaper and the family was only a preference. A model that is out never takes its siblings with it, except as ROUTE-54 says. The operator wants equal tiers to fail over silently, so there is no option that prefers a step down in the family over an equal peer.
 
-**ROUTE-59. A model's lineage can differ from its endpoint's family.** One subscription may serve another maker's models from a pool of their own. `[models.catalog."<id>"] lineage = "claude"` says so. The ladder's "own lineage" uses it; without it, the lineage is the endpoint's family. Quota state stays per endpoint and model. [035/3#11, 035/5#6]
+The ladder runs across all the allowed accounts. A call in progress never changes maker; a new assignment (ROUTE-55) may. [review:g4-c02]
 
-**ROUTE-60. The operator chooses what happens when only a weaker model is left.** The key is `[access] on_weaker`. [035/3#6, 035/5#3]
+**ROUTE-59. A model's lineage can differ from its endpoint's family.** One subscription may serve another maker's models from a pool of their own. Delphi ships the maker of each known model, and the operator's own `[models.catalog."<id>"] lineage = "claude"` overrides it (decided, not built: today only the operator's key is read). Otherwise a model served through another maker's subscription would count as that maker's whenever the operator forgot the key. The ladder's "own lineage" uses this value; for a model with neither, the lineage is the endpoint's family. Quota state stays per endpoint and model. [035/3#11, 035/5#6, review:g4-c44]
+
+**ROUTE-60. The operator chooses what happens when only a weaker model is left.** The key is `[access] on_weaker`. [035/3#6, 035/5#3, review:g4-d05]
 
 | Value | Behaviour |
 | :-- | :-- |
-| `"ask"` (default) | raise the card |
+| not set (the default) | when the operator is present and the task is under way, it continues on the weaker model with a clear notice and no card; a new task, or an unattended one, raises the card and waits (decided, not built: today the default is `"ask"`) |
+| `"ask"` | raise the card |
 | `"finish"` | a task already under way (its span has made a model turn, or a card already covered it) carries on without a card, and the switch is logged and shown. A task that has not started asks |
 | `"never"` | no weaker model runs; the task waits for the primary, with no card |
 
-`[access]` is ratified, so a change to `primary`, `failover` or `on_weaker` is a Red proposal and does nothing until it is ratified. [035/3#6, 035/6#8]
+The default does not stop present work, because a switch uses only accounts the operator allowed, within the caps on other companies' models. The price is that some work may be of lower quality before the operator notices. A task that continues this way does not stop at its next approval card because of the switch.
+
+`[access]` is ratified, so a change to `primary`, `failover` or `on_weaker` does nothing until the operator ratifies it. [035/3#6, 035/6#8, review:g4-c13]
 
 **ROUTE-61. Work is saved before anyone is asked.** When the only way on is a weaker model, a **save-point** is written first, silently. It holds where the work stood when the model ran out, a summary of the chat session, and the pointers a resumption needs (task, span, event range, worktree and branch, pending approvals). Without it, an operator who declines has only raw events to resume from. [035/3#12, 035/2#9]
 
@@ -335,7 +340,7 @@ An equal tier beats a higher one because it is cheaper and the family was only a
 
 **ROUTE-65. An optimistic build continues without a card, carefully.** This is a task started with `/build --optimistic`; it is a flag on the task, not a permission mode, and `optimistic` is not a `/permissions` value. The save-point is still written, the switch is logged and shown, and the chat shows the path. [035/3#14, 035/8#2, 035/5#7]
 
-**ROUTE-66. While a task runs on a weaker model, its writes ask.** The permission mode's automatic approvals (worktree edits, pinned installs) are off for that task until it ends, whoever agreed to the switch. Red actions are never automatic in any mode. [035/3#14, 035/5#9, 035/8#2]
+**ROUTE-66. A weaker model keeps the operator's permission mode while the operator is present, and its work is marked.** The result carries the name of the model that made it. The approval mode the operator chose stays as it is, also after an accepted card (decided, not built: today the automatic approvals go off for every such task). When a task runs on a weaker model with nobody present, the mode's automatic approvals (worktree edits, pinned installs) are off for that task until it ends. Red actions are never automatic in any mode. [035/3#14, 035/5#9, 035/8#2, review:g4-d05]
 
 **ROUTE-67. With no eligible model, the task waits.** It becomes `blocked: no_model`, with reset times in the event, and resumes when a model returns. It neither fails nor runs on an ineligible model. A save-point is written from the log and the span's history only, since no model can write. [002/4.1#30, 002/4.1#35, 035/5#8]
 
@@ -355,7 +360,7 @@ Under `assignment = "discovered"`, Delphi finds out what models exist, places ea
 
 **ROUTE-70. A candidate is a pair plus what its access path reported.** That is its family, context window, effort levels, input types, cost class (metered, subscription or free local), vendor rank if given, whether it is local, when it was seen, and by what command. Discovery uses the sources `delphi capabilities` and `delphi endpoints test` already run, plus each provider's list endpoint. It calls no model. [056/2.1#2]
 
-Candidates are refreshed at `delphi setup`, `delphi doctor`, daemon start and on a timer. A model that disappears is marked `gone`, not deleted, and is never selected. A new one is `unclassified` until a rule places it. [056/2.1#3, 056/8#14]
+The list of available models is worked out afresh each time a model is chosen, so there is no refresh timer. A model that disappears is marked `gone`, not deleted, and is never selected. A new one is `unclassified` until a rule places it. [056/2.1#3, 056/8#14, review:g4-c47]
 
 **ROUTE-71. A ratified data file places models in classes.** The shipped file is `model_classes.toml`; a workspace override is `model-classes.toml`. A new vendor needs a row, not a release. Its tier-to-class rules (`top-tier`, `mid-tier`, `smallest-tier`) are the starting class: `frontier` is `deep`, `workhorse` is `steady`, `fast` is `quick`. Open weights on this machine are `local`. For comparison, `quick` and `local` rank 0, `steady` 1 and `deep` 2. [056/2.2#2, 056/10.1#3, 056/10#3, 056/10.9#11]
 
@@ -375,7 +380,7 @@ Candidates are refreshed at `delphi setup`, `delphi doctor`, daemon start and on
 
 ## Discovered assignment: choosing one
 
-**ROUTE-73. Each role has a floor and a preferred class.** The **floor** is the lowest class that can do the job; the **preferred** class is where the role starts. Task signals and the role's grade move the requirement between them, never below the floor. The policy is `[roles.<id>]` in the class-rules file (`floor`, `preferred`, `plan_making`, `plan_following`), so a workspace override can change it. A role not listed uses `[roles.default]`. [056/3.1#3, 056/10#3, 056/7#3, 035/3#17]
+**ROUTE-73. Each role has a floor and a preferred class.** The **floor** is the lowest class that can do the job; the **preferred** class is where the role starts. Task signals and the role's grade move the requirement between them, never below the floor. The policy is `[roles.<id>]` in the class-rules file (`floor`, `preferred`, `plan_making`, `plan_following`), so a workspace override can change it. The shipped role table sets the preferred class: `quick` for `investigator` and `scout`, and `steady` for a role not listed, which uses `[roles.default]`. [056/3.1#3, 056/10#3, 056/7#3, 035/3#17, review:g4-f03]
 
 **ROUTE-74. Every ready pool member that meets the floor and passes the hard requirements may serve.** They are ranked in this order: [056/3.1#4, 056/3.1#5, 056/10#3, 056/2.3#2]
 
@@ -396,8 +401,8 @@ A preferred-class model ranks above one at the floor only when the evidence ties
 **ROUTE-78. Planning gets the strongest model; following a plan gets the cheapest that passes.** Every later step copies a plan or a spec, so quality is bought there. [056/1#4]
 
 - **Plan-making roles** (`architect`, `strategist`, `red-team`, the Council, and the Orchestrator when it writes a plan) start in `deep`, preferably from more than one family. One family is accepted and labelled. [056/3.2#2]
-- Their effort is the highest the evidence supports for that kind of task, not the highest available, because vendors warn that more effort can make results worse. A ratified ceiling per kind applies, and the starting level is `high` (approved, not built: the engine does not yet choose a thinking budget per task). [056/3.2#2, 056/7#4, 056/10#3]
-- **Plan-following roles** (`builder` with a plan attached, `messenger`, mechanical `investigator` and `scout` work) start at the lowest class that has met the success bar for that kind of task, which is `steady` until evidence says `quick` will do. Without evidence they start at the preferred class and move down by the ratchet. [056/3.2#3]
+- Their effort is the highest the evidence supports for that kind of task, not the highest available, because vendors warn that more effort can make results worse. A ratified effort ceiling per kind of task is planned (approved, not built: no such setting exists). The starting level is `high` (approved, not built: the engine does not yet choose a thinking budget per task). [056/3.2#2, 056/7#4, 056/10#3, review:g4-f07]
+- **Plan-following roles** (`builder` with a plan attached, `messenger`, mechanical `investigator` and `scout` work) start at the lowest class that has met the success bar for that kind of task, which is `steady` until evidence says `quick` will do, except where the role table already prefers `quick` (ROUTE-73). Without evidence they start at the preferred class and move down by the ratchet. [056/3.2#3]
 
 **ROUTE-79. The ratchet tries a cheaper class after repeated success.** After `K` first-pass successes in a row at a class, with the gate passing and no retry, the next dispatch of that kind tries the class below. One failure puts it back and records a lesson. Two failures in a row on a class stop that class for that kind of task until the operator clears it. Whether a cheaper model passes a plan's gates is exactly what the ratchet measures, and the first runs pay for it. [056/3.2#4, 056/9#3]
 
@@ -409,15 +414,15 @@ A preferred-class model ranks above one at the floor only when the evidence ties
 
 **ROUTE-80. A failed gate raises one class or effort step, then changes family.** [056/3.2#5]
 
-**ROUTE-81. An unclassified model is tried on low-risk work, not refused.** With no evidence it may serve only a `plan_following` role, on a task with a plan and a deterministic gate, never a plan-making or Red-tier role. Its results then place it. The operator may also assign it a class or run calibration first. [056/2.2#3, 056/7#6, 056/10#3]
+**ROUTE-81. An unclassified model is tried on low-risk work, not refused.** With no evidence it is tried automatically only on building tasks that have a plan and a deterministic gate that tests the result, never in a plan-making or Red-tier role (decided, not built for the research roles: today the code allows a trial in any `plan_following` role). Its results then place it. Research is left out because no automatic test checks it, and records that people later trust should not come from an unproven model by accident. The price is that a research model gets no automatic rating until there is a checked test for one. The operator can still choose any model for research, assign a class, or run calibration first. [056/2.2#3, 056/7#6, 056/10#3, review:g4-d31]
 
-**ROUTE-82. The choice and its reason are recorded in the routing event** (`scaling_rationale`), naming the class and the evidence used. [056/3.1#6]
+**ROUTE-82. The choice and its reason are recorded in the routing event,** `model.assigned`, with the fields `class`, `floor` and `evidence`. [056/3.1#6, review:g4-f04]
 
 ## Quota and reserves
 
 Reading the meters is in "Quota meters and session spend". These rules say what routing does with them.
 
-**ROUTE-83. Quota is a live input under `discovered`.** It comes from the seat's meter and quota probe, not from a guess. A nearly exhausted seat drops in rank before it fails, so that work moves while the seat still has headroom. Today near-cap seats come from pool throttle state and an optional `local/seat-headroom.json`; a live meter feed is approved, not built. [056/3.3#2, 056/3.3#3, 056/10#3]
+**ROUTE-83. Quota is a live input under `discovered`.** A nearly spent seat drops in rank before it fails, so that work moves while the seat still has headroom. Automatic assignment treats a seat as nearly spent when the operator marked it so (the optional `local/seat-headroom.json`) or when it was recently throttled. Live usage meters also exist, and they can order seats when the `[quota] routing` setting allows it; see "Quota meters and session spend". [056/3.3#2, 056/3.3#3, 056/10#3, review:g4-f02]
 
 **ROUTE-84. Each role can have a reserve slice, so that planning cannot starve the validator.** `[routing.reserve] <role> = share`; the shares sum to at most 1 and are ratified settings. A call by another role cannot use the unspent part of a slice. Spend per role is the reserved amount, kept until released, so the count is conservative. [056/3.3#6, 056/7#7, 056/10#3]
 
@@ -425,20 +430,20 @@ Reading the meters is in "Quota meters and session spend". These rules say what 
 
 **ROUTE-85. A grade shifts what a role asks for.** It is a whole number from -2 to +2 per agent, optionally per task kind. Positive promotes, negative nerfs. It moves along the `(class, effort)` pairs the pool offers and cannot pass the pool's top or bottom, or the role's floor. [056/4#2, 056/10#4]
 
-- **Where it lives.** `[grades]` in the ratified configuration: `architect = 1` for a role, or `[grades.builder] default = 0, docs = -1` for kinds. A change is a Red-tier edit that shows a diff. The daemon reads only the ratified copy, so a live edit by anyone, an agent included, is a pending proposal. [056/4#3, 056/10#4]
-- **Commands.** `delphi agent promote <role> [--kind <task kind>]` and `delphi agent nerf <role>` edit the live `config.toml`, keep its comments and print the diff. They are refused inside an agent seat. `delphi agent grades` lists the effective grade, a pending one, and the evidence beside each. [056/4#4, 056/10#4]
-- **Record.** `agent.graded {role, kind, from, to, reason, state}` goes to `local/grades.jsonl`, because a grade belongs to the workspace and not to a mission. `state` is `proposed`. [056/4#5, 056/10#4]
+- **Where it lives.** `[grades]` in the ratified configuration: `architect = 1` for a role, or `[grades.builder] default = 0, docs = -1` for kinds. The daemon reads only the ratified copy, so an edit of the file by anyone, an agent included, has no effect until the operator ratifies it. [056/4#3, 056/10#4]
+- **Commands.** `delphi agent promote <role> [--kind <task kind>]` and `delphi agent nerf <role>` show the exact change and take one yes at a terminal. That yes writes it to `config.toml`, keeping the comments, and ratifies only this one setting. Any other waiting edit in the file stays waiting and is listed (decided, not built: today the change must be ratified in a second step). The operator sees the exact change, so one approval is enough. The commands are refused inside an agent seat. `delphi agent grades` lists the effective grade, a pending one, and the evidence beside each. [056/4#4, 056/10#4, review:g4-d08]
+- **Record.** `agent.graded {role, kind, from, to, reason, state}` goes to `local/grades.jsonl`, because a grade belongs to the workspace and not to a mission. `state` is `proposed` until the grade is ratified. [056/4#5, 056/10#4]
 - **Kinds.** A grade for a kind is stored and shown but not applied, because a dispatch carries no usable task kind yet (approved, not built). [056/10#4]
 - **Limits.** A grade never lets a role do more than its manifest allows, and never moves a plan-following role above `steady` unless the operator sets it explicitly. [056/4#7]
 - **Suggestions.** Delphi may suggest a grade and never applies one. Once a class has `evidence_enough` results, all first-pass suggests -1 (when a class below meets the floor), and fewer than half suggests +1. Suggestions appear as counts in `delphi agent grades`; the console shows the ratchet's moves, not the suggestions. [056/4#6, 056/10#6]
 
 ## Cost, and the cost cap
 
-**ROUTE-86. Price never sets a class or a tier.** A multiplier, price category or cost class is an input only to "accepted results per cost". Price does not track capability: models listed at 1x sit at or above models listed at 15x on two public composites (a second-hand reading), and a vendor can change a price without notice. A class rule that names any cost attribute fails to parse, with a sentence saying why. Whether a model runs on this machine is the separate `local` attribute, which is about where it runs. [056/10.3#2, 056/10.3#3, 056/10.11~Simpler-alternative-co#4]
+**ROUTE-86. Price never sets a class or a tier.** A multiplier, price category or cost class is an input only to "accepted results per cost" and to the cap and preference of ROUTE-88. Price does not track capability: models listed at 1x sit at or above models listed at 15x on two public composites (a second-hand reading), and a vendor can change a price without notice. A class rule that names any cost attribute fails to parse, with a sentence saying why. Whether a model runs on this machine is the separate `local` attribute, which is about where it runs. [056/10.3#2, 056/10.3#3, 056/10.11~Simpler-alternative-co#4]
 
-**ROUTE-87. The cost unit for ranking is tokens times the multiplier.** Tokens are input, cache read, cache write and output together. The multiplier is the carrier's, or 1 where it has none. The multiplier enters the ranking nowhere else. [056/10.3#4]
+**ROUTE-87. The cost unit for ranking is tokens times the multiplier.** Tokens are input, cache read, cache write and output together. The multiplier is the carrier's, or 1 where it has none. The multiplier enters the choice nowhere else, apart from the preference for standard-rate models (ROUTE-88). [056/10.3#4, review:g4-d06]
 
-**ROUTE-88. `[routing] max_cost_class` caps what may serve a role, under both assignments.** It takes one value for every role, or a table with a default: `{ default = "standard", architect = "premium" }`. [056/10.5#2, 056/10.5#3, 056/10.5#4, 056/10.1#3]
+**ROUTE-88. There is no cost cap unless the operator sets one.** `[routing] max_cost_class` caps what may serve a role, under both assignments. It takes one value for every role, or a table with a default: `{ default = "standard", architect = "premium" }`. [056/10.5#2, 056/10.5#3, 056/10.5#4, 056/10.1#3]
 
 | Cost class | Multiplier |
 | :-- | :-- |
@@ -447,7 +452,9 @@ Reading the meters is in "Quota meters and session spend". These rules say what 
 | `premium` | over 1x |
 
 - A cap admits its own class and those below it.
-- When the key is absent the cap is `standard`, so a model over 1x serves only when the operator has set `premium` for that role.
+- When the key is absent there is no cap: a model the operator chose works at once, and `delphi doctor` names the models over 1x (decided, not built: today an absent key caps at `standard`). The account and the model choice are already ratified, so a default cap would guard only cost. [review:g4-d06]
+- When Delphi picks the model itself, it prefers models at the standard rate or below and says so if it goes higher (decided, not built). [review:g4-d06]
+- A cap the operator sets always holds, unattended work included.
 - A carrier that labels no cost class (the Claude CLI on a subscription, `agy`, an API endpoint, a local model) counts as `standard`, and `delphi doctor` says which models it counted that way.
 - The check sits in `route::ineligible`, through which every span routes, Council and Panel seats included. The reason names the cap. [056/10.5#6]
 
@@ -459,9 +466,11 @@ Reading the meters is in "Quota meters and session spend". These rules say what 
 
 ## Councils with few families
 
-**ROUTE-92. A Council prefers different providers and families and never fails for lack of them.** An operator with one subscription is not penalised. With one provider, or when exhaustion leaves one model, the Council runs the same model in different seats, with the differences of prompt, seat and temperature the Council rules allow. Its record and verdict are labelled low-diversity ("Homogeneous (low diversity)"), and it is never refused for that. [056/3.4#2, 056/7#8, 056/10#3]
+**ROUTE-92. A Council prefers different providers and families and never fails for lack of them.** An operator with one subscription is not penalised. With one provider, or when exhaustion leaves one model, the Council runs the same model in different seats, which then differ by role and prompt only. Its record and verdict are labelled "Homogeneous (low diversity)", and it is never refused for that. [056/3.4#2, 056/7#8, 056/10#3, review:g4-c46, review:g4-f05]
 
 **ROUTE-93. With one provider, failover has nowhere to go.** The task waits, or degrades where the floor allows, and says so. A Council still runs. [056/3.4#3]
+
+**ROUTE-117. A small local model sits on a Council only as a last resort.** It takes a seat only when nothing else can fill that seat. Its answer is labelled, and it does not count towards having enough voices, because a Council record must not look better supported than it was (decided, not built). [review:g4-d28]
 
 ## The emergency model
 
@@ -483,15 +492,15 @@ Calibration measures a model on a small fixed set of review cases before it serv
 
 **ROUTE-100. `delphi models calibrate [<endpoint>/<model> | --all-at <cost class>]` follows these rules.** [056/5#2, 056/10.9#2]
 
-- **It runs on the operator's yes for that run, with the cost printed first.** Before any call it prints the calls it will make and their cost: tokens for every carrier, and premium requests for Copilot. No standing consent covers it. [056/10.9#3]
+- **The typed command is the operator's yes for that run, and the cost is printed first.** Before any call it prints the calls it will make and their cost: tokens for every carrier, and premium requests for Copilot. Then it runs, with no second question (decided, not built). When an agent starts it, it still asks the operator, so that spending started by an agent stays under the operator's control. No standing consent covers it. [056/10.9#3, review:g4-d07]
 - **Cheaper models go first.** The first run covers only cost classes `standard` and `low`. Dearer models run on a separate yes: on the catalog of 2026-11-20, the 14 models at 1x cost 140 premium requests in all, and the three above it would add 440. [056/10.9#4]
 - **Ten fixed cases.** They are seeded-defect review cases at `--difficulty medium --inline`, with fixed seeds that differ from the benchmark's. Each is sent as a bare call with no Delphi role, governance or skill text, so that the record measures the model and not a seat. [056/10.9#5]
-- **Low concurrency.** One call at a time; `--concurrency 2` is the most allowed. Calls take the same pool admission as any span and yield to a near-cap seat, so that production seats are never starved. [056/10.9#6]
+- **Low concurrency.** One call at a time by default. When the operator types a `--concurrency` above 2, Delphi prints it and runs (decided, not built); when an agent asks for more than 2, it is refused. Calls take the same pool admission as any span and yield to a near-cap seat, so that production seats are never starved. [056/10.9#6]
 - **12,000 tokens per call,** with replies capped at 2,000. Where a carrier offers no output cap, the reply is cut at a byte ceiling and recorded `capped`, which counts as a miss. [056/10.9#7]
 - **Re-runs are free.** Results are cached by carrier, CLI version, endpoint, model id, model version (or the served-model string), case id, the hash of the case's bytes, and scorer version. A cached call is not made and prints `cached`. A new model version makes new keys. [056/10.9#8]
 - **Results stay local.** `local/model-calibration/<endpoint>/<model>.json` holds, per case, caught, planted, false positives, unmatched, tokens, premium requests, capped and the key. A summary goes to `local/model-evidence.json` as evidence for the kind `review`. Nothing is committed or shipped in a bundle or a Xenia record. [056/10.9#9]
 
-**ROUTE-101. Calibration can propose a class move; only the operator makes it.** When a model's caught count differs from the median of its starting class by more than the noise band printed in the record (one standard error across the ten cases), `delphi models` proposes moving it one class. The operator accepts by adding a rule to `model-classes.toml`. Delphi never applies one, because a class sets the floors of plan-making roles. When every count is inside the band, the record says "no separation" and nothing is proposed. The band and the one-class limit are to be looked at again after the first run. [056/10.9#11, 056/10.11#12]
+**ROUTE-101. Calibration can propose a class move; only the operator makes it.** When a model's caught count differs from the median of its starting class by more than the noise band printed in the record (one standard error across the ten cases), `delphi models` proposes moving it one class. The operator accepts by adding a rule to `model-classes.toml`. Delphi never applies one, because a class sets the floors of plan-making roles. When every count is inside the band, the record says "no separation" and nothing is proposed. The band and the one-class limit are to be looked at again after the first run. [056/10.9#11, 056/10.11#12, review:g4-c45]
 
 **ROUTE-102. A family's tier pins are changed only by the operator, from calibration evidence.** Delphi never re-pins. Until there is evidence, the Gemini family keeps its neutral default of one model for all three tiers. [056/10.8#2]
 
@@ -501,7 +510,7 @@ Calibration measures a model on a small fixed set of review cases before it serv
 
 **ROUTE-104. Calibration and results are read by routing only.** They are never put in a seat's prompt, context, skill text, pointers or tool results, and never shown to a model, because a score that a seat can see becomes a target. `delphi models` and `delphi agent grades` may show them to the operator as counts (planted defects caught of planted, false positives), not as a percentage, rank or score. [056/10.4#2, 056/10.4#3, 056/10.9#10]
 
-**ROUTE-105. Calibration is not a scorecard for seats.** Scoring how accurate a seat is in live debate stays banned: there is no ground truth, and it invites tuning to the score. Calibration measures a model, on offline cases with a planted answer key kept outside the prompt, through a bare call with no role. Its result may be used in two places: the ranking among members that already meet the floor, and a class proposal the operator ratifies. The figures of `delphi train report` about training arms stay out of routing. The one other use is the benchmark's review cases (ROUTE-107). Benchmark seeds are fresh holdouts, written down before they are generated, so that maintainers cannot tune prompts to them. [056/10.4#3, 056/10.4#5, 056/10.4#6, 056/10.4#7, 056/10.4#8, 056/10.4#9, 056/10.4#10, 056/10.11#11]
+**ROUTE-105. Calibration is not a scorecard for seats.** Scoring how accurate a seat is in live debate stays banned: there is no ground truth, and it invites tuning to the score. Calibration measures a model, on offline cases with a planted answer key kept outside the prompt, through a bare call with no role. Its result may guide model choice in two places: the ranking among members that already meet the floor, and a class proposal of at most one step that the operator ratifies (ROUTE-101). [review:g4-c45] The figures of `delphi train report` about training arms stay out of routing. The one other use is the benchmark's review cases (ROUTE-107). Benchmark seeds are fresh holdouts, written down before they are generated, so that maintainers cannot tune prompts to them. [056/10.4#3, 056/10.4#5, 056/10.4#6, 056/10.4#7, 056/10.4#8, 056/10.4#9, 056/10.4#10, 056/10.11#11]
 
 **ROUTE-106. Public benchmark scores are never an input** to class, tier, eligibility, ranking or any default, and no fetcher is built. The licences of the main sources limit commercial use, internal use or redistribution. The data is untrusted text, about half of it reported by the labs themselves in one aggregator. And the numbers do not predict Delphi's tasks. For the same reasons no composite score sorts the models: scales do not compare, and it would be a hidden ranking over the operator. [056/10.7#2, 056/10.7#3, 056/10.7#4, 056/10.7#5, 056/10.11~Simpler-alternative-co#3, 056/10.11~Simpler-alternative-co#5]
 
@@ -553,21 +562,16 @@ The full contract for each CLI is in "The carrier contract and each CLI", and th
 
 **ROUTE-113. A `builder` or `investigator` can hand execution to an installed CLI** (`claude`, `gemini`, `codex`) in an isolated Git worktree, `.delphi/worktrees/<task-id>/`. The CLI is started in its headless JSONL mode: `claude -p ... --output-format stream-json`, `gemini -p ... --output-format stream-json`, or `codex app-server`. [002/5#3, 002/5#4]
 
-**ROUTE-114. A harness works outside parts of Delphi's control.** It compiles its own prompt, so the IPR and the frozen boot snapshot do not apply. It runs its own shell, so its tool use goes through the approval bridge, with span taint enforced there; the seat's own shell runs outside Delphi's sandbox. [002/5#2, 002/5#5]
+**ROUTE-114. A harness works outside parts of Delphi's control.** It compiles its own prompt, so the IPR and the frozen boot snapshot do not apply. It runs its own shell, so its tool use goes through the approval link or the proven gate, with span taint enforced there; the seat's own shell runs outside Delphi's sandbox. [002/5#2, 002/5#5]
 
-**ROUTE-115. Permission bridging differs by CLI.** The `claude` driver passes `--permission-prompt-tool stdio` and answers each `can_use_tool` request on the CLI's own stdin. There is no `mcp__delphi__request_approval` tool. `agy` has no permission bridge. `gemini` and `codex` need equivalent bridges of their own. [002/5#5, 002/5#2]
+**ROUTE-115. Permission bridging differs by CLI.** The `claude` driver passes `--permission-prompt-tool stdio` and answers each `can_use_tool` request on the CLI's own stdin. There is no `mcp__delphi__request_approval` tool. `agy` has no permission bridge, so it may write only behind a gate proven for the installed version. `gemini` and `codex` need equivalent bridges of their own. A CLI with neither an approval link nor a proven gate does not write; the Copilot case is in "The carrier contract and each CLI". [002/5#5, 002/5#2, review:g4-c01]
 
 **ROUTE-116. Harness output is turned into Delphi's own events.** The JSONL lines become `EventEnvelope` items (`agent.thinking.delta`, `agent.tool.start`, `agent.cost.update`), so that the narrator shows an external CLI exactly as it shows a native call. [002/5#6]
 
-## Open points
+## Open questions
 
-These are not settled:
-
-- a capability score per model, as a number, to judge "weaker" between two cloud models; today tier and context are all there is; [035/7#2]
-- whether a Council seat may be a reduced model, which would be a weak voice in a debate; [035/7#3]
-- whether `finish` should stop at the next approval card, when a task has a pending write, instead of finishing on a weaker model. [035/7#4]
-
-The cost cap's default when the key is absent (`standard`) and the use of seeded-defect results in routing stand unless the operator says otherwise. The alternatives are no cap when the key is absent, and keeping those results as diagnostics only. [056/10.11#9, 056/10.11#10, 056/10.11#11]
+- Should each model have a capability score, as a number, to judge "weaker" between two cloud models? Today tier and context are all there is. [035/7#2]
+- Where in the ranking of ROUTE-74 does the preference for standard-rate models (ROUTE-88) stand? [review:g4-d06]
 
 ## Acceptance checks
 
@@ -586,41 +590,44 @@ Driver tests run against recorded provider streams under `tests/fixtures/provide
 | Exhaustion in mid-span promotes at a turn boundary with no orphaned tool call, and uses no retry attempt [002/4.1#37, 002/4.1#43] | ROUTE-25, ROUTE-56 |
 | A read-only harness is never promoted into a role that writes [002/4.1#39] | ROUTE-41, ROUTE-42 |
 | Promotion never selects an endpoint outside `allowed_endpoints` [002/4.1#40] | ROUTE-41, ROUTE-46 |
-| With one family left, a Council runs `homogeneous` instead of blocking [002/4.1#41] | ROUTE-42, ROUTE-92 |
+| With one family left, a Council runs, labelled "Homogeneous (low diversity)", instead of blocking [002/4.1#41] | ROUTE-42, ROUTE-92 |
 | With no eligible model the task parks and resumes [002/4.1#42] | ROUTE-67 |
-| A similar substitute runs without a prompt; a weaker one raises `model.degraded_confirm` and does not run until confirmed; declining waits for the target [002/4.1#42, 035/6#6] | ROUTE-57, ROUTE-62, ROUTE-63 |
+| A similar substitute runs without a prompt; for a new or unattended task a weaker one raises `model.degraded_confirm` and does not run until confirmed; declining waits for the target [002/4.1#42, 035/6#6] | ROUTE-57, ROUTE-62, ROUTE-63 |
 | With the frontier model gone and only a local model left, the route is weaker, with `a reduced local model` among what is lost, even if the local model is mapped to `frontier` [035/6#2] | ROUTE-57 |
 | A workspace with only Gemini endpoints prefers Gemini for every role; `[access] primary` and `role_family` override [035/6#3] | ROUTE-31 |
 | `failover = ["local", "gemini"]` makes the local model the first stand-in; the default puts `local` last [035/6#4] | ROUTE-43 |
 | `ask` raises the card; `finish` runs a task in flight without one and a new task with one; `never` runs nothing weaker and parks [035/6#5] | ROUTE-60 |
+| With `on_weaker` not set: a task under way with the operator present continues with a notice and no card, keeps the chosen permission mode, and its result names the model; a new task and an unattended one raise the card [review:g4-d05] | ROUTE-60, ROUTE-66 |
 | `observe.state` lists the models out with reset times and the roles on stand-ins; the dashboard shows both [035/6#7] | ROUTE-68 |
 | An unratified local edit of the `[access]` failover keys is only a pending proposal [035/6#8] | ROUTE-60 |
 | After a billing error no model on that endpoint is a candidate, and no card offers one [035/6#9] | ROUTE-54 |
-| An equal-tier peer takes over with no card; without one, the route steps down within the lineage with the card, then to another lineage; at one tier the own lineage wins [035/6#10] | ROUTE-58 |
+| An equal-tier peer takes over with no card; without one, the route steps down within the lineage, with the card where ROUTE-60 asks for it, then to another lineage; at one tier the own lineage wins [035/6#10] | ROUTE-58 |
 | A Claude model served through the Gemini subscription with `lineage = "claude"` counts as the same lineage [035/6#11] | ROUTE-59 |
+| With no `lineage` key, a known model served through another maker's subscription gets its own maker from the shipped table; the operator's key overrides it [review:g4-c44] | ROUTE-59 |
 | `checkpoint.saved` comes before `approval.requested`; the file holds the task, reason, last turns, session and resume pointers; the card names it [035/6#12] | ROUTE-61, ROUTE-62 |
 | If the weaker model fails to write, the save-point still exists; for a tainted task it holds no text written by a model [035/6#13] | ROUTE-61 |
-| With `never` the save-point is still written; in an optimistic build no card is raised, the task continues, and its writes ask until it ends [035/6#22] | ROUTE-61, ROUTE-65, ROUTE-66 |
+| With `never` the save-point is still written; in an optimistic build no card is raised, the task continues, and with nobody present its writes ask until it ends [035/6#22] | ROUTE-61, ROUTE-65, ROUTE-66 |
 | No shipped manifest starts on `frontier`, and the lint refuses it for a built-in role [035/6#14] | ROUTE-27 |
 | `dispatch_agent` with a higher `tier` and no `tier_reason` is refused; with one, the child runs on that tier and its span start records the request [035/6#15] | ROUTE-33 |
-| `dispatch_agent` and a Council refuse a tier below the default; `--tier` seats everyone at that tier [035/6#20] | ROUTE-34, ROUTE-35 |
+| `dispatch_agent`, and a Council that an agent starts, refuse a tier below the default; a Council the operator types with a lower `--tier` prints what it will use and runs; `--tier` seats everyone at that tier [035/6#20, review:g4-d07] | ROUTE-34, ROUTE-35 |
 | After a failover, usage events carry the tier that served, and the pane marks it above or below the default [035/6#16] | ROUTE-68 |
 | A prompt with a true quote changes a role's default or the budget; the reply states exactly what changed, once; the next task starts on the new tier [035/6#17] | ROUTE-36 |
 | With no quote, a false quote, untrusted content read, or a dispatched span, nothing changes and a suggestion is recorded; `permissions`, access keys and the like are refused with the list of what can be set [035/6#18] | ROUTE-36, ROUTE-38 |
 | Three raises of one role to one tier make one suggestion; accepting applies it, dismissing is final [035/6#19] | ROUTE-39 |
 | With a provider throttled, `sprint` serves from another at the same tier and `frugal` from a subscription or local one first; neither lowers a tier or raises a card; the pace is gone after a restart [035/6#21] | ROUTE-45 |
 | A lint finds no model name in source or in a spec outside `context/` [056/8#2] | ROUTE-2 |
-| Three seats with invented model ids are classified by the rule table alone; an id it does not place stays `unclassified` and gets only low-risk trials [056/8#3] | ROUTE-71, ROUTE-81 |
+| Three seats with invented model ids are classified by the rule table alone; an id it does not place stays `unclassified`, is tried only on building tasks with a tested result, and never automatically on research [056/8#3, review:g4-d31] | ROUTE-71, ROUTE-81 |
 | Of two members meeting a floor, the better accepted-results-per-cost wins whatever its provider; a near-cap seat ranks lower; at the cap the reason is recorded; with only a lower class left the task waits and says so [056/8#4] | ROUTE-74, ROUTE-76 |
 | Another role cannot consume a role's reserve slice [056/8#5] | ROUTE-84 |
 | A one-family, one-provider or one-model Council runs and is labelled low-diversity; with two families available it uses both [056/8#6] | ROUTE-92 |
+| A small local model gets a Council seat only when nothing else can fill it; its answer is labelled and is not counted towards having enough voices [review:g4-d28] | ROUTE-117 |
 | The emergency model is never in the eligible set; it runs only when all ratified seats are out, only for its three kinds of task, and cannot approve, ratify or leave the sandbox [056/8#7] | ROUTE-94, ROUTE-95, ROUTE-96 |
 | Its record has every checklist field and the label; recovery re-verifies before the label goes and dispatch resumes [056/8#8] | ROUTE-97, ROUTE-98 |
 | `doctor` and `capabilities` show the emergency line in both states [056/8#9] | ROUTE-99 |
 | With one eligible model, `static` and `discovered` give the same choice [056/8#10] | ROUTE-5, ROUTE-74 |
-| A plan-making role gets `deep` and two families when both exist, and one family marked `homogeneous_retry` when not [056/8#11] | ROUTE-47, ROUTE-78 |
+| A plan-making role gets `deep` and two families when both exist, and one family, labelled, when not [056/8#11] | ROUTE-78 |
 | The ratchet steps down after `K` successes, up after one failure, and stops after two in a row; with a grade of -1 it is bounded at the pool's lowest class [056/8#12] | ROUTE-79, ROUTE-85 |
-| `promote` writes a diff and does nothing until ratified; an agent cannot write `[grades]` [056/8#13] | ROUTE-85 |
+| `promote` shows the exact change and does nothing without the yes; the yes ratifies that one setting, and another waiting edit stays waiting and is listed; an agent cannot run it, and its edit of `[grades]` has no effect [056/8#13, review:g4-d08] | ROUTE-85 |
 | A model that leaves a seat's list is `gone` and never selected; a dispatch with nothing eligible escalates [056/8#14] | ROUTE-67, ROUTE-70 |
 | With a 600k-token budget, a recall record at 0.8 makes a model `wide` and no record does not; a served-model mismatch gives family `unknown` and class `unclassified` [056/10.10#10] | ROUTE-72 |
 | A class rule naming a cost class, multiplier or price fails to parse; changing only cost attributes changes no class [056/10.10#11] | ROUTE-86 |
@@ -629,11 +636,11 @@ Driver tests run against recorded provider streams under `tests/fixtures/provide
 | Cap `standard`, one `premium` and one `standard` member meet the floor: the `standard` one serves, the event lists the other with `outcome = "served"`, under both assignments [056/10.5#10] | ROUTE-88, ROUTE-91 |
 | Cap `standard`, only a `premium` member meets the floor: `NoModel`, the task waits, the card names floor and cap, `outcome = "waiting"`; the lower member never serves [056/10.5#11] | ROUTE-90, ROUTE-91 |
 | A live edit of the cap changes no route until `/ratify`; an edit from an agent seat is refused [056/10.5#12, 056/10.5#13] | ROUTE-89 |
-| An absent key behaves as `standard`, and an existing lock without it verifies unchanged [056/10.5#14] | ROUTE-88, ROUTE-89 |
+| With the key absent, a `premium` model the operator chose serves at once and `doctor` names it; when Delphi picks, a standard-rate member is preferred and a dearer choice is said; an existing lock without the key verifies unchanged [056/10.5#14, review:g4-d06] | ROUTE-88, ROUTE-89 |
 | A carrier with no cost label counts as `standard`, and `doctor` says so [056/10.5#15] | ROUTE-88 |
 | Bad cap values (`"cheap"`, a number, a role table with no `default` and an unknown role) fail the configuration check with a sentence [056/10.5#16] | ROUTE-88 |
 | `architect = "premium"` admits a premium model for the architect only [056/10.5#17] | ROUTE-88 |
-| Calibration prints its cost before any call and runs nothing without the yes; a cached key makes no call; concurrency above 2 is refused; no role's prompt changes when calibration files exist [056/10.10#14, 056/10.11#6] | ROUTE-100, ROUTE-104 |
+| Calibration prints its cost before any call; typed by the operator it then runs, at any concurrency; started by an agent it runs nothing without the operator's yes and refuses a concurrency above 2; a cached key makes no call; no role's prompt changes when calibration files exist [056/10.10#14, 056/10.11#6] | ROUTE-100, ROUTE-104 |
 | A benchmark whose arms differ in anything but the assignment is refused; a run stopped at its cap is not passed; the report prints the five criteria, verdict and contrast [056/10.10#15, 056/10.11#7] | ROUTE-108, ROUTE-109, ROUTE-110, ROUTE-111 |
 
 Calibration and the benchmark are not verified live until the operator runs them. [056/10.11#8]

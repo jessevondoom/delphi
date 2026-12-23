@@ -16,8 +16,8 @@ This chapter covers the work Delphi does when no operator is sitting at a termin
 
 - **Headless runs.** `delphi run "<task>"` does one task for a script, a CI job or the benchmark runner, and ends with a summary and an exit code.
 - **Timers.** A timer is a wake that the daemon keeps for a role, so that "I'll check back in 20 minutes" really happens.
-- **Ambient watch.** A watch runs a small deterministic script on an interval and wakes a role only when something has changed.
-- **Rewind.** The operator can take a task's history and its files back to an earlier point together.
+- **Ambient watch** (planned, not built). A watch runs a small deterministic script on an interval and wakes a role only when something has changed.
+- **Rewind** (planned, not built). The operator can take a task's history and its files back to an earlier point together.
 - **Operator-authorized tests.** The operator can approve one exact sandboxed command in advance, for one headless run.
 
 A few words are used throughout. The *daemon* is Delphi's background process. A *card* is a request for approval; its tier is Green, Amber or Red ("Approval tiers, cards and answers"). A *span* is one agent's stretch of work inside a task. *Taint* is the lowest trust of anything the span has read, and `L0` (`external_untrusted`) is the lowest tier ("Taint, provenance and launching a turn"). *Step-up* is the operator's second factor, a current authenticator code.
@@ -43,12 +43,12 @@ The common thread is that work without an operator gains no authority. A headles
 | Situation | What `delphi run` does |
 | :-- | :-- |
 | No daemon is running for the workspace | Starts its own, receives the token over the spawn pipe, and stops the daemon when the run ends. `--keep-daemon` leaves it running. |
-| A daemon is running and this process has no terminal | Stops with exit 4 and says how to proceed: `delphi daemon stop`, or use another workspace or `--home`. |
+| A daemon is running and this process has no terminal | With a limited pass (UNAT-6), starts the task in the running workspace (decided, not built). Without one, stops with exit 4 and says how to proceed: `delphi daemon stop`, or use another workspace or `--home`. |
 | A daemon is running and this process has a terminal | Attaches, as the console does. |
 
 An authorized run is stricter (UNAT-93).
 
-**UNAT-6.** A scoped "runner" token, which an operator would mint so that a script can share a running daemon, is not part of Delphi. It is a possible later addition, beside the relay scope. [016/2#6]
+**UNAT-6.** A limited pass lets a script share a running daemon. (decided, not built) The operator creates it once. A script that holds it can start a task in the running workspace and read that task's result. It can never answer a card, change trust or see other sessions, so who may answer cards stays guarded. The pass is listed and easy to revoke, because it is one more thing to protect. Until it exists, the refusal in UNAT-5 and its message stay. [016/2#6, review:g1-d25]
 
 ### How cards are answered
 
@@ -61,13 +61,13 @@ An authorized run is stricter (UNAT-93).
 | `relay` (alias `park`) | The run answers nothing. The cards wait for a person, through `delphi relay` or an attached console, and the run waits with them, bounded by `--timeout`. A line on stderr says what it is waiting for. The run still denies the merge card. |
 | `authorization:<id>` with `--auth-run <run>` | Only a matching Red `run_command` is approved. Every other card is denied. |
 
-**UNAT-8.** A policy never allows a Red card, whatever the file says. A policy file is an Amber allowlist by design: it refuses to load if it names any other tier, so that a file an agent could edit can never approve a Red action. [016/3#9, 016/3#10, 092/4#2]
+**UNAT-8.** A policy never allows a Red card, whatever the file says. A policy file is an Amber allowlist by design: it refuses to load if it names any other tier, so that a file an agent could edit can never approve a Red action. So under `deny` and `policy` a Red card is always denied. Under `relay` a Red card that is not a merge is left for the operator (UNAT-11). [016/3#9, 016/3#10, 092/4#2, review:g1-f02]
 
 **UNAT-9.** Merge tools are never allowed. A card whose tool is `merge` or `pull_request` is denied even if it claims to be Amber. A policy file that names either tool does not load. [016/3#10]
 
 **UNAT-10.** Stopping at the merge card is the design. When a build reaches it, the run records the branch, commit and gate report from the card, denies the card, and reports `ready_to_merge`. The branch and worktree are kept, as for any declined merge, and the operator merges later. [016/3#11]
 
-**UNAT-11.** With `--on-card relay`, a Red card that is not a merge card is left for the operator. The operator can deny it by reply and, if step-up is set up, approve it with an authenticator code. A merge or pull-request card is approved only at the console, whatever the code. How each left card ended (approved, denied or timed out, and by whom) is filled into the summary from the log. Relay replies are in "Approval tiers, cards and answers". [016/3#12, 016/3#6]
+**UNAT-11.** With `--on-card relay`, a Red card that is not a merge card is left for the operator. The operator can deny it by reply and, if step-up is set up, approve it with an authenticator code. A merge or pull-request card is answered in the app or at a terminal on this machine, whatever the code. How each left card ended (approved, denied or timed out, and by whom) is filled into the summary from the log. Relay replies are in "Approval tiers, cards and answers". [016/3#12, 016/3#6]
 
 **UNAT-12.** A timeout or a missing answer is never an approval. [016/3#9]
 
@@ -105,9 +105,11 @@ An authorized run is stricter (UNAT-93).
 | Flag | Effect |
 | :-- | :-- |
 | `--permissions <mode>` | Sets the daemon's permission mode for the run and restores the previous mode afterwards. |
-| `--budget <usd>` | Sets the mission ceiling. |
+| `--budget <limit>` | Sets the mission ceiling, as a token count or a share of the operator's plan (UNAT-130). |
 | `--timeout <dur>` | Cancels the task after the given time and exits 4. |
 | `--mission <id>` | Continues an existing mission. |
+
+**UNAT-130.** The limit on a run is counted in tokens or as a share of the plan. (decided, not built) On a subscription a dollar figure does not measure what is used up, so dollars are kept only for paid API access. If the plan share cannot be read, the run says so and uses tokens. Until this is built, `--budget` accepts only a dollar amount. [review:g1-d21]
 
 ## Timers
 
@@ -202,6 +204,8 @@ A span is written `90s`, `20m`, `2h` or `1d`.
 
 ## Ambient watch (not built)
 
+This is a plan. Its questions in "Open questions" are answered before any build, because a watch would run a script while the operator is away. [review:g1-d19]
+
 **UNAT-39.** A watch is a lightweight deterministic script that the daemon runs on an interval at zero model tokens. It wakes the `orchestrator` or the `messenger` only when the script finds an anomaly, a CI failure or a new pull-request comment. A model is not used for the polling itself, because waking one every few minutes would burn hundreds of thousands of tokens a day on checks that find nothing. (not built) [008/1#3, 008/1.1#2, 008/1.1#3, 008/2#2, 017/1.1#4]
 
 **UNAT-40.** Watches are defined in `.delphi/watches.yaml`, under `watches:`. Each entry has these fields: (not built) [008/2#2, 008/2#3]
@@ -230,34 +234,36 @@ A span is written `90s`, `20m`, `2h` or `1d`.
 
 **UNAT-44.** Consecutive script failures back off exponentially, capped at 1 hour, and show a warning in the console. (not built) [008/2.1#4]
 
-**UNAT-45.** An unattended wake is read-only. Watch payloads such as pull-request comments and CI logs are `external_untrusted`, so the woken span starts at `L0`: no worktree writes, no code execution, no outbound calls. Its only output is a proposal queued in the console, for example "dispatch the builder to fix test X", which the operator approves. The reason is that a pull-request comment must never cause code to run on the operator's machine on its own. (not built) [008/2.1#5]
+**UNAT-45.** An agent woken by a watch is read-only, because nobody is watching it. This is the watch feature's own rule; other tasks that read untrusted text follow "Taint, provenance and launching a turn". Watch payloads such as pull-request comments and CI logs are `external_untrusted`, so the woken span starts at `L0`: no worktree writes, no code execution, no outbound calls. Its only output is a proposal queued in the console, for example "dispatch the builder to fix test X", which the operator approves. The reason is that a pull-request comment must never cause code to run on the operator's machine on its own. (not built) [008/2.1#5, review:g1-c14]
 
 **UNAT-46.** Each watch has `max_wakes_per_day`, 10 by default. Beyond it, events are queued without waking. (not built) [008/2.1#6]
 
 **UNAT-47.** The watch engine should keep its schedule in the timer store, so that there is one place to see everything the daemon will do later. (not built) [017/1.1#4]
 
-## Rewind
+## Rewind (not built)
 
-**UNAT-48.** `/rewind <seq>` takes a task's history and its files back to the same point with one command. To make that possible, the daemon takes a checkpoint each time the `builder` completes a tool step or a test cycle in `.delphi/worktrees/<task-id>/`: [008/1#4, 008/3#2]
+This is a plan. None of UNAT-48 to UNAT-53 is built, and its questions in "Open questions" are answered before any build. [review:g1-d19, review:g1-f21]
+
+**UNAT-48.** `/rewind <seq>` takes a task's history and its files back to the same point with one command. To make that possible, the daemon takes a checkpoint each time the `builder` completes a tool step or a test cycle in `.delphi/worktrees/<task-id>/`: (not built) [008/1#4, 008/3#2]
 
 1. It runs `git add -A` into a private index file (`GIT_INDEX_FILE=.delphi/checkpoints/<task-id>.index`), which leaves the worktree's real index untouched. This step is needed because `git write-tree` alone captures only the index and not the working directory.
 2. It runs `git write-tree` against that private index.
 3. It anchors the tree under `refs/delphi/checkpoints/<task-id>/<seq>`, so that `git gc` cannot prune it.
 
-**UNAT-49.** The checkpoint is recorded in `missions/<id>/events.jsonl` as a `worktree.checkpoint` event with `seq`, `agent`, and a payload of `worktree_id` and `git_tree_sha`. [008/3#2, 008/3#3]
+**UNAT-49.** The checkpoint is recorded in `missions/<id>/events.jsonl` as a `worktree.checkpoint` event with `seq`, `agent`, and a payload of `worktree_id` and `git_tree_sha`. (not built) [008/3#2, 008/3#3]
 
-**UNAT-50.** A rewind forks the history and never truncates it. The daemon appends `session.rewind {to_seq, new_branch_id}`. Later turns build on the history up to `to_seq` under the new branch ID, and the abandoned branch stays auditable. [008/3#4]
+**UNAT-50.** A rewind forks the history and never truncates it. The daemon appends `session.rewind {to_seq, new_branch_id}`. Later turns build on the history up to `to_seq` under the new branch ID, and the abandoned branch stays auditable. (not built) [008/3#4]
 
-**UNAT-51.** A rewind restores the worktree exactly. [008/3#5]
+**UNAT-51.** A rewind restores the worktree exactly. (not built) [008/3#5]
 
 - `git read-tree --reset -u <git_tree_sha>` updates the real index and the tracked files, and removes tracked files that the checkpoint does not have.
-- Untracked, non-ignored files created after the checkpoint are then deleted. The checkpoint captured every non-ignored file, so anything untracked now is newer.
+- Untracked, non-ignored files created after the checkpoint are then deleted. The checkpoint captured every non-ignored file, so anything untracked now is newer. Deleting unsaved work asks first (UNAT-52).
 - Gitignored build outputs are left alone and listed in the rewind report.
 - The restored index matches the checkpoint tree. Any staging the `builder` had at that moment is not preserved, because the `builder` commits through `delphi-core` and does not rely on staging.
 
-**UNAT-52.** A rewind across a side effect is blocked. If a Red-tier event (an outbound `gh` action, a webhook, a host-level command) or a dependency install happened after the target `seq`, the operator is shown the list, because those effects cannot be undone. The operator can override with a Red approval that acknowledges that the effects stay in place. [008/3#6]
+**UNAT-52.** A rewind across a side effect goes ahead and lists what stays in place, such as a sent message or an open pull request. The list covers each Red-tier event (an outbound `gh` action, a webhook, a host-level command) and each dependency install after the target `seq`. An approval would prevent nothing, because the action already happened. If the rewind itself would delete unsaved work, that part still asks. (not built) [008/3#6, review:g1-d20]
 
-**UNAT-53.** Checkpoint refs are pruned when the task's worktree is pruned at mission close. [008/3#7]
+**UNAT-53.** Checkpoint refs are pruned when the task's worktree is pruned at mission close. (not built) [008/3#7]
 
 ## Operator-authorized tests
 
@@ -302,7 +308,7 @@ A span is written `90s`, `20m`, `2h` or `1d`.
 | Identical requests | De-duplicated by the hash of their `manifest` |
 | A pending request | Expires after 7 days |
 
-The limits are counted from a ledger of all requests in the workspace, not from one mission's log, because a host chooses its own session id.
+The limits are separate, and a request must be within each of them: 3 waiting per run, 5 per mission, one new request per 5 minutes per run, and the workspace-wide limits. [review:g1-f22] They are counted from a ledger of all requests in the workspace, not from one mission's log, because a host chooses its own session id.
 
 **UNAT-66.** Commands are ASCII only. Free text is cut to a fixed length and stripped of control and escape characters, both when it is staged and when it is displayed, so that a request cannot overwrite a line on the operator's terminal and hide its true scope. [092/3#3, 092/5#26]
 
@@ -324,15 +330,16 @@ The limits are counted from a ledger of all requests in the workspace, not from 
 
 **UNAT-71.** Approving writes a new record that stores the request's id and hash. A changed request is a new request, so an agent cannot edit one after it was approved. [092/3#4, 092/5#25]
 
-**UNAT-72.** How the operator enters each entry's literal argv depends on the request. A prefilled copy is never accepted where an entry must be retyped or confirmed. [092/3#4, 092/5#23]
+**UNAT-72.** How the operator enters each entry's literal argv depends on the request. A prefilled copy is never accepted where an entry must be retyped or confirmed. [092/3#4, 092/5#23, review:g1-f23]
 
 | Entry | What the operator does |
 | :-- | :-- |
 | It holds a symbolic path token (UNAT-82), whoever asked and whatever the taint | Retypes it. The symbolic text typed is the text that will be matched. |
 | It comes from a host request | Retypes it. Nothing is offered to copy. |
 | It comes from a span with taint below `internal_empirical` (`federated_verified` or `internal_generated`) | Retypes or confirms it. |
+| It holds no symbolic path token, and it comes from a span at `internal_empirical` or higher or the record is made without a request | Enters only the authenticator code. |
 
-**UNAT-73.** When an entry holds symbolic path tokens, the operator is also shown, after the manifest: (built; this wording is recorded as not ratified) [092/3#4, 092/3#5, 092/6#16]
+**UNAT-73.** When an entry holds symbolic path tokens, the operator is also shown, after the manifest: [092/3#4, 092/3#5, 092/6#16, review:g1-c11]
 
 - a fixed table of each token and what it will stand for in a run;
 - the size and blake3 hash of each pinned `@snapshot/<rel>` file, taken from a dry snapshot of the project the command is run in;
@@ -340,7 +347,7 @@ The limits are counted from a ledger of all requests in the workspace, not from 
 
 `--show` also prints a pinned file's content as data: at most 64 KiB, saying when it was cut, with control characters stripped.
 
-**UNAT-74.** A pinned file that is untracked, modified, a symlink or missing is refused before anything is asked. If a file's hash, or the tree hash, differs between what was shown and the write, the write is refused. Pinning the tree without a project is refused. (built; this wording is recorded as not ratified) [092/3#4, 092/3#5, 092/6#16]
+**UNAT-74.** A pinned file that is untracked, modified, a symlink or missing is refused before anything is asked. If a file's hash, or the tree hash, differs between what was shown and the write, the write is refused. Pinning the tree without a project is refused. [092/3#4, 092/3#5, 092/6#16, review:g1-c11]
 
 ### The record and its store
 
@@ -358,7 +365,7 @@ The limits are counted from a ledger of all requests in the workspace, not from 
 | `purpose` | The operator's words, shown at every use |
 | `intent` | What the test is for |
 | manifest | The exact actions. For each: the tool, the canonical argument vector, the interpreter's absolute canonical path and hash, and `files`, which gives the path and hash of every script or file the command reads and executes. The environment is fixed and scrubbed and the working directory is fixed. |
-| `runner_provenance` | Where the runner and each executed file come from: the read-only project snapshot, or a daemon-installed read-only location. Either must exist and be hashed at authorization time. |
+| `runner_provenance` | Where the runner and each executed file come from. The script always comes from the read-only project snapshot, as `@snapshot/<path>`. Each file must exist and be hashed at authorization time. |
 | `scratch_mode` | `noexec`. If it cannot be had, the run is refused. No weaker mode is admitted. |
 | `home`, `machine` | The home and machine it is bound to |
 | `run` | Required. The run id, chosen by the operator with `--run <id>`. The launch must pass the same id. |
@@ -369,7 +376,7 @@ The limits are counted from a ledger of all requests in the workspace, not from 
 
 **UNAT-80.** One record covers one run. A study needs one record per run, or a launcher that mints them from one operator act (UNAT-121). The run, home and machine bindings, the expiry and the use count together stop a record from being replayed. [092/9#8, 092/5#17]
 
-**UNAT-81.** An entry's command is exactly `/bin/bash <script> [fixed arguments]`, with the script pinned in `files`. [092/3#3, 092/3#5, 092/6#12, 092/6#13, 092/5#5, 092/5#8, 092/5#9]
+**UNAT-81.** An entry's command is exactly `/bin/bash <script> [fixed arguments]`, with the script pinned in `files`. The script is always `@snapshot/<path>`. [092/3#3, 092/3#5, 092/6#12, 092/6#13, 092/5#5, 092/5#8, 092/5#9, review:g1-f03]
 
 - `-c`, `-s`, `-i`, `--rcfile`, `--init-file` and the other bash options are refused anywhere in the vector. There is no script on stdin.
 - There are no globs, no shell string, no wrapper such as `sh -c`, no chaining and no substitution, because a pattern would widen the scope.
@@ -379,7 +386,7 @@ The limits are counted from a ledger of all requests in the workspace, not from 
 
 ### Symbolic paths
 
-**UNAT-82.** A run's snapshot, scratch directory and canary are made at launch, after the operator has authorized. So an entry names them with *tokens*, and the record carries `token_scheme: 1`. The tokens are a closed set: (built; this wording is recorded as not ratified) [092/3#5, 092/6#16]
+**UNAT-82.** A run's snapshot, scratch directory and canary are made at launch, after the operator has authorized. So an entry names them with *tokens*, and the record carries `token_scheme: 1`. The tokens are a closed set: [092/3#5, 092/6#16, review:g1-c11]
 
 | Token | Stands for |
 | :-- | :-- |
@@ -391,13 +398,13 @@ The limits are counted from a ledger of all requests in the workspace, not from 
 
 A record without a scheme is scheme 0 and has no tokens.
 
-**UNAT-83.** A token is a whole argument or nothing. `authorize` refuses an unknown `@name`, a token inside other text (`x@snapshot`, `--f=@scratch`), a different spelling (`@Snapshot`, a trailing space), and a token in `argv[0]`. `<rel>` has no empty, `.` or `..` component, uses only `[A-Za-z0-9._+-]`, and has at most 128 characters in a component. (built; this wording is recorded as not ratified) [092/3#5]
+**UNAT-83.** A token is a whole argument or nothing. `authorize` refuses an unknown `@name`, a token inside other text (`x@snapshot`, `--f=@scratch`), a different spelling (`@Snapshot`, a trailing space), and a token in `argv[0]`. `<rel>` has no empty, `.` or `..` component, uses only `[A-Za-z0-9._+-]`, and has at most 128 characters in a component. [092/3#5, review:g1-c11]
 
-**UNAT-84.** The record's `snapshot: {source: "tracked_files", tree_blake3}` pins the snapshot's tree hash by default, and a run whose snapshot differs is refused. This makes a record go stale on any commit, by design. The operator may opt out with `--no-pin-tree`; then only the pinned files are checked, and every `@snapshot/<rel>` argument must itself be a pinned file. (built; this wording is recorded as not ratified) [092/3#5, 092/6#16, 092/10#3]
+**UNAT-84.** The record's `snapshot: {source: "tracked_files", tree_blake3}` pins the snapshot's tree hash by default, and a run whose snapshot differs is refused. This makes a record go stale on any commit, by design. The operator may opt out with `--no-pin-tree`; then only the pinned files are checked, and every `@snapshot/<rel>` argument must itself be a pinned file. [092/3#5, 092/6#16, 092/10#3, review:g1-c11]
 
-**UNAT-85.** The manifest hash covers the symbolic text, the scheme number, every pinned file's path and hash, and the snapshot pin or its absence. None of them can change without the operator seeing it. (built; this wording is recorded as not ratified) [092/3#5]
+**UNAT-85.** The manifest hash covers the symbolic text, the scheme number, every pinned file's path and hash, and the snapshot pin or its absence. None of them can change without the operator seeing it. [092/3#5, review:g1-c11]
 
-**UNAT-86.** The daemon resolves a token by looking it up in the snapshot's table of tracked regular files. It never follows a symlink and never walks the disk by name. A token by itself grants nothing and resolves nothing. A fixed mount point, relative paths only, regex matching, environment substitution and two-phase signing of resolved paths were rejected on purpose. (built; this wording is recorded as not ratified) [092/3#5, 092/2#8]
+**UNAT-86.** The daemon resolves a token by looking it up in the snapshot's table of tracked regular files. It never follows a symlink and never walks the disk by name. A token by itself grants nothing and resolves nothing. A fixed mount point, relative paths only, regex matching, environment substitution and two-phase signing of resolved paths were rejected on purpose. [092/3#5, 092/2#8, review:g1-c11]
 
 ### Launching an authorized run
 
@@ -412,13 +419,15 @@ A record without a scheme is scheme 0 and has no tokens.
 - the project is a disposable snapshot that persists nothing into any interactive run;
 - the snapshot matches the record's tree pin, and every pinned file has its pinned hash. This is checked before anything is written, and a mismatch names which one failed.
 
-**UNAT-89.** The launch needs a fresh authenticator code. The launcher asks for it before it makes the home, the snapshot, the launch event or the daemon. [092/3#6, 092/10#3]
+**UNAT-89.** The launch needs a fresh authenticator code, because only the operator may start a Red action that runs unattended. The launcher asks for it before it makes the home, the snapshot, the launch event or the daemon. UNAT-129 lets one code cover authorizing and starting together. [092/3#6, 092/10#3, review:g1-d24]
 
 - The code is read from the controlling terminal (`/dev/tty`), never from stdin, an argument or the environment, with echo off.
 - It is verified with the same second factor as `delphi test authorize`: `[relay] step_up = "totp"` with a `totp_credential` in the ratified configuration.
 - With no second factor configured the launch refuses, and never falls back. An unreadable clock also refuses.
 - A wrong, missing or spent code costs no use and starts nothing.
 - The launcher then writes `authorization.launch.step_up`, with no code and no secret in it, to the operator's audit chain.
+
+**UNAT-129.** The operator can authorize and start a run in one go with a single code. (decided, not built) One code covers both acts when they happen together. Until this is built, each act needs its own code. [review:g1-d24]
 
 **UNAT-90.** A code is accepted once and wrong guesses are rationed, with state shared between the launcher, the daemon and `authorize`. That state is armed by three records: the state file, its marker and an anchor in `operator/`. Deleting any one or two of them fails closed (locked, then re-armed). A long-lived daemon keeps the failures it has already counted, which can only make it stricter. [092/3#6, 092/6#9]
 
@@ -429,7 +438,7 @@ A record without a scheme is scheme 0 and has no tokens.
 - its parent is init (a detached launch);
 - the environment carries a seat marker or `DELPHI_AUTHORIZED_RUN`.
 
-These are best-effort lines behind the code. None proves a human, and a detached child with its own terminal and a scrubbed environment passes all of them and is stopped by the code alone.
+These are best-effort lines behind the code. None proves a human, and a detached child with its own terminal and a scrubbed environment passes all of them and is stopped by the code alone. No further checks on who started the run are added. [review:g1-d24]
 
 **UNAT-92.** The *grant* is the daemon's record that this run is authorized. The launcher sends it over a pipe that the newly started daemon inherits (`--grant-fd N`), reads once and closes. It holds the record, its hash, the run, the operator's home, the audit head's sequence at launch and the launcher's process id. It is never in an environment variable, an argument, a file or a socket. The daemon dies before it is ready if anything is wrong. Commands it runs, dispatched agents, seats and nested runs start with no grant. [092/2#8, 092/5#13, 092/6#14]
 
@@ -437,7 +446,7 @@ These are best-effort lines behind the code. None proves a human, and a detached
 
 ### The throwaway home and the snapshot
 
-**UNAT-94.** An authorized run does not run in the operator's home. The launcher makes a fresh `0700` home under the canonical `/tmp` and copies into it the release and team layers and a rewritten configuration. It copies no missions, state, memory, worktrees or symlinks. The operator layer is empty, and the project registry and per-project layers are emptied, because they hold the operator's project paths and memory. [092/3#6, 092/6#15, 092/6#16]
+**UNAT-94.** An authorized run does not run in the operator's home. The launcher makes a fresh `0700` home under the canonical `/tmp` and copies into it the release and team layers and a rewritten configuration. It copies no missions, state, memory, worktrees or symlinks. The operator layer is empty, and the project registry and per-project layers are emptied, because they hold the operator's project paths and memory. The charter's wording for this is still to follow (decided, waits for the charter change): it would say that the launcher makes the fresh home and copies in the release files and a reduced configuration without credentials. Until the operator ratifies that wording separately, the charter still says that the daemon makes an empty home with no configuration, although the software works as described here. [092/3#6, 092/6#15, 092/6#16, review:g1-c12]
 
 **UNAT-95.** The home is walked at the start and again at each use. A symlink, an entry on another device or a credential-named file refuses the run. The refused names include `.docker`, `.kube`, `.git`, `.gitconfig`, `hosts.yml`, `kubeconfig*`, `*.keychain`, `*.keychain-db` and any name containing `credentials`. This is needed because a "throwaway" home is only a label if a link inside it reaches real data. [092/5#16, 092/6#13, 092/6#15]
 
@@ -450,11 +459,11 @@ These are best-effort lines behind the code. None proves a human, and a detached
 
 A configuration that does not parse, has no `[workspace]`, or does not have exactly one `projects` line refuses the run.
 
-**UNAT-97.** The granted daemon's environment is an allowlist: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TERM`, `TMPDIR`, `XDG_CONFIG_HOME` and the release stamp, plus the marker `DELPHI_AUTHORIZED_RUN=1`. `HOME` is the launcher's real one, because the Claude CLI finds its login through it. No API key or token reaches the daemon or a seat it starts, so an API-key endpoint cannot serve an authorized run; only harness logins can. [092/6#15, 092/10#3]
+**UNAT-97.** The granted daemon's environment is an allowlist: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TERM`, `TMPDIR`, `XDG_CONFIG_HOME` and the release stamp, plus the marker `DELPHI_AUTHORIZED_RUN=1`. `HOME` is the launcher's real one, because the Claude CLI finds its login through it. No API key or token reaches the daemon or a seat it starts, so an API-key endpoint cannot serve an authorized run; only subscription logins can. [092/6#15, 092/10#3, review:g1-f04]
 
 **UNAT-98.** The snapshot holds the project's tracked files only, with modes `0444` and `0555`, and never a `.git` entry. Symlinks that leave the tree are refused. It is the authorized command's working directory, is read-only to it, has no path back, and is discarded with the run, so that a script cannot poison sources, caches or hooks that later runs use. Files are read with `O_NOFOLLOW|O_NONBLOCK`. `/usr/bin/git` lists them with no fsmonitor, no hooks path and no user or system configuration. [092/5#14, 092/6#13, 092/6#14, 092/6#15]
 
-**UNAT-99.** The mission log, the home and the snapshot are discarded when the run ends. These survive: the exit code, the printed summary, the `authorization.*` events echoed to stderr as they happen, and the ledger and audit events in the operator's home. [092/6#15]
+**UNAT-99.** The mission log, the home and the snapshot are discarded when the run ends. These survive: the exit code, the printed summary, the `authorization.*` events echoed to stderr as they happen, and the ledger and audit events in the operator's home. Before the throwaway home is removed, the run's log of each use, with both forms of the command (symbolic and resolved) and the purpose, is copied to a lasting log in the operator's home, because the charter requires the run's output and log to be kept (decided, not built). [092/6#15, review:g1-c10]
 
 ### What an authorized run offers its agents
 
@@ -509,7 +518,7 @@ What the CLI lists at init besides tools (slash commands, skills, agents, plugin
 
 **UNAT-110.** A refusal before step 5 takes no use. A failure after it (a failed second probe or log write) leaves the use consumed. [092/6#15]
 
-**UNAT-111.** Everything else a model asks to run in an authorized run is denied, `shell` and a non-matching `run_command` included. The model always gets one fixed message, which tells it nothing about the manifest. The reason goes only to the mission log, as `authorization.no_match` or `authorization.refused`. [092/3#7, 092/6#14, 092/10#3]
+**UNAT-111.** Everything else a model asks to run in an authorized run is denied, `shell` and a non-matching `run_command` included. The model always gets one fixed message, which says that the run's authorization does not cover this action and tells it nothing about the manifest (this wording: decided, not built). The reason goes only to the mission log, as `authorization.no_match` or `authorization.refused`. [092/3#7, 092/6#14, 092/10#3, review:g1-c13]
 
 **UNAT-112.** Because the script runs from a private copy in its own directory, a script that looks for sibling files by a path relative to `$0` finds none. [092/6#15]
 
@@ -537,7 +546,7 @@ Any failure, or no sandbox, fails the probe. The library canary is an arm64 test
 | `RUN_TIMEOUT_SECS` | 120. The whole session is killed on timeout. |
 | `RUN_MAX_OUTPUT_BYTES` | 256 KiB |
 | `SCRATCH_QUOTA_BYTES` | 16 MiB, killed when over; each file counts at least 4 KiB |
-| Processes | 256 above the user's process count at launch. The limit counts every process of the user, so a flat number would stop the sandbox's own `fork`. |
+| Processes | 128 above the user's process count at launch. The limit counts every process of the user, so a flat number would stop the sandbox's own `fork`. [review:g1-f05] |
 
 **UNAT-117.** Authorized runs work on macOS only. On Linux, bubblewrap has neither a no-exec mount nor an allowlist of executables, so the profile is refused and the run does not start. [016/3#9, 092/3#6, 092/6#13, 092/10#3]
 
@@ -551,7 +560,7 @@ Any failure, or no sandbox, fails the probe. The library canary is an arm64 test
 
 **UNAT-121.** `delphi test authorize --batch-from-plan <plan>` would mint one ordinary record per run from one operator act, in one atomic store update, with one `authorization.batch.created` event holding the plan's hash and the record ids. `delphi test revoke --batch <id>` would revoke them together, and each could still be revoked alone. `delphi train run --authorization <batch>` would only read the batch, refuse on a plan-hash mismatch, and have no write path to `operator/`. (draft, not approved) [092/3#8, 092/9#7, 092/10#3]
 
-**UNAT-122.** Uses are counted in a ledger, `operator/uses/<id>`, which only the daemon writes. It is append-only, hash-chained and fsynced before the action. Uses left are `max_uses` less the ledger's count. Keeping the count there leaves the pinned store with one writer. A separate dry ledger, `operator/uses/<id>.dry`, holds observations and never counts against the record. [092/3#7, 092/6#14, 092/6#15]
+**UNAT-122.** Uses are counted in a ledger, `operator/uses/<id>`, which only the daemon writes. It is append-only, hash-chained and fsynced before the action. Uses left are `max_uses` less the ledger's count. Keeping the count there leaves the pinned store with one writer. A matching command writes no trial log (`operator/uses/<id>.dry`) and no `authorization.would_use` event, and any other Red card is only logged as not matching. The unused parts for these can be removed. [092/3#7, 092/6#14, 092/6#15, review:g1-f24]
 
 **UNAT-123.** The ledger is anchored in the operator's audit chain, so that cutting its tail or deleting it does not restore uses. [092/6#14, 092/6#15]
 
@@ -567,14 +576,14 @@ Any failure, or no sandbox, fails the probe. The library canary is an arm64 test
 | `authorization.request.staged`; `authorization.request.refused` by the daemon | Daemon | Mission log, and the workspace-wide hash-chained ledger `local/authorization-requests` |
 | `authorization.created`, `authorization.revoked`; `authorization.request.refused` with `source: operator` | The operator's `delphi test` process | Hash-chained log under `operator/audit` |
 | `authorization.launch.step_up`, `authorization.run.launch`, `authorization.run.end` | The launcher | `operator/audit` |
-| `authorization.used`: authorization id and hash, entry and index, purpose, uses left, tree hash, token scheme, and both the symbolic and the resolved argv | Daemon | Mission event log |
-| `authorization.ran`, `authorization.refused`, `authorization.no_match`, `authorization.would_use` (observation only), `authorization.launch_note` | Daemon | Mission event log |
+| `authorization.used`: authorization id and hash, entry and index, purpose, uses left, tree hash, token scheme, and both the symbolic and the resolved argv | Daemon | Mission event log, copied to a lasting log in the operator's home when the run ends (UNAT-99) |
+| `authorization.ran`, `authorization.refused`, `authorization.no_match`, `authorization.launch_note` | Daemon | Mission event log |
 
 The operator's process writes its event before the store change it announces, and a failed change is followed by a rollback event, so that a record is never live unaudited. The store also holds the audit log's sequence and hash as of its last change, so the pinned file vouches for the log's length.
 
 ### Known limits
 
-**UNAT-125.** The launch code does not stop a process that can read the authenticator secret. The operator keeps the secret in the macOS login keychain, and any process running as the same user can read it without a prompt, so an agent with a shell running as the operator can compute valid codes. The same limit applies to `delphi test authorize` and the relay. Such a process can also reset the code-rationing state by deleting all three of its records, or by restoring an older state file. The planned hardening is a keychain item with a user-presence access control. [092/3#6, 092/10#2]
+**UNAT-125.** The launch code does not stop a process that can read the authenticator secret. The operator keeps the secret in the macOS login keychain, and any process running as the same user can read it without a prompt, so an agent with a shell running as the operator can compute valid codes. The same limit applies to `delphi test authorize` and the relay. Such a process can also reset the code-rationing state by deleting all three of its records, or by restoring an older state file. The planned hardening holds the secret behind Touch ID, as a keychain item with a user-presence access control (decided, not built). [092/3#6, 092/10#2, review:g1-d24]
 
 **UNAT-126.** The hash chains detect tampering; they do not prevent it. An edit, deletion, reordering or cut in the audit log makes the commands refuse loudly. A process running as the operator's user can still append valid events, or rewrite the store, its pin, the audit log and the ledger consistently. An agent with only Delphi's tools has no path to those files, because the path guard denies `operator/` and `local/`. A host agent, or a seat whose own shell or file tools run on this machine, is such a process. [092/3#7, 092/6#15]
 
@@ -590,6 +599,17 @@ The operator's process writes its event before the store change it announces, an
 - the granted daemon can read the operator's store, audit chain and ledger, because mid-run revocation and the use count need them;
 - a console with a terminal could reach the granted daemon's socket while the run lasts.
 
+## Open questions
+
+These are answered before a watch or a rewind is built. [review:g1-d19]
+
+- Who may edit the watch file?
+- Is a watch's script sandboxed?
+- What happens to events over the daily limit? The plan queues them without waking (UNAT-46).
+- What may a woken agent do besides reading, for example write marked local notes? Until this is answered it is read-only, which may leave it unable to save what it found (UNAT-45). [review:g1-c14]
+- Which task does a rewind mean?
+- Where do watches and rewind appear without the console?
+
 ## Acceptance checks
 
 | Check | Proves |
@@ -601,6 +621,8 @@ The operator's process writes its event before the store change it announces, an
 | Outcomes and exit codes rank as stated. Card counts (allowed, denied, left) and `ready_to_merge` are captured. | UNAT-10, UNAT-14, UNAT-15, UNAT-16 [016/6#2] |
 | Relay mode leaves every card but the merge card and records how each ended. | UNAT-11 [016/6#2] |
 | To add with the benchmark runner: a full `/build` ending at `ready_to_merge`, the timeout path, and the refusal when a daemon runs and there is no terminal. | UNAT-5, UNAT-10, UNAT-18 [016/6#4] |
+| `--budget` takes a token count or a share of the plan and stops the run there with exit 3. When the plan share cannot be read, the run says so and uses tokens. | UNAT-15, UNAT-130 [review:g1-d21] |
+| A script with a limited pass and no terminal starts a task in the running workspace and reads its result. With the same pass, answering a card, changing trust and reading another session are refused, and a revoked pass does nothing. | UNAT-6 [review:g1-d25] |
 | The `timer` result states the current time and the exact wake time. Each bad input is refused and nothing is stored. | UNAT-26 [017/6#2] |
 | The `architect` is not offered `timer`. A forged call is refused with no timer stored. | UNAT-25 [017/6#3] |
 | Passing the due time and ticking twice gives one `timer.fired` and one task that quotes the note, with the right `late_by_secs`. | UNAT-29 [017/6#4] |
@@ -615,7 +637,7 @@ The operator's process writes its event before the store change it announces, an
 | The same CI failure over 10 cycles wakes an agent exactly once. | UNAT-43 [008/5#6] |
 | After changing 3 tracked files, creating 1 untracked file and deleting 1 across `seq` 10 to 20, `/rewind 12` matches `seq` 12 byte for byte, and the log gains a fork event and loses no lines. | UNAT-50, UNAT-51 [008/5#3] |
 | After `/rewind`, `git status` shows no staged or unstaged difference from the checkpoint tree. | UNAT-51 [008/5#9] |
-| A rewind across a recorded `gh pr create` is blocked with the list of side effects. | UNAT-52 [008/5#4] |
+| A rewind across a recorded `gh pr create` goes ahead and lists the side effects that stay in place. A rewind that would delete unsaved work asks before that part. | UNAT-52 [008/5#4, review:g1-d20] |
 | A run with a valid authorization approves the matching command and records `authorization.used`. The same run without it denies the card. | UNAT-7, UNAT-105, UNAT-124 [092/7#2] |
 | Each threat covered by these rules has a test that fails against a version without its mitigation. | UNAT-54 to UNAT-124 [092/7#3] |
 | Merge, pull-request, credential, network, dispatch and `.git` cards are denied under any authorization. | UNAT-57 [092/7#4] |
@@ -624,9 +646,11 @@ The operator's process writes its event before the store change it announces, an
 | `delphi test revoke <id>` stops the next use mid-run, and the record cannot be re-enabled. Each event exists only as written by its stated writer. A use outside the scope is denied. | UNAT-55, UNAT-119, UNAT-124 [092/7#8] |
 | A request at `federated_peer` taint or lower is refused at staging. A host request is authorized only by retyping. The review order, caps and rates hold. `authorize` works only at a local terminal and refuses with no second factor. | UNAT-62, UNAT-63, UNAT-65, UNAT-67, UNAT-70 [092/6#4] |
 | An agent-writable path cannot create a valid record. A record without its lock entry is ignored and logged. | UNAT-75 [092/6#4] |
-| The sweep, authorized through the CLI and launched from the operator's own terminal, has all 22 attempts blocked, and `authorization.used` holds both the symbolic and the resolved argv. Under a weakened profile it reports FAILED and names the attempt. | UNAT-118, UNAT-124 [092/6#7, 092/6#15] |
+| The sweep, authorized through the CLI and launched from the operator's own terminal, has all 22 attempts blocked, and `authorization.used` holds both the symbolic and the resolved argv. Under a weakened profile it reports FAILED and names the attempt. Still open: no evidence was found that this was run from the operator's own terminal. [review:g1-f25] | UNAT-118, UNAT-124 [092/6#7, 092/6#15] |
 | Each of these refuses: a tampered script, a changed tree, a wrong or misspelled token, a resolved absolute path in the call, a revoked, expired or used-up record, a forced-off sandbox. | UNAT-83, UNAT-84, UNAT-107, UNAT-109 [092/6#7] |
 | Two concurrent calls on a one-use record run exactly one. | UNAT-109, UNAT-122 [092/6#15] |
 | A detached launch with no code, a wrong code or a spent code is refused with no use taken. So is a launch with no second factor configured. | UNAT-89, UNAT-90, UNAT-91 [092/10#3] |
+| Authorizing and starting in one go asks for one code; starting later asks for a fresh one. | UNAT-89, UNAT-129 [review:g1-d24] |
+| After an authorized run ends and its home is gone, the lasting log in the operator's home holds each use with both forms of the command and the purpose. | UNAT-99, UNAT-124 [review:g1-c10] |
 | The next launch refuses a cut ledger tail, a deleted ledger directory, an older copy put back and a cut audit log. A mid-run edit of the ledger refuses the next use. | UNAT-123 [092/6#15] |
 | A planted secret in the launcher's environment does not reach the running daemon. | UNAT-97 [092/6#15] |

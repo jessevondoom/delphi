@@ -36,7 +36,7 @@ What CI runs, and how the `ci-gate` check is computed, is in "Tests and CI". The
 
 **MERGE-1.** Agents never merge on their own. The operator's instruction in the session starts a merge, and the command records it. `[094/2#2]`
 
-**MERGE-2.** Agents may freely open pull requests, draft specs and queue ready pull requests. They never run `gh pr merge` or `delphi merge --auto`, and never remove a gate label. They run `delphi merge <PR>` only when the operator's turn says to, and pass the operator's words verbatim. These rules are written in `AGENTS.md` and the agents' rules. `[094/3.8#2]`
+**MERGE-2.** Agents may freely open pull requests, draft specs and queue ready pull requests. They never run `gh pr merge` or `delphi merge --auto`, and never remove a gate label on their own (MERGE-146). They run `delphi merge <PR>` only when the operator's turn says to, and pass the operator's words verbatim. These rules are written in `AGENTS.md` and the agents' rules. `[094/3.8#2]`
 
 **MERGE-3.** A deny rule for `gh pr merge` in the project's agent settings is defence in depth. It is described as that, not as the control. `[094/3.8#2]`
 
@@ -68,16 +68,16 @@ What CI runs, and how the `ci-gate` check is computed, is in "Tests and CI". The
 
 | Command | What it does |
 | :-- | :-- |
-| `delphi merge <PR>` | merges one queued pull request, or a rollup opened earlier |
+| `delphi merge <PR>` | merges one queued pull request, a gate-changing one that has no label, or a rollup opened earlier |
 | `delphi merge <PR> <PR>...` | merges these, as a batch by default, in the order given |
 | `delphi merge --all` | merges every queued pull request, oldest first, as a batch by default |
-| `delphi merge --auto [options]` | runs a bounded session that merges pull requests as they are queued |
+| `delphi merge --auto [options]` | runs a bounded session that merges pull requests as they are queued; only the operator starts it, at a terminal |
 | `delphi merge <PR> --operator-said "<words>" --by-slice` | merges one pull request under a slice quote |
 | `delphi merge queue <PR>` | checks readiness and adds the queue label |
 | `delphi merge refresh <PR>` | merges the base into the branch and settles known conflicts |
 | `delphi merge fix <PR>` | hands an open error entry to the builder |
 | `delphi merge repair-base` | opens a pull request that repairs `compiled/` on the base |
-| `delphi merge cleanup [--merged] [--dry-run]` | removes what merged pull requests left behind |
+| `delphi merge cleanup [--merged [--yes]] [--dry-run]` | removes what merged pull requests left behind; `--merged` only prints its plan until `--yes` is added |
 | `delphi merge mark-read` | posts the red-team marker for a slice |
 | `delphi merge quotes [--open] [--json]` | lists slice quotes and what merged under them |
 | `delphi merge status` | shows the state of the queue, rollups, quotes and base |
@@ -102,7 +102,7 @@ What CI runs, and how the `ci-gate` check is computed, is in "Tests and CI". The
 
 **MERGE-13.** `delphi forge claim` refuses a claim when the spec is not approved on `origin/main` (approved as a later slice of the forge work, not built under this one). See "Claims, preflight, finish and the tracker". `[094/20.5#2]`
 
-**MERGE-14.** A pull request is queued by the label `merge-queue`. An agent queues it when it is ready: `[094/3.1#2, 094/9#2]`
+**MERGE-14.** A normal pull request needs the queue label, `merge-queue`. One that changes merge controls never has it, and the operator merges it directly (MERGE-47). An agent queues a normal one when it is ready: `[094/3.1#2, 094/9#2, review:g5-f17]`
 
 - it is not a draft;
 - every check on the head commit passes;
@@ -179,13 +179,13 @@ The refusal reads: "no checks have reported on head `<sha>` yet: CI may not have
 
 **MERGE-35.** A quoted attestation is self-attested by the caller and is labelled so everywhere it is recorded. The agent that runs the command also reports what the operator said. It limits nothing an agent could not already do with the operator's `gh` credential; it makes the act visible and consistent. `[094/3.2#6, 094/5#3, 094/22.6#2, 094/22.8#2]`
 
-**MERGE-36.** For several pull requests, the operator types `all` at a terminal, or the quote names every number. For `--all` the quote may instead say all, every or each. `[094/13.2#4, 094/13.10#5]`
+**MERGE-36.** For several pull requests, the operator types `all` at a terminal, or the quote names every number. For `--all` the quote may instead say all, every or each. A quote must not be empty, has at most 2,000 characters and no control characters, and holds the pull request number as its own number, not as part of a longer one. `[094/13.2#4, 094/13.10#5, review:g5-f20]`
 
 **MERGE-37.** The record is appended to `$DELPHI_HOME/merge/ledger.jsonl` and posted as a pull request comment. Its fields are `{pr, head_sha, base_sha, paths_hash, spec_blob, checks, attestation, quote, session, time}`. `[094/3.2#7]`
 
 **MERGE-38.** The merge is `gh pr merge <PR> --merge --match-head-commit <head_sha>`. GitHub refuses it if the branch moved after the record was derived, so a push after approval cannot merge. `[094/3.2#7]`
 
-**MERGE-39.** The merge method is a merge commit. `[merge] method` can change it. A rollup is always merged with a merge commit (MERGE-77). `[094/3.2#7, 094/9#5, 094/13.6#3]`
+**MERGE-39.** Delphi always makes a merge commit, for a rollup too (MERGE-77). No setting changes this. `[094/3.2#7, 094/9#5, 094/13.6#3, review:g5-f24]`
 
 **MERGE-40.** A record is consumed by its merge. A new head commit needs a new record, and a new record needs the operator again. The one exception is a head that a refresh made: the attestation carries over only when the refresh was made by the same invocation or `--auto` session that holds it, and the refresh widened nothing (MERGE-61). The new record then says `carried_from: <old_head>` and links the refresh row. A refresh by someone else, a `merge fix` or a hand commit needs the operator again. Asking after every refresh would make `--all` and `--auto` stop at every pull request that needed one. `[094/3.2#7, 094/11.3#21, 094/11.6#5, 094/11.9#3, 094/20.2#4]`
 
@@ -195,7 +195,7 @@ The refusal reads: "no checks have reported on head `<sha>` yet: CI may not have
 
 **MERGE-42.** The gate list is in `merge-gates.toml` at the repository root. It is read from the base branch, never from the pull request, so a pull request cannot weaken the list that judges it. The file is on its own list. `[094/3.4#2, 094/11.6#6]`
 
-**MERGE-43.** The list holds: `[094/20.4#3]`
+**MERGE-43.** The list holds: `[094/20.4#3, review:g5-f15]`
 
 - `.github/**`
 - `GOVERNANCE.md`
@@ -204,6 +204,7 @@ The refusal reads: "no checks have reported on head `<sha>` yet: CI may not have
 - `crates/delphi/src/merge/**`
 - `deny.toml`
 - the ratchet tests: `must_run.rs`, `home_isolation.rs`, `deny_policy.rs`, `app_grants.toml` (under `crates/delphi/tests/`) and `crates/delphi-engine/src/service_gates_tests.rs`
+- the app window's permissions: `app/src-tauri/capabilities/**` and `app/src-tauri/tauri.conf.json`
 
 `deny.toml` and the ratchet tests stay because they rarely change, and because they stop an agent weakening a safety check to get green. `[094/20.4#2, 094/20.4#3]`
 
@@ -212,6 +213,8 @@ The refusal reads: "no checks have reported on head `<sha>` yet: CI may not have
 **MERGE-45.** Governed content that is not a gate (`specs/`, `agents/`, `skills/`, `themes/`) merges through the ordinary path. The diff summary lists it, so the confirmation names it. `[094/3.4#5]`
 
 **MERGE-46.** A gate-changing pull request is never queueable, never merged by `--all` or `--auto`, never put in a rollup and never merged under any quote. In an `--auto` session it is skipped, labelled `needs-human-review` and reported, and the session carries on with the others. `[094/3.4#4, 094/13.4#4, 094/22.4#3]`
+
+**MERGE-146.** The label `needs-human-review` stays until the pull request closes, unless the operator removes it. An agent may also remove it when the operator says so in chat and names the pull request, so that the operator need not open GitHub (decided, waits for the charter change). It never does so on its own, and a gate-changing pull request still needs the operator's terminal. Until the operator ratifies this, agents never remove the label. `[review:g5-c19]`
 
 **MERGE-47.** `delphi merge <PR>` for a gate-changing pull request requires a terminal and shows the whole diff. The operator types the pull request number back. A quote is refused. `[094/3.4#4, 094/17.2#4]`
 
@@ -248,12 +251,11 @@ A commit that cannot be fetched fails the merge with "could not build the diff t
 
 **MERGE-58.** It works in a temporary worktree of its own under the Delphi home, on the head commit, and merges with `git merge --no-ff --no-commit`. It never uses the operator's checkout or another session's worktree, and never rebases. It removes the worktree at the end whatever happened. `[094/11.3#5, 094/11.3#6]`
 
-**MERGE-59.** It settles only the conflicts on this closed list. The list is in the merge module's code, so changing it is gate-changing. `[094/11.3#7, 094/11.3#8, 094/11.3#9, 094/11.3#10]`
+**MERGE-59.** It settles only the conflicts on this closed list. The list is in the merge module's code, so changing it is gate-changing. A conflict in the slice tracker is not on it and goes to `merge fix`. `[094/11.3#7, 094/11.3#8, 094/11.3#9, 094/11.3#10, review:g5-f16]`
 
 | Path | How it is settled |
 | :-- | :-- |
 | `compiled/groups.toml` | keep both sides' lines, base first; the compile then refuses a duplicate or a missing spec, which stops the refresh |
-| `missions/2026-10-23-foundational-design/spec-tracker.md` | in each conflicted hunk, the base's lines then the branch's, each kept once |
 | `compiled/specs/**` | take the base's side; the compile regenerates them |
 
 **MERGE-60.** After the merge, `refresh` always recompiles, conflict or not: `delphi specs compile`, then `delphi specs compile --check`. Two branches can make the same change to a generated line; git merges that without a conflict, and the result is wrong. `[094/11.1#5, 094/11.3#12]`
@@ -264,9 +266,9 @@ A commit that cannot be fetched fails the merge with "could not build the diff t
 - for every other path the added and removed lines are identical (`git diff -U0`, compared as multisets, so moved context does not matter);
 - every file under `compiled/` equals what `delphi specs compile` writes.
 
-If the tracker settlement would keep two versions of one row that both sides edited, this check fails and the refresh stops. `[094/11.6#4]`
+If this check fails, the refresh stops. `[094/11.6#4]`
 
-**MERGE-62.** Any other conflicted path, any conflict on a gate path, or more than 10 conflicted files stops the refresh with `git merge --abort`. Nothing is pushed, an entry of class `refresh-refused` names the paths, and the command says to run `delphi merge fix <PR>`. Conflicts in `Cargo.lock` and `docs/reference/` go that way too, because regenerating them needs a build of the merged code. `[094/11.2#2, 094/11.3#11]`
+**MERGE-62.** Any other conflicted path, any conflict on a gate path, or more than 10 conflicted files stops the refresh with `git merge --abort`. Nothing is pushed, an entry of class `refresh-refused` names the paths, and the command says to run `delphi merge fix <PR>`. Conflicts in `Cargo.lock` and `docs/reference/` go that way too, because settling them needs a build of the merged code (MERGE-137 says how). `[094/11.2#2, 094/11.3#11, review:g5-c16]`
 
 **MERGE-63.** It makes one merge commit whose first parent is the head it started from, with the message `Merge <base> into <branch> (delphi merge refresh)`. It pushes with `git push origin HEAD:<head_ref>` and no force of any kind. A push rejected because the branch moved is reported and not retried, so nothing is overwritten. `[094/11.3#14, 094/11.6#3, 094/11.7#7]`
 
@@ -329,6 +331,7 @@ pr 883 <head sha> specs/094-core-repo-merge-flow.md
 - **It changes exactly what its constituents change.** Outside `compiled/`, for every path, the rollup's added and removed lines against the base (`git diff -U0`, as multisets) equal the sum of each constituent's lines against its own merge base. Every file under `compiled/` is what `delphi specs compile` writes.
 - **Every constituent is bound to its approved head.** If one moved, the whole rollup is refused.
 - **It touches no gate path.** Its changed paths are checked against the base's gate list before it is opened and again before it merges.
+- **It holds no newer base commit than it declares.** A rollup whose branch contains commits from `main` newer than the manifest's base is refused. Comparing only the final files would let such a branch, if made by hand, silently undo work merged in between. (decided, not built) `[review:g5-c18]`
 - **There is no approval of the rollup itself.** The record is the set of constituent records. A rebuild with a subset of the approved pairs carries their approvals; adding a pull request always needs the operator again.
 - **Building, opening and bisecting never merge.** Only the merge step does, inside an invocation the operator started and approved.
 - **Every push is plain**, to a `delphi-rollup/*` branch the tool created. Constituent branches are never pushed to.
@@ -375,7 +378,7 @@ pr 883 <head sha> specs/094-core-repo-merge-flow.md
 
 **MERGE-88.** On drift the flow writes an entry of class `base-drift`, and `--all` and `--auto` merge nothing further until the base is repaired. `[094/11.3#22]`
 
-**MERGE-89.** `delphi merge repair-base` makes a branch from the base tip, runs `delphi specs compile`, commits only `compiled/`, pushes the branch and opens a pull request ("Recompile compiled/ on main"). It never merges it; the operator does, as any other. The repair is made from a session and not by a CI job, because a pull request opened with a workflow's own token starts no CI runs and so could never be queued. `[094/11.3#22, 094/11.5#6, 094/11.6#2, 094/11.9#7]`
+**MERGE-89.** `delphi merge repair-base` makes a branch from the base tip, runs `delphi specs compile`, commits only `compiled/`, pushes the branch and opens a pull request ("Recompile compiled/ on main"). It asks for no confirmation, because it only opens a pull request, which agents may do freely (decided, not built). It never merges it; the operator still approves the merge, as for any other. The repair is made from a session and not by a CI job, because a pull request opened with a workflow's own token starts no CI runs and so could never be queued. `[094/11.3#22, 094/11.5#6, 094/11.6#2, 094/11.9#7, review:g5-c15]`
 
 **MERGE-90.** Before it compiles or judges a tree, the running binary checks that its spec compiler is the tree's own. The binary carries copies of `crates/delphi/src/spec_compile.rs`, `crates/delphi/src/spec_views.rs` and `crates/delphi-core/src/specdoc.rs`, and compares them with the tree's, byte for byte. A stale binary once reported false drift and wrote old-format files into somebody's branch. `[094/16.1#3, 094/16.3#6, 094/16.3#7]`
 
@@ -403,13 +406,15 @@ A pull request that changes the compiler itself is refused too. It is updated by
 
 **MERGE-97.** No git merge driver settles `compiled/`, because GitHub computes mergeability on its own servers, where a local driver does not exist, and because a driver works file by file and cannot compile the finished tree. No bot commits to `main` either: that would need a token that writes past the ruleset, for a commit that no CI ran and nobody approved. `[094/21.2#3, 094/21.2#5, 094/21.5#2]`
 
-**MERGE-98.** Two pull requests that each add a spec still conflict at the end of `compiled/groups.toml`, and the refresh settles it. A `merge=union` attribute for that file in `.gitattributes` is to be added only if a probe shows that GitHub honours it when it computes mergeability (approved on that condition, not built). The probe is one throwaway pair of pull requests that each append to a file marked `merge=union`; `mergeStateStatus` is read, and both are closed after. `[094/21.4#2, 094/21.6#5, 094/21.8#5, 094/21.8#10]`
+**MERGE-98.** Two pull requests that each add a spec still conflict at the end of `compiled/groups.toml`, and the refresh settles it. No git attribute joins the two sides by itself, because the refresh already does. `[094/21.4#2, 094/21.6#5, 094/21.8#5, 094/21.8#10, review:g5-c20]`
 
 **MERGE-99.** `docs/reference/` stays committed. It conflicts only together with the command table it is generated from, and `forge sync` regenerates it once the code is settled. Not committing it would break the reference on GitHub and defeat the docs drift test. A conflict in a spec's JSON means two branches edited one spec, and a person should look. `[094/21.4#3, 094/21.4#4, 094/21.8#6, 094/21.8#11]`
 
 ## Automatic sessions: `--auto`
 
-**MERGE-100.** `delphi merge --auto` is a session that lives exactly as long as the command. It does not survive a restart and is never a setting. A second invocation is a second session. It prints and records its grant at the start: `{session, started, quote or tty, max_prs, until, paths}`. The approval is `auto` typed, or a quote that asks for automatic merging. `[094/3.5#2, 094/13.14#15]`
+**MERGE-100.** `delphi merge --auto` is a session that lives exactly as long as the command. It does not survive a restart and is never a setting. A second invocation is a second session. It prints and records its grant at the start: `{session, started, tty, max_prs, until, paths}`. `[094/3.5#2, 094/13.14#15, review:g5-d12]`
+
+Only the operator can start it, at a terminal, by typing `auto`. The command refuses a quote (decided, not built; until then it still accepts a quote that asks for automatic merging, which agents never use). The reason is that this mode merges pull requests that do not exist yet, while nobody may be watching. In chat the operator can still approve named pull requests, the whole current queue or named slices.
 
 **MERGE-101.** The defaults are these. A session never merges a gate-changing pull request and never changes its own caps. `[094/3.5#2, 094/3.5#3, 094/9#3]`
 
@@ -419,14 +424,14 @@ A pull request that changes the compiler itself is refused too. It is updated by
 | time | 4 hours |
 | paths | non-gate only |
 | checks | all green |
-| errors | pause after 2 consecutive (`--pause-after-errors`) |
+| errors | stop after 2 consecutive (`--pause-after-errors`); nothing resumes the session |
 | idle time | stop after 30 minutes |
 
 **MERGE-102.** The session polls the queue, takes pull requests oldest first, derives each record again just before merging it, merges serially and cleans up after each. It derives the record again because the base moved after the last merge. `[094/3.5#3]`
 
-**MERGE-103.** It stops on a cap, the `STOP` file under `$DELPHI_HOME/merge/`, Ctrl-C, two errors in a row, or an empty queue for the idle time. Every merge references the session in the ledger, so `delphi merge log --session <id>` shows exactly what a session did. `[094/3.5#3]`
+**MERGE-103.** It stops on a cap, the `STOP` file under `$DELPHI_HOME/merge/`, Ctrl-C, two errors in a row, or an empty queue for the idle time. Nothing resumes a stopped session; the operator starts a new one. `[review:g5-f18]` Every merge references the session in the ledger, so `delphi merge log --session <id>` shows exactly what a session did. `[094/3.5#3]`
 
-**MERGE-104.** It refreshes a conflicting pull request and moves on; the pull request comes back at a later poll when its checks finish. A refresh counts toward the error pause only when it fails. `[094/11.3#20, 094/20.2#4]`
+**MERGE-104.** It refreshes a conflicting pull request and moves on; the pull request comes back at a later poll when its checks finish. A refresh counts toward the error stop only when it fails. `[094/11.3#20, 094/20.2#4]`
 
 **MERGE-105.** `--auto` can merge pull requests that did not exist when it started, including one written by an injected agent. This risk is accepted because the session is opt-in, bounded and visible, and cannot touch the gate list. Each pull request is still bound to its own head at merge time. `[094/5#6]`
 
@@ -454,7 +459,7 @@ A **slice quote** lets the operator say once, by spec and slice, which approved 
 
 **MERGE-111.** An agent passes `--by-slice` only when the operator's own turn names a spec and its slices. It passes the words verbatim and never composes or extends a range itself. `[094/22.7#2]`
 
-**MERGE-112.** The quote passes the ordinary quote check. It is then matched without regard to case over words separated by whitespace, with `,` and `&` as words of their own. `[094/22.2#3, 094/22.2#4]`
+**MERGE-112.** The quote passes the ordinary quote check (MERGE-36), except that it names slices and not a pull request number. It is then matched without regard to case over words separated by whitespace, with `,` and `&` as words of their own. `[094/22.2#3, 094/22.2#4]`
 
 ```
 slice-quote := ... "merge" ... spec-ref slice-set ...
@@ -492,7 +497,7 @@ Examples: "merge 138b H2 through P1 when ready", "merge 138b H2, H3", "merge spe
 - The spec is approved on `main`.
 - Everything an ordinary merge requires.
 
-**MERGE-117.** A slice-quote merge is refused in these cases. Each refusal names its reason and what to ask the operator for. `[094/22.4#2, 094/22.4#3, 094/22.4#4, 094/22.4#5, 094/22.4#8, 094/22.4#9, 094/22.4#10, 094/22.12#3, 094/22.12#9]`
+**MERGE-117.** A slice-quote merge is refused in these cases. Each refusal names its reason and what to ask the operator for. `[094/22.4#2, 094/22.4#3, 094/22.4#4, 094/22.4#5, 094/22.4#8, 094/22.4#9, 094/22.4#10, 094/22.12#3, 094/22.12#9, review:g5-f19, review:g5-f23]`
 
 | Refused | What to ask for, and why |
 | :-- | :-- |
@@ -500,11 +505,11 @@ Examples: "merge 138b H2 through P1 when ready", "merge 138b H2, H3", "merge spe
 | any file under `specs/`, and so its `compiled/specs/` views | words that name the number; otherwise a slice could change the spec that gives the quote its meaning |
 | a slice that requires a red-team read, without its marker | the marker, or words that name the number, or the terminal |
 | CI not green: pending, red or no checks yet | nothing; the agent waits and tries again |
-| a second slice-quote merge while one is running | nothing; it is refused at once and never queued behind the first |
-| an expired or capped quote, or a slice already merged under it | the operator's words again |
-| more than 5 slices, or about 1,200 hand-written changed lines (generated files and tracker entries excluded) | words that name the number, or the terminal; one self-declared slice must not carry an unbounded change |
+| a conflicting pull request | nothing; it is refused, not refreshed. After someone refreshes it, all checks run again |
+| an expired or capped quote, or a slice already merged under it | new words from the operator (MERGE-123) |
+| more than 5 slices, or more than 1,200 changed lines, not counting compiled files, the reference docs, tracker files, snapshots and lock files | words that name the number, or the terminal; one self-declared slice must not carry an unbounded change |
 
-The running merge holds `$DELPHI_HOME/merge/slice.lock`, an exclusive file lock, from derivation to cleanup. `[094/22.4#9]`
+A second merge on the same machine waits up to 3 minutes for its turn in the machine-wide merge lane (see "Sharing one machine: builds, lanes and worktrees"). A slice merge has no lock of its own, because the lane already covers the same span (decided, not built: today a slice merge also holds `$DELPHI_HOME/merge/slice.lock`, and a second one is refused at once). `[094/22.4#9, review:g5-c17]`
 
 **MERGE-118.** A refusal goes to the operator with what to say. It is never worked around: no splitting a pull request to dodge the `specs/` refusal, and no marker for a read that did not happen. `[094/22.7#2]`
 
@@ -522,7 +527,7 @@ It is posted by `delphi forge review`, or by the agent that ran the read through
 
 **MERGE-122.** A quote expires 24 hours after first use, and at most 6 pull requests merge under it. The settings are `[merge] slice_quote_hours = 24` and `slice_quote_max_prs = 6`. Both are frozen at first use, and a later configuration change never reaches them. Each slice merges at most once under a quote. A pull request carrying one already merged is refused, even if its other slices are new. `[094/22.5#5, 094/22.5#6, 094/22.12#3]`
 
-**MERGE-123.** At expiry or at the cap, the quote is refused with the entry's id and what merged under it. The same words stay refused, which prevents replay: the operator's new words must differ (a date is enough), or the operator runs `delphi merge` at a terminal. Nothing renews an entry. `[094/22.5#7, 094/22.8#7]`
+**MERGE-123.** At expiry or at the cap, the quote is refused with the entry's id and what merged under it. The same words stay refused, so that an old approval is not reused by accident after a long session: the operator's new words must differ (a date is enough), or the operator runs `delphi merge` at a terminal. The refusal says that the old approval ran out and shows a short line the operator can send, such as the same words with today's date (decided, not built). The new words must come from the operator. This does not stop an agent that changes the words, and Delphi does not claim that it does. Nothing renews an entry. `[094/22.5#7, 094/22.8#7, review:g5-d13]`
 
 **MERGE-124.** Slice quotes are kept in `$DELPHI_HOME/merge/slice-quotes.jsonl`, created `0600` and append-only. An entry's id is the blake3 of the spec and the quote's exact text after trimming. `[094/22.5#2, 094/22.5#3, 094/22.5#4]`
 
@@ -549,9 +554,9 @@ A refusal is logged in `errors.jsonl`, not here. `[094/22.5#4]`
 2. The local branch, only when `git merge-base --is-ancestor` proves it is in the fetched `origin/<base>`, and then with `git branch -D`. `-d` cannot be used, because after a merge on the forge the local base is stale and it refuses a branch whose commits are all safe. An unproven branch is never touched.
 3. Every worktree whose checked-out branch is that branch, then `git worktree prune`.
 
-**MERGE-130.** Cleanup never deletes the branch of a pull request that is not merged, and never the base or default branch. It never touches a branch that another open pull request uses as its base without retargeting that pull request first. It skips and reports a worktree that is locked, has uncommitted changes or is the current process's own directory; the next run removes it. `[094/3.3#6]`
+**MERGE-130.** Cleanup never deletes the branch of a pull request that is not merged, and never the base or default branch. It keeps and reports a branch that another open pull request uses as its base, and does not retarget that pull request. It skips and reports a worktree that is locked, has uncommitted changes or is the current process's own directory; the next run removes it. `[094/3.3#6, review:g5-f21]`
 
-**MERGE-131.** `--dry-run` prints the plan. `delphi merge cleanup --merged` sweeps the backlog, dry-run first, and deletes remote branches only of pull requests already merged. `[094/3.3#6, 094/9#4]`
+**MERGE-131.** `--dry-run` prints the plan. `delphi merge cleanup --merged` sweeps the backlog. It only prints its plan until `--yes` is added, and deletes remote branches only of pull requests already merged. `[094/3.3#6, 094/9#4, review:g5-f22]`
 
 ## Errors and fixes
 
@@ -572,7 +577,7 @@ A refusal is logged in `errors.jsonl`, not here. `[094/22.5#4]`
 
 **MERGE-134.** `delphi merge fix <PR>` hands an open entry to the builder, in a worktree on the pull request's branch, with the entry as its objective. The builder uses the `git-merge-and-conflict-resolution` skill and pushes ordinary commits. It never force-pushes or rewrites anyone's commits. The entry becomes `fixed-pending-ci`. The new head voids the record: outside a session the operator is asked again, and inside an `--auto` session the pull request goes back through the queue. `[094/3.6#3]`
 
-**MERGE-135.** The builder stops and marks the entry `needs-human` when the conflict touches a gate path, when more than 10 files conflict, or when tests fail after a resolution it believes is correct. `[094/3.6#3]`
+**MERGE-135.** The builder stops and marks the entry `needs-human` when the conflict touches a gate path, when it cannot tell which side is right, or when tests fail after a resolution it believes is correct. More than 10 conflicts is a warning: the builder carries on and reports how many there were and in which files (decided, not built). `[094/3.6#3, review:g5-d19]`
 
 **MERGE-136.** A class of error seen twice becomes a proposal for a rule or a script through the learning loop, never an automatic change. `[094/3.6#3]`
 
@@ -584,9 +589,10 @@ A refusal is logged in `errors.jsonl`, not here. `[094/22.5#4]`
 | :-- | :-- |
 | behind, no conflict, nothing broken | nothing |
 | conflicting, or broken after a merge | merge the base in; do not rebase a pushed branch |
-| a conflict only in `compiled/`, `groups.toml` or the tracker | run `delphi merge refresh <PR>`; resolve by hand only what it refused |
+| a conflict only in `compiled/`, `groups.toml` included | run `delphi merge refresh <PR>`; resolve by hand only what it refused |
 | an append-only file both sides extended | keep both additions in order |
-| a generated file (`docs/reference/*`, `Cargo.lock`) | regenerate; never merge by hand |
+| a generated file (`docs/reference/*`) | regenerate; never merge by hand |
+| `Cargo.lock` | take the base branch's file, let cargo add what the branch needs, then build with the lock enforced (`--locked`); never edit it by hand. The base's file alone fails when the branch adds a dependency (decided, not built) `[review:g5-c16]` |
 | a module list (`lib.rs`) or an import block | keep both, then build |
 | it merges as text but fails the build or a test | stop and fix; never choose a side by file |
 
@@ -640,14 +646,15 @@ A refusal is logged in `errors.jsonl`, not here. `[094/22.5#4]`
 | The built-in gate list equals the committed file, and holds and omits the documented paths. `[094/20.10#7]` | MERGE-43, MERGE-44 |
 | From a clone that has not fetched the pull request, a small gate change shows its stat and whole diff. One with hundreds of generated files folds only those, with their count and the command. A gate path in a generated directory is not folded. A head that cannot be fetched merges nothing. No diff is read from the forge. `[094/17.5#2]` | MERGE-48, MERGE-49 |
 | `--auto` stops at each cap, on `STOP`, on Ctrl-C and after two consecutive errors, and every merge has a session reference. `[094/7#5]` | MERGE-101, MERGE-103 |
-| After a merge the remote branch, local branch and worktrees are gone. A locked, dirty or current-directory worktree is skipped and reported. An unmerged branch is never deleted. `--dry-run` changes nothing. `[094/7#6]` | MERGE-129, MERGE-130, MERGE-131 |
+| `--auto` with a quote, or without a terminal, is refused and merges nothing. `[review:g5-d12]` | MERGE-100 |
+| After a merge the remote branch, local branch and worktrees are gone. A locked, dirty or current-directory worktree is skipped and reported. An unmerged branch is never deleted, and neither is one that another open pull request uses as its base. `--dry-run` changes nothing, and neither does `cleanup --merged` without `--yes`. `[094/7#6, review:g5-f21, review:g5-f22]` | MERGE-129, MERGE-130, MERGE-131 |
 | Every refusal and failure writes an entry with a class, `merge log --open` lists it, and `merge fix` creates a builder task whose worktree is on the branch. `[094/7#7]` | MERGE-132, MERGE-134 |
 | A routing case loads the builder's skill for each seeded conflict. This proves the skill is found, not followed. `[094/7#8]` | MERGE-137, MERGE-138 |
-| In fixture repositories the builder keeps both tracker additions in order and both `mod` lines with a green build, regenerates the generated file, takes the lockfile from the base and builds `--locked`, and updates by merge. In the semantic case it picks no side by file and pushes nothing while the build is red. `[094/7#9]` | MERGE-137 |
+| In fixture repositories the builder keeps both tracker additions in order and both `mod` lines with a green build, regenerates the generated file, takes the lockfile from the base, lets cargo add what the branch needs and builds `--locked`, and updates by merge. In the semantic case it picks no side by file and pushes nothing while the build is red. `[094/7#9]` | MERGE-137 |
 | With the Delphi binary absent, every pull request the flow touched can be merged and its branch deleted with plain `gh` and `git`, and the label and comment say what happened. `[094/7#10]` | MERGE-5 |
 | A pull request that is only behind merges its own green head with no refresh. `status` calls it ready, `queue` names the count, and a failed compare is a failure. `[094/20.10#2]` | MERGE-16, MERGE-19, MERGE-20 |
 | A conflicting pull request is refreshed, waited for and merged with its approval carried. A second conflict gets a second round, then a stop of class `conflict`. One with no checks yet is refreshed. A red or pending one, a dry run and a gate-changing one are not. `status` says it will be refreshed. `[094/11.10#4, 094/20.10#3]` | MERGE-40, MERGE-51, MERGE-52 |
-| `refresh` in fixture repositories: the identical-line case ends current; additions to `groups.toml` and the tracker are both kept, base first; any other conflict, a gate path or more than 10 files aborts with a `refresh-refused` entry; a widened line is refused; a moved branch rejects the push; a gate-changing pull request, a draft and a fork are refused first. The commit's first parent is the old head, and the git log shows no force or rebase. `[094/11.10#3]` | MERGE-57 to MERGE-63 |
+| `refresh` in fixture repositories: the identical-line case ends current; both sides' additions to `groups.toml` are kept, base first; any other conflict, the slice tracker included, a gate path or more than 10 files aborts with a `refresh-refused` entry; a widened line is refused; a moved branch rejects the push; a gate-changing pull request, a draft and a fork are refused first. The commit's first parent is the old head, and the git log shows no force or rebase. `[094/11.10#3]` | MERGE-57 to MERGE-63 |
 | `refresh`'s code paths never reach `Forge::merge`, and the spawn-site ratchet lists any new process. `[094/11.10#10]` | MERGE-55 |
 | After a merge that leaves `compiled/` stale, a `base-drift` entry is written and `--all` stops. `repair-base` opens a pull request that changes only `compiled/` and merges nothing. `[094/11.10#4]` | MERGE-87 to MERGE-89 |
 | With a different compiler in the base, `refresh` refuses with the rebuild message, writes nothing and logs no entry, and the base check is unchecked, not drift. With the compiler equal again, the refresh goes through. The guard passes on this repository's own checkout. `[094/16.5#3]` | MERGE-90, MERGE-91 |
@@ -657,7 +664,7 @@ A refusal is logged in `errors.jsonl`, not here. `[094/22.5#4]`
 | Two or more pull requests batch by default at size 4; one does not. `--no-batch` keeps the serial path, and the wrong combinations are usage errors. `[094/19.6#2, 094/19.6#3, 094/19.6#4]` | MERGE-11, MERGE-50, MERGE-66 |
 | Fewer than two batchable all go serial. Skipped and left-out ones go serial in order after the rollup, and a full batch's remainder waits. A behind one joins without a refresh; a conflicting or gate-changing one does not join. `[094/19.6#5, 094/19.6#8]` | MERGE-67, MERGE-68 |
 | Three pull requests of three specs build into one candidate with three ordered merge commits and a full manifest. Known conflicts settle earlier side first. Another conflict removes that constituent and names the paths. A gate-changing, draft, red or unapproved one is skipped with its reason. A line no constituent changes fails. A dry run pushes nothing and writes nothing to the forge. `[094/13.13#3]` | MERGE-68, MERGE-70, MERGE-73, MERGE-76 |
-| A hand-made `delphi-rollup/*` pull request with an extra change fails the rebuild and is refused as spanning specs. A manifest naming a moved head is refused. `[094/13.13#4]` | MERGE-72, MERGE-75 |
+| A hand-made `delphi-rollup/*` pull request with an extra change fails the rebuild and is refused as spanning specs. A manifest naming a moved head is refused. So is a branch that contains newer commits from `main` than the declared base. `[094/13.13#4, review:g5-c18]` | MERGE-72, MERGE-75, MERGE-76 |
 | A green rollup merges with `--match-head-commit`. Every constituent has `approved` and `merged` rows with its spec and `carried_into`. One left open is closed with a comment. Cleanup removes the merged branches. `[094/13.13#5]` | MERGE-77, MERGE-81, MERGE-82 |
 | A rollup behind a moved base merges; one that conflicts is stale and never merges. `[094/20.10#4]` | MERGE-79 |
 | A red rollup of four with one bad pull request isolates it in two rounds, merges the other three and writes one `rollup-red` entry. Red together and green apart sends all to the serial path. `[094/13.13#6]` | MERGE-83, MERGE-84 |
@@ -667,8 +674,8 @@ A refusal is logged in `errors.jsonl`, not here. `[094/22.5#4]`
 | The on-demand index holds every stem once, and no file outside `specs/`, `compiled/` and `missions/` links the old page. `[094/21.7#6]` | MERGE-94, MERGE-96 |
 | Every example in the grammar resolves as stated, each kind of unclear quote is refused, and `merge 1022` with `--by-slice` is refused as naming no spec. `[094/22.10#2]` | MERGE-112 to MERGE-115 |
 | A pull request carrying a named slice merges. One with an unnamed slice, no tracker file, a tracker file or trailer of another spec, a trailer only in the body, or an unapproved spec is refused. `[094/22.10#3]` | MERGE-116 |
-| A gate path, a `specs/` edit, CI that is not green, and a missing, `do-not-merge` or non-ancestor marker are each refused with what to ask for. A marker in order merges. A second invocation while the lock is held is refused at once. `[094/22.10#4]` | MERGE-117, MERGE-119, MERGE-120 |
-| First use writes the frozen list with mode `0600`, and a slice added later stays outside. A seventh pull request, a repeated slice, any use after 24 hours and the same words after expiry are refused. A `0644` or broken file refuses slice quotes only. `[094/22.10#5]` | MERGE-114, MERGE-122 to MERGE-125 |
+| A gate path, a `specs/` edit, CI that is not green, and a missing, `do-not-merge` or non-ancestor marker are each refused with what to ask for. A marker in order merges. A conflicting pull request is refused, not refreshed. A second merge on the same machine waits up to 3 minutes for its turn. `[094/22.10#4, review:g5-c17]` | MERGE-117, MERGE-119, MERGE-120 |
+| First use writes the frozen list with mode `0600`, and a slice added later stays outside. A seventh pull request, a repeated slice, any use after 24 hours and the same words after expiry are refused; the last refusal says the approval ran out and shows a line to send. A `0644` or broken file refuses slice quotes only. `[094/22.10#5]` | MERGE-114, MERGE-122 to MERGE-125 |
 | The record and comment carry `chat-quote-slice`, the quote, its id and `self_attested: true`. `delphi merge quotes --json` lists the pull requests, slices and markers. `[094/22.10#6]` | MERGE-126, MERGE-127 |
 | `delphi lint --repo .` and `cargo test -p delphi --test docs` pass with the rules, guide, skills, help, catalog and `docs/reference/` in agreement. `[094/17.5#3, 094/19.6#7, 094/20.10#8, 094/22.10#7]` | MERGE-143 |
 | `ci_gate.sh --self-test` (19 cases) and `docs_only.sh --self-test` (17 cases) pass in the `changes` job on every run. Their rules are in "Tests and CI". `[094/20.10#6]` | MERGE-28, MERGE-31 |

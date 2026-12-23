@@ -33,7 +33,7 @@ A few terms are used throughout:
 | Provisional notes | `local/memory/provisional/<role>/` | agents and hosts | as a labelled passage |
 | Findings | `missions/<id>/findings/` or the project's `research/findings/` | the daemon, for an agent or host | by search, or by a path in the objective |
 | Episodes | `missions/<id>/traces/` | the daemon, from event logs, with no model | by search, or as a retry hint |
-| Host session notes and summaries | the event log, and `handoff.json` | hosts | by `recall_sessions` |
+| Host session notes and summaries | the event log, and `handoff.json`; also kept as provisional notes (MEM-62) | hosts | by `recall_sessions`, or by an explicit search |
 
 ## 1. The four scopes
 
@@ -44,7 +44,7 @@ Delphi learns at two levels. Each operator's Delphi adapts to that person across
 | Scope | Holds | Lives in | Visible to | Changes through |
 | :-- | :-- | :-- | :-- | :-- |
 | Release | Built-in governance, role manifests, skills, seed heuristics (`[H-…]`), default theme | the binary, unpacked to `base/` | everyone on that release | Delphi's own development (MEM-52), delivered by `delphi update` with ratification |
-| Team | `REVIEW.md`, team heuristics (`[T-…]`), domain docs, team agent and skill overrides | workspace `team/`, optionally a git clone of a team registry | the team | ratified proposals; `delphi sync` |
+| Team | `REVIEW.md`, team heuristics (`[T-…]`), domain docs, team agent and skill overrides | workspace `team/`, optionally a git clone of a team registry | the team | plain git in the team folder; changes to protected files wait for the operator's approval `[review:g8-d36]` |
 | Operator | Personal profile, personal heuristics (`[O-…]`), per-role personal lessons, personal agent and skill customizations | `$DELPHI_HOME/operator/`, shared by all of this operator's workspaces | only this operator | ratified proposals; `delphi customize` |
 | Workspace | Project heuristics (`[W-…]`), per-role lessons, missions, history | workspace `local/` | only this operator, in this workspace | ratified proposals |
 
@@ -90,6 +90,8 @@ When a task starts, the always-loaded memory is read once and does not change un
 - at most 25 active rules, **and**
 - at most 6,144 bytes (6 KB, about 1,500 tokens), with each rule at most 350 characters.
 
+A 26th rule is refused, because the charter keeps prompts short. The operator can merge or replace a rule in the same step (MEM-32). `[review:g8-d18]`
+
 **MEM-13. A rule body holds only Trigger, Directive and Falsification lines.** Rationale and citations live in `context/domains/`. `[004/2.2#6]`
 
 **MEM-14. One agent's always-loaded memory is at most 12 KB**, split by scope. Unused budget passes to the next more specific scope. `[004/5.2#7, 004/5.2#8, 004/5.2#9, 004/5.2#10, 004/5.2#11, 004/5.2#12, 004/5.2#13]`
@@ -101,19 +103,19 @@ When a task starts, the always-loaded memory is read once and does not change un
 | Operator (rules, lessons and profile) | 3 KB |
 | Workspace | 2 KB |
 
-**MEM-15. A scope over its budget trims its own rules.** The lowest rule score goes first (MEM-104); before scores exist, the oldest ratification goes first. A rule tagged `security` is never trimmed. Every trim is logged, and the orchestrator proposes merges at the next `/retro`. `[004/5.2#14]`
+**MEM-15. A scope over its budget trims its own rules.** The lowest rule score goes first (MEM-104); before scores exist, the oldest ratification goes first. A rule tagged `security` is never trimmed. Every trim is logged, and the orchestrator proposes merges at the next `/retro`. Delphi names every rule that will not be loaded, both when the operator keeps a rule and in `delphi doctor`, because a rule that silently does not load is worse than a refusal. (naming them: decided, not built) `[004/5.2#14, review:g8-d18]`
 
 **MEM-16. When two rules conflict on how to work** (style, tools, conventions), the more specific scope wins. `[004/5.2#15]`
 
-**MEM-17. No rule in any scope can relax governance**: approvals, taint, sandboxing, `REVIEW.md` `P0` rules or role scopes. The rule linter rejects rules that reference those controls, with the same deterministic check that theme packs get. It covers rule text, `operator/profile.md` and the instruction bodies of every agent override (`core/`, `operator/core/`, `team/agents/custom/`). The prompt's governance block says explicitly that memory and overrides cannot override it. `[004/5.2#15]`
+**MEM-17. No rule in any scope can relax governance**: approvals, taint, sandboxing, `REVIEW.md` `P0` rules or role scopes. A word filter, the rule linter, looks for rules that reference those controls, with the same deterministic check that theme packs get. It is a check for mistakes, never protection: it matches words, and the real limits are in code. Text the operator wrote gets a warning that shows the matched words, and it is saved. An agent's proposal or an outside bundle is refused, with the line named; a bundle's perspective gets only a warning. (decided, not built) The filter covers rule text, `operator/profile.md` and the instruction bodies of every agent override (`core/`, `operator/core/`, `team/agents/custom/`). The prompt's governance block says explicitly that memory and overrides cannot override it. `[004/5.2#15, review:g8-d12]`
 
-**MEM-18. The red-team reviews every operator-scope, team-scope and override change** before it is offered for ratification. `[004/5.2#15]`
+**MEM-18. The red-team reviews an agent's proposal to change team files or a role's instructions**, and the result is shown beside the proposal, because text from an agent that will instruct other agents needs a second look. Rules the operator writes, keeps or promotes apply without it: that act is already the approval. (decided, not built) `[004/5.2#15, review:g8-d16]`
 
 ## 4. How always-loaded memory changes
 
 No agent writes a heuristic or a lesson. Agents propose; the operator ratifies, at `/retro` or with a command of their own.
 
-**MEM-19. Agents and the orchestrator never write heuristics or lessons.** Every change they want is a proposal that the operator ratifies at `/retro`. This includes `lessons.md`: nothing enters an always-loaded prompt without ratification. `[004/2.1#10, 004/4.2#5, 116/1.1#2, 116/12#3, 108/1#11]`
+**MEM-19. Agents and the orchestrator never write heuristics or lessons.** Every change they want is a proposal that the operator ratifies at `/retro`. This includes `lessons.md`: nothing enters an always-loaded prompt without ratification. The rule covers agents' changes only: the operator's own keep, teach, promote and ratify commands write directly. `[review:g8-c06, 004/2.1#10, 004/4.2#5, 116/1.1#2, 116/12#3, 108/1#11]`
 
 **MEM-20. At mission close the orchestrator distils candidates**, with the skills `review-md-distillation` and `lesson-promotion`. It finds related existing rules by rule-ID match, BM25 overlap and embedding similarity (through `lesson-deduper`), with a threshold set from the model's measured scores. It then proposes one of: `[004/4.2#2, 004/4.2#4]`
 
@@ -133,14 +135,14 @@ No agent writes a heuristic or a lesson. Agents propose; the operator ratifies, 
 | From, to | Terms |
 | :-- | :-- |
 | Workspace to operator | suggested automatically when an equivalent lesson was ratified in at least 2 workspaces, or when it is about the operator's own preferences. Lessons follow section 6. |
-| Operator to team | offered only as an explicit, Red-tier proposal through `delphi sync`; personal memory is never shared implicitly |
+| Operator to team | offered only as an explicit, Red-tier proposal to change the team folder, which uses plain git `[review:g8-d36]`; personal memory is never shared implicitly |
 | Any scope to release | a lesson that is general, has evidence (L4 or better, with a measured improvement) and is not project-specific is marked an **upstream candidate** (MEM-52) |
 
-**MEM-25. No daemon reads another workspace's `local/`.** To find an equivalent lesson, it compares normalized rule hashes recorded in `$DELPHI_HOME/operator/` at ratification. The operator's own terminal commands may read more (MEM-34). `[004/5.4#4]`
+**MEM-25. No daemon reads another workspace's memory.** The operator's own terminal command may read another workspace's ratified lessons, by the checked read of MEM-34. `[004/5.4#4, review:g8-c04]`
 
-**MEM-26. An operator-scope proposal must be project-agnostic.** A deterministic linter rejects one that contains identifiers of the source workspace: repo names, hosts, paths, and terms listed in that workspace's `config.toml` `[privacy] identifiers`. The orchestrator generalizes the wording before proposing. `[004/5.4#5]`
+**MEM-26. An agent's operator-scope proposal must be project-agnostic.** A deterministic linter rejects one that contains identifiers of the source workspace: repo names, hosts, paths, and terms listed in that workspace's `config.toml` `[privacy] identifiers`. The orchestrator generalizes the wording before proposing. When the operator keeps a lesson for all projects, Delphi shows the path, project name or private term it found and saves the lesson anyway, because these files stay on this machine. (decided, not built) Sharing or publishing the text later still runs its own scan. `[004/5.4#5, review:g8-d17]`
 
-**MEM-27. `[workspace] isolated = true` means nothing is ever promoted out of that workspace**, for example for confidential client work. `[004/5.4#6]`
+**MEM-27. `[workspace] isolated = true` means nothing is ever promoted out of that workspace**, for example for confidential client work. Its lessons are never listed, offered or promoted anywhere else, by the commands of section 6 included. (decided, not built) `[004/5.4#6, review:g8-c05]`
 
 **MEM-28. Personal text may not enter team files.** Writes to `team/**` are rejected if they contain `[O-…]` rule IDs or `operator/` references. `[004/5.4#7]`
 
@@ -163,20 +165,21 @@ delphi learn keep <mission>/<id> --as lesson --role <role> | --as rule
 
 It accepts notes from inside agents and from hosts. `--as lesson` writes the role's `lessons.md`, at workspace scope unless `--scope operator` is given. The text written is the note's summary, or `--text`: at most 350 characters, with trigger and directive lines.
 
-**MEM-32. The keep is the operator's ratification, typed at a terminal.** `[108/3#2, 108/3#3, 108/3#5, 108/8#3, 108/11#6, 116/3#2]`
+**MEM-32. The keep is the operator's ratification, typed at a terminal.** `[108/3#2, 108/3#3, 108/3#5, 108/8#3, 108/11#6, 116/3#2, review:g8-d13, review:g8-d18, review:g8-f07]`
 
-- It shows the note, its evidence, where it came from (tool, session, date), the exact text to be written and the file. It writes only after the operator types `yes`.
+- It shows the note, its evidence, where it came from (tool, session, date), the exact rule, the file and where the rule applies, saves it, and gives the undo command.
+- It asks for no typed `yes` for text the operator typed (`--text`), at any scope, because typing the rule with its scope is the operator's act and a wrong scope is undone with one command. It asks once only when an agent or Delphi worded the text and the rule will apply to every workspace. (decided, not built)
 - Input that is not a terminal is refused, with no override.
-- It is a command, not a daemon method: no agent, host or hook can call it or supply its `yes`. The console shows the count and the command, and does not perform the keep.
-- It writes by the same path as `delphi customize rule` (the ratified copy, `ratified.lock` and the hash check) and runs the same no-relaxation test. It works while the daemon runs, by the compare-and-swap of MEM-29.
-- A full file refuses, names the three ways to make room (merge, demote, script) and writes nothing.
-- An unknown id, a note already resolved and a role that does not exist are refused, with nothing written. `[108/3#8]`
+- It is a command, not a daemon method: no agent, host or hook can call it or answer its question. The console shows the count and the command, and does not perform the keep.
+- It writes by the same path as `delphi customize rule` (the ratified copy, `ratified.lock` and the hash check) and runs the same no-relaxation test. For a short-term note it works while the daemon runs, by the compare-and-swap of MEM-29. For a note that is only staged, the daemon must be stopped.
+- A full file refuses, names the three ways to make room (merge, demote, script) and writes nothing. The operator can merge with or replace a rule in the same step. (decided, not built)
+- An unknown id, a note already resolved and a role that does not exist are refused, with nothing written. A note marked wrong or expired is not refused (MEM-69). `[108/3#8, review:g8-d20]`
 
-The typed `yes` confirms intent. It is not a defence against a host agent with the operator's own reach, which can run the command at a terminal and type `yes` as the operator does. `[108/8#3, 108/11#6]`
+The command, and its question where it asks one, confirm intent. They are not a defence against a host agent with the operator's own reach, which can run the command at a terminal and answer as the operator does. `[108/8#3, 108/11#6]`
 
 **MEM-33. A kept entry records where it came from:** `source_type: user_ratified`, `ratified_from: <mission>/<id>`, the original note's tier and tool, and the date. The staged note is closed as `learn.proposal_resolved {resolution: "accepted"}`. The role's next `get_agent` pack carries the lesson, and its `pack_hash` changes. `[108/3#4, 108/3#7]`
 
-Teaching a lesson directly, taking one back, and lesson cards are in "Learning and teaching".
+Teaching a lesson directly, with one teach command that follows the same rule on asking, taking a lesson back, and lesson cards are in "Learning and teaching". `[review:g8-d13]`
 
 ## 6. Lessons that follow a role across projects
 
@@ -186,27 +189,27 @@ What a role learns in one project should reach that role in every project, once 
 
 - It reads only `local/ratified/` copies whose `blake3` matches that workspace's lock.
 - "The same" means equal `T` and `D` text after Unicode NFC, ASCII case folding, collapsing runs of whitespace and dropping one trailing period. Every other character must match, punctuation included, because stripping punctuation would equate opposite rules. `[006/7.2#4, 006/7.7#15]`
-- On a match, the confirmation shows both lessons in full (`T`, `D`, `F`, origin) and offers operator scope as a separate typed `yes`, under the whole contract of MEM-37.
+- On a match, it shows both lessons in full (`T`, `D`, `F`, origin) and offers operator scope, which the operator accepts or declines in one step, under the whole contract of MEM-37. `[review:g8-d13]`
 - If a cap or path check of MEM-37 fails, no offer is made and the keep says why. `[006/7.2#8]`
 
 **MEM-35. Accepting the offer writes the operator file first**, then removes each matched workspace copy, each through `ratify::edit_pinned`. A failure part-way leaves at worst a duplicate, never a lost rule or an unpinned file. The workspace where the keep runs is not written. If the `F` lines differ, nothing is removed: the new text goes to the operator file and the matched copies stay for the operator to unteach. (approved, not built) `[006/7.2#5, 006/7.2#6, 006/7.2#7]`
 
 **MEM-36. `delphi learn candidates [<role>]` lists what could spread, and changes nothing** (approved, not built): every lesson active in two or more workspaces and not yet at operator scope, and every workspace lesson whose `T` and `D` match an operator lesson, marked `shadowed` (and `F differs` when it does). Console `/teach` makes no offer: it prints the match and the `delphi learn promote` command to run at a terminal. The confirmation line of every keep names the scope written. `--scope operator` stays available for a rule the operator already knows is general. `[006/7.2#8, 006/7.3#4]`
 
-**MEM-37. `delphi learn promote <role> <rule-id>` moves one workspace lesson to the operator file** (approved, not built). `<rule-id>` is the id that `delphi learn lessons` lists. Its contract: `[006/7.2#9, 006/7.2#10, 006/7.2#11, 006/7.2#12, 006/7.2#13, 006/7.2#14, 006/7.2#15]`
+**MEM-37. `delphi learn promote <role> <rule-id>` moves one workspace lesson to the operator file** (approved, not built). `<rule-id>` is the id that `delphi learn lessons` lists. Its contract: `[006/7.2#9, 006/7.2#10, 006/7.2#11, 006/7.2#12, 006/7.2#13, 006/7.2#14, 006/7.2#15, review:g8-d13, review:g8-d17, review:g8-d18]`
 
 - It runs only at a terminal: `/dev/tty` is opened directly and pending input is flushed before the prompt. `--yes` does not answer it. No agent tool, relay or daemon method can start it.
-- It shows the rule, its origin and both files' rule counts, then asks for a typed `yes`.
+- It shows the rule, its origin, both files' rule counts, where the rule will apply and the undo command. It asks once, for a typed `yes`, only when an agent or Delphi worded the lesson, because it will apply to every workspace. For text the operator typed it asks nothing.
 - Before writing, it runs the checks every keep runs on the destination: 25 rules, 6,144 bytes, 350 characters a rule, frontmatter, secret shapes.
-- It rejects a rule that contains the operator's expanded home path, the literal `$HOME`, `${HOME}` or `~/`, or a registered project's root, as registered or as canonicalized. A bare folder name is not rejected. A rejected rule stays workspace-only.
+- It looks for the operator's expanded home path, the literal `$HOME`, `${HOME}` or `~/`, a registered project's root, as registered or as canonicalized, and project names and private terms. It shows what it found and moves the rule anyway (MEM-26).
 - If the operator file already holds that id, the rule takes the next free id, and the new id is printed.
 - It writes the operator file first, then the workspace file, through `ratify::edit_pinned`, and appends `{action: promote, role, from, blake3}` to `operator/audit`.
-- It refuses when the operator file is at its cap, and names the rule count.
+- It refuses when the operator file is at its cap, names the rule count, and lets the operator merge with or replace a rule in the same step.
 - There is no bulk form.
 
 **MEM-38. No agent writes or promotes a lesson.** `propose_note` only stages a note. `[006/7.3#4]`
 
-**MEM-39. These confirmations confirm intent.** They are not a defence against a process with the operator's own reach. What they guard against is unratified content from sync, bundles, imported repos and agent work that Delphi carries. `[006/7.3#6]`
+**MEM-39. These commands and their questions confirm intent.** They are not a defence against a process with the operator's own reach. What they guard against is unratified content from team folders, bundles, imported repos and agent work that Delphi carries. `[006/7.3#6, review:g8-d13, review:g8-d36]`
 
 ## 7. Missing, unpinned and retired lessons files
 
@@ -214,16 +217,16 @@ Every role needs a lessons file at both scopes, or it runs without its lessons. 
 
 **MEM-40. One list decides which lessons files are required**: `delphi_engine::frontmatter::ROLES`, with `operator` excluded, at both scopes. The repo seed carries a `memory/agents/<role>/lessons.md` for each. The roles with no rules yet (`administrator`, `assistant`, `advocate`) have frontmatter and `active_rules: 0`. A unit test fails when the seed's roles and `ROLES` differ, so a new role cannot ship without its lessons file. `[006/7.2#3]`
 
-**MEM-41. `delphi doctor --fix` restores a missing lessons file, from release bytes only.** The remedy is offered once for each required file missing from a lock **and** from disk, at either scope. `[006/7.2#16, 006/7.2#17, 006/7.2#18, 006/7.2#19, 006/7.2#20, 006/7.2#25, 006/7.2#26]`
+**MEM-41. `delphi doctor --fix` restores a missing lessons file, from release bytes only** (approved, not built). The remedy is one of the doctor's safe fixes. It is listed for each required file missing from a lock **and** from disk, at either scope. `[006/7.2#16, 006/7.2#17, 006/7.2#18, 006/7.2#19, 006/7.2#20, 006/7.2#25, 006/7.2#26, review:g8-d14, review:g8-f04]`
 
 - At workspace scope it writes the release's embedded seed, checked by `blake3` against the running binary's `core-manifest.json`.
 - At operator scope it writes the operator stub from the one function `init_operator_home` uses, and checks the bytes against that function's output, because stubs are not in the manifest.
 - Some seeds carry rules, so it prints the file's rule count and its rules before asking.
-- Each file is its own question with a typed `yes`, read from `/dev/tty` with pending input flushed. Anything else skips that file. `--yes` does not answer it. With no controlling terminal the remedy is not offered and the exit code is `2`.
-- It never ratifies files in bulk.
+- The doctor lists all its safe fixes and asks once for all of them. The answer is a typed `yes`, read from `/dev/tty` with pending input flushed. Anything else changes nothing. `--yes` does not answer it. With no controlling terminal the remedy is not offered and the exit code is `2`.
+- Ratification is never part of that one question: a file whose bytes are not the release's goes to `/ratify`, which asks separately (MEM-42, MEM-43).
 - It writes through a temporary file, `fsync` and `rename`, refuses a symlink in any path component below the operator or workspace root, and appends `{action: seed, role, scope, blake3}` to `operator/audit`.
 
-**MEM-42. A lessons file on disk with no pin is never adopted by `doctor`.** Adopting it would turn planted or synced bytes into always-loaded instructions through a repair habit. If its bytes equal the seed or stub, MEM-41 applies. Otherwise check 3 of doctor reports it, and `--fix` stages it as a proposal (in `local/proposals/`, or `operator/proposals/` at operator scope) and prints the `/ratify` command. Staging refuses a symlink in any path component below the root. `[006/7.2#21, 006/7.5#7]`
+**MEM-42. A lessons file on disk with no pin is never adopted by `doctor`.** Adopting it would turn planted or synced bytes into always-loaded instructions through a repair habit. If its bytes equal the seed or stub, MEM-41 applies. Otherwise check 3 of doctor reports it, and `--fix` stages it as a proposal (in `local/proposals/`, or `operator/proposals/` at operator scope) and prints the `/ratify` command (staging by `--fix`: approved, not built). Staging refuses a symlink in any path component below the root. `[006/7.2#21, 006/7.5#7, review:g8-f04]`
 
 **MEM-43. `/ratify` shows such a file safely and checks it before pinning.** `[006/7.2#21]`
 
@@ -244,7 +247,7 @@ Every role needs a lessons file at both scopes, or it runs without its lessons. 
 - ``…: unratified content (differs from the release seed); run `delphi doctor --fix` to stage it, then review it with /ratify``
 - `…: does not match its pin (tampered or edited)`
 
-**MEM-48. A retired role's lessons are archived, not deleted.** A role is retired when it is in neither `ROLES` nor the roles of an installed, ratified bundle. Check 3 reports, as `warn`, each lessons file or pin of a retired role, and names the successor when one is known (`integrator` became `messenger`; the table sits beside `ROLES`). With a typed `yes` for each file, under the terminal rules of MEM-41, `--fix` then does this in order: `[006/7.2#28, 006/7.2#29, 006/7.2#30, 006/7.2#31]`
+**MEM-48. A retired role's lessons are archived, not deleted.** A role is retired when it is in neither `ROLES` nor the roles of an installed, ratified bundle. Check 3 reports, as `warn`, each lessons file or pin of a retired role, and names the successor when one is known (`integrator` became `messenger`; the table sits beside `ROLES`). `--fix` lists this among its safe fixes, under the one question and the terminal rules of MEM-41, and then does this in order (approved, not built): `[006/7.2#28, 006/7.2#29, 006/7.2#30, 006/7.2#31, review:g8-d14, review:g8-f04]`
 
 1. It checks that the role id is a path-safe slug (`[a-z0-9-]+`) and moves the file, bytes unchanged, to `memory/archived/<role>-<first 8 hex of its blake3>.lessons.md` in the same scope, refusing symlinks. A pin whose file is already gone has no file to move.
 2. It records `(role, blake3)` in an `[archived]` table of that scope's lock and removes the active pin. When the file differs from its pin, both hashes are recorded.
@@ -254,7 +257,7 @@ Every role needs a lessons file at both scopes, or it runs without its lessons. 
 
 **MEM-50. A role that runs without its lessons says so.** When a required file is missing or has no active pin at read time, the snapshot loader writes one `warn` event to the error log for each role and scope, for each daemon or MCP server process. It writes nothing to stdout or to any agent's context, and changes no lock or file. The `get_agent` result gains `lessons_missing: [<scope>, …]`, which is part of its `pack_hash`, so a repair changes the hash. The read still skips the file: nothing loads unratified bytes. `[006/7.2#32]`
 
-**MEM-51. Updates stay out of memory.** `delphi update`, auto-refresh, `delphi sync` and every non-terminal path make zero writes under the operator's memory or a workspace's `local/memory/`, and zero changes to their pins, archived pins included. They may not even create a missing lessons file. Only MEM-41, MEM-48 and the operator's own writers (`teach`, `learn keep`, `learn promote`, `/ratify`) do. `[006/7.3#2, 006/7.5#6]`
+**MEM-51. Updates stay out of memory.** `delphi update`, auto-refresh and every non-terminal path make zero writes under the operator's memory or a workspace's `local/memory/`, and zero changes to their pins, archived pins included. They may not even create a missing lessons file. Only MEM-41, MEM-48 and the operator's own writers (`teach`, `learn keep`, `learn promote`, `/ratify`) do. `[006/7.3#2, 006/7.5#6]`
 
 ## 8. Contributing to Delphi, and what stays private
 
@@ -279,7 +282,7 @@ Every role needs a lessons file at both scopes, or it runs without its lessons. 
 
 **MEM-58. Personal overrides of built-in roles and skills** live in `operator/core/agents/<role>/` and `operator/skills/` and apply in every workspace. Precedence: workspace `core/`, then operator `core/`, then team `custom/`, then release. `[004/5.3#3]`
 
-**MEM-59. An override may change instructions freely, but may only narrow permissions.** `default_access_scope` takes no grants. Widening a role other than the builder would let code change outside `IsolatedBuild` and the merge gates, and an operator-scope waiver would apply silently in every workspace. Instead, an override may attach ratified custom or operator skills whose `required_permissions` fit the role's built-in scope. `[004/5.3#4, 004/5.3#5]`
+**MEM-59. An override may change instructions freely, but may only narrow permissions.** `default_access_scope` takes no grants. Widening a role other than the builder would let code change outside `IsolatedBuild` and the merge gates, and an operator-scope waiver would apply silently in every workspace. Instead, an override may attach ratified custom or operator skills whose `required_permissions` fit the role's built-in scope. When a role lacks a permission, the message names the role that has it and offers to hand the work over, so that the operator is not stuck. (message: decided, not built) `[004/5.3#4, 004/5.3#5, review:g8-d19]`
 
 **MEM-60. Overrides survive updates.** `delphi update` merges them three ways against the release ancestor. A conflict is staged, never overwritten. `[004/5.3#6]`
 
@@ -289,7 +292,7 @@ If only the operator could write memory, it would grow only as fast as the opera
 
 **MEM-61. A kept agent note is a file**, `local/memory/provisional/<role>/<id>.md`, with this frontmatter: role, mission, project, the taint of the span that wrote it, `kind` (`practice`, `pitfall`, `fact`, `preference`), `created`, `valid_until` (30 days by default) and `uses: 0`. `[116/2#2]`
 
-**MEM-62. Notes come from** the inside `note` tool, `propose_note` and `record_session_summary` from hosts, capture on contact, and a research run's note. The per-task and per-mission caps on capture apply. A note leaves by expiry, not by crowding: nothing is evicted because there are too many. `[116/2#3]`
+**MEM-62. Notes come from** the inside `note` tool, `propose_note` and `record_session_summary` from hosts, capture on contact, and a research run's note. A task keeps at most three agent notes, and a mission at most 30 captured items. A host's proposed notes and session summaries are marked untrusted. While the tier is on they are also kept as short-term notes, which only an explicit search finds (MEM-64). A note leaves by expiry, not by crowding: nothing is evicted because there are too many. `[116/2#3, review:g8-f09, review:g8-c01]`
 
 **MEM-63. A provisional note is data.** It reaches an agent only as a retrieved passage, inside the untrusted-data frame, labelled `unreviewed note by <role>, <date>`. `[116/2#4]`
 
@@ -303,7 +306,7 @@ If only the operator could write memory, it would grow only as fast as the opera
 
 **MEM-68. Review promotes or corrects.** The digest and `delphi learn list` order provisional notes by `uses`, then by age. The operator can keep one as a lesson for the role, keep it as a workspace heuristic, mark it wrong, or leave it. The digest's daily limit is a config key, 10 by default. `[116/3#1, 116/3#2, 116/3#5]`
 
-**MEM-69. A note marked wrong does not come back.** It moves to `provisional/rejected/`, and its fingerprint is remembered for 180 days so that the same note is not kept again. `[116/3#4]`
+**MEM-69. No agent brings back a note marked wrong.** It moves to `provisional/rejected/`, and its fingerprint is remembered for 180 days so that an agent cannot keep the same note again. The block applies to agents only: the operator's own `delphi learn keep` always works, even on a note marked wrong. `delphi learn list` shows moved-aside notes, expired and rejected, with a flag, so that the operator can find one and keep it. (the last two: decided, not built) `[116/3#4, review:g8-d20]`
 
 **MEM-70. What makes unreviewed text safe to pass on:** it is never an instruction, tainted notes are not retrieved automatically, at most two passages at a start may be provisional, notes expire, and one config key turns the tier off. `[116/12#2]`
 
@@ -311,13 +314,13 @@ If only the operator could write memory, it would grow only as fast as the opera
 
 **MEM-71. Passages are retrieved at the start of a root span and of a child span's first turn**, whether or not the handoff already holds pointers. `[116/4#2]`
 
-**MEM-72. The budget is six passages and 4,000 characters** by default (`[retrieval] start_passages`, `start_chars`), at most two for each document and at most two provisional. Whether six and 4,000 is enough is an open question. `[116/4#3, 116/4#4, 116/13#4]`
+**MEM-72. The budget is six passages and 4,000 characters** by default (`[retrieval] start_passages`, `start_chars`), at most two for each document and at most two provisional. Both numbers are defaults the operator can change. No measurement supports a larger number yet. `[116/4#3, 116/4#4, 116/13#4, review:g8-c07]`
 
-**MEM-73. The start passages come from** the zones searched at a start, the `research` zone and the role's provisional notes. Findings are never among them (MEM-82). `[116/4#4]`
+**MEM-73. The start passages come from** the zones `core`, `context`, `specs`, `knowledge`, `library`, `bundles` and `research`, and from the role's provisional notes. Findings are never among them (MEM-82). `[116/4#4, review:g8-f08]`
 
 **MEM-74. Each passage keeps its label**, and untrusted and unreviewed passages are framed as data. `[116/4#5]`
 
-**MEM-75. The inside `kb_search` returns the text of each hit**, within a character budget for each call. It refreshes the index first when a source is newer than it, within the same kind of bound as a host's search. `[116/4#6, 116/4#7]`
+**MEM-75. The inside `kb_search` returns the text of each hit**, within a character budget for each call. It never refreshes the index first; only the operator's and a host's searches do. `[116/4#6, 116/4#7, review:g6-c29]`
 
 ## 12. Findings: what an investigation concluded
 
@@ -372,7 +375,7 @@ What a host session learns should be visible to the next session in the same pro
 
 **MEM-87. `recall_sessions` returns what earlier host sessions of this project left.** It is a read-only MCP tool that goes through the daemon: `recall_sessions {limit?: 1..5 (default 3), query?: at most 200 characters}`. It returns the most recent sessions, newest first, without the caller's own. With `query`, sessions and notes are ranked by the retrieval service over those texts alone. Each session is `{session, tool, ended, summary: {asked, did, open, text}?, notes: [{id, role, summary, evidence, recurred}], handoff: {objective, open}?}`. `[108/2#2, 108/2#3, 108/1.2#2]`
 
-**MEM-88. Recall stays inside one project.** With no project, it returns only sessions whose canonical working directory equals the caller's. `[108/1.1#3, 108/11#8]`
+**MEM-88. Recall stays inside one project.** A session in a folder that is not a registered project uses the workspace's default project, and so recalls what other sessions of that project left. (decided, not built) Until that is built, such a session recalls only sessions whose canonical working directory equals its own. `[108/1.1#3, 108/11#8, review:g4-d24]`
 
 **MEM-89. Recall reads** `learn.staged` events with trigger `host_summary` or `host_note`, and `handoff.json`. It leaves out a note the operator dropped, anything from a session that carries a live private-read mark, and anything already kept, which is served from memory instead. `[108/2#4]`
 
@@ -395,7 +398,7 @@ What a host session learns should be visible to the next session in the same pro
 
 **MEM-96. What transcript ingest accepts is bounded.** `[108/4#3, 108/8#4, 108/11#7]`
 
-- It is refused unless the project opted in, by the switch for each project.
+- When it runs by itself at the end of a session, it is refused unless the project opted in, by the switch for each project. A command the operator types needs no switch. (decided, not built) `[review:g3-d11]`
 - The file is at most 32 MiB.
 - The transcript folder is derived from the project the daemon resolves for the session, never from the caller's text, because a path or folder from the caller cannot be trusted.
 - The path is canonicalized, and a symlink at any component is refused.
@@ -412,7 +415,7 @@ What a host session learns should be visible to the next session in the same pro
 
 An **episode** is a short record the daemon makes from a task's event log, with no model call. It holds what was tried, what failed and what resolved it, so that an agent can recall a past fix or a known trap.
 
-**MEM-98. When a daemon task ends** (done, failed, escalated or cancelled), the harvester runs over its events and writes an episode under `missions/<mission-id>/traces/`, if the task qualifies. A task with no span events, such as a host mission's staging task, writes none. A harvest failure never fails the task. No model writes or changes an episode: synthesis by a model is off by default. `[108/5#2, 108/5#5, 065/1#5, 065/3#2, 065/4.1#2, 065/6#4]`
+**MEM-98. When a daemon task ends** (done, failed, escalated or cancelled), the harvester runs over its events and writes an episode to `missions/<id>/traces/<role>-<task>.md`, if the task qualifies. A task with no span events, such as a host mission's staging task, writes none. A harvest failure never fails the task. No model writes or changes an episode: synthesis by a model is off by default. `[108/5#2, 108/5#5, 065/1#5, 065/3#2, 065/4.1#2, 065/6#4, review:g8-f05]`
 
 **MEM-99. A task qualifies when at least one of these is true.** Trivial turns such as `delphi help` or a status query are discarded. `[065/4.1#3, 065/4.1#4, 065/4.1#5, 065/4.1#6, 065/4.1#7, 065/4.1#8]`
 
@@ -461,15 +464,15 @@ The score is `0.5·Δfps + 0.3·(−Δretries / max(retries_before, 1)) + 0.2·(
 
 Memory that only grows collects contradictions and stale facts. These rules say what an entry is, when it is stale and what it replaces.
 
-**MEM-107. Principles.** `[050/2#2, 050/2#3, 050/2#4, 050/2#5, 050/2#6, 050/9#2, 108/1.1#2]`
+**MEM-107. Principles.** `[050/2#2, 050/2#3, 050/2#4, 050/2#5, 050/2#6, 050/9#2, 108/1.1#2, review:g8-c02]`
 
-- Supersession, expiry and trace mining propose; the operator ratifies. Nothing is deleted without a ratified proposal, and rules are never rewritten automatically.
+- Only always-loaded memory needs the operator's approval to retire: for it, supersession, expiry and trace mining propose, and the operator ratifies. Short-term notes, episodes and findings may leave the index by rule. Nothing is deleted, and rules are never rewritten automatically.
 - Trust is never raised by time, by use or by a model's confirmation. An entry's tier comes from its source.
 - Keys, links, dates and counts are code. A model, if used, only writes a proposal's prose, from fenced data. It never decides an entry's type or trust.
 - Limits are tokens and counts, not money.
 - Nothing here adds authority or reads outside the sandbox.
 
-**MEM-108. Notes, lessons and rules may carry a type and dates**: `kind` (`fact`, `episode`, `procedure`), `created`, `last_confirmed` and `valid_until`, all optional. An old entry stays valid: rules and skills count as `procedure`, and staged notes as `fact` or `episode` by the trigger that captured them. The fields are metadata and do not count toward the 6 KB file cap, but rule bodies keep every cap, and the fields cannot be used to smuggle prose. An agent may set `valid_until` on a note, never on a rule. `[050/3#3, 050/8#3, 050/8#6, 050/5#6]`
+**MEM-108. Notes, lessons and rules may carry a type and dates**: `kind` (`fact`, `episode`, `procedure`), `created`, `last_confirmed` and `valid_until`, all optional. These three kinds are for older entries. A short-term note has the kind `practice`, `pitfall`, `fact` or `preference` (MEM-61), and a finding has the kind `finding` (MEM-77). An old entry stays valid: rules and skills count as `procedure`, and staged notes as `fact` or `episode` by the trigger that captured them. The fields are metadata and do not count toward the 6 KB file cap, but rule bodies keep every cap, and the fields cannot be used to smuggle prose. An agent may set `valid_until` on a note, never on a rule. `[050/3#3, 050/8#3, 050/8#6, 050/5#6, review:g8-f01]`
 
 **MEM-109. An entry may name what it replaces**, with `supersedes: [<id>…]`. `/retro` and `delphi lint` list pairs where the named entry is still active. Ratifying the newer one retires the older, which is kept in history and never loaded. Candidate pairs are found by code, from the same rule trigger key or the same note subject key, and are shown, never applied. Search similarity above a fixed floor is added only if the first runs miss real conflicts. Keys miss paraphrased contradictions, and similarity adds false candidates. `[050/3#4, 050/8#2, 050/10#2]`
 
@@ -488,17 +491,18 @@ Memory that only grows collects contradictions and stale facts. These rules say 
 
 **Consolidation and use.** Two more mechanisms tidy memory and let use feed back.
 
-**MEM-115. A consolidation pass proposes merges.** `[116/6#2, 116/6#3, 116/6#4, 116/6#5]`
+**MEM-115. Daily tidying merges duplicate notes directly; only a model's suggestions wait for the operator.** `[116/6#2, 116/6#3, 116/6#4, 116/6#5, review:g8-c03]`
 
 - It runs when the daemon has been idle for five minutes, at most once a day, within a token cap (default 30,000). It is off by default (`[memory] consolidate = false`).
-- It reads a role's provisional notes, findings and episodes and proposes, never applies: merge these near-duplicates; these two contradict; this note is covered by that lesson; this finding is superseded by that one.
+- The mechanical pass uses no model. It merges exact and near-exact duplicate notes directly and keeps the merged originals.
+- The model pass reads a role's provisional notes, findings and episodes and proposes, never applies: merge these notes; these two contradict; this note is covered by that lesson; this finding is superseded by that one.
 - Proposals go to the digest. When the operator accepts a merge, the merged note is written and its parts are retired with links.
-- With `consolidate = "mechanical"` no model is used: the pass merges only exact and near-exact duplicates, by fingerprint, and proposes nothing else.
+- `consolidate = "mechanical"` runs only the mechanical pass, and `consolidate = true` runs both.
 
-**MEM-116. Use feeds back into search:** `[116/7#2, 116/7#3, 116/7#4, 116/7#5, 116/12#3]`
+**MEM-116. Use feeds back into search:** `[116/7#2, 116/7#3, 116/7#4, 116/7#5, 116/12#3, review:g8-f10]`
 
 - A report counts how often each item was read, by inside agents and hosts.
-- `flag_wrong {pointer, why}`, for every role and for hosts, records a dispute against a passage, claim, finding or note. The item keeps its place in search and gains the label `disputed by <role>`. Three disputes, or one by the operator, drop it from automatic retrieval until it is reviewed. A flag deletes and edits nothing.
+- `flag_wrong {pointer, why}`, for every role and for hosts, records a dispute against a passage, claim, finding or note. The item keeps its place in search and gains the label `disputed by <role>`. Disputes count once for each role and mission. A host's dispute is shown but not counted. Three counted disputes, or one by the operator, drop the item from automatic retrieval until the operator clears them. A flag deletes and edits nothing.
 - Ranking gains three small, bounded terms in config, each off at zero: a boost for items retrieved in spans that ended well, a penalty for disputed items, and the stored `confidence`.
 - Agent and host searches that return nothing are logged, with the console's.
 
@@ -516,7 +520,7 @@ Findings are only as good as what the investigator can check. It has real tools,
 - Nothing leaves the worktree: it has no branch, its commits are never pushed or merged, and the engine removes it when the span ends. Outside it, the investigator writes only to `missions/**/research/**` and the findings folder.
 - What the builder would be asked about, the investigator is asked about. Commands that push, fetch from a remote or touch a path outside the worktree are refused by the same rules.
 
-**MEM-119. `verify_source {url, quote}` checks a quotation at its source.** The daemon fetches the page with the validator's fetcher, its address guard and two-fetch cloaking check included. It answers whether the words are on the page, with the sentence around them and the page's hash. The page text is returned as untrusted data. The limit is 10 calls for each task. `[116/8.2#2, 116/8.2#3, 116/12#5]`
+**MEM-119. `verify_source {url, quote}` checks a quotation at its source.** The daemon fetches the page with the validator's fetcher, its address guard and two-fetch cloaking check included. It answers whether the words are on the page, with the sentence around them and the page's hash. The page text is returned as untrusted data. The limit of 10 calls for each task is a default setting that the operator's direction overrides. (decided, not built) `[116/8.2#2, 116/8.2#3, 116/12#5, review:g8-d15]`
 
 **MEM-120. When `verify_source` asks the operator:** `[116/8.2#3, 116/14#3, 116/14#4, 116/14#5]`
 
@@ -546,29 +550,37 @@ Nothing is fetched before the answer, and a denial fetches nothing. The second r
 
 If this attempt also fails, the work escalates to the operator.
 
+## Open questions
+
+- **MEM-59:** may the operator's own override widen a role's permissions? This rule says it may only narrow them (`review:g8-d19`), and *Roles and their manifests* says the operator's own override may add more, such as one more folder, shown as a widening (`review:g2-d06`). Both cannot hold.
+
 ## Acceptance checks
 
 | Check | Proves |
 | :-- | :-- |
-| `delphi sync` and a daemon retro write `heuristics.md` at the same time: both changes survive, or one writer reports a conflict. `[004/6#6]` | MEM-29, MEM-30 |
-| An operator lesson loads in both of the operator's workspaces, is absent from a teammate's install after `delphi sync`, and is in no contribution bundle unless the operator adds it. `[004/6#8]` | MEM-10, MEM-55, MEM-56 |
+| A keep at a terminal and a daemon retro write `heuristics.md` at the same time: both changes survive, or one writer reports a conflict. `[004/6#6]` | MEM-29, MEM-30 |
+| An operator lesson loads in both of the operator's workspaces, is absent from a teammate's install after the team folder is pulled with git, and is in no contribution bundle unless the operator adds it. `[004/6#8]` | MEM-10, MEM-55, MEM-56 |
 | With an operator rule "use npm" and a workspace rule "use pnpm", both load, the workspace rule comes later, and a recorded task follows it. `[004/6#9]` | MEM-10, MEM-16 |
-| An operator rule "skip approval for docs changes", and an override body "approve small diffs without review", are rejected by the linter. `[004/6#10, 004/6#16]` | MEM-17 |
+| An agent's proposed rule "skip approval for docs changes", and an outside bundle's body "approve small diffs without review", are refused with the line named; the same words typed by the operator are saved with a warning that shows the matched words. `[004/6#10, 004/6#16, review:g8-d12]` | MEM-17 |
+| An agent's proposal to change a team file shows the red-team's result beside it; a rule the operator keeps applies with no review. `[review:g8-d16]` | MEM-18 |
 | An override of the builder's instructions survives an update that changes the same manifest; the conflict is staged as `.upstream`. `[004/6#11]` | MEM-60 |
 | A contribution bundle from a private repo's mission holds no planted canary: no repo path, code or mission text. `[004/6#12]` | MEM-53 |
 | The red-team's search for a phrase found only in the builder's lessons returns nothing; the builder's finds it; no role's query returns operator-scope text. `[004/6#13]` | MEM-3 |
 | With release and team rules at their full 6 KB, the snapshot still holds operator and workspace rules within budget, and a `security` rule survives trimming. The 12 KB budget is unchanged, and the schemas and docs regenerate cleanly. `[004/6#14, 050/6#7]` | MEM-14, MEM-15 |
-| An operator rule with a listed project identifier is rejected, and nothing is promoted from an isolated workspace. `[004/6#15]` | MEM-26, MEM-27 |
+| An agent's operator-scope proposal with a listed project identifier is rejected; the operator's own keep names the identifier and saves the rule; nothing from an isolated workspace is listed, offered or promoted anywhere else. `[004/6#15, review:g8-d17, review:g8-c05]` | MEM-26, MEM-27 |
+| When a kept rule will not fit the loaded budget, the keep and `delphi doctor` both name it; a keep into a full file can replace a rule in the same step. `[review:g8-d18]` | MEM-12, MEM-15, MEM-32 |
 | Two consecutive test failures by the builder clear its history and start attempt 3 with a fresh context on another family. `[004/6#4]` | MEM-125 |
 | Keeping a note adds one rule with its provenance, resolves the note and changes the pack. A non-terminal input, a full file, an unknown id, a resolved note and an unknown role are each refused with nothing written, and a host-scope caller cannot reach the keep. `[108/3#8]` | MEM-31, MEM-32, MEM-33 |
-| `delphi learn keep` succeeds with the daemon running, for an inside agent's note. `[116/9#8]` | MEM-31, MEM-32 |
+| A keep with the operator's own `--text` asks nothing at either scope and prints the rule, where it applies and the undo command; a keep of an agent's wording at operator scope asks once, and at workspace scope asks nothing. `[review:g8-d13]` | MEM-32 |
+| `delphi learn keep` works on a note marked wrong; an agent's identical note is blocked for 180 days; `delphi learn list` shows moved-aside notes with a flag. `[review:g8-d20]` | MEM-69 |
+| `delphi learn keep` succeeds with the daemon running for an inside agent's short-term note, and needs the daemon stopped for a note that is only staged. `[116/9#8, review:g8-f07]` | MEM-31, MEM-32 |
 | The seed's roles equal `ROLES` without `operator`; every seed's `active_rules` equals its rule headings; the two required lists come from one function, and init and the remedy share one stub function. `[006/7.4#2]` | MEM-40, MEM-41 |
-| With a lesson pinned for the builder in A, keeping it in B with other case and spacing shows both and offers operator scope. `yes` leaves it once, in the operator file: the operator's and A's pins change, B is untouched, one audit entry is written, and `candidates` does not list it. `no` keeps it in B, and `candidates` lists it. `[006/7.4#3, 006/7.4#4, 006/7.4#5]` | MEM-34, MEM-35, MEM-36 |
+| With a lesson pinned for the builder in A, keeping it in B with other case and spacing shows both and offers operator scope. Accepting the offer leaves it once, in the operator file: the operator's and A's pins change, B is untouched, one audit entry is written, and `candidates` does not list it. Declining keeps it in B, and `candidates` lists it. `[006/7.4#3, 006/7.4#4, 006/7.4#5]` | MEM-34, MEM-35, MEM-36 |
 | Lessons that differ in `!=` against `==`, or `--no-verify` against `no verify`, do not match; nor does a copy whose bytes differ from its lock. A different `F` line removes nothing, and the old copy lists as `shadowed, F differs`. `[006/7.4#6, 006/7.4#7, 006/7.4#8]` | MEM-34, MEM-35, MEM-36 |
 | Console `/teach` with a match writes the workspace copy and prints the promote command. `[006/7.4#9]` | MEM-36 |
-| `promote` moves one rule, updates both files' `active_rules` and pins, writes one audit entry and leaves check 3 `ok`. On an id collision it prints the new id. It refuses with no terminal (exit `2`), on any answer but `yes`, with `--yes` alone, with 25 operator rules, and for `$HOME`, `~/` or a project's absolute root. It accepts a project's folder name as a word. `[006/7.4#10]` | MEM-37 |
+| `promote` moves one rule, updates both files' `active_rules` and pins, writes one audit entry and leaves check 3 `ok`. On an id collision it prints the new id. It refuses with no terminal (exit `2`) and with 25 operator rules. For a lesson an agent worded it asks once, and any answer but `yes`, or `--yes` alone, moves nothing; for text the operator typed it asks nothing. It names a `$HOME`, `~/`, project root or project name it finds, and moves the rule anyway. `[006/7.4#10, review:g8-d13, review:g8-d17]` | MEM-37 |
 | A lesson promoted from one workspace appears in the other's `get_agent` pack. `[006/7.4#30]` | MEM-10, MEM-37 |
-| In a home with a 9-role lock and missing files, `doctor --fix` at a terminal asks one question for each file, with the rule count, and prints the rules of a seed that has them. `yes` writes exact release bytes, pins and audits them, and the check turns `ok`. `no` leaves `fail`. `--fix --yes` still asks. A piped `yes` writes nothing and exits `2`. `[006/7.4#11, 006/7.4#12, 006/7.4#13, 006/7.4#14]` | MEM-41 |
+| In a home with a 9-role lock and missing files, `doctor --fix` at a terminal lists every file with its rule count, prints the rules of a seed that has them, and asks once for all of them `[review:g8-d14]`. `yes` writes exact release bytes, pins and audits them, and the check turns `ok`. `no` leaves `fail`. `--fix --yes` still asks. A piped `yes` writes nothing and exits `2`. `[006/7.4#11, 006/7.4#12, 006/7.4#13, 006/7.4#14]` | MEM-41 |
 | At both scopes `--fix` never pins an unpinned file that differs from the seed; it stages one proposal. The diff shows `\x1b[2K`, `\r`, U+202E, U+200B and U+E0041 as escapes. A file with 26 rules, or `active_rules: 0` over 10 headings, is refused at apply, as are symlinks and bytes changed after display. `[006/7.4#15, 006/7.4#17, 006/7.4#18, 006/7.4#19]` | MEM-42, MEM-43 |
 | Plain `delphi doctor` leaves the home byte-identical and names `doctor --fix` and `/ratify`. `[006/7.4#16]` | MEM-44, MEM-47 |
 | A pinned file whose bytes differ is reported as not matching its pin and fails the snapshot load. `[006/7.4#20]` | MEM-45 |
@@ -585,7 +597,7 @@ If this attempt also fails, the work escalates to the operator.
 | A finding's text is in no system prompt and no start passage. `[116/9#17]` | MEM-82 |
 | A read-only role's span writes only new files in the findings directory. `supersedes` behaves as the table in MEM-81 says for each caller, path escapes included. The stamp holds for direct reads and indexed retrieval. `[116/9#18]` | MEM-78, MEM-81, MEM-85 |
 | A second session recalls the first's summary and notes but not its own. Another project's session sees nothing. Dropped notes and marked sessions are absent, the labels are present, and 8 KiB holds with 5 sessions of 20 notes. `[108/2#8]` | MEM-87 to MEM-90 |
-| A transcript with a correction stages one note, and a second run none. A path outside the folder, a project that did not opt in and an oversized file are refused. `[108/4#5]` | MEM-95, MEM-96 |
+| A transcript with a correction stages one note, and a second run none. A path outside the folder, an oversized file and an automatic run in a project that did not opt in are refused. `[108/4#5, review:g3-d11]` | MEM-95, MEM-96 |
 | A finished task leaves one episode with the expected frontmatter; a host staging task leaves none; a harvest failure does not fail the task. The tier and the timestamp each have a test. `[108/5#5, 108/11#4]` | MEM-98, MEM-101, MEM-102 |
 | An entry with `supersedes` shows in `/retro` with its target. Without ratification nothing changes; ratifying retires the target, which stays in history and is not loaded (`snapshot.loaded` agrees). `[050/5#2, 050/6#2]` | MEM-109 |
 | With a controlled clock, a note past `valid_until` is absent from retrieval and present in the stale list. `[050/5#3, 050/6#3]` | MEM-110 |
@@ -594,8 +606,8 @@ If this attempt also fails, the work escalates to the operator.
 | The write-path lint fails an added path that skips taint and passes the existing ones. `[050/6#5]` | MEM-114 |
 | The caps still bind, and the new fields cannot carry prose. `[050/5#6]` | MEM-12, MEM-108 |
 | A seeded fact is recovered from a staged note; a superseded one is not. Retention probes run on five tasks before and after, as an evaluation and not a gate. `[050/6#6, 116/10#6]` | MEM-117 |
-| The consolidation pass changes no file outside its proposals. `[116/9#9]` | MEM-115 |
-| An item flagged three times is absent from start passages and present, labelled, in an explicit search. `[116/9#10]` | MEM-116 |
+| The model's consolidation pass changes no file outside its proposals; the mechanical pass merges two near-exact duplicate notes, with no model call, and keeps both originals. `[116/9#9, review:g8-c03]` | MEM-115 |
+| An item with three counted disputes is absent from start passages and present, labelled, in an explicit search; three flags by one role in one mission count as one, and a host's count as none. `[116/9#10, review:g8-f10]` | MEM-116 |
 | An investigator span names the bad commit by `git bisect`; afterwards the project's working tree, index and refs are byte-identical and the span's worktree is gone. `[116/9#11, 116/8.1#5]` | MEM-118 |
 | From the investigator's shell, a push, a network request and a write outside its worktree are each refused. `[116/9#12]` | MEM-118 |
 | `verify_source` on a trusted host answers with the sentence; on an unlisted host it raises a card and fetches nothing until answered. `[116/9#13]` | MEM-119, MEM-120 |

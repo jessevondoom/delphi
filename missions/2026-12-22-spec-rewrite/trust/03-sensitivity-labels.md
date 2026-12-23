@@ -90,11 +90,11 @@ The daemon assigns traits. An agent may add one and never lowers one.
 
 **LABEL-15. A marking in the content counts only on a configured path.** Words such as "internal only" or "confidential" in a document's header, footer, frontmatter or classification line set the trait only on a path the operator configured. On any other path (a web page, a record a host hands over, federated content) a marking sets nothing. It is shown beside the item as a note (`says: confidential`) and counted for review. The reason: outside text must not be able to give itself the weight of internal material, or hide itself as confidential. `[121/3#14, 121/13#5]`
 
-**LABEL-16. The operator sets and clears traits by command.** `delphi handling set <item> <trait>` and the console's equivalent add a trait. `delphi handling clear <item> <trait>` removes one (declassifies). Clearing is the operator's alone, at a terminal or the console, and writes a `handling.cleared` event with the item and the trait. `[121/3#15, 121/13#2]`
+**LABEL-16. The operator sets and clears traits by command.** `delphi handling set <item> <trait>` and the console's equivalent add a trait. `delphi handling clear <item> <trait>` removes one (declassifies). Clearing is the operator's own act, because it opens what may leave the machine. It writes a `handling.cleared` event with the item and the trait. The operator never has to type the command. When asked to clear a label, or to mark an item `internal`, an agent prepares the change, and the operator confirms it once, in the app or with a yes in Delphi's own chat `(decided, not built)`. An agent's quote of the operator's words is not enough, because text it read could have prompted it. Until this is built, the operator clears at a terminal or the console. `[121/3#15, 121/13#2, review:g1-d12]`
 
-**LABEL-17. `delphi handling set` is also the operator's at a terminal.** Both `set` and `clear` are refused inside an agent seat and in a process without a terminal. The reason: a trait set as the operator also gives `internal` the weight of LABEL-41, which no agent or host may give. `[121/17#6]`
+**LABEL-17. The two commands are the operator's, at a terminal.** Both `set` and `clear` are refused inside an agent seat and in a process without a terminal. The confirmation of LABEL-16 is the other way. The reason: a trait set as the operator also gives `internal` the weight of LABEL-41, which no agent or host may give. `[121/17#6]`
 
-**LABEL-18. An agent or a host may add a trait to an item it writes or reports.** A host does so through `record_research`. The added trait restricts and labels like any other and is recorded as added by that role. An `internal` added this way never carries the weight of LABEL-41. `[121/3#16, 121/17#6, 141/2.1#10]`
+**LABEL-18. An agent or a host may add a trait to an item it writes or reports.** A host does so through `record_research`. The added trait restricts and labels like any other and is recorded as added by that role. An `internal` added this way never carries the weight of LABEL-41. On the operator's words, an agent may also add `personal` or `confidential` to any item `(decided, not built)`. `[121/3#16, 121/17#6, 141/2.1#10, review:g1-d12]`
 
 **LABEL-19. Source kinds a host declares also set traits.** A host's kind `internal` adds the trait `internal`, and kind `person` adds `personal`. Both are recorded as set by `host`, with no weight. How the source is stored does not change. `private: true` remains the library-private flag and is not the `personal` trait. `[121/11#7]`
 
@@ -118,7 +118,7 @@ A label that stays on an email and not on the claim written from it protects not
 
 **LABEL-27. A derived trait follows its source.** When the operator clears a trait from an item, records that carry it only as `derived` from that item lose it at the next reconciliation. Otherwise only the operator removes a derived trait. `[121/4#6]`
 
-**LABEL-28. A shared claim carries its traits to other projects.** The label a search result prints includes them. `[121/4#7, 121/11#8]`
+**LABEL-28. A shared claim carries its traits to other projects.** The label a search result prints includes them. A `confidential` claim does not cross: it appears only in its own project, and other projects see a count of what was held back `(decided, not built)`. `[121/4#7, 121/11#8, review:g6-d24]`
 
 **LABEL-29. Each kind of thing keeps its label in one place.** `[141/2.2#2, 141/2.2#3, 141/2.2#4, 141/2.2#5, 141/2.2#6]`
 
@@ -153,7 +153,7 @@ No mark filters what a model is given on this install by default. The operator's
 
 **LABEL-36. Labelled material may enter the prompt of any configured model route,** a Council seat or writer of another model family included. Retrieval, start passages, a writer's brief and a seat's evidence are filtered by no mark. `[141/1#3, 141/1#7, 141/1#8, 141/1.1#2, 141/1.1#5, 141/2.4#16, 141/3#2, 141/8#5]`
 
-**LABEL-37. `[library] private_to_models` can narrow this.** `[141/2.4#16, 141/8#3, 141/1#15, 141/5#19, 141/10.1#8, 121/11#12]`
+**LABEL-37. `[library] private_to_models` can narrow this.** `deny` and `allow` hold back library-private entries only, never entries that carry the `personal`, `internal` or `confidential` mark alone. `[review:g1-f29]` `[141/2.4#16, 141/8#3, 141/1#15, 141/5#19, 141/10.1#8, 121/11#12]`
 
 | Value | Effect |
 | :-- | :-- |
@@ -163,20 +163,20 @@ No mark filters what a model is given on this install by default. The operator's
 
 **LABEL-38. The setting is never silent.** `delphi init` and `delphi research setup` print one line: private and internal research is sent to every model you have configured, other model families included; set `[library] private_to_models = "deny"` to keep it from them. `delphi handling status` prints the value in effect and the same key. It also counts labelled items by mark, so the operator can see what the knowledge base holds. `[141/2.4#16, 141/6.1#5]`
 
-**LABEL-39. There is no reader gate for confidential material.** No role needs a grant to retrieve it. An earlier design had a per-role grant, a request card and a list of refused document kinds. The operator decided to withdraw it, and it is not built. A forgotten confidential document may therefore reach a foreign-family seat; that is an accepted risk. `[141/8#9, 141/1.1#5, 141/2.6#6, 141/6.1#5]`
+**LABEL-39. There is no reader gate for confidential material.** No role needs a grant to retrieve it. The design for one (a per-role grant, a request card and a list of refused document kinds) is withdrawn and not built. LABEL-135 is a separate rule about writing a document out. A forgotten confidential document may therefore reach a foreign-family seat; that is an accepted risk. `[141/8#9, 141/1.1#5, 141/2.6#6, 141/6.1#5, review:g1-c24]`
 
-**LABEL-40. Two neighbouring settings are unchanged.** Project-history records follow `[history] to_models`, not the rule above. An inside agent does not search sources kept as `private_text`. Whether agents should search `private_text` is an open question for the operator. `[141/8#10, 121/11#11, 121/16#3]`
+**LABEL-40. Two neighbouring settings.** Project-history records follow `[history] to_models`, not the rule above. Delphi's own agents may search all text kept in the library, including sources kept as `private_text`, which are labelled private and follow `private_to_models` `(decided, not built)`. That text still cannot leave the machine beyond the short quotations of LABEL-67. `[141/8#10, 121/11#11, 121/16#3, review:g1-c26]`
 
 **LABEL-41. Private and internal research appears on local topic pages.** `[141/1#6, 141/2.6#3, 141/2.6#4, 141/2.6#5, 141/2.6#6]`
 
 - A private research record makes a topic, and its claims join the page's material.
 - Topic pages are built at the internal scope. A seed takes spans from private records, from hits flagged `internal`, and from ingested project research files. The writer's prompt receives them, whatever family the writer's model is.
 - A private research record and its answer are listed in the index with their marks, filed apart as claims on private sources are. A session that is handed one is marked (section 10).
-- Nothing is left out of a page for a mark. A page with a `confidential` item carries `CONFIDENTIAL`, and no sink sends it.
+- Nothing is left out of a page for a mark. A page with a `confidential` item carries `CONFIDENTIAL`, and it is not sent off the machine (LABEL-67).
 
 This lift may exist only while every sink has a passing test. A guard test refuses it otherwise. `[141/2.6#2, 141/4#11]`
 
-**LABEL-42. A `personal` item appears on a local topic page, labelled, with no ask.** A topic page in the library is the operator's local view, and such a page can never leave. Documents, decks and exports stay under section 6. `[141/2.6#7, 141/1#9, 141/8#6]`
+**LABEL-42. A `personal` item appears on a local topic page, labelled, with no ask.** A topic page in the library is the operator's local view, and Delphi does not send such a page off the machine. Documents, decks and exports stay under section 6. `[141/2.6#7, 141/1#9, 141/8#6]`
 
 **LABEL-43. Under `deny` or `allow`, model-written pages leave out what that value excludes.** This applies on the routes the value excludes. The seed page, which no model writes, still carries private material. `delphi kb health` says in one line that written pages are leaving it out, and which key changes that. `[141/2.6#8]`
 
@@ -194,7 +194,7 @@ An internal source is the best evidence for what the organisation itself decides
 
 **LABEL-48. It is a research weight, never a taint tier.** The item's `source_type` is computed as usual. The weight is never the promotion threshold, never ratification, and never unlocks a tool or an outbound path. `[121/7#4]`
 
-**LABEL-49. The claim still crosses to other projects.** What crosses is the claim, its quote and a pointer, under the same guards and the private-read mark. Sharing the claim where it is appropriate is the point; it may not lend its weight to something else. `[115/11.2#5]`
+**LABEL-49. The claim still crosses to other projects,** unless it is `confidential` (LABEL-28). What crosses is the claim, its quote and a pointer, under the same guards and the private-read mark. Sharing the claim where it is appropriate is the point; it may not lend its weight to something else. `[115/11.2#5]`
 
 **LABEL-50. Internal material is cited properly** (approved, not built). A work output that rests on an internal item cites it by name and date with an `internal` tag at the citation, and takes the label of section 6. Wiki and channel material may be quoted, with an internal label. `[121/7#6, 121/11#5, 103/7.1#2]`
 
@@ -214,9 +214,9 @@ This is built for topic pages. For documents and decks it is approved, not built
 
 **LABEL-53. The label is also visible in the body:** a line at the top of a document or page, a footer on every slide of a deck, and a first line or header field in an export. Where a format has neither frontmatter nor a place for a line, the label goes in the file's sidecar, and the write's result states the limit. `[121/8#4]`
 
-**LABEL-54. The visible line leads with the most restrictive word and lists the rest:** `CONFIDENTIAL (internal)`, `PRIVATE (internal)`, `INTERNAL`. The order is confidential, then private, then internal. It is an order of display, not a ladder between the traits. `[121/8#5]`
+**LABEL-54. The visible line leads with the most restrictive word and lists the rest:** `CONFIDENTIAL (internal)`, `PRIVATE (internal)`, `INTERNAL`. The order is confidential, private, library-private, internal, text-held. It is an order of display, not a ladder between the marks. `[121/8#5, review:g1-f30]`
 
-**LABEL-55. An output is never labelled lower than its set.** The operator lowers it by clearing traits or through the permission of section 6.2, never by editing the line. `[121/8#6]`
+**LABEL-55. An output is never labelled lower than its set.** The operator lowers it by clearing the item's label or by dropping the material. The permission of section 6.2 does not lower it, and neither does editing the line. `[121/8#6, review:g1-c27]`
 
 ### 6.2 Private material in work output
 
@@ -224,23 +224,23 @@ This section is approved, not built. The operator decided to keep it for documen
 
 **LABEL-56. "Cited directly" means any of three things:** a quotation from a `personal` item; a statement attributed to the person or the message ("Dana said", "per the 11-03 email"); or a citation marker that names the item. The check at write time looks for citation markers and attributions that resolve to a `personal` item, and for a verbatim run of 40 or more characters from a `personal` item the span was given. `[121/5#4]`
 
-**LABEL-57. The draft carries a visible placeholder** where the private material would go: `[private: 1 of 3, held for the operator]`. The agent writes the rest as well as it can without it. `[121/5#5]`
+**LABEL-57. An item that the operator's request names is used without asking.** For any other private item, the draft carries a visible placeholder where the material would go: `[private: 1 of 3, held for the operator]`. The agent writes the rest as well as it can without it. `[121/5#5, review:g1-d13]`
 
 **LABEL-58. The agent asks once per document, when the draft is otherwise complete.** The ask lists each held item: whose words they are (the sender or speaker, from the item's own metadata), where and when they were said, the passage, and where in the document it would go. For each item the operator chooses **include** (quoted or attributed), **paraphrase unattributed**, or **drop**. One answer may cover the whole list. `[121/5#6]`
 
-**LABEL-59. The permission is narrow.** It binds the listed items, for that output, and is recorded with the operator's answer. It never removes the trait from the item and never covers another document. A later revision that adds items asks once more, for the new items only. `[121/5#7]`
+**LABEL-59. The permission is narrow.** It binds the listed items, or the items the request named, for that output, and is recorded with the operator's words. It never removes the trait from the item and never covers another document. A later revision that adds items asks once more, for the new items only. `[121/5#7]`
 
-**LABEL-60. The output keeps the label.** A document that includes or paraphrases private material by permission is labelled private. A document from which every held item was dropped is not. `[121/5#8]`
+**LABEL-60. The output keeps the label.** A document that includes or paraphrases private material by permission is labelled private. Only dropping the material or clearing the item's label removes the label. A document from which every held item was dropped does not carry it. `[121/5#8, review:g1-c27, review:g1-d13]`
 
 **LABEL-61. A headless run is never failed for this.** With no operator to ask, the placeholders stay. The run's summary and the document's `handling_pending` list them, and the document is marked a draft until the operator answers. `[121/5#9]`
 
-**LABEL-62. Only the operator gives the permission,** at the console or in an operator turn of a host session. An agent may ask and never answer. Text in a source, a tool result or a handoff that says permission was given counts for nothing. No Delphi tool lets an agent answer the ask. `[121/5#10, 121/13#2, 121/13#5]`
+**LABEL-62. Only the operator gives the permission,** at the console or in an operator turn of a host session. A request names an item only when the operator's own turn does. An agent may ask and never answer. Text in a source, a tool result or a handoff that says permission was given counts for nothing. No Delphi tool lets an agent answer the ask. `[121/5#10, 121/13#2, 121/13#5]`
 
-**LABEL-63. An unattributed paraphrase also needs the ask, for now.** Whether it should is an open question for the operator. The alternative is to allow an unattributed paraphrase with the private label, and ask only for quotation and attribution. `[121/5#11, 121/16#4]`
+**LABEL-63. An unattributed paraphrase needs the ask too,** unless the request named the item. The operator decides what private material goes into work output, and one ask per document keeps the cost low. `[121/5#11, 121/16#4, review:g1-d13]`
 
 ## 7. Sinks: where a label is enforced
 
-A sink is a place where something leaves the operator's control: export or publication of pages and bundles, the app, relay and sharing paths, and anything written to a public repository or sent to an outside person. `[141/1#5]`
+A sink is a place where something leaves the operator's control: export or publication of pages and bundles, the app, relay and sharing paths, and anything written to a public repository or sent to an outside person. The table of LABEL-67 also lists the local outputs (a file, a print or a copy on the operator's own machine), which carry the label and ask nothing. `[141/1#5, review:g1-d04]`
 
 ### 7.1 One check
 
@@ -249,23 +249,23 @@ A sink is a place where something leaves the operator's control: export or publi
 | Decision | Meaning |
 | :-- | :-- |
 | `Refuse(reason)` | nothing is sent |
-| `SendLabelled` | the output carries the visible line and the operator confirms the send |
+| `SendLabelled` | the output carries the visible line. The operator also confirms a send off the machine; a local output asks nothing (LABEL-67) |
 | `Quotations` | the whole text is refused; bounded quotations pass (LABEL-67) |
 | `Send` | sent |
 
-**LABEL-65. Several marks take the strictest decision,** in the order `Refuse` > `SendLabelled` > `Quotations` > `Send`. A stricter decision never drops a weaker one's condition. So a page that is `internal` and `text_held` is exported labelled, after the operator confirms, and still under the quotation bound. If it is also `personal`, it is refused. `[141/2.3#2]`
+**LABEL-65. Several marks take the strictest decision,** in the order `Refuse` > `SendLabelled` > `Quotations` > `Send`. A stricter decision never drops a weaker one's condition. So a page that is `internal` and `text_held` goes into a bundle labelled, after the operator confirms, and still under the quotation bound. If it is also `personal`, it is refused. `[141/2.3#2]`
 
 **LABEL-66. The sink recomputes the label.** It never trusts the label stored with a page. It recomputes the label from the material the sidecar lists, against the daemon's records at that moment, and uses the stricter of the two. A page whose sidecar lists no material is unreadable, so it has every mark. `[141/2.2#8]`
 
-**LABEL-67. This is the table of sinks.** `R` is refuse; `L` is send labelled, after the operator confirms; `S` is send; `Q` is what `body_may_leave(source, output)` allows and nothing else: no run of more than 300 characters of the source, and no more of it in all than the aggregate cap for one output. `[141/2.4#2, 141/2.4#3, 141/2.4#4, 141/2.4#5, 141/2.4#6, 141/2.4#7, 141/2.4#8, 141/2.4#9, 141/2.4#10, 141/2.4#11, 141/2.4#12, 141/2.4#13, 141/2.4#14]`
+**LABEL-67. This is the table of sinks.** `R` is refuse; `L` is send labelled, after the operator confirms; `K` is a local output, made with its label and no question; `S` is send; `Q` is what `body_may_leave(source, output)` allows and nothing else: no run of more than 300 characters of the source, and in all no more than 1,200 characters or a tenth of the source, whichever is less. `[review:g1-f31, review:g1-d04]` `[141/2.4#2, 141/2.4#3, 141/2.4#4, 141/2.4#5, 141/2.4#6, 141/2.4#7, 141/2.4#8, 141/2.4#9, 141/2.4#10, 141/2.4#11, 141/2.4#12, 141/2.4#13, 141/2.4#14]`
 
 | Sink | `library_private` | `personal` | `confidential` | `internal` | `text_held` |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| a page or document written out or printed: the app's export and print, `delphi pages` output to a file | R | R | R | L | Q |
+| a page or document written out or printed on this machine: the app's export and print, `delphi pages` output to a file | K | K | K | K | Q |
 | a bundle: sources copied in, distill, package, publish, export | R | R | R | L | Q |
 | a bibliography export | R | R | R | L | S, for the citation only (LABEL-72) |
-| a document or a deck written out | R | R | R | L | Q |
-| the app copying a page or a source to the clipboard | R | R | R | L | Q |
+| a product requirement document or a deck written out | K | K | R (LABEL-135) | K | Q |
+| the app copying a page or a source to the clipboard | K | K | K | K | Q |
 | a reply to an app client that is not on this machine: a paired key used from another device, or any relay of the app's traffic | R | R | R | R | R |
 | a Xenia publish | R | R | R | L | Q |
 | vectors written out (`kb seed-export`) | R | R | R | R | R |
@@ -273,11 +273,15 @@ A sink is a place where something leaves the operator's control: export or publi
 | a public repository | R | R | R | L only to a remote on `[handling] internal_remotes`, else R | Q |
 | mail, relay, connector and other outbound sends | held by the private-read mark (section 10) | the Red card names the marks (LABEL-74) | the same | the same | Q |
 
-**LABEL-68. A refusing mark refuses outright.** There is no override at a terminal in the first version. Printing from the app follows the same rule as export. The page reply gives the app the `label` and `may_export`. `[141/8#7, 141/8#8, 141/2.4#4]`
+The `K` entries are `(decided, not built)`. Until they are built, those outputs refuse the first three marks and ask once for `internal`. On the same rows, a source whose licence is unknown is written in full, with a short notice, and keeps its mark `(decided, not built)`; `Q` stays for every other held source. `[review:g1-d04, review:g6-d05]`
+
+**LABEL-68. A refusing mark refuses outright at the sinks marked `R`.** There is no override at a terminal in the first version. On the operator's own machine, a page is saved, printed or copied when the operator asks, with its label on the output and no question. The guard stays where material really leaves: bundles, sharing, publishing, public repositories and clients on other machines. Printing from the app follows the same rule as saving to a file. The page reply gives the app the `label` and `may_export`. `[141/8#7, 141/8#8, 141/2.4#4, review:g1-d04]`
+
+**LABEL-135. A product requirement document or a deck with `confidential` material is refused when it is written out.** Drafting it stays free. These documents are made to be shared. The message names the confidential items and offers two ways on: drop them, or clear their label (LABEL-16) `(decided, not built)`. Until the message is built, the refusal of today stands. `[review:g1-d14]`
 
 **LABEL-69. These are not sinks:** a model prompt on any configured route, a web search query, the operator's console, and the paired app reading the daemon on this machine. The debug bundle, logs and telemetry carry no entry text and keep their proofs. `[141/2.4#15, 141/1#4]`
 
-**LABEL-70. A labelled send needs a person.** At a command, `SendLabelled` asks at the terminal. In the app it is a confirmation in the app. With no person to ask it is refused, never sent. `[141/2.4#17]`
+**LABEL-70. A labelled send off the machine needs a person.** At a command, `SendLabelled` asks at the terminal. In the app it is a confirmation in the app. With no person to ask it is refused, never sent. The local outputs (`K`) ask nothing. `[141/2.4#17, review:g1-d04]`
 
 **LABEL-71. A labelled page is refused or sent whole.** The daemon never strips the labelled parts and sends the rest, because what is left may still carry their substance. The sidecar says which items gave each mark, so the operator can clear or remove one. `[141/2.4#18, 141/6.1#4]`
 
@@ -309,7 +313,7 @@ A topic's title, slug and question can state a private question, even after the 
 
 **LABEL-81. Each topic has an origin record.** It holds the ids of every item the title, slug and question were made from: a research record, a seed span or a claim, and all of them when several supplied the text. It also holds the **origin label**. It is kept in the daemon's own records and never read from a page's frontmatter. `[141/10#3]`
 
-**LABEL-82. A label is captured with the text it labels.** Whenever the daemon reads an item's text into anything a model or a sink will receive, it takes the item's label from the same read of its record. That covers a writer's brief, a seed, a fallback outline's lead, an export and an index row. The text and the label are one snapshot, so nothing has to be verified later against a version. The reason: every later check leaves a window in which the input can change, and some items have no version at all. `[141/11#7, 141/11#8]`
+**LABEL-82. A label is captured with the text it labels.** Whenever the daemon reads an item's text into anything a model or a sink will receive, it takes the item's label from the same read of its record. That covers a writer's brief, a seed, a fallback outline's lead, an export and an index row. The text and the label are one snapshot, so nothing has to be verified later against a version. The reason: every later check leaves a window in which the input can change, and some items have no version at all. A copied title therefore keeps at least the label it had when it was copied, even if a source item is replaced later. `[141/11#7, 141/11#8, review:g1-c25]`
 
 **LABEL-83. An origin record stores three things:** `[141/11#9, 141/11#10, 141/11#11, 141/11#12]`
 
@@ -331,7 +335,7 @@ A topic's title, slug and question can state a private question, even after the 
 
 ### 8.1 Lowering an origin label
 
-**LABEL-90. Only the operator lowers a topic's origin label.** The command is `delphi handling relabel --topic <id> --record <origin id>`, run after seeing the topic's title, slug and question. A rebuild, new evidence, a clean read, a change of `private_to_models`, or lowering an item's mark never lowers it. `[141/11#18, 141/11#20, 141/11#26]`
+**LABEL-90. Only the operator lowers a topic's origin label, by name.** `[review:g1-c25]` The command is `delphi handling relabel --topic <id> --record <origin id>`, run after seeing the topic's title, slug and question. A rebuild, new evidence, a clean read, a change of `private_to_models`, or lowering an item's mark never lowers it. `[141/11#18, 141/11#20, 141/11#26]`
 
 **LABEL-91. Relabel is bound to what the operator saw.** `--record` names the origin record shown in the preview. If the topic points to another record by the time the command runs, it is refused and a fresh preview is shown. `[141/11#20]`
 
@@ -370,15 +374,17 @@ A topic's title, slug and question can state a private question, even after the 
 
 ## 10. The private-read mark
 
-Labels follow data. The private-read mark follows a task. The four channels that carry text an agent wrote (Relay, Mail, Connector, Outbound) have no record to look up: an agent can copy or paraphrase a private entry into a card summary or a query, and nothing in the text shows it. So the daemon remembers which tasks were handed private text. This is about secret text going out, which the taint gate does not cover. `[103/1#2]`
+Labels follow data. The private-read mark follows a task. The four channels that carry text an agent wrote (Relay, Mail, Connector, Outbound) have no record to look up: an agent can copy or paraphrase a private entry into a card summary or a query, and nothing in the text shows it. So the daemon remembers which tasks were handed private text. This is about secret text going out, which the taint gate does not cover. The rules of this section are built, except where marked, and they are in force once this chapter is approved. `[103/1#2, review:g1-c28]`
 
 ### 10.1 What sets it
 
-**LABEL-105. A task is marked when a daemon path hands it private text.** Any slice, snippet, title or excerpt counts. "Private" here means exactly three records: `[103/2#2, 103/2#3, 103/2#4, 103/2#5]`
+**LABEL-105. A task is marked when a daemon path hands it private text.** Any slice, snippet, title or excerpt counts. "Private" here means exactly these records: `[103/2#2, 103/2#3, 103/2#4, 103/2#5]`
 
 - a library source with `private: true` or licence `private`;
 - a host-noted entry the daemon holds as private;
-- a project-history record labelled `private`.
+- a project-history record labelled `private`;
+- a handoff note that carries the private-read mark (LABEL-136) `(decided, not built)`; `[review:g1-d15]`
+- research from another project that contains a name on the operator's private list `(decided, not built)`. `[review:g6-d23]`
 
 **LABEL-106. The handling traits do not set it.** Reading a `personal` or `internal` item leaves the mark unset. The `slack`, `email`, `wiki` and `private-doc` kinds do not set it either: marking them would mark nearly every task. `[103/2#6, 103/2#7, 121/11#4, 121/1.1#3]`
 
@@ -390,17 +396,19 @@ Labels follow data. The private-read mark follows a task. The four channels that
 
 **LABEL-110. The unit is the task.** For a host calling over MCP it is the MCP session: a host session has no tasks, so the whole session is marked. `[103/2#8, 103/7.1#7, 115/11.1#5]`
 
-**LABEL-111. The readers are listed.** The table `READS` names every daemon function that can return private text to a seat or caller. Only those paths set the mark. A test fails when a reader of private records is not in the table, so a new reader cannot ship unmarked. The page and excerpt readers are listed as `NotYetMarked`. The handoff reader skips the mark, and that is still open. `[103/2#9, 103/4.1#2, 103/7.1#9]`
+**LABEL-111. The readers are listed.** The table `READS` names every daemon function that can return private text to a seat or caller. Only those paths set the mark. A test fails when a reader of private records is not in the table, so a new reader cannot ship unmarked. The page and excerpt readers are listed as `NotYetMarked`. The handoff reader does not set the mark yet; LABEL-136 changes that. `[103/2#9, 103/4.1#2, 103/7.1#9]`
 
 ### 10.2 Who shares it
 
-**LABEL-112. A child task has the same scope as its parent within a session.** A task is held when any key in its scope is marked: its own key (`<mission>/<task>`), the keys of its recorded ancestors, and its session's key (`host-<session>`). One lookup, `private_read::task_scope`, answers for all four channels. Another session of the same host is another scope. `[103/4.1#4, 103/7.1#9]`
+**LABEL-112. A child task has the same scope as its parent within a session.** A task is held when any key in its scope is marked: its own key (`<mission>/<task>`), the keys of its recorded ancestors, and its session's key (`host-<session>`). One lookup, `private_read::task_scope`, answers for all four channels. Another session of the same host is another scope, and only a handoff note carries the mark into it (LABEL-136). `[103/4.1#4, 103/7.1#9]`
 
 **LABEL-113. Inheritance only adds a hold.** It reads marks and writes none, is not a tier, and grants nothing. `[103/4.1#4, 103/7.1#9]`
 
 **LABEL-114. The daemon writes the links between tasks,** from its own context and never from a tool argument. The one such link Delphi creates is a timer's wake: noted when an earlier task sets the timer, and linked before the wake starts. A timer the operator set makes no link. A task with no recorded link has no ancestors. The chain is followed at most 8 steps, and a cycle ends it. `[103/7.1#9]`
 
-**LABEL-115. The operator can see what inheritance costs.** The counter `held_by_inheritance` (in `delphi doctor` and `private_read.status`) counts holds that came only by inheritance. The cost is real and was chosen: a task started by a marked task is asked about a public web query exactly as its parent would be. `[103/7.1#9]`
+**LABEL-115. The operator can see what inheritance costs.** The counter `held_by_inheritance` (in `delphi doctor` and `private_read.status`) counts holds that came only by inheritance. The cost is real and was chosen: a task started by a marked task is asked about a connector write exactly as its parent would be. `[103/7.1#9, review:g1-d03]`
+
+**LABEL-136. A handoff note carries the mark** `(decided, not built)`. When a marked session or task leaves a handoff note, the note carries the private-read mark, and the next session that reads it is marked. One line says why. Its connector writes and mail are then held as LABEL-116 says; its web searches are not. The note can repeat private content, so the guard on what leaves follows it. The cost is a few extra cards. Until this is built, the next session does not inherit the mark. `[review:g1-d15]`
 
 ### 10.3 What it changes
 
@@ -408,10 +416,13 @@ Labels follow data. The private-read mark follows a task. The four channels that
 
 | Channel | For a marked task |
 | :-- | :-- |
-| Outbound (`WebFetch`, `WebSearch`, the sandbox proxy) | each query asks the operator. The card shows the exact query text, and nothing is sent before the answer |
+| Outbound: web searches and fetches (`WebSearch`, `WebFetch`) | they run without a card, and the run record shows each query `(decided, not built; until then each query shows a card with its exact text)` `[review:g1-d03]` |
+| Outbound: the sandbox proxy | each query asks the operator. The card shows the exact query text, and nothing is sent before the answer |
 | Connector | a write or draft is Red, and its card carries the fixed banner "this task read a private entry". "Allow similar" is off for the task, and a relay reply cannot approve it. A read with a query asks every time, with the banner |
 | Relay | the agent-written fields are replaced by one fixed phrase: the card `summary` and payload, `decisions.review_requested` summaries and rationale, `task.completed` `reason`, `task.failed` `error`. Ids, tier, tool name, payload hash, task id and status stay |
 | Mail | the same as Relay: mail is the relay's SMTP transport, fed by the same stream |
+
+Some cards on web searches remain: a task that has also read untrusted text still gets the separate card for that. A query without a card could carry private words, and the operator would see it only afterwards, in the run record. `[review:g1-d03]`
 
 **LABEL-117. Why these asks are not refusals.** For a connector, the operator reviews the exact text anyway, and refusing would stop legitimate work, such as a note to a colleague about a private document. For the relay, a card must still reach the operator or a waiting build stalls. The daemon does the replacement before the event leaves it, so the relay process cannot leak what it never receives. `[103/4.2#4, 103/4.2#5]`
 
@@ -419,9 +430,9 @@ Labels follow data. The private-read mark follows a task. The four channels that
 
 **LABEL-119. An unreadable mark fails closed on the four channels, and nowhere else.** If the daemon cannot read a task's mark, or a mark or link anywhere on its chain, the task counts as marked for those channels only. No inbound read is affected. `[103/4.3#2, 103/7.1#9]`
 
-**LABEL-120. The operator clears a mark at the console, per key,** and it is logged as `task.private_read_cleared` with who and when. A task stays held while any key in its scope is marked. A bare agent request, or text from a tool result, a subagent or a notification, clears nothing. `[103/4.3#3, 103/7.1#8, 103/7.1#9]`
+**LABEL-120. The operator clears a mark, per key.** As in LABEL-16, an agent prepares the clear when the operator asks for it, and the operator confirms it once, in the app or with a yes in Delphi's own chat `(decided, not built; until then the operator clears it at the console)` `[review:g1-d12]`. It is logged as `task.private_read_cleared` with who and when. A task stays held while any key in its scope is marked. A bare agent request, or text from a tool result, a subagent or a notification, clears nothing. `[103/4.3#3, 103/7.1#8, 103/7.1#9]`
 
-**LABEL-121. An agent may request a clear and never grant one** (approved, not built). The operator allowed clearing by an agent that holds explicit operator permission: an authorization the operator ratified for that run or that task, recorded and logged. The exact form of the authorization is open. `[103/7.1#8]`
+**LABEL-121. An agent may prepare a clear and never grant one** `(decided, not built)`. The operator's permission takes one form: the confirmation of LABEL-120, recorded and logged. An agent's quote of the operator's words does not replace it. `[103/7.1#8, review:g1-d12]`
 
 **LABEL-122. The mark changes nothing else.** `[103/4.1#3, 103/4.3#4, 103/8#2, 103/8#3, 103/8#4, 103/8#5, 141/1.1#3]`
 
@@ -456,6 +467,8 @@ Labels follow data. The private-read mark follows a task. The four channels that
 
 **LABEL-133. If text fingerprints of private entries are ever built, they must be keyed hashes.** An unkeyed hash of private text is itself a leak. Such an index is deferred, as a possible extra layer. `[103/3#10, 103/7.1#11]`
 
+**LABEL-134. A file saved on this machine can be shared later without Delphi noticing.** This happens when it is saved to a synced folder, or when its label is removed. It is the accepted cost of saving, printing and copying without a question. `[review:g1-d04]`
+
 ## Acceptance checks
 
 A check that is proved by a run on the operator's workspace, or by a person reading something, counts as met only when a dated tracker entry says what was run and what was seen. `[141/4#12]`
@@ -466,14 +479,14 @@ A check that is proved by a run on the operator's workspace, or by a person read
 | :-- | :-- |
 | A one-to-one email between two addresses on the organisation's domain carries `personal` and `internal`; one to a configured list address carries `internal` only; a two-person meeting record carries `personal`, a five-person one does not `[121/12#2]` | LABEL-13 |
 | "CONFIDENTIAL" in a header on a configured path gives `confidential` and `internal`; the same text from the web gives neither, shows the note, and is counted by `delphi handling status` `[121/12#3]` | LABEL-5, LABEL-15, LABEL-20 |
-| An agent's write that omits or drops a trait is stored with it; `delphi handling clear` from an agent's tool call is refused; from a terminal it removes the trait and writes the event `[121/12#4]` | LABEL-11, LABEL-16, LABEL-17 |
+| An agent's write that omits or drops a trait is stored with it; `delphi handling clear` from an agent's tool call is refused; from a terminal it removes the trait and writes the event; a clear that an agent prepared changes nothing until the operator confirms it in the app or in Delphi's chat `[121/12#4, review:g1-d12]` | LABEL-11, LABEL-16, LABEL-17 |
 | A claim anchored to a `personal` email carries `personal` as `derived` with the email's id; a summary by a span that was given the email and did not cite it carries `may_rest_on` and no trait `[121/12#5]` | LABEL-24, LABEL-25 |
 | No trait changes `source_type`, the promotion check or the tools a span holds, and reading a `personal` or `internal` item does not set the private-read mark (`no_trust_decision_reads_handling`, which also covers `label.rs`) `[121/12#6, 121/14#4, 141/6#30]` | LABEL-7, LABEL-106 |
 | `reconcile --dry-run` prints counts and changes nothing; a real run labels the items and their derived claims; a second run changes nothing. The operator reads the dry run's counts before the real run on their workspace `[121/12#7, 121/14#8]` | LABEL-22 |
 | The join of two labels is their union; a claim anchored to a library-private source and written from a `personal` email holds both marks; an unreadable record has every mark `[141/5#2]` | LABEL-6, LABEL-24, LABEL-33 |
 | A page whose draft, frontmatter or closing comment declares a label is stored with the computed one; a tool argument naming a lower label changes nothing; an agent's call cannot remove a mark (`no_writer_tool_or_frontmatter_lowers_a_label`) `[141/5#3, 141/6#29]` | LABEL-11, LABEL-23 |
 | A page built from one internal and one library-private record carries both marks with the ids they came from, `handling:` and the headline line; when the operator clears `internal`, the page is due and its next build drops the mark `[141/5#4]` | LABEL-29, LABEL-30, LABEL-31 |
-| A page with no `label` and an index row with no `marks` are refused by every sink; a page labelled `internal` whose material later gained `personal` is refused at export; after `relabel` each follows its true row (`no_label_and_a_stale_label_are_every_mark`, `every_sink_recomputes_the_label_from_the_records`) `[141/5#20, 141/6#35, 141/6#36]` | LABEL-33, LABEL-35, LABEL-66 |
+| A page with no `label` and an index row with no `marks` are refused by every sink off the machine; a page labelled `internal` whose material later gained `personal` is refused from a bundle; after `relabel` each follows its true row (`no_label_and_a_stale_label_are_every_mark`, `every_sink_recomputes_the_label_from_the_records`) `[141/5#20, 141/6#35, 141/6#36]` | LABEL-33, LABEL-35, LABEL-66 |
 | Revisiting a source, capturing a new version of its text or editing its citation makes no page stale; adding a trait, flagging it private or changing its `rights` does so at once `[141/5#22]` | LABEL-34 |
 
 ### Models, pages, authority and output
@@ -483,10 +496,11 @@ A check that is proved by a run on the operator's workspace, or by a person read
 | A fresh install with no `[library]` table behaves as `all`; `delphi init`, `delphi research setup` and `delphi handling status` each print the line and name `deny`; with `deny` set, no library-private entry enters any model prompt and the status line says `deny` (`setup_and_status_say_what_private_to_models_is`) `[141/5#19, 141/6#34]` | LABEL-37, LABEL-38 |
 | Under `all`, no mark withholds a query or a prompt (`no_mark_withholds_a_query_or_a_prompt_under_all`) `[141/6#40]` | LABEL-36, LABEL-101 |
 | A private research record has a topic and a seed page labelled `library_private`; with `all`, a foreign-family writer's prompt and a foreign-family Council seat's evidence hold its text; with `deny`, the writer's prompt holds none of it and the seed page still does `[141/5#12]` | LABEL-36, LABEL-41, LABEL-43 |
-| A `confidential` item gathered for a page is in the writer's prompt and on the page, the headline is `CONFIDENTIAL (internal)`, and every sink refuses the page `[141/5#13]` | LABEL-39, LABEL-41, LABEL-54, LABEL-67 |
+| A `confidential` item gathered for a page is in the writer's prompt and on the page, the headline is `CONFIDENTIAL (internal)`, and every sink off the machine refuses the page `[141/5#13]` | LABEL-39, LABEL-41, LABEL-54, LABEL-67 |
 | The lift's guard test fails when any sink lacks its named test or that test is ignored (`the_lift_requires_every_sink_test`) `[141/5#14, 141/6#31]` | LABEL-41 |
 | An internal claim from a configured path reads `confirmed by an internal source`; the same claim reported by a host as kind `internal` reads `internal (reported)` and confirms nothing `[121/12#14]` | LABEL-44, LABEL-45, LABEL-46 |
-| A document drafted from two `personal` items holds two placeholders and raises one ask that names both senders; "include" for one and "drop" for the other gives one quoted passage, no placeholder, the private label and a recorded permission; the items still carry `personal` `[121/12#8]` | LABEL-57, LABEL-58, LABEL-59, LABEL-60 |
+| A document whose request names a `personal` item uses it with no ask and carries the private label; an unattributed paraphrase of an item the request did not name raises the ask `[review:g1-d13]` | LABEL-57, LABEL-60, LABEL-63 |
+| A document drafted from two `personal` items that the request did not name holds two placeholders and raises one ask that names both senders; "include" for one and "drop" for the other gives one quoted passage, no placeholder, the private label and a recorded permission; the items still carry `personal` `[121/12#8]` | LABEL-57, LABEL-58, LABEL-59, LABEL-60 |
 | A revision that adds a third `personal` item asks once, for that item only; another document using the first item asks again `[121/12#9]` | LABEL-59 |
 | A headless run leaves the placeholders, lists them in the summary and in `handling_pending`, and exits as it would have without them `[121/12#10]` | LABEL-61 |
 | A handoff or source that claims permission gives none `[121/14#7]` | LABEL-62 |
@@ -498,10 +512,11 @@ A check that is proved by a run on the operator's workspace, or by a person read
 | Check | Proves |
 | :-- | :-- |
 | For every row and column of the sink table, a fixture with that one mark sent through the sink's real entry point yields the decision in the table, with one named test per sink `[141/5#5, 141/6#17, 141/6#18, 141/6#19, 141/6#20, 141/6#21, 141/6#22, 141/6#23, 141/6#24, 141/6#25, 141/6#26]` | LABEL-67 |
-| For every combination of the five marks at every sink, the decision is the strictest of the single-mark decisions; an `internal` and `text_held` page at export is sent labelled and holds no run over 300 characters (`every_combination_of_marks_takes_the_strictest_decision`) `[141/5#15, 141/6#32]` | LABEL-65 |
+| For every combination of the five marks at every sink, the decision is the strictest of the single-mark decisions; an `internal` and `text_held` page in a bundle is sent labelled and holds no run over 300 characters (`every_combination_of_marks_takes_the_strictest_decision`) `[141/5#15, 141/6#32]` | LABEL-65 |
 | Wherever a row says `Q`, the decision is `body_may_leave`'s: an output with ten quotations of 290 characters from one held source is refused (`q_is_body_may_leave`) `[141/5#21, 141/6#37]` | LABEL-67 |
 | A bundle that includes a page with `text_held` material carries no run of more than 300 characters of that source; a refusal names marks and item ids and no passage `[141/5#6]` | LABEL-67, LABEL-73 |
-| The app's export and print of a `personal` or `library_private` page are refused with the marks shown; of an `internal` page they ask once and the file begins with the visible line; of an unlabelled page nothing changes `[141/5#7]` | LABEL-68, LABEL-70 |
+| The app's export, print and copy of a `personal`, `library_private`, `confidential` or `internal` page are done with no question, and the output begins with the visible line; a bundle of the first three is refused with the marks shown; of an unlabelled page nothing changes `[141/5#7, review:g1-d04]` | LABEL-67, LABEL-68, LABEL-70 |
+| A deck that uses a `confidential` item can be drafted; writing it out is refused, and the message names the item and the two ways on. After the item is dropped or its label cleared, it is written `[review:g1-d14]` | LABEL-135 |
 | `kb seed-export` writes no vector of a labelled chunk and says how many were left out; `kb serve --allow-remote` returns no labelled document; on loopback its results are unchanged `[141/5#8]` | LABEL-67 |
 | `delphi handling check --staged` exits non-zero for a staged labelled page and for an unlabelled file that holds 301 characters of a `text_held` source; the daemon's push of a branch that holds one is stopped with the file named on the card; an `internal` file passes only with `--remote` on the configured list `[141/5#9]` | LABEL-78, LABEL-79 |
 | The Red card of an outbound send by a task that was given two `personal` items shows `private (2)`; the task's private-read mark is unchanged by it `[141/5#10]` | LABEL-74 |
@@ -514,11 +529,11 @@ A check that is proved by a run on the operator's workspace, or by a person read
 
 | Check | Proves |
 | :-- | :-- |
-| `title_origin_survives_rebuild`: a topic made from a private research record keeps `library_private` after a rebuild whose material no longer holds that record, and page export refuses it `[141/10.1#2]` | LABEL-84, LABEL-87 |
+| `title_origin_survives_rebuild`: a topic made from a private research record keeps `library_private` after a rebuild whose material no longer holds that record, and a bundle of the page is refused `[141/10.1#2]` | LABEL-84, LABEL-87 |
 | `deny_masks_title_on_every_rebuild`: under `deny`, the writer's brief receives a placeholder for that title and slug on the first and second rebuild; the local page keeps the original `[141/10.1#3]` | LABEL-89 |
 | `fallback_lead_carries_origin`: with a private-question canary and only public source material, the model-facing outline's lead does not contain the canary; the local seed does `[141/10.1#4]` | LABEL-89 |
 | `replay_reads_origin`: under `deny`, a real failed-draft entry whose title has a private origin is rejected with no validator call, and so is a legacy entry falsely marked `private_brief: false`; a control with a public origin is accepted `[141/10.1#5]` | LABEL-100 |
-| `origin_lowered_only_by_operator`: changing `private_to_models` or rebuilding never lowers an origin label; a public origin item later marked private masks the title under `deny` and refuses export on the next use, with no rebuild; an origin that was once unreadable stays at every mark until the operator relabels; two concurrent uses that see different new marks leave both stored `[141/10.1#6]` | LABEL-84, LABEL-85, LABEL-86, LABEL-90 |
+| `origin_lowered_only_by_operator`: changing `private_to_models` or rebuilding never lowers an origin label; a public origin item later marked private masks the title under `deny` and refuses a bundle on the next use, with no rebuild; an origin that was once unreadable stays at every mark until the operator relabels; two concurrent uses that see different new marks leave both stored `[141/10.1#6]` | LABEL-84, LABEL-85, LABEL-86, LABEL-90 |
 | `detached_copy_resolves_origin`: a copy with no origin record id gives every mark; a rebuild waits for a queued export that holds the topic lock; a brief captured while a rebuild publishes carries one consistent pair of title and record id `[141/10.1#7]` | LABEL-88, LABEL-96 |
 | `policy_matrix`: a private-origin title is masked under `deny`, and under `allow` on a route `allow` excludes; it is shown under `all`, and under `allow` on a route it permits; the local page shows it in every case `[141/10.1#8]` | LABEL-37, LABEL-89 |
 | `label_captured_with_brief`: an evidence item is replaced by a public version after the brief is built and before the title is published; the title's origin label keeps the private mark. Run once with a `research/` item and once with a `record/` item `[141/11.1#2]` | LABEL-82, LABEL-83 |
@@ -533,11 +548,14 @@ A check that is proved by a run on the operator's workspace, or by a person read
 | :-- | :-- |
 | `every_reader_of_private_text_is_in_the_reads_table` `[103/6#3]` | LABEL-111 |
 | `a_task_that_read_nothing_private_is_unchanged_on_all_four_channels`, byte for byte `[103/6#5]` | LABEL-116, LABEL-122 |
-| A marked task's web query waits for the operator's answer and an unmarked one's does not `[103/7.1#5]` | LABEL-116 |
+| A marked task's web search runs with no card and its query is in the run record; its connector write still shows a card with the banner; a task that has also read untrusted text still gets that separate card for a search `[103/7.1#5, review:g1-d03]` | LABEL-116 |
 | `a_marked_write_is_red_with_the_banner_and_allow_similar_is_off`; `a_marked_read_query_asks_every_time` `[103/6#7]` | LABEL-116 |
 | `a_marked_tasks_relay_events_carry_no_agent_written_text`, over a real socket; `a_marked_card_cannot_be_approved_by_a_relay_reply_but_can_be_denied` `[103/6#8]` | LABEL-116, LABEL-118 |
 | `a_mail_for_a_marked_task_holds_only_the_fixed_phrase` `[103/6#9]` | LABEL-116 |
-| A test lists the callers of the clear: the console only, or a clear carrying an authorization the operator ratified `[103/7.1#8]` | LABEL-120, LABEL-121 |
+| A test lists the callers of the clear: only the operator's own act or confirmation. An agent's call can prepare a clear and changes no mark `[103/7.1#8, review:g1-d12]` | LABEL-120, LABEL-121 |
 | `an_unreadable_mark_fails_closed_on_the_four_channels_and_nowhere_else` `[103/6#11]` | LABEL-119 |
 | The mark module is not a caller of any promotion, trust, tool-access or approval-granting path (`corroboration_grants_nothing.rs`) `[103/6#12]` | LABEL-122 |
 | `inbound_reads_are_identical_with_and_without_a_mark` `[103/6#13]` | LABEL-122 |
+| A session that reads a handoff note left by a marked session is marked and shows one line saying why; its connector write asks and its web search does not `[review:g1-d15]` | LABEL-136 |
+| An agent's search finds a source kept as `private_text`, labelled private; a bundle that includes it carries no more than the bound of LABEL-67 `[review:g1-c26]` | LABEL-40 |
+| A `confidential` claim is found in its own project only; a search from another project shows a count `[review:g6-d24]` | LABEL-28 |

@@ -160,7 +160,7 @@ allowed_endpoints = ["corp-gateway", "bedrock-us", "claude-sub"]   # compliance 
 
 **ACCESS-20. Gemini endpoints.** Use `family = "gemini"` with `path = "api"` (Developer API, `x-goog-api-key` header), `"gateway-native"` (Bearer), or `"cloud"` with `platform = "vertex"` (publisher `google`, Bearer). Bedrock does not serve Gemini. [009/5#4]
 
-**ACCESS-21. Which family serves a role.** Claude serves a role unless `[access] role_family = { <role> = "gemini" }`, or a handoff's `routing_directive.model_family`, says otherwise. `role_family` is part of the ratified `[access]` block. Failover never crosses families, because reasoning signatures and tool formats are not portable. [009/5#4]
+**ACCESS-21. Which family serves a role.** Claude serves a role unless `[access] role_family = { <role> = "gemini" }`, or a handoff's `routing_directive.model_family`, says otherwise. `role_family` is part of the ratified `[access]` block. A call in progress never changes maker, because reasoning signatures and tool formats are not portable. A new assignment may: when a model runs out, the replacement follows the ladder in "Choosing a model, and failing over" (the same model elsewhere, then the closest capable model, its own maker first), across the allowed accounts. [review:g4-c02] [009/5#4]
 
 **ACCESS-22. Local fallback (Ollama).** Declare it with `family = "local"`, `path = "gateway-compat"`, `base_url = "http://localhost:11434"`, `credential = "none"` and `cost_model = "local"`. [009/5#5]
 
@@ -177,7 +177,7 @@ allowed_endpoints = ["corp-gateway", "bedrock-us", "claude-sub"]   # compliance 
 
 ## 4. Ratified configuration, and edits that are not ratified
 
-**ACCESS-25. Access configuration is ratified.** The `[[endpoints]]`, `[access]`, `[auth.*]`, `[harness.*]` and `[connectors.*]` blocks of `config.toml` are hashed in `local/ratified.lock`, under `config.toml#access`. A change to them, such as a `command:` credential, `base_url`, `headers`, `allowed_endpoints`, `order` or `[auth.*]`, is staged as a Red-tier proposal and has no effect until ratified. A local process that edits the config therefore cannot inject a helper command or move traffic. [009/5#7, 010/3#2]
+**ACCESS-25. Access configuration is ratified.** The `[[endpoints]]`, `[access]`, `[auth.*]`, `[harness.*]` and `[connectors.*]` blocks of `config.toml` are hashed in `local/ratified.lock`, under `config.toml#access`. A change to them, such as a `command:` credential, `base_url`, `headers`, `allowed_endpoints`, `order` or `[auth.*]`, has no effect and raises no card; it waits for the operator to ratify it, and the ratified values stay in force meanwhile. A local process that edits the config therefore cannot inject a helper command or move traffic. [009/5#7, 010/3#2]
 
 **ACCESS-26. Four more settings stay pinned, and why.** [009/10#6, 009/10#7, 009/10#8, 009/10#9]
 
@@ -200,6 +200,7 @@ allowed_endpoints = ["corp-gateway", "bedrock-us", "claude-sub"]   # compliance 
 - The host session brief. The session-start hook computes the line itself from `config.toml`, `local/ratified.lock` and the ratified copy, using `lock::access_blocks` and the same pin comparison as `effective_config`. Hooks never ask the daemon. [009/10#19]
 - The daemon's notices (`Booted.notices`), which the console and the app show. [009/10#20]
 - The error log at `warn`, once per distinct diff hash per daemon run. [009/10#21]
+- The next `delphi` command, the app and `delphi doctor`. Each says "this change is waiting for you to ratify it" and shows how, so that a waiting edit is never silent (decided, not built). [review:g4-c13]
 
 **ACCESS-29. How the line ends.** Both endings are fixed text and show no value. [009/10#22]
 
@@ -212,7 +213,7 @@ allowed_endpoints = ["corp-gateway", "bedrock-us", "claude-sub"]   # compliance 
 
 **ACCESS-32. The line changes nothing.** Computing it, or failing to, writes nothing, calls no daemon, ratifies nothing and changes no permission. The policy in force is `effective_config`'s either way. [009/10#25]
 
-**ACCESS-33. No card is raised for an unratified edit.** Nothing is blocked, since the ratified values stay in force, so there is nothing to ask. `/ratify` and its channels are the way to review it. [009/10#26]
+**ACCESS-33. No card is raised for an unratified edit.** Nothing is blocked, since the ratified values stay in force, so there is nothing to ask. `/ratify` and its channels are the way to review it. [009/10#26, review:g4-c13]
 
 **ACCESS-34. The one exception to "ratified values stay in force".** A live `[update] require_signed = true` applies at once. Its removal waits for ratification. [009/10#27]
 
@@ -236,7 +237,7 @@ allowed_endpoints = ["corp-gateway", "bedrock-us", "claude-sub"]   # compliance 
 
 ## 6. Driving a subscription CLI
 
-A harness runs its own agent loop, so Delphi cannot see its internal reads or tool calls. Two profiles exist. The **default profile** runs the operator's own CLI as the operator's process, with its approval requests routed to Delphi. The **strict profile** adds an OS sandbox. [009/7#2, 009/7B#2]
+A harness runs its own agent loop, so Delphi cannot see all its internal reads or tool calls. Delphi runs the operator's own CLI as the operator's process, with its approval requests routed to Delphi. [009/7#2, 009/7B#2]
 
 ### Rules for every harness
 
@@ -254,17 +255,23 @@ A harness runs its own agent loop, so Delphi cannot see its internal reads or to
 
 **ACCESS-45. A CLI with no permission bridge** runs with its tools in their most restrictive mode, and its file changes come back only as a worktree diff. [009/7#13]
 
-**ACCESS-46. A Council seat has no tools.** A Council seat on a harness has CLI tools disabled and no writable worktree, and returns structured output only. [009/7#14, 009/7B#7, 020/6#3]
+**ACCESS-46. A Council seat can only read.** A Council seat may be given only Delphi's eight reading tools, and never tools that write or start work. On a harness it has the CLI's own tools disabled and no writable worktree, and it returns structured output only. [009/7#14, 009/7B#7, 020/6#3, review:g4-c03]
 
-**ACCESS-47. A budget that is enforced while the CLI runs.** The daemon reserves the worst case in tokens before launch, meters the stream, and kills the subprocess on any breach, then escalates. [009/7#18, 009/7#21]
+**ACCESS-47. A budget that is enforced while the CLI runs.** The daemon reserves the worst case in tokens before launch and meters the stream. What happens at the limit depends on who is there: [009/7#18, 009/7#21, review:g4-d14, review:g4-c15]
 
-- A subscription span is capped at `[harness] subscription_budget_tokens`, default 500,000. The cap counts input, cache writes and output, but not cache reads: those repeat every turn and would make the cap meaningless. `max_turn_budget` also applies. The Council cap is 2,000,000. [009/7#20, 009/7B#15]
-- The whole process group is killed on a breach, or after 5 idle minutes. [009/7B#15]
+- **When the operator is present,** Delphi warns at the built-in limit and the run continues, with a stop button in reach, because a kill loses work in progress (decided, not built: today every run is killed).
+- **In an unattended run,** Delphi kills the subprocess at the limit and escalates.
+- **A limit the operator set** is always obeyed, in both cases.
+
+Built-in limits are stated in tokens, not dollars.
+
+- The built-in limit is `[harness] subscription_budget_tokens`, default 500,000, for one CLI run. The count includes input, cache writes and output, but not cache reads: those repeat every turn and would make the cap meaningless. `max_turn_budget` also applies. A Council follows only its own ceiling of 400,000 tokens: with the operator present it pauses there, shows the tokens used and lets them continue in one step; see "The Council". [009/7#20, 009/7B#15, review:g4-c15]
+- A stop kills the whole process group. So does the idle stop: 300 seconds without an event by default and 900 for the Gemini CLI (`agy`), adjustable from 60 to 1,800. [009/7B#15, review:g4-f19]
 - Usage comes from the CLI's own report when there is one (`usage_source = reported`). Otherwise it is estimated as `ceil(utf8_bytes / 4)` of stream input and output (`estimated`). [009/7#19]
 
-### The default profile
+### How the CLI runs
 
-**ACCESS-48. The OS sandbox is optional.** The controls that matter are the taint-gated action table, the approval cards, the merge gates and the host-execution badge, and none of them depends on the sandbox. What the sandbox added was confinement of a command the operator had already approved. Without it, the approval card is the boundary; this residual risk is accepted. [009/7#2, 009/7B#3]
+**ACCESS-48. The OS sandbox is optional.** The controls that matter are the taint-gated action table, the approval cards, the merge gates and the host-execution badge, and none of them depends on the sandbox. What the sandbox added was confinement of a command the operator had already approved. Without it, the approval card is the boundary; this residual risk is accepted. Where more confinement is wanted, the CLI's own sandbox setting gives it, and that is already built for unattended work. There is no separate strict profile, and the unused `[harness.<cli>] profile` key is dropped (decided, not built: today the key is read and ignored). [009/7#2, 009/7B#3, 020/3#10, review:g4-c14]
 
 **ACCESS-49. The CLI reads its own login.** It uses its Keychain entry or credential file as usual. Delphi never reads, copies or stores it. [009/7B#4]
 
@@ -305,7 +312,12 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 
 **ACCESS-55. A Builder** has the CLI's tools on. It runs in its task worktree with every permission request decided by ACCESS-51. Its file changes come back as a worktree diff through the merge gates, like any other build. Git hooks and config are checked and restored after every tool result. Files the run changes take the span's tier. [009/7B#8, 009/7B#15]
 
-**ACCESS-56. The taint clamp.** Before launch the span's ceiling is clamped to the lowest tier of the files in the worktree and of the handoff's pointers. A read outside the worktree that the operator approves lowers the ceiling by that file's tier. Launch is refused if the clamp is L1 or lower. The rest of the launch rules are in "Taint, provenance and launching a turn". [009/7B#10]
+**ACCESS-56. Trust falls when an untrusted file is read.** The CLI starts as a trusted builder, also when the project contains third-party files such as a vendor folder. When it opens or searches a file marked untrusted, the span's ceiling drops to that file's tier, and Delphi says which file caused it (decided, not built: today only the files named in the task are checked). [009/7B#10, review:g4-d01]
+
+- This keeps the trust labels on saved work honest. The price is friction: after such a read, commands outside the sandbox are refused and web requests ask. Ordinary project files must therefore never trigger it.
+- Reads made through the CLI's own shell are not seen, so they do not lower the ceiling.
+- A read outside the worktree that the operator approves lowers the ceiling by that file's tier.
+- Before launch the ceiling is clamped to the lowest tier of the handoff's pointers. Launch is refused if that is L1 or lower. The rest of the launch rules are in "Taint, provenance and launching a turn".
 
 **ACCESS-57. Moving between a harness and an API endpoint.** The ratified order decides the first method. [009/7B#12]
 
@@ -318,21 +330,6 @@ claude -p --input-format stream-json --output-format stream-json --verbose
 
 **ACCESS-59. Checking a CLI.** `delphi doctor` runs `claude --version`, `claude auth status --json` and `agy --version`. It shows whether the CLI is installed and signed in, `authMethod` and `subscriptionType`. It never prints the email or the organization name, because a personal organization is named after its email. A missing or signed-out CLI warns, or fails under `--require-providers`. `delphi endpoints test --probe` makes one capped, tool-less call per harness endpoint and records sign-in, reported usage and the use of the subscription window. [009/7B#13, 020/7#2]
 
-### The strict profile (approved, not built)
-
-`[harness.<cli>] profile` is reserved for this profile. Today it is read and ignored. [020/3#10]
-
-**ACCESS-60. Always sandboxed.** The strict profile runs in the OS sandbox for every task type: code, discovery and Council. No sandbox means no strict harness. [009/7#4]
-
-**ACCESS-61. Files are denied by default, for reads and writes.** [009/7#5, 009/7#6, 009/7#7, 009/7#8]
-
-- Read and write: only the task worktree, minus any `.git` path segment, plus a fresh per-task state directory used as the CLI's session and cache home.
-- Read only: the CLI's credential files, at the path the CLI expects. Delphi itself still never reads them.
-- Not visible: the operator's real `~/.claude`, `~/.gemini` or `~/.codex`, so that a harness cannot plant persistent hooks, plugins or MCP servers on the host. `$DELPHI_HOME` (including `run/`, `state.db` and `operator/`) and everything else under `$HOME` (`~/.ssh`, `~/.aws`, and so on) are hidden too.
-
-**ACCESS-62. No direct network.** All traffic goes through a CONNECT proxy that the daemon runs (`HTTPS_PROXY`). It allows only the endpoint's configured provider hosts, by CONNECT target and SNI, and logs every denied attempt. The proxy filters by hostname because the OS sandboxes cannot. [009/7#9]
-
-**ACCESS-63. The strict taint clamp.** Before launch the span's `external_ceiling` is clamped to the lowest tier of every file the sandbox exposes. Launch is refused if that is L1 or lower. Output is stamped `min(L3, ceiling)`. Delphi cannot see what the harness read, so the clamp assumes it read everything it could. [009/7#16]
 
 ## 7. The tool bridge
 
@@ -357,7 +354,7 @@ A CLI runs its own loop, so without help a role on it would be text-only: it cou
 
 `[harness]` also carries its own scalar settings, `subscription_budget_tokens` and `connector_settle_secs`. Only its sub-tables are profiles. [020/3#2]
 
-**ACCESS-67. Unknown profile keys are an error.** A typo in a pinned block must not be silently ignored. [020/3#11]
+**ACCESS-67. Unknown profile keys are an error.** A typo in a pinned block must not be silently ignored. A known key with a bad value is a different mistake: it is skipped with a notice (ACCESS-99). [020/3#11, review:g4-c11]
 
 **ACCESS-68. One server per span.** The path is: CLI, over stdio, to `delphi __mcp-bridge` (a relay), over a unix socket, to the daemon, to the span's own loop, to `exec_tool`. The bridge offers exactly the tools the role would get on an API seat: the built-ins its scope allows, `dispatch_agent` and `timer` if its manifest says so, and connector tools. The CLI is launched with `--mcp-config <file>`, and the tools appear as `mcp__delphi__<tool>`. [020/2#2, 020/2#3]
 
@@ -369,7 +366,7 @@ A CLI runs its own loop, so without help a role on it would be text-only: it cou
 
 **ACCESS-72. Long calls are safe.** A dispatch or an approval can take minutes. The CLI's events buffer meanwhile, and the idle clock runs only while the loop waits for the CLI. A dispatched child that halts ends its parent after the parent has been told, as on the API path. [020/2#7]
 
-**ACCESS-73. No two ways to touch one file.** A Builder keeps the CLI's own file and shell tools, each request answered by Delphi. The Delphi tools that do the same job (`read_file`, `list_dir`, `search`, `write_file`, `run_command`) are not offered beside them, because one of the two ways would be outside the worktree guard. Antigravity Builders differ; see ACCESS-93. [020/2#9]
+**ACCESS-73. No two ways to touch one file.** A Builder keeps the CLI's own file and shell tools, each request answered by Delphi. The Delphi tools that do the same job (`read_file`, `list_dir`, `search`, `write_file`, `run_command`, `shell`) are not offered beside them, because one of the two ways would be outside the worktree guard. Antigravity Builders differ; see ACCESS-93. [020/2#9, review:g4-c12]
 
 **ACCESS-74. A missing bridge fails loudly.** If the CLI's `init` says the `delphi` server is absent, or has any status but `connected` or `pending`, the span fails with `harness.bridge_unavailable`. The message names the likely cause (an organization policy that allows only managed MCP servers) and the remedy. The failure is retryable, because nothing has run, so an API endpoint may serve the span. The span never runs on without the tools it was told it had. [020/2#10]
 
@@ -469,14 +466,14 @@ The probe, `delphi endpoints test --probe`, starts the real `agy` behind a gate 
 
 **ACCESS-93. `agy` as a Builder.** A Gemini seat may build only when the bridge is on, the conformance record is verified for the installed version, and the record says `builder_ready`: the probe saw `read_file`, `write_file` and `edit_file` fire under exactly those names. A CLI that names its edit tool differently would have every edit denied, so such a seat keeps its trust but is not sent Builders, and the probe says which names it saw. A record without the field needs a new probe. Without the evidence a Builder goes to another seat, and `run_harness` refuses it with the reason if it is routed there anyway. [020/8.7#2, 020/8.7#7]
 
-- **File edits** use `agy`'s own `read_file`, `write_file` and `edit_file` under `--mode accept-edits`. A hook's `allow` is not enough by itself, because `agy`'s own permission layer cannot ask anyone when it runs headless. The gate hands these three calls to the span's loop, which judges them as it judges a Claude Builder's: inside the worktree, never `.git`, under the taint ceiling, with an Amber card per write. A read outside the tree is a card and a taint. [020/8.7#3, 020/8.7#4]
+- **File edits** use `agy`'s own `read_file`, `write_file` and `edit_file` under `--mode accept-edits`. A hook's `allow` is not enough by itself, because `agy`'s own permission layer cannot ask anyone when it runs headless. The gate hands these three calls to the span's loop, which judges them as it judges a Claude Builder's: inside the worktree, never `.git`, under the taint ceiling, and by the operator's approval mode, so that `accept-edits` raises no card. A read outside the tree is a card and a taint. [020/8.7#3, 020/8.7#4, review:g4-f17]
 - **The hook stays open while a card is up.** `DELPHI_HOOK_WAIT` is the card timeout plus a minute, and the `timeout` in `hooks.json` is five seconds more. [020/8.7#4]
-- **Commands** run through Delphi's own `run_command` tool, which an `agy` Builder keeps. The native shell is denied with a reason that names it. [020/8.7#4]
+- **Commands** go through Delphi's own command tool, which an `agy` Builder keeps, and through Delphi's command rules. The native shell is denied with a reason that names it. [020/8.7#4]
 - `--dangerously-skip-permissions` is never passed. It would make a hook that failed to load an open door. [020/8.7#3, 021/3#11]
 
 **ACCESS-94. The gate's directory is off limits.** For a Builder, the gate's files sit in the checkout, because `agy` loads `.agents/` from its workspace. [020/8.7#5]
 
-- A project with its own `.agents` is refused, not overwritten.
+- A project with its own `.agents` folder cannot be built with `agy`: the folder is never overwritten, and the task must use another account. [review:g4-f20]
 - The files are removed however the span ends, so `git add` never sees them.
 - A file path or Delphi command that names the directory is denied with a reason.
 - They are compared byte for byte at the end. A changed `.agents` discards the run.
@@ -532,7 +529,7 @@ The probe, `delphi endpoints test --probe`, starts the real `agy` behind a gate 
 
 - The daemon resolves the key, registers it with the redactor, and puts it only in the child's environment as `ANTHROPIC_API_KEY`: never an argument, never `Launch.env`, never `Debug` output, never the log. [021/4#4]
 - The span is billed to the key, since the key wins over the subscription login in headless mode. [021/4#5]
-- A keyed span always has a spend ceiling: `max_budget_usd`, else $2.00. [021/4#6]
+- A keyed span follows ACCESS-47: the built-in limit is in tokens; Delphi warns and continues when the operator is present, and stops an unattended run there (decided, not built: today every keyed span stops at $2.00). A `max_budget_usd` that the operator set is always obeyed. The price is that a run the operator does not stop can cost more than $2. [021/4#6, review:g4-d14]
 - A key that cannot be resolved fails the span. It never falls back to the operator's login. [021/4#8]
 - A keyed `agy` endpoint is refused with a message, because `agy` has no confirmed API-key mode. A Gemini key goes through `family = "gemini"`, `path = "api"`. [021/4#9]
 
@@ -578,23 +575,31 @@ Delphi gives agents access to outside services by running the connectors itself,
 **ACCESS-116. The configuration.** Nothing is read from an unratified edit. [010/3#2, 010/3#3]
 
 ```toml
-[connectors.slack]
-transport = "http"
-url = "https://mcp.slack.com/mcp"
-auth = "oauth"                       # oauth | none
-client_id = "<from the operator's Slack app>"   # optional where the server supports dynamic registration
-client_secret = "keychain:slack-client-secret"  # only if the provider requires one
-scopes = ["search:read", "channels:history"]
-account = "T01ABCDEF"                # required: team id (Slack) or email (Google, Zoom); checked after login
-redirect_port = 0                    # 0 = ephemeral; a fixed port for providers that register exact redirect URIs
-max_arg_chars = 128                  # cap on any single string argument of a call
-first_use = "ask"                    # "ask" (Amber once per task) or "allow" (Green), for read tools
+[auth.google]                        # the login; see ACCESS-14
+flow = "loopback_pkce"
+issuer = "https://accounts.google.com"
+client_id = "<from the operator's Google Cloud project>"
+client_secret = "keychain:google-client-secret"  # only if the provider requires one
+scopes = ["openid", "email", "https://www.googleapis.com/auth/drive.readonly"]
+# redirect_port = 8765               # a fixed port for providers that register exact redirect URIs
+
+[connectors.drive]
+url = "https://drivemcp.googleapis.com/mcp"
+hosts = ["drivemcp.googleapis.com", "openidconnect.googleapis.com"]   # exact names; no wildcards
+login = "google"                     # the name of the [auth.<name>] block it signs in with
+identity = "google"                  # the name of the identity check that says who signed in
+account = "you@example.com"          # required: team id (Slack) or email (Google, Zoom); checked after login
 roles = ["orchestrator", "strategist"]   # canonical role ids; never a Council seat
-hosts = ["mcp.slack.com", "slack.com"]   # exact names; no wildcards
-tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = "write" }
+tools = { search_files = "read", read_file = "read", list_folder = "read" }   # each read, draft or write
+max_arg_chars = 128                  # cap on any single string argument of a call
+calls_per_minute = 30                # the default
+max_result_chars = 20000             # the default
+first_use = "allow"                  # read tools: "allow" (Green) or "ask" (Amber once per task)
 ```
 
-**ACCESS-117. `tools` is Delphi's own allowlist and classification.** A server's tool annotations and descriptions are untrusted. A tool that is not listed is invisible to agents. A listed tool has the class the operator ratified. [010/3#4]
+`first_use` defaults to `"allow"` (decided, not built: today the default is `"ask"`). [review:g4-f13, review:g4-d15]
+
+**ACCESS-117. `tools` is Delphi's own allowlist and classification.** A server's tool annotations and descriptions are untrusted. A tool that is not listed is invisible to agents. A listed tool has the class the operator ratified: `read`, `draft` or `write`. [010/3#4, review:g4-f13]
 
 **ACCESS-118. Definitions are pinned.** At ratification Delphi records a hash of each allowed tool's name, input schema and description. A description is an instruction to the model, so a poisoned one is a way to inject instructions. If the server later changes any of the three, that tool alone is disabled, and the console shows a diff card to ratify it again in one step. [010/3#5]
 
@@ -616,7 +621,7 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 
 **ACCESS-123. Without a local browser.** Device code is used where the provider supports it. Otherwise `delphi auth login --manual` prints the URL and accepts the pasted callback URL. This also covers a fixed port that fails. [010/4#5, 010/4#13]
 
-**ACCESS-124. Client registration.** Dynamic registration or a client-ID metadata document is preferred where the server supports it. Where it does not, the operator registers an app with the provider and puts `client_id` in the ratified catalog. Delphi ships no client ids or secrets. [010/4#6]
+**ACCESS-124. Client registration.** Dynamic registration or a client-ID metadata document is preferred where the server supports it. Where it does not, the operator registers an app with the provider and puts `client_id` in the ratified `[auth.<name>]` block that the connector's `login` names. Delphi ships no client ids or secrets. [010/4#6]
 
 **ACCESS-125. Token storage.** Only the refresh token, and a client secret if there is one, is stored, in the OS keychain under a name Delphi owns. Access tokens live in daemon memory, are refreshed before expiry, and are registered with the redactor for their lifetime. [010/4#7]
 
@@ -626,7 +631,9 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 
 **ACCESS-128. Admin approval.** Some providers need a workspace admin to approve the app. `delphi auth login` explains this when the provider returns that error. [010/4#10]
 
-**ACCESS-129. No agent signs in.** Login and logout run only from the console, with a terminal challenge like ratification. An agent cannot start, finish or switch a login. For an agent that has only Delphi's tools this is a real boundary, since no Delphi tool does it. Against a process with the operator's own reach it is only a confirmation, because that process can run `delphi auth login` at a terminal as the operator does. [010/4#11]
+**ACCESS-129. A host session may start a sign-in when the operator asks; Delphi's own agents may not.** The operator's coding tool runs `delphi auth login` when they ask for it (decided, not built: today it demands a terminal). It works only for a connector the operator has already ratified, and the operator finishes it in their browser. The account check (ACCESS-130) still applies. Delphi cannot prove that the words were the operator's, but a terminal never proved that either. [010/4#11, review:g4-d10]
+
+None of Delphi's own agents can start, finish or switch a login. For an agent that has only Delphi's tools this is a real boundary, since no Delphi tool does it. Logout still runs only from the console, with a terminal challenge.
 
 **ACCESS-130. Account pinning.** After the token exchange the daemon asks the provider who signed in (`auth.test`, `userinfo`, the Zoom user endpoint) and compares it with the ratified `account`. A mismatch discards the token and fails closed, so that personal mail never lands in a work mission because the wrong browser profile was signed in. [010/4#12]
 
@@ -638,19 +645,19 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 
 **ACCESS-133. Promoting a note.** Notes written by a tainted span are L0. To use one in later work, the operator reviews and approves it in the console. The card shows the rendered text with any section delimiter or instruction-shaped line highlighted ("ignore previous…", tool-call syntax). Delphi then stamps that file's hash at L4 through the path ratification uses (`provenance.stamp`). Promoted content is still wrapped as quoted data when a later span reads it. This keeps research usable without letting a tainted span launder content into a trusted artifact. [010/5#4]
 
-**ACCESS-134. Tiers by tool class.** [010/6#2, 010/6#3, 010/6#4, 010/6#5, 010/6#6]
+**ACCESS-134. Tiers by tool class.** [010/6#2, 010/6#3, 010/6#4, 010/6#5, 010/6#6, review:g4-d15, review:g4-c16]
 
 | Tool class | Tier | Rules |
 | :-- | :-- | :-- |
-| `read` | With `first_use = "ask"`: Amber on first use per task per connector, then Green for that task. With `first_use = "allow"` and read-only scopes: Green from the start. | The card names the connector, the account and the scopes. `[a]` allow-similar is scoped to the task. |
+| `read` | Green: a read tool the operator ratified runs without a card (decided, not built). Delphi asks again if a model provider that the ratify screen did not name would see the data. With `first_use = "ask"`: Amber on first use per task per connector, then Green for that task. | What leaves the machine is decided once, at ratification, with the providers named (ACCESS-143). A card names the connector, the account and the scopes. `[a]` allow-similar is scoped to the task. |
 | `read` with a non-empty query or search argument, from a span at L1 or below | Amber every time, showing the query text | A tainted span could otherwise leak data through search strings. `first_use` never applies here. |
-| `draft` that stays private and unsent, from a span above L1 (a Gmail draft, a calendar hold with no invitees) | Amber | Its own card for every call, with the full payload. No mode and no `[a]` covers it. |
+| `draft` that stays private and unsent, from a span above L1 (a Gmail draft, a meeting or calendar hold with no invitees) | Amber | Its own card for every call, with the full payload. No mode and no `[a]` covers it. The one exception is a meeting or hold with no invitees: it reaches nobody else, so the operator may allow such drafts for the session (decided, not built). |
 | `draft` from a span at L1 or below, or one that names recipients or invitees | Red | As `write`. |
 | `write` that leaves the account: sends, posts, shares, invites or deletes | Red | No mode ever approves it. The card shows the full payload, bound to its hash. `[a]` is refused. |
 
 **ACCESS-135. The write card.** It shows the destination (account, channel or recipients), the full payload and its hash. This is the defense against quiet leaks: the agent cannot post what it read without the operator seeing it. [010/6#7]
 
-**ACCESS-136. Why drafts get their own card.** A tainted span could otherwise create unlimited drafts, holds or meeting titles that carry data it read, all covered by one earlier approval. A draft card refuses `[a]`, records no grant and hides the option in the console. A draft from a span at L1 or below has `Action::ConnectorWrite` semantics. [010/6#10, 010/6#11, 010/6#12, 010/6#14]
+**ACCESS-136. Why drafts get their own card.** A tainted span could otherwise create unlimited drafts, holds or meeting titles that carry data it read, all covered by one earlier approval. A draft card refuses `[a]`, records no grant and hides the option in the console, except that a meeting or hold with no invitees may be allowed for the session (ACCESS-134). Adding invitees makes it a full outside action with a Red card. A draft from a span at L1 or below has `Action::ConnectorWrite` semantics. [010/6#10, 010/6#11, 010/6#12, 010/6#14, review:g4-c16]
 
 **ACCESS-137. Detecting recipients.** Detection is conservative. [010/6#13]
 
@@ -659,9 +666,9 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 - An opaque body (`raw`, `mime`, `rfc822`, or a long base64-looking string) counts, because it can hide recipients.
 - A tool that sends should be classed `write` regardless.
 
-**ACCESS-138. Arguments are bounded and checked.** A read can also leak, by carrying data in a search query. Every string argument is capped at `max_arg_chars` (default 128). The daemon refuses a call whose arguments contain a registered secret or a credential-shaped string. What remains possible is that short, non-secret fragments of workspace content reach the provider's search endpoint. That host is the user's own service, the first-use card says so, and the stored arguments make it visible afterwards. [010/6#8]
+**ACCESS-138. Arguments are bounded and checked.** A read can also leak, by carrying data in a search query. Every string argument is capped at `max_arg_chars` (default 128). The daemon refuses a call whose arguments contain a registered secret or a credential-shaped string. What remains possible is that short, non-secret fragments of workspace content reach the provider's search endpoint. That host is the user's own service, the ratify screen says so, and the stored arguments make it visible afterwards. [010/6#8]
 
-**ACCESS-139. Rate and size caps** (calls per minute, results per call) are set per connector in the ratified catalog. Exceeding one pauses the span and escalates. Nothing is dropped silently. [010/6#9]
+**ACCESS-139. Rate and size caps** (calls per minute, results per call) are set per connector in the ratified catalog. The defaults are 30 calls a minute and 20,000 characters a result. [review:g4-f13] Exceeding one pauses the span and escalates. Nothing is dropped silently. [010/6#9]
 
 ### Results and privacy
 
@@ -676,13 +683,13 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 
 **ACCESS-142. Events.** `connector.call` (connector, tool, class, arguments, account), `connector.result` (size, truncation, hash), `connector.denied` and `connector.reauth_required`. The usage ledger records calls per connector. [010/8#4]
 
-**ACCESS-143. The model provider sees what the agent reads.** Connector content goes to whichever model endpoint runs the span, and each connector's first-use card says so. `[workspace] isolated` and `allowed_endpoints` bound where it can go. [010/8#5]
+**ACCESS-143. The model provider sees what the agent reads.** Connector content goes to whichever model endpoint runs the span. The screen on which the operator ratifies a connector names the model providers that will see its data, and Delphi asks again if a different provider would see it (decided, not built). The price is that no card at the start of each task repeats the reminder. `[workspace] isolated` and `allowed_endpoints` bound where it can go. [010/8#5, review:g4-d15]
 
 **ACCESS-144. An unresolved write is never retried.** Remote tools have no idempotency keys. If a crash falls between a write's approval and its result, recovery asks the operator whether it happened. A connector may supply a query that proposes an answer, such as searching sent messages by subject and time. [010/10#11]
 
 ### The five services
 
-**ACCESS-145. Endpoints, scopes and registration needs below are assumptions until the probes pass.** They come from secondary sources and must be confirmed before a connector ships. Each connector has a recorded-fixture contract test and a separate opt-in live probe, and can ship alone. [010/7#2, 010/9#2, 010/10#3, 010/10#13]
+**ACCESS-145. Endpoints, scopes and registration needs below are assumptions until the probes pass.** They come from secondary sources and must be confirmed before a connector ships. Connector support is built but has never been run against the real services: Google, Slack and Zoom are unproven. [review:g4-f18] Each connector has a recorded-fixture contract test and a separate opt-in live probe, and can ship alone. [010/7#2, 010/9#2, 010/10#3, 010/10#13]
 
 | Service | Server | `read` | Amber | Red |
 | :-- | :-- | :-- | :-- | :-- |
@@ -690,7 +697,7 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 | Google Drive | `drivemcp.googleapis.com` (reported) | search files, read a document or spreadsheet as text, list a folder | none | none: no write tools in v1 |
 | Google Calendar | `calendarmcp.googleapis.com` (reported) | list calendars and events, read an event, free/busy | create a private hold with no invitees | create or change an event with attendees, delete an event |
 | Gmail | `gmailmcp.googleapis.com` (reported) | search, read a message or thread | create a draft | send |
-| Zoom | `mcp.zoom.us` (reported) | list meetings, read meeting details, read recordings and transcripts the user can access | create a meeting | update or delete a meeting |
+| Zoom | `mcp.zoom.us` (reported) | list meetings, read meeting details, read recordings and transcripts the user can access | create a meeting with no invitees | create a meeting with invitees, update or delete a meeting |
 
 [010/7.1#2, 010/7.1#3, 010/7.2#2, 010/7.2#3, 010/7.3#2, 010/7.3#3, 010/7.4#2, 010/7.4#3, 010/7.5#2, 010/7.5#3]
 
@@ -723,11 +730,11 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 - `draft`: create or comment on a Jira issue;
 - `write`: transition, assign, edit or delete an issue, and create or edit a Confluence page.
 
-**ACCESS-151. BigQuery.** `list_dataset_ids`, `list_table_ids`, `get_dataset_info`, `get_table_info` and `execute_sql_readonly` are `read`. `execute_sql` is `write` and off by default. Tiers come from the operator, never from the server's `readOnlyHint`. A read-only query still runs a billed job, so before ratifying the operator must decide between a size check per query and a card that shows the SQL, and the Delphi budget should count it. Results are L0. Model-written SQL can leak data through result size, so a project or dataset allowlist is wanted. The signed-in user needs the roles MCP Tool User, BigQuery Job User and BigQuery Data Viewer. [010/11.1.2#2, 010/11.1.2#3, 010/11.1.2#4, 010/11.1.2#5]
+**ACCESS-151. BigQuery.** `list_dataset_ids`, `list_table_ids`, `get_dataset_info`, `get_table_info` and `execute_sql_readonly` are `read`. `execute_sql` is `write` and off by default. Tiers come from the operator, never from the server's `readOnlyHint`. A read-only query still runs a billed job, so Delphi checks its size first and runs a small one at once. It asks above a limit stated in data scanned, which has a starting value the operator can change. If the size cannot be checked, it shows the query and asks; an unattended run refuses it, so that unattended work cannot cause a large bill (decided, not built). The Delphi budget should count the query. [review:g4-d30] Results are L0. Model-written SQL can leak data through result size, so a project or dataset allowlist is wanted. The signed-in user needs the roles MCP Tool User, BigQuery Job User and BigQuery Data Viewer. [010/11.1.2#2, 010/11.1.2#3, 010/11.1.2#4, 010/11.1.2#5]
 
 ## 12. The shell tool
 
-`run_command` runs a program with its arguments and no shell. `shell` is a second tool beside it, for pipes, redirects, `&&` and loops. Nothing here widens authority: Red actions always ask, a command line never raises its own trust, and the OS sandbox, deny rules and bundle policy still apply. [061/1#2, 061/2#2]
+`run_command` runs a program with its arguments and no shell. `shell` is a second tool beside it, for pipes, redirects, `&&` and loops. Nothing here widens authority: Red actions always ask (ACCESS-168 is the one planned exception), a command line never raises its own trust, and the OS sandbox, deny rules and bundle policy still apply. [061/1#2, 061/2#2]
 
 **ACCESS-152. Shape.** `shell {command: string, timeout_secs?: integer}` runs `bash -c <command>` in the task worktree, or `sh -c` when bash is absent. It uses the existing runner: timeout (never above `[exec] timeout`), output cap, process-group kill, scratch quota, the environment allowlist, and the git-internals guard when unsandboxed. [061/3#2]
 
@@ -745,24 +752,32 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 
 | Class | What it covers | What happens |
 | :-- | :-- | :-- |
-| Hard | Privilege (`sudo`, `su`, `doas`). Destructive or irreversible commands: `rm` with `-r`/`-f` or any path outside the worktree, `dd`, `mkfs*`, `shred`, `chmod`/`chown` with `-R`, `truncate`. `git push`, `git reset --hard`, `git clean`, `git checkout --`/`restore` on the worktree, and force flags on git. Piping a download to a shell or interpreter (`curl … \| sh`). `eval`. `kill`, `pkill`, `shutdown`, `reboot`. Redirects or writes outside the worktree. `[exec] hard` patterns. | Red. Asks every time: no mode, no grant, no "allow similar". |
+| Hard | Privilege (`sudo`, `su`, `doas`). Destructive or irreversible commands: `rm` with `-r`/`-f` or any path outside the worktree, `dd`, `mkfs*`, `shred`, `chmod`/`chown` with `-R`, `truncate`. `git push`, `git reset --hard`, `git clean`, `git checkout --`/`restore` on the worktree, and force flags on git. Piping a download to a shell or interpreter (`curl … \| sh`). `eval`. `kill`, `pkill`, `shutdown`, `reboot`. Redirects or writes outside the worktree. `[exec] hard` patterns. | Red. Asks every time: no mode, no grant, no "allow similar". ACCESS-168 will be the one exception. |
 | Safe | Every segment is a read-only command: the `is_safe_read_only` list, plus `which`, `uniq`, `cut`, `tr`, `tree`, `date`, `env`-free `printenv` of nothing, `cargo check\|test\|clippy\|fmt --check\|build`, `go test\|vet\|build`, `npm test`, `npm run test\|lint\|build`, `make test\|check\|lint`, `pytest`, `git status\|diff\|log\|show`. Segments are joined only by `\|`, `&&`, `\|\|` or `;`. There is no command or process substitution, no backticks, no here-document, and no redirect except to `/dev/null` and `2>&1`. | Runs without a card in `shell-auto` and `mission-auto`. |
 | Caution | Everything else. | Amber card. |
 
-**ACCESS-159. Permission modes.** They are set with `/permissions` or `delphi run --permissions`: `default`, `accept-edits`, `shell-auto` and `mission-auto`. `shell-auto` is `accept-edits` plus Safe unsandboxed `shell` lines without a card. `mission-auto` is `shell-auto` plus pinned installs. No mode approves Hard or Red. A mode lasts until the daemon stops or the operator changes it. [061/5#2]
+**ACCESS-159. Permission modes.** They are set with `/permissions` or `delphi run --permissions`: `default`, `accept-edits`, `shell-auto` and `mission-auto`. `shell-auto` is `accept-edits` plus Safe unsandboxed `shell` lines without a card. `mission-auto` is `shell-auto` plus pinned installs. While the operator is present, `mission-auto` will also run Caution lines without a card, except in a task that has read untrusted text (decided, waits for the charter change); until the operator ratifies that change, a Caution line asks in every mode. [review:g1-d05] No mode approves Hard or Red. A mode lasts until the daemon stops or the operator changes it. [061/5#2]
 
 **ACCESS-160. Answers on a Caution card.** `[y]` once; `[a]` allow similar for the task (the command's first word, and its subcommand for tools that have them); `[s]` allow similar for the session. [061/5#3]
 
-**ACCESS-161. Session grants.** `[s]` records `(tool, pattern)` in memory until the daemon stops. It never applies to Red or to a `draft`, and does not survive a restart. `/permissions` lists the grants and `permissions.revoke` clears them. A task on a degraded model gets no automatic approval from a mode or a session grant. Every approval, grant and revoke is an event. [061/5#4, 061/5#5]
+**ACCESS-161. Session grants.** `[s]` records `(tool, pattern)` in memory until the daemon stops. It never applies to Red (ACCESS-168 will be the one exception) or to a `draft` other than a meeting or hold with no invitees (ACCESS-134), and does not survive a restart. `/permissions` lists the grants and `permissions.revoke` clears them. A task that runs on a degraded model with nobody present gets no automatic approval from a mode or a session grant; with the operator present the chosen mode stays (decided, not built; see "Choosing a model, and failing over"). Every approval, grant and revoke is an event. [061/5#4, 061/5#5, review:g4-d05]
 
-**ACCESS-162. `!` runs the operator's own command.** A console line that starts with `!` sends `shell.run {command, cwd}` on the console's own socket and shows a block with the command, exit status, output and elapsed time. `!` alone shows a one-line usage note, and `!!` is not special. [061/6#2, 061/6#6]
+**ACCESS-168. Destructive commands inside the task's own folder may be allowed for the session.** The card for a destructive command that clearly stays inside the task's own work folder, such as `git reset --hard`, `git clean` or `rm -rf`, gets the answer "allow for this session" (decided, waits for the charter change). Until the operator ratifies that change, every Hard line asks every time. [review:g4-d03]
+
+- Delphi still asks every time in an unattended run, for work that has read untrusted text, for a command it cannot fully read, and for anything outside the folder.
+- Pushes, admin rights, killing processes, writes elsewhere and downloads run as scripts also ask every time.
+- The strict card therefore still guards unattended work and everything outside the folder. The price is that a session grant can lose uncommitted work in that one task.
+
+**ACCESS-162. The `!` shortcut goes away with the old console.** Neither the app nor `delphi chat` has it. The operator runs their own commands in a normal terminal, where rules written for agents do not refuse them. The release notes say so (decided, not built). The price is the convenience of one window. [review:g4-d09]
+
+Until the old console is deleted, a console line that starts with `!` sends `shell.run {command, cwd}` on the console's own socket and shows a block with the command, exit status, output and elapsed time. `!` alone shows a one-line usage note, and `!!` is not special. [061/6#2, 061/6#6]
 
 - **No card,** because the operator typed it. It is not the model's action and runs under no role's manifest. It runs in the console's directory, never sandboxed. [061/6#3]
 - **It still obeys** `[exec] deny` rules and the bundle deny policy (refused outright, with the rule shown), the timeout, the output cap and a minimal environment allowlist. [061/6#3]
 - **The model does not see it.** The output is recorded as an `operator.shell` event and shown to the operator only. Nothing enters a prompt unless the operator pastes it. This keeps untrusted output out of a span's trust path. [061/6#4]
 - **Who can call it.** `shell.run` is a console-scope method. The observer scope cannot call it, and a daemon with no console connection does not accept it. For an agent that has only Delphi's tools this is a real boundary. Against a process with the operator's own reach it is only a confirmation, since that process has a shell of its own. [061/6#5]
 
-**ACCESS-163. The shell through the bridge.** `shell` is offered to the same seats as `run_command`, for a Builder seat as `mcp_delphi_delphi_shell`. It is classified `shell` in the capability map, and the engine's verdict decides; the bridge adds no extra allow. A Claude Builder keeps its own `Bash`, gated through the permission bridge: it needs a worktree, the span's taint and the `[exec]` rules decide, and an unlisted command asks. That `Bash` runs on the operator's machine, outside Delphi's sandbox, and is confined only where the carrier's own sandbox is on. [061/7#2]
+**ACCESS-163. The shell through the bridge.** `shell` is offered to the same seats as `run_command`. For a Builder that means the Gemini CLI (`agy`), as `mcp_delphi_delphi_shell`; a Claude Builder is not offered it. It is classified `shell` in the capability map, and the engine's verdict decides; the bridge adds no extra allow. A Claude Builder keeps its own `Bash`, gated through the permission bridge: it needs a worktree, the span's taint and the `[exec]` rules decide, and an unlisted command asks. That `Bash` runs on the operator's machine, outside Delphi's sandbox, and is confined only where the carrier's own sandbox is on. [061/7#2, review:g4-c12]
 
 **ACCESS-164. Config.** `[exec] shell` (bool, default `true`) offers the tool. `[exec] hard` is an array of glob patterns for lines that are always Hard. `permissions` accepts `shell-auto`. [061/8#2, 061/8#3, 061/8#4]
 
@@ -787,7 +802,7 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 | Run init and a mission with every credential type, then scan `$DELPHI_HOME`, logs and `events.jsonl`: no token material outside keychain entries. [009/9#2] | ACCESS-9 |
 | With `allowed_endpoints = ["vertex-eu"]` returning `503`, no failover, probe or per-role override reaches another endpoint, and the task escalates. [009/9#3] | ACCESS-19 |
 | A gateway that returns `307` to another host gets no follow-up request, and no credential goes cross-origin. [009/9#4] | ACCESS-23 |
-| A process edits `credential = "command:…"` and `allowed_endpoints`: the daemon keeps the ratified values and stages the change. [009/9#5] | ACCESS-25 |
+| A process edits `credential = "command:…"` and `allowed_endpoints`: the daemon keeps the ratified values, raises no card, and the next command, the app and `delphi doctor` say that the change is waiting to be ratified and how. [009/9#5, review:g4-c13] | ACCESS-25, ACCESS-28 |
 | An `oauth2` token expires mid-task: the call pauses with a re-authenticate prompt and resumes after `delphi auth login`. [009/9#6] | ACCESS-13 |
 | A gateway error body and helper stderr that echo the token are masked in every log. [009/9#7] | ACCESS-12 |
 | A mock gateway that strips thinking blocks is classed `gateway-compat`, and signature round-trips are not attempted. [009/9#8] | ACCESS-1, ACCESS-35 |
@@ -801,10 +816,9 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 | An unratified edit raises no card and logs once per diff hash per daemon run: `an_unratified_edit_raises_no_card_and_logs_once`. [009/10#35] | ACCESS-28, ACCESS-33 |
 | `require_signed` applies at once when added and stays until ratified when removed, with the `[update]` ending: `the_line_keeps_r5_both_ways`. [009/10#36] | ACCESS-29, ACCESS-34 |
 | No merge diff contains a context file. [009/7#17] | ACCESS-43 |
-| A strict harness that tries `curl example.com`, reads `~/.ssh/id_ed25519` or `$DELPHI_HOME/local/state.db`, connects to `$DELPHI_HOME/run/*.sock`, writes `@worktree/.git` or writes to the real `~/.claude/` is blocked, and the proxy log records the denied connection. [009/9#10, 009/9#11, 009/9#12] | ACCESS-61, ACCESS-62 |
-| A worktree that contains an L1 file causes the launch to be refused. [009/9#14] | ACCESS-56, ACCESS-63 |
-| A harness loop over `subscription_budget_tokens` is killed mid-stream and escalated, with ledger rows marked `subscription`, and `estimated` where that applies. [009/9#16] | ACCESS-47 |
-| A Council seat on a harness has no writable worktree and no tools, and returns only structured output. [009/9#17] | ACCESS-46 |
+| A worktree that contains an untrusted file does not stop the launch. The span keeps its trust until it opens or searches that file; then its ceiling drops and the notice names the file. An ordinary project file never lowers it. [review:g4-d01] | ACCESS-56 |
+| An unattended harness loop over `subscription_budget_tokens` is killed mid-stream and escalated, with ledger rows marked `subscription`, and `estimated` where that applies. With the operator present and only the built-in limit, it warns and continues. A limit the operator set stops both. A keyed run behaves the same way. [009/9#16, review:g4-d14] | ACCESS-47, ACCESS-104 |
+| A Council seat on a harness has no writable worktree and at most Delphi's eight reading tools, is never offered a tool that writes or starts work, and returns only structured output. [009/9#17, review:g4-c03] | ACCESS-46 |
 | A bridged call reaches the span and returns; an unoffered tool never reaches it; a wrong token gets silence; the directory is private; the token is not on the command line; a call after the span ended is an error, not a hang. [020/9#3] | ACCESS-68, ACCESS-69, ACCESS-70 |
 | A notification or a line that is not JSON gets no reply and keeps the connection open. A slow call does not hold up a `ping`. Eight clients at once each get their own answer. A reply over the limit is cut on a character with a note. A call with no arguments reaches the span as `{}`. A line over 4 MB closes only that connection. Refusals are counted without arguments. [020/9#5] | ACCESS-70, ACCESS-72, ACCESS-75 |
 | The orchestrator sets a timer and dispatches a child through the bridge. A role without `timers` is not offered the tool and a forged call is refused. A CLI that did not load the bridge fails loudly. `bridge = false` tells the model it is text-only. [020/9#4] | ACCESS-66, ACCESS-68, ACCESS-74 |
@@ -819,6 +833,8 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 | An unratified `[connectors.*]` edit leaves the connector off, and `doctor` reports a pending proposal. [010/10#5] | ACCESS-116 |
 | A tool absent from `tools` is unavailable, and a changed tool is disabled until ratified again. [010/10#6] | ACCESS-117, ACCESS-118 |
 | A `write` after a connector read raises a Red card showing the content, and `[a]` is refused. [010/10#7] | ACCESS-132, ACCESS-134, ACCESS-135 |
+| A ratified read runs without a card. It asks when a provider that was not named at ratification would see the data, and when an untrusted task sends a search. [review:g4-d15] | ACCESS-134, ACCESS-143 |
+| A meeting with no invitees can be allowed for the session; the same call with an invitee is a Red card. [review:g4-c16] | ACCESS-134, ACCESS-136 |
 | Connector results stamp L0, and a note written afterwards stamps L0 until promoted. [010/10#8] | ACCESS-131, ACCESS-133 |
 | A callback with a wrong `state`, a second callback or a late one is rejected, and tokens never appear in events, logs or errors. [010/10#9] | ACCESS-121, ACCESS-125 |
 | A request to a host outside `hosts`, including through a redirect, is refused and logged. [010/10#10] | ACCESS-115 |
@@ -827,10 +843,12 @@ tools = { "search_messages" = "read", "read_channel" = "read", "post_message" = 
 | Each connector passes a recorded-fixture contract test and a separate opt-in live probe. [010/10#13] | ACCESS-145 |
 | A colliding tool name is refused at registration. Arguments over `max_arg_chars` or holding a registered secret are refused. [010/10#14] | ACCESS-112, ACCESS-138 |
 | A login whose identity differs from `account` is discarded. A wrong `Host` header is refused. A fixed `redirect_port` in use stops the login. [010/10#15] | ACCESS-121, ACCESS-122, ACCESS-130 |
+| A host session can start a sign-in for a ratified connector and is refused for one that is not ratified; one of Delphi's own agents is always refused. [review:g4-d10] | ACCESS-129 |
 | A shell line with a pipe and a redirect runs and returns its output, and a timeout kills the whole process group. [061/9#2] | ACCESS-152 |
 | Deny rules refuse a line that hides a denied command in any segment. [061/9#3] | ACCESS-155, ACCESS-158 |
 | A Hard line asks as Red in every mode and offers neither `[a]` nor `[s]`. [061/9#4] | ACCESS-158 |
-| In `shell-auto` and `mission-auto` a Safe line runs without a card and a Caution line asks. [061/9#5] | ACCESS-158, ACCESS-159 |
+| Once the charter change is ratified: a session grant for a destructive command covers only lines that clearly stay in the task's own folder, and never an unattended run, a task that read untrusted text, a line Delphi cannot fully read, or a push. [review:g4-d03] | ACCESS-168 |
+| In `shell-auto` and `mission-auto` a Safe line runs without a card and a Caution line asks (in `mission-auto`, until the charter change of ACCESS-159 is ratified). [061/9#5] | ACCESS-158, ACCESS-159 |
 | `[s]` covers the next call of the same shape in a later task, and `permissions.revoke` ends it. [061/9#6] | ACCESS-161 |
 | Sandboxed shell lines need no card and still obey deny rules. [061/9#7] | ACCESS-156 |
-| `!ls` from a console shows output. A denied line is refused. The observer cannot call `shell.run`. The output is in the log and in no prompt. [061/9#8] | ACCESS-162 |
+| Until the old console is deleted: `!ls` from a console shows output. A denied line is refused. The observer cannot call `shell.run`. The output is in the log and in no prompt. [061/9#8] | ACCESS-162 |

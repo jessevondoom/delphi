@@ -73,7 +73,7 @@ An imported record is marked `barrier: none`, `source: host-reported`.
 
 **PANEL-14. The steps the skill gives.** (prompt-only)
 
-1. Frame the question, and confirm if PANEL-16 says so.
+1. Frame the question and say the plan in one line. Ask first only if PANEL-16 says so.
 2. Open the Panel and run every seat in parallel, each in its own context.
 3. Say the `phase` text to the operator while waiting.
 4. Run Round 2, then write the verdict.
@@ -86,13 +86,7 @@ For Codex the text must say, in these words, "spawn one agent per seat, wait for
 
 **PANEL-15. The question is the operator's own words.** The host passes them as `question`, exactly as given. It adds no options, stakes or framing the operator did not give. If options would help, it asks the operator for them. In a trial, a moderator had invented both. (prompt-only) [089/4#2, 089/4#4, 089/15#3]
 
-**PANEL-16. When the host asks for a yes.** Only when at least one of these holds:
-
-- the host proposes a Panel the operator did not ask for;
-- the Panel includes a foreign seat;
-- the stakes are `high`.
-
-When the operator asked for a Panel or Council by name, the host states the plan in one line and goes on. Asking again is friction that hosts already skip. [089/4#5, 089/15#3, 089/10#4]
+**PANEL-16. When the host asks for a yes.** Once, and only when the Panel includes a seat from another model family. When only the host's own model takes part, the host states the plan in one line and starts, also when it proposed the Panel itself or the stakes are `high`. The reason: such a Panel spends nothing beyond the host's own tokens, and the operator can stop it at any time. `(decided, not built: today a yes is also asked for a Panel the host proposed and for high stakes)` [089/4#5, 089/15#3, 089/10#4, review:g3-d24]
 
 `council_frame` takes `requested_by` (`operator` or `host`, default `host`) and `options_source` (`operator`, `host` or `none`). It answers `confirmation: {needed, why, ask}`. When `needed` is false, `ask` is null. A foreign seat keeps its own `ask_the_operator` text inside `foreign_seat`. [089/15#4]
 
@@ -100,7 +94,7 @@ When the operator asked for a Panel or Council by name, the host states the plan
 
 **PANEL-18. These two values are the host's word.** Nothing on the server sees what the operator typed, and nothing can make a host follow the wording. The skill and card say "host-reported". The values raise no trust and satisfy no gate. [089/4#9, 089/11#3, 089/15#7, 104/8#4]
 
-**PANEL-19. A question holds at most 2,000 characters.** It is fenced content from outside, which is why it has a limit. The refusal says what to do instead: put the detail in files and pass `context_pointers`. [089/5#5, 089/10#6]
+**PANEL-19. A long question is accepted.** It is not refused for its length, and it stays fenced content from outside. Limits belong in tokens, not in a count of characters. Detail that lives in files is better passed as `context_pointers`. `(decided, not built: today a question over 2,000 characters is refused)` [089/5#5, 089/10#6, review:g3-d08]
 
 **PANEL-20. Pointers in a host's question.** Delphi reads the `- path: reason` lines under `Pointers:` into the handoff. Paths are relative to the project, hold no `..`, and number at most ten. [086/8#4]
 
@@ -126,9 +120,9 @@ When the operator asked for a Panel or Council by name, the host states the plan
 
 **PANEL-25. Every array in a tool schema declares `items`.** [089/15#6]
 
-**PANEL-26. What a brief holds.** The role pack with its hash, a memory slice, knowledge base hits with their `knowledge_status`, and the proposition. Every stance records a hash of the brief it was given. File excerpts in the brief are not built: a seat reads the files pointed to with its host's own read tools, and its instructions require it to. [086/4.1#5, 086/8#4, 086/9#10, 086/15.1#9]
+**PANEL-26. What a brief holds.** The question, and excerpts of the files it names. A seat fetches its role instructions and its memory itself, with the tools its seat file gives it, and reads more of a named file with its host's own read tools. Every stance records a hash of the brief it was given. [086/4.1#5, 086/8#4, 086/9#10, 086/15.1#9, review:g3-c40]
 
-**PANEL-27. Limits on open Panels.** A session may have at most four Panels open. An open Panel lives in the daemon's memory, so a daemon restart ends it. [086/9#6]
+**PANEL-27. Limits on open Panels.** The cap on open Panels is high enough that only a runaway loop meets it `(decided, not built for one session: today a session's fifth open Panel is refused)`. On one machine 32 Panels may be open at once, across all sessions of the daemon. An abandoned Panel is dropped after six hours, so that it cannot hold a place for good. An open Panel lives in the daemon's memory, so a daemon restart ends it. [086/9#6, review:g3-d08, review:g3-f38]
 
 ## 4. The rounds
 
@@ -136,7 +130,7 @@ When the operator asked for a Panel or Council by name, the host states the plan
 
 **PANEL-28. Three fixed seats and a moderator.** The seats are `architect`, `red-team` and `strategist`. The moderator is the `orchestrator`, which is the host's own model. [086/9#6, 086/5.2#2]
 
-**PANEL-29. Round 1 is blind.** Each stance is held in the daemon's memory. Nothing of Round 1 is released until every seat has answered or abstained. A Round 2 brief asked for earlier is an error that names the missing seats. A seat gives one answer per round and cannot resubmit after it is accepted. [086/4.1#5, 086/4.1#6, 086/12#3, 086/15.1#8, 104/6#4, 104/8#5]
+**PANEL-29. Round 1 is blind.** Each stance is held in the daemon's memory. Nothing of Round 1 is released until every seat has answered or abstained. The one thing shown at once is that a Delphi-run seat abstained, because an abstention reveals no opinion [review:g3-c41]. A Round 2 brief asked for earlier is an error that names the missing seats. A seat gives one answer per round and cannot resubmit after it is accepted. [086/4.1#5, 086/4.1#6, 086/12#3, 086/15.1#8, 104/6#4, 104/8#5]
 
 **PANEL-30. No deadline releases Round 1 for a host seat.** The Panel waits until the seat answers or the moderator submits it as abstained. [086/15.1#8]
 
@@ -194,6 +188,8 @@ The answer is not used up, and the seat may resubmit. Without this check, a good
 - no Round 1 stance came in a batch, or every such batch was witnessed;
 - the Panel is not `homogeneous` (PANEL-60). Seats that ran apart but share a family share its blind spots.
 
+A stance that the checkout guard flagged does not count here until the operator accepts it (PANEL-123).
+
 `not_independent_because` lists the reasons it does not count: `not witnessed`, `single family`. It is empty in the result, and absent from the record, when the Panel counts. A record without the field is read as `not witnessed`. [104/12#10, 104/12#11]
 
 **PANEL-43. The card says when it does not count.** The ruling card and `council_result` open with one fixed line that names every reason. With only the witness missing it reads: `This Panel does not count as an independent review: its seats' first answers were submitted together and the moderator did not witness that they ran apart.` For `single family` the clause is "only one model family gave stances (single family), so its seats may share blind spots". A Panel that counts says nothing extra. [104/13#5, 104/12#11]
@@ -202,7 +198,7 @@ The answer is not used up, and the seat may resubmit. Without this check, a good
 
 ### 4.4 When a host cannot run a blind Panel
 
-**PANEL-45. A probe settles what each host can do.** It runs on the operator's machine and only on the operator's command. For each host it runs a canary agent file and two seats in parallel, and records each capability in `docs/reference/` as `verified`, `failed` or `not run`. The report is committed with each release, with `not run` visible. [086/9#4, 086/11#4, 086/12#6]
+**PANEL-45. A probe settles what each host can do.** It runs on the operator's machine and only on the operator's command. For each host it runs a canary agent file and two seats in parallel, and records each capability in `docs/reference/` as `verified`, `failed` or `not run`. The report is committed with each release, with `not run` visible. Before a release the probe is run only for hosts whose version changed since the last check. A check that cannot run is listed as unproven and does not hold the release. A probe script makes at most six model calls by default, and the operator can raise that. `(decided, not built)` The full rule and the one-time pass over the open list are in "Where agents run, and the MCP server" (MCP-159). [086/9#4, 086/11#4, 086/12#6, review:g3-d13]
 
 **PANEL-46. Direct and relayed hosts.** On a `direct` host the seat calls `council_brief` and `council_submit` itself, which keeps stances out of the moderator's context. On a `relayed` host the moderator fetches the brief, puts it in the seat's prompt and submits the reply. The probe marks the host. Unknown means `relayed`. [086/3#21, 086/5.1#4]
 
@@ -217,7 +213,7 @@ The answer is not used up, and the seat may resubmit. Without this check, a good
 
 `blind` is the host's word, since Delphi cannot see it. [086/15.1#8]
 
-**PANEL-48. Unverified hosts are named as such.** The skill and card say "not yet verified on this host" until that host's probe has passed. The Panel stays the default there. [086/15.2#2, 086/9#10]
+**PANEL-48. Unverified hosts are named as such.** The skill and card say "not yet verified on this host" until that host's probe has passed. The Panel stays the default there. The results so far are in `docs/reference/host-subagents.md`: Claude Code, Copilot and Codex show partly verified results from 2026-11-07. The fixed "not yet verified" sentence does not read that file. [086/15.2#2, 086/9#10, review:g3-f39]
 
 ## 5. Subagent files in the host
 
@@ -279,11 +275,11 @@ It holds no text and no arguments. No event of this kind comes from a host, and 
 
 **PANEL-59. The family table.** `model-families.toml` is a ratified file, owned by the operator. It maps model-id patterns to a family, each with an `owner` and an `expires` date. An entry lives 90 days. A model the table does not map, or one the carrier did not report, has the family `unknown`. An expired entry still applies, and `delphi doctor` warns. [091/3#4, 091/9#3, 091/5#3]
 
-**PANEL-60. How families are counted.** The count uses the families in the receipts of the seats that gave a Round 1 stance, never the number of seats. A seat that ran but gave no stance adds none. That covers an empty answer, one the checkout guard discarded, and one that failed a later check. `unknown` never counts. The host's own family counts only if one of its seats said something. Fewer than two families makes the result `homogeneous`. Tokens still count every receipt. The same count labels a Council whose answering seats span one family. [091/11#2, 086/6.4#4, 091/5#3]
+**PANEL-60. How families are counted.** The count uses the families in the receipts of the seats that gave a Round 1 stance, never the number of seats. A seat that ran but gave no stance adds none. That covers an empty answer, one the checkout guard flagged and the operator has not accepted (PANEL-123), and one that failed a later check. `unknown` never counts. The host's own family counts only if one of its seats said something. Fewer than two families makes the result `homogeneous`. Tokens still count every receipt. The same count labels a Council whose answering seats span one family. [091/11#2, 086/6.4#4, 091/5#3]
 
 **PANEL-61. Label, do not block.** A `homogeneous` result goes ahead and says so. That includes a red-team sweep before a release: it prefers two families, and is labelled when it cannot have them. [086/6.4#5, 091/2#4, 091/5#4, 091/9#2, 091/9#6]
 
-**PANEL-62. `require_families = N` turns the label into a refusal.** It is off unless the caller sets it. When too few families are available, the run is refused before any seat runs. After that the receipts decide, not the request: `unknown` and a fallback to another family never count. The refusal is a fixed sentence that says what was missing and how to retry. [091/3#6, 091/11#2, 091/5#3, 091/6#4]
+**PANEL-62. `require_families = N` turns the label into a refusal.** A host may set it when it opens a Panel, and that number wins over the setting `[seats] require_families`. Without it the setting applies, and with neither it is off [review:g3-c42]. When too few families are available, the run is refused before any seat runs. After that the receipts decide, not the request: `unknown` and a fallback to another family never count. The refusal is a fixed sentence that says what was missing and how to retry. [091/3#6, 091/11#2, 091/5#3, 091/6#4]
 
 **PANEL-63. Three numbers that are never mixed up.** `family_diversity` counts distinct families, `model_diversity` counts distinct model names, and `homogeneous` means one family. The card prints, for example, `1 family · 3 models`. Different models of one family reduce the bias of a shared checkpoint a little, and the bias of shared training not at all. [086/6.1#2]
 
@@ -322,7 +318,7 @@ It proposes nothing past `max_foreign_seats` or `max_foreign_tokens`. Its estima
 
 ### 8.1 Limits and consent
 
-**PANEL-73. Two limits per call.** `[seats] max_foreign_seats` and `[seats] max_foreign_tokens` apply per Council or per call, not per session. They are checked before anything is spent, whatever consent was given. A refusal is a fixed sentence that names the budget and does not repeat the question. The approved defaults are three foreign seats and 200K input tokens per task, and 20 foreign seats per mission. Limits are in tokens and counts, never dollars. The budget is a stop, not a guarantee: a foreign seat spends a subscription window the operator also uses. [091/3#7, 091/9#4, 091/5#7, 091/2#6, 091/10#2, 104/2#6, 104/5#4, 104/12#7]
+**PANEL-73. Two limits per call.** `[seats] max_foreign_seats` and `[seats] max_foreign_tokens` apply per Council or per call, not per session. They are checked before anything is spent, whatever consent was given. A refusal is a fixed sentence that names the budget and does not repeat the question. The defaults are three foreign seats and 400,000 tokens per call, so that a three-family Panel works without setup `(decided, not built: the program ships with one seat and 400,000 tokens)`. While the operator is present there is no limit per mission. An unattended run may use at most 20 foreign seats per mission `(decided, not built)`. Limits are in tokens and counts, never dollars. The budget is a stop, not a guarantee: a foreign seat spends a subscription window the operator also uses. [091/3#7, 091/9#4, 091/5#7, 091/2#6, 091/10#2, 104/2#6, 104/5#4, 104/12#7, review:g3-d22]
 
 **PANEL-74. A foreign seat needs the operator's yes.** A call without `operator_confirmed: true` is refused before anything is written, unless the standing consent of PANEL-75 covers it. The daemon cannot verify that a person said yes. The limits of PANEL-73 bound the seat either way. [089/15#5, 089/4#5, 104/5#2, 104/8#4, 086/6.4#2]
 
@@ -383,17 +379,17 @@ A final below a checkpoint stays unusable until a live run on the ACP route show
 | :-- | :-- | :-- | :-- |
 | `premium cap reached` | The reservation would pass the cap | Older entries age out | [104/14#31, 104/14#32] |
 | `no multiplier known` | PANEL-86 | The model is listed | [104/14#32] |
-| `premium launch unresolved` | Another standing-consent Copilot launch has no durable final reading yet | It is resolved, or its `charge_by` plus 24 hours | [104/14#44] |
+| `premium launch unresolved` | Another standing-consent Copilot launch has no durable final reading yet. A second seat of the same Panel waits instead (PANEL-91). | It is resolved, or its `charge_by` plus 24 hours | [104/14#44] |
 | `premium charge unbounded` | A launch ended with no usable final, or a restart found an entry still reserved | A usable final is recorded, or `charge_by` plus 24 hours | [104/14#43, 104/14#45] |
 | `premium overrun` | A final reading was above its reservation | 24 hours from that reading | [104/14#47] |
 | `standing ledger unreadable` | The file exists but cannot be read or parsed. This stops every standing-consent seat, the token check included. It is logged once per daemon run, and nothing rewrites or deletes the file. A missing file is an empty ledger. | The file is readable | [104/14#28] |
 | `standing ledger unwritable` | A settlement could not be written. The reservation keeps counting in full, and the daemon retries at the next ledger write. | A write succeeds | [104/14#58] |
 
-**PANEL-91. Only one launch unresolved at a time.** So standing-consent Copilot seats run one after another. This keeps an unmetered or mispriced charge to one launch. [104/14#44]
+**PANEL-91. Only one launch unresolved at a time.** So standing-consent Copilot seats run one after another. This keeps an unmetered or mispriced charge to one launch. When one Panel has two such seats, the second is shown as waiting and starts when the first one's charge is settled, so the Panel is slower but loses no seat. It does not wait forever: if the first charge does not settle, at the latest by that launch's `charge_by` (PANEL-93), the second seat is reported as not run. `(decided, not built)` [104/14#44, review:g3-d23]
 
-**PANEL-92. The pause survives a restart.** `unresolved: true | false` is stored apart from the counted amount. At startup every entry still reserved counts as unresolved, since its prompt may have been sent. The pause after an overrun is stored too. [104/14#45, 104/14#46, 104/14#47]
+**PANEL-92. The pause survives a restart.** `unresolved: true | false` is stored apart from the counted amount. At startup every entry still reserved counts as unresolved, since its prompt may have been sent. The pause after an overrun is stored too. A launch whose charge is still unknown stays on record until its pause ends, even after it stops counting toward the total, because without the record the pause would be lost. [104/14#45, 104/14#46, 104/14#47, review:g3-c38]
 
-**PANEL-93. When entries stop counting.** A settled entry counts for 24 hours from its settlement. A reserved one counts until its `charge_by` plus 24 hours. `charge_by` is the reservation time plus the seat clock (600 s). Both choices can only refuse more. [104/14#55, 104/14#56, 104/14#57]
+**PANEL-93. When entries stop counting.** A settled entry counts for 24 hours from its settlement. A reserved one counts until its `charge_by` plus 24 hours. `charge_by` is the reservation time plus that seat's own time limit (PANEL-115), not a fixed 600 s: a seat may run longer than that, and a fixed number could let a live charge drop out of the count. Both choices can only refuse more. [104/14#55, 104/14#56, 104/14#57, review:g3-c37]
 
 **PANEL-94. A refusal ends one launch only.** The seat ends `unanswered` with the reason. In a later round of a Panel, Council or review it ends that seat for that round, and earlier answers are kept. The job's token reservation is settled to what was really used when the job ends. [104/14#32, 104/14#35, 104/14#36]
 
@@ -405,13 +401,13 @@ A final below a checkpoint stays unusable until a live run on the ACP route show
 
 ## 9. `ask_family`: one question to another family
 
-**PANEL-98. What it is.** `ask_family {question, family?, context_pointers?}` has one read-only foreign seat answer one question. It names a family, not a model. The answer is advice and comes with its receipt. The seat cannot dispatch, and reads only the pointers it was given. The call counts against PANEL-73. It is refused when the daemon is not running, and never starts one. Reads of a pull request's diff are in *Red-team reads and cross-family review*. [091/3#7, 091/9#5]
+**PANEL-98. What it is.** `ask_family {question, seat?, family?, context_pointers?}` has one read-only foreign seat answer one question. The seat is a `strategist` or a `red-team`. The call names a family, not a model. The answer is advice and comes with its receipt. The seat cannot dispatch, and is given the pointers of the call. A Claude CLI seat that passed its probe may also read files, on its first attempt only. [review:g3-f24] The call counts against PANEL-73. It is refused when the daemon is not running, and never starts one. Reads of a pull request's diff are in *Red-team reads and cross-family review*. [091/3#7, 091/9#5]
 
 **PANEL-99. It runs as a job.** The daemon starts the seat and returns an `ask_id` at once. The `delphi mcp` process then polls `host.ask_result` in short calls for up to 45 s. If the seat has answered, the answer comes back in that one call. If not, the call returns `{"ask_id", "status": "working", "retry_after_seconds", "note"}` and the seat carries on. A host's own limit on a tool call is not Delphi's to set, so a long request would fail on some hosts. [104/2#2, 104/12#3, 104/1.2#2]
 
 **PANEL-100. Reading the answer.** `ask_result {ask_id, wait?}` returns the same working shape, with `workers`, `tail` and `stalled`, or the finished answer. With `wait: true` it holds for at most 25 s. Only the session that asked may read it, and an answer is read once. Another session's id, an id already read and an unknown id all get the same refusal sentence. [104/2#3, 104/12#5]
 
-**PANEL-101. The answer names who answered.** It carries `display`, `signature` and `identity` for the `strategist`, plus the receipt fields. Its `note` says that the family shown is the one that served it. [104/2#4]
+**PANEL-101. The answer names who answered.** It carries `display`, `signature` and `identity` for the role that answered (`strategist` or `red-team`), plus the receipt fields. Its `note` says that the family shown is the one that served it. [104/2#4]
 
 **PANEL-102. The host can always stop a seat it started.** `cancel_job` takes an `ask_id` of the same session and stops the seat. If the host cancels an `ask_family` request before its id was returned, or the input closes while one is in flight, the `delphi mcp` process cancels the job itself. Otherwise the seat would run on with nobody able to stop it. [104/2#5, 104/12#3, 104/4#4, 104/4#7]
 
@@ -439,7 +435,7 @@ A missing seat that the host owns is an error at once. The daemon's lock on Pane
 
 **PANEL-110. Several requests at once.** `delphi mcp` runs up to 8 `tools/call`, `resources/read` and `prompts/get` requests at the same time. A ninth waits its turn. `initialize`, `ping` and the three list calls are answered in order on the reading thread. A waiting call therefore does not block a host's parallel subagents that share the connection. `delphi bundle serve` stays sequential. [104/4#2, 104/4#6, 104/1#7]
 
-**PANEL-111. Rules for concurrent requests.** Replies and notifications are written whole, one line at a time, under one lock, in the order they finish. The JSON-RPC `id` pairs them. Session state is shared under locks. No answer depends on the order of two requests in flight, except that the cap on `spawn_agent_pack` is counted in one step. When the input closes, the server waits at most 2 s for workers, then exits. [104/4#3, 104/4#5, 104/4#7]
+**PANEL-111. Rules for concurrent requests.** Replies and notifications are written whole, one line at a time, under one lock, in the order they finish. The JSON-RPC `id` pairs them. Session state is shared under locks. No answer depends on the order of two requests in flight. When the input closes, the server waits at most 2 s for workers, then exits. [104/4#3, 104/4#5, 104/4#7]
 
 **PANEL-112. Cancelling a request is not cancelling a job.** `notifications/cancelled` stops the server waiting, and no reply is sent. The job in the daemon runs on. Only `cancel_job` stops it, apart from the case in PANEL-102. [104/4#4, 104/9#5]
 
@@ -483,7 +479,7 @@ It is never tried again after a timeout, a "stopped responding" kill, an empty a
 
 ## 12. The checkout guard
 
-An `agy` seat runs in an empty scratch folder. Delphi also watches whether the operator's checkouts changed while it ran, in case the seat reached them. When they did, the answer may be discarded.
+An `agy` seat runs in an empty scratch folder. Delphi also watches whether the operator's checkouts changed while it ran, in case the seat reached them. When they did, the answer is kept, and it carries a warning if the seat could have made the change. This section holds the whole rule, for Councils and Panels. [review:g3-c39, review:g3-d25]
 
 **PANEL-122. What the guard compares.** It takes `git status` of every checkout in `[workspace] projects` before and after an `agy` run. It sees tracked changes and untracked files. It does not see a second change to a file already modified, a new timestamp, or ignored files. The list is fixed when the daemon starts. Paths under another session's worktree, and paths Delphi itself wrote, are ignored. The guard runs for `agy` only. A seat on another carrier runs no checkout guard. [089/13.1#3, 089/13.1#4, 089/18#6, 089/20#7, 089/20#35, 089/20#36]
 
@@ -492,17 +488,19 @@ An `agy` seat runs in an empty scratch folder. Delphi also watches whether the o
 | The `agy` seat | Its answer | Event | Source |
 | :-- | :-- | :-- | :-- |
 | Marked toolless, reported no tool call, nothing allowed | Kept | `harness.checkout_changed`, `seat: "toolless"` | [089/18#4, 089/18#5, 089/20#36] |
-| Marked toolless, but reported any tool call | Discarded | `harness.checkout_guard`, `discarded: true` | [089/18#5, 089/20#36, 089/20#41] |
+| Marked toolless, but reported any tool call | Kept and flagged | `harness.checkout_guard`, `discarded: false` | [089/18#5, 089/20#36, 089/20#41] |
 | A forge reader (PANEL-125) with complete evidence | Kept | `harness.checkout_changed`, `seat: "no_writes"` | [089/20#9, 089/20#36, 089/20#38] |
-| Any other seat with tools, or incomplete evidence | Discarded | `harness.checkout_guard`, `discarded: true` | [089/18#6, 089/20#14, 089/20#15, 089/20#36] |
+| Any other seat with tools, or incomplete evidence | Kept and flagged | `harness.checkout_guard`, `discarded: false` | [089/18#6, 089/20#14, 089/20#15, 089/20#36] |
 
-A seat that holds no tool cannot have made the change, and other sessions edit the checkout all the time. A discarded answer is not retried (`retryable = false`). [089/18#4, 089/18#6, 089/20#7]
+A seat that holds no tool cannot have made the change, and other sessions edit the checkout all the time.
+
+A **flagged** answer opens with a warning that names the changed files. It does not count as an independent review, or toward the result of a Council or Panel, until the operator accepts it. The reason: the write has already happened, so discarding the answer would undo nothing, and it was paid for; but a doubtful review must not quietly support an approval. Such a run is not retried (`retryable = false`). `(decided, not built: today such an answer is discarded, with discarded: true)` [089/18#4, 089/18#6, 089/20#7, review:g3-d25]
 
 **PANEL-124. Toolless seats.** A Panel's foreign seat with `tools: "none"`, every Round 2 or repair reader, a tool-less `ask_family` seat, and any other span in the engine's `toolless` set. A span marked toolless never takes the forge-reader exemption, whatever other evidence it carries. [089/18#4, 089/20#36]
 
 **PANEL-125. Forge readers.** A span whose `forge.tools` event gave access `read`, and whose `harness.started` carries a `forge_read` that is not null. [089/20#36]
 
-**PANEL-126. Complete evidence for a seat with tools.** All of these must hold. If any is missing, the guard holds.
+**PANEL-126. Complete evidence for a seat with tools.** All of these must hold. If any is missing, the answer is flagged.
 
 - The gate was in force for every tool the carrier could run.
 - The watchdog wrote two acknowledgements: that it was armed, before the first tool call was admitted, and that it read the span's final report with no event lost or cut short. It did not fire between them. A `forge.tools` event alone is not enough.
@@ -520,19 +518,19 @@ A seat that holds no tool cannot have made the change, and other sessions edit t
 | `agy` | `view_file`, `read_file`, `list_dir`, `find_by_name`, `grep_search` |
 | Copilot | `crate::harness::COPILOT_READ_TOOLS` |
 
-**PANEL-128. Known writes are always discarded.** An allowed write is known to be outside the seat's worktree when one of its destinations is outside it, or could not be resolved through symlinks. When a checkout changed, such a seat's answer is discarded. This covers a write through Delphi's bridge. Every gate already refuses a native write outside the worktree. [089/20#12, 089/20#15, 089/20#40]
+**PANEL-128. Known writes are always flagged.** An allowed write is known to be outside the seat's worktree when one of its destinations is outside it, or could not be resolved through symlinks. When a checkout changed, such a seat's answer is flagged as PANEL-123 says. This covers a write through Delphi's bridge. Every gate already refuses a native write outside the worktree. [089/20#12, 089/20#15, 089/20#40]
 
 **PANEL-129. Seats that ran a command or wrote only in their worktree** (approved, not built). Once a seat can hold both such a grant and the watchdog:
 
 - a seat whose only allowed changes were writes in its own worktree, outside every registered checkout, keeps its answer as `no_writes`;
 - a seat whose gate allowed a command, with no known write outside its worktree, keeps its answer, flagged `seat: "allowed_commands"`. The note reads: "the gate allowed commands during this seat's run and the checkout changed: <paths>; Delphi cannot tell whether those commands made these changes, so this answer may describe a tree the seat changed".
 
-Nothing asks the operator and nothing is blocked. Until then both cases are discarded. [089/20#9, 089/20#12, 089/20#15, 089/20#20, 089/20#39]
+Nothing asks the operator and nothing is blocked. Until then both cases are handled as any other seat with tools (PANEL-123). [089/20#9, 089/20#12, 089/20#15, 089/20#20, 089/20#39]
 
 **PANEL-130. The person is told, either way.**
 
-- For a kept answer, the Panel record and the `ask_family` answer carry: "the checkout changed during this seat's run: <paths>; the seat's gate allowed no write outside its own worktree". The event holds `task_id`, `seat`, `discarded: false`, `changed_paths` (redacted), `ignored_count`, `own_writes_count` and `note`.
-- For a discarded answer, the message lists the first five changed paths, then "and N more". Paths carry the project's name when several are registered. The message is redacted and holds at most 600 characters.
+- For an answer kept without a flag, the Panel record and the `ask_family` answer carry: "the checkout changed during this seat's run: <paths>; the seat's gate allowed no write outside its own worktree". The event holds `task_id`, `seat`, `discarded: false`, `changed_paths` (redacted), `ignored_count`, `own_writes_count` and `note`.
+- For a flagged answer, the warning it opens with lists the first five changed paths, then "and N more". Paths carry the project's name when several are registered. The message is redacted and holds at most 600 characters.
 
 [089/20#9, 089/18#4, 089/14#5]
 
@@ -594,23 +592,26 @@ A gate that requires a counted review before a merge would be new policy, and st
 | Only the listed files read `council.verdict`. | PANEL-6 | [086/9#10] |
 | A prose-only Round 2 reply is rejected with the template and not stored. The corrected one is accepted. The third try is accepted and flagged. An abstention is never rejected. Counts are per seat and round. | PANEL-32, PANEL-33, PANEL-34 | [089/3#9] |
 | `foreign_seat` with no `operator_confirmed` is refused. The card shows the source of the options. The skill passes its drift test. | PANEL-12, PANEL-74, PANEL-135 | [089/4#7] |
-| The over-long question's error gives the advice. | PANEL-19 | [089/5#6] |
+| A question over 2,000 characters is accepted and fenced (decided, not built). | PANEL-19 | [089/5#6, review:g3-d08] |
+| `confirmation.needed` is true when a foreign seat takes part. It is false when only the host's model does, also for a Panel the host proposed and for `high` stakes (decided, not built). | PANEL-16 | [review:g3-d24] |
+| A Delphi-run seat that abstains in Round 1 is shown as abstained before the barrier releases. | PANEL-29 | [review:g3-c41] |
 | A three-seat Panel completes in four calls, with the same record as the per-seat path apart from `submission`. | PANEL-36, PANEL-40 | [104/6#8, 104/12#9] |
 | A batch with one bad stance stores nothing. A seat named twice, or one Delphi runs, is refused. With a foreign seat the answer waits, then says `waiting_on_delphi_seat`. | PANEL-38, PANEL-105 | [104/6#8] |
 | The "does not count" line appears for an unwitnessed batch, and not for a witnessed or per-seat Panel. | PANEL-43 | [104/13#8] |
 | Lint passes a counted Panel, fails an uncounted or unknown one, and ignores a spec with no `reviewed_by`. | PANEL-44 | [104/13#8] |
 | A Panel on two families writes two receipts, each with the served model and its family. | PANEL-58 | [091/6#2] |
-| With one family the Panel completes as `homogeneous`. With `require_families = 2` it is refused before any seat runs. One real family and one `unknown` do not make two. | PANEL-61, PANEL-62 | [091/6#3, 091/6#4, 091/5#3, 091/5#4] |
+| With one family the Panel completes as `homogeneous`. With `require_families = 2` it is refused before any seat runs. One real family and one `unknown` do not make two. A number given when the Panel is opened wins over the setting. | PANEL-61, PANEL-62 | [091/6#3, 091/6#4, 091/5#3, 091/5#4] |
 | A seat's text claiming another model changes no receipt. A model swapped by Copilot is an error with a receipt. | PANEL-58, PANEL-64 | [091/5#2, 091/5#5] |
 | A foreign seat gets no changing or outbound tool, its dispatch is refused, and its output cannot be written to memory. | PANEL-65 | [091/5#6] |
 | The first seat past the budget is refused, and the question is not repeated. | PANEL-73 | [091/5#7] |
+| With no settings, three foreign seats and 400,000 tokens are allowed in one call. In an unattended run the 21st foreign seat of a mission is refused, and with the operator present it is not (decided, not built). | PANEL-73 | [review:g3-d22] |
 | Arms with different prompt hashes are reported as confounded. One case on two carriers reports both receipts, and any difference in the carriers' policies. | PANEL-137 | [091/5#8, 091/6#5] |
 | At 0, a seat without the flag is refused. Above 0 it runs as `standing`. The 24-hour sum refuses the call that would cross it. A call with the flag does not count. | PANEL-74, PANEL-75, PANEL-80 | [104/5#7] |
 | Of N parallel requests, exactly the number that fit run. | PANEL-77 | [104/12#6] |
 | A quick `ask_family` answers in one call. A slow one returns an id, then the answer with its `display`. Another session is refused. `cancel_job` ends the task as `task.cancelled`. | PANEL-99, PANEL-100, PANEL-101, PANEL-102 | [104/2#8] |
 | A request cancelled before its id, or a closed input, stops the seat. | PANEL-102 | [104/12#3] |
 | A waiting call with a token gets at least one progress line before the reply and none after. Without a token it gets none. A marked session gets the fixed phrase. | PANEL-107, PANEL-108 | [104/3#7] |
-| A quick call overtakes a waiting one. Eight of nine waiting calls run. A cancelled request gets no reply. 200 mixed requests give whole lines. The pack cap holds under 20 parallel calls. | PANEL-110, PANEL-111, PANEL-112 | [104/4#8] |
+| A quick call overtakes a waiting one. Eight of nine waiting calls run. A cancelled request gets no reply. 200 mixed requests give whole lines. | PANEL-110, PANEL-111, PANEL-112 | [104/4#8] |
 | An abstaining Delphi seat completes Round 2 and opens the verdict brief. | PANEL-106 | [089/16#8] |
 | `agy` gets 900 s and the others 300 s. A silent run within its clock lives, and one past it is killed. | PANEL-113 | [089/19#31] |
 | 30 becomes 60 and 5000 becomes 1800, each with a notice. 0, -10, 90.5, "x" and `true` give a notice and the default, and the config loads. | PANEL-114 | [089/19#32] |
@@ -618,11 +619,12 @@ A gate that requires a counted review before a merge would be new policy, and st
 | The seat clock is 1,230 s for `agy`. A seat silent within its idle clock does not abstain at a shorter `council_seat_timeout`. | PANEL-115 | [089/19#34] |
 | Operator-run and recorded in the pull request: one live read over 60 KB on `agy`, with the outcome, the time, `quiet_lines` and the tokens. | PANEL-113 | [089/19#35] |
 | Clock values are tested as pure functions, and the wiring in real time with a fake CLI. No test pauses time around a real child process. | PANEL-113, PANEL-115 | [089/19#29] |
-| The CLI-error retry succeeds once. There is none after a tool, a quota error, a guard failure, a timeout, or with under 10 s left. Both usage events exist. The discard message works with 2 and 7 paths. | PANEL-116, PANEL-130 | [089/14#6] |
+| The CLI-error retry succeeds once. There is none after a tool, a quota error, a guard failure, a timeout, or with under 10 s left. Both usage events exist. The guard's message works with 2 and 7 paths. | PANEL-116, PANEL-130 | [089/14#6] |
 | A toolless seat and a forge reader keep their answer on an unrelated write and write the advisory (`a_seat_that_could_not_write_keeps_its_answer_and_writes_the_advisory`). | PANEL-123, PANEL-130 | [089/20#23, 089/18#7, 089/20#36] |
-| An allowed bridge write into the checkout is discarded (`an_allowed_write_outside_the_worktree_keeps_the_discard`). A refused call counts nothing (`a_refused_write_counts_nothing`). | PANEL-127, PANEL-128 | [089/20#25, 089/20#40] |
-| Each kind of missing evidence keeps the guard, a missing watchdog acknowledgement included. A toolless span with a tool call is discarded even with full forge-reader evidence (`incomplete_gate_evidence_keeps_the_guard`). | PANEL-123, PANEL-126 | [089/20#27, 089/20#41] |
-| A seat that touches a checkout is discarded (`an_agy_run_that_touches_a_project_checkout_is_discarded`). So is a seat with tools on an unrelated write, until PANEL-129 is built. | PANEL-123, PANEL-129 | [089/20#28, 089/20#39] |
+| A flagged answer opens with a warning that names the changed files, and it counts toward no review, family count or result until the operator accepts it (decided, not built). | PANEL-42, PANEL-60, PANEL-123, PANEL-130 | [review:g3-d25] |
+| An allowed bridge write into the checkout is flagged (today it is discarded: `an_allowed_write_outside_the_worktree_keeps_the_discard`). A refused call counts nothing (`a_refused_write_counts_nothing`). | PANEL-127, PANEL-128 | [089/20#25, 089/20#40] |
+| Each kind of missing evidence keeps the guard, a missing watchdog acknowledgement included. A toolless span with a tool call is flagged even with full forge-reader evidence (today it is discarded: `incomplete_gate_evidence_keeps_the_guard`). | PANEL-123, PANEL-126 | [089/20#27, 089/20#41] |
+| The answer of a seat that touches a checkout is flagged (today it is discarded: `an_agy_run_that_touches_a_project_checkout_is_discarded`). So is that of a seat with tools on an unrelated write, until PANEL-129 is built. | PANEL-123, PANEL-129 | [089/20#28, 089/20#39] |
 | Reads leave `allowed_mutations` at 0 on each carrier, and an unlisted tool counts (`allowed_mutations_counts_the_same_on_each_carrier`). A cancelled call still counts (`an_allowed_call_counts_even_if_the_run_is_cancelled`). | PANEL-127 | [089/20#29, 089/20#30] |
 | Not built: a command keeps the answer flagged (`a_seat_whose_gate_allowed_a_command_keeps_its_answer_flagged`). Worktree writes keep it (`worktree_writes_alone_keep_the_answer`). A mixed or unresolved write does not (`a_mixed_or_unresolved_write_is_not_exempt`). | PANEL-128, PANEL-129 | [089/20#24, 089/20#26] |
 | The three finding pairs from the trial report are scored. Different questions give no matches. The thresholds are constants. The scorer takes a Panel and a Council fixture. | PANEL-139, PANEL-140 | [089/7#7, 089/5#6] |
@@ -649,6 +651,8 @@ Checks for the premium-request cap (approved, not built): [104/14#66]
 | A Round 2 refusal keeps Round 1's answers. | `a_round_two_premium_refusal_is_launch_local` | PANEL-94 | [104/14#84] |
 | A stale 0 still reserves 1, and with no meter pauses the next launch. | `a_stale_zero_multiplier_with_no_meter_still_reserves_one` | PANEL-85, PANEL-90 | [104/14#85] |
 | A launch with no meter pauses the next one, while a confirmed seat still runs. Checkpoints 8, 1 and a final 1 settle to 8. | `no_meter_pauses_standing_copilot_launches`, `a_final_below_the_highest_checkpoint_is_unusable` | PANEL-88, PANEL-90 | [104/14#86] |
+| A Panel's second Copilot seat shows as waiting, runs after the first one's charge settles, and is reported as not run if it never settles. | to be written | PANEL-91 | [review:g3-d23] |
+| A launch with an unknown charge stays on record until its pause ends, and `charge_by` follows the seat's own time limit. | to be written | PANEL-92, PANEL-93 | [review:g3-c37, review:g3-c38] |
 | One unresolved launch at a time, and the pause survives a crash. | `one_unresolved_standing_copilot_launch_at_a_time`, `a_restart_keeps_the_unbounded_pause`, `the_highest_checkpoint_is_kept_without_a_final` | PANEL-88, PANEL-91, PANEL-92 | [104/14#87] |
 | The unresolved mark survives a restart, and a late final clears it. An overrun pauses for 24 hours. | `the_unresolved_state_survives_a_restart`, `an_overrun_pauses_standing_copilot_launches` | PANEL-89, PANEL-92 | [104/14#88] |
 | The time given is when this launch fits. | `headroom_time_is_when_this_launch_fits` | PANEL-95, PANEL-97 | [104/14#89] |

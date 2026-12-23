@@ -50,11 +50,11 @@ Neighbouring chapters: "Reaching sources: connectors, triage and failed fetches"
 
 **RES-5. Research is never refused for want of a web source.** A run uses the best source it has, in this order: the host's tools; the engines of `[search]`; and, when neither may be used, Delphi's own holdings and the sites on the trusted list read by their addresses, with no query sent to any engine. The record says which in `sources: host | engines | local`. An answer that used no web search says so in its label. [119/13.2#2, 066/11#3, 119/13#2]
 
-**RES-6. Other limits may stop a run part way, and the run says so.** These are the step and time budgets, an inside agent's request waiting for its card, and a page off the trusted list. None of them is a refusal of the request. [119/13.2#4]
+**RES-6. Other limits may stop a run part way, and the run says so.** These are the step and time budgets, an inside agent's request waiting for its card when it needs one (RES-131), and a page the daemon may not fetch (RES-37). None of them is a refusal of the request. [119/13.2#4]
 
 **RES-7. Which hosts have which tools is a table** beside the host adapters: for each host, the name of its search tool and of its fetch tool, or none. For Claude Code these are its web search and web fetch tools. A host that is not in the table is treated as having none. [119/2.1#4]
 
-**RES-8. `request_research` checks at once whether a model can serve the scout.** It uses the same route the scout's calls take: the primary family's fast tier, single turns, with the pool's quota. It reads only the daemon's own configuration and state, so nothing the host sends changes its answer. The reason: without such a model, a run used to search and fetch and then keep no claim, and the asker learned this only afterwards. [119/17#3, 119/17#4]
+**RES-8. `request_research` checks at once whether a model can serve the scout.** It uses the same route the scout's calls take: the primary family's fast tier, single turns, with the pool's quota. It reads only the daemon's own configuration and state, so nothing the host sends changes its answer. A command-line model with its tools off may serve the scout's single calls when no other endpoint can. [review:g6-f04] The reason for the check: without such a model, a run used to search and fetch and then keep no claim, and the asker learned this only afterwards. [119/17#3, 119/17#4]
 
 **RES-9. No model for the scout, and the host can search.** When the request asks for `runner: "daemon"` and the host's table row names a search tool, the run becomes the host's before any search. The reply says so in fixed words, with `runner_switched: {from: "daemon", to: "host", reason: "no_model_seat"}`, and carries the planned queries and the host's instruction as any host run does. [119/17#5]
 
@@ -123,7 +123,7 @@ The first three are on wherever the operator has not set them. Session summaries
 
 **RES-26. The identifier guard.** A query that contains one of the workspace's privacy identifiers is not sent, neither to an engine nor to a host. The identifier is removed when the query still has three content words without it. Otherwise the query is withheld and listed as withheld in the search log. This is in addition to RES-25. [119/2#8, 119/13.2#3]
 
-**RES-27. The private-read mark does not make a run local.** A marked session's own run searches as any other run does, under RES-25 and RES-26. Only what a host feeds back to it is not fetched (RES-67). [119/16#3]
+**RES-27. The private-read mark does not make a run local.** A marked session researches the web as any other session does, under RES-25 and RES-26. It may receive the planned queries, and the reply then says `planned_under_mark`. Only what a host feeds back to it is not fetched (RES-67). [119/16#3, review:g6-f01]
 
 **RES-28. Nothing is searched while the operator types.** From the console's research page a query leaves the machine only on `enter`. [028/10.7#8, 028/12.1#4]
 
@@ -133,7 +133,7 @@ The first three are on wherever the operator has not set them. Session summaries
 
 **RES-30. Known first.** Before the first search the runner asks the retrieval service for the question, over library claims, research topics and answers, kept source text, and the knowledge base, with the caller's visibility. It writes what it finds to the record as `known`: claim ids with their status, overlapping topics, and sources already held with their age. The result reports `known_before`, so that a caller can see what the run added. [114/3#2, 114/3#3, 114/3#6]
 
-**RES-31. A strongly overlapping topic is continued.** When a topic Delphi holds overlaps strongly, the run continues it instead of starting a new one, unless the caller passed `new: true`. By default, strong overlap means half of the question's content words and a retrieval score over a set bar. `new: true` only stops a run from being folded into a different, overlapping topic: the same question text is always the same topic. [114/3#4, 112/2#8]
+**RES-31. A strongly overlapping topic is continued.** When a topic Delphi holds overlaps strongly, the run continues it by default instead of starting a new one, and says so. The caller can ask for a fresh start with `new: true`. Strong overlap means at least half of the question's content words and a search score of at least 0.003. Both are settings: `[research] continue_overlap` and `continue_score`. [review:g6-c27, review:g6-f12] `new: true` only stops a run from being folded into a different, overlapping topic: the same question text is always the same topic. [114/3#4, 112/2#8]
 
 **RES-32. A held source that is fresh is not fetched.** A source already held, unchanged, and checked within its recheck window is read from the library. [114/3#5]
 
@@ -145,21 +145,21 @@ The first three are on wherever the operator has not set them. Session summaries
 
 **RES-36. The order pages are read in** within one search's results: trusted and primary; trusted; already cited by a kept claim's source; the rest. Within a group, newer pages come first when the date is known. [114/4#7]
 
-**RES-37. What the daemon may fetch.** It fetches pages on the trusted list and pages that a search of the same run returned. It does not fetch an address off the list that no search returned. A result it will not fetch is kept as a lead. The caps on this are in "Reaching sources: connectors, triage and failed fetches". The runner records what each search returned and writes the event `research.observed`, so that this rule works. [112/4#6, 112/6#6, 112/9#2]
+**RES-37. What the daemon may fetch.** It fetches pages on the trusted list and pages that a search of the same run returned. It does not fetch an address off the list that no search returned. Links found on a page are never followed; citation chaining (RES-24) is the one exception. A result it will not fetch is kept as a lead. [review:g6-f09, review:g6-f10] The caps on this are in "Reaching sources: connectors, triage and failed fetches". The runner records what each search returned and writes the event `research.observed`, so that this rule works. [112/4#6, 112/6#6, 112/9#2]
 
 **RES-38. A page is fetched once per run.** The text the scout read is the text that is hashed, captured and checked. Otherwise the stored hash might not be of the text that was read. [112/4#4, 112/1#8]
 
 **RES-39. A claim needs words from the page.** The scout is asked about one page at a time. A fact is kept only if its quote is a run of at least three words that appears in the page. One failed fetch is skipped and counted, and the run goes on. [028/10.6#3, 028/10.7#5]
 
-**RES-40. Coverage is computed by code.** The scout tags each claim with a sub-question number when it extracts it. After each round of reading, a sub-question is covered when at least two kept claims from two origins are tagged to it. Whether one claim from a primary source should be enough is an open question. [114/4#4, 114/11#2]
+**RES-40. Coverage is computed by code.** The scout tags each claim with a sub-question number when it extracts it. After each round of reading, a sub-question is covered when at least two kept claims from two independent origins are tagged to it. One primary source is enough when it is a fixed document or an official record (decided, not built: today the code asks for two origins every time). [114/4#4, 114/11#2, review:g6-c26]
 
-**RES-41. The next round asks for what is missing.** Its queries come from the sub-questions still uncovered. When a sub-question has claims from one origin only, the query asks for a second origin. When it has none, the query is reworded once. [114/4#5]
+**RES-41. The next round asks for what is missing.** Its queries come from the sub-questions still uncovered. When a sub-question has claims from one origin only, and that is not enough under RES-40, the query asks for a second origin. When it has none, the query is reworded once. [114/4#5]
 
 **RES-42. When a run stops.** It stops when every sub-question is covered, when two rounds in a row add no new claim, or on a budget. The record says which. [114/4#6]
 
 **RES-43. One contradiction query is sent per run.** The claims it brings are tagged as counter-evidence. [114/4#8]
 
-**RES-44. The check has its own budget.** Checking claims uses a step budget of a quarter of the run's, and at least two steps. It takes nothing from the search. [112/4#5]
+**RES-44. The check has its own budget.** Checking claims uses a step budget of a quarter of the run's, and at least two steps. It takes nothing from the search. A run whose checking budget runs out ends as `partial`. [112/4#5, review:g6-f14]
 
 **RES-45. The written answer.** One model call gets the sub-questions and the kept claims with their ids, and no tool. It writes Markdown: a short lead, one section per sub-question, and "Not found" for what stayed open. Every sentence that states a fact ends with claim markers. [114/5#2]
 
@@ -198,15 +198,15 @@ It ends with a short closing note that names what was left out by number only, g
 
 **RES-55. The excerpt fails closed.** When a selected part is not found exactly once in the ratified charter, the excerpt is left out of the call and the omission is noted. It is never replaced by the whole charter, which does not fit. [114/12#7]
 
-**RES-56. Each of the scout's three calls asks for at most 8,000 output tokens:** the plan, reading a page, and the answer. Lower caps cut plans short and lost claims when a model reasons before it answers. The caps stay because the runner meters no tokens, so they are what bounds a page written to make the model ramble. The cap is not clamped to a model's own maximum output, so a provider with a lower maximum may refuse the call. The operator will readjust the caps. [114/13#3, 114/13#4, 114/13#5, 114/13#7]
+**RES-56. Each of the scout's three calls asks for at most 8,000 output tokens:** the plan, reading a page, and the answer. Lower caps cut plans short and lost claims when a model reasons before it answers. The caps stay because the runner meters no tokens, so they are what bounds a page written to make the model ramble. The scout never asks for more output than the chosen model allows, because a model with a lower maximum may refuse the whole call (decided, not built: today the cap is not lowered to the model's maximum). The operator will readjust the caps. [114/13#3, 114/13#4, 114/13#5, 114/13#7, review:g6-c28]
 
 ## Limits and the queue
 
 **RES-57. There is one table of limits for every caller,** in config as `[research.limits]`. The values and ranges are in `docs/reference/config.md`. [112/4#7]
 
-**RES-58. Depth sets a hard step budget:** `quick` about 5 steps, `survey` about 15, `deep` about 30. A run that reaches its budget returns `status: partial`. There are no hidden retries. [066/5#3, 066/4#6]
+**RES-58. Depth sets a hard step budget:** `quick` about 5 steps, `survey` about 15, `deep` about 30. The default depth is `survey` for every caller. [review:g6-f02] A run that reaches its budget returns `status: partial`. There are no hidden retries. [066/5#3, 066/4#6]
 
-**RES-59. Two research jobs run at once per daemon.** Further requests queue in order. There is no limit on the number of requests, and no quota per call. [066/2#6, 066/6#3, 066/1.1#5]
+**RES-59. Two research jobs run at once per daemon.** Further requests queue in order, whoever asked: a host, the console or one of Delphi's agents (decided, not built for the last two: today a second run from the console or an agent is refused). A request is refused only for a real reason, such as a missing project folder. There is no limit on the number of requests, and no quota per call. [066/2#6, 066/6#3, 066/1.1#5, review:g6-c01]
 
 **RES-60. Every job has a timeout, can be cancelled, and writes an audit record** (`host.research.requested` for a host's job). [066/6#3]
 
@@ -216,7 +216,7 @@ It ends with a short closing note that names what was left out by number only, g
 
 | Tool | What it does |
 | :-- | :-- |
-| `request_research({question, depth?, want?, context_pointers?, topic_id?, new?, runner?})` | starts a job and returns `research_id` and `status: queued` or `running` at once. `depth` is `quick`, `survey` or `deep`. `topic_id` continues a topic. [066/3#4, 112/5#2, 114/3#4, 119/13.1#3] |
+| `request_research({question, depth?, topic_id?, new?, runner?})` | starts a job and returns `research_id` and `status: queued` or `running` at once. `depth` is `quick`, `survey` (the default) or `deep`. `topic_id` continues a topic. [066/3#4, 112/5#2, 114/3#4, 119/13.1#3] |
 | `research_status({research_id})` | gives the state, step count, `budget_used`, the queries sent, and the URLs fetched or refused. Same session only. [066/3#5] |
 | `research_result({research_id, wait?})` | gives the result. `wait` is at most 25 seconds. [066/3#6] |
 | `research_feed({research_id, query, results[]})` | hands back what the host's search found. [119/2.1#6] |
@@ -226,7 +226,7 @@ It ends with a short closing note that names what was left out by number only, g
 
 **RES-63. Two waits.** `request_research` waits up to 25 seconds for the planned queries before it answers. A run whose source is the host waits 240 seconds for the host's searches. [119/16#4]
 
-**RES-64. Feeding results.** Each result has a title, an address and a snippet. A query takes at most 10 results and a run at most 12 queries. Each fed search is a line in the search log marked `run by the host`. [119/2.1#6]
+**RES-64. Feeding results.** Each result has a title, an address and a snippet. A query takes at most 10 results. Past 12 queries in a run the results are still taken and a notice is shown (RES-77). Each fed search is a line in the search log marked `run by the host`. [119/2.1#6]
 
 **RES-65. A host cannot steer the daemon's fetcher.** A fed address on the trusted list is fetched and read by the daemon as if its own search had found it. Any other address is never fetched on a host's word: it is a lead. [119/2.1#7, 119/2.1#8, 119/2.1#9, 119/13.1#5, 119/11#4]
 
@@ -252,7 +252,7 @@ It ends with a short closing note that names what was left out by number only, g
 
 Each source carries its real licence and capture level. Raw page text is never returned. [119/6#2, 066/4#3]
 
-**RES-69. The question is untrusted content at the host's tier (L0)** and is fenced in the prompt. Context pointers are named, and the host's server does not read them. [066/3#7]
+**RES-69. The question is untrusted content at the host's tier (L0)** and is fenced in the prompt. [066/3#7, review:g6-f03]
 
 **RES-70. Hosts are encouraged to ask.** A `search_kb` that finds nothing suggests `request_research`, and the `delphi-attribution` skill says to research before guessing. [066/7#8]
 
@@ -282,7 +282,7 @@ It exists because sending one claim at a time with `propose_kb_entry` loses the 
 
 **RES-76. Under the private-read mark** a session may call `record_research`. The daemon then fetches nothing for that call and marks every source private. [113/2#7]
 
-**RES-77. Limits of `record_research`:** 40 claims and 40 sources per call, and 10 calls per session per hour. Past a limit the call is refused with the limit named. [113/2#8]
+**RES-77. Limits on what a host hands over.** One `record_research` call takes at most 40 claims and 40 sources; past that it is refused with the limit named. The other figures only give a notice (decided, not built: today they refuse): 10 calls per session per hour, 12 queries per run, and the hourly source and size figures in "The library: sources, captures and pictures". Past one of them the research is saved anyway, and one notice names the session and the amount. What is given up is the brake on a misled session that floods the library. Everything stored stays marked untrusted, but openly licensed text is never cleared out automatically, so the notice must be easy to see and one session's additions easy to remove. [113/2#8, review:g6-d04]
 
 **RES-78. The reply** gives the topic id, how many quotes were found, and the line "not validated". [113/2#9]
 
@@ -311,6 +311,8 @@ It exists because sending one claim at a time with `propose_kb_entry` loses the 
 **RES-89. Repeats.** A file whose content hash is already recorded is skipped. A changed file adds a run to its topic. [113/3#5]
 
 **RES-90. Ingest prints what it would do, and writes nothing without `--apply`.** [113/3#6]
+
+**RES-164. The one-time import of the operator's existing project research files** (decided, not run yet). First comes the dry run, and the operator is shown the list. Only the files the operator agrees to are added, as private sources. The originals stay where they are, and being imported raises no trust. [review:g6-d25]
 
 **RES-91. A summary that lists no source** is ingested and flagged `no sources listed` in its record and in search results. [113/3#7]
 
@@ -349,7 +351,7 @@ Every piece of research, whoever asked, leaves one record of the same shape in o
 
 **RES-99. Continuing a topic.** `research.continue {topic_id, note?}` (console), `delphi research continue`, and `request_research` with `topic_id` start a new run on an existing record. It begins from the record's gaps and skips pages already held whose content has not changed. [112/5#2]
 
-**RES-100. A topic is due** when its newest run is older than its `refresh_days`, or when a source it rests on has changed or been retracted. The default is 90 days. The scout sets it from how fast the subject moves, and config clamps it. [112/5#3]
+**RES-100. A topic is due** when its newest run is older than its `refresh_days`, or when a source it rests on has changed or been retracted. The default is 90 days. The scout sets it for each topic from how fast the subject moves, and it is held between 7 and 730 days. [112/5#3, review:g6-f13]
 
 **RES-101. Nothing is run again by itself.** Due topics are only listed, by `delphi research topics --due` and in the digest. A refresh needs the operator or an agent to ask, because it spends tokens and reaches the network. [112/5#3]
 
@@ -372,7 +374,7 @@ Every piece of research, whoever asked, leaves one record of the same shape in o
 
 **RES-107. How much of a source is kept as excerpts.** The bound of one tenth of the text applies only to a source whose text is longer than 10 KB (10,240 bytes). A shorter source is bounded by 300 characters per passage, with up to 200 of context on either side, and by 16 KiB per source. The rule is the same for passages a run keeps and for excerpts kept any other way. The reason: useful knowledge comes before small files. [119/14#5]
 
-**RES-108. An inside agent does not search sources kept as `private_text`.** Such sources stay out of the index agents search and out of every prompt. The operator will revisit this. `delphi sources private list` and `delphi sources private purge` show and remove that text; there is no `library` command. What `private_text` is, and its limits, are in "The library: sources, captures and pictures". [119/14#4, 119/14#7, 119/14#2]
+**RES-108. An inside agent can search sources kept as `private_text`** (decided, not built: today they are not indexed). They are indexed for Delphi's own agents and labelled private. The operator's existing setting on whether private text may reach models applies. The text stays out of web queries, bundles and exports, and reading it marks the agent's work as private. `delphi sources private list` and `delphi sources private purge` show and remove that text; there is no `library` command. What `private_text` is, and its limits, are in "The library: sources, captures and pictures". [119/14#4, 119/14#7, 119/14#2, review:g6-d09]
 
 **RES-109. Freshness.** A source last checked more than 30 days ago is checked again once when it is opened. A changed source becomes a new version. [066/5#8]
 
@@ -432,11 +434,11 @@ An entry in the operator's list adds a host, or with `block = true` removes a de
 
 | Limit | Value |
 | :-- | :-- |
-| Formats, judged by the bytes and not by the extension or `Content-Type` | PNG, JPEG, GIF |
+| Formats, judged by the bytes and not by the extension or `Content-Type` | see "The library: sources, captures and pictures"; WebP is accepted, and SVG is off by default |
 | Size | at most 8 MiB |
 | Dimensions | at most 16,384 pixels a side and 25 million pixels; at least 48 pixels on each side, so that icons, flags and logos are left out |
 
-A picture with no alt text is taken as decoration and not kept. A picture inside a link with other words is not kept, because it could not be drawn alone. SVG and WebP are refused after their bytes are read. Later rules on formats are in "The library: sources, captures and pictures".
+A picture with no alt text is taken as decoration and not kept. A picture inside a link with other words is not kept, because it could not be drawn alone. New pictures stay with their library source; how they are stored is in the library chapter. [review:g6-f07]
 
 **RES-125. Fetching pictures.** A picture is fetched only from a listed host, and only when its page is itself being kept. The page rules for requests apply: GET only, no redirect off the host, size and time caps. At most 6 are fetched for an entry and 24 for a job, and none once the job's time is up. A picture shown twice on a page is judged once. [028/11.3#2]
 
@@ -452,7 +454,7 @@ A picture with no alt text is taken as decoration and not kept. A picture inside
 
 **RES-130. An inside agent may call `request_research {topic}`** when the operator asks in chat for a subject to be looked up. The topic is 1 to 200 characters of plain text. There is no other argument, so an agent cannot choose a scope, a host or a class. [058/20#2]
 
-**RES-131. An inside agent's request always raises an Amber card** that shows the topic. No permission mode approves it (it is of the kind `SpecDraft`), and "allow similar" covers only the same topic. Nothing starts until the operator approves. The operator chose Amber over Red because the job is the same one the operator can start, under the same bounds. [058/20#3, 112/1.1#4]
+**RES-131. When an inside agent's request raises a card.** When the agent is answering the operator's turn and has read nothing untrusted, it starts the research at once and tells the operator the topic (decided, not built: today every such request raises a card). Otherwise, when it has read outside text or acts on its own, the request raises an Amber card that shows the topic. Delphi's own record decides which case applies, never the agent's word. The card is kept there because the topic goes to a search engine, and an agent misled by outside text could ask on its own. In both cases the topic passes the privacy checks of RES-25 and RES-26. No permission mode approves the card (it is of the kind `SpecDraft`), and "allow similar" covers only the same topic. Nothing that needs a card starts until the operator approves. It is Amber and not Red because the job is the same one the operator can start, under the same bounds. [058/20#3, 112/1.1#4, review:g6-d02]
 
 **RES-132. The daemon takes the scope from the session's own stamp,** made when the session was created, and not from the request. The topic is validated and normalized by the tool's classifier and again when the job starts. The log records `research.request`, then `research.started` or `research.refused`. If no console or daemon channel is attached, the request is dropped and never retried. [058/20#4, 058/20#5, 058/20#6]
 
@@ -464,9 +466,9 @@ A picture with no alt text is taken as decoration and not kept. A picture inside
 
 ## Pages kept by the earlier job
 
-Before there was one runner, the console's research job wrote one Markdown page per web page. Those files are still used.
+Before there was one runner, the console's research job wrote one Markdown page per web page. Nothing new is written there. The pages are to be converted to library sources; RES-137 to RES-140 describe them until then.
 
-**RES-136. Files under `local/knowledge/web/` stay indexed and readable. Nothing new is written there.** Whether to convert them to library sources is an open question. [112/4#3, 112/10#2]
+**RES-136. The old pages become library sources** (decided, not built). Delphi shows a dry-run list, then converts the pages to library sources marked not validated, those held for review included. The one-by-one review step is then retired. Pages the operator already rejected stay out. The original files are kept, and the operator can discard any converted page. Conversion makes a page findable and raises no trust. Until then, files under `local/knowledge/web/` stay indexed and readable. [112/4#3, 112/10#2, review:g6-d08]
 
 **RES-137. What such a page carries:** `source_url`, `publisher`, `retrieved`, `licence`, `kind: full` or `summary`, `topic`, `trust: trusted_source`, and `source_class` (`primary`, `reputable_secondary` or `weak`), written by code from the validator's class. Pictures are in `images:`, stored as `knowledge/web/<host>/images/<blake3>.<png|jpg|gif>` and pointed at by a relative path. There is no sidecar file, because a `.md` sidecar would be indexed as a document. [028/10.2#6, 058/13#5, 028/11.2#3, 028/11.2#4]
 
@@ -485,11 +487,11 @@ A project's research is readable from the default scope by path, as any project 
 
 **RES-140. Export of `knowledge/web/`, pictures included, is off by default,** because a bundle that exports it must carry the licences. When export is on, a share-alike picture carries its licence and attribution. [028/10.5#5, 028/11.3#5]
 
-**RES-141. Deleting pages is not settled.** The recommendation is that entries are never deleted automatically, with a `delphi kb forget <path>` command later. [028/10.8#11]
+**RES-141. Deleting pages.** The original files are kept, and the operator can discard any converted page (RES-136). Whether an unconverted file gets a `delphi kb forget <path>` command is not settled. [028/10.8#11, review:g6-d08]
 
 ## Keeping an eye on research
 
-**RES-142. The weekly digest** tells the operator what is waiting. It counts pages in the default scope's `local/pending/web/`, and pages in a registered project's `research/web/` that are not yet in the shared base. Pages from weak sources are counted again as a subset. [058/17#2]
+**RES-142. The weekly digest** tells the operator what is waiting. It counts pages in the default scope's `local/pending/web/`, and pages in a registered project's `research/web/` that are not yet in the shared base. Pages from weak sources are counted again as a subset. Once the old pages are converted (RES-136), no page waits for review and these counts end. [058/17#2, review:g6-d08]
 
 **RES-143. When the digest speaks.** When the console opens a session, at least five pages are waiting, and no digest was made in the last seven days, the orchestrator says so once in the chat (event `research.digest`): how many are held where, how many are weak, and that `/validate` lists them. The time is kept in `local/digest.json`, and a clock set back is not a new week. Due topics are listed too (RES-101). The threshold and the interval are constants, not configuration. [058/17#3, 058/17#5, 112/5#3]
 
@@ -529,7 +531,7 @@ These rules apply to every answer a Delphi role gives a host: `request_help`, `r
 
 **RES-154. The badge is the static one-line frame** (`⟦•_•⟧`), so it obeys reduce motion. `NO_COLOR` forces plain. [066/7#3]
 
-**RES-155. Plain and styled forms are both sent, and the host chooses.** `signature` is plain text by default: `⟦•_•⟧ Name (role)`. `[mcp] badge_style = plain|ansi|markdown` sets which form `signature` carries; the other stays in `identity.variants`. The ANSI form is made by the server from an allow-list. When a host adopts a role with `get_agent`, its signature carries `via <host>`. [066/7#4, 066/2#4, 066/7#6]
+**RES-155. Plain and styled forms are both sent, and the host chooses.** `signature` is plain text by default: the badge, then `Name (role, via delphi)`. A role that a host adopts with `get_agent` has the same form. [review:g6-f06] `[mcp] badge_style = plain|ansi|markdown` sets which form `signature` carries; the other stays in `identity.variants`. The ANSI form is made by the server from an allow-list. [066/7#4, 066/2#4, 066/7#6]
 
 **RES-156. Identity strings are sanitised.** ESC, OSC, other control characters and newlines are removed. Fetched text and model output never enter `identity`. [066/7#5]
 
@@ -556,6 +558,10 @@ The console is frozen and due for removal; see "Frozen: links, panes, search pag
 
 **RES-163. Failures on this page.** With no network it says `can't reach the sources`. When the scout's call fails or the quota is out, it says so and offers a retry. [028/10.7#4, 028/10.7#6]
 
+## Open questions
+
+- What makes the weekly digest speak once no page waits for review (RES-143 speaks at five waiting pages).
+
 ## Acceptance checks
 
 No automated check uses the live network.
@@ -576,6 +582,7 @@ No automated check uses the live network.
 | `delphi research ingest <file>` changes nothing without `--apply`. With it, the file is a topic with claims anchored to line ranges, and a second run on the unchanged file does nothing. [113/5#5] | RES-86, RES-87, RES-89, RES-90 |
 | The charter-and-worker test fails when a charter names a Delphi tool its worker file lacks. [113/5#6] | RES-83 |
 | The 41st claim in one call is refused with the limit named. [113/5#7] | RES-77 |
+| The 11th `record_research` call in an hour and the 13th query in a run are saved, with one notice that names the session and the amount. [review:g6-d04] | RES-64, RES-77 |
 | With a ratified scout lesson in the workspace, the scout's call contains it. A test fails if a call passes the literal "None." for lessons while the role's ratified lessons file has a rule. [114/7#2, 114/2#5] | RES-50 |
 | A question already answered by library claims reports them under `known_before`, and no held, fresh source is fetched. [114/7#3] | RES-30, RES-32 |
 | With three sub-questions, one unanswerable, the run ends with two covered and one open, and its second-round queries concern the open one. [114/7#4] | RES-40, RES-41 |
@@ -596,13 +603,18 @@ No automated check uses the live network.
 | A claim from a trusted source stays `noted` and L0; no code path raises it. [066/9#4] | RES-105, RES-117 |
 | A wildcard entry cannot authorise a blocked or unrelated host. [066/9#5] | RES-115 |
 | A name or fetched string with ESC, OSC or a newline cannot alter `signature`. [066/9#6] | RES-156 |
-| A third request while two run is queued and not refused, and a flood raises no error. [066/9#7] | RES-59 |
+| A third request while two run is queued and not refused, from a host, the console or an inside agent, and a flood raises no error. [066/9#7, review:g6-c01] | RES-59 |
+| An inside agent answering the operator's turn, with nothing untrusted read, starts research with no card and names the topic. After it has read outside text, or on its own initiative, the same request raises the card, whatever the agent says. [review:g6-d02] | RES-131 |
+| A sub-question with one source is covered only when that source is primary and a fixed document or an official record. [review:g6-c26] | RES-40 |
+| A model whose maximum output is under 8,000 tokens is asked for no more than its maximum. [review:g6-c28] | RES-56 |
+| The conversion's dry run writes nothing. After the conversion the pages are library sources marked not validated, rejected pages are absent, and the original files are unchanged. [review:g6-d08] | RES-136 |
+| An inside agent's search finds a `private_text` source, labelled private; no web query, bundle or export contains it; with private text kept from models, it is not shown. [review:g6-d09] | RES-108 |
 | The validator's scope cannot fetch what the scout's would not, and cannot write trust metadata. [066/9#9] | RES-105, RES-150 |
 | With `[mcp] enabled = false`, every research tool answers `disabled_by_operator`. [066/9#10] | RES-61 |
 | A host can request, poll and receive a cited result with `identity` and `signature`. `plain` is the default, `ansi` and `markdown` can be selected, and both variants are present. [066/10#2, 066/10#4] | RES-61, RES-68, RES-155 |
 | A repeated question reports `new_claims: 0` with `kb_hits`. [066/10#3] | RES-68 |
 | The requester and the orchestrator are each told once, and nobody else. The slice holds counts only. A refusal, a failure and a cancel are covered. Hostile text in a reason is flattened. The operator's own research tells no agent. [058/22#7] | RES-133, RES-134, RES-135 |
-| On a fake web, only licensed pictures are saved. Every other one (non-commercial, unlisted host, redirect, SVG, WebP, HTML named `.png`, body cut at the cap, truncated, 404, no alt text, icon, link with other words) is refused with its reason and leaves its alt text. No request goes to an unlisted host. A figure with no licence link has no bytes requested. A repeated run writes nothing. [028/11.4#2] | RES-121, RES-122, RES-123, RES-124, RES-125, RES-128 |
+| On a fake web, only licensed pictures are saved. Every other one (non-commercial, unlisted host, redirect, SVG while it is off, HTML named `.png`, body cut at the cap, truncated, 404, no alt text, icon, link with other words) is refused with its reason and leaves its alt text. No request goes to an unlisted host. A figure with no licence link has no bytes requested. A repeated run writes nothing. [028/11.4#2] | RES-121, RES-122, RES-123, RES-124, RES-125, RES-128 |
 | `shift+tab` toggles the modes, expand mode hides every shelf element, the offline/online indicators are absent, and the banner count equals the entries written. [028/10.9#7] | RES-159, RES-160, RES-162 |
 | An evaluation, not a gate: ten fixed questions compared before and after for sub-questions covered, claims with two origins, and tokens. [114/8#4] | RES-29 to RES-46 |
 | A live check: a host session researches and records a small public topic, and `search_kb` finds it in a second session. [113/6#5] | RES-71, RES-110 |

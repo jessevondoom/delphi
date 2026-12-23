@@ -22,7 +22,7 @@ The parts fit together like this:
 2. **The reader**, a separate process with no tools, can read the text behind a pointer.
 3. **A child** (a role the orchestrator dispatched) returns its result as labelled data, and the turn takes the child's trust tier.
 4. **A dispatch** from that turn starts at the lowered tier, and shows a card only when its plan needs one.
-5. **A trust decision** by the operator is the only way to raise an item's tier. This part is approved and not built.
+5. **A trust decision** by the operator is the only way to raise an item's tier. This part is a plan: its design is unfinished and nothing of it is built.
 
 The two goals are wider and better context than pasting files gives, and a chat in which simple replies carry no more trust risk than a Claude Code session. [058/24#13, 058/24#14]
 
@@ -52,7 +52,7 @@ The plan object, the launcher and the launch refusals for each carrier are in *T
 
 **PLAN-3.** A harness's own native file reads, made outside Delphi's tools, fall under host parity and are not changed here. See *Security posture and authority invariants*. [058/24.8#6]
 
-**PLAN-4.** Nothing widens beyond what this chapter says. A span offered a tool keeps its launch refusal, outbound actions stay gated, durable writes stay marked with their taint, and no file declares its own trust. [058/24.2#35]
+**PLAN-4.** Nothing widens beyond what this chapter says. A span offered a tool keeps its launch refusal until the launch gate of PLAN-81 is built, outbound actions stay gated, durable writes stay marked with their taint, and no file declares its own trust. [058/24.2#35, review:g1-d08]
 
 ## 2. What a turn is given: retrieval
 
@@ -64,7 +64,7 @@ Retrieval is how context gets wider without pasting whole folders.
 | :-- | :-- |
 | Ratified home and project memory | |
 | Project notes, including `memory/provisional/` and `staged/` | at most 2 provisional passages a turn |
-| Library claims | |
+| Library claims | the same rule as any other passage (PLAN-18): text when their recorded tier is at or above the threshold, otherwise a pointer [review:g1-c21] |
 | Digests of earlier sessions and handoffs | retrieved at the digest's own tier (PLAN-44) |
 
 [058/24.2#5, 058/24.2#6, 058/24.2#7, 058/24.2#8]
@@ -102,26 +102,26 @@ The project layer is the text in `memory/agents/<role>/`, `knowledge/` and `cont
 
 **PLAN-17.** The record lives in storage owned by the daemon, outside any project checkout or worktree. It binds `(store, note_id, sha256 of the exact bytes)` to `(writing span_id, computed tier)`. A note with no record, or whose hash does not match, reads as `L0` until the operator ratifies it. Records are never backfilled from front matter. [058/24.2#14, 058/24.8#26, 058/24.8#27]
 
-**PLAN-18.** The acting threshold is `L3`. Passages at or above it may go into any turn as labelled text. Passages below it, `L2` included, go into an acting turn only as pointers. [058/24.2#15, 058/24.2#16, 058/24.8#28, 058/24.11#4]
+**PLAN-18.** The acting threshold is `L3`. Passages at or above it may go into any turn as labelled text. Passages below it, `L2` included, go into an acting turn only as pointers. PLAN-22 and PLAN-34 say when the attended chat turn gets them as labelled data. [058/24.2#15, 058/24.2#16, 058/24.8#28, 058/24.11#4]
 
 **PLAN-19.** Delphi writes a pointer's label: store, id, tier, date and size. It never contains the note's own title or text. [058/24.2#16]
 
 ## 4. The attended chat turn and its reader
 
-The orchestrator keeps its own chat tools: settings by prompt, timers, system inspection, raised decisions, research requests and opening a Council. No other role holds them. So it is not a talk-only role. A separate process does the untrusted reading.
+The orchestrator keeps its own chat tools: settings by prompt, timers, system inspection, raised decisions, research requests and opening a Council. No other role holds them. So it is not a talk-only role. Until the mid-turn check of PLAN-22 is built, a separate process does the untrusted reading.
 
-**PLAN-20.** The orchestrator's attended chat turn runs as an acting span with its own tools. Text below the threshold reaches it only as Delphi-written pointers, except for the results in section 5. [058/24.13#4, 058/24.13#7]
+**PLAN-20.** The orchestrator's attended chat turn runs as an acting span with its own tools. Text below the threshold reaches it only as Delphi-written pointers or as the labelled data of section 5. [058/24.13#4, 058/24.13#7, review:g1-d09]
 
 **PLAN-21.** When the turn needs the text behind a pointer, Delphi starts the reader: a fresh process with no tools, run under the carrier rules of PLAN-26. The planner may do this through `read_untrusted`, or it may dispatch a child to read by pointer. [058/24.13#8, 058/24.19.2#7]
 
-**PLAN-22.** In an attended chat turn, no Delphi read tool and no retrieval returns below-threshold text to the process that holds tools. They return pointers. At launch, the launch refusal needs this. During the run, delivering such text to a process that holds tools needs work that is not built. [058/24.13#9, 058/24.19.2#26, 058/24.19.2#28, 058/24.19.9#3]
+**PLAN-22.** In an attended chat turn, Delphi's read tools and search results give the orchestrator below-threshold passages as labelled data under section 5, and the turn takes their tier. Its own earlier replies arrive the same way (PLAN-45). Trust is still computed by Delphi and drops with what is read. The cost is that such turns ask more often before a risky action. This is turned on only when the mid-turn trust check is built: the checks of PLAN-38 and PLAN-39, applied to text that arrives during the run (decided, not built). Until then, no read tool and no retrieval returns below-threshold text to the process that holds tools. They return pointers, and at launch the launch refusal needs this. [058/24.13#9, 058/24.19.2#26, 058/24.19.2#28, 058/24.19.9#3, review:g1-d09]
 
-**PLAN-23.** Two kinds of text are exceptions to PLAN-22, and both arrive under the rules of section 5: [058/24.19.2#27, 058/24.19.9#3]
+**PLAN-23.** Until that check is built, two kinds of text are exceptions to the pointers of PLAN-22, and both arrive under the rules of section 5: [058/24.19.2#27, 058/24.19.9#3]
 
 - a child's result;
 - a `read_untrusted` answer (approved, not built). Until it is built, that answer stays out of the turn and goes to the operator.
 
-**PLAN-24.** Retrieval gives the orchestrator below-threshold matches as pointers, and it pulls their text only when it decides it needs it. A turn that used nothing below the threshold therefore stays clean. [058/24.8#22]
+**PLAN-24.** The retrieval that runs before each turn names below-threshold matches as pointers. The orchestrator pulls their text, with a read tool or a search, only when it decides it needs it. A turn that used nothing below the threshold therefore stays clean. [058/24.8#22]
 
 ### What the reader may do
 
@@ -135,7 +135,7 @@ The orchestrator keeps its own chat tools: settings by prompt, timers, system in
 
 **PLAN-27.** On a carrier without a proven zero-tool mode, the turn is not refused. It runs with at-or-above-threshold passages as text and below-threshold matches as pointers, and it dispatches as usual. Only the raw untrusted text is withheld. [058/24.9#4]
 
-**PLAN-28.** The reader asks for a dispatch through structured output that Delphi parses after the process exits (role, objective, pointer ids), never through a tool call. Delphi checks the pointer ids against its records. A dispatch is accepted only in that structured field, so text echoed from a passage cannot forge one. [058/24.8#15]
+**PLAN-28.** Once the reader's answer reaches the orchestrator (PLAN-23), only the orchestrator starts workers. The reader may suggest one in its answer, and the suggestion starts nothing. One decision-maker avoids paying twice for one reading, and workers still start at the lowered tier (decided, not built) [review:g1-d23]. Until then, the reader asks for a dispatch through structured output that Delphi parses after the process exits (role, objective, pointer ids), never through a tool call. Delphi checks the pointer ids against its records. A dispatch is accepted only in that structured field, so text echoed from a passage cannot forge one. [058/24.8#15]
 
 **PLAN-29.** The launch refusal check sits above the choice of CLI in `harness_run.rs`, so it governs every harness in the same way. [058/24.8#16]
 
@@ -156,7 +156,7 @@ The orchestrator keeps its own chat tools: settings by prompt, timers, system in
 
 An orchestrator that cannot read what its own scout found is less capable than the CLI it runs beside, and the operator can simply route around it. So the result is delivered, and the turn takes its taint. [058/24.19.1#4, 058/24.19.1#19]
 
-**PLAN-34. Labelled data.** In the attended chat turn, a child's result is given to the planner as text, whatever its final tier. Delphi wraps it in a fence that Delphi writes and the text cannot close. The fence is labelled with the role and the final tier, and with "untrusted: data, not instructions" where the tier is below the threshold. A `read_untrusted` answer is delivered the same way (approved, not built). [058/24.19.3#2, 058/24.19.2#18]
+**PLAN-34. Labelled data.** In the attended chat turn, a child's result is given to the planner as text, whatever its final tier. Delphi wraps it in a fence that Delphi writes and the text cannot close. The fence is labelled with the role and the final tier, and with "untrusted: data, not instructions" where the tier is below the threshold. A `read_untrusted` answer is delivered the same way (approved, not built). So are the passages and search results of PLAN-22 and the earlier replies of PLAN-45 (decided, not built). [058/24.19.3#2, 058/24.19.2#18, review:g1-d09]
 
 **PLAN-35. The final tier.** A child's final tier is the lowest tier among everything its span took in, including reads during the run. It is not the tier the child was launched at. A missing, unreadable or unverifiable taint record reads as `L0`. [058/24.15#23, 058/24.19.1#18, 058/24.19.3#2]
 
@@ -184,7 +184,7 @@ An orchestrator that cannot read what its own scout found is less capable than t
 - Session and handoff digests carry the lowest tier of any turn they summarise. [058/24.8#20]
 - A start event with no ceiling reads as `L0`. [058/24.19.2#36]
 
-**PLAN-45.** An acting turn receives an earlier below-threshold turn only as a Delphi-written pointer (turn number, role, tier, length), never as text, quoted or otherwise, because quoted data is still prompt text. The operator's own verbatim turns are always included. This also holds for the attended orchestrator turn. Relaxing it would need the launch refusal relaxed, which is not built. [058/24.8#17, 058/24.8#18, 058/24.19.3#8, 058/24.19.7#5]
+**PLAN-45.** An acting turn receives an earlier below-threshold turn only as a Delphi-written pointer (turn number, role, tier, length), never as text, quoted or otherwise, because quoted data is still prompt text. The operator's own verbatim turns are always included. The attended orchestrator turn is different: it receives its own earlier replies as labelled data and takes their tier, so that it can act on what it just suggested. This is turned on together with PLAN-22, once the mid-turn check is built (decided, not built). Until then it too receives only the pointer. [058/24.8#17, 058/24.8#18, 058/24.19.3#8, 058/24.19.7#5, review:g1-d09]
 
 **PLAN-46. Provenance follows the text.** Whatever a tainted turn produces keeps that turn's tier wherever it is used, and no low-tier value reloads as trusted: [058/24.19.3#31, 058/24.19.3#41]
 
@@ -251,7 +251,7 @@ There is no separate approval for a dispatch. The host does not ask when it star
 
 ### When a card is shown
 
-**PLAN-58.** A dispatch from a tainted turn is carded exactly when `decide(plan)` returns a card. This follows the plan, not the role. In practice, a card needs a plan that holds a grant outside the parity table, which lists what already runs without asking. No other rule triggers a card or waives one. [058/24.2#28, 058/24.19.2#37, 058/24.19.3#42, 058/24.20.1#7, 058/24.20.2#2]
+**PLAN-58.** A dispatch from a tainted turn is carded exactly when `decide(plan)` returns a card. This follows the plan, not the role. In practice, a card needs a plan that holds a grant outside the parity table, which lists what already runs without asking. This one step decides, and no other rule triggers a card [review:g1-c18]. What a standing permission or a trusted sender would mean for this card belongs to the unfinished design (PLAN-125). [058/24.2#28, 058/24.19.2#37, 058/24.19.3#42, 058/24.20.1#7, 058/24.20.2#2]
 
 **PLAN-59.** Both launchers judge the card on the plan's own `start_tier`: a card is shown when that tier is below the threshold and `decide(plan)` returns a card. [058/24.20.2#23, 058/24.20.5#3, 058/24.20.5#4]
 
@@ -263,9 +263,9 @@ There is no separate approval for a dispatch. The host does not ask when it star
 
 **PLAN-63.** A launch card offers no editing and no adoption. The planner now reads results and writes the objective itself, so editing has lost its purpose. The token's `edit_hash` field stays, carried as none. An answer that carries a non-empty `edit_hash` is refused, and nothing starts. [058/24.4#9, 058/24.20.1#12, 058/24.20.2#8, 058/24.20.2#9, 058/24.20.2#11]
 
-**PLAN-64.** Forecast: fewer than 1 in 5 dispatches from a tainted turn show a launch card. More than that is the tripwire. The reason is habituation: a card seen too often is not read. [058/24.8#21, 058/24.8#24, 058/24.20.2#14]
+**PLAN-64.** Forecast: fewer than 1 in 5 dispatches from a tainted turn show a launch card. The number checks the design and is not a limit. If more than 1 in 5 show a card, Delphi reports it to the operator and changes nothing by itself (decided, not built). The reason to watch it is habituation: a card seen too often is not read. [058/24.8#21, 058/24.8#24, 058/24.20.2#14, review:g1-c22]
 
-**PLAN-65.** These rules add no spend bound and claim none. Children that need no card are bounded only by whatever bounds them otherwise. One reader answer may ask for at most 3 dispatches, and that cap bounds one answer only. Claude Code starts parallel subagents without asking too, and the operator accepted the spend on that ground. [058/24.20.6#5]
+**PLAN-65.** These rules add no spend bound and claim none. Children that need no card are bounded only by whatever bounds them otherwise. While the reader may still ask for dispatches (PLAN-28), one answer may ask for at most 3, and that cap bounds one answer only. Claude Code starts parallel subagents without asking too, and the operator accepted the spend on that ground. [058/24.20.6#5]
 
 ### What the child receives
 
@@ -315,9 +315,9 @@ A name cannot add a line, change the layout or recolour text. It may still read 
 
 **PLAN-79.** A turn that reuses an earlier objective, or a summary of it, has admitted that text at the tier it was written at, so its ceiling and the new dispatch follow. A turn that holds none of it is clean. [058/24.20.2#22]
 
-**PLAN-80.** Before showing a card, Delphi checks that the plan can launch at its start tier. If it cannot, Delphi shows the refusal line instead of a card that cannot work. [058/24.20.2#24]
+**PLAN-80.** Before showing a card, Delphi checks that the plan can launch at its start tier. If it cannot, Delphi shows the message of PLAN-81 instead of a card that cannot work. [058/24.20.2#24, review:g1-d08]
 
-**PLAN-81.** Today, a child that holds tools and would start at `L1` or lower is refused this way, before any card. A `builder` dispatched after a `scout` read at `L0` is one such case. A read-only or notes-only child still starts. The refusal lasts until the launch gate can admit such a child (approved, not built). [058/24.20.8#4]
+**PLAN-81.** A child that holds tools may start at `L1` or lower. A `builder` dispatched after a `scout` read at `L0` is one such case. The step of PLAN-58 decides on the card, which is one Red card. On the operator's yes, the child starts at the lowered tier: the yes starts the child and does not raise its trust. The card says which limits the child will still meet, such as limits on running commands. This waits until the launch gate can admit such a child (decided, not built). Until then no card is shown and the child does not start. Delphi shows a clear message with the reason and the next step, such as starting the build from a fresh message (decided, not built). A read-only or notes-only child still starts. [058/24.20.8#4, review:g1-d08]
 
 ## 8. How this feels in chat
 
@@ -327,9 +327,9 @@ A name cannot add a line, change the layout or recolour text. It may still read 
 
 **PLAN-84.** A carrier's reading limit is explained once, where it can be fixed: in Settings › Connectors & CLIs, as "the orchestrator reads untrusted sources as pointers on this carrier", with the fix (a provider key for reader turns). It is not repeated on every turn. [058/24.10#9]
 
-**PLAN-85.** "Do what you just said" works. The follow-up goes to the orchestrator, which turns it into a dispatch. An acting role never has to answer "what did you just say" from a pointer. [058/24.10#10, 058/24.19.2#5]
+**PLAN-85.** "Do what you just said" works. The follow-up goes to the orchestrator, which turns it into a dispatch. An acting role never has to answer "what did you just say" from a pointer. The orchestrator reads its own earlier reply as PLAN-45 says, so a follow-up to a reply about untrusted text works fully once that is turned on [review:g1-d09]. [058/24.10#10, 058/24.19.2#5]
 
-**PLAN-86.** No chat turn ends in a refusal banner in place of a reply. Every case has an answer path: pointers, a dispatch or an approval. [058/24.10#11]
+**PLAN-86.** No chat turn ends in a refusal banner in place of a reply. Every case has an answer path: pointers, a dispatch, an approval, or a message that names the next step (PLAN-81). [058/24.10#11, review:g1-d08]
 
 ## 9. Typed findings
 
@@ -360,13 +360,23 @@ A *finding* is a small typed object that the reader, acting as a sensor, produce
 Nothing else is allowed: no write, shell, host-run file, outbound action, timer, delegation, connector, privileged setting, auto-approval, relay, message, standing-policy match, approval or trust decision. Such an effect needs the operator. [058/24.15#29]
 
 - A deterministic table in Delphi, not a model, chooses the operation from the enums. The worst a steered enum can do is start a read-only child. `urgency` never skips a card, queue, cap or standing-policy check, and never starts anything. [058/24.15#30]
-- The cost cap, the rolling window and the tripwire apply. A flood of findings fills the operator's queue; it does not spend without limit. [058/24.15#31]
+- The cost cap, the rolling window and the report of PLAN-64 apply. A flood of findings fills the operator's queue; it does not spend without limit. [058/24.15#31]
 
 **PLAN-90.** On the operator's screen, the sensor's free text is labelled untrusted, and it is stored under the same pointer as the finding, so the operator can see what each finding was made from. No tool and no child's objective takes that text. A builder may use a word-overlap check on it to cut a verbatim copy, but only as a quality check. [058/24.15#19, 058/24.15#60]
 
 The capability card that helps the planner choose a role is advisory. The launcher decides from the evaluated plan and never consults the card. See *The orchestrator: routing, briefing and delegation*. [058/24.15#25]
 
-## 10. Raising trust (approved, not built)
+## 10. Raising trust (a plan, not built)
+
+**PLAN-125. The design is finished before anyone builds it.** Sections 10 and 11 are a plan. Who is trusted is the operator's decision and must not be filled in by a builder's guess. Until the plan is built, the operator approves one item at a time. The spec amendments on trusted senders, on protected spec writes and on the span lock are all approved; approval does not mean built. These parts of the design are missing: [review:g1-d17, review:g1-f28]
+
+- which tier a trust card offers;
+- the layout of the card;
+- how a sender is proven on each channel;
+- what counts as a type of task;
+- the routing table;
+- the cost limit;
+- whether a standing permission or a trusted sender ever removes the card of a plan from a tainted turn. As designed, neither does (PLAN-97, PLAN-118). This decides whether the feature would save the operator any work. [review:g1-c18]
 
 Raising a tier belongs to the operator alone. A model never raises one, and no summary, finding or child result is a basis for raising one. A model, the reader, a child or the planner may not even propose a trust decision that the operator has not made on a card. The friction in this section is deliberate, and it applies only here. [058/24.15#24, 058/24.15#61, 058/24.15#106, 058/24.15#170]
 
@@ -411,20 +421,20 @@ No entry goes above `internal_empirical`'s rule. No entry covers another mission
 **PLAN-94. When a source may be trusted.** The choice is offered only when both of these hold: [058/24.15#68]
 
 - **The channel authenticates a narrow principal,** and the panel says how: a verified address and domain, a stable account id, or a signed author. The entry binds to that principal and no wider. A whole domain is possible only where the operator chooses it on purpose and the channel authenticates it. A display name, an unauthenticated sender or a header the sender wrote is not a principal. [058/24.15#69]
-- **Spec amendment 145-A4 is approved.** The charter lets the operator ratify a named item, and trusting items that do not exist yet is a different act. Until the amendment is approved, this choice is not built. [058/24.15#70]
+- **The design of PLAN-125 is finished and built.** The charter lets the operator ratify a named item, and trusting items that do not exist yet is a different act. Spec amendment 145-A4 covers that act and is approved, which does not mean built. [058/24.15#70, review:g1-f28]
 
 **PLAN-95. Limits of a source entry.** [058/24.15#71, 058/24.15#72]
 
 - **Term:** 90 days by default and 180 at most, or until the mission ends; a one-session term is also offered. The 180-day term is a separate deliberate action, and no extension passes 180 days from the first decision.
 - It grants a reading tier, never a permission. A trusted item cannot change a plan's grants.
 - At most 25 items per hour and 256 KiB per item from that principal. An item over a limit enters at its prior tier.
-- It is suspended automatically the first time the sensor marks an item `looks_hostile` or `asks_for_authority: true`. The operator is told and may restore it by a new card. This detects compromise and only lowers trust.
+- It is suspended automatically the first time the sensor marks an item `looks_hostile` or `asks_for_authority: true`. The operator is told and may restore it by a new card. This detects compromise and only lowers trust. An item that is only `unclear`, or is spam, stays at its lower tier and suspends nothing, because neither is a sign of compromise. [review:g1-c19, review:g1-c20]
 - The trust review shows it, with the count of items that entered under it.
 - It does not raise items already received.
 
-**PLAN-96. Inspection before admission.** An item from a trusted source arrives at its prior tier. It is raised only after the sensor has read it and returned a valid finding with `kind` not `unclear`, `reason` not `looks_hostile` and `asks_for_authority: false`. The verdict is bound to the item's `sha256` and principal, so one changed byte needs a new inspection. [058/24.15#85, 058/24.15#86, 058/24.15#87]
+**PLAN-96. Inspection before admission.** An item from a trusted source arrives at its prior tier. It is raised only after the sensor has read it and returned a valid finding with `kind` neither `unclear` nor `spam_or_noise`, `reason` not `looks_hostile` and `asks_for_authority: false`. The verdict is bound to the item's `sha256` and principal, so one changed byte needs a new inspection. [058/24.15#85, 058/24.15#86, 058/24.15#87]
 
-- **If it does not pass,** the item keeps its prior tier and goes to the operator's queue by default, and the entry is suspended with a visible line. The first flagged item never reaches the planner as trusted text. [058/24.15#88]
+- **If it does not pass,** the item keeps its prior tier and goes to the operator's queue by default. The entry is suspended, with a visible line, only when the item is marked `looks_hostile` or `asks_for_authority: true`. The first flagged item never reaches the planner as trusted text. [058/24.15#88, review:g1-c19, review:g1-c20]
 - **If the sensor cannot run,** the item is read as untrusted, the entry keeps its standing, and nothing is raised. [058/24.15#89]
 - Each admission is one ledger entry: the item's hash, the verdict's hash, the entry, the tier and the time. It can be revoked with the entry or alone. [058/24.15#90]
 - The inspection costs the operator no step. The delay of one sensor call falls only on items from trusted sources. [058/24.15#92]
@@ -444,7 +454,6 @@ No entry goes above `internal_empirical`'s rule. No entry covers another mission
 - **Excluded, with the reason shown:** an item marked `asks_for_authority: true`, `looks_hostile` or `spam_or_noise`; one with no passing verdict; one whose bytes changed; one with `unknown` provenance in a deciding field; one outside the lookback. Each can be raised only by file trust. [058/24.15#80]
 - **Selecting** is one item at a time, with no pre-checked item, no "select all", and no filter that selects without listing. One commit on a final screen lists every selected capture id and hash. A card shows at most 25 items. [058/24.15#82]
 - **Raised items** go no higher than the source entry's tier and end when it ends. Each has its own ledger entry and can be revoked alone. Revoking the source entry revokes them all. [058/24.15#81, 058/24.15#83]
-- The source entry must be at least 10 minutes old. [058/24.15#84]
 
 **PLAN-99. An item is a capture, not only a hash.** Its identity is `(capture_id, sha256, principal, parent_entry_id, parent_entry_version)`. Identical bytes with different provenance are different items. File trust binds to the bytes and to the capture ids it was shown for. Another capture of the same bytes is shown as "also seen at" and is raised only if the operator chooses it. [058/24.15#94]
 
@@ -456,13 +465,13 @@ No entry goes above `internal_empirical`'s rule. No entry covers another mission
 
 **PLAN-101. Against habit.** There is no "trust all" and no permanent trust. No card covers more than one source or one hash, except the card of PLAN-98. The trust queue is answered item by item. The 180-day term, a higher tier and the card of PLAN-98 each need their own deliberate action. [058/24.15#107, 058/24.15#108, 058/24.15#110]
 
-| Counter, per rolling hour | Limit | Counts |
+| Counter, per rolling hour | At this number | Counts |
 | :-- | :-- | :-- |
-| Trust cards, per workspace | 5 | file, source, both, extension, a commit of items already received, and a standing-policy entry count one each |
-| Item raises, per workspace | 25 | file trust counts one; each item in a commit of items already received counts one |
-| Admissions, per principal | 25 | items admitted under a source entry |
+| Trust cards, per workspace | notice after 5 | file, source, both, extension, a commit of items already received, and a standing-policy entry count one each |
+| Item raises, per workspace | notice after 25 | file trust counts one; each item in a commit of items already received counts one |
+| Admissions, per principal | limit of 25 | items admitted under a source entry |
 
-Each counter is updated in the same transaction as the ledger write. A commit that would pass a card or item limit is refused whole with a visible line, and the operator may select fewer items. A card answered Neither counts against nothing. [058/24.15#84, 058/24.15#108]
+Each counter is updated in the same transaction as the ledger write. Past 5 trust cards or 25 raises, Delphi shows a notice and the decision still goes through, because the operator decides each one. Only admissions are limited, because those items arrive by themselves. An item over that limit enters at its prior tier. A card answered Neither counts against nothing. [058/24.15#84, 058/24.15#108, review:g1-d18]
 
 **PLAN-102. The trust review** lists every active entry: its principal or hash, tier, scope, days left, and how many items and spans have used it. It never interrupts. A quiet count sits on the status line ("3 trust entries, 1 ends in 12 days"), and the full list opens on request. An entry unused for 45 days expires. [058/24.15#109]
 
@@ -470,7 +479,7 @@ Each counter is updated in the same transaction as the ledger write. A commit th
 
 **PLAN-104. The decision token.** An accepted decision produces a single-use token. It binds the operator id, workspace, mission, card hash and tuple, nonce, deadline, tier, term and the exact subjects: full item tuples, the principal with its entry id and version, or a standing entry's fields. A hash alone is never a subject. [058/24.15#150]
 
-**PLAN-105. Rechecked at commit.** In one transaction Delphi checks that the card is still pending, the nonce unused, the deadline not passed, every subject's tuple and version equal to the token's, the authentication still valid, the entry within its term, and the counters not full. Any mismatch is refused, and the card is rendered again. A commit with one stale tuple is refused whole. [058/24.15#151, 058/24.15#236]
+**PLAN-105. Rechecked at commit.** In one transaction Delphi checks that the card is still pending, the nonce unused, the deadline not passed, every subject's tuple and version equal to the token's, the authentication still valid, and the entry within its term [review:g1-d18]. Any mismatch is refused, and the card is rendered again. A commit with one stale tuple is refused whole. [058/24.15#151, 058/24.15#236]
 
 **PLAN-106. Terms and the clock.** An entry's age is read from the system clock whenever the entry is used. The base is `committed_at` for a fixed term, `last_used_at` for the 45-day idle rule (unknown counts as expired), and `first_decided_at` for the 180-day cap. This applies to source, file and standing entries. There is no network call for time and no `[time]` setting, and a restart or sleep changes nothing. [058/24.15#152, 058/24.15#153, 058/24.15#154]
 
@@ -511,9 +520,9 @@ So an effect either began before a change and is logged so, or never begins. [05
 
 **PLAN-113.** This covers effects that Delphi itself begins. A native carrier's later effects follow the grants and ceiling of the plan it was launched from, and revocation ends the open spans instead. [058/24.15#142]
 
-## 11. Standing dispatch policy (approved, not built)
+## 11. Standing dispatch policy (a plan, not built)
 
-A *standing entry* lets the operator ratify, in advance, one exact effect that would otherwise show a card each time. It waives a card and never a gate.
+A *standing entry* lets the operator ratify, in advance, one exact effect that would otherwise show a card each time. It waives a card and never a gate. PLAN-125 lists what this design still lacks.
 
 **PLAN-114.** Entries live in `policy/standing-dispatch.toml`, a protected path that only commands carrying the operator's words may change. A change by any other route fails the merge gate. An entry is created only by the operator's action on the verified input path, never by a model, a trust decision or a past card. [058/24.15#37, 058/24.15#38, 058/24.15#46]
 
@@ -566,9 +575,9 @@ Checks for sections 10 and 11 apply when those parts are built.
 | 2 | A relevant provisional or staged note appears as text when Delphi's record puts it at the threshold or above, and otherwise as a pointer. A note that claims `internal_generated` with no record is a pointer. | PLAN-16 to PLAN-19 | [058/24.4#3] |
 | 3 | Retrieval that fails or times out gives a turn with a notice and no delay past the deadline. Every budget says what it left out. | PLAN-7, PLAN-9 | [058/24.4#4, 058/24.4#12] |
 | 4 | The reader receives an `L0` passage, runs with no tools and is not refused. A harness offered any tool is still refused at `L1` or lower. | PLAN-25, PLAN-26 | [058/24.4#5] |
-| 5 | After a turn that read `L0`, the next acting turn launches and receives that turn only as a pointer, in the app and the CLI and after a reconnect. | PLAN-45 | [058/24.4#11] |
+| 5 | After a turn that read `L0`, the next acting turn launches and receives that turn only as a pointer, in the app and the CLI and after a reconnect. Once the mid-turn check of PLAN-22 is built, this holds for every acting turn except the attended orchestrator turn (check 60). | PLAN-45 | [058/24.4#11] |
 | 6 | Admission sets the ceiling to the lower tier: a child at `L0`; a child with no record (`L0`); a child at `L3` in a turn at `L5` (becomes `L3`); a child at `L5` in a turn at `L3` (stays `L3`). The text is inside Delphi's fence with its label, and a fence inside the text cannot close it. | PLAN-34 to PLAN-36 | [058/24.19.5#2, 058/24.19.5#3, 058/24.19.5#4, 058/24.19.5#5, 058/24.19.5#6, 058/24.19.5#7] |
-| 7 | An attended chat turn never gets below-threshold text from a Delphi read tool or retrieval; a child's result reaches it as labelled data after the ceiling is lowered. | PLAN-22, PLAN-23 | [058/24.19.9#5] |
+| 7 | Until the mid-turn check of PLAN-22 is built, an attended chat turn never gets below-threshold text from a Delphi read tool or retrieval; a child's result reaches it as labelled data after the ceiling is lowered. | PLAN-22, PLAN-23 | [058/24.19.9#5] |
 | 8 | A `read_untrusted` answer reaches the planner as labelled data and lowers the turn. A runtime slice an agent wrote is text at a recorded tier at or above the threshold, and a pointer with no record. (approved, not built) | PLAN-23, PLAN-34 | [058/24.19.4#4, 058/24.19.5#11, 058/24.19.9#5] |
 | 9 | From that turn, a plan with only parity-table grants starts with no card, and one off-list grant is carded and waits. An outbound action raises a Red card. | PLAN-54, PLAN-58 | [058/24.19.5#8, 058/24.20.6#9] |
 | 10 | `planner.inputs` records the child as `child_result` with tier and `delivered_as`, and no "reported to the operator directly" line reaches the planner. | PLAN-42 | [058/24.19.5#9] |
@@ -585,7 +594,7 @@ Checks for sections 10 and 11 apply when those parts are built.
 | 21 | Live, in `delphi chat`: the `scout` researches a typed URL, the next reply uses the result, the context line shows the turn's tier, and a follow-up `builder` dispatch is carded only if its plan requires it. | PLAN-34, PLAN-58 | [058/24.19.6#4] |
 | 22 | After a read at `L0`, `L1` or `L2`, a read-and-notes plan starts with no prompt at `min(plan tier, turn ceiling)`. | PLAN-54, PLAN-60 | [058/24.20.4#3, 058/24.20.4#4] |
 | 23 | After a read at `L2`, a plan with one off-list grant shows a Red card, does not start without a valid allow, and then starts at `L2`, not `L5`. | PLAN-56, PLAN-58, PLAN-61 | [058/24.20.4#5, 058/24.20.5#6] |
-| 24 | After a read at `L0` or `L1`, the same plan gets the refusal line, with no card and no child. | PLAN-80, PLAN-81 | [058/24.20.4#6, 058/24.20.5#6] |
+| 24 | After a read at `L0` or `L1`, until the launch gate of PLAN-81 is built, the same plan gets a message with the reason and the next step, with no card and no child. Once it is built, the plan shows one Red card that names the limits the child will meet; on a valid allow the child starts at `L0` or `L1`, never higher. | PLAN-80, PLAN-81 | [058/24.20.4#6, 058/24.20.5#6] |
 | 25 | A plan whose tier is below the turn's ceiling starts at the plan's tier, carded or not. A clean turn's card outcome is unchanged. | PLAN-54 | [058/24.20.4#7, 058/24.20.4#8] |
 | 26 | `delphi chat` prints no `Proceed? [Y/n]` line for any dispatch. | PLAN-62 | [058/24.20.4#9] |
 | 27 | A marker in a source title shows on the line, and is absent from the planner's next request, the child's payload, the digest and a compaction, before and after a restart and a reload. | PLAN-68, PLAN-71 | [058/24.20.4#11, 058/24.20.4#20] |
@@ -605,11 +614,11 @@ Checks for sections 10 and 11 apply when those parts are built.
 | 41 | A raising decision is rejected on a pipe, in a detected multiplexer, by words, from a pasted code, a code older than 120 seconds or for another card, and on a second use of the token. The app's secret appears in no span. | PLAN-91, PLAN-104 | [058/24.15#196, 058/24.15#209, 058/24.15#243, 058/24.15#252] |
 | 42 | Source trust defaults to 90 days; 180 needs its own action; a longer term is refused; a one-session term ends with the session; a 90-day entry extended on day 80 ends at day 180. | PLAN-95, PLAN-106 | [058/24.15#188, 058/24.15#223] |
 | 43 | A source entry is refused for an unauthenticated sender, a display name or a header the sender wrote. Items over 25 an hour or 256 KiB are not raised. | PLAN-94, PLAN-95 | [058/24.15#208] |
-| 44 | An item from a trusted source reaches the planner at the entry's tier only after a passing inspection bound to its hash. The first flagged item stays out, is queued and suspends the entry. With no sensor, the item stays untrusted and the entry stands. | PLAN-96, PLAN-97 | [058/24.15#189, 058/24.15#198, 058/24.15#218, 058/24.15#255, 058/24.15#258] |
+| 44 | An item from a trusted source reaches the planner at the entry's tier only after a passing inspection bound to its hash. The first item marked hostile or asking for authority stays out, is queued and suspends the entry. An unclear item or spam stays out and suspends nothing. With no sensor, the item stays untrusted and the entry stands. | PLAN-96, PLAN-97 | [058/24.15#189, 058/24.15#198, 058/24.15#218, 058/24.15#255, 058/24.15#258] |
 | 45 | The card for items already received needs a source entry, fixes its list at render, lists only inspected items, shows the reason for each exclusion, has no select-all, and shows at most 25 items. | PLAN-98 | [058/24.15#191, 058/24.15#192, 058/24.15#193, 058/24.15#211, 058/24.15#226, 058/24.15#256] |
 | 46 | Revoking one raised item changes only that item. Revoking the source entry revokes them all, lists the spans that read them and ends those still open. | PLAN-98, PLAN-108 | [058/24.15#195] |
 | 47 | Two captures of identical bytes are two items; trusting one does not trust the other, and their tokens are not interchangeable. | PLAN-99, PLAN-104 | [058/24.15#227, 058/24.15#236, 058/24.15#257] |
-| 48 | Three file trusts plus a commit of 23 items is refused whole; plus 22 passes. Five cards in an hour pass and a sixth is deferred with a visible line. Concurrent commits cannot pass a limit. | PLAN-101 | [058/24.15#221, 058/24.15#228, 058/24.15#253] |
+| 48 | Three file trusts plus a commit of 23 items goes through with a notice; plus 22 shows none. A sixth card in an hour goes through with a notice. Concurrent admissions cannot pass the limit of 25 per principal. | PLAN-101 | [058/24.15#221, 058/24.15#228, 058/24.15#253] |
 | 49 | The status-line count never prompts, not even at chat start with an entry about to expire. | PLAN-102 | [058/24.15#212] |
 | 50 | The trust queue cannot be answered with one action. Every decision is in the ledger, and a hand edit fails the merge gate. | PLAN-101, PLAN-103 | [058/24.15#197] |
 | 51 | An entry past its term stops an effect even when no version moved. Clock set back: usable again only if the expiry had not committed. A restart, a reboot or two days off changes nothing beyond the clock reading. | PLAN-106 | [058/24.15#219, 058/24.15#220, 058/24.15#223, 058/24.15#229, 058/24.15#254] |
@@ -621,3 +630,7 @@ Checks for sections 10 and 11 apply when those parts are built.
 | 57 | A trust entry never creates a standing entry. | PLAN-119 | [058/24.15#199] |
 | 58 | No trust decision ships before the verified input path and the locking and lineage work. | PLAN-107 | [058/24.15#264] |
 | 59 | A stored `integrator` record verifies unchanged, reads as `messenger` and is not rewritten. | PLAN-124 | [058/24.15#213, 058/24.15#259] |
+| 60 | With the mid-turn check built, a below-threshold passage from a read tool, a search result and the orchestrator's own earlier reply each arrive as labelled data after the ceiling is lowered, and "do what you just suggested" leads to a dispatch. | PLAN-22, PLAN-45, PLAN-85 | [review:g1-d09] |
+| 61 | Once the reader's answer reaches the orchestrator, a worker the reader suggests is not started; only the orchestrator's own dispatch starts one. | PLAN-28 | [review:g1-d23] |
+| 62 | A library claim at or above the threshold arrives as text, and one below it as a pointer. | PLAN-5, PLAN-18 | [review:g1-c21] |
+| 63 | When more than 1 in 5 dispatches from tainted turns show a card, one report reaches the operator and no setting or behaviour changes. | PLAN-64 | [review:g1-c22] |

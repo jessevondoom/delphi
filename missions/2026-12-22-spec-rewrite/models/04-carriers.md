@@ -21,7 +21,7 @@ Terms used here:
 - A **span** is one run of a seat.
 - A **harness** is a carrier that is a subscription CLI: `claude` (Claude Code), `agy` (Antigravity), `codex` (Codex CLI) or `copilot` (GitHub Copilot CLI).
 - An **endpoint** is one `[[endpoints]]` entry in `config.toml`: one way to reach one model family.
-- A model **family** is the vendor line a model belongs to, such as `claude`, `gemini` or `openai`.
+- A model **family** is the vendor line a model belongs to, such as `claude`, `gemini`, `openai`, `kimi` or `mai` (Microsoft).
 - A **receipt** is the record a seat leaves: which model served it, its family, the tools it was offered and what it cost.
 - The **bridge** is the channel through which a CLI uses Delphi's own tools and asks Delphi for approvals.
 - A **probe** is a small live run that shows what an installed CLI version really does.
@@ -32,7 +32,7 @@ In this chapter "planned" means approved, not built. "Unproven" means built or d
 
 ## 1. Rules for every carrier
 
-**CARR-1. Everything has exactly one disposition.** Every flag, subcommand and API feature of a carrier is classified, so that a test can answer "do we cover it?". Coverage means a disposition, not that Delphi passes the option through. Where a command would change global state or hand work to a vendor, the refusal and its reason are the coverage. [046/0#4, 046/1#2, 046/11#4, 047/1#2, 051/1#4]
+**CARR-1. Everything has exactly one disposition.** Every flag, subcommand and API feature of a carrier is classified, so that a test can answer "do we cover it?". Coverage means a disposition, not that Delphi passes the option through. Where a command would change global state or hand work to a vendor, the refusal and its reason are the coverage. The state of each option is the one in the committed coverage lists (CARR-117); the tables in this chapter repeat it. [046/0#4, 046/1#2, 046/11#4, 047/1#2, 051/1#4, review:g4-f22]
 
 | Disposition | Meaning |
 | --- | --- |
@@ -57,7 +57,7 @@ In this chapter "planned" means approved, not built. "Unproven" means built or d
 
 **CARR-8. A capability is proven live, and separately.** Tests run against stand-in CLIs and a stand-in HTTP server. Each new flag is probed before it is turned on, because a help line is not proof. A Codex or Copilot seat is labelled *unproven* until `delphi endpoints test --probe` has run it on the installed version. [046/7#11, 046/11#2, 047/3#7, 047/6#2, 051/3#8, 051/5#2]
 
-**CARR-9. Live calls need the operator's yes.** The conformance probe and every live proof print the calls and the estimated cost first, and run only on the operator's yes for that run. Because each Copilot probe spends quota, probes are listed first and the cheapest runs first. [132/9#6, 051/3#8]
+**CARR-9. Live calls show their cost first.** (decided, not built) The conformance probe and every live proof print the calls and the estimated cost first. When the operator typed the command, it then runs, with no second question. When one of Delphi's agents starts it, it refuses or asks for the operator's yes for that run, because spending that an agent starts stays under the operator's control. The one live call that starts by itself is the small test after a CLI update (CARR-14). Because each Copilot probe spends quota, probes are listed first and the cheapest runs first. [132/9#6, 051/3#8, review:g4-d07, review:g4-d26]
 
 **CARR-10. Records hold counts and labels, never prompt or reply text.** [132/9#7]
 
@@ -93,7 +93,9 @@ In this chapter "planned" means approved, not built. "Unproven" means built or d
 | C8 cost accounting | Each span records the vendor's own unit exactly, fractions included: tokens, and for Copilot premium requests and nano-AIU. | parser tests on captured lines | [132/4#11] |
 | C9 version pin | The coverage manifest is pinned to the installed version, and the probe record names the version it ran on. A newer version is "unprobed". | `--version`, the manifest header, the record key | [132/4#12] |
 
-**CARR-14. An unprobed version falls back.** When the installed CLI is newer than its record, its seat uses the default input budget and tool level L0 until it is probed again. `delphi doctor` says "unprobed version". [132/4#12, 132/11#13]
+**CARR-14. An unprobed version falls back.** When the installed CLI is newer than its record, its seat drops at once to the limited level: the default input budget and the toolless level (section 6), until it is probed again. An update can break the approval link, so an untested one is never trusted. `delphi doctor` says "unprobed version". [132/4#12, 132/11#13, review:g4-d26, review:g4-c19]
+
+Delphi runs the small test by itself after an update, at the CLI's next use or when idle, and tells the operator the tokens it used. If the test fails, the CLI stays at the limited level and Delphi says what to do. The cost is some tokens, spent without a question, about once a week for each CLI. (decided, not built) A Copilot Builder needs no recorded test (CARR-78), so this rule does not stop one. [review:g4-d26, review:g4-d02]
 
 **CARR-15. The input budget itself is owned elsewhere.** The per-carrier limit (`max_prompt_bytes`), the task at both ends of the prompt, the truncation check and the rule for who was heard are in the Councils and Panels book. This chapter only requires that a carrier meets them. [132/0#2, 132/4#6]
 
@@ -101,15 +103,15 @@ In this chapter "planned" means approved, not built. "Unproven" means built or d
 
 **CARR-17. A model's words never raise trust.** A model's text cannot mark itself as structured, choose a family or count as heard. [132/9#3]
 
-**CARR-18. Codex and Copilot output starts untrusted.** Every Codex span and every Copilot span starts at taint level L0, with the cause recorded, for example `copilot harness`. The reason is that the CLI's own tools are not gated by Delphi. The one way up is CARR-36. This taint level is a different scale from the tool levels of section 6, although both use the name "L0". [047/0#3, 051/7#5, 132/2#6]
+**CARR-18. Codex and Copilot output starts untrusted.** Every Codex span and every Copilot span starts at taint level L0, with the cause recorded, for example `copilot harness`. The reason is that the CLI's own tools are not gated by Delphi. The one way up is CARR-36. This taint level is a different scale from the tool levels of section 6, which have names of their own. [047/0#3, 051/7#5, 132/2#6, review:g4-c19]
 
 ## 4. The conformance probe
 
-**CARR-19. There is one probe.** `delphi endpoints test --probe [<endpoint>] [--rows C3,C4,...]` checks every allowed harness endpoint against the contract. The operator runs it. No carrier gets a probe of its own. [132/1#3, 132/1.1#2, 132/4.1#2]
+**CARR-19. There is one probe.** `delphi endpoints test --probe [<endpoint>] [--rows C3,C4,...]` checks every allowed harness endpoint against the contract. It is built. The operator runs it; after a CLI update Delphi runs the small test itself (CARR-14). No carrier gets a probe of its own. [132/1#3, 132/1.1#2, 132/4.1#2, review:g4-f21, review:g4-d26]
 
 **CARR-20. The version comes first.** The probe reads `<cli> --version` for every carrier and refuses to reuse a record from another version. [132/4.1#3]
 
-**CARR-21. The cost is shown before anything runs.** The probe prints the calls it will make and their estimated cost in the carrier's own unit: input tokens for every carrier, plus premium requests for Copilot from the catalog's multiplier. As a scale, a four-step ladder costs about 56 premium requests on `gemini-3.8-flash` at 14 each, and about 1.3 on `claude-haiku-4.5`. It then waits for the operator's yes for that run. The standing consent for foreign seats does not apply, because the probe is not a foreign seat. [132/4.1#4]
+**CARR-21. The cost is shown before anything runs.** The probe prints the calls it will make and their estimated cost in the carrier's own unit: input tokens for every carrier, plus premium requests for Copilot from the catalog's multiplier. As a scale, a four-step ladder costs about 56 premium requests on `gemini-3.8-flash` at 14 each, and about 1.3 on `claude-haiku-4.5`. When the operator typed the command, it then runs. When one of Delphi's agents starts it, it refuses or asks for the operator's yes for that run (decided, not built). The standing consent for foreign seats does not stand in for that yes, because the probe is not a foreign seat. [132/4.1#4, review:g4-d07]
 
 **CARR-22. The order of rows.** The probe runs, in this order, and stops a row at its first failure: [132/4.1#5]
 
@@ -117,11 +119,11 @@ In this chapter "planned" means approved, not built. "Unproven" means built or d
 2. C5, the served model, from the events.
 3. C3, the size ladder. The Copilot ladder is 200, 400, 600 and 800 KB. [132/10#13]
 4. C4, one schema answer, native or fallback, including one reply that the carrier is asked to fence.
-5. C6, at the configured tool level. At L0 the stream must report zero tools. At L1 it needs one allowed read, one refused write and one refused native tool, each seen in Delphi's bridge log.
+5. C6, at the configured tool level. At the toolless level the stream must report zero tools. At the read-tools level it needs one allowed read, one refused write and one refused native tool, each seen in Delphi's bridge log.
 
 **CARR-23. The probe reads the assistant's reply only, never the whole stream.** Copilot echoes the user's prompt in its own events (`user.message`). An early check searched the whole stream for the expected token, found it in the echo and passed when nothing had been proven. [132/3#10, 132/4#6]
 
-**CARR-24. What the probe writes.** `local/carrier-conformance.json` holds one record per endpoint, model and CLI version. Each row is `met`, `not_met` or `unmeasured`, with counts and the measured ceiling, never prompt text. A record has a time limit, like the older `agy` gate record. That file, `local/agy-gate.json`, becomes the `agy` C6 row and stays readable for one release. [132/4.1#6]
+**CARR-24. What the probe writes.** `local/carrier-conformance.json` holds one record per endpoint, model and CLI version. Each row is `met`, `not_met` or `unmeasured`, with counts and the measured ceiling, never prompt text. A result is valid for 14 days and only for the version that was tested. The older `agy` gate record has the same limit. That file, `local/agy-gate.json`, becomes the `agy` C6 row and stays readable for one release. [132/4.1#6, review:g4-f24]
 
 **CARR-25. What the operator sees.** `delphi doctor` prints one line per endpoint: version, rows met, budget and where it came from, tool level, and "unprobed version" when the CLI has moved. [132/4.1#7]
 
@@ -133,7 +135,7 @@ In this chapter "planned" means approved, not built. "Unproven" means built or d
 
 Some work needs an answer in a fixed JSON shape. `claude`, `agy` and `codex` have a flag for that. Copilot does not.
 
-**CARR-28. The fallback for a carrier with no schema flag.** It applies to Copilot, and to any carrier whose C4 row is `not_met`. [132/1#5, 132/6.1#2]
+**CARR-28. The fallback for a carrier with no schema flag.** It applies to Copilot, and to any carrier whose C4 row is `not_met`. It is built. [132/1#5, 132/6.1#2, review:g4-f21]
 
 1. The prompt asks for one JSON object that matches the schema and nothing else. [132/6.1#3]
 2. Delphi looks for a candidate by fixed rules: the whole reply if it parses; else the content of exactly one fenced block, marked `json` or bare; else the single top-level `{...}` span when there is exactly one. Two candidates, or none, is "not found". Nothing is guessed. [132/6.1#4]
@@ -150,11 +152,11 @@ Some work needs an answer in a fixed JSON shape. `claude`, `agy` and `codex` hav
 
 ## 6. Tool levels
 
-**CARR-33. A seat may have no tools or only some.** Two levels are defined for a seat on another carrier. No step adds a write tool, a shell, a Builder path or `--allow-all-tools` to these reader levels. A `codex -c` key outside the allow-list needs a probe and a ratified change. [132/6.2#2, 132/9#2]
+**CARR-33. A seat may have no tools or only some.** Two levels are defined for a seat on another carrier: **toolless** and **read-tools**. They share no name with the trust levels (L0 to L5), because one name with two meanings in a safety rule invites mistakes. Stored records may keep the old codes, `L0` for toolless and `L1` for read-tools, until they are changed (the new names are decided, not built). No step adds a write tool, a shell, a Builder path or `--allow-all-tools` to these reader levels. A `codex -c` key outside the allow-list needs a probe and a ratified change. [132/6.2#2, 132/9#2, review:g4-c19]
 
-**CARR-34. L0: no tools.** A Copilot or Codex reader with no transport for Delphi's tools gets no bridge. The prompt then names no Delphi tool, the sentence "Do not call tools" is true, and the receipt's `tools_offered` is empty. Prompt, note and receipt must agree, because a reader was once told about tools it never received. [132/6.2#3, 132/2#13]
+**CARR-34. Toolless: no tools.** A Copilot or Codex reader with no transport for Delphi's tools gets no bridge. The prompt then names no Delphi tool, the sentence "Do not call tools" is true, and the receipt's `tools_offered` is empty. Prompt, note and receipt must agree, because a reader was once told about tools it never received. [132/6.2#3, 132/2#13]
 
-**CARR-35. L1: read-only Delphi tools behind a gate.** L1 is unproven until its C6 row is met on the installed version. For Copilot: [132/6.2#4]
+**CARR-35. Read-tools: read-only Delphi tools behind a gate.** This level is unproven until its C6 row is met on the installed version. For Copilot: [132/6.2#4]
 
 - The bridge's MCP configuration is passed with `--additional-mcp-config`.
 - The tools offered are exactly the reading set for Council seats. `--available-tools` lists only those, by their Copilot names (`<server>-<tool>`), so no native tool (view, grep, glob, shell, write) is offered.
@@ -163,15 +165,15 @@ Some work needs an answer in a fixed JSON shape. `claude`, `agy` and `codex` hav
 - Every call still reaches Delphi's own bridge, which checks the list at call time. A call outside the set is denied there even if the CLI let it through.
 - The receipt's tools come from the stream's own tool list. A Copilot receipt is no longer treated as tool-less by default.
 
-**CARR-36. When an L1 seat is trusted.** Its output stays untrusted until the probe's C6 row is `met` on the installed version. It is then trusted until the seat reads something from outside. This is the rule `agy` follows. [132/6.2#4, 132/9#2]
+**CARR-36. When a read-tools seat is trusted.** Its output stays untrusted until the probe's C6 row is `met` on the installed version. It is then trusted until the seat reads something from outside. This is the rule `agy` follows. [132/6.2#4, 132/9#2]
 
-**CARR-37. Codex L1 may not be possible.** (approved, not built) It would need a `-c mcp_servers.<name>...` override, which Delphi refuses because any other key could widen authority. `codex exec` also has no flag to allow or deny a single tool. Work starts with a probe for a gate that can deny: the `app-server` requests `item/tool/call` and `mcpServer/elicitation/request`. If none exists, the work stops with a recorded "not feasible". [132/6.2#5, 132/7#7]
+**CARR-37. Codex read-tools may not be possible.** (approved, not built) It would need a `-c mcp_servers.<name>...` override, which Delphi refuses because any other key could widen authority. `codex exec` also has no flag to allow or deny a single tool. Work starts with a probe for a gate that can deny: the `app-server` requests `item/tool/call` and `mcpServer/elicitation/request`. If none exists, the work stops with a recorded "not feasible". [132/6.2#5, 132/7#7]
 
 ## 7. Claude (`claude`)
 
 Claude is the fullest carrier: it has a schema flag, a permission channel and a bridge. The findings below were made on version 2.1.312.
 
-**CARR-38. Options in use.** `-p`, `--input-format stream-json`, `--output-format stream-json`, `--verbose`, `--permission-prompt-tool stdio`, `--setting-sources ""`, `--no-session-persistence`, `--resume`, `--fork-session`, `--strict-mcp-config`, `--mcp-config`, `--model`, `--append-system-prompt`, `--tools`, `--effort`, `--max-budget-usd`, `--json-schema`, `--fallback-model`, `--settings`, `--include-partial-messages`, `--agents`, `--add-dir` and `--permission-mode` (`auto`, `manual`). [046/3.1#3]
+**CARR-38. Options in use.** `-p`, `--input-format stream-json`, `--output-format stream-json`, `--verbose`, `--permission-prompt-tool stdio`, `--setting-sources ""`, `--no-session-persistence`, `--resume`, `--fork-session`, `--strict-mcp-config`, `--mcp-config`, `--model`, `--append-system-prompt`, `--tools`, `--effort`, `--max-budget-usd`, `--json-schema`, `--fallback-model`, `--settings`, `--include-partial-messages`, `--agents`, `--add-dir` and `--permission-mode` (`auto`, `manual`). Four more are in use only in special launches: `--safe-mode`, `--permission-prompts none` and `--disable-slash-commands` in a single call (see "The turn loop, context and single-turn calls"), and `--disallowedTools` there and in a launch that holds an operator authorization, which also passes `--disable-slash-commands`. Their use in an ordinary span is still planned or not applicable, as below. [046/3.1#3, review:g4-f22]
 
 **CARR-39. Two hidden options in use.** `--max-turns` and `--permission-prompt-tool` are not in `--help` but are accepted, while a made-up flag fails with `unknown option`. The manifest marks both `hidden:`. Every Delphi span depends on `--permission-prompt-tool`. Whether `--max-turns` still ends a span that uses tools with `error_max_turns` has not been shown. [046/3.1#4, 046/10#5, 046/10#7]
 
@@ -209,7 +211,7 @@ Claude is the fullest carrier: it has a schema flag, a permission channel and a 
 | `bypassPermissions`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions` | always refused: they skip every permission check | [046/3.1#5] |
 | `--bare` | ignores the subscription login | [046/3.1#22] |
 | `--plugin-url` | fetches code from a URL | [046/3.1#20] |
-| `--chrome`, `--ide`, `--desktop` | no span reaches a browser extension; the sources give no separate reason for the others | [046/3.1#21] |
+| `--chrome`, `--ide`, `--desktop` | they reach outside the span: a browser extension, an IDE or the desktop app | [046/3.1#21, review:g4-f26] |
 | `-c`/`--continue`, `--from-pr`, `-r` with no id, `--teleport` | they pick a session by directory or picker, which depends on global state | [046/3.1#24] |
 | `-w`/`--worktree`, `--tmux` | Delphi owns worktrees | [046/3.1#25] |
 | `--bg`/`--background`, `--cloud`, `--environment`, `--remote-control`, `--remote-control-session-name-prefix` | they hand the work to the vendor or leave a session running outside the daemon | [046/3.1#27] |
@@ -285,11 +287,11 @@ Codex runs on a ChatGPT login or a `CODEX_API_KEY`. The findings below were made
 - The schema goes to a file in the span's scratch directory, because Codex takes a path and not text. [047/2.2#4]
 - `--skip-git-repo-check` is used only for spans in Delphi's scratch directory. [047/2.2#12]
 - The prompt goes on stdin (`-`), never in an argument. [047/2.2#20, 051/6.1#14]
-- `-C` stands for the span's working directory. [047/2.2#21]
+- `-C`/`--cd` is not passed: the process is started in the span's working directory instead. [047/2.2#21, review:g4-f22]
 
-**CARR-57. What the stream says.** `exec` emits `thread.started {thread_id}`, `turn.started`, `item.completed` with an `agent_message` (the text is the JSON that fits the schema, when one was given), and `turn.completed` with input, cached input, cache write, output and reasoning token counts. Progress text goes to stderr. `parse_codex_line` reads these. `-o`/`--output-last-message` was planned as a cross-check of the final text. [047/2.2#3, 047/2.2#5, 047/5#9]
+**CARR-57. What the stream says.** `exec` emits `thread.started {thread_id}`, `turn.started`, `item.completed` with an `agent_message` (the text is the JSON that fits the schema, when one was given), and `turn.completed` with input, cached input, cache write, output and reasoning token counts. Progress text goes to stderr. `parse_codex_line` reads these. `-o`/`--output-last-message` does not apply, because the final message arrives as a JSON event. [047/2.2#3, 047/2.2#5, 047/5#9, review:g4-f22]
 
-**CARR-58. `-c` keys come from a short list.** `model_reasoning_effort`, `model_reasoning_summary` and `web_search` are allowed, and Delphi itself sets `features.shell_tool=false`. Anything else is refused, because a config string could widen authority. [047/2.2#15, 047/5.1#4]
+**CARR-58. `-c` keys come from a short list.** `model_reasoning_effort`, `model_reasoning_summary` and `web_search` are allowed, and Delphi itself sets `features.shell_tool=false`. So far only `model_reasoning_effort` and `features.shell_tool=false` are passed. Anything else is refused, because a config string could widen authority. [047/2.2#15, 047/5.1#4, review:g4-f22]
 
 **CARR-59. API-key mode.** `CODEX_API_KEY` goes only into the child's environment. It is redacted, has a spend ceiling and never falls back to the login. `OPENAI_API_KEY` must not be set as well, because the documentation warns about code run from a repository. Either the ChatGPT login or a key may back the seat. [047/2.2#23, 047/4#4]
 
@@ -318,6 +320,7 @@ Codex runs on a ChatGPT login or a `CODEX_API_KEY`. The findings below were made
 | `--worktree` | Delphi owns worktrees | [047/2.2#19] |
 | `exec-server --remote` | refused with the other remote forms (CARR-5) | [047/2.2#22] |
 | `--cyber-access-program` | an experimental access program | [047/5#7] |
+| `--enable`, `--disable` | flip a feature flag, which could turn on something Delphi has not classified | [review:g4-f22, review:g4-f26] |
 
 **CARR-62. Commands.**
 
@@ -331,7 +334,9 @@ Codex runs on a ChatGPT login or a `CODEX_API_KEY`. The findings below were made
 | `login`, `logout`, `update`, `mcp add/login/logout`, `plugin add/remove`, `marketplace add/upgrade/remove`, `features enable/disable` | operator-only | [047/2.3#4, 047/2.3#8, 047/2.3#13] |
 | `review` (`--uncommitted`, `--base`, `--commit`) | planned: a cheap read-only review lane for the reviewer role | [047/2.3#9] |
 | `execpolicy check` | not applicable to spans; a candidate for `delphi lint` of a team's rules | [047/2.3#10] |
-| `sandbox`, `completion`, interactive `resume` and `fork` | not applicable: Delphi has its own sandbox and uses the `exec` forms | [047/2.3#11, 047/2.3#13, 047/2.3#14] |
+| `features list` | read-only: the feature flags and their state | [review:g4-f22] |
+| `sandbox`, `completion` | not applicable: Delphi has its own sandbox | [047/2.3#11, 047/2.3#13] |
+| interactive `resume` and `fork` | refused: they manage the vendor's sessions; the `exec` forms are planned instead (CARR-60) | [047/2.3#14, review:g4-f22] |
 | `agents`, `queue`, `app`, `remote-control`, `cloud`, `apply`, `archive`, `unarchive`, `delete` | refused: vendor cloud or vendor session management | [047/2.3#12] |
 
 **CARR-63. The approval bridge over `app-server`.** The client is `CodexAppServer` in `harness.rs`. [047/5.1#5, 047/5.1#10]
@@ -344,6 +349,8 @@ Codex runs on a ChatGPT login or a `CODEX_API_KEY`. The findings below were made
 6. Only stdio is used. The websocket options and the `daemon` and `proxy` commands are not. [047/5#5]
 
 **CARR-64. Approval policy matters.** In one probe under `sandbox: "read-only"` with `on-request`, the model declined without asking, and only `untrusted` exercised the bridge. In another probe, `on-request` with `read-only` did produce the request. One of three accepted commands left no file, and the cause was never found. A test must therefore check the item's `status` and the file itself, never "an answer was sent". [047/5.1#5, 051/6.5#7]
+
+**CARR-125. A new test comes before any Codex Builder.** Because the two probes of CARR-64 disagree, a new test fixes which approval setting to use and what happens when a request is not answered. Until then an unanswered card means no, as everywhere in Delphi: the charter treats silence as a refusal. (approved, not built) [review:g4-c20]
 
 **CARR-65. What the notifications give.** Item start and completion, message deltas, `thread/tokenUsage/updated` (total and last turn), `account/rateLimits/updated` (percent used and reset time), `turn/completed`, and `thread/status/changed` with `waitingOnApproval`. The Codex meter is therefore live without polling. [047/5.1#7, 051/6.5#7]
 
@@ -373,7 +380,7 @@ copilot --output-format json --model <id> --no-custom-instructions --disable-bui
 - **No `BASH_ENV`.** `--bash-env` is refused, because it would load the operator's script into the span's shell. [051/6.3#2]
 - **No text that begins with `/`.** A span's text must never begin with one: it goes to the model as text. An interactive command such as `/usage` sent this way spent a request and ran a tool. [051/6.3#3, 051/6.1#4]
 
-**CARR-69. The seat has its own home.** `COPILOT_HOME` is always a scratch directory (`<task scratch>/.copilot-home`). `--log-dir` moves only the logs; without a scratch home, prompts and tool output pile up in `~/.copilot/session-state`. The login still works, because it lives in the operating system's keychain. The directory is per task, so retries share it, and it is not deleted afterwards. On a machine with no keychain, where the token sits in `~/.copilot/config.json`, a scratch home is signed out. That case is not probed; a planned doctor check reports it. [051/2.2#30, 051/2.2#17, 051/6.4#9, 051/7#3, 051/7#10]
+**CARR-69. The seat has its own home.** `COPILOT_HOME` is always a scratch directory (`<task scratch>/.copilot-home`). `--log-dir` moves only the logs; without a scratch home, prompts and tool output pile up in `~/.copilot/session-state`. The login still works, because it lives in the operating system's keychain. The directory is per task, so retries share it. Delphi deletes it once the task and all its retries have ended and the log has what it needs; if Delphi crashed, it removes leftovers at the next start (decided, not built). The reason is that private prompts and tool output must not pile up in a second place; the cost is that no raw files remain for debugging an old task. [review:g4-d27] On a machine with no keychain, where the token sits in `~/.copilot/config.json`, a scratch home is signed out. That case is not probed; a planned doctor check reports it. [051/2.2#30, 051/2.2#17, 051/6.4#9, 051/7#3, 051/7#10]
 
 **CARR-70. No trust by environment.** Delphi never sets `COPILOT_ALLOW_ALL`. That variable also trusts the working directory and loads its skills, plugins, MCP servers and hooks, including hooks that run shell commands. `COPILOT_*`, `GH_TOKEN` and `GITHUB_TOKEN` are removed from the child's environment, because an inherited token takes precedence over the stored login and would silently switch the seat to another account. `CODEX_API_KEY` does not reach the child either. [051/1#5, 051/2.2#5, 051/7#3]
 
@@ -405,21 +412,21 @@ copilot --output-format json --model <id> --no-custom-instructions --disable-bui
 
 **CARR-76. Headless Copilot already fails closed.** With no allow flags, a headless run reads inside its working directory and denies other reads and writes with a clean error. It does not hang. So `--allow-all-tools` is not needed and is refused. The known hole is the temporary directory (CARR-80). [051/2.2#9, 051/6.4#6]
 
-**CARR-77. Allow and deny rules.** `--deny-tool` beats any allow. `--allow-tool` is used for the L1 reading set, and otherwise only for a ratified Builder in its worktree. It can name one exact path, `'write(<path>)'`, as a pre-approved floor. MCP tools are offered as `<server>-<tool>`, and `--available-tools` must use that name: a wrong name gives a seat with no tools and no error. [051/2.2#8, 051/6.4#6, 051/6.5#5, 051/6.5#8]
+**CARR-77. Allow and deny rules.** `--deny-tool` beats any allow. `--allow-tool` is used for the reading set of a read-tools seat, and otherwise only for a ratified Builder in its worktree. It can name one exact path, `'write(<path>)'`, as a pre-approved floor. MCP tools are offered as `<server>-<tool>`, and `--available-tools` must use that name: a wrong name gives a seat with no tools and no error. [051/2.2#8, 051/6.4#6, 051/6.5#5, 051/6.5#8]
 
 ### 10.4 Seats over the Agent Client Protocol
 
 `copilot --acp` speaks the Agent Client Protocol (ACP), a documented open protocol, on stdio. It can ask Delphi before a write, so it is the transport for a Copilot Builder. [051/6.4#10, 051/2.2#26]
 
-**CARR-78. Delphi answers each request.** A write arrives as `session/request_permission`. Delphi answers from its own approval card with `allow_once` or a reject. It never offers or sends `allow_always`, which presumably widens later calls in the session. A rejected request ends the agent's turn. A Copilot seat may be a Builder only once this bridge is proven. [051/4#3, 051/6.4#10, 051/6.5#3, 051/6.5#4, 051/6.5#8, 132/17.1#7]
+**CARR-78. Delphi answers each request.** A write arrives as `session/request_permission`. Delphi answers from its own approval card with `allow_once` or a reject. It never offers or sends `allow_always`, which presumably widens later calls in the session. A rejected request ends the agent's turn. A Copilot seat may be a Builder whenever this approval link is on. Unlike `agy`, it needs no recorded test pass for the installed version. This saves a step and gives less proof. [051/4#3, 051/6.4#10, 051/6.5#3, 051/6.5#4, 051/6.5#8, 132/17.1#7, review:g4-d02]
 
 **CARR-79. An explicit tool list on every ACP launch.** `--available-tools` names exactly the tools the role is meant to have: Delphi's bridge tools and, for a Builder, the native edit and create tools that reach Delphi's gate as permission requests. `bash` is never offered. Copilot runs commands it classes as read-only without asking, so a Builder runs commands through Delphi's own sandboxed `run_command`. `sql`, `web_fetch` and the agent and workflow tools are never offered either. Without the list, an ACP seat is offered every native tool. [132/17.1#3, 132/17.1#5, 132/17.2#2]
 
-**CARR-80. No unasked reads outside the seat's places.** A `view` in the system temporary directory ran without any permission request, even with `--disallow-temp-dir`. So each ACP launch passes `--deny-tool` rules for reads of `$TMPDIR`, `/tmp`, `/private/var/folders` and `/private/tmp`, except the seat's own scratch. Delphi's gate also refuses every `kind:"read"` request for a path outside the seat's worktree. If a live check shows that the deny rules do not close the hole, the seat's working directory and scratch move outside the system temporary directory, and `delphi doctor` states what remains exposed. [132/17.1#6, 132/17.2#3]
+**CARR-80. No unasked reads outside the seat's places.** A `view` in the system temporary directory ran without any permission request, even with `--disallow-temp-dir`. That switch is still passed, but it is not counted as protection, because it failed this live test. The deny rules do the blocking: each ACP launch passes `--deny-tool` rules for reads of `$TMPDIR`, `/tmp`, `/private/var/folders` and `/private/tmp`, except the seat's own scratch. Delphi's gate also refuses every `kind:"read"` request for a path outside the seat's worktree. The live re-test of 2026-11-21 passed: the deny rules stop reads in the temporary directory. So the fallback, moving the seat's working directory and scratch outside the system temporary directory with `delphi doctor` stating what remains exposed, was not needed. [132/17.1#6, 132/17.2#3, review:g4-c21, review:g4-f23]
 
 **CARR-81. The operator's own Copilot configuration stays out.** The seat's configuration home is inside its scratch, so user-level MCP servers, custom instructions and trusted folders do not load. `--disable-builtin-mcps` alone did not stop the operator's own MCP servers from loading. Delphi's bridge is passed with `--additional-mcp-config` where the role needs it, because servers passed in ACP's `session/new` did not load. [132/17.1#4, 132/17.2#4, 051/6.5#6]
 
-**CARR-82. The watchdog sees reads.** Every `tool_call` of `kind:"read"` is checked against the seat's places. A read outside them that no permission request preceded stops the seat and is logged. [132/17.2#5]
+**CARR-82. The watchdog detects reads after the fact.** Every `tool_call` of `kind:"read"` is checked against the seat's places. A read outside them that no permission request preceded stops the seat and is logged. The watchdog sees a read only once it has happened, so it is detection and not prevention; the deny rules of CARR-80 do the blocking. [132/17.2#5, review:g4-c21]
 
 **CARR-83. The recorded version is the server's.** On ACP, Delphi records `agentInfo.version`, not `--version` alone, because the two were seen to differ. `delphi doctor` shows a mismatch. [132/17.1#2, 132/17.2#6]
 
@@ -438,16 +445,17 @@ copilot --output-format json --model <id> --no-custom-instructions --disable-bui
 | `--connect`, `--host-environment`, `--host-compute-id`, `--host-ahp`, `app` | the vendor's cloud or a remote session is not a seat | [051/2.2#25] |
 | `COPILOT_PROVIDER_*` (bring your own key) | bypasses the account and the ledger; Delphi has its own `openai` and `local` families for endpoints | [051/2.2#28] |
 | `--continue`, bare `--resume`, resume by name | depend on the directory or the operator | [051/2.2#18] |
-| `--extension-sdk-path`, `--dynamic-retrieval` | the sources give no reason | [051/2.2#27, 051/6.3#2] |
+| `--extension-sdk-path`, `--dynamic-retrieval`, `--experimental` | they load other code or keep a choice in the operator's own settings | [051/2.2#27, 051/6.3#2, review:g4-f26] |
+| `--enable-mcp-server`, `--mcp-github-auth`, `--allow-all-mcp-server-instructions` and the options that add GitHub MCP tools | they widen what reaches GitHub's cloud or the system prompt | [051/2.2#14, review:g4-f26] |
 
-`--experimental` and `--prefer-version` are refused or do not apply, and so do the options for the operator's MCP servers, plugins and GitHub MCP tools. [051/2.2#14, 051/2.2#27]
+`--disable-mcp-server` does not apply, because the built-in servers are disabled as a whole. `--prefer-version` is refused or does not apply. `--plugin-dir` is planned as a way to load bundle skills and needs a probe first; hooks and `bin` would never be included. [051/2.2#14, 051/2.2#27, review:g4-f22]
 
 **CARR-86. Planned options.**
 
 | Option | Use | Source |
 | --- | --- | --- |
 | `--context long_context` | off by default, because it may cost more | [051/2.2#6] |
-| `--deny-url` | always passed | [051/2.2#11] |
+| `--deny-url` | always passed once a seat has a URL tool; none has one today | [051/2.2#11, review:g4-f22] |
 | `--add-dir`, `--allow-url` | only from a ratified block | [051/2.2#11] |
 | `--secret-env-vars` | names of any variable Delphi puts in the child's environment | [051/2.2#16] |
 | `--session-id <uuid>`, `--resume <id>` | Delphi chooses the id and resumes by id only | [051/2.2#18] |
@@ -457,7 +465,7 @@ copilot --output-format json --model <id> --no-custom-instructions --disable-bui
 
 `--trust-folder` was not needed in any probe. Display options do not apply. Options that a launch does not pass are recorded as planned or not applicable, not as `used`. [051/2.2#4, 051/2.2#24, 051/7#8]
 
-**CARR-87. Commands.** `version` is read. `help`, `completion`, `instruction`, `lsp` and `sandbox` are read-only or do not apply. `login` is the operator's. The forms of `config`, `sessions`, `plugin`, `mcp`, `skill`, `init`, `workflow` and `update` that write are the operator's, and their `list` forms are read-only. There is no `login status`: Delphi does not spend a call to check, because a minimal call is not free. [051/2.3#3, 051/2.3#4, 051/2.3#5]
+**CARR-87. Commands.** `version` is read. `help`, `completion` and `sandbox` do not apply. Of `instruction` and `lsp`, only the `list` form is run. `login`, `init`, `update`, `config` and `sessions` are operator-only. So are the forms of `plugin`, `mcp` and `skill` that write; their `list` forms are read-only. `workflow` is refused, because it is the CLI's own orchestration. There is no `login status`: Delphi does not spend a call to check, because a minimal call is not free. [051/2.3#3, 051/2.3#4, 051/2.3#5, review:g4-f22]
 
 **CARR-88. Copilot in `delphi capabilities` and `delphi doctor`.** `delphi capabilities` shows the version, whether a login exists (from the config file's name only, never a token), and its MCP servers if they can be listed without a model call. The catalog appears there only if reading it is free. `delphi doctor` shows, per Copilot endpoint, the family, the models found or missing, the cost class, and the quota line when it is opted in. The Copilot meter and the Codex rate-limit reading in `capabilities` are planned. [132/6.3#2, 132/10#21]
 
@@ -465,7 +473,7 @@ copilot --output-format json --model <id> --no-custom-instructions --disable-bui
 
 **CARR-89. One endpoint per family.** Each Copilot endpoint names only one vendor's models. An endpoint that mixes vendors fails the config check, with a sentence naming the model and the family. Planning reads the endpoint's family, so a mixed one would mislead it. [132/1#4, 132/5.1#2, 132/11#7]
 
-**CARR-90. Setup offers one endpoint per family.** `delphi setup` asks once, then offers an endpoint for each family whose models the account's catalog lists, with that vendor's models. Its question says "read-only seats (no Builder)". It writes config only on the operator's answers and never changes an existing endpoint. [132/6.5#2]
+**CARR-90. Setup offers one endpoint per family.** `delphi setup` asks once, then offers an endpoint for each family whose models the account's catalog lists, with that vendor's models. Its question says that a Copilot seat can read and, with its approval link on, also build (the corrected words are decided, not built). It writes config only on the operator's answers and never changes an existing endpoint. [132/6.5#2, review:g4-d02]
 
 **CARR-91. The catalog is read, not remembered.** There is no catalog command, and an unknown `--model` only fails with an error. `--acp`'s `session/new`, with no prompt, returns the account's models, each with a multiplier. Delphi reads it at most once per daemon start and CLI version, and caches it with a time limit in `local/`, never in config. If `session/new` turns out to cost a premium request, only `delphi doctor` and the probe read it, never a span. A configured model missing from the catalog makes that tier unusable. `doctor` and the plan say so, and the model is never silently swapped. [051/6.1#13, 051/6.4#7, 132/5.2#3, 132/5.2#4, 132/9#5]
 
@@ -473,7 +481,7 @@ copilot --output-format json --model <id> --no-custom-instructions --disable-bui
 
 **CARR-93. Two units, one ledger.** The event log is the ledger: each span's `harness.cost` carries `premium_requests` and `nano_aiu`, and there is no other store. Nano-AIU is the ledger's unit, because the account bills by it. Premium requests are shown because the operator's plan screen shows them. [051/2.4#3, 051/6.4#8, 051/8#2, 132/6.4#4]
 
-- Fractions are exact: 0.33 in, 0.33 out. [132/6.4#2]
+- Fractions of a request are kept as whole thousandths, so they are exact: 0.33 in, 0.33 out. [132/6.4#2, review:g4-f25]
 - Both the checkpoint's total and the final `result.usage.premiumRequests` are read. If they differ, the final one is kept and the difference is noted in the error log. [132/6.4#3]
 - Council and Panel plans show premium requests beside tokens. The standing consent stays in tokens. [132/6.4#4]
 
@@ -522,11 +530,11 @@ These are API paths, not CLIs. Two dialects exist: chat completions, which gatew
 
 **CARR-104. The switch.** `[seats] spread = "all" | "two"`. The default is `"all"`; `"two"` keeps two-family Councils. It lives in a ratified block, so only the operator changes it. [132/5.4#4, 132/9#5]
 
-**CARR-105. Two endpoints for one family.** Prefer the endpoint whose input budget holds the prompt with no cut. On a tie, prefer the one with the higher measured ceiling, then config order. The receipt records which was used. Gemini through Copilot is only a candidate second path: it is not preferred over `agy` until both have been measured on the same sizes. [132/5.4#5, 132/5.5#2]
+**CARR-105. Two endpoints for one family.** Delphi takes the endpoint whose input budget holds the prompt with no cut. On a tie it takes the one with the higher tested ceiling, then the order in the operator's settings. The receipt records which was used. No carrier is a fixed favourite, for Gemini or any other family, because the settings order already lets the operator express one. [132/5.4#5, 132/5.5#2, review:g4-c18]
 
 **CARR-106. Panels follow the same rule.** N foreign seats go to N different usable families when that many exist. [132/5.4#6]
 
-**CARR-107. A vendor outside the family table is `unknown`.** Its models never count toward diversity. Seating such a vendor as its own family needs an entry in the table and the operator's decision. [132/1.1#6, 132/2#11, 132/8#7, 132/14#6]
+**CARR-107. A vendor outside the family table is `unknown`.** Its models never count toward diversity. Seating such a vendor as its own family needs an entry in the table and the operator's decision. Kimi and Microsoft's MAI models have entries, so each counts as a family of its own. [132/1.1#6, 132/2#11, 132/8#7, 132/14#6, review:g4-c17]
 
 **CARR-108. Copilot has no fixed place in the failover order.** Operators have different plans and can change them, so no provider is ranked last by design. A seat's place comes from headroom, reset time and what the meter reports. [051/4#5, 051/1#3]
 
@@ -555,7 +563,7 @@ How quota is used in routing and shown across Delphi is in "Quota meters and ses
 
 **CARR-115. A pool that bills past its end is not exhausted.** Whether to go on into overage is the operator's call. [051/8#3]
 
-**CARR-116. A ceiling on a Copilot seat's share.** (approved, not built) Delphi refuses a span whose model's cost would take the ledger past a ceiling. The ceiling is a share of the headroom the vendor's meter reports, 20% of the current window by default, or a count where the vendor reports counts. [051/2.4#4, 051/4#4, 051/8#5]
+**CARR-116. Copilot's share is shown, and limited only in unattended runs.** (decided, not built) Delphi does not block Copilot work the operator starts. It shows the share of the allowance the work is expected to use. An unattended run stops at 20% of the current window unless the operator sets another share. The share is taken from the headroom the vendor's meter reports, or from a count where the vendor reports counts. The reason: unattended use stays limited, and the caps on seats from other model families are unchanged. [051/2.4#4, 051/4#4, 051/8#5, review:g4-d16]
 
 ## 14. Noticing that a CLI has changed
 
@@ -596,7 +604,6 @@ The CLIs ship weekly, so any list of flags goes stale within a month. Delphi det
 | JSON fallback for `agy` | off, unless its native results are seen missing | [132/14#5] |
 | A cap on premium requests | none; show them | [132/14#7] |
 | How to learn the Codex model | `app-server` readers, if `exec` reports none | [132/14#8] |
-| Which Gemini carrier on a tie | `agy` first | [132/14#10] |
 | A `delphi review --ultra` wrapper | no; the operator types `claude ultrareview` | [046/3.2#17, 046/9#6] |
 | Build embeddings and batch | defer until there is a measured need | [046/9#7] |
 
@@ -625,8 +632,8 @@ The CLIs ship weekly, so any list of flags goes stale within a month. Delphi det
 | --- | --- | --- |
 | The coverage tests pass in all four directions, and `delphi docs coverage` regenerates without drift | CARR-1, CARR-117, CARR-118 | [046/6#4, 046/10#2] |
 | A fake CLI with a newer `--help` and `--version` gives the drift line and the "unprobed version" line | CARR-14, CARR-120 | [132/11#19] |
-| A record for another CLI version is ignored; the seat uses the default budget and L0 | CARR-14, CARR-20 | [132/11#13] |
-| With fake CLIs, the version is read for every carrier, the cost line comes before any call, nothing runs without the yes, and the record holds no prompt or reply text | CARR-9, CARR-10, CARR-20, CARR-21, CARR-24 | [132/11#12] |
+| A record for another CLI version is ignored; the seat uses the default budget and the toolless level | CARR-14, CARR-20 | [132/11#13] |
+| With fake CLIs, the version is read for every carrier, the cost line comes before any call, a probe the operator typed runs with no second question, one an agent starts refuses or asks (decided, not built), and the record holds no prompt or reply text | CARR-9, CARR-10, CARR-20, CARR-21, CARR-24 | [132/11#12, review:g4-d07] |
 | A fake that echoes the prompt in `user.message` and replies wrongly is `not_met` on C3 | CARR-23 | [132/11#12] |
 | The harness-endpoint error text lists `copilot`; setup with a fake catalog offers one endpoint per family and never a mixed one; the manifest header names the installed version | CARR-13, CARR-90, CARR-117 | [132/11#2] |
 | `delphi capabilities` lists `copilot` with version and login presence, and no token | CARR-88 | [132/11#3] |
@@ -637,14 +644,20 @@ The CLIs ship weekly, so any list of flags goes stale within a month. Delphi det
 | A fake `session/new` is cached with its version; a missing model makes its tier unusable with a doctor line; 14x shows `premium` in the plan | CARR-91, CARR-92 | [132/11#6] |
 | A Copilot endpoint with `family = "gemini"` and a `claude-*` model fails the config check with a sentence naming both | CARR-89 | [132/11#7] |
 | With three usable families and all roles mapped to `claude`, the plan seats three families, red-team moved first, critics off the author's family; with `spread = "two"` it seats as before | CARR-103, CARR-104 | [132/11#8] |
-| A prompt over `agy`'s budget and under Copilot's runs on `copilot-gemini`, and the receipt says so; under both budgets, config order decides | CARR-105 | [132/11#9] |
+| A prompt over `agy`'s budget and under Copilot's runs on `copilot-gemini`, and the receipt says so; under both budgets, the higher tested ceiling decides, then config order | CARR-105 | [132/11#9, review:g4-c18] |
 | Extractor: bare JSON, one `json` fence, one bare fence, and prose around one object are accepted; two fences, two objects, none, and invalid JSON are not. A valid answer sets `structured` as a native one does | CARR-17, CARR-28 | [132/9#3, 132/11#10] |
 | One retry with the fixed message and no reply text; a second failure is `AnswerNotFound`; a seat that used its retry on an empty finish gets no other | CARR-28, CARR-29 | [132/11#11] |
-| A Copilot L1 launch passes the bridge config, only the reading set, the denies and the matching allows; a fake that calls `delphi-write_file` is denied at the bridge; receipt tools come from the stream | CARR-33, CARR-35 | [132/11#14] |
-| Without a `met` C6 row the L1 seat is untrusted; with it, trusted until it reads outside | CARR-36 | [132/11#15] |
+| A Copilot read-tools launch passes the bridge config, only the reading set, the denies and the matching allows; a fake that calls `delphi-write_file` is denied at the bridge; receipt tools come from the stream | CARR-33, CARR-35 | [132/11#14] |
+| Without a `met` C6 row the read-tools seat is untrusted; with it, trusted until it reads outside | CARR-36 | [132/11#15] |
 | The ACP launch has a tool list without `bash` and the deny rules; the config home is the scratch; a scripted unasked read outside the seat's places stops the seat | CARR-79, CARR-80, CARR-81, CARR-82 | [132/17.3#2] |
-| Live, at most 3 premium requests: a `view` in the temporary directory and one under `$HOME`, both outside the working directory; `bash` and the operator's `delphi-*` tools not offered. The result is recorded; if the temporary read still happens unasked, the fallback of CARR-80 applies | CARR-79, CARR-80, CARR-81 | [132/17.3#3] |
+| Live, at most 3 premium requests: a `view` in the temporary directory and one under `$HOME`, both outside the working directory; `bash` and the operator's `delphi-*` tools not offered. The result is recorded. Passed on 2026-11-21: the deny rules stopped the temporary read | CARR-79, CARR-80, CARR-81 | [132/17.3#3, review:g4-f23] |
 | The captured Codex text gives exhaustion with a reset at Nov 27, 2026 02:49 local and emits `model.exhausted`; a text without a date still classifies | CARR-113 | [132/11#17] |
 | A Codex receipt carries a served model and family `openai` when a source exists; otherwise the plan says "family not counted" | CARR-66 | [132/11#18] |
 | The Codex app-server test checks the item's `status` and the file, not that an answer was sent | CARR-63, CARR-64 | [051/6.5#7] |
 | Live proofs, run by the operator: a Copilot seat on each of two families in one Council, one Panel seat, one red-team pass, one `ask_family`; the same for Codex later. Each records served model, family, who was heard and cost. The check is that it ran and was recorded, not that the result was good | CARR-8, CARR-9 | [132/10#14, 132/11#16] |
+| A Copilot seat with its approval link on takes building work with no test record for the installed version; with the link off it does not | CARR-78 | [review:g4-d02] |
+| After a fake CLI update the small test runs once at the next use or when idle and its tokens are reported; until it passes, the default budget and the toolless level apply; a failure says what to do (decided, not built) | CARR-14 | [review:g4-d26] |
+| A probe record older than 14 days is not used | CARR-24 | [review:g4-f24] |
+| The Copilot home exists during a retry, is gone after the last one, and a leftover from a crash is removed at the next start (decided, not built) | CARR-69 | [review:g4-d27] |
+| Copilot work the operator starts over 20% of the window shows its share and runs; an unattended run stops there, or at the share the operator set (decided, not built) | CARR-116 | [review:g4-d16] |
+| A Kimi model and an MAI model each resolve to a family of their own | CARR-107 | [review:g4-c17] |

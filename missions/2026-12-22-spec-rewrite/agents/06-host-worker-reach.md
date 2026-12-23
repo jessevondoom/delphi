@@ -30,12 +30,12 @@ Terms used throughout:
 | read-only role | A role whose worker holds no tool that changes files. |
 | denylist worker | A worker file with no `tools:` line and a `disallowedTools:` line. It inherits every host tool except those named. |
 | governed path | A path under `specs/**` or `missions/**/specs/**`. |
-| generic write tool | Any operation Delphi dispatches that can change a file at a governed path, directly or indirectly, except `propose_spec`. |
+| generic write tool | Any operation Delphi dispatches that can change a file at a governed path, directly or indirectly. |
 | ledger | `approvals/ledger.jsonl`, the committed list of approvals. |
 | legacy pin | One record of the hash of every spec that was already approved when the ledger is built. |
 | approval view | One coherent state of the daemon's approval store, named by an id. |
 | trust root | The approval store, `approvals/**`, the legacy pin and the ratified ref. |
-| binding | A signed daemon record that ties the architect's text to one path, base and task. |
+| scribe | The session that commits text another role wrote. |
 | 6a | The name for a launch whose sandbox denies every governed and trust-root path, with the network off. |
 
 Generating the worker files is in "Role packs, worker files and session hooks". Card tiers and answers are in "Approval tiers, cards and answers".
@@ -44,7 +44,7 @@ Generating the worker files is in "Role packs, worker files and session hooks". 
 
 **REACH-1. Rules are general.** A rule names a capability or an event, never a machine, path, session or pull request. A host-specific fact lives in a fixture or a mapping row, with the host version it was observed on. [157/1.2#2]
 
-**REACH-2. Parity with the host.** Delphi is never stricter than the host for the same actor. A read the host session can make is not denied to its workers, and no boundary is drawn where the host reads freely. Writes, shells and sends stay as each role's policy says. REACH-39 is the one declared exception. The reason: a limit below what the host already allows protects nothing against that worker, costs capability and upkeep, and is one the operator's own tools route around. [157/1.2#3, 157/1.1#4, 157/7#10, 157/1.3#3, 157/4#37]
+**REACH-2. Parity with the host.** Delphi is never stricter than the host for the same actor. A read the host session can make is not denied to its workers, and no boundary is drawn where the host reads freely. Writes, shells and sends stay as each role's policy says. The one declared exception is a send to another model family when the host's read limits are unknown (REACH-39) [review:g2-d21]. The reason: a limit below what the host already allows protects nothing against that worker, costs capability and upkeep, and is one the operator's own tools route around. [157/1.2#3, 157/1.1#4, 157/7#10, 157/1.3#3, 157/4#37]
 
 **REACH-3. Trust moves one way.** No content of a turn, file, trailer or label raises trust, creates provenance or counts as the operator's words. [157/1.2#4]
 
@@ -61,7 +61,7 @@ Generating the worker files is in "Role packs, worker files and session hooks". 
 | Work | Owner | Notes |
 | :-- | :-- | :-- |
 | Spec text: normative rules, acceptance criteria, slices, amendments | `architect` | Authors the text. Never commits it. [107/12.1#3] |
-| Committing the architect's spec text verbatim (the bound commit), spec compile, lint, the pull request | `builder` | See "The bound commit", which is not active yet. [107/12.1#4] |
+| Committing the architect's spec text unchanged, spec compile, lint, the pull request | The host session itself | See "Committing spec text". [107/12.1#4, review:g2-d18] |
 | Prose for human readers with no other owner: library and knowledge-base pages, docs, summaries, handoff notes, release notes, creative writing | `writer` | See "The writer's reach". [107/12.1#5] |
 | Red-team reads and findings | `red-team` | [107/12.1#6] |
 | Audits and evidence | `investigator` | [107/12.1#7] |
@@ -70,9 +70,9 @@ Generating the worker files is in "Role packs, worker files and session hooks". 
 
 **REACH-8. Prose that has an owner stays with it.** Specs go to `architect`, findings to `red-team` and `investigator`, and research reports to `scout`. Anything a role's own manifest already assigns stays there. [107/12.1#11, 107/12.1#12, 107/12.1#13, 107/12.1#14, 107/12.1#15]
 
-**REACH-9. The orchestrator dispatches.** For any task that fits a row of REACH-7 it dispatches that role and does not do the work. [107/12.4#2]
+**REACH-9. The orchestrator dispatches.** For any task that fits a row of REACH-7 with a role as its owner, it dispatches that role and does not do the work. A small edit that the operator tells it to make itself is covered in "The orchestrator: routing, briefing and delegation". [107/12.4#2, review:g2-d18, review:g2-d11]
 
-**REACH-10. What the orchestrator may write.** Mission notes, handoff records and the approval lines it is allowed to record. Its write paths are unchanged, so this narrows its behaviour by rule, not by path. Prose for a human reader goes to `writer`: a summary, a note to the operator longer than a status line, or release text. [107/12.4#3, 107/12.9#2]
+**REACH-10. What the orchestrator may write.** Mission notes, handoff records and the approval lines it is allowed to record. As the host session it also commits the architect's text unchanged (REACH-146). Its write paths are unchanged, so this narrows its behaviour by rule, not by path. Prose for a human reader goes to `writer`: a summary, a note to the operator longer than a status line, or release text. [107/12.4#3, 107/12.9#2]
 
 **REACH-11. A role before a generic subagent.** (prompt-only) A generic host subagent (Copilot `general-purpose`, Claude Code `general-purpose` or `Explore`, or any other) is used only when no row and no role's purpose fits. The orchestrator then says so in its reply, in one line: `No Delphi role fits this; using a generic subagent.` Delphi cannot stop a host from starting a generic subagent, so the rule is in the manifest, the routing text and `route`'s output, and is not enforced. [107/12.4#4, 107/12.4#6]
 
@@ -80,21 +80,13 @@ Generating the worker files is in "Role packs, worker files and session hooks". 
 
 ## What the roles and the host are told
 
-**REACH-13. The orchestrator's manifest** carries these two bullets in its section 2, item 11: [107/12.6#2, 107/12.6#3]
+**REACH-13. The orchestrator's manifest** carries these two bullets in its section 2, item 11. The words on who commits are (decided, not built): today's text sends the commit to `builder`, which must refuse it. The exception for a small edit that the operator tells it to make itself is worded in "The orchestrator: routing, briefing and delegation". [107/12.6#2, 107/12.6#3, review:g2-d18, review:g2-d11]
 
-> **You do not build or write** (107 §10.2, §12): no edits to code, specs, skills, manifests or docs except your mission notes, handoff records and the 135 §20.3 approval lines. Spec text goes to `architect`, committing it to `builder`, human-audience prose to `writer`, findings to `red-team` and `investigator`, outbound drafts to `messenger`; diagnose only for the brief, then dispatch.
+> **You do not build or write** (107 §10.2, §12): no edits to code, specs, skills, manifests or docs except your mission notes, handoff records and the 135 §20.3 approval lines. Spec text goes to `architect` (this session commits it unchanged), human-audience prose to `writer`, findings to `red-team` and `investigator`, outbound drafts to `messenger`; diagnose only for the brief, then dispatch.
 
 > **Roles before generic subagents:** on a host, start the role's worker (`delphi:<role>`); use a generic host subagent only when no role fits, and say so in one line (107 §12.4).
 
-**REACH-14. The builder's manifest** carries the bound commit as section 2, item 6, with these duties: [107/12.6#4, 107/12.6#5]
-
-- Prepare the worktree with the architect's bound text and ask the daemon to commit it with `spec_commit`. If there is no authenticated binding, or no `unspent` authorization that covers it, stop and say which is missing. [107/12.6#6]
-- Check the path, base commit, blob and hash first. [107/12.6#9]
-- Never create the commit yourself and never fix the body. Send any correction back to `architect`. [107/12.6#7]
-- Refuse any approval state, as listed by the real readers (REACH-88). Never set approval fields. Never merge. [107/12.6#8, 107/12.6#10, 107/12.6#11]
-- Its rule on specs reads: "never author, reword or approve `specs/**`; the bound commit (§2 item 6) is the exception." [107/12.6#12]
-
-The `spec-commit` line sits in the prose of section 1, not in the `role:` front-matter line, so that `ROLE_LINES` and the generated worker files do not change. [107/12.6#13]
+**REACH-14. The builder's manifest** gives the builder no duty on spec text. Its rule on specs reads: "never author, reword or approve `specs/**`." It never sets approval fields and never merges. The special commit duty, its `spec-commit` skill and its line in section 1 are removed (decided, not built). [107/12.6#10, 107/12.6#11, 107/12.6#12, review:g2-d18]
 
 **REACH-15. The writer's manifest** has `"@worktree/changelog.d/**"` in `write:`. Section 1 gains "Also writes library and KB page proposals, summaries, handoff notes, release notes and creative writing when no other role owns them." Section 2, item 6, says that library and knowledge-base pages are a proposal through `propose_kb_page`, never a hand-written file in the library. [107/12.6#14, 107/12.6#15, 107/12.6#16, 107/12.6#17]
 
@@ -124,7 +116,6 @@ It is done when "a draft file exists and nothing was sent." The `> Not available
 | `writer` | `clarity-synthesis` | "Write a summary, handoff note or brief for a human reader: the answer, the reasons, the decisions needed." [107/12.6#27, 107/12.6#28] |
 | `writer` | `encyclopedia-synthesis` | "Write a library or KB page from records: lead, citations, caveats. Proposed through `propose_kb_page`, never written into the library by hand." [107/12.6#29] |
 | `writer` | `narrative-briefing` | "Write release notes, announcements, plans and creative pieces: specific, honest, no filler." [107/12.6#30] |
-| `builder` | `spec-commit`, in `authorized_skills` | "Ask the daemon to commit the architect's bound spec text unchanged. Verify path, base, hash and the operator's authorization first. Send any body correction back to the architect. Open a draft pull request." Its body is the bound commit. [107/12.6#32, 107/12.6#33, 107/12.6#34] |
 | `investigator` | `failure-mode-audit`, in `authorized_skills` | "Audit a script or code path (installer, updater, migration) for failure modes: partial state, exit codes, races, recovery. Report file:line evidence and the state each failure leaves." Its text names no diff or pull request, so that a diff read keeps routing to `red-team`. [107/12.6#35, 107/12.6#36, 107/12.6#37] |
 | `validator` | `fact-validation` | The description begins "Fact-check the claims in a note or page before it enters the library." [107/12.6#38] |
 
@@ -152,6 +143,35 @@ The fourth sentence names no host and no worker; the worker's name stays with RE
 
 **REACH-24. Delphi's own tools stay limited.** Each denylist worker also denies every Delphi tool that is not on `worker_tools(role)`, so inheriting the host's tools does not widen its Delphi reach. [126/14#15]
 
+**REACH-147. The base tool lists.** These are the lists in code today. [review:g2-f21]
+
+| Worker on Claude Code | Host tools |
+| :-- | :-- |
+| `orchestrator`, `administrator` | Only `Read`, `Grep`, `Glob` |
+| `architect`, `red-team`, `strategist`, `validator`, `advocate` | All of the session's, less `Edit`, `Write`, `Bash`, `NotebookEdit`, `Agent` |
+| `scout` | All, less `Edit`, `Bash`, `NotebookEdit`, `Agent`. `Write` stays, for its research notes |
+| `assistant` | All, less `Edit`, `Write`, `Bash`, `NotebookEdit`, `Agent`, `WebSearch`, `WebFetch` |
+| `builder`, `investigator` | All of the session's |
+| `writer` | No worker file today (REACH-36) |
+| `messenger` | No worker; it runs inside Delphi only |
+
+| Worker | Delphi tools on its `worker_tools` list |
+| :-- | :-- |
+| Every worker | `get_agent`, `get_skill`, `list_roles`, `list_skills`, `specs_status`, `specs_show`, `specs_list`, `search_project`, `search_memory`, `query_memory`, `kb_retrieve`, `search_kb`, `record_finding` |
+| `scout`, `investigator` also | `request_research`, `research_status`, `research_result`, `record_research`, `capture_source`, `propose_kb_entry`, `propose_note`, `record_session_summary` |
+| `red-team` also | `request_research`, `research_status`, `research_result`, `propose_kb_entry`, `record_session_summary` |
+| `strategist` also | `request_research`, `research_status`, `research_result` |
+| `orchestrator` also | `route`, `session_brief` |
+| `writer` also | `propose_kb_page`, `handoff_put` |
+
+The `builder` and `investigator` files hold no tool list on any host, so those workers inherit every Delphi tool. On the other hosts a read-only worker gets this:
+
+| Host | A read-only worker's tools |
+| :-- | :-- |
+| Copilot | `read`, `search` and the role's Delphi tools; for `scout` also the host's own search and fetch tools |
+| Antigravity | `read_file`, and for `scout` also `search_web`; command execution off; every MCP tool inherited |
+| Codex | The file names no tools. Its text tells the worker to use `exec_command` only to read |
+
 **REACH-25. The reach sentence.** Every denylist worker's text says: read with every tool your host gives you, connectors included; write through none of them; put no private text into a web query or URL. (prompt-only) [126/14#15]
 
 **REACH-26. Accepted exposure.**
@@ -161,7 +181,7 @@ The fourth sentence names no host and no worker; the worker's name stays with RE
 
 **REACH-27. The orchestrator's worker** can call `route` and `session_brief`, both read-only, on Claude Code and on Copilot. It does not get `Agent`. Hosts ignore the type list in a subagent definition, so it could start any subagent, including one with edit and shell tools, which would undo the read-only design. The session that adopted the orchestrator starts workers on its `route` answer. Revisit this when a host can restrict the types. [126/14#11, 126/14#12, 126/14#15, 126/14#18]
 
-**REACH-28. Read-only roles return text.** In a host, a role whose charter grants narrow write paths returns its text and the session saves it, because a worker file cannot state a path-scoped write. The architect's `propose_spec` is the one mechanism that departs from this. [126/14#13, 126/14#19, 126/15#3]
+**REACH-28. Read-only roles return text.** In a host, a role whose charter grants narrow write paths returns its text and the session saves it, because a worker file cannot state a path-scoped write. The architect's worker will be the one that departs from this, once REACH-72 is met. [126/14#13, 126/14#19, review:g2-d19]
 
 **REACH-29. A connector that is not ready is not available.** A connector that is `pending` or needs sign-in counts as not available. The orchestrator is told to stop, and the reach report names the connector. [126/14#14]
 
@@ -179,7 +199,7 @@ The fourth sentence names no host and no worker; the worker's name stays with RE
 
 **REACH-35. A staged page waits for the operator.** The entry is staged at L0 with taint `federated_peer` and `usable: false`, and waits for the operator's keep-or-discard review. [107/12.3#9]
 
-**REACH-36. No writer worker without a tool list.** Where the host can restrict a worker's tools, the writer's worker file lists `propose_kb_page` and not `propose_kb_entry`. Where it cannot, no writer worker file is generated and none is dispatched. `route` gives the candidate with `locus: inside`, and the writer still works there as a pack adopted in the main thread. The writer never runs as a worker on a connection that includes the claims-capable `propose_kb_entry`. [107/12.3#8, 107/12.3#11, 107/12.3#14, 107/12.3#15]
+**REACH-36. A writer worker on every host.** Every host that gets worker files gets one for the writer, so writing can be handed to a worker anywhere. Where the host can restrict a worker's tools, the file lists `propose_kb_page` and not `propose_kb_entry`. Where it cannot, the file tells the writer to use only the page tool, `propose_kb_page`. There the limit is an instruction and not code (prompt-only), just as it is for a writer in the main thread, and a proposed fact still waits for review. (decided, not built; today no host gets a writer worker, `route` gives the writer `locus: inside`, and the writer works as a pack adopted in the main thread) [107/12.3#8, 107/12.3#11, 107/12.3#14, 107/12.3#15, review:g2-d22]
 
 **REACH-37. The writer's scope.** Release-note fragments go under `@worktree/changelog.d/**`. The writer holds no tool that runs code. Nothing silently widens a worker. [107/12.3#16, 107/12.3#18]
 
@@ -187,7 +207,7 @@ The fourth sentence names no host and no worker; the worker's name stays with RE
 
 ## Reading branches and history
 
-Roles without a shell still need history, branches and pointers that resolve on the right branch. Three thin git tools give them that: `repo_log`, `repo_show` and `repo_diff`. They are in `READ_ONLY_TOOLS`. [157/4#3, 157/1.3#4, 157/1.3#23]
+Roles without a shell still need history, branches and pointers that resolve on the right branch. Three thin git tools give them that: `repo_log`, `repo_show` and `repo_diff`. They are in `READ_ONLY_TOOLS`. They are offered to a role whose worker reads the project directly, not to every role by definition; today every offered role meets that. [157/4#3, 157/1.3#4, 157/1.3#23, review:g2-c32]
 
 ### Who may use them, and on what
 
@@ -199,9 +219,9 @@ Roles without a shell still need history, branches and pointers that resolve on 
 | A role whose host worker reads the project natively | Offered the tools and selectors. A role added later with a narrower worker grant is not offered them. A worker whose host policy denies them cannot call them. [157/4#36, 157/7#20] |
 | A daemon seat | Its own enforced grant. A seat whose role reads `*` inside its sandbox may read the project; any other seat gets `not_offered`. [157/4#25] |
 | An app or bridge key, or a guest, with a narrower grant | `not_offered`, never a partly scoped answer. [157/4#38, 157/13#6] |
-| Any caller whose roots Delphi cannot establish (an unmapped host, unreadable settings) | `grant_unknown`, and the answer says so. [157/4#37] |
+| A host session or its worker whose roots Delphi cannot establish (an unmapped host, unreadable settings) | Local reads: the three git tools and `specs_show` work inside the current project, and the answer says that the host's read limits are unknown. Sends to another model family (`ask_family`, `request_review`): `grant_unknown`, and the answer says so. (decided, not built; today local reads get `grant_unknown` too) [157/4#37, review:g2-d21] |
 
-`grant_unknown` can be stricter than the host. It is a declared exception to parity, because Delphi cannot show that the read is allowed. It costs only the Delphi read tools; native reads are untouched. [157/4#37, 157/14#5]
+`grant_unknown` guards what leaves the machine. It can be stricter than the host, and is a declared exception to parity, because Delphi cannot show that the read behind the send is allowed. A local read has no such refusal, because the session can read the same files itself. What that gives up: if an unknown host hides a project file, Delphi's tool could still show it, which is why the answer says that the limits are unknown. [157/4#37, 157/14#5, review:g2-d21]
 
 **REACH-40. What must lie inside the readable roots.**
 
@@ -212,7 +232,7 @@ Roles without a shell still need history, branches and pointers that resolve on 
 
 Anything else outside the roots is `outside_session_reads`. [157/4#35]
 
-**REACH-41. The host's own exclusions apply.** Reported roots count only after the host's deny rules on reads. For a mapped exclusion inside the project, a named path under it is `outside_session_reads`. The three tools also pass it to git as a literal exclude pathspec with `--no-renames`, so its files and their paths are left out of the output. An exclusion rule the mapping cannot translate gives `grant_unknown`. [157/4#31, 157/4#32, 157/4#33, 157/4#34]
+**REACH-41. The host's own exclusions apply.** Reported roots count only after the host's deny rules on reads. For a mapped exclusion inside the project, a named path under it is `outside_session_reads`. The three tools also pass it to git as a literal exclude pathspec with `--no-renames`, so its files and their paths are left out of the output. An exclusion rule the mapping cannot translate makes the limits unknown, as in REACH-39: a local read works and says so, a send gets `grant_unknown`, and the rules that can be translated still apply. [review:g2-d21, 157/4#31, 157/4#32, 157/4#33, 157/4#34]
 
 ### What they accept
 
@@ -275,7 +295,7 @@ The secret list and redactor apply to every output, error text included. [157/4#
 
 ## Who wrote it: author and scribe
 
-A role that cannot write cannot commit its own text, so another role does. That role is the **scribe**.
+A role that cannot write cannot commit its own text, so the session you are in does. That session is the **scribe**.
 
 **REACH-56. Authorship labels.** These are a `Scribe:` line in the status block, the commit trailers `Author-Of-Record: <role>` and `Scribe: <role>`, and one pull-request body line that `forge finish --body` writes from the trailers. They are advisory: labels, never evidence on their own. [157/3#2, 157/3#3, 157/3#4, 157/13#3]
 
@@ -295,11 +315,11 @@ A role that cannot write cannot commit its own text, so another role does. That 
 
 ## One gate for writes to governed paths
 
-**REACH-64. Governed paths have one way in.** The governed globs are `specs/**` and `missions/**/specs/**`. Every Delphi-run write tool that targets one goes through the validator and rooted writer of `propose_spec`, or is denied. That includes the file write tool, the note and draft tools, a role's marked local writes and `propose_note`. [126/15#31]
+**REACH-64. No Delphi-run write tool changes a governed path.** The governed globs are `specs/**` and `missions/**/specs/**`. Every Delphi-run write tool that targets one is denied. That includes the file write tool, the note and draft tools, a role's marked local writes and `propose_note`. A role that Delphi runs returns spec text, and the session you are in saves and commits it (REACH-146). [126/15#31, review:g2-d19]
 
-**REACH-65. The guard holds whatever the grants say.** Every generic write tool is denied every governed path. The architect's `specs/**` grant is exercised only through `propose_spec` and the validator. [126/16#8]
+**REACH-65. The guard holds whatever the grants say.** Every generic write tool is denied every governed path. The architect's `specs/**` grant opens none of these tools; it names the paths its worker in a host may write once REACH-72 is met. [126/16#8, review:g2-d19]
 
-**REACH-66. Every dispatched route has exactly one class:** generic write tool, `propose_spec`, or non-writer. The class follows enforced capability, not a label: a non-writer cannot obtain a write capability for any file, so a mislabelled writer cannot write at all. An unclassified route fails CI, so a new handler cannot escape the guard. [126/16#10]
+**REACH-66. Every dispatched route has exactly one class:** generic write tool or non-writer. The class follows enforced capability, not a label: a non-writer cannot obtain a write capability for any file, so a mislabelled writer cannot write at all. An unclassified route fails CI, so a new handler cannot escape the guard. [126/16#10]
 
 **REACH-67. Overlapping grants must be listed.** Some manifest grants meet a governed glob, because the grant syntax has no exclusion and a mission may be named `specs`. Such a grant is allowed only when all of these hold: [126/16#3, 126/16#4]
 
@@ -312,149 +332,55 @@ A row grants nothing: runtime authorization never reads the table. [126/16#9]
 
 **REACH-68. The cost of that choice.** Safety rests on the guard, not on disjoint grants, so a bug in the guard could be reached through a broad grant. Tests of every writer through the dispatcher offset that. Exclusion syntax in grants (for example `missions/**` except `**/specs/**`) is the preferred later cleanup. It is not built. [126/16#15, 126/16#16]
 
-**REACH-69. An approved spec is not rewritten in place by any tool.** A Delphi-run span that tries is denied and stages an amendment instead. [126/15#33]
+**REACH-69. An approved spec is not rewritten in place by any Delphi-run tool.** A Delphi-run span that tries is denied and returns the change as text. An amendment is an ordinary edit in a pull request (REACH-148). [126/15#33, review:g2-d19]
 
 **REACH-70. The trust root is governed too.** The dispatcher treats the approval store, `approvals/**`, the legacy pin and the ratified ref as governed destinations for every generic write tool, so the guard denies them. [126/17#7]
 
-## `propose_spec`: how the architect saves a spec
+## How the architect saves a spec
 
-(approved; the validator and writer exist, but the tool is not offered to any worker yet)
+The architect's worker saves its drafts with the host's normal tools, but only once Delphi obeys nothing except approved text. Until then approval is still read from the file itself, so today's limits stay. [review:g2-d19]
 
-`propose_spec` is a Delphi MCP tool that lets the architect's worker save drafts. A tool was chosen over a host hook because it decides and writes in one place that Delphi can see and gate. A hook decides before the write, in a different process from the one that writes. The tool also depends on no host's hook. [126/15#3]
+**REACH-71. Until then the worker's native tools do not change.** The architect's worker keeps `Edit`, `Write`, `Bash`, `NotebookEdit` and `Agent` denied on Claude Code, and the read-only list on every other host. It returns the text, and the session saves it. No hook is added or widened, and no hook answers `allow`. [126/15#5, review:g2-d19]
 
-**REACH-71. The worker's native tools do not change.** The architect's worker keeps `Edit`, `Write`, `Bash`, `NotebookEdit` and `Agent` denied on Claude Code, and the read-only list on every other host. No generated file is relaxed, so a stale, upgraded or hook-less install cannot make it write. No hook is added or widened, and no hook answers `allow`. [126/15#5]
+**REACH-72. Order of building.** The check that Delphi obeys only approved text comes first ("Delphi obeys only what is approved"). It counts as working when REACH-121 is met. No worker gets write tools for specs before that. [126/15#100, review:g2-d19]
 
-**REACH-72. Order of building.** No worker or span can reach `propose_spec` before three things have merged: the validator and writer, the single gate for governed writes, and the approval ledger. [126/15#100]
+**REACH-148. Then the worker uses the host's normal writes.** (decided, not built) [review:g2-d19]
 
-**REACH-73. Who is offered it.** Only the architect, by being on `worker_tools("architect")`. The builder, writer and investigator workers, which inherit every Delphi tool, deny it by name under both server names. A host that lists Delphi tools by name lists it for the architect only. [126/15#6]
+- The architect's worker saves specs, amendments and research notes with the host's own file tools, in the session's working tree.
+- An amendment is an ordinary edit to the spec, in a pull request. No staged amendment file and no separate step to apply it is needed.
+- There is no special save tool. The unfinished `propose_spec` tool and its capability are dropped.
+- The worker still runs no command and starts no agent. It writes new specs as `status: draft`, never writes an `approved_by:` line or changes a status to approved, and says what it wrote and what it did not verify.
 
-**REACH-74. Its inputs.** A relative `path`, the file's whole `content`, a `kind`, and nothing else. There is no capability argument: the daemon looks up the capability bound to the calling invocation, so no model ever holds, sees or relays one. [126/15#6]
+**REACH-75. Where it may write.** The architect's write globs in the ratified manifests that the daemon serves to `get_agent`, taken as a snapshot when the daemon or MCP server starts and recorded with its hash. A worker file cannot state a path-scoped write, so in a host the worker is told these paths (prompt-only). Today they are `specs/**`, `missions/**/specs/**` and `missions/**/research/**`. A change to `agents/architect/AGENT.md` in a working checkout changes nothing until it is ratified and the snapshot is taken again. [126/15#7]
 
-| `kind` | Meaning |
-| :-- | :-- |
-| `new_spec` | A new spec file. |
-| `amendment` | An amendment, with the id of the spec it amends. Staged, never applied. [126/15#24] |
-| `revision` | A revision of a file the same capability created. |
-| `research_note` | A research note. |
+**REACH-76. `get_agent` never authorizes.** It returns a pack. It issues, extends and unlocks no permission, on any host. [126/15#8, 126/15#9]
 
-**REACH-75. Where it may write.** The architect's write globs in the ratified manifests that the daemon serves to `get_agent`, taken as a snapshot when the daemon or MCP server starts and recorded with its hash. Today they are `specs/**`, `missions/**/specs/**` and `missions/**/research/**`. A change to `agents/architect/AGENT.md` in a working checkout changes nothing until it is ratified and the snapshot is taken again. [126/15#7]
+**REACH-86. An approval-like line gives a warning.** An added line that, ignoring indentation, `>`, `**` and case, begins with `approved_by:`, `Status: approved` or `Status: ratified` is shown as a warning. It is not refused, because such a line gives a spec no authority once Delphi obeys only recorded approvals. Review and the approval rules stay in force. (decided, not built) [126/15#29, review:g2-d19]
 
-### The capability
+**REACH-87. Unapproved spec text is untrusted.** Delphi cannot see what a host model read. A file under a governed path whose bytes match no approval record is therefore treated as `external_untrusted` everywhere: retrieval, indexing, `delphi specs compile` and every other compilation, which label it and never promote it. Only the operator's ratification lifts that. (approved, not built) [126/15#51, 126/15#52, 126/15#53, 126/15#54, review:g2-d19]
 
-**REACH-76. `get_agent` never authorizes.** It returns a pack. It issues, extends and unlocks no capability, on any host. [126/15#8, 126/15#9]
+## Committing spec text
 
-**REACH-77. The daemon issues a write capability in two cases only:** [126/15#10]
+**REACH-146. The session you are in commits the architect's text.** It: (decided, waits for the charter change) [107/12.2#8, review:g2-d18]
 
-- (a) It launches a Delphi-run span for the `architect` from an evaluated plan that holds `propose_spec`. The capability is bound to the span's launch token, span id, workspace, project, mission and policy snapshot hash. [126/15#11]
-- (b) A host worker starts, and the host delivers a subagent-start event over an authenticated channel whose agent type resolves to the canonical role `architect`. The event must name a per-invocation id, the host must send that id on every MCP call of the worker, and the MCP connection must serve that invocation alone. [126/15#12, 126/15#15]
+- commits the text unchanged, and sends any correction of the text back to `architect`;
+- names the author, with the trailers of REACH-56;
+- checks that the change equals the architect's text before it commits. Mechanical edits are listed as REACH-57 says;
+- opens the pull request and never merges on its own.
 
-For (b), only the plugin-namespaced name Delphi generates (for example `delphi:architect`) counts, and only when the worker file the host loads is byte-equal to Delphi's generated file, checked by hash when the capability is issued. A themed alias, a council seat (`architect-seat`), a project or user agent named `architect`, and every other role get none. [126/15#13, 126/15#14]
+The operator approves once, at the merge. The commit is only a proposal, so spec status and merges stay the operator's. What is given up is stronger proof of who wrote the text.
 
-**REACH-78. The role is checked on every call.** The capability records `role = architect`. Each call re-checks that, and that the invocation's agent type has not changed. A mismatch refuses the call and revokes the capability. [126/15#16]
-
-**REACH-79. Lifetime.** The daemon stores the capability. It expires when the invocation ends or after four hours, is revoked at session end, and is useless on any other connection or invocation. [126/15#17]
-
-**REACH-80. Shared connections fail closed.** If a connection carries more than one invocation, a call arrives without the invocation id, or the connection was not created for that invocation, `propose_spec` refuses. A host whose subagents share the parent's MCP connection is in this case until it sends per-invocation identity. [126/15#18]
-
-**REACH-81. The project root comes from the daemon's record** named in the capability, never from the process's folder, the host's `cwd` or an argument. A `missions/<mission>/` path must equal the capability's mission. [126/15#19]
-
-**REACH-82. Without a capability the worker is read-only and says so.** That is the case where the host cannot call a Delphi tool, neither case of REACH-77 applies, or the connection is shared. The worker says: "On <host>, the architect worker cannot save specs: Delphi cannot bind its writes to this invocation. It returns the text; the session saves it." The reach report shows the same. [126/15#56, 126/15#57, 126/15#58, 126/15#59, 126/15#60]
-
-### What the tool accepts and writes
-
-**REACH-83. No file is ever replaced.** [126/15#20]
-
-- `new_spec` and `research_note` create the file with an operation that fails if the target exists. [126/15#21]
-- A revision is a new staged file, `<name>.rev-<n>.md` under `missions/<mission>/specs/revisions/`. Its frontmatter names the file it revises, its generation `n` and the hash of the bytes it revises. The tool never replaces a file, because other writers (git, editors, the operator's session, a promotion) cannot take part in a lock the tool holds. A session that holds the operator's words applies a revision by copying it. A stale one is visible by its base hash. [126/15#22]
-- `delphi merge` and the approval step take the same per-path lock as the tool, so the daemon's own writers do not collide. [126/15#23]
-
-**REACH-84. Path and size.** The path is relative, uses only lower-case ASCII letters, digits, `.`, `-`, `_` and `/`, and ends in `.md`. It has no `..`, no empty or dot segment, no `.git` segment and no segment that is a link. The content is at most 512 KiB. [126/15#26]
-
-**REACH-85. Frontmatter.** It starts at the first byte with no byte-order mark, appears once, and is parsed with the parser `delphi lint` uses. A new draft's `status` must parse to exactly `draft`. The tool refuses: [126/15#25, 126/15#27, 126/15#28]
-
-- a duplicate key, or two keys that differ only in case or white space;
-- an anchor, alias or tag;
-- a second frontmatter block;
-- a line ending that hides a key;
-- any `approved_by` key at all, even an empty one.
-
-**REACH-86. No approval lines.** The tool refuses any added line that, ignoring indentation, `>`, `**` and case, begins with `approved_by:`, `Status: approved` or `Status: ratified`. This is a guard, not a proof. Review and the approval rules stay in force. [126/15#29]
-
-**REACH-87. Provenance comes first.** Before the tool publishes a file it writes and flushes a daemon-owned record: `(path, sha256, tier = external_untrusted, capability and invocation, time)`. Only then does it create the file. A crash between the two leaves a record with no file, which is harmless. Everything the tool writes is `external_untrusted`, and its result says so, because Delphi cannot see what a host model read. A file under a governed path with no record, or whose bytes do not match it, is treated as `external_untrusted` everywhere: retrieval, indexing, `delphi specs compile` and every other compilation, which label it and never promote it. Only the operator's ratification lifts that. [126/15#51, 126/15#52, 126/15#53, 126/15#54]
-
-**What the generated worker says.** The body reads, followed by the reach sentence of REACH-25: "Do the task you were given, as this role. To save a spec, an amendment, a revision or a research note, use Delphi's `propose_spec` tool. If it refuses because this invocation holds no capability, return the text instead; the session saves it. Run no command and edit no file by any other tool. Write new specs as `status: draft` and amendments as PROPOSED, staged by `propose_spec`; never write an `approved_by:` line or change a spec's status to approved: only the session that holds the operator's words does. Say what you wrote, and what you did not verify (you cannot run `delphi specs compile` or lint)." The architect works in the session's own working tree. The session reviews, runs the checks and commits. [126/15#55, 126/15#106]
-
-## The bound commit
-
-(approved, not built; inactive)
-
-The **bound commit** lets the `builder` have the architect's text committed byte for byte. It is opt-in, with one operator act per spec text. The default path has no new step: the operator's own session commits. [107/12.2#5, 107/12.2#8]
-
-**REACH-88. Approval is refused by the real readers.** The checks are `ratify::is_approved_spec`, the refusal in `tools.rs`, the doctor's reader, and the lint's `amendment_approved` with `specdoc::amendment_tags`. [107/12.2#41]
-
-- The body is refused when it has a `status` other than `proposed` or `draft`, any `approved_sections`, a non-empty `approved_by` or `reviewed_by`, an unknown key beginning `approv`, `review`, `ratif` or `sign`, or an approval line. [107/12.2#42]
-- The lint's own approval reading runs on the base file and the committed file. Every approved span of the base must appear unchanged. No new heading may come out approved, and the insertion point must not fall under an approved amendment heading. [107/12.2#43]
-
-**REACH-89. When it becomes active.** Three things are needed: GOVERNANCE.md carries the bound-commit exception in §1.4, the checks of this section are merged, and the operator has a way to authorize. Until then the duty is off, the `spec_commit` routing row is compiled but inert until `SPEC_COMMIT_ENABLED` is flipped, and `builder` never edits `specs/**`. The duty adds no write path. It lifts only the manifest's own rule against editing specs. [107/12.2#15, 107/12.9#2]
-
-**REACH-90. The binding.** The host method `request_spec_text` runs a real `architect` completion in the daemon and records its output as a `spec_binding`. It takes the target path, base ref and task, and checks the amendment number with `specs_list`. It costs tokens as any daemon seat does and uses the standing consent for seats. A host-run architect subagent does not count, because hosts cannot attest one today. [107/12.2#4, 107/12.2#16, 107/12.2#17]
-
-**REACH-91. The binding is signed.** The daemon signs the full record with an HMAC key kept in `$DELPHI_HOME` where no seat can read it. The record covers the id, session and mission, task, repository, path, base commit and blob, amendment number, body sha256, `prior_digest`, the seat run id, prompt hash and model. `answered_by` and `signature` display lines are never accepted. A record supplied by a host is rejected. [107/12.2#18]
-
-**REACH-92. Corrections make a new binding.** A correction calls `request_spec_text` again with `prior_binding`. The daemon accepts it only when repository, task, path, base and amendment number are unchanged. [107/12.2#19]
-
-**REACH-93. The operator authorizes by an act an agent's tools cannot drive.** There are two ways: [107/12.2#20, 107/12.2#21]
-
-1. The app card: the consent action `commit_spec`, signed by an app key that no seat or tool holds. It waits for that action to be approved and built. [107/12.2#22]
-2. The terminal command `delphi spec authorize`, where the home has a verified second factor. The operator enters the TOTP code, which an agent cannot read. They also retype the first eight hex characters of the digest, which checks what they approve and is not the authentication. [107/12.2#10, 107/12.2#11, 107/12.2#23]
-
-With neither, the exception stays off and the operator's own commit is the path. Delphi never calls a TTY, the seat marker or retyping proof of a human act. [107/12.2#24]
-
-**REACH-94. A hook is never an authorization.** A valid-looking `prompt` event, however submitted, writes none. No host today supplies an authenticated operator turn, and any process with a shell can run the hook command. That residual risk is disclosed in the charter text. [107/12.2#5, 107/12.2#7, 107/12.2#29]
-
-**REACH-95. What a grant covers.** The operator chooses at the act whether later corrections of the same scope are covered. Covered is the default, to keep friction down, and the line says so. The record is keyed by `authorization_id` and names the scope (repository, task, path, base, amendment), the covered binding ids, the signed choice about corrections, the act's origin (terminal, or app and key name) and the time. It stores no prompt text, and the operator types no id. [107/12.2#25, 107/12.2#26, 107/12.2#27]
-
-**REACH-96. A newer body replaces the old one, not the grant.** A newer binding never revokes the grant. It makes the old body ineligible: committing that is refused as `superseded`. [107/12.2#12, 107/12.2#27]
-
-**REACH-97. Only the latest covered binding may be committed.** The candidate is the original covered binding, or its latest descendant through verified parent ids that the signed choice covers. "Latest" is the highest sequence the daemon assigned in the scope. A sibling is refused. The check runs under the same lock as supersession, at the ref update and before the ref moves. A newer binding published in mid-commit therefore refuses the commit: the ref is unchanged, the record returns to `unspent`, and the dangling commit object is left to `git gc`. [107/12.2#28]
-
-**REACH-98. `spec_commit` is one daemon operation.** The builder calls it with the binding id and the worktree. Under a lock on the `authorization_id`, the daemon: [107/12.2#30, 107/12.2#31, 107/12.2#32]
-
-1. checks the HMAC (the key never leaves the daemon), the authorization, the scope and the expected tree; [107/12.2#33]
-2. creates the commit from the exact checked tree and the bound parent, with git plumbing; [107/12.2#34]
-3. durably writes the intent `spending(X, commit_sha, parent)`; [107/12.2#35]
-4. moves the branch by compare-and-swap and marks the authorization `spent`. [107/12.2#34, 107/12.2#35]
-
-**REACH-99. States of an authorization.**
-
-| State | Meaning |
-| :-- | :-- |
-| `unspent` | May be used. A failure before the commit object exists leaves it here. [107/12.2#40] |
-| `spending(X)` | A commit is in progress. A second attempt on any binding of the authorization is refused. [107/12.2#32, 107/12.2#40] |
-| `spent` | Used. Refused. [107/12.2#32, 107/12.2#40] |
-| `blocked` | A crash left an ambiguous state. Refused, never retried and never returned to `unspent`. The operator authorizes again with a new card. [107/12.2#14, 107/12.2#37, 107/12.2#38, 107/12.2#40] |
-
-After a crash, if `commit_sha` is reachable from the branch tip, the record is `spent`, even if the branch has moved on. If the ref equals `parent` and the commit is not reachable, it is `blocked`, because the update may never have landed or a reset may have undone it. In any other case it is also `blocked`. [107/12.2#36, 107/12.2#37, 107/12.2#38]
-
-**REACH-100. The receipt.** The commit message carries the trailer `Authorization: <authorization_id> <binding_id>`. It is written atomically with the ref update, because it is part of the commit object. [107/12.2#13, 107/12.2#35, 107/12.2#39]
-
-**REACH-101. Verbatim means byte for byte.** The inserted text equals the bound body. The builder fixes no lint finding, stale reference, path or theme name in it. Each finding goes back to `architect` for a new binding, which is checked with its authorization before `spec_commit` runs on it. Outside the body only the proposed-status banner and one `amendments:` entry marked proposed are allowed. [107/12.2#44, 107/12.2#45, 107/12.2#46, 107/12.2#47]
-
-**REACH-102. The committed tree equals the expected tree.** In a temporary checkout of the bound base, `spec_commit` builds the base tree, the exact body at its append point, the banner and one proposed `amendments:` entry, and the output of a clean compile. It compares git tree ids. Any difference fails, including an unrelated file, a deleted or moved line, a regenerated file that differs from clean output, or a change in the effective approved text. A failure creates no commit and spends nothing. [107/12.2#48, 107/12.2#49, 107/12.2#50, 107/12.2#51, 107/12.2#52, 107/12.2#53]
-
-**REACH-103. A read-only check.** The operator's own session may call `spec_commit_check`. It makes the same comparison, writes nothing and spends nothing. [107/12.2#53]
-
-**REACH-104. Limits.** The builder never sets approval, never writes an approval line and never merges. It opens a draft pull request and writes the commit message. [107/12.2#54]
+There is no special commit path for the `builder`: no signed binding, no separate authorization act, no `spec_commit` operation or routing row. Until the operator ratifies removing it, the charter still describes that path in §2 as an exception to §1.4; it is switched off, so the operator's own session commits today as well.
 
 ## How an approval is recorded
 
 (approved, not built)
 
-**REACH-105. The merge is the approval step.** In Delphi's own repository, a spec or role manifest is ratified by its merge to `main` on the operator's authority, through `delphi merge` on the operator's words, in chat or at a terminal. No card, prompt or separate approval is added for a governed file beyond the merge, or the update in an installed home. The update's existing gates still apply (REACH-118). [126/18#3, 126/18#5, 126/18#12]
+**REACH-105. The merge is the approval step.** In Delphi's own repository, a spec or role manifest is ratified by its merge to `main` on the operator's authority, through `delphi merge` on the operator's words, in chat or at a terminal. No card, prompt or separate approval is added for a governed file beyond the merge, or the update in an installed home. The one exception is a change that reached `main` without a record: the operator confirms it once (REACH-116, REACH-119). [review:g2-d20, review:g2-c28] The update's existing gates still apply (REACH-118). [126/18#3, 126/18#5, 126/18#12]
 
-**REACH-106. The merge program writes the record.** When it runs, `delphi merge` (or the approve step that takes the same words) writes an entry into the daemon's own store: the spec path, `base_sha256`, `proposal_sha256` and `diff_sha256`, the operator's words verbatim, the session and the time. The program computes the hashes itself: base bytes from the base branch, result bytes from the pull request's head, and the diff between them. It alone then appends the entry to `approvals/ledger.jsonl`. [126/15#34, 126/15#35]
+**REACH-106. The merge program writes the record.** When it runs, `delphi merge` writes an entry into the daemon's own store: the spec path, `base_sha256`, `proposal_sha256` and `diff_sha256`, the operator's words verbatim, the session and the time. The program computes the hashes itself: base bytes from the base branch, result bytes from the pull request's head, and the diff between them. It alone then appends the entry to `approvals/ledger.jsonl`. [126/15#34, 126/15#35]
 
-**REACH-107. Only the ratification path writes the trust root.** `delphi merge` and the approve step are the only Delphi-mediated writers of the approval store, `approvals/**`, the legacy pin and the ratified ref. A pull request that changes `approvals/**` is refused. A ledger line in the candidate tree is never authority. [126/17#6, 126/17#7, 126/15#35]
+**REACH-107. Only the ratification path writes the trust root.** The only Delphi-mediated writers of the approval store, `approvals/**`, the legacy pin and the ratified ref are `delphi merge` and, for the files a release ships, the `delphi update` or installer that the operator runs (REACH-118). There is no separate approve step. [review:g2-c29] A pull request that changes `approvals/**` is refused. A ledger line in the candidate tree is never authority. [126/17#6, 126/17#7, 126/15#35]
 
 **REACH-108. A trusted base.** The merge program, the ledger and the legacy pin are read from the base branch, never the head. `approvals/**` and `policy/standing-dispatch.toml` are added to `merge-gates.toml`. [126/15#36]
 
@@ -472,19 +398,19 @@ After a crash, if `commit_sha` is reachable from the branch tip, the record is `
 
 1. **A protected ref update** that installs exactly the verified fast-forward candidate, with a server-side compare on the expected base and a forge-enforced condition that the head still equals the reviewed head. A base-only lease does not prove the second. [126/15#45]
 2. **A merge queue** whose required check verifies the exact `merge_group` commit, where the forge invalidates it on a relevant base, head or group change. [126/15#46]
-3. **A forge merge bound to the reviewed head, verified afterwards.** Immediately before the call, the program verifies that the pull request still targets the recorded ref and that every covered spec there matches its reviewed base bytes. A failed pre-check publishes nothing. Verify again before any retry, and never reuse approval for a changed transition. Deferred auto-merge is not used and no gate is bypassed. If a gate needs proof before publication that this route cannot give, the route does not satisfy that gate. [126/15#47]
+3. **A forge merge bound to the reviewed head, verified afterwards.** Immediately before the call, the program verifies that the pull request still targets the recorded ref and still has the reviewed head. A failed pre-check publishes nothing. An unrecorded edit that `main` gained to a covered spec does not stop the merge; REACH-116 applies to that file. [review:g2-c28] Verify again before any retry, and never reuse approval for a changed transition. Deferred auto-merge is not used and no gate is bypassed. If a gate needs proof before publication that this route cannot give, the route does not satisfy that gate. [126/15#47]
 
 **REACH-115. States of an approval entry on route 3.**
 
 | State | Meaning |
 | :-- | :-- |
-| `pending` | Recorded durably before the forge is called. If publication is uncertain it stays here and is reconciled without reusing the authorization. [126/15#48, 126/15#49] |
+| `pending` | Recorded durably before the forge is called. If publication is uncertain or the record write is interrupted, it stays here. The next run finishes the record without asking again when the landed change matches what the operator approved. Finishing it is not a new use of the authorization. [126/15#48, 126/15#49, review:g2-c30] |
 | `committed` | The program has evidence of the immutable result commit and of the ref's actual predecessor for that merge, and every check passed: repository, target ref, reviewed head, `base_sha256` of that predecessor, `proposal_sha256`, `diff_sha256` from predecessor to result, the result bytes of every covered spec, and that the gates cover what landed. A later unrelated advance of the ref does not void it. [126/15#48] |
 | `contested` | Publication happened, but a check failed or the transition cannot be proved. The operator is notified. [126/15#49] |
 
-`pending` and `contested` are not approval: lint, merge gates, retrieval, indexing and compilation must not treat the bytes as approved. The program does not revert, open a pull request or retry a published merge on its own. Recovery needs fresh operator approval of a newly verified transition, not just confirmation that the landed bytes look right. [126/15#49]
+`pending` and `contested` are not approval: lint, merge gates, retrieval, indexing and compilation must not treat the bytes as approved. The program does not revert, open a pull request or retry a published merge on its own. Recovery of a `contested` entry, where the landed change does not match or cannot be proved, needs fresh operator approval of a newly verified transition, not just confirmation that the landed bytes look right. A file whose only fault is an unrecorded edit on `main` follows REACH-116 instead. [126/15#49, review:g2-c30, review:g2-c28]
 
-**REACH-116. A merge records a file only over its approved base.** `delphi merge` records a governed file only when both hold: its bytes in the merge commit's first parent equal its last approved copy, and the landed bytes equal the reviewed head's bytes at the same path. The merge is pinned to the reviewed head, so a head that changes after review is refused. An edit that git carries to a renamed path is never recorded there. If either condition cannot be established the program records nothing for that file, says so in its output, and the previous approved copy keeps being served. Such a file advances only after a pull request first restores the approved bytes on `main`. An unrelated merge records nothing for a file. [126/18#5]
+**REACH-116. A merge records a file over its approved base, or after one confirmation.** `delphi merge` records a governed file without a further question only when both hold: its bytes in the merge commit's first parent equal its last approved copy, and the landed bytes equal the reviewed head's bytes at the same path. The merge is pinned to the reviewed head, so a head that changes after review is refused. An edit that git carries to a renamed path is never recorded there. If `main` gained an unrecorded edit to the file before the merge, the merge still goes through. The merge step shows that edit, and one confirmation from the operator records it, the same way as a merge made on GitHub (REACH-119). Without the confirmation, or if a condition cannot be established for another reason, the program records nothing for that file, says so in its output, and the previous approved copy keeps being served. A merge that neither changes a file nor has the operator's confirmation for it records nothing for it. (decided, not built) [126/18#5, review:g2-c28]
 
 **REACH-117. Record writes are ordered.** [126/18#5]
 
@@ -499,7 +425,7 @@ After a crash, if `commit_sha` is reachable from the branch tip, the record is `
 - The previous copy stays available until the new bytes and their record are both durably written. [126/18#10]
 - Delphi's tools do not run `delphi update`, and a local, forged or seat-built artifact is not a release. An updater run with the operator's own reach is the operator's act. [126/18#8]
 
-**REACH-119. A merge outside `delphi merge` writes no record.** For example, after `gh pr merge` by hand the governed change is not treated as approved, and the previous approved copy keeps being served. Each reader has its own record: an installed home serves the new bytes once a verified release that ships them is installed, while the core repository's reader waits for a later `delphi merge` that changes the file. There is no re-approval flow, because such merges are rare. [126/18#5]
+**REACH-119. The operator's own merge on GitHub counts, once confirmed.** (decided, not built) Such a merge writes no record by itself. The next `delphi merge` command lists every spec change that reached `main` this way. The operator confirms them together, once, and they are recorded. Until then the previous approved copy keeps being served, and Delphi says clearly that it is still using the older text. The confirmation is there so that another process using the operator's GitHub login cannot approve a spec silently. Each reader has its own record: an installed home serves the new bytes once a verified release that ships them is installed, while the core repository's reader waits for the confirmation. A role manifest merged this way waits for a later `delphi merge` that changes the file, where REACH-116 applies. [126/18#5, review:g2-d20]
 
 **REACH-120. Skills are not governed files here.** A core skill shipped by a trusted release needs no separate approval under these rules. The existing controls on skills stay, and a skill edited by a seat gains no authority. "Core" specs and manifests are not exempt: a seat edits the same files in the working tree, so an exemption would let an agent rewrite the rules that check it. [126/18#13, 126/18.2#3]
 
@@ -524,6 +450,8 @@ The risk is not a changed file. It is Delphi obeying one. Restoring a file after
 **REACH-127. Derived state.** Compiled specs (`compiled/specs/`), packs and their `pack_hash`, caches, indexes and the snapshots given to children are bound to their verified input hashes and their view id. Binding the inputs is not enough: only Delphi's trusted generator produces a payload, and it records the payload's own `sha256`. A consumer verifies the exact bytes against that record or rebuilds them. Otherwise derived state is for display and diagnostics only. An inventory of direct and derived consumers blocks the release: a consumer missing from it fails the release. [126/17#16]
 
 **REACH-128. Display is apart from decision.** Showing a draft or a diagnostic never feeds a policy or an approval decision. A seat's unmerged edit is shown as a draft while the approved copy is used, and reaches the operator as a diff in a pull request. [126/17#17, 126/18#12]
+
+**REACH-149. What compiling uses.** When a spec has an unapproved edit, `delphi specs compile` uses its last approved text. When a spec has no approved text at all, it compiles the draft and labels the result untrusted. [review:g2-c31]
 
 **REACH-129. Changes are recorded, not undone.** After a run, differences seen under the governed and trust-root paths (changes, creates, deletes, renames, links) are recorded as a finding that names the run and the hashes. It claims only that they were seen during the run, not that the run caused them. Nothing is overwritten. [126/17#19]
 
@@ -558,7 +486,7 @@ Trust-root state in the home (`local/ratified*`, `operator/ratified*`) is outsid
 
 **REACH-139. What this does to cards.** Under 6a, a line that would have asked only because of an expansion (`$NAME`, a glob) or program identity runs with no card, so build tools such as `cargo test $FLAGS` do not ask on macOS. Off 6a, SafeShell-class lines in `shell-auto` and `mission-auto` now ask. Otherwise nothing in this chapter adds a card in any mode, and unsandboxed commands keep the approval they already need. A card before every command that might write was rejected: it would add prompts the operator's tools do not show, and it guesses which commands write. [126/17#20, 126/19#15, 126/19#16, 126/21#20, 126/17.2#3]
 
-**REACH-140. The refusal message.** On a backend that supports glob deny, a sandboxed governed write fails with "governed path: use propose_spec". The message guides; approval safety rests on REACH-105 to REACH-128, not on this deny. For lines run under 6a, the deny is itself the boundary. A backend without glob deny never runs a command unsandboxed without the approval it needs. [126/17#18, 126/19#8]
+**REACH-140. The refusal message.** On a backend that supports glob deny, a sandboxed governed write fails with "governed path: return the text; the session saves it" [review:g2-d19]. The message guides; approval safety rests on REACH-105 to REACH-128, not on this deny. For lines run under 6a, the deny is itself the boundary. A backend without glob deny never runs a command unsandboxed without the approval it needs. [126/17#18, 126/19#8]
 
 **REACH-141. Accepted residual: parity with the host.** An unsandboxed command the operator approved runs as the operator and could edit the ledger, the store or git. This covers only such execution, never a Delphi-mediated route. Repository code run by `cargo` and similar tools stays inside the sandbox under 6a and needs approval off it. [126/17#22, 126/19.4#3]
 
@@ -570,13 +498,9 @@ Trust-root state in the home (`local/ratified*`, `operator/ratified*`) is outsid
 
 **REACH-144. It judges by effective capability, not role name.** It reads every generated worker file and manifest, names no role outside its exception table, and fails when any of these is false: [126/15#61, 126/15#68]
 
-- A file that lists `propose_spec`, or does not deny it on a denylist host, belongs to a role whose ratified manifest has non-empty `write` globs, none a `@worktree` entry, and permits no native file-writing tool and no shell. [126/15#62]
-- A file that permits a native file-writing tool is in the exception table with its reason. The scout's unscoped `Write` is the recorded exception. [126/15#63, 126/15#106]
+- A file that permits a native file-writing tool is in the exception table with its reason. The scout's unscoped `Write` is the recorded exception. The architect's file joins the table when REACH-148 is built. [126/15#63, 126/15#106, review:g2-d19]
 - A file that permits a shell belongs to a role with a shell scope or `@worktree` write globs, and has no `tools:` line. [126/15#64]
-- The builder's, writer's and investigator's Claude Code files each deny `propose_spec` under both server names. [126/15#65]
-- No worker file, pack, `get_agent` reply or reach sentence carries a capability value, names one, or tells the worker to pass one. [126/15#66]
 - No generic write grant has an unlisted overlap with the governed globs. [126/15#67, 126/16#4]
-- For a role that does not list `propose_spec`, adding the tool changes nothing in its files on any host except the one denial line in the inheriting files. [126/15#68]
 
 **REACH-145. Test effective access, not declarations.** For each host, a test derives the tools the writer's worker can actually reach from its generated file and launch config, and records which hosts can restrict a worker and which cannot. [107/12.3#12, 107/12.3#13, 107/12.3#15]
 
@@ -589,16 +513,16 @@ The matcher these checks exercise is in "The orchestrator: routing, briefing and
 | Check | Proves |
 | :-- | :-- |
 | `route` leads with `writer` (`duty_default: "writer"`) for "write a library page", "summarize this", "draft release notes" and "write a handoff note". [107/12.7#3] | REACH-7 |
-| `route` leads with `architect` for "draft a spec for X" and "write the acceptance criteria". "Paste spec text", "commit this spec" and "land the spec" stay inert until the bound commit is active, then lead with `builder`. [107/12.7#4] | REACH-7, REACH-89 |
+| `route` leads with `architect` for "draft a spec for X" and "write the acceptance criteria". "Paste spec text", "commit this spec" and "land the spec" promote no role: there is no `spec_commit` row. [107/12.7#4, review:g2-d18] | REACH-7, REACH-146 |
 | `route` leads with `investigator` for "audit the installer". "Draft an email to the maintainers" and "draft a reply email to a contributor" return `duty_default: messenger` with `locus: inside`. The `request_help` test with `suggested_target: messenger` names who answered and asserts the answer is text, with no file claimed. [107/12.7#5, 107/12.7#16] | REACH-7, REACH-21 |
 | A named role beats a duty default ("ask the architect to summarize"). So does a higher trigger ("red team review of this summary"; "research and summarize" goes to `scout`). A duty default is promoted only if its role is within the caller's `route(role=…)` filter. [107/12.7#6] | REACH-7 |
 | The duty rows leave `research_default`, scores and confidences unchanged. [107/12.7#7] | REACH-7 |
-| `tests/fixtures/route/duty.json` holds at least 30 tasks that should promote the right role across the rows `fact_check`, `spec_text`, `audit`, `outbound`, `prose` and `spec_commit`, and at least 12 look-alikes that should promote none, plus 6 more on the five probed topics. Bar: at least 95% of the first and at most one of the second. "audit install.sh. Then research the logs" and "the audit log table" promote nothing. [107/12.7#8, 107/12.7a#24] | REACH-7 |
+| `tests/fixtures/route/duty.json` holds at least 30 tasks that should promote the right role across the rows `fact_check`, `spec_text`, `audit`, `outbound` and `prose`, and at least 12 look-alikes that should promote none, plus 6 more on the five probed topics. Bar: at least 95% of the first and at most one of the second. "audit install.sh. Then research the logs" and "the audit log table" promote nothing. [107/12.7#8, 107/12.7a#24] | REACH-7 |
 | Existing triggers return what the golden table `triggers_main.json` holds, for example "review this diff", "review the PR", "should we…" and "security review". [107/12.7#13] | REACH-7 |
 | "Research the evidence; don't fact-check yet" goes to `scout`. "Research the evidence, then fact-check the claims" is unchanged. "Fact-check claims in a research note before the library" goes to `validator`. "Audit the installer for security" gives no `investigator` default. Quoted and backticked text never triggers a row. "Summarize this, then draft an email" promotes nothing. [107/12.7#14] | REACH-7 |
 | Security reads stay as the golden table has them: "review this diff for vulnerabilities" gives `red_team`, "review this diff" gives `panel`. "Dependency audit", "accessibility audit" and "concision audit" are not taken by the `audit` row. No word is added to `red_team` or `panel`. [107/12.7a#3] | REACH-7 |
 | Fact-checking beats research; "research churn benchmarks" goes to `scout`; a named role beats both. [107/12.7a#4] | REACH-7 |
-| Hard gate, with the shipped manifests and the matcher on. The probe tasks and baselines in `tests/fixtures/route/probes.json` and `baseline.json` are never edited. "write a library page summarizing E4" adopts `writer`; "audit install.sh and update path for failure modes" adopts `investigator`; "draft a reply email to a contributor" adopts `messenger` (`locus: inside`); "fact-check claims in a research note before the library" adopts `validator`. "paste architect text into specs, compile, lint, draft PR" adopts nothing until the bound commit is active, then `builder`. [107/12.7a#6, 107/12.7a#8, 107/12.7a#9, 107/12.7a#10, 107/12.7a#11, 107/12.7a#12, 107/12.7a#14, 107/12.7a#15, 107/12.7a#16, 107/12.7a#17, 107/12.7a#18, 107/12.7a#19, 107/12.7a#20, 107/12.7a#21] | REACH-7, REACH-89 |
+| Hard gate, with the shipped manifests and the matcher on. The probe tasks and baselines in `tests/fixtures/route/probes.json` and `baseline.json` are never edited. "write a library page summarizing E4" adopts `writer`; "audit install.sh and update path for failure modes" adopts `investigator`; "draft a reply email to a contributor" adopts `messenger` (`locus: inside`); "fact-check claims in a research note before the library" adopts `validator`. "paste architect text into specs, compile, lint, draft PR" adopts nothing, because the host session does that work itself. [review:g2-d18, 107/12.7a#6, 107/12.7a#8, 107/12.7a#9, 107/12.7a#10, 107/12.7a#11, 107/12.7a#12, 107/12.7a#14, 107/12.7a#15, 107/12.7a#16, 107/12.7a#17, 107/12.7a#18, 107/12.7a#19, 107/12.7a#20, 107/12.7a#21] | REACH-7, REACH-146 |
 | Hard gate: each control task keeps its winner, at its baseline confidence minus at most 0.05. Baselines: administrator health 0.56, advocate UX walkthrough 0.59, strategist sequencing 0.64, assistant transcript actions 0.65, scout repo survey 0.67. [107/12.7a#13, 107/12.7a#22] | REACH-7 |
 | Measured in the pull request and never gated: each probe's confidence, its leading role and whether it reaches the 0.55 threshold with the duty rows and `fact_check` off. The threshold is never lowered; a shortfall is reported. [107/12.7a#25] | REACH-7 |
 | Stored records with `author_role: integrator` and their original signatures still verify and read as `messenger`. Every current writer emits only `messenger`, and the schema accepts `integrator` on read. [107/12.7#17] | REACH-7 |
@@ -607,13 +531,13 @@ The matcher these checks exercise is in "The orchestrator: routing, briefing and
 
 | Check | Proves |
 | :-- | :-- |
-| The builder's manifest names the bound commit, its daemon-made commit, its closed set of allowed changes, the return of corrections to `architect`, the ban on approval fields and merges, and the `specs/**` sentence. The writer's has the `changelog.d` scope and the `propose_kb_page` rule. The orchestrator's has both bullets. The `ROLE_LINES` drift test passes unchanged. [107/12.7#9] | REACH-13, REACH-14, REACH-15, REACH-20 |
+| The builder's manifest has the `specs/**` sentence and the ban on approval fields and merges, and names no `spec-commit` duty or skill. The writer's has the `changelog.d` scope and the `propose_kb_page` rule. The orchestrator's has both bullets. The `ROLE_LINES` drift test passes unchanged. [107/12.7#9] | REACH-13, REACH-14, REACH-15, REACH-20 |
 | The skill, the hook and `--print-claude-md` carry all four `ROUTING` sentences word for word, in order. [107/12.7#10] | REACH-21 |
-| `delphi lint --repo .` passes with no theme names. The pack golden and `ecosystem/` are what the release generates. The generated `spec-commit` description contains none of "fix", "lint" or "spec-ref" as an instruction to change the body. [107/12.7#11] | REACH-18, REACH-22 |
+| `delphi lint --repo .` passes with no theme names. The pack golden and `ecosystem/` are what the release generates. [107/12.7#11] | REACH-18, REACH-22 |
 | For every role, the manifest `write:` and `execute:` lists and the worker's tool lists equal a snapshot from `main`, except the writer's `@worktree/changelog.d/**` and its one tool name. [107/12.7#12] | REACH-37 |
 | The key words of each of the nine roles sit inside the first 1200 characters of its summary, and the messenger's has no `gh` bridge text. [107/12.7a#5] | REACH-19 |
 | No messenger skill body contains a runnable `gh` command or an instruction to send, post or publish. [107/12.6#26] | REACH-16 |
-| `propose_kb_page` stages Markdown at L0, `usable: false`, `federated_peer`. A call with `claims` fails. Calls with `role: writer`, `role: scout` and no role stage the same. On hosts that can restrict, the writer's file lists it and not `propose_kb_entry`; on the others no writer file is generated. The test records which is which. [107/12.7#15] | REACH-34, REACH-35, REACH-36, REACH-145 |
+| `propose_kb_page` stages Markdown at L0, `usable: false`, `federated_peer`. A call with `claims` fails. Calls with `role: writer`, `role: scout` and no role stage the same. Every host that gets worker files gets one for the writer. On hosts that can restrict, it lists `propose_kb_page` and not `propose_kb_entry`; on the others its text says to use only the page tool. The test records which is which. [107/12.7#15, review:g2-d22] | REACH-34, REACH-35, REACH-36, REACH-145 |
 
 ### Worker tools and reads
 
@@ -625,7 +549,7 @@ The matcher these checks exercise is in "The orchestrator: routing, briefing and
 | A revision or path that begins with `-` is taken literally. `HEAD~2` works. Ranges in one operand are `range_in_operand`. A log or diff with `base` and `head` reports both resolved ids. A ref moved, or a replace ref added, after resolution changes no byte. `worktree` plus `branch` is `ambiguous_target`. An unregistered worktree or another repository is `not_of_project`. [157/9#13] | REACH-42, REACH-43, REACH-44 |
 | A stalled resolver and a slow command return `timeout` within 10.3 s. Floods stop at the caps with their marker. A descendant that holds the pipe, and a cancellation, behave the same. No process of the group remains. A second call waits, then returns `busy`. [157/9#14] | REACH-50 |
 | A secret marker in a diff, a commit message, a path or a git error never appears in output. [157/9#15] | REACH-50 |
-| `repo_*`, `ask_family`, `request_review` and `specs_show` refuse a worktree outside the roots as `outside_session_reads`, with no read and no send. Unknown roots, or an exclusion rule that cannot be translated, give `grant_unknown`. A seat without `read: *` and narrower keys and guests get `not_offered`, and a fixture role with a narrower worker grant is not offered the tools. A common directory outside the roots, or a selectorless read whose working tree is outside them, is refused. An alternate object store outside them is `storage_outside_reads`, and nothing in it is read. An excluded path appears in no output, even as a rename source. [157/9#16] | REACH-39, REACH-40, REACH-41 |
+| `repo_*`, `ask_family`, `request_review` and `specs_show` refuse a worktree outside the roots as `outside_session_reads`, with no read and no send. With unknown roots, or an exclusion rule that cannot be translated, `repo_*` and `specs_show` answer inside the current project and say that the limits are unknown, while `ask_family` and `request_review` give `grant_unknown` and send nothing [review:g2-d21]. A seat without `read: *` and narrower keys and guests get `not_offered`, and a fixture role with a narrower worker grant is not offered the tools. A common directory outside the roots, or a selectorless read whose working tree is outside them, is refused. An alternate object store outside them is `storage_outside_reads`, and nothing in it is read. An excluded path appears in no output, even as a rename source. [157/9#16] | REACH-39, REACH-40, REACH-41 |
 | Pointers resolve at the named commit and the answer names it. An absent pointer is `not_at_commit`. `origin/main` is resolved without a fetch. `specs_show` names ref and commit. Without a selector, the uncommitted-changes behaviour is unchanged, and working-tree bytes carry the working-tree label. [157/9#17] | REACH-51, REACH-52 |
 
 ### Labels and notices
@@ -645,38 +569,26 @@ The turn-origin and version-skew rules behind some of these are in "Role packs, 
 | Doctor and the brief report version skew with advice for each case (the program behind a plugin; a plugin behind the program; only a checkout differs, no advice). The pack header carries the real version. A failure from either program blocks, with the skew shown beside it, because skew excuses no failure. [157/9#18, 157/7#14, 157/8#5] | REACH-4 |
 | Generated docs, catalog and ecosystem files are current: `cargo test -p delphi --test docs`. [157/9#19] | REACH-22 |
 
-### `propose_spec` and governed writes
+### Saving specs and governed writes
 
 | Check | Proves |
 | :-- | :-- |
-| The architect's Claude Code file still denies the five native tools, does not deny `propose_spec`, and denies the Delphi tools outside `worker_tools("architect")`. On Copilot, Codex and agy the architect's list names `propose_spec`. [126/15#70] | REACH-71, REACH-73 |
-| It creates `specs/999-x.md` with `status: draft`, and a staged amendment under `missions/m1/specs/amendments/`. It refuses `src/x.rs`, `../x.md`, `specs/../AGENTS.md`, an absolute path, `.git/x.md`, a path through a link, an upper-case or non-ASCII character, and a file over 512 KiB. [126/15#71] | REACH-74, REACH-75, REACH-84 |
-| Nothing is written by a call with no capability, or with one that was obtained only from `get_agent`, issued to another connection or invocation, expired, revoked, bound to another project, workspace or mission, or used on a shared connection or a host that cannot bind it. Changing the working folder changes nothing. [126/15#72, 126/15#73, 126/15#74, 126/15#75, 126/15#76, 126/15#77, 126/15#78] | REACH-76, REACH-77, REACH-79, REACH-80, REACH-81 |
-| It refuses a `status` of `draft-approved`, `Draft`, `"draft "`, `drafts`, `draft  # approved`, or none; the frontmatter faults of REACH-85; and any approval key or line. [126/15#79] | REACH-85, REACH-86 |
-| Creating over an existing file fails, also when another writer creates it in a race. A revision is a new file with its base hash. A link planted between check and write cannot redirect the write. A timeout leaves no partial file. [126/15#80] | REACH-83 |
-| With hooks disabled, a host upgraded after install, a start event that times out, a call with no invocation id or `agent_type`, a connection shared by parent and subagent, or a capability pasted into the arguments (ignored), the tool refuses and the worker shows the read-only line and holds no native write tool. [126/15#81, 126/15#82, 126/15#83, 126/15#84, 126/15#85, 126/15#86, 126/15#87] | REACH-71, REACH-80, REACH-82 |
-| A valid, authenticated start gets no write authority for `delphi:builder`, `delphi:writer`, `delphi:architect-seat`, a project agent named `architect`, or a `delphi:architect` whose file differs from the generated bytes. A Delphi-run span for another role gets none. A `delphi:architect` with the generated file gets it. [126/15#88, 126/15#89, 126/15#90, 126/15#91, 126/15#92] | REACH-77, REACH-78 |
+| Until REACH-121 is met, the architect's Claude Code file denies the five native tools, and its files on the other hosts are read-only. The change that gives it native file writes cannot merge before the tests of REACH-121 pass in a release. After it, the file still denies `Bash`, `NotebookEdit` and `Agent`. [126/15#70, review:g2-d19] | REACH-71, REACH-72, REACH-148 |
+| No tool list, worker file or pack names `propose_spec`. [review:g2-d19] | REACH-148 |
+| An added approval-like line gives a warning and does not block, and the spec is still treated as unapproved. [review:g2-d19] | REACH-86, REACH-122 |
 | A change to `agents/architect/AGENT.md` in a checkout changes nothing until it is ratified and the snapshot is retaken. [126/15#93] | REACH-75 |
-| Every other Delphi write tool is refused a governed path unless it goes through the validator, and a Delphi-run span cannot rewrite an approved spec in place. [126/15#94] | REACH-64, REACH-69 |
-| Every file the tool writes has an `external_untrusted` record flushed before the file exists. A file with no record, or a mismatched one, is untrusted in retrieval, indexing and compile. [126/15#97] | REACH-87 |
-| The drift test passes on `main` and fails when a fixture adds `Write` to the strategist's file, adds a worktree glob to the architect's manifest, lists `propose_spec` for the builder, or removes the inheriting files' denial. [126/15#98] | REACH-144 |
-| The reach report shows the read-only line for a host that carries no Delphi tools or cannot bind the capability. [126/15#99] | REACH-82 |
+| Every Delphi-run write tool is refused a governed path, and a Delphi-run span cannot rewrite an approved spec in place. [126/15#94, review:g2-d19] | REACH-64, REACH-69 |
+| A file under a governed path whose bytes match no approval record is untrusted in retrieval, indexing and compile. [126/15#97, review:g2-d19] | REACH-87 |
+| The drift test passes on `main` and fails when a fixture adds `Write` to the strategist's file. [126/15#98] | REACH-144 |
 | The overlap table equals the computed intersections, cardless grants included. An unlisted overlap, or a missing, stale, duplicate or reasonless row, fails. A witness that does not match both patterns, or is not denied, fails its test. [126/16#12] | REACH-67 |
 | Every generic write tool, run through the production dispatcher with valid inputs and the widest grants, is denied a path in each governed glob and the file is unchanged. A non-governed write with the same tool succeeds. [126/16#13] | REACH-65 |
 | A dispatcher route that is not in exactly one class fails CI. A route classed as a non-writer that tries to write is refused by the write capability, not by its label. [126/16#14] | REACH-66 |
 
-### The bound commit
-
-Each case is its own test. [107/12.7#18]
+### Committing spec text
 
 | Check | Proves |
 | :-- | :-- |
-| A display line or handoff label is not a binding. A forged HMAC, a tampered field and a host-supplied record are refused. [107/12.7#18] | REACH-91 |
-| A `prompt` event sent through `delphi mcp --hook prompt`, raw stdin, a shell or an agent seat writes no authorization. The terminal act without a verified second factor is refused. As confirmations, not the boundary: `delphi spec authorize` is refused inside an agent seat, without a TTY, and on a wrong retyped prefix. [107/12.7#18] | REACH-93, REACH-94 |
-| The old body is refused; the corrected body succeeds once; a sibling, and a binding outside the signed choice, are refused. A same-scope correction under the default is accepted. A scope change needs a new authorization. [107/12.7#18] | REACH-95, REACH-96, REACH-97 |
-| Of two competing attempts, exactly one commit exists. A failure before the commit exists leaves `unspent`, and a retry succeeds. A revision that arrives before the ref update leaves the ref unchanged and the record `unspent`. [107/12.7#18] | REACH-97, REACH-98, REACH-99 |
-| A crash after the ref update, then another commit on the branch: the restart marks `spent`. Rewritten history, or a reset to `parent`: `blocked`, with no retry. [107/12.7#18] | REACH-99 |
-| A byte that differs from the expected tree, an approval key, a new section that inherits approval, and an insertion under an approved heading each fail. [107/12.7#18] | REACH-88, REACH-101, REACH-102 |
+| No `spec_commit` operation, `delphi spec authorize` command, `spec_commit` routing row or `spec-commit` skill exists. The orchestrator's pack says that this session commits the architect's text, and names no builder for it. [review:g2-d18] | REACH-13, REACH-14, REACH-146 |
 
 ### Approval records and verified reads
 
@@ -685,9 +597,9 @@ Each verified-read test runs through the consumer's production path and checks i
 | Check | Proves |
 | :-- | :-- |
 | A pull request that adds a ledger line is refused. An approved spec whose bytes differ from its pinned or ledger hash fails lint and the gate. The ledger and pin are read from the base branch. The pin covers every spec approved when it is built. [126/15#95] | REACH-107, REACH-108, REACH-109 |
-| A stale head, base bytes seen to have changed before the call, a failed gate, or a missing or misbound record publishes nothing. On route 3, no committed approval results from a raced base that already holds the change, a result with other bytes, or missing evidence. A success followed by an unrelated advance stays committed. Two amendments to one spec need two entries. [126/15#50] | REACH-114, REACH-115 |
+| A stale head, a failed gate, or a missing or misbound record publishes nothing. An unrecorded edit that `main` gained to a covered spec does not stop the merge [review:g2-c28]. On route 3, no committed approval results from a raced base that already holds the change, a result with other bytes, or missing evidence. A success followed by an unrelated advance stays committed. Two amendments to one spec need two entries. [126/15#50] | REACH-114, REACH-115 |
 | An ordinary pull request on a protected branch, with neither direct push nor a queue, takes the same path and the same operator steps as before. [126/15#43] | REACH-113 |
-| `unratified_spec_edit_never_approved`: `specs_show` labels the edit a draft, compile emits the approved bytes, and each "approved" check denies on the edit. [126/17.1#3] | REACH-122, REACH-128 |
+| `unratified_spec_edit_never_approved`: `specs_show` labels the edit a draft, compile emits the approved bytes, and each "approved" check denies on the edit. For a spec with no approved text, compile emits the draft labelled untrusted. [126/17.1#3, review:g2-c31] | REACH-122, REACH-128, REACH-149 |
 | `unratified_manifest_edit_changes_no_role`: an edit to any `AGENT.md` changes neither the loaded manifest, nor the role's policy, nor what `get_agent` serves. [126/17.1#4] | REACH-122 |
 | `missing_record_or_object_fails_closed` and `removed_permission_stays_denied_when_policy_unloadable`: the draft is visible, gates deny, and no role starts on draft bytes, defaults or a removed permission. [126/17.1#5] | REACH-126 |
 | `stale_derived_state_non_authoritative` and `altered_derived_payload_with_current_metadata_rejected`. [126/17.1#6] | REACH-127 |
@@ -699,8 +611,8 @@ Each verified-read test runs through the consumer's production path and checks i
 | `merge_ratifies_without_extra_step`: a manifest changed through `delphi merge` is served as approved with no further action. [126/18.1#3] | REACH-105 |
 | `seat_edit_still_draft`: a seat's unmerged edit shows as a draft and the approved copy is used. [126/18.1#4] | REACH-128 |
 | `update_binds_records_to_shipped_bytes`: an omitted path, a kept customization, a byte mismatch and an interrupted install get no new record. [126/18.1#5] | REACH-118 |
-| `merge_records_only_from_approved_base`. Nothing is recorded for a diverged file (named in the output), for a file that `main` changed before the merge, or for an edit that landed on a renamed path; the last two merges still succeed. A head pushed after review refuses the merge. A delayed write is dropped, even after A→C→A. A killed process is finished from its reservation without a new approval. A second merge waits for the first record. After the approved bytes are restored, a reviewed change advances the record. [126/18.1#6] | REACH-116, REACH-117 |
-| `merge_outside_delphi_merge_writes_no_record`: the previous copy is served, also after an unrelated merge or an update that omits the file. After a release ships the bytes, the installed home serves them and the core repository's reader does not. Checked after a fresh restart. [126/18.1#7] | REACH-119 |
+| `merge_records_only_from_approved_base`. Without the operator's confirmation, nothing is recorded for a file that `main` changed with no record (the edit is shown and the file named in the output); with one confirmation it is recorded. Nothing is ever recorded for an edit that landed on a renamed path. These merges still succeed. [review:g2-c28, review:g2-c30] A head pushed after review refuses the merge. A delayed write is dropped, even after A→C→A. A killed process is finished from its reservation without a new approval. A second merge waits for the first record. After the approved bytes are restored, a reviewed change advances the record. [126/18.1#6] | REACH-116, REACH-117 |
+| `merge_outside_delphi_merge_writes_no_record`: before the confirmation the previous copy is served, with a notice that the older text is in use, also after an unrelated merge or an update that omits the file. The next `delphi merge` lists every spec change merged on GitHub; one confirmation records them all, and declining records none. After a release ships the bytes, the installed home serves them, and the core repository's reader does not until the confirmation. Checked after a fresh restart. [126/18.1#7, review:g2-d20] | REACH-119 |
 | `review_gate_keeps_previous_copy`: the previous copy is served while `delphi update --review` is pending, and after it is denied or cancelled. [126/18.1#8] | REACH-118 |
 | `interrupted_update_keeps_previous_copy`: an update stopped between the bytes and the record serves the previous copy after a restart. [126/18.1#9] | REACH-118 |
 | `seat_skill_edit_gains_nothing`: a seat-edited skill is not loaded as approved. [126/18.1#10] | REACH-120 |

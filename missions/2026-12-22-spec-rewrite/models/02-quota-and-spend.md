@@ -20,7 +20,7 @@ This chapter covers three kinds of measurement:
 
 The operator sees these readings in `delphi quota`, `delphi spend`, `delphi tools` and `delphi doctor`. A host's orchestrator reads spend with the `session_spend` tool. All three are readings. None grants permission or stops work by itself.
 
-The session spend design is approved for Copilot CLI only. When this chapter was written, the code held only part of its read path, and no command or tool was connected to it. "v1" below means that first version.
+The session spend design is approved for Copilot CLI only. Only the first part of the spending reader is built, no command or tool is connected to it yet, and the check on a live Copilot session has not been run. "v1" below means that first version.
 
 How models are ranked and how failover works is in "Choosing a model, and failing over". The standing consent for seats from other families, and its cap, is in "Panels and seats from other families".
 
@@ -62,7 +62,7 @@ How models are ranked and how failover works is in "Choosing a model, and failin
 
 **QUOTA-12.** The Claude OAuth endpoint is undocumented and is treated so. An unknown field is ignored, a changed shape reads as unknown, and the line says "unofficial endpoint". [149/4#7, 149/2#9]
 
-**QUOTA-13.** Without the opt-in, Claude still has a meter that costs nothing extra. Every Claude run Delphi makes emits `rate_limit_event`. The parser records it in the cache, scaled 0 to 1, and it is labelled `from last run`, since it is as old as that run. Delphi does not start a run to get one, because that would cost a model call. Claude's statusline `rate_limits` cannot be used instead: it is not available headless. [149/4#8, 149/2#8]
+**QUOTA-13.** Without the opt-in, Claude still has a meter that costs nothing extra. Every Claude run Delphi makes emits `rate_limit_event`. The parser records it in the cache, scaled 0 to 1, and it is labelled `from last run`, since it is as old as that run. Like every other reading, it stops guiding model choice after 10 minutes (QUOTA-20): one age limit for every reading is simple, and the operator can opt in to a direct reading (decided, not built). Delphi does not start a run to get one, because that would cost a model call. Claude's statusline `rate_limits` cannot be used instead: it is not available headless. [149/4#8, 149/2#8, review:g4-c06]
 
 ### 2.2 One shape for all carriers
 
@@ -106,15 +106,15 @@ Overage { enabled, ok_to_spend }
 
 ## 3. Quota as a routing input
 
-**QUOTA-25.** `[quota] routing` is `"off"`, `"advise"` or `"avoid"`. The default is `"off"`, and with it carrier choice and failover order do not change. `avoid` does not default to on until the readers have run on the operator's machines for a release. [149/5#2, 149/1#6, 149/8#5]
+**QUOTA-25.** `[quota] routing` is `"off"`, `"advise"` or `"avoid"`. The remaining quota is always shown beside each seat; the setting changes only the order. The default is `"off"`, and with it carrier choice and failover order do not change. [review:g4-f10] `avoid` does not default to on until the readers have run on the operator's machines for a release. [149/5#2, 149/1#6, 149/8#5]
 
-**QUOTA-26.** `advise` shows headroom beside each seat in `council_frame`, `delphi quota` and the doctor, and uses it to break ties. Among endpoints that already satisfy the family, tier and caps, the one with more headroom and a fresh meter goes first. A stale or unknown meter sorts as neutral. [149/5#3]
+**QUOTA-26.** `advise` uses headroom to break ties. Among endpoints that already satisfy the family, tier and caps, the one with more headroom and a fresh meter goes first. A stale or unknown meter sorts as neutral. [149/5#3]
 
 **QUOTA-27.** `avoid` does what `advise` does, and also holds back a nearly spent seat. A seat is held back when its tightest window is over `[quota] avoid_above` (default 0.90) or its meter says `reached`. It is then not proposed while another allowed endpoint of the same family and tier has headroom. When none has, the seat is proposed anyway, and the note says its window is nearly spent and when it resets. [149/5#4, 149/8#4]
 
 **QUOTA-28.** `avoid` never swaps family or tier and never starts a seat on its own. It never overrides `[seats] max_foreign_seats`, the token caps or the operator's confirmation. [149/5#4, 149/1#6]
 
-**QUOTA-29.** A meter that says `reached`, without billable overage, is treated like an exhaustion report for the model pool: that endpoint and model pair rests until the window's `resets_at`. The classifier that reads a vendor's exhaustion text stays the authority when it fires first. [149/5#5, 149/1.1#6]
+**QUOTA-29.** Only under `avoid`, a fresh meter that says `reached` rests that account until the window's `resets_at`. A stale reading is ignored. Paid overage that the operator has already allowed prevents the rest, but Delphi never buys or switches it on. A seat with no alternative is still offered, with a note. The classifier that reads a vendor's exhaustion text stays the authority when it fires first. [149/5#5, 149/1.1#6, review:g4-c05]
 
 ## 4. Session spend: the reading
 
@@ -126,23 +126,23 @@ Overage { enabled, ok_to_spend }
 
 ### 4.1 Surfaces
 
-**QUOTA-32.** The MCP tool `session_spend` takes no input (`input: {}`) and returns the reading of QUOTA-37. It is read-only, needs no write scope, and is listed with the read-only annotation in the tool catalog and in the orchestrator's skill index. It is on only once the session binding of section 5 is merged; until then the CLI is the only surface. (approved) [149/10.7#2, 149/10.8#8, 149/10.10#13]
+**QUOTA-32.** The MCP tool `session_spend` returns the reading of QUOTA-37. Its one input is optional: a session id, used only as QUOTA-135 says. It is read-only, needs no write scope, and is listed with the read-only annotation in the tool catalog and in the orchestrator's skill index. It is on only once the session binding of section 5 is merged; until then the CLI is the only surface. (approved) [149/10.7#2, 149/10.8#8, 149/10.10#13]
 
 **QUOTA-33.** The command is `delphi spend --session <id> --host copilot [--simulate-limit-aic N] [--simulate-limit-units N] [--json]`. `--session` and `--host copilot` are required. It prints a table with units, AI credits and tokens side by side, `as_of` and the lag in the first line, and the worker and model tables below. (approved) [149/10.7#3]
 
-**QUOTA-34.** `delphi doctor` gains one line per host: store found, readable, mode, and the age of the newest event. (approved) [149/10.7#4]
+**QUOTA-34.** `delphi doctor` gains one line per host: whether the spending store can be read, and when its file last changed. It does not show the newest event of any session, because the doctor belongs to no session and only one bound session may be read. (decided, not built) [149/10.7#4, review:g4-c07]
 
 **QUOTA-35.** The tool and the command share one function, in `crates/delphi-engine` (`spend.rs`), so that they cannot differ. [149/10.7#5]
 
-**QUOTA-36.** v1 reads GitHub Copilot CLI only. A Claude host gets `unsupported_host` with null figures: no figure is an accepted trade-off. A host with no reader gets `freshness: "missing"`, `host: "unknown"` and a note naming the hosts that have a reader. A new host is one more `SpendReader` (`identify`, `read`, `lag`) with its own fixture test, and the tool's description states this rule. [149/10.3#1, 149/10.3#12, 149/10.3#13, 149/10.10#10]
+**QUOTA-36.** v1 reads GitHub Copilot CLI only. Every host without a reader, Claude included, gets `unsupported_host` with null figures, its name when known (`host: "unknown"` otherwise), and a note naming the hosts that have a reader. No figure is an accepted trade-off. `missing` is not used here, because it means that a supported store was not found. (decided, not built) A new host is one more `SpendReader` (`identify`, `read`, `lag`) with its own fixture test, and the tool's description states this rule. [149/10.3#1, 149/10.3#12, 149/10.3#13, 149/10.10#10, review:g4-c08]
 
 ### 4.2 The shape of the answer
 
-**QUOTA-37.** The answer has this shape. [149/10.2#2]
+**QUOTA-37.** The answer has this shape. [149/10.2#2, review:g4-f09, review:g4-c04]
 
 ```text
 SessionSpend {
-  host: "copilot" | "claude" | "unknown",
+  host: "copilot" | the name of a host without a reader, when known | "unknown",
   source: { kind, path_label, mode: "ro" },
   session_id,
   read_at,      // when this answer was made (one clock, taken before the snapshot)
@@ -157,14 +157,15 @@ SessionSpend {
   units:  Unit | null,   // premium-request units
   aic:    Unit | null,   // AI credits
   tokens: { input, output, cache_read, cache_write, reasoning } | null,
-  by_worker: [ { worker, units, aic, tokens, calls } ],
-  by_model:  [ { model, units, aic, tokens, calls } ],
+  by_worker: [ { worker, units, aic, tokens, calls, incomplete_rows: { units, aic }, initiators } ],
+  by_model:  [ { model, units, aic, tokens, calls, incomplete_rows: { units, aic }, initiators } ],
   limits: [ Limit ]?, headroom?, breached?   // section 6
   note?: text
 }
 
 Unit {
   rows_total,           // all valid rows at the snapshot; null if a needed value is NULL
+  rows_readable,        // the sum of the rows that can be read; a separate figure, never called the total
   rows_at_cutoff,       // rows whose created_at <= cutoff (compared as parsed instants)
   rows_after_cutoff,    // rows_total - rows_at_cutoff: calls the checkpoint may not cover
   host_total,           // the checkpoint's figure at cutoff; null without a valid checkpoint
@@ -172,7 +173,8 @@ Unit {
   unattributed,         // max(0, host_total - rows_at_cutoff), shown, never hidden
   lower_bound: { value, as_of, source: "host_total" } | null,
   estimate:    { value, as_of, covers_rows_to } | null,
-  incomplete_rows, invalid_time_rows
+  incomplete_rows,      // one count, of this unit's own incomplete rows
+  invalid_time_rows
 }
 ```
 
@@ -213,9 +215,9 @@ Two kinds of evidence feed it. *Rows* are the host's per-call records. The *chec
 | `missing` | no store, or no row for the session |
 | `unreadable` | the store exists but could not be opened or parsed |
 
-**QUOTA-47.** A stale, missing or unreadable source is never reported as zero. Its numbers are `null`, `freshness` says why, and `note` names what was tried. An open session with no new calls looks old, so its note says "no call since as_of" and does not call the source broken. [149/10.2#3]
+**QUOTA-47.** Old figures are shown with their age and marked `stale`; they are not blanked, because the limit rules need them. A missing or unreadable source is never reported as zero: its numbers are `null`, `freshness` says why, and `note` names what was tried. One bad or empty row never blanks the other figures. An open session with no new calls looks old, so its note says "no call since as_of" and does not call the source broken. (decided, not built) [149/10.2#3, review:g4-c04]
 
-**QUOTA-48.** `read_at` is taken once, before the snapshot. `as_of` is the newest `created_at` of the bound session's rows, parsed as UTC from either stored form: `YYYY-MM-DD HH:MM:SS`, or ISO-8601 with `T`, fraction and `Z`. A value that does not parse, or is later than `read_at` plus 5 s, makes the answer `invalid_time` with null figures. It is never clamped. [149/10.2#3, 149/10.3#9]
+**QUOTA-48.** `read_at` is taken once, before the snapshot. `as_of` is the newest valid `created_at` of the bound session's rows, parsed as UTC from either stored form: `YYYY-MM-DD HH:MM:SS`, or ISO-8601 with `T`, fraction and `Z`. A value that does not parse, or is later than `read_at` plus 5 s, is not valid. It is never clamped. Its row is counted in `invalid_time_rows`, and the other rows keep their figures. When no row has a valid time, the answer is `invalid_time` with null figures. (decided, not built) [149/10.2#3, 149/10.3#9, review:g4-c04]
 
 **QUOTA-49.** Each kind of evidence has its own `as_of` and its own freshness. The checkpoint is `live` when its lag is at most `[spend] checkpoint_fresh_secs` (default 300) and `stale` above that. A fresh row never makes an old checkpoint fresh, and no figure is labelled with the other evidence's time. [149/10.2#7]
 
@@ -234,9 +236,9 @@ Two kinds of evidence feed it. *Rows* are the host's per-call records. The *chec
 
 [149/10.2#2, 149/10.2#4, 149/10.3#5]
 
-**QUOTA-53.** Rows from `agent`, `sub-agent` and `compaction` carry a multiplier but are not premium requests. They are shown in `by_worker` and `by_model` under their initiator, and never added to `units`. Summing the multiplier over all rows is wrong: in one live session it gave 29,411 against the host's 718. [149/10.2#4, 149/10.5#14, 149/10.11#6, 149/10.10#19]
+**QUOTA-53.** Rows from `agent`, `sub-agent` and `compaction` carry a multiplier but are not premium requests. They are listed in the `initiators` field of each group of `by_worker` and `by_model`, and never added to `units`. Summing the multiplier over all rows is wrong: in one live session it gave 29,411 against the host's 718. [149/10.2#4, 149/10.5#14, 149/10.11#6, 149/10.10#19]
 
-**QUOTA-54.** A NULL is not a zero. A user row with a NULL multiplier makes `units` `null`. A NULL cost in any row makes `aic` `null` for that group. `incomplete_rows.units` and `incomplete_rows.aic` count such rows. [149/10.2#4]
+**QUOTA-54.** A NULL is not a zero, and it blanks only the total it belongs to. A user row with a NULL multiplier makes the total of `units` `null`. A NULL cost in any row makes the total of `aic` `null` for that group. The sum of the readable rows is given beside it as a separate, labelled figure (`rows_readable`), and the limit rules of section 6 use it where `rows_total` is `null`. Each unit has one count of its incomplete rows; each group has separate counts for units and for credits. (decided, not built) [149/10.2#4, review:g4-c04, review:g4-f09]
 
 **QUOTA-55.** From `events.jsonl` the reader takes the **last** `session.usage_checkpoint` and keeps only its top-level `timestamp`, `totalNanoAiu` and `totalPremiumRequests`. Every other field and line is discarded in memory and never returned, logged or stored, because the file holds conversation. Reading this file is a cost and a privacy exposure that the operator has accepted. [149/10.2#4, 149/10.10#18]
 
@@ -270,11 +272,11 @@ An `aic` row sum above the host's own total is an anomaly and is not reconciled.
 
 ## 5. Session spend: whose session is read
 
-**QUOTA-64.** The MCP tool reads the caller's own session only. A session id is a selector, never a permission, so the tool has no argument that names a session, host or path. It reads the one session the daemon has stamped for the verified caller. A caller with no verified stamp gets `caller_unbound` and no figures. Nothing falls back to the working directory, to recency or to a guess. [149/10.4#2, 149/10.4#3, 149/10.10#3]
+**QUOTA-64.** The MCP tool reads the caller's own session. It reads the one session the daemon has stamped for the verified caller. The matching picks the right session and keeps an agent from choosing another one while a match exists. No argument names a host or a path. A caller with no verified stamp gets `caller_unbound` and no figures, unless it names its session as QUOTA-135 allows. Nothing falls back to the working directory, to recency or to a guess. [149/10.4#2, 149/10.4#3, 149/10.10#3]
 
 **QUOTA-65.** The *host session stamp* is the host's own session id for the process that is calling the tool. The MCP process sets it on its link, and it reaches the daemon as `Caller.host_session`, beside `session`, `tool` and `cwd`. It is not the 16-hex `session` the MCP process makes up (`new_session`), which is never used to read a store. The model cannot supply it: it is never read from a prompt, a tool argument, a tool result or a file the model is asked to write. [149/10.4.1#2, 149/10.11#12]
 
-**QUOTA-66.** Binding first identifies the host process. The MCP process takes the nearest ancestor, within 6 levels, whose executable is positively identified as Copilot CLI: the basename of the executable path from the operating system is `copilot`. The name a process gives itself in its arguments does not count. The ancestor is recorded as `(pid, start)`. If none is identified, or `(pid, start)` cannot be read, the answer is `caller_unbound` and the MCP tool stays off. A shared launcher, shell or terminal is never an identity, because two sessions under one launcher share it. [149/10.4.1#5, 149/10.10#14]
+**QUOTA-66.** Binding first identifies the host process. The MCP process takes the nearest ancestor, within 6 levels, whose executable is positively identified as Copilot CLI: the basename of the executable path from the operating system is `copilot`. The name a process gives itself in its arguments does not count. The ancestor is recorded as `(pid, start)`. If none is identified, or `(pid, start)` cannot be read, the answer is `caller_unbound`, and only a declared session can be read (QUOTA-135). A shared launcher, shell or terminal is never an identity, because two sessions under one launcher share it. [149/10.4.1#5, 149/10.10#14]
 
 **QUOTA-67.** The session id then comes from the host's own lock file, and the store must confirm it. [149/10.4.1#3, 149/10.4.1#6, 149/10.4.1#7, 149/10.10#17]
 
@@ -291,9 +293,11 @@ An `aic` row sum above the host's own total is an anomaly and is not reconciled.
 
 **QUOTA-71.** Binding does not stop forgery, and Delphi does not claim it does. A process of the same user inside the host's process tree, such as a model's shell tool, can plant a lock or a record with another id. The checks limit what that can select: a session Copilot recorded for this same folder, metadata-only figures, and a session not marked private. A mismatched binding gives `caller_unbound`, and never another session's figures. [149/10.4.1#10, 149/10.10#15]
 
-**QUOTA-72.** Before any read, the private-read mark of the bound session is checked. A live mark, or a mark that cannot be read, returns `private_session` and no figures. The mark is defined in "Private, internal and confidential". [149/10.4#5, 149/10.6#6, 149/10.4.1#9]
+**QUOTA-72.** Before any read by the tool or by an agent, the private-read mark of the session is checked, whether the session is bound or declared. A live mark, or a mark that cannot be read, returns `private_session` and no figures, so that private sessions stay out of what a model is told. The mark is defined in "Private, internal and confidential". [149/10.4#5, 149/10.6#6, 149/10.4.1#9]
 
-**QUOTA-73.** The operator runs `delphi spend --session <id> --host copilot` in a terminal. It reads exactly that id. The private mark (QUOTA-72) and the error and output rules (QUOTA-62, QUOTA-63) apply. It never lists candidates or other sessions, and never resolves the id by recency or working directory. An unknown id returns `session_missing`. [149/10.4#6]
+**QUOTA-73.** The operator runs `delphi spend --session <id> --host copilot` in a terminal. It reads exactly that id. The command the operator types works on every session, private ones too, because it prints only counts and model names; an agent that runs it is refused a private session (QUOTA-72). (decided, not built) The error and output rules (QUOTA-62, QUOTA-63) apply. It never lists candidates or other sessions, and never resolves the id by recency or working directory. An unknown id returns `session_missing`. [149/10.4#6, review:g4-d13]
+
+**QUOTA-135.** When Delphi cannot match the coding tool's session, the tool may name it. The figure is then labelled `declared`. A declared session is never a stamp, a private one is refused, and a declared figure never counts as a confirmed reading for section 6. The label keeps the record honest. The price is that an agent could name the wrong session, but it would see only counts. (decided, not built) [review:g4-d13]
 
 **QUOTA-74.** v1 has none of these: resolution by working directory and recency, `ambiguous_session`, `candidates`, `include_children`, or any listing across sessions or of history. [149/10.4#7, 149/10.10#6]
 
@@ -313,7 +317,9 @@ An `aic` row sum above the host's own total is an anomaly and is not reconciled.
 
 **QUOTA-79.** The `[spend]` table holds `limit_aic` and `limit_units`, either or both, and `limit_words` with the operator's words, verbatim, for each. A limit has the shape `Limit { unit: "aic" | "units", value: number, words: text, set_at, set_by }`. The tool never rewrites, rounds or infers a limit, and never converts one unit into the other. (approved) [149/10.5#2, 149/10.10#5]
 
-**QUOTA-80.** The operator changes a limit, or the orchestrator does at the operator's stated words. Both limits stay in the workspace, so a later session reads them without being told again. A new limit replaces its unit's value, and the old one is recorded in the change log. [149/10.5#22]
+**QUOTA-80.** A limit is an ordinary live setting: the operator, or the orchestrator quoting the operator's words, may write it without a ratify step, because a limit only informs. Both limits stay in the workspace, so a later session reads them without being told again. A new limit replaces its unit's value, and the old one is recorded in the change log. [149/10.5#22, review:g4-c09]
+
+**QUOTA-136.** A limit applies to each session by itself, and every place that shows it says `this session only`. It is also shown in tokens or as a share of the plan where those figures exist. The spending figure covers one session, and a limit must not promise more than it checks: several sessions together can pass it, so it is not a monthly budget. (decided, not built) [review:g4-d12]
 
 **QUOTA-81.** Only a limit in `[spend]`, set through the authorised config path, counts. The MCP tool takes no limit argument. The CLI may take `--simulate-limit-aic` and `--simulate-limit-units`. Those answers carry `simulated: true`, appear in a separate `simulated[]` list, and are never in `limits[]`, `headroom` or `breached`. That setting a real limit takes one more step than a one-call argument is an accepted trade-off. [149/10.5#2, 149/10.5#15, 149/10.10#12]
 
@@ -327,13 +333,13 @@ An `aic` row sum above the host's own total is an anomaly and is not reconciled.
 | :-- | :-- |
 | `true` | only when `lower_bound.value ≥ value`. A `stale` checkpoint is enough, since a lower bound cannot fall. Unverified rows never make it `true`. |
 | `false` | only when `estimate` exists and `estimate.value < value`. That needs a reconciled unit, a checkpoint `live` at `read_at`, `invalid_time_rows = 0` and `incomplete_rows = 0`. `covers_rows_to` is shown. With a stale checkpoint `false` is impossible, however fresh the rows are. |
-| `null` | otherwise, with `breached_unknown_reason` one of `no_host_total`, `checkpoint_stale`, `checkpoint_invalid_time`, `not_reconciled`, `incomplete_rows`, `invalid_time_rows`, `unreadable` |
+| `null` | otherwise, with `breached_unknown_reason` one of `unavailable_for_host` (not available on this tool, QUOTA-86), `no_host_total`, `checkpoint_stale`, `checkpoint_invalid_time`, `not_reconciled`, `incomplete_rows`, `invalid_time_rows`, `unreadable` |
 
 **QUOTA-84.** `rows_reach_limit` is `true` when either unverified total, `host_total + rows_after_cutoff` or `rows_total`, reaches the limit, whether or not the unit reconciles. Each total is used where it is available. It is shown beside a `null`, so that a likely breach is visible without being called verified. It is information, not a breach and not a gate; the operator's policy in section 6.3 acts on it. [149/10.5#7, 149/10.2#7]
 
 **QUOTA-85.** `headroom` is `value − spent_estimate` when `estimate` exists, else `null`. It is never computed from a lower bound. [149/10.5#8]
 
-**QUOTA-86.** A limit in a unit the host does not report is `unavailable_for_host`, never `0`. [149/10.5#10]
+**QUOTA-86.** A limit in a unit the host does not report is `unavailable_for_host`, never `0`. [149/10.5#10, review:g4-c10]
 
 **QUOTA-87.** Neither `false` nor `null` is a licence from the tool. `false` is a recorded figure under the limit. `null` says the balance is unknown, and is never "under the limit". `true` is information for the orchestrator's skill, not a pause by the tool. [149/10.5#9, 149/10.5#15]
 
@@ -351,9 +357,9 @@ An `aic` row sum above the host's own total is an anomaly and is not reconciled.
 
 An unknown balance may already be over the limit. Carrying on is the operator's own trade-off, and a `null` is not evidence of headroom.
 
-**QUOTA-91.** The figure compared is the *policy estimate* plus the declared cost of work in flight, in the same unit. The cost in flight is the sum of the budgets of dispatched workers that have not finished. The policy estimate is `max(spent_lower, host_total + rows_after_cutoff, rows_total)` over the values available, whether or not the unit reconciles or the checkpoint is live. So it is never below the checkpoint, the whole row sum, or the checkpoint plus later rows. It is a prudence figure and verifies nothing. It is not the `estimate` of QUOTA-61. [149/10.5#18, 149/10.10#21]
+**QUOTA-91.** The figure compared is the *policy estimate* plus an estimate of the work in flight, in the same unit. Running work is estimated from this session's average, and the figure is labelled an estimate (decided, not built). The policy estimate is `max(spent_lower, host_total + rows_after_cutoff, rows_total)` over the values available, whether or not the unit reconciles or the checkpoint is live. So it is never below the checkpoint, the whole row sum, or the checkpoint plus later rows. It is a prudence figure and verifies nothing. It is not the `estimate` of QUOTA-61. [149/10.5#18, 149/10.10#21, review:g4-d11]
 
-**QUOTA-92.** While `breached` stays `null`, at most **2** new dispatches start between two checkpoints that read `live`. A dispatch takes its slot, and records its declared cost as in flight, in one atomic step before it starts (one lock or compare-and-swap on the workspace's spend state), so that two at once cannot both take the last slot. A failed dispatch gives its slot back. The slots reset only when a strictly newer live checkpoint is read; rereading the same or an older one resets nothing. A third dispatch waits. [149/10.5#19, 149/10.10#21]
+**QUOTA-92.** While `breached` stays `null`, there is no cap on the number of new workers between two confirmed readings; the line of `continue_below_pct` decides. Unattended runs are held by their own token limits, which Delphi can enforce. The price is that, with an estimate, use can pass 90% before the next confirmed reading. [review:g4-d11]
 
 ## 7. Session spend: reading another app's store safely
 
@@ -443,7 +449,7 @@ The operator has approved these limits on availability, and that of QUOTA-99.
 
 ## 9. Watching running agents
 
-These figures come from Delphi's own mission logs. The agents pane named below belongs to the console, which is frozen; its other rules are in "Frozen: the console and narrator windows".
+These figures come from Delphi's own mission logs. The agents pane named below belongs to the console, which is frozen; its other rules are in "Frozen: the console and narrator windows". What the app must show before the console is deleted is in QUOTA-134.
 
 ### 9.1 Live tokens
 
@@ -489,6 +495,8 @@ These figures come from Delphi's own mission logs. The agents pane named below b
 
 `observe.state` carries `token_cap`, and each role's `streak` in `tools`.
 
+**QUOTA-134.** Before the old console is deleted, the app must show live tokens, `quiet for 3 minutes` and `repeating itself` for a working agent, with a stop button beside them. The console's meter for the share of the token cap is not carried over. These signs must be ready before the automatic stops become warnings, because the operator can take over from those stops only by seeing trouble. (decided, not built) [review:g4-d29]
+
 **QUOTA-126.** A `monitor.alert` event is written for a loop, and for the token cap at 80 % and at 95 %. [033/6#2]
 
 ### 9.3 The report
@@ -505,11 +513,11 @@ These figures come from Delphi's own mission logs. The agents pane named below b
 
 ## 10. What the spend figures rest on
 
-**QUOTA-130.** The unit rules were checked on one machine and one Copilot version. `units` matched the host's total in 20 of 20 sessions. `aic` matched in 19 of 20 and fell 2.7% short in one, with an unknown cause, so an `unattributed` gap is expected. Other versions, plans, models and token-based billing are untested, and the vendor's own meter was not compared. The same holds for sub-agent rows sharing the parent's `session_id`, which was seen in one store. [149/10.5#11, 149/10.5#12, 149/10.5#13, 149/10.5#14, 149/10.11#5, 149/10.11#6, 149/10.11#13, 149/10.11#19]
+**QUOTA-130.** The unit rules were checked on one machine and one Copilot version. `units` matched the host's total in 20 of 20 sessions. `aic` matched in 19 of 20 and fell 2.7% short in one, with an unknown cause, so an `unattributed` gap is expected. Other versions, plans, models and token-based billing are untested, and the vendor's own meter was not compared. The check of the finished tool on a live Copilot session has not been run, and only the first part of the reader is built. [review:g4-f12] The same holds for sub-agent rows sharing the parent's `session_id`, which was seen in one store. [149/10.5#11, 149/10.5#12, 149/10.5#13, 149/10.5#14, 149/10.11#5, 149/10.11#6, 149/10.11#13, 149/10.11#19]
 
 **QUOTA-131.** The checkpoints seen were 30 to 40 s apart. If a long call or an idle session leaves one older than `checkpoint_fresh_secs`, `false` becomes `null` (`checkpoint_stale`) until the next one. A small offset between the checkpoint's clock and the rows' clock is absorbed by the 5 s and 0.5% tolerances. A larger one fails reconciliation and gives `null`, not a wrong `false`. [149/10.11#14, 149/10.2#7]
 
-**QUOTA-132.** The binding depends on how Copilot names its lock files, which is undocumented. If an update changes that, or an install runs under another executable name such as `node`, the MCP tool turns off (`caller_unbound`) and the CLI still works. [149/10.10#19, 149/10.11#18, 149/10.11#17]
+**QUOTA-132.** The binding depends on how Copilot names its lock files, which is undocumented. If an update changes that, or an install runs under another executable name such as `node`, the MCP tool gives no matched figure (`caller_unbound`), only a declared one (QUOTA-135), and the CLI still works. [149/10.10#19, 149/10.11#18, 149/10.11#17]
 
 **QUOTA-133.** The file-safety behaviour was measured on macOS with the bundled SQLite. Other platforms, a live writer and `NOFOLLOW` at run time were not. The self-test and the checks below decide those cases, and the reader is off where they fail. [149/10.11#14, 149/10.12#45]
 
@@ -526,25 +534,26 @@ These figures come from Delphi's own mission logs. The agents pane named below b
 | With routing `"off"`, carrier choice and failover order are unchanged for every existing test. | QUOTA-25 | [149/7#8] |
 | `advise`: of two otherwise-equal endpoints the one with more headroom is first. A stale or unknown meter does not move a seat. Family, tier and caps are unchanged. | QUOTA-26 | [149/7#9] |
 | `avoid`: a seat over the line is not proposed while an allowed same-family, same-tier endpoint has headroom. With none it is proposed and the note names the reset. `max_foreign_seats` and the confirmation are untouched. | QUOTA-27, 28 | [149/7#10] |
-| A `reached` meter without billable overage marks the pair out until `resets_at`; with billable overage it does not. | QUOTA-29 | [149/7#11] |
+| Under `avoid`, a fresh `reached` meter without allowed overage rests the account until `resets_at`; with allowed overage, with a stale meter, or under `off` or `advise`, it does not. A seat with no alternative is still offered with a note. | QUOTA-29 | [149/7#11, review:g4-c05] |
 | Reading a meter makes no model call. | QUOTA-5, 13 | [149/7#12] |
 | A Copilot fixture with main and sub-agent rows gives `units` (user rows only), `aic` and tokens per `agent_id` and per `model`, a NULL `agent_id` as `main`, and totals equal to the sum of the groups. | QUOTA-39, 40, 52, 53 | [149/10.9#2] |
-| A NULL `total_nano_aiu` makes that group's `aic` `null` and counts the row; the same for `request_multiplier` and `units`. `units`, if complete, is still reported. A session with no rows is `missing`. Nothing reports `0`. | QUOTA-47, 52, 54 | [149/10.9#3, 149/10.9#15] |
-| Rows 30 s, 400 s and 2,000 s old read `live`, `lagging` and `stale`. A checkpoint 100 s old is `live` and one 400 s old is `stale`. A fresh row beside the old checkpoint leaves it `stale`, and `breached` is not `false` for either unit. A stale or missing source has `null` figures with a `note`. Each figure carries its own evidence time. | QUOTA-46, 47, 49, 50, 83 | [149/10.9#5] |
-| The MCP schema has no property naming a session, path or host. An unstamped caller gets `caller_unbound`. A second session's rows never appear in any output. A private or unreadable mark gives `private_session`. The CLI refuses a missing `--session` and never lists. | QUOTA-64, 72, 73, 106 | [149/10.9#6] |
+| A NULL `total_nano_aiu` makes that group's `aic` `null` and counts the row; the same for `request_multiplier` and `units`. `units`, if complete, is still reported. A session with no rows is `missing`. Nothing reports `0`. The sum of the readable rows is still shown as its own labelled figure, and one bad row leaves the other groups' figures in place. | QUOTA-47, 52, 54 | [149/10.9#3, 149/10.9#15] |
+| Rows 30 s, 400 s and 2,000 s old read `live`, `lagging` and `stale`. A checkpoint 100 s old is `live` and one 400 s old is `stale`. A fresh row beside the old checkpoint leaves it `stale`, and `breached` is not `false` for either unit. A stale source shows its figures with their age, marked `stale`; a missing one has `null` figures with a `note`. Each figure carries its own evidence time. | QUOTA-46, 47, 49, 50, 83 | [149/10.9#5] |
+| The MCP schema has no property naming a path or host, and its one session property is ignored for a stamped caller. An unstamped caller that names no session gets `caller_unbound`; one that names a session gets a figure marked `declared`. A stamped caller never sees a second session's rows. A private or unreadable mark gives an agent `private_session`; the command the operator types reads that session. The CLI refuses a missing `--session` and never lists. | QUOTA-64, 72, 73, 106, 135 | [149/10.9#6, review:g4-d13] |
 | A row committed to the WAL after the last open is visible in the next read. A missing or denied sidecar gives `unreadable` with null figures. No code path contains `immutable` or opens the store without `readonly_shm=1`. | QUOTA-94, 96, 98 | [149/10.9#7] |
 | 100 reads beside a looping writer give no writer error. A slow query and a hung lock each return `deadline`, no later than `deadline_ms` plus 100 ms, with no partial figure and no lock held. | QUOTA-93, 103 | [149/10.9#8] |
 | On a quiescent fixture, the bytes, sizes and mtimes of the three files, and the folder listing with inodes, are identical before and after a read, and a write statement fails. This holds with a missing sidecar, a read-only folder, a sidecar that is a symlink to a planted file (refused, file untouched), and a denied sidecar. | QUOTA-93, 97, 98 | [149/10.9#9] |
+| Every place that shows a limit says `this session only`, and a new session starts its figure at zero. | QUOTA-136 | [review:g4-d12] |
 | Both limits show side by side with verbatim words, `breached`, `breached_as_of`, `spent_lower` and `spent_estimate`. A simulated limit appears only in `simulated[]`. An unreconciled row sum above the limit gives `null` with `rows_reach_limit: true`. Nothing reads `null` as permission. `headroom` never comes from a lower bound. | QUOTA-79, 81, 82, 83, 84, 85, 87 | [149/10.9#10] |
 | No code path of `session_spend` or `delphi spend` writes to a worker, tool level, budget or session state. The only event is `host.spend_read`. The tool's annotations are read-only. | QUOTA-3, 32, 107 | [149/10.9#11] |
 | For a fixture with prompts, paths and error-bait, the output, logs and event contain only `SpendView` fields, and `session_id` appears only on success. A symlinked store, one owned by another user, a group-writable one and one with an unsupported column set return `store_untrusted` or `unsupported_schema`. | QUOTA-43, 62, 63, 97, 100 | [149/10.9#12, 149/10.2#12, 149/10.4.1#9] |
-| Both time forms parse as UTC. A time more than 5 s in the future, or one that does not parse, returns `invalid_time`. With a writer inserting between two queries, all figures come from one snapshot. | QUOTA-48, 97 | [149/10.9#13] |
+| Both time forms parse as UTC. A row whose time is more than 5 s in the future, or does not parse, is counted and leaves the other rows' figures; when no row has a valid time the answer is `invalid_time`. With a writer inserting between two queries, all figures come from one snapshot. | QUOTA-48, 97 | [149/10.9#13] |
 | With the network disabled, `session_spend` works: it makes no network call and no model call. | QUOTA-30 | [149/10.9#14] |
 | Hook fallback: the record holds the validated id, canonical `cwd`, `written_ms` and `(pid, start)`, mode 0600 in a 0700 folder. An invalid id writes nothing. A symlinked folder or file is refused. A hook that finds no host process writes nothing and prints what it printed before. | QUOTA-76, 77 | [149/10.9#16] |
 | A process whose nearest Copilot ancestor is `(P, s)` binds to the one folder holding `inuse.P.lock` with mtime at or after `s`. It does not bind with no such ancestor, a reused pid, a lock that is a symlink, another user's or holds another pid, or two folders with the lock. | QUOTA-66, 67, 68 | [149/10.9#17] |
 | An id with no `sessions` row, or whose `cwd` differs, gives `caller_unbound` and reveals nothing of another session. A hook record that is a symlink, unreadable, not valid JSON or over 4 KB is skipped, and no error names it. | QUOTA-67, 71, 76 | [149/10.9#18] |
 | Two instances share a folder and a launcher. With only A locked, B gets `caller_unbound`, never A's session. With both locked, each binds to its own, and swapped pids never make B read A's. A hook record with A's `(pid, start)` never matches B. | QUOTA-66, 71, 76 | [149/10.9#18] |
-| A valid-looking session id in a tool argument, a prompt or a tool result changes nothing. Only `Caller.host_session` is read, and `new_session`'s value never reads a store. | QUOTA-65 | [149/10.9#19] |
+| A valid-looking session id in a tool argument, a prompt or a tool result never changes which session is matched; in the tool's own argument it gives at most a `declared` figure. Only `Caller.host_session` is read for the match, and `new_session`'s value never reads a store. | QUOTA-65 | [149/10.9#19] |
 | A lock or record that appears after the MCP process starts is found at the next call. A resume that moves the lock changes the bound id at the next call. Two folders give `caller_unbound`. No failure or stale id is cached. | QUOTA-67, 68 | [149/10.9#20] |
 | On a live Copilot session, run by the operator or with the operator's approval and not in CI, the tool returns the caller's own session with `by_worker` and `by_model`, and its id equals the one in `~/.copilot/session-store.db`. When the host is not identified it returns the fixed message. | QUOTA-64, 67, 69 | [149/10.9#21] |
 | Replacing the database or a sidecar between the open and the recheck returns `store_untrusted` and no figure. | QUOTA-97, 100 | [149/10.9#22] |
@@ -553,9 +562,10 @@ These figures come from Delphi's own mission logs. The agents pane named below b
 | `breached: true` comes from `host_total` alone, even when stale. With a limit of 100, a checkpoint at 89 plus 12 later rows gives `null` with `rows_reach_limit: true`, and so does a row sum with no checkpoint that reaches the limit. An old checkpoint plus a new row gives `null` (`checkpoint_stale`). | QUOTA-61, 83, 84 | [149/10.9#23] |
 | A missing, oversize or foreign `events.jsonl` gives `host_total: null`, and `breached` is not `false`. No line content other than the three checkpoint fields reaches the output, a log, an error or the event. | QUOTA-55, 57 | [149/10.9#23] |
 | A hook between the preflight and the open removes `-shm`, `-wal`, or both. Each run gives `unreadable`, and nothing is recreated or changed. A `-shm` swapped for a symlink gives `store_untrusted` or `unreadable`, with the planted file unchanged. With the self-test forced to fail, every call is `unreadable` and nothing is opened. | QUOTA-94, 97, 100, 102 | [149/10.9#24] |
-| Policy table (limit 100, `continue_below`, 90): 89 with nothing in flight carries on and reports its reason; 90 and 95 ask; 89 with `rows_reach_limit: true` asks; 80 with 15 in flight asks; rows of 85 with 7 in flight ask. A checkpoint at 60 with rows of 80 before and 15 after the cutoff compares as 95 and asks, with `rows_reach_limit: false`. | QUOTA-90, 91 | [149/10.9#25] |
+| Policy table (limit 100, `continue_below`, 90): 89 with nothing in flight carries on and reports its reason; 90 and 95 ask; 80 with 15 in flight asks; rows of 85 with 7 in flight ask. A checkpoint at 60 with rows of 80 before and 15 after the cutoff compares as 95 and asks, with `rows_reach_limit: false`. | QUOTA-90, 91 | [149/10.9#25] |
 | Policy table: a stale checkpoint at 60 with an incomplete row sum of 70 carries on under `continue_below`, reporting `checkpoint_stale` and showing the 70 as unverified. With 20 or more in flight it asks, and under `ask` it asks. With no figure at all it asks. The setting is read from `[spend]`, not from a tool argument, and the tool gates nothing. | QUOTA-3, 89, 90, 91 | [149/10.9#25] |
-| Two threads dispatching with one slot left start exactly one. A third dispatch between two live checkpoints waits. Rereading the same or an older checkpoint resets nothing; a strictly newer live one does. A failed dispatch returns its slot. | QUOTA-92 | [149/10.9#25] |
+| Below the 90% line a third new worker between two live checkpoints starts. The figure for running work comes from the session's average and is labelled an estimate. | QUOTA-91, 92 | [review:g4-d11] |
+| The app shows live tokens, `quiet for 3 minutes` and `repeating itself` for a working agent, with a stop button beside them. | QUOTA-134 | [review:g4-d29] |
 | Bundled build, sidecars: with the hook after the preflight, the three removal cases give `unreadable`, null figures, and no create, delete or change by the reader through connection close. With both present, a row committed only in the WAL is read. An empty `-wal` or `-shm` with a mismatched mode, each on its own, causes no SQLite open and no change to inode, size, bytes, mode, mtime or ctime. | QUOTA-94, 95, 98 | [149/10.12#44] |
 | Bundled build, journal and temporary files: an empty `-journal` present at the preflight is refused. An empty one with a mismatched mode added later is never opened and is unchanged, though the read may return figures. A non-empty one added later gives no figures and is unchanged. A query forced to need temporary storage stays in memory. | QUOTA-94, 95, 98 | [149/10.12#44] |
 | Bundled build, live: a separate process appends to the WAL during the read and the reader still returns its snapshot. File operations are observed as well as the final state, since a listing cannot catch an unnamed or quickly removed temporary file. | QUOTA-93, 95, 97 | [149/10.12#44] |

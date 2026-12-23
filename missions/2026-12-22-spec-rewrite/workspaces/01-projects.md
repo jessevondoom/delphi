@@ -42,13 +42,13 @@ Terms used throughout:
 
 **PROJ-2. A project is a registered folder, not a Git repository.** `delphi project register [path]` registers any folder, with or without Git. Git adds version-control features only: a Git-only command explains its limit and does not disable chat, knowledge or memory. [058/2.1#3, 058/3.1#2, 058/8#3, 058/11#4, 058/12#5]
 
-**PROJ-3. The registry holds each project's identity.** Registration assigns an immutable random `project_id`. `<ws>/local/projects.json` maps the id to the canonical root path, the display name, the creation time and the last-seen time. The operator home holds the shared home layer and is not itself a project. [058/3.1#3]
+**PROJ-3. The registry holds each project's identity.** Registration assigns an immutable random `project_id`. `<ws>/local/projects.json` maps the id to the canonical root path, the display name and the creation time. The operator home holds the shared home layer and is not itself a project. [058/3.1#3, review:g4-c43]
 
 **PROJ-4. The default project is persistent.** It has the reserved id `default` and stores its memory and context under `<ws>/local/projects/default/`. It has no root folder, is not listed as a registered folder project, and cannot be relinked or cloned. [058/3.1#4, 058/3.3#3]
 
 **PROJ-5. The marker only identifies.** `.delphi-project` at the root holds the schema version and the `project_id`, and nothing else. It is not a configuration or instruction file. It holds no credentials, memory, event log or cache. Its contents are read as data and shown only as the cleaned id. [058/3.1#5, 058/23.4#12]
 
-**PROJ-6. An unwritable folder.** If the folder is not writable, registration may keep the identity centrally and report that the marker could not be written. Path-based resolution still works for that registration. [058/3.1#5]
+**PROJ-6. An unwritable folder cannot be registered.** If the marker cannot be written, registration fails with a clear message that says so. [058/3.1#5, review:g4-c36]
 
 **PROJ-7. Projects without a marker keep working.** Entries made before markers existed, and paths added to `config.toml` by hand, have no marker. Such a record keeps resolving at its current path by the path rule (PROJ-12). Nothing writes a marker behind the operator's back. [058/23.1#10, 058/23.1#11, 058/23.2#58]
 
@@ -73,7 +73,7 @@ Any folder below a root resolves to the same project, unless a more specific nes
 
 **PROJ-13. Nested projects are isolated.** The child project is active in its own subtree, and the parent resumes outside it. A nested project gets the home layer and its own layer, never its parent's memory. [058/3.2#4, 058/4.3#2]
 
-**PROJ-14. An unregistered folder is not a hidden project.** Its files may be read as task input under the usual path and taint rules. Durable learning goes to the default project, not to a root inferred from the folder. As a result, lessons from unrelated unregistered folders can meet in the default project. Registering a folder gives it an isolated layer. [058/3.2#5, 058/3.3#3, 058/12#4]
+**PROJ-14. An unregistered folder is not a hidden project.** Its files may be read as task input under the usual path and taint rules. Durable learning goes to the default project, not to a root inferred from the folder. As a result, lessons from unrelated unregistered folders can meet in the default project. Registering a folder gives it an isolated layer. This is the same in every kind of session, a coding tool's included (PROJ-108). [058/3.2#5, 058/3.3#3, 058/12#4, review:g4-d24]
 
 **PROJ-15. Symbolic links are resolved before matching.** A link that resolves inside a root uses that root. A link that resolves outside is outside that scope. Delphi never indexes through a link to paths outside the selected root. [058/3.2#6]
 
@@ -101,7 +101,7 @@ Any folder below a root resolves to the same project, unless a more specific nes
 
 ## 4. The project scaffold
 
-**PROJ-26. `register` creates the marker only.** It registers the root, creates the identity marker, and reports the scaffold paths that `project init` can create. [058/5#2, 058/5#6, 058/8#3]
+**PROJ-26. `register` creates the marker only.** It registers the root, creates the identity marker, and reports the scaffold paths that `project init` can create. The index file comes with `init`. [058/5#2, 058/5#6, 058/8#3, review:g4-c38]
 
 **PROJ-27. `init` creates the scaffold.** `delphi project init [path] [--yes]` registers the folder if needed and creates only the missing paths below. It can be run again safely.
 
@@ -120,7 +120,7 @@ Any folder below a root resolves to the same project, unless a more specific nes
 
 **PROJ-28. Where the rest lives.** Other folders are created when a feature first needs them; empty placeholders are not required. Durable project memory and the library stay in the central home, under `local/projects/<project-id>/memory/` and `library/`, indexed under the project scope. The project's `context/` is the shared surface that can be versioned and reviewed. [058/5#4]
 
-**PROJ-29. Say what will be created first.** Before writing, Delphi reports the exact paths. In an interactive session `project init` asks for confirmation the first time. Without a terminal it requires `project init --yes`. [058/5#5, 058/5#6]
+**PROJ-29. Say what will be created first.** Before writing, Delphi prints the exact paths. When the operator typed the command, `project init` then runs without a second question, because only a few new files are at stake `(decided, not built)`. When one of Delphi's agents starts it, it still asks first, and without a terminal it requires `project init --yes`. [058/5#5, 058/5#6, review:g4-d07]
 
 **PROJ-30. Existing files are preserved.** Existing `specs/`, `plans/`, `context/`, `research/` or `work/` folders are adopted without changing their contents. A path that exists and is not a folder is an error with a repair instruction. [058/5#7]
 
@@ -147,7 +147,7 @@ Any folder below a root resolves to the same project, unless a more specific nes
 
 **PROJ-36. The same input gives the same file.** Generation uses stable path ordering, normalised line endings and stable formatting. Generation timestamps are left out of the content unless the displayed `last meaningful update` changed. Generation time and input hashes are central metadata. [058/6.2#2]
 
-**PROJ-37. When it is refreshed.** On `delphi project index [--refresh]`, after registration or init, and after project changes are seen by the existing indexing flows. Refresh is incremental where possible, and no full tree scan runs on every prompt. Without `--refresh`, the command shows freshness. [058/6.2#3, 058/8#9]
+**PROJ-37. When it is refreshed.** On `delphi project index [--refresh]`, after `project init`, and after project changes are seen by the existing indexing flows. Refresh is incremental where possible, and no full tree scan runs on every prompt. Without `--refresh`, the command shows freshness. [058/6.2#3, 058/8#9]
 
 **PROJ-38. The index cache is disposable.** Metadata and hashes live centrally under `local/projects/<project-id>/index/` and can be rebuilt. [058/6.2#4]
 
@@ -194,7 +194,7 @@ Any folder below a root resolves to the same project, unless a more specific nes
 
 **PROJ-55. The source floor.** A record whose `source_type` is below `federated_verified` (`external_untrusted`, `federated_peer`) is refused at proposal and again at acceptance with `source_untrusted`. [058/7.4#3]
 
-**PROJ-56. The size cap.** `local/promoted/` holds at most 200 active entries and 256 KiB of them. A proposal or acceptance past either limit is refused with `promoted_cap_reached`. A retired entry does not count, so withdrawing one frees room. [058/7.4#4]
+**PROJ-56. A size warning, not a cap.** An entry the operator accepted is always saved. Past 200 active entries or 256 KiB of them in `local/promoted/`, Delphi warns and suggests which entries to retire `(decided, not built)`. No proposal or acceptance is refused for size. The figure guards tidiness, not trust: the operator's acceptance still decides what becomes shared memory. A retired entry does not count. The separate cap on always-loaded rules stays. [058/7.4#4, review:g4-d23]
 
 **PROJ-57. Duplicates and contradictions are shown.** The daemon checks for likely matches in home memory and claims and presents them. It does not silently overwrite, merge or supersede a home record. [058/7.3#3]
 
@@ -253,11 +253,11 @@ The kind shown for a held folder is that of the nearest marker that holds it. Wi
 
 **PROJ-72. A typed state.** `placement` returns `Held { kind: Moved | Copy | Ambiguous, id, workspace }`. It travels in its own field and never as "no project". `scope::resolve` keeps the path rule and then asks `placement`. A held result drops the chosen layer, the `default` project included, to home only and sets `held`. Workspace selection is unchanged. [058/23.2#23, 058/23.3.1#12, 058/23.8#4]
 
-**PROJ-73. The folder outranks the mission's stamp.** A session stamped with project X before the move and continued from the held folder gets no X layer, for reads or writes. `host_scope`, the callers of `mission_scope` and the daemon's project-layer reads ask `placement` for the mission's folder first. [058/23.2#24]
+**PROJ-73. The folder outranks the mission's stamp.** A session stamped with project X before the move and continued from the held folder gets no X layer, for reads or writes. `host_scope`, the callers of `mission_scope` and the daemon's project-layer reads ask `placement` for the mission's folder first. The exception is a mission opened after the operator's explicit choice of another project (PROJ-113). [058/23.2#24, review:g4-d21]
 
-**PROJ-74. A held mission stays held.** A mission opened in a held folder is stamped `held:<id>`. That stamp is its own value (`MissionScope { Project(id), Held(id), None }`) and is never read as "none", because a mission with no scope would put its host notes under the shared `staged/host-`. It refuses writes for as long as the mission lives. Only a new session, after the operator's relink, gets a project scope. A mission is never re-stamped in place. [058/23.1#22, 058/23.2#25, 058/23.3.1#13]
+**PROJ-74. A held mission stays held.** A mission opened in a held folder is stamped `held:<id>`. That stamp is its own value (`MissionScope { Project(id), Held(id), None }`) and is never read as "none", because a mission with no scope would put its host notes under the shared `staged/host-`. It refuses writes for as long as the mission lives. Only a new session after the operator's relink, or a new mission after the operator's explicit choice of another project (PROJ-113), gets a project scope. A mission is never re-stamped in place. A folder held because its marker is malformed gives no id, so its mission is stamped `held:` with an empty id. [058/23.1#22, 058/23.2#25, 058/23.3.1#13, review:g4-f42, review:g4-d21]
 
-**PROJ-75. Read-only by allowlist.** In a held folder, host and seat tools are allowed only if they read. A tool added later is refused until it is added to the list. [058/23.2#26, 058/23.2#32, 058/23.4#4]
+**PROJ-75. Read-only by allowlist.** In a held folder, host and seat tools are allowed only if they read. A review and a Council are the exception, because they save nothing into a project's memory. A tool added later is refused until it is added to the list. [058/23.2#26, 058/23.2#32, 058/23.4#4]
 
 | Tools | What they give |
 | :-- | :-- |
@@ -266,8 +266,9 @@ The kind shown for a held folder is that of the nearest marker that holds it. Wi
 | `search_memory`, `query_memory`, `kb_retrieve` | Home layer only [058/23.2#29] |
 | `recall_sessions`, `handoff_get` | Allowed; `recall_sessions` is home only [058/23.2#30] |
 | `help_result`, `council_status`, `council_result`, `research_status`, `research_result`, `ask_result` | Reading back results is allowed [058/23.2#31] |
+| `request_review`, `request_council` | Allowed, and marked as run without project memory `(decided, not built; refused with the held line until then)` [review:g4-d21] |
 
-**PROJ-76. Everything else is refused, with the held line.** That includes `propose_note`, `record_session_summary`, `record_finding`, `flag_wrong`, `handoff_put`, `propose_kb_entry`, `propose_council_record`, `request_council`, `request_review`, `request_research`, `record_research`, `capture_source` and every other write. It also covers home `memory/agents/` and `sessions/` writes, project memory and context writes, notes to shared staging, and research that would fall to the default or shared scope. [058/23.2#32]
+**PROJ-76. Everything else is refused, with the held line.** That includes `propose_note`, `record_session_summary`, `record_finding`, `flag_wrong`, `handoff_put`, `propose_kb_entry`, `propose_council_record`, `request_research`, `record_research`, `capture_source` and every other write. It also covers home `memory/agents/` and `sessions/` writes, project memory and context writes, notes to shared staging, and research that would fall to the default or shared scope. [058/23.2#32]
 
 **PROJ-77. What may be read.** The home layer and the shared knowledge base, as a home-only session reads them. Never the held project's layer or any project's private research. [058/23.2#33]
 
@@ -279,11 +280,11 @@ The kind shown for a held folder is that of the nearest marker that holds it. Wi
 
 ### What people and hosts are told
 
-**PROJ-81. One line per state.** It comes from the `held` field and appears wherever the scope diagnostic goes: `delphi project scope`, the CLI start notes and `describe()`. Host text says "ask the operator to run `delphi relink`", never "run". [058/23.2#12, 058/23.3.3#2, 058/23.3.3#3]
+**PROJ-81. One line per state.** It comes from the `held` field and appears wherever the scope diagnostic goes: `delphi project scope`, the CLI start notes and `describe()`. Host text says "ask the operator to run `delphi relink`", never "run". When the operator then tells the host to do it, the host may run it (PROJ-87). [058/23.2#12, 058/23.3.3#2, 058/23.3.3#3, review:g4-d10]
 
 | For | Moved | Copy | Ambiguous |
 | :-- | :-- | :-- | :-- |
-| the operator | ``project <name> isn't at <old path>: run `delphi relink` in its new folder`` | ``this folder is a copy of project <name> (still at <path>): run `delphi project clone` here`` | What could not be seen, and the long relink form |
+| the operator | ``project <name> isn't at <old path>: run `delphi relink` in its new folder`` | ``this folder is a copy of project <name> (still at <path>): run `delphi project clone` here`` | What could not be seen, and the long relink form; for an old folder that exists but cannot be read, that it must be made readable first |
 | a host | ``project <name> was moved from its registered folder; Delphi uses home scope here: ask the operator to run `delphi relink` in this folder`` | `this folder is a copy of a project registered elsewhere; Delphi uses home scope here: ask the operator` | `Delphi cannot tell whether this folder's project moved; it uses home scope here: ask the operator` |
 
 [058/23.3.3#4, 058/23.3.3#5]
@@ -307,7 +308,7 @@ The kind shown for a held folder is that of the nearest marker that holds it. Wi
 
 ```
 delphi relink [folder] [--workspace <name>] [--home <dir>]
-delphi project relink <project-id> <new-path> [--home <dir>]
+delphi project relink <project-id> <new-path> [--workspace <name>] [--home <dir>]
 delphi project clone <path>
 ```
 
@@ -317,7 +318,7 @@ delphi project clone <path>
 
 **PROJ-87. `delphi relink` is for the folder you are in.** It re-points a moved project made by `project init` or `project register`. It works in this order: [058/23.3.2#3, 058/23.3.2#21]
 
-1. Without a terminal on stdin and stdout it refuses: "run `delphi relink` yourself, at a terminal". [058/23.3.2#4]
+1. It refuses inside a seat of Delphi's own agents (PROJ-102). The operator runs it at a terminal, or tells their coding tool to run it in a host session `(decided, not built)`. Until that is built, it refuses without a terminal on stdin and stdout: "run `delphi relink` yourself, at a terminal". [058/23.3.2#4, review:g4-d10]
 2. It reads the marker in the working folder itself, or in `folder` when named. It never uses a marker found above. With no marker it says ``no .delphi-project marker in <folder>``. If the walk found one above, it adds ``the marker is in <that folder>: run `delphi relink <that folder>` ``. A malformed marker is named, with what is wrong. [058/23.3.2#5, 058/23.3.2#6, 058/23.3.2#7]
 3. It finds the workspaces whose registry holds the id. With none: `project <id> is not registered in any workspace of <home>`. With several and no `--workspace`, it lists them. `--workspace` picks the one to update and never bypasses the copy check. [058/23.3.2#8, 058/23.3.2#9, 058/23.3.2#10]
 4. If the folder is the recorded root by identity, there is nothing to do and it exits 0. A spelling difference is rewritten to the canonical path through `relink_commit`. [058/23.3.2#11]
@@ -325,11 +326,11 @@ delphi project clone <path>
 6. Otherwise it commits and prints `relinked project <name> (<id>) in workspace <ws>: <old path> -> <new path>`. For a Git repository a second line shows the `origin` remote, read as text from `.git/config` without running git. If that workspace's daemon is running, a further line says its `@project/<name>` zone appears at the next start. Stale `config.toml` entries are listed. [058/23.3.2#16, 058/23.3.2#17, 058/23.3.2#18, 058/23.3.2#19]
 7. It exits 0 when relinked or when there is nothing to do, and 2 when refused. [058/23.3.2#20]
 
-**PROJ-88. The long form handles an Ambiguous old root.** It uses the same `relink_commit`, terminal rule, reader, bounds and copy refusal. Naming the id is the explicit act that allows it to relink when the old root has a missing parent, is an absent mount, or has a changed marker. The short form refuses those cases. [058/23.3.2#21]
+**PROJ-88. The long form handles an Ambiguous old root.** It uses the same `relink_commit`, rule on who may run it, reader, bounds and copy refusal. Naming the id is the explicit act that allows it to relink when the old root has a missing parent, is an absent mount, or has a changed marker. The short form refuses those cases. When the old folder exists but cannot be read, both forms refuse until the operator makes it readable, because it might be a live original `(decided, not built)`. [058/23.3.2#21, review:g4-c37]
 
 **PROJ-89. A typed relink does not prompt.** It just does it. [058/23.2#11, 058/23.8#5]
 
-**PROJ-90. Clone gives a copy its own identity.** Two folders holding one project id are never treated as the same live project, and their memories are never merged. `delphi project clone <path>` gives the copy a fresh id and an empty project memory, and preserves its artifact files. It replaces the copied marker by rename. [058/3.1#6, 058/8#8, 058/23.2#49]
+**PROJ-90. Clone gives a copy its own identity.** Two folders holding one project id are never treated as the same live project, and their memories are never merged. `delphi project clone <path>` gives the copy a fresh id and an empty project memory, and preserves its artifact files. It replaces the copied marker by rename. Clone is the only way to fix a copied project; a relink refuses a copy in every case. [058/3.1#6, 058/8#8, 058/23.2#49, review:g4-c37]
 
 ### How a relink is guarded
 
@@ -341,7 +342,7 @@ delphi project clone <path>
 
 **PROJ-94. One workspace is changed.** Only one named workspace is ever changed. [058/23.2#21]
 
-**PROJ-95. Operator only.** No MCP tool, seat tool, daemon method or relay route reaches a relink. It has CLI callers only. [058/23.2#9, 058/23.4#6]
+**PROJ-95. Never by Delphi's own agents.** No MCP tool, seat tool, daemon method or relay route reaches a relink. It has CLI callers only. A host session uses that same command on the operator's words (PROJ-87). [058/23.2#9, 058/23.4#6, review:g4-d10]
 
 **PROJ-96. Everything is checked again at commit.** The commit takes a binding: the workspace, the id, the canonical old root as recorded, and the canonical new root with its device and inode. Under the locks it re-reads the record, the marker at the new root and every workspace's live roots for the id. If any part differs, it refuses with "changed since you ran it; run it again". Only then does it write. [058/23.2#10, 058/23.3.2#22]
 
@@ -353,9 +354,9 @@ delphi project clone <path>
 
 **PROJ-100. Finishing a journal.** Only a relink of the same id finishes one, and only by re-running every commit check against the journal's binding. If a check fails, the `projects.json` step is rolled back to the old root. While a journal is pending, every other registry writer refuses and names it. [058/23.2#56]
 
-**PROJ-101. The terminal is not proof of intent.** A process of the same user can open a terminal. Against a seat, the real boundary is the carrier's sandbox plus the path guard on the workspace's `local/` and `config.toml` when `[exec] sandbox` is on. A sandboxed seat that runs `script -q /dev/null delphi relink` gets a terminal and still writes nothing. With the sandbox off, which is the default, the boundary is the approval card each unsandboxed command needs. Against another process of the same user there is none. [058/23.2#75, 058/23.4#7]
+**PROJ-101. The terminal is not proof of intent.** A process of the same user can open a terminal. Against a seat, the real boundary is the carrier's sandbox plus the path guard on the workspace's `local/` and `config.toml` when `[exec] sandbox` is on. A sandboxed seat that runs `script -q /dev/null delphi relink` gets a terminal and still writes nothing. With the sandbox off, which is the default, the boundary is the approval card each unsandboxed command needs. Against another process of the same user there is none. Delphi also cannot prove that the words a host session acts on were the operator's, but the terminal never proved that either. The copy check (PROJ-93) protects both ways. [058/23.2#75, 058/23.4#7, review:g4-d10]
 
-**PROJ-102. The seat variable is a confirmation.** Every command Delphi's own seats run, and every harness CLI Delphi starts, carries `DELPHI_SEAT=1`, set after `[exec] env`. `delphi relink` refuses when it is set. A command can unset it, so it is not a boundary. [058/23.2#76]
+**PROJ-102. The seat variable guards against accidents.** Every command Delphi's own seats run, and every harness CLI Delphi starts, carries `DELPHI_SEAT=1`, set after `[exec] env`. `delphi relink` refuses when it is set. A command can unset it, so it is not a boundary, and nothing calls it proof that the operator is the one typing. [058/23.2#76, review:g4-c22]
 
 **PROJ-103. A relink is the operator's assertion.** A missing old root does not prove that the new folder is the real one. [058/23.4#10]
 
@@ -387,7 +388,7 @@ A host such as Claude Code starts `delphi mcp`. Some hosts start it in the proje
 | 4 | `DELPHI_PROJECT_DIR` | `env` | Set in the host's configuration; the flag wins over it. Read at server start only [062/3.3.1#8, 062/3.3.1#221] |
 | 5 | The launch folder | `launch-folder` | Used when it lies in an admitted project. Kept as it is, never replaced by a root [062/3.3.1#9, 062/3.3.1#191] |
 | 6 | The client's MCP `roots` | `roots` | Asked **only** when the launch folder gave no project; section 10 [062/3.3.1#10] |
-| 7 | The home layer | `home` | With a diagnostic [062/3.3.1#11] |
+| 7 | The default project | `default` | The home layer plus the shared default project (PROJ-14), when no source gave a project and none was refused `(decided, not built; until then the home layer only, under the label "home")`. A refusal, an ambiguity or a held folder gives the home layer only, with a diagnostic [062/3.3.1#11, review:g4-d24] |
 
 A launch folder that cannot be read falls back to `$PWD`, then `$CLAUDE_PROJECT_DIR`. A `--cwd` with no value is invalid, never absent. [062/3.3.3#4]
 
@@ -401,16 +402,16 @@ A launch folder that cannot be read falls back to `$PWD`, then `$CLAUDE_PROJECT_
 
 **PROJ-112. Registration is not authorisation.** Every source passes one named check, `scope::admit(ws_dir, launch_cwd, candidate)`. The candidate is a folder (flag, environment, root, launch) or a `project_id` (pointer). It is admitted as `Project(id)` only if both of these hold: [062/3.3.1#13, 062/3.3.1#16]
 
-1. The launch folder is not held (PROJ-113).
+1. The launch folder is not held, or the operator's choice lifts the hold (PROJ-113).
 2. The candidate is registered and healthy: `resolve` gives that project, it is not `default`, it is not held, it has no diagnostic and no marker problem, `scope::is_registered(id)` holds, and the root exists. [062/3.3.1#23]
 
-**PROJ-113. A held launch folder refuses every candidate.** The held check applies to the session's immutable launch folder, independently of the candidate. It ignores the daemon's own current folder and the folder the session switched to. A healthy pin, flag, environment value or root cannot stand in for it. Each is refused `launch_held`, and the session stays held and read-only. This affects only folders that are already held. [062/3.3.1#17, 062/3.3.1#21, 062/3.3.1#22, 062/3.3.1#194]
+**PROJ-113. A held launch folder yields only to the operator's explicit choice.** The held check applies to the session's immutable launch folder, independently of the candidate. It ignores the daemon's own current folder and the folder the session switched to. A pointer (section 13) by which the operator chose another healthy project lifts the hold, and the work goes to that project `(decided, not built)`. Nothing is then saved into the wrong project's memory. A flag, an environment value or a root cannot stand in for that choice. Each is refused `launch_held`, and the session stays held and read-only. This affects only folders that are already held. [062/3.3.1#17, 062/3.3.1#21, 062/3.3.1#22, 062/3.3.1#194, review:g4-d21]
 
 **PROJ-114. Private projects can be selected.** A source may select any registered project that is healthy and not held, private ones included. Selecting project P gives the session P's own layer, exactly as a launch inside P does. A pin to a private project from elsewhere is the operator's explicit act; a root is the host's own folder, as the launch folder would be. [062/3.3.1#24, 062/3.3.1#25, 062/3.3.1#26, 062/3.3.1#27]
 
 **PROJ-115. Privacy governs flow between projects, not selection.** `visible_to` and `research_sharing` are unchanged and are not an admission rule. `host_visibility` derives a mission stamp and is not used as an admission policy. A project that is removed, whose root is missing, or that is held or marker-broken cannot be selected. There is no "private" revocation, and no new setting. [062/3.3.1#28, 062/3.3.1#29, 062/3.3.1#30]
 
-**PROJ-116. Reason codes.** Anything not admitted gives the home layer and one of `launch_held`, `launch_changed`, `held`, `unregistered`, `not_admitted`, `ambiguous`, `stale`. The host never sees a project name or a path. [062/3.3.1#31]
+**PROJ-116. Reason codes.** A candidate that is refused gives the home layer and one of `launch_held`, `launch_changed`, `held`, `unregistered`, `not_admitted`, `ambiguous`, `stale`. A launch folder that simply lies in no registered project is not a refusal: the default project applies (PROJ-108). The host never sees a project name or a path. [062/3.3.1#31, review:g4-d24]
 
 **PROJ-117. Where admission runs.** `admit` is a pure, read-only function over the registry, the marker walk and the settings. The MCP process can call it with no daemon, so project reads that need no daemon keep working. The daemon runs the same function again and is authoritative for every daemon-bound request. [062/3.3.1#32]
 
@@ -455,7 +456,7 @@ A launch folder that cannot be read falls back to `$PWD`, then `$CLAUDE_PROJECT_
 
 Malformed or ambiguous encodings are rejected. Delphi does not fetch a root, resolve a network authority, or use the root's `name` as a path or hint. Only the host's session-folder list on the MCP control channel supplies roots. Tool arguments, resource content and text from the model cannot.
 
-**PROJ-132. For now, roots cannot switch projects.** Until the binding and result rules of section 11 are built (S13a part 5), roots may establish the first project of a session or restore that same one from home. They may not select another, even after a home-only state. The first project is recorded for the life of the session; a timeout, ambiguity, removal or revocation does not clear it. This limit does not override higher sources or change a call in flight. [062/3.3.2#13]
+**PROJ-132. For now, roots cannot switch projects.** Part 5 (S13a part 5) is the work that ties each call to its project, protects old results and adds the per-method table; section 11 holds its rules. Switching projects through the host's folders waits for it. Until it is built, roots may establish the first project of a session or restore that same one from home. They may not select another, even after a home-only state. The first project is recorded for the life of the session; a timeout, ambiguity, removal or revocation does not clear it. The default project does not count as the session's first project, so roots can still establish one after it. This limit does not override higher sources or change a call in flight. [062/3.3.2#13, review:g4-f43, review:g4-d24]
 
 **PROJ-133. Publishing a binding from roots.** At a tool-call boundary one step serialises the checks that the source decision and snapshot are current, the first-project check or write, and the publication and capture of the binding. A resolution from a superseded snapshot cannot publish; it resolves again without extending the deadline. The scope generation changes as PROJ-135 requires, including on a fall to home. A home-only call does not reuse the previous project's folder or daemon link. [062/3.3.2#13]
 
@@ -499,7 +500,7 @@ This section is `(approved, not built)` on the daemon side.
 | :-- | :-- |
 | `scope_revoked` | The originating project is removed, missing, held or marker-broken, whether or not the session is still bound to it. The result is never served "as an old binding". [062/3.3.1#113] |
 | `result_withheld` | The project is fine, but the session is now in another project and sharing forbids the flow. The result is not consumed, and switching back makes it fetchable. The host message names no project; the operator surfaces say which one to switch back to. [062/3.3.1#114] |
-| `scope_changed` | A new request carries an old binding. [062/3.3.1#98, 062/3.3.1#115] |
+| `scope_changed` | Any use of an outdated binding, except reading a finished result. [062/3.3.1#98, 062/3.3.1#115, review:g4-c40] |
 
 **PROJ-145. Status and result.** A payload with no result text and no ruling is a status, served under the originating-session check alone. A payload with either is a result and needs all three checks. [062/3.3.1#128]
 
@@ -529,7 +530,6 @@ The rules above need the daemon to know which process owns a session and in whic
 | `owner_mode` | `lock` or `fallback` |
 | `generation` | u64, raised at every publish |
 | `owner_peer`, `owner_socket` | The owner, and its daemon's socket path |
-| `fallback_since` | Field of the fallback mode |
 | `owner_gone_at` | Unset until a confirmed loss, written only if unset, cleared on reattachment |
 | `attach_seq` | u64, set to 0 at each new generation |
 
@@ -577,7 +577,7 @@ A generation that has moved gives `session_instance_mismatch`. Because the recor
 
 `owner_gone_at` is written only if unset, so two daemons that see the loss keep the earlier time. A successor publishes only after the grace period **and** a fresh probe by the same steps confirms the loss. [062/3.3.1#63]
 
-**PROJ-156. The fallback.** A sandboxed MCP process cannot reach `<home>/run` (mode 0700), so it never takes the lock or writes `.hold`. It always uses the fallback: the daemon holds the connection, is the owner, and does all writing for it. The fallback is weaker than the lock and is used only where the lock cannot be taken. [062/3.3.1#72, 062/3.3.1#73, 062/3.3.1#74, 062/3.3.1#75]
+**PROJ-156. The fallback.** A sandboxed MCP process cannot reach `<home>/run` (mode 0700), so it never takes the lock or writes `.hold`. It always uses the fallback: the daemon holds the connection, is the owner, and does all writing for it. The fallback is weaker than the lock and is used only where the lock cannot be taken. There the daemon applies the fallback ownership rule of PROJ-154 in place of each lock check of PROJ-152. The session record (PROJ-147) is the source that says who the fallback owner is. [062/3.3.1#72, 062/3.3.1#73, 062/3.3.1#74, 062/3.3.1#75, review:g4-c42, review:g4-f40]
 
 **PROJ-157. `session_live` asks the owner daemon.** It calls `ping` on the record's `owner_socket`, then `session_held(session)` with a token from `auth.issue`. A `ping` answer proves only that the daemon is up; **`session_held` decides**. A refused or closed `ping` is a confirmed loss. A timeout, or a `ping` answer where `session_held` cannot be obtained, is unknown and gives `session_in_use`. [062/3.3.1#76, 062/3.3.1#206]
 
@@ -603,7 +603,7 @@ The pointer is the operator's explicit word on which registered project a host s
 - `delphi workspace set <dir> [--session <id> | --all]`, `delphi workspace show`, `delphi workspace clear [--session <id> | --all]` and `delphi workspace sessions`. [062/3.3.1#134]
 - `/workspace` in `delphi chat`, with the same arguments. It needs no driver seat. [062/3.3.1#135, 062/3.3.1#178]
 
-**PROJ-164. The pointer holds an id, never a path.** `set` turns the folder into a `project_id` at that moment. An unregistered folder is refused with `not inside a registered project; run delphi project register <dir> first`. `set` never registers anything. [062/3.3.1#138]
+**PROJ-164. The pointer holds an id, never a path.** `set` turns the folder into a `project_id` at that moment. An unregistered folder is refused with `not inside a registered project; run delphi project register <dir> first`. `set` never registers anything. The command finds its workspace like other commands (PROJ-12, step 1). A folder that belongs to a different workspace is refused, and the refusal names that workspace, so that the wrong workspace is never switched silently. [062/3.3.1#138, review:g4-c41]
 
 **PROJ-165. The files.** They live under `<workspace>/local/mcp/`, a folder of mode 0700. The files are mode 0600, owned by the user, regular files and never links, and written atomically. [062/3.3.1#139]
 
@@ -654,13 +654,13 @@ How keys, pairing and consent work is in "The app's boundary, key and grants". T
 
 **PROJ-176. Who gets it.** A key paired by `delphi app` gets `pin` with `read` and `request` on every profile. This is an exception for `pin` only: `answer` and `control` keep the verified-profile rule. A key paired by code holds `read` only, and reaches `pin` through the in-app Allow or the terminal. No key is upgraded silently, and no re-pairing is ever forced. [062/3.3.1#161, 062/3.3.1#162, 062/3.3.1#163, 062/3.3.1#168, 062/3.3.1#192]
 
-**PROJ-177. The in-app Allow is a consent action, not a request.** The app asks in its own dialog and signs a daemon challenge with the key's consent credential. The daemon verifies it and gives `pin`. No terminal step is needed. It is offered when the key has a registered consent credential, or when the home's second factor is enrolled and the operator types the code; the credential is then enrolled in the same dialog. An older key with neither sees `delphi app grant <name> pin` with a copy button. The consent methods sit outside the grant table, and `request` still cannot approve anything. [062/3.3.1#158, 062/3.3.1#164, 062/3.3.1#165, 062/3.3.1#166, 062/3.3.1#167, 062/3.3.1#193]
+**PROJ-177. The in-app Allow is a consent action, not a request.** The app asks in its own dialog and signs a daemon challenge with the key's consent credential. The daemon verifies it and gives `pin`. No terminal step is needed. It is offered when the key has a registered consent credential, or when the home's second factor is enrolled and the operator types the code; the credential is then enrolled in the same dialog. An older key with neither sees `delphi app grant <name> pin` with a copy button. The consent methods sit outside the grant table, and `request` still cannot approve anything. The in-app consent amendment is approved (2026-12-16) and includes enrolling the consent credential [review:g4-f41]. [062/3.3.1#158, 062/3.3.1#164, 062/3.3.1#165, 062/3.3.1#166, 062/3.3.1#167, 062/3.3.1#193]
 
 **PROJ-178. Removing it.** `Remove pin` in the app needs no consent, because it only reduces authority. It removes this key's authority to switch. It does **not** remove existing pointers, and it does **not** stop direct writes to `<workspace>/local/mcp/` on an unverified profile. The dialog says so in one line. It raises the key's `pin_epoch`. [062/3.3.1#169]
 
 **PROJ-179. The terminal is equal.** `delphi app grant <name> pin` and `delphi app grant <name> --remove pin` do the same on any profile. `delphi app revoke <name>` removes the key and closes its open connections at once. `delphi app list` shows `pin`. The terminal grant is required only for an older key with neither a credential nor a second factor. [062/3.3.1#170, 062/3.3.1#192]
 
-**PROJ-180. An exposed profile is disclosed.** `app.hello` carries the read-only field `carrier_profile`: `verified`, `unverified`, `off` or `unsupported`. While `pin` is held on a profile that is not verified, `delphi doctor` shows one standing line, `pin held on an unverified carrier profile: see §17`. The grant output and the dialog say the same once. Neither adds a prompt, and nothing probes at pairing time. [062/3.3.1#171, 062/3.3.1#172]
+**PROJ-180. An exposed profile is disclosed.** `app.hello` carries the read-only field `carrier_profile`: `verified`, `unverified`, `off` or `unsupported`. While `pin` is held on a profile that is not verified, `delphi doctor` shows one standing line, `pin held on an unverified carrier profile: see "The app's boundary, key and grants"` [review:g4-f40]. The grant output and the dialog say the same once. Neither adds a prompt, and nothing probes at pairing time. [062/3.3.1#171, 062/3.3.1#172]
 
 **PROJ-181. An app call is a key, not a click.** The daemon authenticates the paired key, on the app socket, through methods listed under a grant. Grants are re-read on every call, a revoke applies at the next one, and every call writes an `app.request` record (key name, method, ids, outcome, no text). An agent with only Delphi's tools cannot reach an acting `app.*` method, pair a key or grant itself anything. No MCP tool, prompt or resource writes or clears a pointer. [062/3.3.1#156, 062/3.3.1#157, 062/3.3.1#159]
 
@@ -668,7 +668,7 @@ How keys, pairing and consent work is in "The app's boundary, key and grants". T
 
 **PROJ-182. They write the files directly.** They need no daemon, no key, no TTY and never the `pin` grant. App revocation does not reach them; the audit record is what records them. [062/3.3.1#173, 062/3.3.1#175, 062/3.3.1#176]
 
-**PROJ-183. They refuse only where a model could reach them:** from the MCP surface, from the daemon and inside an agent seat. The seat test is `xenia_terminal::inside_an_agent_seat()` only. `connect_run::may_run_here` is not reused, because it requires a terminal and the literal argument `connect`. A script outside an agent seat succeeds. [062/3.3.1#176]
+**PROJ-183. They refuse only where a model could reach them:** from the MCP surface, from the daemon and inside an agent seat. The seat test is `xenia_terminal::inside_an_agent_seat()` only. `connect_run::may_run_here` is not reused, because it requires a terminal and the literal argument `connect`. A script outside an agent seat succeeds. The seat test protects against accidents. It is not proof that the operator is the one typing. [062/3.3.1#176, review:g4-c22]
 
 ### What a pointer is worth
 
@@ -748,14 +748,14 @@ A probe that fails (c) leaves the row unverified, because a stale `--cwd` outran
 
 | Part | What it prints |
 | :-- | :-- |
-| Server | The winning source by its fixed label, the admission (`project`, or `home` with its reason code), and each shadowed source with its code. It calls `mcp_detect::detect` with this terminal's folder and the `--cwd` and `DELPHI_PROJECT_DIR` given to `--check`; there is no second resolver. [062/3.3.3#33, 062/3.3.3#34, 062/3.3.3#35, 062/3.3.3#36] |
+| Server | The winning source by its fixed label, the admission (`project`, `default`, or `home` with its reason code), and each shadowed source with its code. It calls `mcp_detect::detect` with this terminal's folder and the `--cwd` and `DELPHI_PROJECT_DIR` given to `--check`; there is no second resolver. [062/3.3.3#33, 062/3.3.3#34, 062/3.3.3#35, 062/3.3.3#36] |
 | Roots | `decided by the host at start; not checked here` [062/3.3.3#37] |
 | Pointers | `not built` until S13b; then the user pointer only, since a session pointer needs a session [062/3.3.3#37] |
 | What the host passes | With a host named: `passes --cwd from $V (set\|unset in this terminal)` or `passes nothing` [062/3.3.3#38] |
 | Host context | `host context: unknown here` when `V` is unset in this terminal. `--check` runs in a terminal and cannot see the host session's variable, so it does not guess. [062/3.3.3#41] |
 | Hooks | The project the hooks would resolve for this folder. If it differs: `mismatch: the hooks and the server would resolve different projects` [062/3.3.3#39] |
 
-**PROJ-203. The block prints no names or paths,** wherever it runs. It does not rely on `inside_an_agent_seat()`, which is a heuristic. An operator who wants the name lists the projects. The existing lines of `--check` are unchanged. [062/3.3.3#40]
+**PROJ-203. The block prints no names or paths,** wherever it runs. It does not rely on `inside_an_agent_seat()`, which is a heuristic. An operator who wants the name runs `delphi project list` [review:g4-f40]. The existing lines of `--check` are unchanged. [062/3.3.3#40]
 
 **PROJ-204. The exit code keeps its meaning.** It reports the plugin's state: non-zero unless the plugin is `configured`. The `project:` block never changes it. [062/3.3.3#6, 062/3.3.3#42]
 
@@ -771,7 +771,7 @@ The console is frozen; see "Frozen: the console and narrator windows".
 
 **PROJ-207. Research follows the folder.** `research.start` accepts the console's absolute `cwd`, which the console sends with every research request. A named `project` wins. Otherwise the folder is resolved by PROJ-12: inside a registered project the research is written under it, and anywhere else it takes the default scope. A relative or unresolvable `cwd`, or a registry that cannot be trusted, means the default scope, which holds weak pages back. See "Running a piece of research". [058/16#3, 058/16#4]
 
-**PROJ-208. Listing projects.** `delphi project list` lists registered roots and their availability without exposing memory contents. [058/8#5]
+**PROJ-208. Listing projects.** `delphi project list` lists each registered project's id, name, folder and private mark, without exposing memory contents. It will also say whether each folder can be found `(approved, not built)`. [058/8#5, review:g4-c39]
 
 ### Where session files live
 
@@ -809,19 +809,19 @@ Every test of the moved-project rules names its criterion (`specs/058 A11 AC-n`)
 | Generated content is replaced only when the hash matches. Hand edits survive and create a proposal. The index is not ingested as knowledge. | PROJ-43, PROJ-44 | [058/11#9] |
 | No agent can apply a promotion. Accept and reject are the operator's. Duplicates are shown, provenance is kept, and withdrawal can be audited. | PROJ-48, PROJ-50, PROJ-53, PROJ-57, PROJ-58, PROJ-63 | [058/11#10] |
 | Only validated or actively vouched records are included. Promotion changes no source status. A revocation updates the home display and the review queue. | PROJ-60, PROJ-61 | [058/11#11] |
-| `records_below_the_source_floor_are_refused_with_a_reason_code`; `the_promoted_store_is_capped_in_entries_and_bytes_and_a_withdrawal_frees_room`; the narrator-denied and stale-version cases of `retro.accept`. | PROJ-51, PROJ-53, PROJ-55, PROJ-56 | [058/7.4#5] |
+| `records_below_the_source_floor_are_refused_with_a_reason_code`; an acceptance past 200 entries or 256 KiB is saved with a warning that suggests entries to retire; the narrator-denied and stale-version cases of `retro.accept`. | PROJ-51, PROJ-53, PROJ-55, PROJ-56 | [058/7.4#5] |
 | Existing memory and mappings stay usable. No private memory, event log, credential or cache enters the project, and `doctor` detects such a leak. | PROJ-9, PROJ-214, PROJ-216 | [058/11#12] |
 | New ids land under `sessions/`, an old id stays under `missions/`, an id in both resolves to the old one, an agent write to `missions/<id>/` reaches the right folder, and listings see both. | PROJ-209, PROJ-210, PROJ-211, PROJ-212 | [058/21#7] |
 | AC-1. From a Moved, Copy, planted or malformed-marker folder, workspace selection is exactly what it is without the marker. | PROJ-64 | [058/23.2#7, 058/23.7#3] |
 | AC-2. `scope::resolve` never returns a project the path rule did not choose. A Moved or Copy marker under parent P gives home only. A marker at P's root naming P leaves P. An unknown id leaves the path rule. | PROJ-64, PROJ-69 | [058/23.7#4, 058/23.7#5, 058/23.7#6, 058/23.7#7] |
 | AC-3. A Moved folder and its subfolders give `Held { Moved }`, never `default`. A copy gives Copy. An unreadable, absent-mount or marker-changed old root gives Ambiguous. A folder below a nested foreign marker is held even when the nearest marker is consistent or unknown. | PROJ-66, PROJ-69, PROJ-71, PROJ-72 | [058/23.2#41, 058/23.7#8] |
 | AC-4. A mission stamped before the move gets no project layer and its notes are refused. A mission opened in a held folder reads as `Held`, never `None`. Its notes after a relink write nothing to `local/staged/` or any shared place. Project memory and context writes are refused. | PROJ-73, PROJ-74, PROJ-76 | [058/23.7#9, 058/23.7#10, 058/23.7#11, 058/23.7#12, 058/23.7#13] |
-| AC-5. The test iterates the whole MCP tool list: from a held folder each tool is on the allowlist and writes nothing, or is refused. For a moved private project and a folder below a nested foreign marker, `local/staged/`, `knowledge/`, `local/pending/`, `memory/agents/`, `sessions/` and every project's folders stay byte-identical. | PROJ-75, PROJ-76, PROJ-77 | [058/23.7#14, 058/23.7#15] |
+| AC-5. The test iterates the whole MCP tool list: from a held folder each tool is on the allowlist and writes nothing, is a review or Council marked as run without project memory, or is refused. For a moved private project and a folder below a nested foreign marker, `local/staged/`, `knowledge/`, `local/pending/`, `memory/agents/`, `sessions/` and every project's folders stay byte-identical. | PROJ-75, PROJ-76, PROJ-77 | [058/23.7#14, 058/23.7#15] |
 | AC-6. The walk keeps its bounds and reports a marker that is a link, not a regular file, hardlinked, owned by another user, over 4 KiB or malformed. A malformed marker anywhere holds the folder. | PROJ-65, PROJ-66, PROJ-67 | [058/23.2#50, 058/23.7#16, 058/23.7#17, 058/23.7#18, 058/23.7#19] |
 | AC-7. Both relink forms refuse a copy, in this or another workspace, with or without `--workspace`. A case-only rename and a link at the old path are not copies. | PROJ-70, PROJ-93 | [058/23.2#22, 058/23.7#20] |
-| AC-8. `delphi relink` refuses each ambiguous case and says which. The long form relinks the missing-parent, absent-mount and changed-marker cases and still refuses a copy. | PROJ-71, PROJ-87, PROJ-88 | [058/23.7#21] |
+| AC-8. `delphi relink` refuses each ambiguous case and says which. The long form relinks the missing-parent, absent-mount and changed-marker cases and still refuses a copy. Both forms refuse an old folder that exists but cannot be read. | PROJ-71, PROJ-87, PROJ-88 | [058/23.7#21] |
 | AC-9. A source test lists the call sites of `relink_commit`: the two CLI forms only. No relay route, MCP tool, seat tool or daemon method names relink. | PROJ-91, PROJ-95 | [058/23.2#13, 058/23.7#22] |
-| AC-10. Without a terminal both forms exit 2 and write nothing. With one there is no prompt. `delphi`, `delphi chat` and `delphi mcp` started headless in a held folder write to neither registry. | PROJ-87, PROJ-89 | [058/23.7#23] |
+| AC-10. Inside a seat of Delphi's own agents both forms exit 2 and write nothing. At the operator's terminal, and in a host session once PROJ-87 step 1 is built, they run with no prompt. `delphi`, `delphi chat` and `delphi mcp` started headless in a held folder write to neither registry. | PROJ-87, PROJ-89 | [058/23.7#23] |
 | AC-11. A change to the record's root, the marker's id, the new root's identity or the destination between bind and commit is refused with "changed since you ran it" and no write. | PROJ-96 | [058/23.7#24] |
 | AC-12. Every destination outside the bounds is refused. | PROJ-92 | [058/23.7#25] |
 | AC-13. An id in two workspaces is refused without `--workspace`. With it, the other workspace's files are byte-identical. | PROJ-87, PROJ-94 | [058/23.7#26] |
@@ -854,7 +854,7 @@ Every test of the moved-project rules names its criterion (`specs/058 A11 AC-n`)
 | Sentinel strings in root names, URIs and invalid replies appear on neither stdout nor stderr. | PROJ-192 | [062/3.3.2#14] |
 | A refused named source gives the home layer only and names the source. A stale pointer falls through and is shown stale. | PROJ-110 | [062/3.3.1#234] |
 | Every source passes `admit`: a table over held, unregistered, marker problem, same-root duplicate, `default`, `launch_held`, `launch_changed` and ambiguous. A private project is not refused. The in-process and daemon results are equal on a fixture table. | PROJ-112, PROJ-114, PROJ-116, PROJ-117 | [062/3.3.1#32, 062/3.3.1#255, 062/3.3.1#316] |
-| A held launch folder refuses a healthy pin, flag, environment value and root, also when the daemon's folder and the link's folder are elsewhere. A changed `launch_cwd` is refused. A private project launches, pins and is chosen by a root. | PROJ-113, PROJ-114, PROJ-149 | [062/3.3.1#256, 062/3.3.1#273, 062/3.3.1#322] |
+| A held launch folder refuses a healthy flag, environment value and root, also when the daemon's folder and the link's folder are elsewhere. A pin to another healthy project lifts the hold, and the notes land in that project. A changed `launch_cwd` is refused. A private project launches, pins and is chosen by a root. | PROJ-113, PROJ-114, PROJ-149 | [062/3.3.1#256, 062/3.3.1#273, 062/3.3.1#322] |
 | Nested folders resolve as `search_kb` does. With no daemon a pinned project's reads work, and the daemon's first call re-runs `admit`; a mismatch gives `scope_changed`. | PROJ-111, PROJ-117 | [062/3.3.1#257, 062/3.3.1#258, 062/3.3.1#319] |
 | No host-facing diagnostic, brief line or error names a private or foreign project or a path, for each source. | PROJ-118 | [062/3.3.1#250] |
 | `scaffold_status`, `request_review`, `ask_family` with a diff, and project scope each succeed from the plugin folder, once through roots and once through a pointer. | PROJ-108 | [062/3.3.1#241, 062/3.3.1#306] |
@@ -884,4 +884,11 @@ Every test of the moved-project rules names its criterion (`specs/058 A11 AC-n`)
 | `doctor` and `show` print the source, the shadowed list with codes and the fix, and the `pin` warning. A fixture holds the app's text for each reason code equal to the CLI's. Every surface renders the same record. | PROJ-180, PROJ-188, PROJ-189, PROJ-190 | [062/3.3.1#187, 062/3.3.1#240, 062/3.3.1#247, 062/3.3.1#310] |
 | `a5_config_passes_folder_only_on_verified_hosts`; `a5_verified_rows_cite_probe`; the golden `tools/list` is unchanged. | PROJ-121, PROJ-195, PROJ-196, PROJ-198 | [062/3.3.3#48, 062/3.3.3#49, 062/3.3.3#50, 062/3.3.3#57] |
 | `a5_wrapper_unset_var_launches_as_today`; `a5_wrapper_set_var_passes_cwd`; `a5_wrapper_value_is_data_not_script`. | PROJ-196, PROJ-197 | [062/3.3.3#51, 062/3.3.3#54] |
+| `project init` typed by the operator prints the paths and runs with no question. Started by one of Delphi's agents, it asks, or refuses without `--yes`. | PROJ-29 | [review:g4-d07] |
+| A coding tool started in an unregistered folder reads the home layer and the default project, and its notes land in the default project. A refused source, an ambiguity and a held folder still give the home layer only. | PROJ-14, PROJ-108, PROJ-116 | [review:g4-d24] |
+| Registering a folder where the marker cannot be written fails with a message and leaves both registry files unchanged. A successful registration writes the marker and no `_index.md`. | PROJ-6, PROJ-10, PROJ-26 | [review:g4-c36, review:g4-c38] |
+| `delphi project list` says which folders cannot be found (when built). | PROJ-208 | [review:g4-c39] |
+| `delphi workspace set` on a folder of a different workspace is refused, names that workspace and writes nothing. | PROJ-164 | [review:g4-c41] |
+| A sandboxed session that cannot open the lock file opens and commits under the fallback ownership rule. | PROJ-154, PROJ-156 | [review:g4-c42] |
+| A mission opened in a folder with a malformed marker is stamped `held:` with an empty id and refuses writes. | PROJ-74 | [review:g4-f42] |
 | `a5_check_equals_server_resolution`; `a5_check_project_block_prints_no_name_or_path`; `a5_check_project_lines_do_not_change_exit_code`; `a5_check_reports_hooks_mismatch`. | PROJ-202, PROJ-203, PROJ-204 | [062/3.3.3#52, 062/3.3.3#53, 062/3.3.3#55, 062/3.3.3#56] |

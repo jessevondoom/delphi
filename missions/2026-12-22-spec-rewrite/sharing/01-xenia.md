@@ -17,7 +17,7 @@ Xenia is how one party in Delphi decides what it may do with what another party 
 It has two tiers:
 
 - The **local tier** is agents of one operator coordinating on one machine. Its messages are advisory and unsigned.
-- The **federated tier** is installs and organisations sharing signed, trust-bearing material. Its parts are signed records in a shared git store, and org bundles.
+- The **federated tier** is installs and organisations sharing trust-bearing material. Its parts are signed records in a shared git store, and org bundles, which are trusted because the operator added them and need no signature.
 
 Most of this chapter is about the federated tier. In outline, it works like this:
 
@@ -28,7 +28,7 @@ Most of this chapter is about the federated tier. In outline, it works like this
 5. A **tombstone** hides or restores a record. A **freshness statement**, signed by an admin, says what is current, so that a hosting service cannot quietly serve an old view.
 6. Every install checks all of this for itself and computes its own trust tier for each record. The store is never believed on its own word.
 
-Three other forms of sharing are described near the end: org bundles (where they meet Xenia), rule proposals over plain git (`delphi sync`, not built), and live delegation between installs (reserved, not built).
+Three other forms of sharing are described near the end: org bundles (where they meet Xenia), a team folder kept in plain git, and live delegation between installs (reserved, not built).
 
 Neighbouring chapters: "Messages between agents and sessions" has the message envelope and relay. "Sharing one machine: builds, lanes and worktrees" has the courtesy rules for CPU and merges. "Org bundles: format, trust and use" and "Making bundles, and outside plugins and skills" have the bundle rules. "Taint, provenance and launching a turn" says what a taint tier lets a turn do.
 
@@ -40,7 +40,7 @@ Neighbouring chapters: "Messages between agents and sessions" has the message en
 | :-- | :-- | :-- |
 | Parties | Agents of one operator on one machine: sessions, threads, subagents | Installs and stores of one org; org bundles |
 | Carrier | The messenger envelope; forge files on this machine; claim refs on the shared remote | Signed records in a git store; bundles |
-| Signed | No. Hashed only to detect change in transit | Yes, by an operator key, checked against the roster |
+| Signed | No. Hashed only to detect change in transit | A record: yes, by an operator key, checked against the roster. A bundle: optional; it is trusted because the operator added it (XEN-123) |
 | Trust | The sender's provenance tier or lower. Agent text, unless the envelope rules for recorded operator words apply | L0 to L2, computed by the receiver (XEN-87) |
 | May decide | Nothing beyond advice. A claim or a lock refuses only the session that asks | Nothing on its own. It enters context by XEN-91 |
 | Approves anything | Never (XEN-6) | Never (XEN-6) |
@@ -57,19 +57,17 @@ Neighbouring chapters: "Messages between agents and sessions" has the message en
   - The CPU and merge courtesy protocol (XEN-3).
   - The forge's coordination machinery: claims, coordination notes, the merge lane, the heavy-work register and the status view. The forge is where the courtesy protocol stops being only words.
 
-**XEN-3. The courtesy protocol.** As the sessions agreed it for an 8-core machine: `[011/13.2#6, 011/13.9#3, 011/13.9#8]`
+**XEN-3. The courtesy protocol.** `[011/13.2#6, 011/13.9#3, 011/13.9#8, review:g8-c41]`
 
-- Start heavy work (a cold `cargo` build, the workspace gates, a long test run) only when the 5-minute load is under 13.
-- Pause your own heavy processes, by PID, when the load stays above 20.
+- Before heavy work (a cold `cargo` build, the workspace gates, a long test run), check the machine's load. The load numbers, and what to do when the load is high, are in "Sharing one machine: builds, lanes and worktrees" and nowhere else, because two sets of numbers would drift. Those rules never pause a running test, because a paused test fails.
 - Announce "starting heavy: <what>, ~N min" and "done heavy". Announce "starting merge #N" and "done".
 - Run one merge at a time on the machine.
 - When sessions compete, the skill's impact tiers decide the order.
 
-13 and 20 are that machine's defaults. They are configurable and are not constants of the protocol. "Sharing one machine: builds, lanes and worktrees" holds the working rules.
 
 **XEN-4. What the federated tier covers.** Signed, trust-bearing records between installs, and org bundles. The store is untrusted, the roster is the root of trust, humans sign, and nothing exceeds L2. `[011/13.2#8]`
 
-**XEN-5. The boundary is the machine and the signature.** A message that leaves the machine, or comes from another install, is federated. Either it is a signed record checked by this chapter, or it is not Xenia at all and is outside data at L0. `[011/13.2#9, 011/13.9#3, 011/13.9#7]`
+**XEN-5. The boundary is the machine and the signature.** A message that leaves the machine, or comes from another install, is federated. It is a signed record checked by this chapter, or a bundle the operator added, or it is not Xenia at all and is outside data at L0. `[011/13.2#9, 011/13.9#3, 011/13.9#7, review:g8-c40]`
 
 One case sits on the line. A forge claim ref on the shared `origin` remote crosses machines but is unsigned. It is local-tier coordination data of one operator's sessions. It is advisory, decides only whether a claim is refused, raises no trust, and is never read as a record.
 
@@ -85,9 +83,9 @@ One case sits on the line. A forge claim ref on the shared `origin` remote cross
 
 **XEN-8. A local message names its tier.** The daemon sets `xenia_tier: local` on every messenger envelope when it wraps the message. The sender cannot write it. The envelope is unsigned: its hash detects a change in transit and is not a signature. A surface that shows a relay line may add `· local` to it. `[011/13.4#2, 011/13.4#3, 011/13.8#3]`
 
-**XEN-9. A federated record carries no `xenia_tier` key.** Its signature and the path it arrived by are its tier. It arrives only through the federated paths (`delphi xenia sync` from a pinned store, or an added bundle) and is believed only after the checks of XEN-71 against the roster. A record with no valid signature is L0, never "local". `[011/13.4#4]`
+**XEN-9. A federated record carries no `xenia_tier` key.** Its signature and the path it arrived by are its tier. It arrives only through the federated paths (`delphi xenia sync` from a pinned store, or an added bundle) and is believed only after the checks of XEN-71 against the roster. A record with no valid signature is L0, never "local". A bundle needs no signature: the operator's add is what makes it trusted (XEN-120, XEN-123). `[011/13.4#4, review:g8-c40]`
 
-**XEN-10. No crossing.** Something shaped like a signed record inside a local envelope (a pasted record, a bundle manifest, a signature block) is local agent text and is read as data. Nothing upgrades a local message to federated. The only way into the federated tier is a signature checked against the roster and the freshness rules. `[011/13.4#5]`
+**XEN-10. No crossing.** Something shaped like a signed record inside a local envelope (a pasted record, a bundle manifest, a signature block) is local agent text and is read as data. Nothing upgrades a local message to federated. A record's only way into the federated tier is a signature checked against the roster and the freshness rules. A bundle's only way in is the operator's own add. `[011/13.4#5, review:g8-c40]`
 
 **XEN-11. The field is `xenia_tier`, not `tier`.** "Tier" already means a trust tier (L0 to L5), and the record schema refuses any key by which a record states its own trust. A bare `tier: local` would read like such a claim. `[011/13.4#6, 011/13.9#3, 011/13.9#6]`
 
@@ -102,13 +100,13 @@ One case sits on the line. A forge claim ref on the shared `origin` remote cross
 | L5 | `user_ratified` | Explicitly ratified by the local operator | Yes |
 | L4 | `internal_empirical` | Verified locally by the builder's deterministic tests or scripts in this workspace | Yes |
 | L3 | `internal_generated` | Written locally by an agent, with no test evidence | No. Needs a local test (to L4) or operator ratification (to L5) |
-| L2 | `federated_verified` | One of the three routes in XEN-14 | No. Allowed in `context/domains/`. Needs a local test replay or local operator ratification to reach L4 or L5 |
+| L2 | `federated_verified` | One of the two working routes in XEN-14 | No. Allowed in `context/domains/`. Needs a local test replay or local operator ratification to reach L4 or L5 |
 | L1 | `federated_peer` | An unattested answer or slice from a peer, or a file merged from a shared repository without a verified signature | Strictly forbidden (`[H-004]`) |
 | L0 | `external_untrusted` | Scraped web pages, third-party repositories, or untrusted data a peer forwarded | Strictly forbidden (`[H-004]`) |
 
-**XEN-14. Three routes to L2, none implying another.** `[007/3#7, 007/3#10, 011/5.1#9, 011/12#3]`
+**XEN-14. Two working routes to L2 and one reserved, none implying another.** `[007/3#7, 007/3#10, 011/5.1#9, 011/12#3, review:g8-c46]`
 
-1. A signed teammate DID with a git commit and CI attestation.
+1. Reserved: a signed teammate DID with a git commit and CI attestation. No format or check exists for it, so nothing can use it.
 2. A Xenia `memory` record, validly endorsed by a steward other than its author's person, under a current freshness statement.
 3. Bundle-vouched content. The knowledge files of a bundle the operator added are indexed as `federated_verified` by the `bundles` zone, whatever their frontmatter says, and shown as `validated · vouched by <org>`. This needs no steward endorsement, and endorsing a record gives a bundle nothing. A bundle's own `source_type` or `trust` claim never raises it. Only the operator's per-file promotion (to L4 or L5) or the typed-name raise does.
 
@@ -198,6 +196,8 @@ Stripping known tags cannot stop prompt injection. The control is the taint gate
 - the pinned admin was an `active` admin in that pinned epoch;
 - the chain continues validly from there to its head, so that a roster change made after the pin was handed out does not break joining.
 
+If the pinned admin has since been removed, joining still works and prints a warning that says so (the warning is decided, not built). Otherwise every change to the member list would break the pins already handed out. `[review:g8-c38]`
+
 A chain that verifies but does not contain the pinned hash is refused, including one forged with retired founder keys.
 
 **XEN-36. Pins are local, and the store's own file is only advisory.** The client records `org`, `store`, the store URL and the pinned admin in `$DELPHI_HOME/xenia/<org>/<store>/state/pins.toml`, never in `team/`. The store's `org.toml` is advisory. If it disagrees with the pinned values, it is refused. `[011/3.3#5, 012/7#8]`
@@ -217,7 +217,7 @@ A chain that verifies but does not contain the pinned hash is refused, including
 | A lower `rev`, or a different hash at the same `rev` | Tampering (a rollback or a swap). The stored version keeps its effect |
 | A valid higher `rev` by the same signer or its `successor` chain | Replaces the stored one. This is how a `restore` undoes a mistaken tombstone and how a steward changes a verdict |
 
-**XEN-39. Where sticky state lives.** Sticky state and pins are under `$DELPHI_HOME/xenia/<org>/<store>/state/`, writable only by the daemon. They are never under `team/`, which `delphi sync` or a raw `git pull` can change, and never in a ratified-config file that an agent can propose changes to. This too is a broker boundary: a process with the operator's own reach can change these files, and Delphi does not defend against that. Sticky state helps only installs that saw the file. Freshness (below) protects new installs and covers withheld updates. `[011/3.5#6]`
+**XEN-39. Where sticky state lives.** Sticky state and pins are under `$DELPHI_HOME/xenia/<org>/<store>/state/`, writable only by the daemon. They are never under `team/`, which a `git pull` can change, and never in a ratified-config file that an agent can propose changes to. This too is a broker boundary: a process with the operator's own reach can change these files, and Delphi does not defend against that. Sticky state helps only installs that saw the file. Freshness (below) protects new installs and covers withheld updates. `[011/3.5#6]`
 
 ## The store
 
@@ -265,7 +265,7 @@ A chain that verifies but does not contain the pinned hash is refused, including
 | `tags` | At most 12, each `[a-z0-9-]{1,32}`. Also used for steward areas |
 | `visibility` | `org` only in Phase 1. A routing hint, not secrecy |
 | `created`, `updated` | UTC times of the first publish and of this `rev` |
-| `source_ceiling` | One of the six `source_type` values, stamped by the publishing daemon, never by an agent |
+| `source_ceiling` | One of the six `source_type` values, stamped by the publishing daemon (XEN-164), never by an agent |
 | `confidence` | `low`, `medium`, `high` or `verified`. The author's claim only; import caps it (XEN-113) |
 | `status` | `active`, `superseded` or `withdrawn`: what the author says |
 | `supersedes` | The `id@rev` this replaces, or null |
@@ -292,7 +292,7 @@ A chain that verifies but does not contain the pinned hash is refused, including
 | `applies_to` | Retrieval hints: `repos` (logical names, not local paths), `tech`, and optional `paths` (repo-relative globs) |
 | `verified_by` | `none`, `review`, `test` or `ci`: how the author says they checked it. Informational only |
 
-`review_by` is required, by default 90 days from `updated`. Past it the record shows as stale and ranks lower; it is not deleted. A `decision` should link its discussion in `pointers` and name any decision it replaces in `supersedes`.
+`review_by` is required, by default 180 days from `updated`. The publisher sets a shorter date for facts that change quickly, because a shared record should not look fresh when it is stale (review:g8-d32). Past it the record shows as stale and ranks lower; it is not deleted. A `decision` should link its discussion in `pointers` and name any decision it replaces in `supersedes`.
 
 **XEN-52. `endorsement`: a steward's attestation, or a member's dispute.** `[012/5.2#2]`
 
@@ -330,7 +330,7 @@ A signer has at most one tombstone record for each target. To change their mind,
 | `touches` | `roles` (canonical role ids) and `connectors` (slugs), at most 16 each |
 | `compat` | `delphi`, an optional version requirement; `bundle_schema: 1` |
 
-- It is endorsed and withdrawn by the `memory` rules: a steward whose areas cover its `tags`, never the publisher's own person, the exact revision's bytes, and only under a current freshness statement.
+- It is endorsed and withdrawn by the `memory` rules: a steward whose areas cover its `tags`, never the publisher's own person, the exact revision's bytes, and only under a current freshness statement. Endorsing a bundle changes only the origin label the operator sees (XEN-123), not its trust tier (review:g8-c45).
 - `tree` is a fourth region of `redaction.content_hash`, appended only when it is not empty, so every Phase 1 record keeps its hash.
 
 **XEN-55. `cap` is never a record kind**, in this phase or a later one. It is the reserved authority of `xenia://cap/` (XEN-149), and a locator `xenia://cap/...` is refused. `[012/5#3]`
@@ -426,7 +426,7 @@ A record is valid only if the ownership rule (XEN-74) and the role matrix with i
 
 **XEN-72. Standing: only an `active` DID counts.** The signer needs an `active` entry in the roster at the install's current epoch. Records and endorsements of any other DID are quarantined, apart from XEN-73. There is no exception by timestamp: the author controls `signed_at`, and git commit order is not authenticated. `[011/3.4#5, 011/8#2]`
 
-**XEN-73. One exception, which can only hide.** A `tombstone` with `action: withdraw`, and an `endorsement` with `verdict: withdraw` or `dispute`, still take effect when their signer is no longer `active`, because they only hide or demote. `restore` and `endorse` never do. The roster flag `voids_tombstones` removes the exception for that DID's tombstones. It is mandatory with `rotate --compromised`, so that a stolen key cannot leave withdrawals behind. `[011/3.4#5, 012/5.3#9]`
+**XEN-73. One exception, which can only hide.** A `tombstone` with `action: withdraw`, and an `endorsement` with `verdict: withdraw` or `dispute`, still take effect when their signer is no longer `active`, because they only hide or demote. `restore` and `endorse` never do. The roster flag `voids_tombstones` removes the exception for that DID's tombstones. It is mandatory with `rotate --compromised`, so that a stolen key cannot leave withdrawals behind. Once a key is declared stolen, the whole exception ends: nothing it signed counts, including its disputes and its withdrawn endorsements. `[011/3.4#5, 012/5.3#9, review:g8-c39]`
 
 **XEN-74. Revisions and ownership.** A `rev` must be greater than any this install has seen for the `id`, or equal with an identical hash, so that syncing an unchanged record again is harmless. The `id` must have been created by this signer or by a predecessor in the signer's `successor` chain, so that a rotated member can continue their own records. `[011/3.4#7]`
 
@@ -444,7 +444,7 @@ A hosting attacker can serve an old view, so that a removed member still looks v
 
 **XEN-79. The verifier caps its validity, not the signer.** An install rejects a statement if: `[011/4.1#3, 011/12#8]`
 
-- `expires_at` minus `issued_at` exceeds the install's local maximum (default 14 days; operators may shorten it);
+- `expires_at` minus `issued_at` exceeds the install's maximum of 14 days, which is fixed and cannot be changed yet (review:g8-c48);
 - `expires_at` is later than the install's own clock plus that maximum; or
 - `issued_at` is more than 5 minutes in the future.
 
@@ -472,7 +472,7 @@ New files, and valid higher revisions by the owner, are fine. The admin's signat
 
 **XEN-85. When the head or the history fails.** The whole sync is rejected and the previous accepted state remains. A "possible tampering" report lists the offending paths. `[011/4.3#3]`
 
-**XEN-86. The risk that remains.** An attacker with a valid, unexpired statement can hold an install at that view for at most the validity cap. A stolen or departing admin key can issue a statement for the epoch where that admin was still `active`, bounded by the same cap and by the rule that a newer chain head makes an older statement stale. Operators who want a tighter window shorten the cap. `[011/4.3#5]`
+**XEN-86. The risk that remains.** An attacker with a valid, unexpired statement can hold an install at that view for at most the validity cap. A stolen or departing admin key can issue a statement for the epoch where that admin was still `active`, bounded by the same cap and by the rule that a newer chain head makes an older statement stale. The cap is fixed at 14 days, so an operator cannot yet choose a tighter window. `[011/4.3#5, review:g8-c48]`
 
 ## What a record is worth, and who may read it
 
@@ -500,13 +500,15 @@ The result is then clamped by the record's `source_ceiling` (XEN-15).
 | L1 | Only by an explicit quarantine read | No |
 | L0 | Only by an explicit quarantine read | Never (`[H-004]`) |
 
-**XEN-92. The quarantine read.** An unendorsed record is readable only by an explicit quarantine read in the console, and the span is tainted accordingly. Agents never pull L1 records automatically. `[011/5.2#2]`
+**XEN-92. The quarantine read.** An unendorsed record is readable only by an explicit quarantine read by the operator, and the span is tainted accordingly. The read is in the console today and moves as XEN-165 says; its guards move with it. Agents never pull L1 records automatically. `[011/5.2#2, review:g8-d33]`
 
-**XEN-93. The cost, stated plainly.** A new `rev` needs a new endorsement, so an edit drops a record to L1 until someone endorses it again. When a steward leaves, their endorsements lapse together. A sole steward's own records stay at L1. So the minimum useful roster has two stewards. `delphi xenia endorse --all-pending` lets a steward review and endorse a batch in one sitting. `[011/5.2#3, 011/12#5]`
+**XEN-93. The cost, stated plainly.** A new `rev` needs a new endorsement, so an edit drops a record to L1 until someone endorses it again. When a steward leaves, their endorsements lapse together. A sole steward's own records stay at L1. So the minimum useful roster has two stewards. `delphi xenia endorse --all-pending` (approved, not built) lets a steward review and endorse a batch in one sitting. `[011/5.2#3, 011/12#5, review:g8-f44]`
 
 ## Publishing and syncing
 
-**XEN-94. Only promoted team or workspace content can be published.** The operator must already have promoted it. Operator scope never leaves the machine. Publishing sends data out of the install, so it is a Red action. `[011/7.1#2, 011/7.1#3]`
+**XEN-94. Only team or workspace content can be published.** Operator scope never leaves the machine. Publishing sends data out of the install, so it is a Red action. The guards are the scope check, the scan (XEN-95) and the operator's approval of the exact bytes (XEN-96). There is no `--promoted` switch, because it proved nothing (removing it is decided, not built). `[011/7.1#2, 011/7.1#3, review:g8-d05]`
+
+**XEN-164. Publish looks up the trust level.** (decided, not built) It reads the level from the file's own record and never raises it. A file with no record can still be published, at `internal_generated` (made by an agent) at most, and the preview says that its history is unknown. The reason: trust is computed, never declared, and other people rely on this label, so text taken from the web cannot be shown as cleaner than it is. `[review:g8-d05]`
 
 **XEN-95. Scan, then flag.** `delphi-core` builds the record deterministically. It runs the `[REV-SEC-05]` path and secret scan and the workspace identifier filter, and attaches the result as `redaction`. The preview flags, and does not block, URLs, long high-entropy strings and customer-identifier patterns. The pattern list is kept under `[REV-SEC-05]` in `REVIEW.md` and nowhere else. `[011/7.1#4]`
 
@@ -531,7 +533,9 @@ The result is then clamped by the record's `source_ceiling` (XEN-15).
 
 **XEN-101. Changing a verdict.** There is one endorsement record for each signer and exact target `id@rev`; a changed verdict is a higher `rev` of it. `withdraw` retracts the signer's own earlier endorsement. `dispute` flags the record to stewards and shows a warning; by itself it does not change the tier. A new `rev` of the target needs a new endorsement. `[011/7.3#3, 012/5.2#5]`
 
-**XEN-102. The steward sees what they attest.** Before the steward signs, the console shows it: that they opened the record and its pointers, and that the summary matches. `[011/7.3#4]`
+**XEN-102. The steward sees what they attest.** Before the steward signs, the surface they sign on shows it: that they opened the record and its pointers, and that the summary matches. `[011/7.3#4, review:g8-d33]`
+
+**XEN-165. Where these actions live without the console.** (decided, not built) The quarantine read (XEN-92) and what a steward attests (XEN-102) are both shown by the app, and a terminal command does each one. `delphi chat` gets only what is needed to answer a card. Both are on the list that is checked before the console is deleted, so nothing is lost that day. Their guards stay the same wherever they move. `[review:g8-d33]`
 
 **XEN-103. Who may sign a tombstone.** The record's author (the same person, through the `successor` chain), or a steward whose areas cover the target's tags, taken as the union across all revisions. `[012/5.3#4]`
 
@@ -545,9 +549,11 @@ There is no separate resolve command. The author, agreement among stewards, or r
 
 **XEN-105. A `withdraw` outlives its signer's membership,** unless the signer's roster entry has `voids_tombstones: true`. Admins set that flag for cause on removal. So one rogue steward can hide a record only until admins remove them for cause. "That steward" in the `sensitive` rule means the same person through the `successor` chain. `[011/7.4#2, 011/8.2#2, 012/5.3#9]`
 
+**XEN-166. A sensitive record stays hidden after its steward leaves.** Nobody else can bring back a record that a steward hid with `reason: sensitive`, because something marked sensitive should stay hidden by default. If the content is still wanted, a member publishes it as a new record; the old record's endorsements do not carry over. The message shown for the hidden record says how (the message is decided, not built). The flag of XEN-105, set when a member is removed for cause, is unchanged. `[review:g8-d34]`
+
 ## Changing keys, leaving, and recovering
 
-**XEN-106. Routine rotation.** `delphi xenia admin rotate <member> --routine` writes an epoch that marks the old DID `retired` with a `successor` of the same `person`. The member, who holds both keys, then runs `delphi xenia republish --resign`: `[011/8.1#2, 011/8.1#3, 011/8.1#4, 011/8.1#5, 011/8.1#6]`
+**XEN-106. Routine rotation.** `delphi xenia admin rotate <member> --routine` writes an epoch that marks the old DID `retired` with a `successor` of the same `person`. The member, who holds both keys, then runs `delphi xenia republish --old <did>`: `[011/8.1#2, 011/8.1#3, 011/8.1#4, 011/8.1#5, 011/8.1#6, review:g8-f44]`
 
 | What the old key signed | What happens |
 | :-- | :-- |
@@ -558,7 +564,7 @@ There is no separate resolve command. The author, agreement among stewards, or r
 
 **XEN-107. `--routine` or `--compromised` is mandatory.** There is no default. `[011/8.1#6]`
 
-**XEN-108. Compromise.** `rotate --compromised` marks the old DID `retired` with a `successor`, sets `voids_tombstones` (mandatory), and signs nothing again automatically. Nothing the old key signed has standing: its records, endorsements and tombstones are void, so a thief cannot leave `sensitive` withdrawals behind. The successor publishes again only what they reviewed. Stewards endorse again what is worth keeping. A record a thief hid can be hidden or restored afresh by its author or a covering steward. `[011/8.2#2]`
+**XEN-108. Compromise.** `rotate --compromised` marks the old DID `retired` with a `successor`, sets `voids_tombstones` (mandatory), and signs nothing again automatically. Nothing the old key signed counts: its records, endorsements, withdrawn endorsements, disputes and tombstones are void, so a thief cannot leave `sensitive` withdrawals behind (review:g8-c39). The successor publishes again only what they reviewed. Stewards endorse again what is worth keeping. A record a thief hid can be hidden or restored afresh by its author or a covering steward. `[011/8.2#2]`
 
 **XEN-109. Removal and departure.** Admins mark the DID `removed`. `[011/8.3#2]`
 
@@ -610,13 +616,13 @@ There is no separate resolve command. The author, agreement among stewards, or r
 | `join`, `whoami` | Pin a store; print this install's DID |
 | `publish` | A new `memory` record, or a new `rev` |
 | `sync`, `status` | Fetch, verify and compute tiers; report quarantine, `contested`, freshness age and tampering |
-| `endorse [--all-pending] [--withdraw]` | Endorse, or withdraw your own endorsement |
+| `endorse <id>`, `retract <id>` | Endorse; withdraw your own endorsement. `endorse --all-pending` is not built (review:g8-f44) |
 | `dispute <id>` | An endorsement with `verdict: dispute` |
 | `withdraw <id>`, `restore <id>` | A tombstone with that action |
-| `republish --resign` | Sign your own records, endorsements and tombstones again after a routine rotation |
+| `republish --old <did>` | Sign your own records, endorsements and tombstones again after a routine rotation |
 | `admin add`, `remove`, `rotate`, `propose`, `sign`, `publish`, `refresh` | Roster epochs and freshness statements. `add` and `remove` create proposals |
 
-**XEN-117. Xenia never edits active workspace files.** `delphi xenia` manages an org knowledge store. `delphi sync` (XEN-138) changes workspace rule files through ratified proposals. They share code for identity, signature checking and the lattice, and share no state. Xenia does not need live transport between installs. `[011/1.1#3, 011/1.4#17, 011/12#7]`
+**XEN-117. Xenia never edits active workspace files.** `delphi xenia` manages an org knowledge store. Rule files that a team shares travel by plain git in the team folder (XEN-138), and the two share no state. Xenia does not need live transport between installs. `[011/1.1#3, 011/1.4#17, 011/12#7, review:g8-d36]`
 
 ## Where org bundles meet Xenia
 
@@ -649,7 +655,7 @@ This section gives the ideas behind bundles that the rest of the sharing design 
 
 **XEN-121. A bundle never writes protected files.** Its behaviour loads from the bundle cache. It never writes `heuristics.md`, `REVIEW.md`, `lessons.md`, `agents/` or `skills/`, and its rules are not written into `context/team-heuristics.md`. The governance text states that no bundle block changes a rule. Copying a bundle into `team/` was rejected because it loses identity, update, rollback and attribution. `[022/4.2#4, 022/4.2#13, 022/5#3, 022/5#8]`
 
-**XEN-122. What agents can read of a bundle.** Only `@bundle/<org>/<name>/knowledge/**` is readable as files, and only read-only. `behavior/`, `skills/`, `agents/` and `vectors/` are never readable as files. Bundle agents are dispatched as `bundle:<name>/<agent>` and run as the host role. `local/bundles.lock` is daemon state with history, not a ratified file. `[022/5#4, 022/5#5, 022/5#10]`
+**XEN-122. What agents can read of a bundle.** Only `@bundle/<org>/<name>/knowledge/**` is readable as files, and only read-only. `behavior/`, `skills/`, `agents/` and `vectors/` are never readable as files. A role can open a listed skill by name and read its full text at the bundle's own trust level, while its scripts stay closed (decided, not built; review:g8-d40). Bundle agents are dispatched as `bundle:<name>/<agent>` and run as the host role. `local/bundles.lock` is daemon state with history, not a ratified file. `[022/5#4, 022/5#5, 022/5#10]`
 
 **XEN-123. Signing a bundle is optional.** Unsigned local bundles are data and feed the index at L2. Every search result and breadcrumb shows the provenance level: `endorsed`, `signed by known publisher`, `signed by unknown key` or `unsigned local`. A signature is a detached strict Ed25519 over the `xenia-bundle/1` domain, made with the install's Xenia identity key. `[022/3#15, 022/4.1#5, 022/4.2#7, 022/5#12, 022/7#4]`
 
@@ -679,24 +685,22 @@ This section gives the ideas behind bundles that the rest of the sharing design 
 
 **XEN-136. Sources in bundles.** A bundle may carry a `sources/` section of full-text captures whose licence allows redistribution, for retrieval. Restricted, unknown and private sources never travel. A Xenia `fact` record would carry evidence by reference, never a source body (XEN-162). `[022/5#6]`
 
-**XEN-137. Two more boundaries.** A skill import inside a bundle add stages no Red proposal, because the add is the approval; the standalone `delphi skills import` is unchanged. Bundles for a single person are not built, and wait until someone asks for them. `[022/5#14, 022/7#8]`
+**XEN-137. Two more boundaries.** A skill import inside a bundle add stages no Red proposal, because the add is the approval. The standalone `delphi skills import` has its own approval, described in "Making bundles, and outside plugins and skills" (review:g8-d39). Bundles for a single person are not built, and wait until someone asks for them. `[022/5#14, 022/7#8]`
 
-## Sharing rules over plain git: `delphi sync` (approved, not built)
+## Sharing rules over plain git
 
-This is the third "plane" of the original federation design: a team shares a git repository, and rule changes arrive as proposals.
+A team can keep its shared rules and files in a git repository of its own. A teammate's change is input that is not the operator's, so a change to a protected file waits for the operator's approval.
 
-**XEN-138. A separate repository.** The team registry is its own git repository, cloned into the workspace's `team/` directory, never the project repository. `[007/1#6, 007/4#2]`
+**XEN-138. A separate repository, kept with plain git.** The team folder is its own git repository, cloned into the workspace's `team/` directory, never the project repository. The team pulls and pushes with ordinary git. Delphi has no sync command for it, because shared records and bundles carry most of what one would do. `[007/1#6, 007/4#2, review:g8-d36]`
 
-**XEN-139. Undo.** Before a sync, a snapshot is kept at `refs/delphi/pre-sync/<timestamp>`, so `delphi sync --undo` is immediate. `[007/4#3]`
+**XEN-140. An incoming change to a protected file waits for approval.** (decided, not built) This covers `context/heuristics.md` and `REVIEW.md`. `[007/4#4, review:g8-d36, review:g8-c42]`
 
-**XEN-140. Every incoming rule change is a proposal.** Sync parses the incoming `context/heuristics.md` and `REVIEW.md` by rule id (`[H-NNN]`, `[REV-*-NN]`). `[007/4#4]`
-
-- A teammate's rules are at best L2, which may not enter these files. So every new, edited or deleted rule is staged in `.delphi/sync/proposals/` and never applied directly.
-- The operator ratifies them in a batch with `delphi sync --review`, which raises them to L5.
+- A teammate's rules that arrive through plain git are labelled L1, because nothing checks a signature on that path. L1 may not enter these files. So a new, edited or deleted rule is not in force until the operator approves it.
+- The operator can approve them in a batch, which raises them to L5.
 - Changes to the suppressions in `REVIEW.md` §5 are highlighted as security-sensitive, because one suppression line can silence the red-team.
-- Raw `<<<<<<<` conflict markers are never written into active prompt files.
+- Text with raw `<<<<<<<` conflict markers never becomes part of an active prompt file.
 
-**XEN-141. The Rule of 25 holds.** If ratifying would take active rules above 25 or exceed the byte cap, `delphi sync` refuses to apply and records an overflow proposal. It never calls a model, so sync stays deterministic and offline. The orchestrator's pruning runs at the next `/retro`. `[007/4#5]`
+**XEN-141. The Rule of 25 holds.** A teammate's rules count toward the limit of 25 active rules and the byte cap like any others. What happens at the limit is decided where the operator keeps a rule, not here. `[007/4#5, review:g8-d36]`
 
 **XEN-142. Other files arrive at L1.** Non-prompt files (`context/domains/**`, `specs/**`) merge as ordinary git and are stamped `federated_peer`. Nothing here verifies a signature, so a plain merge cannot earn L2. Shared knowledge that should reach L2 travels as a Xenia record with a steward's endorsement. `[007/4#6]`
 
@@ -712,7 +716,7 @@ This is the third "plane" of the original federation design: a team shares a git
 
 **XEN-147. Delegation.** The profile is A2A: JSON-RPC 2.0 with server-sent events. The sender's gateway sends a `HandoffEnvelope` by `tasks/sendSubscribe`. The receiver's orchestrator dispatches its own local scout or investigator and returns a synthesis made of pointers. `[007/1#4, 007/2.1#3, 007/2.1#4]`
 
-**XEN-148. Inbound tasks are not free.** Every inbound task waits in the receiving operator's approval queue unless the peer has a standing grant in `.delphi/config.toml`: `[peers.<did>] auto_accept = ["query-domain-kb"]`. Each peer has a budget, `max_usd_per_day` and `max_concurrent_tasks`, enforced by `delphi-core`. An inbound task's spans start at L1: read-only, with no outbound calls. `[007/2.1#5]`
+**XEN-148. Inbound tasks are not free.** Every inbound task waits in the receiving operator's approval queue unless the peer has a standing grant in `.delphi/config.toml`: `[peers.<did>] auto_accept = ["query-domain-kb"]`. Each peer has a daily limit in tokens, not money, and `max_concurrent_tasks`, both enforced by `delphi-core`. An inbound task's spans start at L1: read-only, with no outbound calls. `[007/2.1#5, review:g8-c47]`
 
 **XEN-149. Scoped pointers.** The reserved form is `xenia://cap/<peer-host>/<workspace>/<zone>/<rel-path>[?rev=<git-sha>][#L<start>-L<end>]`. It lets one operator share a few lines without copying a file or giving repository access. `cap` is visibly distinct from a record reference. The name may be revisited while this is unbuilt. `[007/1#5, 007/2.2#2, 007/2.2#3]`
 
@@ -748,6 +752,8 @@ Phase 1 passes to Phase 2 only when all of these hold. A failure stops the next 
 6. A live recovery drill of the re-pin path succeeds on a scratch store.
 7. At least 3 humans use it for 2 weeks and the team records endorsement latency and the share of records at L2. The thresholds are a median of at most 3 working days and at least 70% of records read at L2. They are agreed again before the run.
 
+The use trial in item 7 is the condition for every new feature that shares between people, because records that other people trust need proof from real people. It does not hold back fixes, bundles (already approved), or sharing between the operator's own agents on one machine. Going ahead without it stays the operator's call. `[review:g8-d35]`
+
 **XEN-157. Pointer resolver (Phase 2).** Optional fetching, only on an explicit quarantine read. `https`, and `git` over `https` or `ssh`. Its own DNS resolution rejects loopback, private, link-local, metadata and unspecified addresses, checked again at connect to defeat rebinding, and on each of at most 3 redirects. Size and time caps; no ambient credentials. The content is always L0, whatever the pin or the record's tier. A pin mismatch fails closed. `[011/11#4]`
 
 **XEN-158. Signed invites (Phase 2).** `{org, store, admin, invitee, expires, sig}`, valid for at most 14 days, over `xenia-invite/1\n<org>\n<store>\n<admin did>\n<invitee did>\n<expires>`. An invite grants nothing by itself. It replaces the pasted DID of XEN-33. `[011/11#5, 012/11#9]`
@@ -764,11 +770,11 @@ Phase 1 passes to Phase 2 only when all of these hold. A failure stops the next 
 - Quotas for each member: 20 open requests and 10 open claims by default. A claim counts while `offer` or `working`. The earliest ULIDs are kept; the excess is hidden and named in `status`.
 - `drive` pointers need the Drive connector.
 
-**XEN-162. `fact` (deferred).** A claim shared as a statement with evidence by reference, never a source body. It is not an accepted kind until the validator has real audit data and the phase review is done, and nothing in `delphi sync` or a bundle carries it until then. `[007/0#4, 007/5#13, 012/11#5]`
+**XEN-162. Sharing facts (not built).** The record type is chosen when it is built. The candidate design is a kind named `fact`: a claim shared as a statement with evidence by reference, never a source body. It is not an accepted kind until the validator has real audit data and the phase review is done, and no bundle carries it until then. `[007/0#4, 007/5#13, 012/11#5, review:g6-d28]`
 
 - Fields: `text` (at most 300 characters); `fact_kind` (`fact`, `episode`, `procedure`); `scope` (`team`, `org`); up to 5 `anchors`, each with a `url` or `identifier`, `content_hash`, `locator`, a `quote` of at most 1 KiB and a compact CSL-JSON `citation` of at most 600 bytes; `validation`; and optional `valid_until`.
 - `validation` is advisory and is never a tier. The receiving install gets the source itself and its own validator checks again. The sender's label raises nothing.
-- It is named `fact` because `claim` already names a Phase 3 work claim.
+- The candidate name is `fact` because `claim` already names a Phase 3 work claim.
 
 **XEN-163. The librarian (Phase 3).** An ordinary role in the ordinary sandbox, run by an operator. It reads L2 summaries and proposes changes to duplicates, staleness and routing. It has no key, cannot endorse, and is tainted like any agent after reading L1 or L0. Building it waits for the use trial in XEN-156. `[011/2#7, 011/11#9, 022/1.1#4]`
 
@@ -789,11 +795,11 @@ Phase 1 passes to Phase 2 only when all of these hold. A failure stops the next 
 | An endorsement reused for other bytes `[011/9#13]` | `target_hash` (XEN-100) |
 | Taint laundered through a trusted member `[011/9#14]` | The lower of the two tiers, with `source_ceiling` stamped by the daemon (XEN-15) |
 | Injection through a pointer's target `[011/9#15]` | Never fetched (XEN-56) |
-| Data leaking through a publish `[011/9#16]` | Promoted scope only, scan, exact-bytes preview, no model turn after approval; rotate a leaked secret (XEN-94, XEN-95, XEN-96, XEN-98) |
+| Data leaking through a publish `[011/9#16]` | Team and workspace scope only, scan, exact-bytes preview, no model turn after approval; rotate a leaked secret (XEN-94, XEN-95, XEN-96, XEN-98) |
 | Sensitive detail seen by the whole store `[011/9#17]` | One audience for each store; scan; preview (XEN-45) |
 | A rogue steward hides everything `[011/9#18]` | Bound by areas; `contested` is visible; removal for cause voids their tombstones (XEN-104, XEN-105) |
 | A joiner is given a forged chain `[011/9#19]` | A pinned admin and head hash, verified from the first epoch (XEN-35) |
-| The clone is taken for trusted workspace content `[011/9#20]` | Clone outside workspace zones, read only by the daemon (XEN-37) |
+| The clone is taken for trusted workspace content `[011/9#20]` | Clone outside workspace zones; an agent that has only Delphi's tools cannot read it (XEN-37; review:g8-c44) |
 | Parser attacks `[011/9#21]` | Size and signature before any YAML; strict schema (XEN-70) |
 | Installs disagreeing on a signature `[011/9#22]` | Strict Ed25519 with vectors (XEN-66) |
 | A file reverted to an older valid revision `[011/9#23]` | History walk and sticky state (XEN-38, XEN-83) |
@@ -823,10 +829,10 @@ Phase 1 passes to Phase 2 only when all of these hold. A failure stops the next 
 | A wrong `prev_hash`, a different `store`, a numbering gap, a dropped entry, a DID returned to `active`, a changed `person`, or a `successor` with another `person` is rejected. An overwritten epoch file is detected `[011/10#30, 012/10#14]` | XEN-26, XEN-27 |
 | `whoami` prints the DID, an admin adds it by epoch, and `join` succeeds only with the right fingerprint and pinned pair. A wrong one is refused with no state written `[011/10#27]` | XEN-33, XEN-34, XEN-35 |
 | A chain forged with retired founder keys, or one without the pinned hash, is refused `[011/10#6, 011/10#32]` | XEN-35 |
-| A roster change after the pin was handed out does not break joining when the chain contains the pinned hash and continues validly `[011/10#32]` | XEN-35 |
+| A roster change after the pin was handed out does not break joining when the chain contains the pinned hash and continues validly. If the pinned admin was removed since, the join succeeds with a warning (the warning is decided, not built) `[011/10#32, review:g8-c38]` | XEN-35 |
 | An `org.toml` that disagrees with `state/pins.toml` is refused `[011/10#7]` | XEN-36 |
-| The clone is under `$DELPHI_HOME/xenia/`, not under `team/` or a workspace zone, and agents cannot read it `[011/10#25]` | XEN-37 |
-| Pins and sticky state live under `state/`; editing anything under `team/`, or running `delphi sync`, changes none of them `[011/10#29]` | XEN-39 |
+| The clone is under `$DELPHI_HOME/xenia/`, not under `team/` or a workspace zone, and an agent that has only Delphi's tools cannot read it `[011/10#25, review:g8-c44]` | XEN-37 |
+| Pins and sticky state live under `state/`; editing anything under `team/`, or a `git pull` there, changes none of them `[011/10#29]` | XEN-39 |
 | A valid higher `rev` replaces sticky state; a lower `rev` or a changed hash at the same `rev` does not. Syncing twice, or rebuilding the index and syncing, changes nothing. A deleted file is reported and keeps its effect `[011/10#28]` | XEN-38, XEN-74 |
 | A `rev` below the stored one is rejected. A different member cannot reuse an `id`; a successor can publish its next `rev`. On a new install the history walk finds a takeover `[011/10#20, 012/10#7]` | XEN-74, XEN-83 |
 | A commit that deletes a tombstone, a `withdraw`, a `dispute` or a roster file is rejected. Each revert is rejected on a new install and on one with sticky state: an endorsement `withdraw` back to `endorse`, a tombstone reverted either way, an older `memory` rev, a same-`rev` swap, and a takeover by another member's valid signature. A valid higher `rev` is accepted, and so is the same `rev` with an identical hash `[011/10#14, 012/10#22]` | XEN-38, XEN-83, XEN-85 |
@@ -841,8 +847,11 @@ Phase 1 passes to Phase 2 only when all of these hold. A failure stops the next 
 | A member cannot sign `endorse`, but can sign `dispute` and a tombstone of their own record. A steward cannot tombstone outside their areas. An endorsement of another kind never lifts a tier `[011/10#12]` | XEN-24, XEN-88 |
 | The author's tombstone decides. Stewards in disagreement give `contested`, hidden. A `sensitive` withdraw is reversed only by that steward. A far-future ULID gains nothing. A signer's second tombstone for a target counts only as a higher `rev` `[011/10#17, 012/10#10]` | XEN-53, XEN-103, XEN-104 |
 | Two endorsement or tombstone files by one signer for one target: the smallest ULID survives, the other is quarantined as `duplicate` `[011/10#31]` | XEN-75 |
-| A removed or retired signer's `withdraw` still hides; their `restore` and `endorse` do nothing; `voids_tombstones` voids it. `rotate --compromised` without that flag is refused `[011/10#18, 012/10#23]` | XEN-73, XEN-105, XEN-108 |
-| After a routine rotation and `republish --resign`, records are new revisions at L1, endorsed records stay at L2, tombstones are signed again, and records with an effective `withdraw` are skipped. After `--compromised`, nothing the old key signed has standing. Omitting both flags is an error `[011/10#18, 011/10#19]` | XEN-106, XEN-107, XEN-108 |
+| A removed or retired signer's `withdraw` still hides; their `restore` and `endorse` do nothing; `voids_tombstones` voids it. `rotate --compromised` without that flag is refused. After it, the old key's disputes and withdrawn endorsements count for nothing either `[011/10#18, 012/10#23, review:g8-c39]` | XEN-73, XEN-105, XEN-108 |
+| After a routine rotation and `republish --old <did>`, records are new revisions at L1, endorsed records stay at L2, tombstones are signed again, and records with an effective `withdraw` are skipped. After `--compromised`, nothing the old key signed has standing. Omitting both flags is an error `[011/10#18, 011/10#19]` | XEN-106, XEN-107, XEN-108 |
+| A record hidden as `sensitive` by a steward who has since left stays hidden, and its message says how to publish the content as a new record (the message is decided, not built) `[review:g8-d34]` | XEN-166 |
+| A `memory` record published with no review date gets one 180 days after `updated`; a shorter date the publisher gives is kept `[review:g8-d32]` | XEN-51 |
+| A file whose own record says `external_untrusted` is published at that level; a file with no record is published at `internal_generated` at most and the preview says its history is unknown; `--promoted` is not accepted (decided, not built) `[review:g8-d05]` | XEN-94, XEN-164 |
 | An author's move from `withdrawn` to `active` is rejected; `active` to `superseded` with a valid `supersedes` is accepted `[012/10#8]` | XEN-48 |
 | A planted secret of each `[REV-SEC-05]` class, in summary, body or pointer label, fails the scan. Operator-scope content cannot be selected. A byte changed between preview and send aborts. The rebase verifies signatures again `[011/10#21]` | XEN-94, XEN-95, XEN-96, XEN-97 |
 | A summary with bidi controls, invisible tags and a fake `</governance>` is stripped and marked, and the span's ceiling still drops `[011/10#22]` | XEN-16, XEN-91 |
@@ -854,10 +863,10 @@ Phase 1 passes to Phase 2 only when all of these hold. A failure stops the next 
 | A record with `xenia: 2` is quarantined as `unsupported-schema` and other records still sync `[012/10#19]` | XEN-115 |
 | `confidence: verified` imports as `medium` until a local replay raises it `[012/10#20]` | XEN-113 |
 | A withdrawn, tombstoned or `contested` record maps to `status: superseded` with a filled `superseded_by`, and passes `delphi lint`'s provenance check `[012/10#24]` | XEN-113 |
-| `fact` is not an accepted kind, and nothing in `delphi sync` or a bundle sync carries it `[007/5#13]` | XEN-162 |
-| A chunk of an added bundle is indexed `federated_verified` and labelled `validated · vouched by <org>` with no endorsement. A bundle file that claims `user_ratified` stays there. It never enters the always-loaded files. Endorsing a Xenia record does not change a bundle's tier `[007/5#11]` | XEN-14, XEN-124 |
-| A file `delphi sync` merges into `context/domains/` is stamped `federated_peer`, is not returned by an agent's search, and reaches L2 only as a Xenia record (not built) `[007/5#10]` | XEN-142 |
-| A synced `REVIEW.md` that adds a `[SUPPRESS-*]` rule is staged as a highlighted proposal and is not active until ratified (not built) `[007/5#9]` | XEN-140 |
+| `fact` is not an accepted kind, and no bundle carries it `[007/5#13]` | XEN-162 |
+| A chunk of an added bundle is indexed `federated_verified` and labelled `validated · vouched by <org>` with no endorsement. A bundle file that claims `user_ratified` stays there. It never enters the always-loaded files. Endorsing a Xenia record does not change a bundle's tier, and endorsing the bundle changes only its origin label `[007/5#11, review:g8-c45]` | XEN-14, XEN-124 |
+| A file that plain git brings into `context/domains/` from the team folder is stamped `federated_peer`, is not returned by an agent's search, and reaches L2 only as a Xenia record (not built) `[007/5#10]` | XEN-142 |
+| A teammate's `REVIEW.md` change that arrives by git and adds a `[SUPPRESS-*]` rule is labelled L1, is highlighted, and is not active until the operator approves it (not built) `[007/5#9, review:g8-d36, review:g8-c42]` | XEN-140 |
 | An L0 note forwarded over an L2 peer connection stays L0 (not built for live peers) `[007/5#4]` | XEN-15 |
 | A token for lines 10 to 50 that expires in 10 seconds gives `403 Forbidden` for lines 1 to 60, and at 11 seconds (not built) `[007/5#2]` | XEN-151, XEN-154 |
 | A valid token does not serve `memory/...`, `missions/<id>/events.jsonl`, `.git/config`, or a symlink in `comms/shared/` that points to `memory/` (not built) `[007/5#3, 007/5#6]` | XEN-155 |

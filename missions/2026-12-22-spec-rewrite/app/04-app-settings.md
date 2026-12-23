@@ -12,7 +12,7 @@ tags: [spec-rewrite, app]
 
 # Settings and ratification in the app
 
-Delphi is configured by one file per workspace, `config.toml`, and by a set of governed files such as the charter, the heuristics and the agent manifests. The Settings screen of the desktop app lets the operator see that configuration and change most of it in place. This chapter says which keys the app may read and change, how a change is previewed and applied, what the daemon may send to the window, and how the write stays whole through an error, a crash or a power loss.
+Delphi is configured by one file per workspace, `config.toml`, and by a set of governed files such as the charter, the heuristics and the agent manifests. The Settings screen of the desktop app lets the operator see that configuration and change all of it in place, except a short list of guarded kinds of setting (SET-36). This chapter says which keys the app may read and change, how a change is previewed and applied, what the daemon may send to the window, and how the write stays whole through an error, a crash or a power loss.
 
 The parts fit together like this. The app asks the daemon for a **preview** of a change. The daemon computes it, writes nothing, and returns the diff. The operator reads the diff and clicks Apply. The daemon checks that nothing moved, then writes the change through the **one writer**, the single code path that may change `config.toml`. Every value the app shows comes from a read that cuts each value down before it leaves the daemon.
 
@@ -45,9 +45,9 @@ Rules marked *(approved, not built)* are approved, but the code read for this ch
 
 **SET-7. The boundary is the broker's.** No Delphi tool, bridge method or token reaches `app.config_get`, `app.quota_get` or any `app.ratify_*` method. [138b/20.8#6]
 
-**SET-8. What stays at a terminal.** Pairing, grants and gate-path merges stay at a terminal. So does entering a secret (SET-37). Files under `specs/` are not editable in the app, because they follow the spec flow. [138b/19.9#7]
+**SET-8. What stays at a terminal.** Pairing, grants and gate-path merges stay at a terminal. So does every kind of setting that SET-36 keeps out of the app, such as entering a secret (SET-37). Files under `specs/` are not editable in the app, because they follow the spec flow. [138b/19.9#7]
 
-**SET-9. There is no second way to write `config.toml`.** The separate `settings` grant is not built. As specified, it writes only the overrides store `local/settings.toml`: `reduce_motion`, and `pace` only toward `frugal`. It has no `config.toml` route, and no `config.toml` key moves into the overrides store. A move that widens goes through `ratify`. A role's tier stays at a terminal. Two write paths for one file would double the tests; letting plain live keys go through `settings` was considered and answered "not now". [138b/19.9#5, 138b/20#16, 138b/20.5#25, 138b/20.5#160, 138b/20.11#6, 138b/20.12#5]
+**SET-9. There is no second way to write `config.toml`.** The separate `settings` grant is not built. As specified, it writes only the overrides store `local/settings.toml`: `reduce_motion`, and `pace` only toward `frugal`. It has no `config.toml` route, and no `config.toml` key moves into the overrides store. A move that widens goes through `ratify`, as a Red change. So `pace` and solo mode can be changed in both directions from the app, and a role's tier can be changed too, as a Red change *(decided, not built)*. Two write paths for one file would double the tests; letting plain live keys go through `settings` was considered and answered "not now". [138b/19.9#5, 138b/20#16, 138b/20.5#25, 138b/20.5#160, 138b/20.11#6, 138b/20.12#5, review:g7-d07]
 
 **SET-10. What Settings does not cover.** These are outside this part of the app: the operator's own file `$DELPHI_HOME/operator/config.toml` (`logging.*`), which no agent reads or changes; `context/sources/trusted.toml` and `operator/trusted-sources.toml`; environment variables; running `delphi doctor` from the app; and refreshing a quota meter from the app. [138b/20#18, 138b/20#19, 138b/20#20, 138b/20#21, 138b/20#22, 138b/20#23]
 
@@ -59,7 +59,7 @@ Rules marked *(approved, not built)* are approved, but the code read for this ch
 
 | `kind` | Target |
 | :-- | :-- |
-| `setting` | a key of `config.toml` |
+| `setting` | a key of `config.toml`; also `pace`, solo mode or a role's tier *(decided, not built)* |
 | `file` | an in-place edit of a governed file: `GOVERNANCE.md`, `REVIEW.md`, `SPEC.md`, the heuristics, or an agent, skill or theme manifest |
 | `rewind` | a mission, back to an event *(approved, not built)* |
 
@@ -73,7 +73,7 @@ The daemon computes the change and returns the whole diff, the lines "What chang
 
 **SET-16. The app sends nothing else.** It sends only `{kind, target, proposed}` and `{preview_id, hash}`. It does not judge Red itself: it shows the daemon's flag, and offers Apply only when the daemon's `apply` is true. [138b/20.16#26]
 
-**SET-17. A setting is one plain value.** A target that is a whole table, or a value that is or holds a table, is refused `ratify_unsupported`. The write keeps the file's own layout and comments (`toml_edit`). [138b/20.1#7, 138b/20.1#9, 138b/20.1#10, 138b/20.1#13, 138b/20.9#28]
+**SET-17. A setting is one plain value.** A target that is a whole table, or a value that is or holds a table, is refused `ratify_unsupported`. That refusal ends for settings in table form, such as `[[endpoints]]` or `[[hooks.*]]`, once the app can change them as a Red change that shows every changed key *(decided, not built)*. The write keeps the file's own layout and comments (`toml_edit`). [138b/20.1#7, 138b/20.1#9, 138b/20.1#10, 138b/20.1#13, 138b/20.9#28, review:g7-d07]
 
 **SET-18. A change that would not load has no Apply.** The preview also says whether the change takes effect now or at the next daemon start. A key that is read only at start says so; no key is made to reload just for this. [138b/20.5#159, 138b/20.13#2]
 
@@ -110,7 +110,7 @@ The daemon computes the change and returns the whole diff, the lines "What chang
 - `[harness.*]` `path`, `env_allow` and native sandbox keys;
 - endpoints and any `base_url`;
 - hooks;
-- the relay's allowlists and its step-up setting, `[relay] step_up`;
+- the relay's allowlists and its step-up setting, `[relay] step_up` (the app itself may not change `step_up`: SET-36);
 - `[seats]` caps;
 - the write scopes and tools of an agent or skill manifest;
 - every file of a skill, its scripts included.
@@ -119,15 +119,17 @@ A governed file that the list does not name is treated as Red. [138b/19.9#6, 138
 
 **SET-24. Red never shrinks.** Nothing is removed from `RED_TARGETS`. It keeps `harness.*.command`, `permissions` and `permissions.**` as reserved names, with a comment saying that no such key exists today, so that a future key of that name is Red from its first day. Delphi starts a CLI by its name or by `[harness.<cli>] path`. [138b/20.6#26, 138b/20.6#27, 138b/20.6#30, 138b/20.6#31, 138b/20.8#13]
 
-**SET-25. How Red looks.** A Red preview shows the full, unshortened diff and a Red banner, "Widens what agents can reach". Apply has a 500 ms guard after the diff is drawn and no default focus. It is **the same single click** as any other change: no second dialog, no daemon dialog and no extra confirmation of any kind. [138b/19.9#6]
+**SET-25. How Red looks.** A Red preview shows the full, unshortened diff and a Red banner, "Widens what agents can reach". Apply has a 500 ms guard after the diff is drawn and no default focus. It is **the same single click** as any other change: no second dialog, no daemon dialog and no extra confirmation of any kind. The diff says plainly what a change does when the key name does not show it: a new search engine changes who sees the operator's queries, and session hooks run commands *(decided, not built)*. [138b/19.9#6, review:g7-d07]
 
-**SET-26. Which settings are Red.** Every ratified key is Red. A live key is Red only for the transitions its edit rule marks Red: widening is Red and narrowing is plain, so an edit that can only lower reach or spend adds no confirmation *(live keys: approved, not built)*. [138b/20.5#17, 138b/20.8#13, 138b/20.15#6]
+**SET-121. The half-second guard is on every button.** Routine acts have it as well as approvals, so there is one rule. During that time the button is drawn as not ready, so that an early click is not lost without a sign *(the not-ready look: decided, not built)*. The guard is described only as protection against misclicks: it stops a click from landing on the wrong item when the screen moves, and does not prove that a person clicked. [review:g7-d14]
+
+**SET-26. Which settings are Red.** Every ratified key is Red. A live key is Red only for the transitions its edit rule marks Red: widening is Red and narrowing is plain, so an edit that can only lower reach or spend adds no confirmation *(live keys: approved, not built)*. A live key that SET-35 does not name is Red both ways *(decided, not built)*. [138b/20.5#17, 138b/20.8#13, 138b/20.15#6, review:g7-d07]
 
 ## 4. Which keys the app may change
 
 ### 4.1 Ratified and live keys
 
-**SET-27. The ratified set.** It is the 14 tables in `ACCESS_KEYS`: `endpoints`, `access`, `auth`, `harness`, `connectors`, `exec`, `relay`, `hooks`, `update`, `search`, `library`, `grades`, `daemon` and `bridge`. To these are added the single keys in `PINNED_KEYS`, which include `seats.spread` and `routing.max_cost_class`. The `[validator]` table joins them *(approved, not built)*. Every other key is live. [138b/20.1#2, 138b/20.1#3, 138b/20.1#4, 138b/20.1#5, 138b/20.6#3, 138b/20.6#10]
+**SET-27. The ratified set.** It is the 14 tables in `ACCESS_KEYS`: `endpoints`, `access`, `auth`, `harness`, `connectors`, `exec`, `relay`, `hooks`, `update`, `search`, `library`, `grades`, `daemon` and `bridge`. To these are added the three single keys in `PINNED_KEYS`: `seats.spread`, `routing.max_cost_class` and `forge.ask_family_tools`. The `[validator]` table joins them *(approved, not built)*. Every other key is live. [138b/20.1#2, 138b/20.1#3, 138b/20.1#4, 138b/20.1#5, 138b/20.6#3, 138b/20.6#10, review:g7-f49]
 
 **SET-28. `[library]` stays ratified as a whole.** `private_to_models`, `pages.external`, the handover caps and the token budgets each widen reach or spend. Taking `[library.pages]` out of the set was rejected because it would widen. [138b/20.6#9]
 
@@ -147,7 +149,7 @@ A governed file that the list does not name is treated as Red. [138b/19.9#6, 138
 
 [138b/20.5#11, 138b/20.5#12, 138b/20.5#13, 138b/20.5#14, 138b/20.5#15, 138b/20.5#16]
 
-**SET-31. The edit rule is the authorization; Red is only confirmation.** An `editable` entry names its allowed values and says, for each transition, whether it is `plain` or `red`. A transition that is not named is refused. A path that is not in the table, and every key added later, is `shown` until a spec names it. [138b/20.5#17, 138b/20.5#18, 138b/20.8#14]
+**SET-31. The edit rule is the authorization; Red is only confirmation.** An `editable` entry names its allowed values and says, for each transition, whether it is `plain` or `red`. A key of a kind that SET-36 keeps out of the app is refused, and so is every key added later that touches one of those kinds, from its first day. Every other key, and every other key added later, is editable; where its entry names no rule for a transition, that transition is `red` *(decided, not built)*. A path that is not in the table is refused, because the daemon does not know what it does. [138b/20.5#17, 138b/20.5#18, 138b/20.8#14, review:g7-d07]
 
 **SET-32. The daemon enforces it on every call.** Whichever screen or caller sent the preview or the apply, `setting_target` looks the key up and refuses:
 
@@ -157,13 +159,13 @@ A governed file that the list does not name is treated as Red. [138b/19.9#6, 138
 
 The apply checks the transition again against the value it reads under the locks. [138b/20.5#19, 138b/20.5#20, 138b/20.5#21, 138b/20.5#22, 138b/20.5#23, 138b/20.8#15]
 
-**SET-33. Nothing the app could already edit is lost.** Every ratified key the inventory names stays editable and Red. Each key that the earlier rule accepted must be one of: editable with the same effect; reached by a named guarded flow with the same effect (today only the Copilot probe); or listed in `PARITY_EXCEPTIONS` in code, with a reason. That list starts empty. A key the earlier rule accepts and this one refuses, with no entry in either place, fails the build. A key the parser never read had no effect, so it is not a capability lost. [138b/20.5#24, 138b/20.5#153, 138b/20.5#154, 138b/20.5#155, 138b/20.5#156, 138b/20.5#157, 138b/20.15#2]
+**SET-33. Nothing the app could already edit is lost.** Every ratified key the inventory names stays editable and Red, except `relay.step_up` (SET-36). Each key that the earlier rule accepted must be one of: editable with the same effect; reached by a named guarded flow with the same effect (today only the Copilot probe); or listed in `PARITY_EXCEPTIONS` in code, with a reason. That list holds `relay.step_up`, because remote access and its second factor are kept out of the app *(decided, not built)*. A key the earlier rule accepts and this one refuses, with no entry in either place, fails the build. A key the parser never read had no effect, so it is not a capability lost. [138b/20.5#24, 138b/20.5#153, 138b/20.5#154, 138b/20.5#155, 138b/20.5#156, 138b/20.5#157, 138b/20.15#2]
 
 **SET-34. A live-key apply never advances the pin.** The ratified blocks stay byte-identical. [138b/20.5#88]
 
 ### 4.3 What each key allows
 
-**SET-35. The editable keys.** The live keys in this table are the only ones the app may edit *(approved, not built)*. "↓" is narrowing and "↑" is widening. "Red" alone means Red both ways. The `private` grant is needed only where a value must be seen: an edit under `ratify` alone shows the old value as `withheld`.
+**SET-35. The edit rule of each key** *(approved, not built)*. The app may edit every key except those in SET-36. This table gives the rule for the keys it names; any other key is Red both ways *(decided, not built)*. "↓" is narrowing and "↑" is widening. "Red" alone means Red both ways. The `private` grant is needed only where a value must be seen: an edit under `ratify` alone shows the old value as `withheld`.
 
 | Key | Values | Edit |
 | :-- | :-- | :-- |
@@ -174,7 +176,7 @@ The apply checks the transition again against the value it reads under the locks
 | `tui.frame_rate_hz`, `tui.hide_bibliographies` | parser's range, bool | plain (`inert` if no code reads them) |
 | `events.thinking_retention_days` | parser's range | plain |
 | `hitl.approval_timeout_sec`, `away.approval_park_max_sec` | parser's range | plain (an unanswered card is still denied) |
-| `agents.interactive`, `agents.fleet` | roles, parser's set | plain |
+| `agents.interactive`, `agents.fleet` | roles, parser's set | plain (`agents.interactive` goes when the interactive list is removed: decided, not built `[review:g2-d01]`) |
 | `agents.enabled` | roles | Red (removing a reviewer lowers review) |
 | `models.<family>.<tier>` | `ident` | plain |
 | `models.catalog.<id>.*` | typed | Red |
@@ -183,10 +185,10 @@ The apply checks the transition again against the value it reads under the locks
 | `routing.reserve.<role>` | number | Red (a removed or lowered share is Red too) |
 | `routing.single_call_harness`, `_timeout_secs`, `_parallel` | typed | ↓ plain, ↑ Red |
 | `routing.emergency_endpoint`, `routing.emergency_model` | a local endpoint, `ident` | Red, only when both are set |
-| `budget.council_budget_tokens`, `budget.council_budget_usd`, `budget.per_watch_max_wakes_per_day` | number | ↓ plain, ↑ Red |
+| `budget.council_budget_tokens`, `budget.per_watch_max_wakes_per_day` | number | ↓ plain, ↑ Red |
 | `mcp.badge_style`, `badge_mode`, `badge_ascii`, `max_packs_per_task`, `max_packs_per_session`, `command_skills` | typed | plain |
 | `mcp.enabled` | bool | Red |
-| `mcp.session_hooks` | bool | `false` Red; `true` terminal |
+| `mcp.session_hooks` | bool | Red (the diff says that session hooks run commands) |
 | `mcp.allow_remote` | bool | `false` plain; `true` refused (`ratify_terminal`) |
 | `retrieval.auto`, `start_passages`, `start_chars`, `turn_chars`, `use_boost`, `dispute_penalty`, `confidence_weight`, `eval_every_days` | parser's range | plain |
 | `rag.max_pointer_results` | number | plain |
@@ -197,19 +199,19 @@ The apply checks the transition again against the value it reads under the locks
 | `memory.provisional`, `memory.consolidate`, `memory.consolidate_tokens` | typed | Red |
 | `quota.routing`, `quota.avoid_above`, `quota.max_age_secs` | typed | plain |
 | `learning.capture`, `max_notes`, `triggers`, `retro_min_tasks` | typed | plain (the engine clamps them) |
-| `learning.exposure_randomization` | bool | Red |
+| `learning.exposure_randomization` | bool | Red, until the setting is removed (decided, not built `[review:g8-d22]`) |
 | `history.paste_chars`, `budget_mb`, `retention_days`, `timeline` | typed | plain |
 | `history.to_models` | parser's set | Red |
-| `history.enabled` | bool | `false` Red; `true` terminal |
+| `history.enabled` | bool | Red |
 | `handling.org_domains`, `list_addresses`, `company_wide_recipients`, `internal_remotes` | personal | Red |
 | `forge.review_commands`, `forge.tools.<harness>.read` | typed | Red |
 | `workspace.isolated` | bool | Red |
 | the named Red keys of `[research]` | typed | Red |
 | `bridge.copilot.probed` | `probe`, `clear` | Red (section 5) |
-| every ratified key, including `[validator]`, `seats.spread`, `routing.max_cost_class` and `harness.<cli>.quota_source` | as today | Red |
+| every ratified key except `relay.step_up`, including `[validator]`, `seats.spread`, `routing.max_cost_class`, `forge.ask_family_tools` and `harness.<cli>.quota_source` | as today | Red |
 | `exec.env.<VAR>` | `opaque` | Red; write-only: the value is never read back |
 
-[138b/20.5#161, 138b/20.5#162, 138b/20.5#163, 138b/20.5#164, 138b/20.5#165, 138b/20.5#166, 138b/20.5#167, 138b/20.5#168, 138b/20.5#169, 138b/20.5#170, 138b/20.5#171, 138b/20.5#172, 138b/20.5#173, 138b/20.5#174, 138b/20.5#175, 138b/20.5#176, 138b/20.5#177, 138b/20.5#178, 138b/20.5#179, 138b/20.5#180, 138b/20.5#181, 138b/20.5#182, 138b/20.5#183, 138b/20.5#184, 138b/20.5#185, 138b/20.5#186, 138b/20.5#187, 138b/20.5#188, 138b/20.5#189, 138b/20.5#190, 138b/20.5#191, 138b/20.5#192, 138b/20.5#193, 138b/20.5#194, 138b/20.5#195, 138b/20.5#196, 138b/20.5#197, 138b/20.5#198, 138b/20.5#199, 138b/20.5#200, 138b/20.5#201, 138b/20.5#202, 138b/20.5#203, 138b/20.9#31, 138b/20.13#7, 138b/20.2#46]
+[138b/20.5#161, 138b/20.5#162, 138b/20.5#163, 138b/20.5#164, 138b/20.5#165, 138b/20.5#166, 138b/20.5#167, 138b/20.5#168, 138b/20.5#169, 138b/20.5#170, 138b/20.5#171, 138b/20.5#172, 138b/20.5#173, 138b/20.5#174, 138b/20.5#175, 138b/20.5#176, 138b/20.5#177, 138b/20.5#178, 138b/20.5#179, 138b/20.5#180, 138b/20.5#181, 138b/20.5#182, 138b/20.5#183, 138b/20.5#184, 138b/20.5#185, 138b/20.5#186, 138b/20.5#187, 138b/20.5#188, 138b/20.5#189, 138b/20.5#190, 138b/20.5#191, 138b/20.5#192, 138b/20.5#193, 138b/20.5#194, 138b/20.5#195, 138b/20.5#196, 138b/20.5#197, 138b/20.5#198, 138b/20.5#199, 138b/20.5#200, 138b/20.5#201, 138b/20.5#202, 138b/20.5#203, 138b/20.9#31, 138b/20.13#7, 138b/20.2#46, review:g7-d07, review:g7-f49]
 
 Reasons for some of these: `theme.name` is display only. `privacy.default_mode` is the session's default mode and widens no reach, trust or cap. `routing.assignment` always stays under `max_cost_class` and the caps. Turning `routing.single_call_harness` on lets a harness CLI serve a single call, so only that direction is Red. [138b/20.3#4, 138b/20.3#5, 138b/20.3#6, 138b/20.3#7]
 
@@ -217,22 +219,22 @@ Reasons for some of these: `theme.name` is display only. `privacy.default_mode` 
 
 | Class | Keys |
 | :-- | :-- |
-| `terminal` | `workspace.projects`, `workspace.untrusted_paths`, `workspace.name`, `agents.forbidden`, `budget.on_budget_exhausted`, `exec.env` as a table, `[[endpoints]]`, `[[hooks.*]]`, `[[handling.path]]`, `[grades]` in table form, `rag.engine`, `[federation]`, any secret value |
-| `shown` | `budget.mission_budget_usd`; `[council]`, `[loop]`, `[forge]`'s other keys, `[session]`, `[research]`'s other keys, `[host.models.*]`, `routing.tuning.*`, `routing.registry`, `routing.evidence_enough`; and every other live key that SET-35 does not list |
+| `terminal` | any secret value; remote access and its second factor: `mcp.allow_remote = true`, `[federation]` and `relay.step_up`; untrusted folders: `workspace.untrusted_paths` |
+| `shown` | the dollar budget: `budget.mission_budget_usd`, and `budget.council_budget_usd` |
 | `hidden` | a removed or ignored key |
 | `inert` | `routing.enable_dynamic_scaling`, `routing.cross_provider_builder_critic`, and any other key the inventory test finds read by nothing |
 
-The live keys left `shown` are to be named by a later erratum, before the editable list is widened. [138b/20.5#204, 138b/20.5#205, 138b/20.5#206, 138b/20.5#207, 138b/20.5#208, 138b/20.15#11]
+The app blocks by kind of setting, not by a list of names: secrets, remote access and its second factor, untrusted folders, and the dollar budget. So a new setting that touches one of these kinds is blocked from the start. Reason: credentials and access from off the machine stay guarded. Every other setting can be changed in the app, among them `workspace.name`, `workspace.projects`, `agents.forbidden`, `budget.on_budget_exhausted`, `rag.engine`, `[[endpoints]]`, `[[hooks.*]]`, `[[handling.path]]`, `[grades]`, `[council]`, `[loop]`, `[forge]`, `[session]`, `[research]`, `[host.models.*]` and `routing.*` *(decided, not built)*. [138b/20.5#204, 138b/20.5#205, 138b/20.5#206, 138b/20.5#207, 138b/20.5#208, 138b/20.15#11, review:g7-d07]
 
 **SET-37. Secrets never pass through the app.** A key whose name, or any part of its path, marks a secret is shown masked and has no Apply. A proposed value that the redactor's credential patterns match also gets no Apply, whatever its key is called *(the check on the value's shape is approved here; the name check is built)*. The reply names the key and says "enter this at the terminal", without repeating the value. A credential reference (`keychain:`, `env:`, `command:`) is a reference, not a secret, and stays editable. [138b/19.9#7, 138b/20.1#12, 138b/20.2#45, 138b/20.2#47]
 
-**SET-38. The emergency endpoint is Red and changed one key at a time.** `routing.emergency_endpoint` and `routing.emergency_model` are Red because they name where the emergency record goes. The app may change one of them when both are set. Setting or clearing the pair is done at a terminal: the parser refuses one without the other, so a one-key preview from nothing has no Apply. [138b/20.3#8]
+**SET-38. The emergency endpoint is Red and changed one key at a time.** `routing.emergency_endpoint` and `routing.emergency_model` are Red because they name where the emergency record goes. The app may change one of them when both are set. The parser refuses one without the other, so a one-key preview from nothing has no Apply. Setting or clearing the pair in the app therefore needs one Red change that holds both keys *(decided, not built)*; until then it is done at a terminal. [138b/20.3#8, review:g7-d07]
 
-**SET-39. The mission budget is shown only.** `budget.mission_budget_usd` is shown until a mission budget counted in tokens exists. A direct preview of it is refused `ratify_terminal`. [138b/20#2, 138b/20.3#11, 138b/20.12#4]
+**SET-39. The dollar budget is shown only.** `budget.mission_budget_usd` is shown until a mission budget counted in tokens exists. A direct preview of it is refused `ratify_terminal`. `budget.council_budget_usd` is of the same kind and is treated the same *(decided, not built)*. [138b/20#2, 138b/20.3#11, 138b/20.12#4, review:g7-d07]
 
 **SET-40. Keys that nothing reads say so.** The rows for `routing.enable_dynamic_scaling` and `routing.cross_provider_builder_critic` read "this daemon does not read this key". Rule `[H-007]` is enforced elsewhere, not by the second key. [138b/20.3#9, 138b/20.3#10]
 
-**SET-41. Project paths stay at a terminal.** No app write touches `projects.json`, a `.delphi-project` marker or a session's project pin. `workspace.projects` is changed with `delphi project register` and `delphi project relink`. A guarded registration from the app would need its own amendment and its own red-team read. [138b/20.5#90, 138b/20.12#6]
+**SET-41. A settings change does not register or move a project.** No settings write from the app touches `projects.json`, a `.delphi-project` marker or a session's project pin. The key `workspace.projects` can be changed as a Red change like any other key *(decided, not built)*. Registering or relinking a project folder is done with `delphi project register` and `delphi project relink`. A guarded registration from the app would need its own amendment and its own red-team read. [138b/20.5#90, 138b/20.12#6, review:g7-d07]
 
 **SET-42. Named rows for common ratified keys** *(approved, not built)*. Settings offers:
 
@@ -352,7 +354,7 @@ If step 3 fails, the probe is refused `probe_generation_unwritable` before any c
 
 **SET-60. A plain read.** `app.config_get {}` is a method of the `read` grant. It takes no parameter and writes nothing, not even an `app.request` record. It starts no model call, job or process. It reads the calling key's grants again at each call. [138b/20.2#1, 138b/20.2#2, 138b/20.2#3, 138b/20.2#4, 138b/20.2#33, 138b/20.8#3]
 
-**SET-61. Why it is under `read`.** `read` already shows the daemon's state, and the personal values are held back by `private`. A new grant would add a step and no protection. Under `private`, a key paired by code would see no setting at all. [138b/20.11#4, 138b/20.11#5]
+**SET-61. Why it is under `read`.** `read` already shows the daemon's state, and the personal values are held back by `private`. A new grant would add a step and no protection. If the whole read were under `private`, a key without that grant would see no setting at all. Pairing by code offers `private` as terminal pairing does, but the operator may decline it, and where the sandbox is off it is not offered *(decided, not built)*. [138b/20.11#4, 138b/20.11#5, review:g7-d04]
 
 **SET-62. Where it is listed.** Both new reads are added to `app_keys.rs`, to `app_grants.toml` (a gate path, so the change merges at the operator's terminal), and to the bridge's method table and read words. A new window command for them is listed in `egress::APP_COMMANDS`; a change to `app/src-tauri/capabilities/**` is a gate path too. [138b/20.2#5, 138b/20.4#2, 138b/20.10#2, 138b/20.10#21]
 
@@ -418,8 +420,8 @@ The visual language is in "Screens: chat, decisions, councils and work output". 
 **SET-75. The words on the screen match what it does.**
 
 - A row shows its projected value. "Set at a terminal" goes wherever an edit exists. The text no longer says that the app "never changes" settings, nor "Access: read-only (narrator scope)".
-- The Access fact reads "set by this key's grants (`delphi app grant`)".
-- The footer reads "◆ keys change here through a Red preview when this key holds `ratify`; other keys are set in config.toml".
+- The Access fact lists the grants this key really holds, and reads "set by this key's grants (`delphi app grant`)". `[review:g7-c03]`
+- The footer reads "◆ keys change here through a Red preview when this key holds `ratify`". Until editing of ordinary settings ships, it also ends with "; other keys are set in config.toml". `[review:g7-f50]`
 - The second `max_cost_class ◆` line is removed, because the key has its own row.
 - The static Connectors notes name no credential reference and no `quota_source` value. The capability columns stay.
 - `Propose Ratified Changes (◆)` opens the preview flow. It is enabled only when the key holds `ratify` and the daemon advertises `ratify_preview.projected`.
@@ -626,7 +628,7 @@ App writes stay refused `ratify_busy` while the journal, the keep record or that
 
 [138b/20.5#72, 138b/20.5#75, 138b/20.5#78, 138b/20.17.2#8, 138b/20.17.2#9, 138b/20.17.2#10, 138b/20.17.2#11, 138b/20.17.2#12]
 
-**SET-108. It defers to a running daemon in one case.** Under the writer locks, the remedy checks whether the workspace's daemon is running and what the journal says. If the daemon runs, and the journal has no intent and every target is "after", the remedy changes nothing and says: "the running daemon is settling this app change; nothing was changed here. Run `delphi doctor` again in a few seconds." A decision taken before the locks are held is not a deferral. Every other journal is settled by the table. A daemon that exits in between leaves the journal to its next start, which is safe. [138b/20.17.2#3, 138b/20.17.2#4, 138b/20.17.2#5, 138b/20.17.2#6, 138b/20.17.2#7]
+**SET-108. It settles every journal itself, whether or not the daemon runs** *(decided, not built)*. Under the writer locks, the remedy settles each journal by the table in SET-99 and never leaves one to a running daemon. The daemon learns of the outcome from the `final` receipt (SET-110b). [138b/20.17.2#3, 138b/20.17.2#4, 138b/20.17.2#5, 138b/20.17.2#6, 138b/20.17.2#7, review:g7-c16]
 
 ## 13. One outcome per change
 
@@ -643,7 +645,7 @@ App writes stay refused `ratify_busy` while the journal, the keep record or that
 
 [138b/20.17.3#6, 138b/20.17.3#7, 138b/20.17.3#8, 138b/20.17.3#9, 138b/20.17.3#10, 138b/20.17.3#11, 138b/20.17.3#12, 138b/20.17.3#13]
 
-**SET-110a. Pruning receipts.** A receipt may be pruned only when it is `final`, its binding record is `closed` or `unbound`, its delivery is `logged`, and no phase names its `journal_id`. Among those, the recommended policy keeps the newest 1,000, or those 30 days old or younger, whichever keeps more. That policy is a working answer: the source records no separate operator decision on it. [138b/20.17.3#14, 138b/20.17.8#4, 138b/20.17.8#11]
+**SET-110a. Pruning receipts.** A receipt may be pruned only when it is `final`, its binding record is `closed` or `unbound`, its delivery is `logged`, and no phase names its `journal_id`. Among those, Delphi keeps the newest 1,000, or those 30 days old or younger, whichever keeps more. [138b/20.17.3#14, 138b/20.17.8#4, 138b/20.17.8#11, review:g7-c16]
 
 **SET-110b. A phase settled by another process.** `delphi doctor --fix` may settle a journal while the daemon holds a phase for it. The daemon then sees no journal and no keep record. It lifts its fence only when a `final` receipt for the same `journal_id` is stored, and emits nothing, because the settling process stored the outcome. Files that match the other side are not enough. [138b/20.17.1#35, 138b/20.17.1#36, 138b/20.17.1#37, 138b/20.17.1#38]
 
@@ -656,7 +658,7 @@ App writes stay refused `ratify_busy` while the journal, the keep record or that
 
 [138b/20.17.3#15, 138b/20.17.3#16, 138b/20.17.3#17, 138b/20.17.3#18, 138b/20.17.3#19, 138b/20.17.3#20, 138b/20.17.3#21, 138b/20.17.3#22, 138b/20.17.3#23, 138b/20.17.3#25, 138b/20.17.3#26, 138b/20.17.3#27, 138b/20.17.3#28, 138b/20.17.3#29]
 
-**SET-111a. The one notice that may be lost.** An unbound commit killed after its cleanup is durable and before its `final` receipt is stored loses that event's notice. Its files are settled and nothing else remains. This never covers a bound commit, whose request is still closed, nor a keep-and-discard, whose receipt is durable before any marker is removed. [138b/20.17.2#46, 138b/20.17.3#30, 138b/20.17.3#31, 138b/20.17.8#9]
+**SET-111a. The one notice that may be lost.** An unbound commit killed after its cleanup is durable and before its `final` receipt is stored loses that event's notice. Its files are settled and nothing else remains. This never covers a bound commit, whose request is still closed, nor a keep-and-discard, whose receipt is durable before any marker is removed. [138b/20.17.2#46, 138b/20.17.3#30, 138b/20.17.3#31, 138b/20.17.8#9, review:g7-c16]
 
 **SET-112. The audit row and the window tell the truth.** A request whose apply replied `ratify_indeterminate` is recorded `running`, with the daemon's message, and never `done`. When a `final` receipt with its `journal_id` exists, it becomes `done` for `applied`, or `failed` for `not_applied`, `kept` or `recovered`, with the outcome's notice as the message. A `decided` receipt never closes it, and a lost notice does not stop it closing. This works after a restart and in any mission. The binding record becomes `closed` only after the `final` receipt is stored and the request is durably closed. The app shows "Not settled yet: …" with the message while the request is `running`, and "Applied" only for an explicit `applied`. [138b/20.17.4#1, 138b/20.17.4#2, 138b/20.17.4#11, 138b/20.17.4#13, 138b/20.17.4#14, 138b/20.17.4#15, 138b/20.17.4#16, 138b/20.17.4#17, 138b/20.17.8#13]
 
@@ -675,11 +677,11 @@ App writes stay refused `ratify_busy` while the journal, the keep record or that
 - **A state that settles by itself** (a phase, or a journal whose intent could not yet be made durable) is retried every 5 s until one start deadline, no later than the launcher's ready deadline. On expiry, the start returns the recovery diagnostic without starting policy work.
 - **A state only the operator can settle** ends the start. It fails closed with the doctor problem, and names `delphi doctor --fix`, which the operator must run anyway. These states are: a target that is "other"; an unreadable journal; a `forward` mismatch; a `decided` receipt or a decided binding record whose files don't verify; a durable keep whose files no longer match; a `kept` binding with no `kept` receipt; and a keep file whose durability or verification fails.
 
-[138b/20.17.5#32, 138b/20.17.5#33, 138b/20.17.5#34, 138b/20.17.5#35, 138b/20.17.5#36, 138b/20.17.5#37, 138b/20.17.5#38, 138b/20.17.5#39, 138b/20.17.5#40, 138b/20.17.8#3, 138b/20.17.8#7]
+[138b/20.17.5#32, 138b/20.17.5#33, 138b/20.17.5#34, 138b/20.17.5#35, 138b/20.17.5#36, 138b/20.17.5#37, 138b/20.17.5#38, 138b/20.17.5#39, 138b/20.17.5#40, 138b/20.17.8#3, 138b/20.17.8#7, review:g7-c16]
 
 ## 15. Governed files, rewinds and staged changes
 
-**SET-113. In Delphi's own repository, a charter edit becomes a branch** *(approved, not built)*. The workspace's repository is Delphi's own when it holds `merge-gates.toml`. There, a `file` change to a path that file lists, or to a charter-class file, is never written in place. Apply writes it to a new local branch `ratify/<preview_id>` in a fresh worktree and commits it with the operator's key name as the reason. The card reads "Apply opens a draft pull request". The operator merges it at a terminal, like any gate-path change. `ratified.lock` advances only to what has merged on the base branch or shipped in a signed release, never to that branch. [138b/19.9#10, 138b/19.16#5]
+**SET-113. In Delphi's own repository, a charter edit becomes a branch** *(approved, not built)*. The workspace's repository is Delphi's own when it holds `merge-gates.toml`. There, a `file` change to a path that file lists, or to a charter-class file, is never written in place. Apply writes it to a new local branch `ratify/<preview_id>` in a fresh worktree and commits it with the operator's key name as the reason. The app then shows one command to copy, which pushes the branch and opens its pull request; the daemon does not push. The card says so before Apply. The operator merges the pull request at a terminal, like any gate-path change. `ratified.lock` advances only to what has merged on the base branch or shipped in a signed release, never to that branch. [138b/19.9#10, 138b/19.16#5, review:g7-f51]
 
 **SET-114. An agent's staged change is a separate flow.** A proposal an agent staged is answered through `app.pending_ratify`, never through `app.ratify_apply`. An in-place edit is never turned into a proposal, nor a proposal into an in-place edit.
 
@@ -726,7 +728,7 @@ Fault cases run through a recording filesystem shim that records the order of op
 
 | Check | Proves |
 | :-- | :-- |
-| A `[relay] step_up` change, a skill script change and an unlisted governed file each preview Red; a second apply with one `preview_id` is refused; a batch with one stale member applies nothing; a `deny` hook refuses an app ratification; each act is in the audit log. [138b/19.16#6] | SET-4, SET-5, SET-13, SET-21, SET-23 |
+| A relay allowlist change, a skill script change and an unlisted governed file each preview Red; a second apply with one `preview_id` is refused; a batch with one stale member applies nothing; a `deny` hook refuses an app ratification; each act is in the audit log. [138b/19.16#6] | SET-4, SET-5, SET-13, SET-21, SET-23 |
 | `app.config_get` returns every inventory key in section order with all its fields, and a byte check shows it writes nothing. [138b/20.9#2, 138b/20.9#3] | SET-60, SET-63 |
 | With secrets planted in a secret-named key, a credential, a `command:` argument, a `base_url`, a header, an authorization parameter, neutral-named `exec.env` and `[daemon]` fields and an unknown key, none of their bytes reaches the bridge or the window, under `read` and under `read`+`private`, in rows or previews. [138b/20.9#4, 138b/20.9#5, 138b/20.8#11] | SET-52, SET-54, SET-55 |
 | Changing only an opaque value leaves `reply_hash` and every `pending` unchanged; `ratified_pending` is the only signal. [138b/20.9#6] | SET-64 |
@@ -734,10 +736,10 @@ Fault cases run through a recording filesystem shim that records the order of op
 | Both reads are listed under `read` only, in `GRANTS` and `app_grants.toml`; a key without `read` is refused; no Delphi tool, bridge method or token reaches them; neither starts a model call, job or process. [138b/20.9#11, 138b/20.9#12, 138b/20.9#13, 138b/20.9#14, 138b/20.9#15] | SET-7, SET-60, SET-62 |
 | `app.quota_get` on fixtures returns windows with age and `stale`, `unknown` for a missing meter, each `quota_source` with `pending`, and the bridge limits as counts; day-only ledgers give `unavailable`, never `0`; a stray field is dropped; no refresh, process or network call happens. [138b/20.9#16, 138b/20.9#17, 138b/20.9#18, 138b/20.9#19, 138b/20.9#20, 138b/20.9#21, 138b/20.9#22] | SET-67, SET-68, SET-69 |
 | Every editable row previews with the Red flag its transition names; removing a `routing.reserve.<role>` entry is Red; every `RED_TARGETS` fixture and ratified key is still Red, and earlier ratified edits still apply. [138b/20.9#23, 138b/20.9#24, 138b/20.9#26, 138b/20.9#27] | SET-26, SET-33, SET-35 |
-| An unnamed transition, an unlisted live key and a key missing from the inventory are refused `ratify_unsupported` on a direct preview. [138b/20.9#25] | SET-31, SET-32 |
+| A key missing from the inventory is refused `ratify_unsupported` on a direct preview. A live key that SET-35 does not name, and a new fixture key of no blocked kind, preview Red. A new fixture key that touches a blocked kind is refused. `history.enabled = true`, `mcp.session_hooks = true`, `workspace.name` and a search engine change preview Red with the full diff. `pace` and solo mode change in both directions. [138b/20.9#25, review:g7-d07] | SET-9, SET-26, SET-31, SET-32, SET-36 |
 | A live apply changes only that key's line, keeps comments, and leaves the ratified copy and `ratified.lock` byte-identical. [138b/20.9#28] | SET-17, SET-34 |
 | A live apply is refused `ratify_pending` over an unratified edit, and `ratify_stale` when the file changed after the preview. [138b/20.9#29] | SET-15, SET-19 |
-| Each `terminal` key and transition is refused `ratify_terminal` with its line, on a direct preview and on a forged apply, including `budget.mission_budget_usd`, `workspace.projects`, `history.enabled = true`, `mcp.session_hooks = true` and `mcp.allow_remote = true`; a secret-named key has no Apply; a `hidden` key is drawn only when set. [138b/20.9#30, 138b/20.9#31, 138b/20.9#32, 138b/20.9#33] | SET-32, SET-36, SET-37, SET-72 |
+| Each `terminal` key and transition is refused `ratify_terminal` with its line, on a direct preview and on a forged apply, including `budget.mission_budget_usd`, `relay.step_up`, `workspace.untrusted_paths` and `mcp.allow_remote = true`; a secret-named key has no Apply; a `hidden` key is drawn only when set. [138b/20.9#30, 138b/20.9#31, 138b/20.9#32, 138b/20.9#33] | SET-32, SET-36, SET-37, SET-72 |
 | The tabs are in order; every visible row is drawn once; an unset `hidden` or `inert` key is not drawn; a filter hit elsewhere is a pointer; an older daemon still shows its rows with the one line and no zero. [138b/20.9#34, 138b/20.9#35, 138b/20.9#36, 138b/20.9#37, 138b/20.9#38, 138b/20.9#39] | SET-71, SET-72, SET-74 |
 | The layout is steady while loading, nothing moves under reduce motion, and every string passes the inert fixtures. [138b/20.9#40] | SET-59, SET-71 |
 | Routing & Quotas draws each window with "about", its age, `stale` and `unknown`, Claude's stream meter as "from last run", each `quota_source` with a Red edit, and the bridge limits' use against their caps. [138b/20.9#41, 138b/20.9#42, 138b/20.9#43, 138b/20.9#44] | SET-67, SET-70 |
@@ -789,7 +791,7 @@ Fault cases run through a recording filesystem shim that records the order of op
 | Start-up recovery of an unmarked all-"after" journal shows mark, unlink, fsync, then `applied`; a failing cleanup retries forward only and never restores, power loss included; a failing mark unlinks and emits nothing until the next attempt. [138b/20.17.6#17, 138b/20.17.6#18, 138b/20.17.6#19, 138b/20.17.6#20, 138b/20.17.6#21, 138b/20.17.6#22, 138b/20.17.6#23, 138b/20.17.6#24, 138b/20.17.6#26] | SET-90, SET-95 |
 | A daemon in `rollback_unsynced` that finds a `forward` mark finishes forward; a `forward` mark that no longer matches blocks the start; a live pending rollback wins over all-"after" files. [138b/20.17.6#27, 138b/20.17.6#28, 138b/20.17.6#29] | SET-86, SET-99, SET-103 |
 | With no receipt for its `journal_id`, a held phase keeps the fence. [138b/20.17.6#30] | SET-110b |
-| The remedy defers only in its one case, decided under the locks; with no daemon it settles `applied`, and the next start logs exactly one event. [138b/20.17.6#31, 138b/20.17.6#32, 138b/20.17.6#33, 138b/20.17.6#34, 138b/20.17.6#35, 138b/20.17.6#36] | SET-108, SET-111 |
+| With the daemon running or not, the remedy settles an unmarked all-"after" journal as `applied` under the locks and leaves none to the daemon; exactly one event is logged. [138b/20.17.6#31, 138b/20.17.6#32, 138b/20.17.6#33, 138b/20.17.6#34, 138b/20.17.6#35, 138b/20.17.6#36] | SET-108, SET-111 |
 | A `forward` mismatch and a `decided` receipt that no longer matches offer only keep-and-discard; a changed digest refuses the choice; afterwards the outcome is `kept`, the files are unchanged, the binding is `closed`, the request is `failed`, and the next start is normal. An unbound commit gets a receipt and no binding. [138b/20.17.6#37, 138b/20.17.6#38] | SET-103, SET-105 |
 | The `kept` receipt, and for a bound commit the binding decision, are durable before any unlink; a failed cleanup finalizes nothing; a kill after the cleanup still ends in exactly one `kept`. [138b/20.17.6#39, 138b/20.17.6#40, 138b/20.17.6#41] | SET-105 |
 | A `kept` binding with no receipt blocks the start and asks afresh, before any automatic row runs. [138b/20.17.6#42] | SET-99 |
@@ -812,3 +814,4 @@ Fault cases run through a recording filesystem shim that records the order of op
 | The follower gives up after 200 ms and loads on the tick after release; the apply's own reload does not deadlock; a grep fence bans direct `boot::reload` calls. [138b/20.17.6#93, 138b/20.17.6#94, 138b/20.17.6#95] | SET-112b |
 | Each operator-only state fails the start, names `delphi doctor --fix` and starts no policy work: no migration snapshot, hook, watcher, credential handover or launcher environment. [138b/20.17.6#96] | SET-112d, SET-112e |
 | Through the real launcher, a state that does not settle in time returns the diagnostic before the ready deadline; a start with only a cleanup left activates after it; the console's credential handover waits for the gate. [138b/20.17.6#97, 138b/20.17.6#98, 138b/20.17.6#100] | SET-112d, SET-112e |
+| Every acting button, routine acts included, is drawn as not ready for 500 ms after it appears, and a click in that time does nothing. [review:g7-d14] | SET-121 |

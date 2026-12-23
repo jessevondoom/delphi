@@ -101,11 +101,11 @@ Gemini CLI has no adapter, because no live run has listed its tools. Copilot's r
 
 **HOST-17.** `session_brief` answers whether or not `[mcp] session_hooks` is on. The switch governs what runs unasked, and this is a call the host chooses to make. [110/10#3]
 
-**HOST-18.** On a host without a prompt hook, the instruction section carries the mention routing as a sentence. (prompt-only) [110/4#3, 110/8.2#25]
+**HOST-18.** On a host without a prompt hook, the instruction section carries the mention routing as a sentence. Copilot's section carries it too: it tells the session to watch for role names itself, and does not claim that no hook does it, because Delphi ships a Copilot hook whose output reaches the model (HOST-47). (prompt-only; Copilot's wording is decided, not built) [110/4#3, 110/8.2#25, review:g3-c22]
 
 ### Role files
 
-**HOST-19.** Seat and worker files are generated per host, with that host's tool names, and installed by `delphi connect` where a live check shows them loading. One Claude-format plugin does not serve every host: Gemini CLI rejects it, and Codex would be given tool names it does not have. Copilot is the exception that loads it (HOST-34). [110/4#2, 110/1.2#2, 110/1#8, 148/4.0#2]
+**HOST-19.** Seat and worker files are generated per host, with that host's tool names, and installed by `delphi connect` where a live check shows them loading. One Claude-format plugin does not serve every host: Gemini CLI rejects it, and Codex would be given tool names it does not have. Copilot does load it (HOST-34) but ignores the line that takes tools away, so its workers come from its own files (HOST-126). [110/4#2, 110/1.2#2, 110/1#8, 148/4.0#2, review:g3-d02]
 
 **HOST-20.** On a host whose live check shows that role files do not load, the instruction section says how to give a role its own context: call `get_agent` for the role, with the request as `task`; put what it returns at the top of the prompt you start the agent with; then add the task. The agent prints the role's display line first. Codex is that host today. (prompt-only) [110/10#4, 110/8.3#8]
 
@@ -117,13 +117,17 @@ Gemini CLI has no adapter, because no live run has listed its tools. Copilot's r
 
 ### Installing, checking and removing
 
-**HOST-23.** `delphi connect <host>` is the operator's command at a terminal. It names one explicit host: there is no bare `connect` and no `connect all`. It shows what it will write first, writes only what it listed, and can remove it. [110/7#2, 110/3#2, 074/9#6]
+**HOST-23.** `delphi connect <host>` is the operator's command, run at a terminal or, when the operator asks, in a session they are driving (the second is decided, not built; see PLUG-52). It names one explicit host: there is no bare `connect` and no `connect all`. It shows what it will write first, writes only what it listed, and can remove it. [110/7#2, 110/3#2, 074/9#6, review:g3-d05]
+
+**HOST-127.** Running the command is the operator's consent for files in Delphi's own folder. A yes is needed only for a file that the operator owns. Where Delphi asks, the form is the same for every host: the plan, then one `[Y/n]` (decided, not built; today some hosts want a typed `yes`). [review:g3-c19, review:g3-d04]
 
 **HOST-24.** Delphi's server is added by the host's own command where one exists, never by editing a file the host owns when a command can do it. The entry carries Delphi's absolute launch path. [110/3#3]
 
 **HOST-25.** Delphi writes its files only under a directory it owns for that host, or, in an agents directory, under the `delphi-` prefix. [110/3#4]
 
-**HOST-26.** Where a host needs a line in the operator's always-loaded instruction file, Delphi writes only inside a marked block it owns, never the rest of the file. That write needs stdin to be a terminal and a typed `yes`, with no override. Without a terminal the command prints the block and the line to add, and writes only under Delphi's own directory. This marked block is the one exception to the rule that Delphi does not write the operator's instruction files. [110/3#4, 110/9#5, 110/9#6]
+**HOST-26.** Where a host needs a line in the operator's always-loaded instruction file, Delphi writes only inside a marked block it owns, never the rest of the file. That write is shown first and needs a yes: one `[Y/n]` at a terminal, or the operator's request in a session they are driving, where the host's own permission prompt applies. The daemon, Delphi's own tools and unattended runs never write the block. There the command prints the block and the line to add, and writes only under Delphi's own directory. (decided, not built) Until it is built, the write needs stdin to be a terminal and a typed `yes`. [110/3#4, 110/9#5, 110/9#6, review:g3-d04, review:g3-d05]
+
+The cost is known: a misled session could write a block that later sessions load. It can already edit that file under the host's permissions. This marked block is the one exception to the rule that Delphi does not write the operator's instruction files. [110/3#4, review:g3-d05]
 
 **HOST-27.** `delphi connect <host> --remove` takes out exactly what the command put in. [110/3#4]
 
@@ -145,7 +149,7 @@ Claude Code is the reference host. Its plugin, hooks and worker names are descri
 
 ## Copilot CLI
 
-Copilot loads the Claude Code plugin as it is, so it has no plugin tree of its own.
+Copilot loads the Claude Code plugin as it is, so it has no plugin tree of its own. Its workers and hooks come from files that Delphi exports for it (HOST-126).
 
 ### The plugin
 
@@ -157,26 +161,28 @@ Copilot loads the Claude Code plugin as it is, so it has no plugin tree of its o
 
 | Step | Command |
 | :-- | :-- |
-| Add | `copilot plugin marketplace add jessevondoom/delphi`, then `copilot plugin install delphi@delphi` |
+| Add | `copilot plugin marketplace add jessevondoom/delphi#stable`, then `copilot plugin install delphi@delphi` |
 | Remove | `copilot plugin uninstall delphi@delphi`, then `copilot plugin marketplace remove delphi` |
 
-Which repository and release channel the source names is in "The plugin, the launch path and delphi connect". [074/9#3, 074/9#4]
+Why the source names the `stable` branch, and how to name another source, is in "The plugin, the launch path and delphi connect". [074/9#3, 074/9#4, review:g3-f11]
 
 **HOST-37.** Delphi reads Copilot's state from `~/.copilot/settings.json` (`extraKnownMarketplaces.delphi.source`, which must be `github` and `jessevondoom/delphi`, and `enabledPlugins`) and from `~/.copilot/installed-plugins/delphi/delphi/`. [074/9#4]
 
 **HOST-38.** The record of an install binds the `plugin.json` release and a SHA-256 of `plugin.json` plus `.mcp.json`. The reason is that `enabledPlugins` proves only that an identifier is enabled, so a later reinstall could be mistaken for what `connect` added. [074/9#4, 074/9#6]
 
-**HOST-39.** `--remove` needs the same digest and refuses on any difference. A plugin that has been updated since is left for the operator, with the manual cure printed. [074/9#4, 074/9#6]
+**HOST-39.** `--remove` compares that digest with the installed copy. On a difference, such as a plugin updated outside Delphi, it shows what is different, asks one `[Y/n]`, finishes the removal and records what was found. The reason is parity: Copilot's own command would remove it. The shown difference covers the risk of removing an install that is not Delphi's. (decided, not built) Until it is built, `--remove` refuses on any difference and prints the manual cure. [074/9#4, 074/9#6, review:g3-d06]
 
-**HOST-40.** Before installing, `connect` refuses if it finds a leftover `installed-plugins/delphi` directory, a disabled entry, or any marketplace named `delphi`. A disabled or leftover install is not "absent". [074/9#6]
+**HOST-40.** A disabled or leftover install is not "absent". When `connect` finds a leftover `installed-plugins/delphi` directory, a disabled entry, or any marketplace named `delphi`, it shows what is left over, asks one `[Y/n]`, finishes the job and records what was found. The operator never has to copy commands out of a refusal. A source other than the default still needs the typed phrase of PLUG-55. (decided, not built) Until it is built, `connect` refuses in each of these cases. [074/9#6, review:g3-d06, review:g3-d04]
 
-**HOST-41.** The check on the path to the host's program applies to Copilot. It matters for Homebrew installs, because `/usr/local/Caskroom`, where `/usr/local/bin/copilot` points, can be writable by the group `admin`. How that case is treated is in "The plugin, the launch path and delphi connect". [074/9#7]
+**HOST-41.** The check on the path to the host's program applies to Copilot. A Homebrew install, whose folder can be writable by the Mac's `admin` group, passes with a printed caution [review:g3-f10]. The rule is in "The plugin, the launch path and delphi connect". [074/9#7]
 
 **HOST-42.** `delphi mcp --check copilot` exists, and Delphi prints the hint `copilot plugin install delphi@delphi`. [148/3#8]
 
 ### Roles and mentions
 
 **HOST-43.** Copilot has two forms of worker name. The plugin supplies `delphi:<role>`, which Copilot accepts. The files that `delphi plugin export --host copilot` writes are named `delphi-<role>-worker`. [148/3#7, 148/4#9, 148/4#19, 148/2#5, 110/8.1#14]
+
+**HOST-126.** Copilot's workers come from the files that Delphi exports for it, with one worker per role and one set of hooks. If both the plugin and the files are present, the files win. The reason: Copilot ignores the line in the plugin's worker files that takes tools away. A live check on 2026-12-17 showed the scout's worker there holding the shell, edit and knowledge-writing tools, and a reader of outside text should hold none of them. The tool limits in the exported files do work for read-only workers. (decided, not built) Until it is built, the output of `delphi connect copilot` and the guide say plainly that the limits do not hold there (that text is not built either). Copilot's own approvals apply in either case. [review:g3-d02]
 
 **HOST-44.** A read-only worker or seat file for Copilot names its tools: Copilot's `read` and `search`, and Delphi's as `delphi/<tool>`. This is needed because a Copilot agent file with no tool list gets every tool. [110/8.1#24, 110/8.2#23]
 
@@ -212,7 +218,7 @@ Which repository and release channel the source names is in "The plugin, the lau
 
 Codex gets the server and the instruction section. Its role files and hooks are left out, because neither could be shown to work.
 
-**HOST-57.** `delphi connect codex` adds the server and writes the instruction section into `AGENTS.md`. With that section `@architect` leads to `get_agent`; without it, no Delphi tool is called. [110/3#2, 110/8.2#26, 110/8.2#33, 110/8.1#34]
+**HOST-57.** `delphi connect codex` writes Delphi's own files, adds the server with Codex's own command, and writes the instruction section into `AGENTS.md`. With that section `@architect` leads to `get_agent`; without it, no Delphi tool is called. [110/3#2, 110/8.2#26, 110/8.2#33, 110/8.1#34, review:g3-c18]
 
 **HOST-58.** `delphi connect codex` leaves Codex's agent files out. `delphi mcp --install codex --agents` still writes them on request. In the live check `spawn_agent` started a generic agent told to play the worker, and it never called `get_agent`. HOST-20 is what ships instead. [110/8.1#35, 110/8.2#34, 110/8.2#36, 110/8.3#8]
 
@@ -220,7 +226,7 @@ Codex gets the server and the instruction section. Its role files and hooks are 
 
 **HOST-60.** No Codex hooks ship. Codex runs a hook only after its trust is saved in Codex's configuration, or with `--dangerously-bypass-hook-trust`, and a live check may do neither. [110/8.1#33, 110/8.2#31, 110/8.2#39]
 
-**HOST-61.** Codex can also install Delphi's plugin. It then records `[marketplaces.delphi]` with `source_type = "git"` and `source = "https://github.com/jessevondoom/delphi.git"`, and keeps the plugin under `~/.codex/plugins/cache/delphi/delphi/<release>`. Anything that connects Codex through the plugin must bind the exact release, and must refuse when the cache holds no release or more than one. [074/9#5, 074/9#6]
+**HOST-61.** Installing Delphi's plugin in Codex is a manual option. `delphi connect codex` does not install it, but `delphi connect codex --update` can update it (PLUG-81). Codex then records `[marketplaces.delphi]` with `source_type = "git"` and `source = "https://github.com/jessevondoom/delphi.git"`, and keeps the plugin under `~/.codex/plugins/cache/delphi/delphi/<release>`. [074/9#5, 074/9#6, review:g3-c18]
 
 ## Gemini CLI
 
@@ -250,7 +256,9 @@ Delphi's daemon also runs `agy` as a model seat (a **harness seat**). A plugin i
 
 **HOST-70.** The whole hook body (reading stdin, parsing, and the socket round trip) runs in a worker thread bounded by `wait_secs`, with panics caught. The timeout given to `agy` is `wait_secs + 10` seconds, at least 15, and `DELPHI_HOOK_WAIT` is `wait_secs`, so Delphi's answer comes well before `agy` gives up. [147/2.2#14, 147/2.2#15]
 
-**HOST-71.** One gap remains in the platform: the hook cannot refuse a tool if the hook process fails to start or is killed with `SIGKILL`. Unattended containment on `agy` therefore needs the operating system's `--sandbox` as well as the hook. The code comments must say so, and must not claim that a non-zero exit fails closed. [147/2.2#16, 147/3#6, 147/7#3]
+**HOST-71.** One gap remains in the platform: the hook cannot refuse a tool if the hook process fails to start or is killed with `SIGKILL`. For unattended work Delphi therefore asks `agy` for its `--sandbox` as well as running the hook. The code comments must say so, and must not claim that a non-zero exit fails closed. [147/2.2#16, 147/3#6, 147/7#3]
+
+**HOST-129.** Antigravity may do unattended work of every kind, although Delphi cannot prove that its sandbox is holding. The gap is accepted and stated plainly: the sandbox covers only the terminal, Delphi can record only that it was requested, and `agy` carries on if Delphi's hook fails to start or is killed. [review:g3-d26]
 
 ### Tools
 
@@ -274,10 +282,10 @@ Delphi's daemon also runs `agy` as a model seat (a **harness seat**). A plugin i
 | `mcp_config.json` | one server, `delphi` | [147/2.4#5] |
 | `hooks.json`, at the plugin root | `SessionStart` and `PreInvocation` | [147/2.5#2] |
 | `adapter.json` | the `agy` adapter, version 1 | [147/2.4#6] |
-| `rules/AGENTS.md` | the instruction section, with the brief line, the research reflex and the repository rules | [147/2.4#7] |
+| `rules/AGENTS.md` | the instruction section, with the brief line and the research reflex | [147/2.4#7] |
 | `skills/delphi/SKILL.md` | the `delphi` skill, shown as `/delphi` | [147/2.4#8] |
 | `skills/delphi-council/SKILL.md` | the council skill, shown as `/delphi-council` | [147/2.4#9] |
-| `agents/delphi-<role>-worker.md` | 12 workers | [147/2.4#10] |
+| `agents/delphi-<role>-worker.md` | 11 workers; the writer has none today (HOST-89) | [147/2.4#10, review:g3-c21] |
 | `agents/delphi-<role>.md` | 4 seats | [147/2.4#10] |
 
 **HOST-78.** The hooks file is at the plugin root, never in `hooks/hooks.json`, because `agy` reads plugin hooks only from the root. [147/5#11, 147/9#8]
@@ -298,13 +306,13 @@ Delphi's daemon also runs `agy` as a model seat (a **harness seat**). A plugin i
 
 **HOST-85.** All four seats (`architect`, `red-team`, `strategist`, `builder`) and nine workers (`orchestrator`, `architect`, `scout`, `strategist`, `red-team`, `validator`, `administrator`, `assistant`, `advocate`) are read-only. They set `commandExecutionPolicy: off` and `tools: [read_file]`. [147/2.4#13, 147/2.4#14, 147/2.4#15]
 
-**HOST-86.** Only `scout` also gets `search_web`. It is left off `assistant` so that private text cannot leave in a web query. [147/2.4#15, 147/3#8]
+**HOST-86.** Only `scout` also gets `search_web`. It is left off `assistant` to lower the risk that private text leaves in a web query. That does not prevent it: the same agent can reach every other tool server the operator has connected (HOST-88). [147/2.4#15, 147/3#8, review:g3-c20]
 
 **HOST-87.** A read-only agent's `tools:` list never names `run_command`, `write_file`, `edit_file`, `invoke_subagent` or a lazy MCP tool. [147/2.4#16, 147/3#8]
 
 **HOST-88.** These settings limit only the host's built-in tools: no shell and no file writes. They do not limit MCP. `inheritMcp: true` gives the agent `call_mcp_tool` across every MCP server it inherits. Delphi's own server still enforces its tool rules, scopes and approval gates on every call. Documents must state this limit plainly. [147/2.4#11, 147/2.4#12, 147/2.4#17, 147/3#8, 147/9#10]
 
-**HOST-89.** The `builder`, `investigator` and `writer` workers inherit the session's tools. Their files set neither `tools:` nor `commandExecutionPolicy: off`, so the host's own permission system governs their edits and commands. [147/2.4#18]
+**HOST-89.** The `builder` and `investigator` workers inherit the session's tools. Their files set neither `tools:` nor `commandExecutionPolicy: off`, so the host's own permission system governs their edits and commands. Today no host has a worker file for the `writer`, which works in the main session. That is today's state and not a lasting rule; see PACK-34. [147/2.4#18, review:g3-c21]
 
 **HOST-90.** Worker files do not recommend `Workspace: "branch"`, because it has not been tried with `delphi forge` and `.delphi/worktrees/`. If the operator opts in later, the text must say that it is not a sandbox, and it must never apply to a read-only role or to a merge by an agent. [147/2.4#18, 147/7#4, 147/8#7]
 
@@ -355,7 +363,7 @@ Delphi's daemon also runs `agy` as a model seat (a **harness seat**). A plugin i
 
 **HOST-107.** `--dry-run` and `--status` never start `agy`. [147/2.6#11]
 
-**HOST-108.** If `~/.gemini/config/mcp_config.json` already holds a server named `delphi`, the plan shows the conflict and offers to run `agy mcp remove delphi`, only at a terminal and only after a typed `yes`. Delphi never changes that file silently. The aim is one owner for the server. [147/2.6#10, 147/3#11, 147/1#9]
+**HOST-108.** If `~/.gemini/config/mcp_config.json` already holds a server named `delphi`, the plan shows the conflict and offers to run `agy mcp remove delphi`, only after a yes, given as in HOST-26 (today a typed `yes` at a terminal). Delphi never changes that file silently. The aim is one owner for the server. [147/2.6#10, 147/3#11, 147/1#9, review:g3-d04, review:g3-d05]
 
 **HOST-109.** The check for `agy` reads the installed `plugin.json` without changing anything. It refuses symlinks, needs a regular file of the right owner, and caps the size. It answers `Configured`, `Stale`, `Incompatible` or `Missing`, and names `delphi connect agy` as the cure. [147/2.6#2, 147/2.6#3, 147/5#14]
 
@@ -367,7 +375,7 @@ Delphi's daemon also runs `agy` as a model seat (a **harness seat**). A plugin i
 
 **HOST-112.** Display lines in the chat stay plain Unicode. `agy` has no colour syntax for messages, strips or escapes HTML, and ignores `color:` in agent files. Raw colour codes in model text would corrupt the rendering, the transcript and `NO_COLOR`. [147/1.1#5, 147/2.7#3, 147/7#5]
 
-**HOST-113.** An opt-in status line shows the adopted role's badge and name in that role's exact 24-bit colour: `\x1b[1;38;2;R;G;Bm<badge> <name>\x1b[0m`. The colours are the same ones the rest of Delphi uses, in a dark and a light set, for all 12 roles served to hosts. `messenger` has none, because it runs only inside Delphi. [147/2.7#2, 147/2.7#4, 147/2.7#6, 147/1.1#6, 147/8#6]
+**HOST-113.** An opt-in status line shows the adopted role's badge and name in that role's exact 24-bit colour: `\x1b[1;38;2;R;G;Bm<badge> <name>\x1b[0m`. The colours are the same ones the rest of Delphi uses, in a dark and a light set, for all 12 roles served to hosts. `messenger` has none, because it runs only inside Delphi today. [147/2.7#2, 147/2.7#4, 147/2.7#6, 147/1.1#6, 147/8#6]
 
 **HOST-114.** The command is `delphi mcp --statusline --host agy [--light | --dark]`. It reads `agy`'s JSON from stdin and uses the start marker of HOST-98, so that it shows a role adopted by a mention or through `get_agent`. [147/2.7#5]
 
@@ -400,9 +408,19 @@ Delphi's daemon also runs `agy` as a model seat (a **harness seat**). A plugin i
 
 **HOST-123.** A check installs nothing into any host's configuration and changes nothing there. The host is set up by flags and by files in the scratch folder only. [110/8#2]
 
-**HOST-124.** A check spends the operator's tokens on that host. Each script makes at most six model calls. [110/5#3]
+**HOST-124.** A check spends the operator's tokens on that host. Each script makes at most six model calls by default, and the operator can raise that (raising it is decided, not built). [110/5#3, review:g3-d13]
 
-**HOST-125.** `dev/hosts/agy.sh` runs `agy plugin validate ecosystem/agy/delphi --strict --json`, requires exit `0` and `findings: []`, and documents or runs the live check in a scratch project. [147/2.6#12]
+**HOST-125.** `dev/hosts/agy.sh` runs `agy plugin validate ecosystem/agy/delphi --strict --json`, and requires exit `0` and `findings: []`. It only validates the plugin; it has no live check. [147/2.6#12, review:g3-f12]
+
+**HOST-128.** Before a release, the live checks are run again only for the hosts whose version changed since the last recorded run. The reason is that a claim about a host should match its current version, and tokens are spent only on real change. `delphi doctor` shows the last version checked for each host. A check that cannot run is listed as unproven and does not hold the release. (decided, not built) [review:g3-d13]
+
+The open list is run once. It holds what these chapters call unproven, among them: [review:g3-d13]
+
+- workers in Codex (HOST-58, HOST-59);
+- Antigravity in a full session (HOST-3, HOST-118);
+- Gemini CLI at all (HOST-63);
+- the `@delphi` mention in Copilot (HOST-46);
+- opening newer data with an older release.
 
 ## Acceptance checks
 
@@ -424,6 +442,10 @@ Delphi's daemon also runs `agy` as a model seat (a **harness seat**). A plugin i
 | A missing `cwd` is refused even when the process stands in a workspace. A subagent, a later invocation and a repeated prompt each stay silent and uncounted. No prompt text reaches disk or output. Old markers are pruned. | HOST-96 to HOST-102 | [147/5#12, 147/6#13] |
 | Hook output has exactly the allowed keys, the prompt header is present, `subagent-start` and `session-end` give nothing, the brief stays within 1,500 characters, and the hooks file holds only the two events. | HOST-79, HOST-92, HOST-103, HOST-104 | [147/5#13, 147/6#14] |
 | In a fake home, the check reports each of its four states, a duplicate global server and adapter drift, and `delphi doctor` check 15 shows the plugin. | HOST-109, HOST-110, HOST-111 | [147/5#14, 147/6#15] |
-| In a fake home, `--dry-run` and `--status` write and start nothing; an install uses one launch path in both files and keeps its record outside the plugin; `--remove` deletes only Delphi's files; the global file is untouched without `yes`. | HOST-82, HOST-91, HOST-105 to HOST-108 | [147/5#15, 147/6#16] |
+| In a fake home, `--dry-run` and `--status` write and start nothing; an install uses one launch path in both files and keeps its record outside the plugin; `--remove` deletes only Delphi's files; the global file is untouched without a yes. | HOST-82, HOST-91, HOST-105 to HOST-108 | [147/5#15, 147/6#16, review:g3-d04] |
+| A connect that writes only in Delphi's own folder asks nothing; one that touches a file the operator owns shows the change and asks one `[Y/n]`; the daemon, Delphi's tools and an unattended run never write the marked block. | HOST-23, HOST-26, HOST-127 | [review:g3-c19, review:g3-d04, review:g3-d05] |
+| With a changed or leftover Copilot install, connect and remove show the difference, go on only after a yes, and record what was found; another source needs the typed phrase. | HOST-39, HOST-40 | [review:g3-d06] |
+| With both the plugin and the exported files present, Copilot gets one worker per role and one set of hooks, from the files, and a read-only worker holds no shell or edit tool. | HOST-126 | [review:g3-d02] |
+| `delphi doctor` shows the last version checked for each host. | HOST-128 | [review:g3-d13] |
 | The status line prints the exact colour for all 12 roles, in dark and in light, for both ways of adopting a role; it prints no colour codes under `NO_COLOR=1` or `plain`; `messenger` is absent; `get_agent` display lines stay plain. | HOST-112 to HOST-115 | [147/5#16, 147/6#17] |
 | With a fake settings file, the status-line command refuses a symlink, an oversized file and a custom status line, writes only on consent, and restores the file byte for byte. | HOST-116, HOST-117 | [147/5#17, 147/6#18] |

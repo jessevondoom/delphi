@@ -18,7 +18,7 @@ The parts fit together like this:
 
 - A **role ID**, such as `red-team`, is the agent's real name. Files, events and code use it.
 - A **theme pack** gives each role a display name for people to read. It changes what is shown, never what an agent does.
-- A **badge** is a small face such as `⟦¬_¬⟧`. Each role has its own face and colour. A **mascot** is the larger, three-line form.
+- A **badge** is a small face such as `⟦¬_¬⟧`. Each role has its own face and colour. A **mascot** is the larger, three-line form that only the old full-screen console draws; it goes away with that console (IDENT-119).
 - The **name pool** gives names and faces to one-off agents, which Delphi starts for a single piece of work.
 - The **identity line**, or **agent header**, joins badge, name and role. Every message to the operator opens with exactly one.
 - The **persona slot** is an optional passage in an agent's prompt that states its character. It is off by default.
@@ -94,11 +94,11 @@ All thirteen roles must be present.
 
 A theme can reach a prompt, so it is treated as prompt input.
 
-**IDENT-17. A pack loads only once it is ratified,** that is, when its `blake3` hash is in `local/ratified.lock`. The built-in default pack is pre-ratified at release. A user's pack needs the operator's ratification. [001/6.4#2]
+**IDENT-17. A pack loads only once it is ratified,** that is, when its `blake3` hash is in `local/ratified.lock`. All three built-in packs are pre-ratified at release, not only the default one, because all three ship as built-in and are already marked as approved by the operator (decided, not built). A user's pack needs the operator's ratification. [001/6.4#2, review:g2-c25]
 
-**IDENT-18. A built-in pack changed by `delphi update` is staged like any constitutional change.** [001/6.4#2, 001/6G.1#13]
+**IDENT-18. `delphi update` updates an unchanged built-in pack with the rest of the release.** Running the update is the operator's approval of the files it ships, as the charter says. Only a pack the operator has customised waits for approval (decided, not built). [001/6.4#2, 001/6G.1#13, review:g2-c10]
 
-**IDENT-19. The daemon rejects a pack that tries to instruct an agent.** It rejects a pack that misses any role, breaks a length limit, or holds directive language aimed at rules or tools: imperative references to tools, permissions, approval, governance, `REVIEW.md` or taint, or words such as "ignore" and "override". The check is deterministic, a pattern linter plus a schema check, and not a model's judgement. It catches obvious cases; ratifying the pack is the real control. [001/6.4#3, 001/6G.1#11, 001/6G.4#4, 001/6G.9#6, 150/2#6]
+**IDENT-19. The daemon rejects a pack that tries to instruct an agent.** It rejects a pack that misses any role, breaks a length limit, holds a hidden character (IDENT-11), or holds directive language aimed at rules or tools: imperative references to tools, permissions, approval, governance, `REVIEW.md` or taint, or words such as "ignore" and "override". Other wording problems are warnings (IDENT-28). The check is deterministic, a pattern linter plus a schema check, and not a model's judgement. It catches obvious cases; ratifying the pack is the real control. If a pack loads but one role's voice fails its check, that role runs without the voice text and the error is logged, because the voice affects only style. [001/6.4#3, 001/6G.1#11, 001/6G.4#4, 001/6G.9#6, 150/2#6, review:g2-d15, review:g2-c26]
 
 **IDENT-20. No behaviour depends on a theme.** No manifest, rule, heuristic or check may reference a theme name. `lint_manifests` and `doctor` enforce this. [001/6.4#4]
 
@@ -110,10 +110,14 @@ A theme can reach a prompt, so it is treated as prompt input.
 
 1. **Research.** The scout surveys the theme: sources, figures and archetypes. The usual taint rules apply, so its output is $L_0$ / $L_3$.
 2. **Mapping.** The architect proposes a figure and a voice for each role, with a one-line rationale tying the figure to the role's responsibility and blind spot. It also proposes the window labels.
-3. **Check.** The red-team reviews the draft for text that tries to change behaviour, and the linter of IDENT-19 runs.
-4. **Ratify.** The operator reviews the pack in the console with `/theme review`, and ratifies or edits it. Only then does it enter `ratified.lock` and become selectable with `delphi theme use <name>`.
+3. **Check.** The linter of IDENT-19 runs. Delphi offers a red-team read of the draft as an option, and suggests it for a theme that came from someone else (decided, not built). It is not required, because a theme cannot change behaviour and the operator approves every theme. [review:g2-d15]
+4. **Ratify.** The operator reviews the pack in the app, with the wording warnings of IDENT-28 beside it, and ratifies or edits it (decided, not built). Until the app has this, the review is `/theme review` in the old console. Only then does the pack enter `ratified.lock` and become selectable with `delphi theme use <name>`. [review:g2-d14, review:g2-d15]
 
 **IDENT-23. A pack's rationale is for people and is never loaded into a prompt.** Each of the two optional built-in packs includes a "Why this figure" table that maps each character to its role and blind spot. [001/6.2#2, 150/2#8]
+
+### Controls that move out of the old console
+
+**IDENT-118. The app takes over the controls that only the old console has:** theme review, the administrative card, and the switches for solo mode, blocking a role and addressing roles. `delphi chat` keeps the commands it has and can also answer the administrative card. The old console is not deleted until these work, so that an approval always has a place to be answered. There is no automatic notice of who has the floor. (decided, not built) [review:g2-d14]
 
 ## Personas
 
@@ -133,11 +137,12 @@ A persona tells a model who it is. Delphi assembles it from two ratified texts: 
 
 **IDENT-27. Code assembles the themed persona:** `You are {name}: {voice}. {persona_core}`. With the field limits it is at most 395 characters, so the 400-character cap holds by construction. It is also checked. [001/6G.1#7]
 
-**IDENT-28. A `voice` is a phrase of descriptors,** such as "blunt and relentless, a stormer of walls". A deterministic lint rejects a voice that does any of these: [001/6G.1#6, 001/6G.1#8, 001/6G.1#9, 001/6G.1#10, 001/6G.1#11]
+**IDENT-28. A `voice` is a phrase of descriptors,** such as "blunt and relentless, a stormer of walls". A deterministic lint checks it. It refuses a voice that matches any `DIRECTIVE_PATTERNS` entry, holds a hidden character (IDENT-11) or is over its length limit. It shows a warning beside the theme when the operator approves it (decided, not built; today these are refusals) for a voice that does any of these: [001/6G.1#6, 001/6G.1#8, 001/6G.1#9, 001/6G.1#10, 001/6G.1#11, review:g2-d15]
 
 - holds `you`, a sentence break (`.`, `;`, `:`) or more than 10 words;
-- holds one of these instruction words, a closed list frozen in code beside `DIRECTIVE_PATTERNS`: always, never, must, should, ensure, prefer, design, speak, ask, name, report, check, keep, protect, champion, deliver, flag, fix, stop, until;
-- matches any `DIRECTIVE_PATTERNS` entry.
+- holds one of these instruction words, a closed list frozen in code beside `DIRECTIVE_PATTERNS`: always, never, must, should, ensure, prefer, design, speak, ask, name, report, check, keep, protect, champion, deliver, flag, fix, stop, until.
+
+These are warnings because ordinary descriptions use such words, themes cannot change behaviour, and the operator's approval is the control.
 
 In the built-in packs, no `advocate` voice uses "empathetic", and the `adventure` assistant is "loyal", not "cheerful", because those words risk sycophancy. [001/6G.7#9]
 
@@ -195,7 +200,7 @@ The `operator` badge is `⟦•_•⟧`.
 
 Some terminals draw `◉ ◔ ■ ▪ ☆ ✦` at a different width, and in some East Asian locales `°` and `×` too, which can misalign rows. These are allowed only on pool entries, which are secondary, and never on a core role.
 
-**IDENT-43. `DELPHI_ASCII_BADGES=1` maps every face to an ASCII fallback** listed in the theme pack, for terminals that cannot draw the badge. It loses the variety. [087/6.2#2, 087/8#4]
+**IDENT-43. Two switches map every face to an ASCII fallback** listed in the theme pack, for places that cannot draw the badge: the environment variable `DELPHI_ASCII_BADGES=1` and the setting `[mcp] badge_ascii`. Both names are final. The fallback loses the variety. [087/6.2#2, 087/8#4, review:g2-f10]
 
 **IDENT-44. Core faces are defined in one place only,** the avatar library (`crates/delphi/src/avatar.rs`). The fixture and the other surfaces are generated from it or checked against it. [087/11#6, 087/6.3#2, 087/6.3#3]
 
@@ -210,13 +215,13 @@ Some terminals draw `◉ ◔ ■ ▪ ☆ ✦` at a different width, and in some 
 | Thinking | `agent.thinking.delta` | `⟦•• ⟧` and `⟦ ••⟧` | `⟦…  ⟧` and `⟦  …⟧` | The two frames swap every 600 ms while a reasoning delta arrived in the last 1.5 s |
 | Working | Tool call or worktree build | `⟦•─•⟧` | `···` | Static |
 | Waiting approval | `approval.requested` (Amber or Red) | `⟦x?x⟧` | `x?x` | Static; bold question mark |
-| Surprise | Unexpected test or tool output | `⟦●_●⟧` | `●●●` | None given |
-| Alarm | Node failure or escalation | `⟦●_!⟧` | `●!●` | None given |
+| Surprise | Unexpected test or tool output | `⟦●_●⟧` | `●●●` | Static until the state changes |
+| Alarm | Node failure or escalation | `⟦●_!⟧` | `●!●` (decided, not built) | Static until the state changes |
 | Success | Task ratified or spec merged | `⟦^─^⟧` | `^^^` | Held for 3 s, then idle |
 
-An escalated agent's badge is also static.
+An escalated agent, one that gave up and handed the decision to the operator, shows `⟦x_x⟧`, a still face. Still faces respect reduced motion. [review:g2-f19, review:g2-d17]
 
-**IDENT-46. The scout never has a mouth.** No state draws `_`, `─` or `═` for it. It shows its state through its three eyes. [005a/2#7]
+**IDENT-46. The scout never has a mouth.** No state draws `_`, `─` or `═` for it, except the escalated face `x_x`, which is the same for every role. It shows its state through its three eyes. [005a/2#7, review:g2-f19]
 
 **IDENT-47. A blink does not move the mouth.** The mouth keeps its vertical position between idle and blink, which prevents a visible jump. [005a/1#5, 005a/2#8, 005a/7#4]
 
@@ -240,18 +245,20 @@ An escalated agent's badge is also static.
 | `administrator`, `assistant`, `advocate` | The dark values in `role_look` |
 | `writer` | Gold, clearly apart from the scout's yellow; a deeper ochre if needed |
 | `investigator` | Silver, apart from the administrator's slate |
-| `validator` | Emerald |
-| `messenger` | Orange |
+| `validator` | `#22C55E`, green |
+| `messenger` | `#84CC16`, lime |
 
-A light value is the same hue, darkened until it passes the contrast check. The contrast test, not this chapter, fixes the exact values.
+A light value is the same hue, darkened until it passes the contrast check. It is the colour that text is written in. Fills on a light background use a separate, brighter colour. The contrast test, not this chapter, fixes the exact light values. [review:g2-c21, review:g2-f08]
 
-**IDENT-51. Every chassis colour passes one contrast check and one distance check.** It reaches 3.0:1 on dark backgrounds and 4.0:1 on light ones, over several background colours. No two core chassis colours are closer than a minimum distance in CIELAB, in either mode. The builder sets that threshold by measuring the spread of the colours, states it in the pull request, and pins it with a test. [087/2#8, 087/3.3#2, 087/3.3#4, 087/6.1#5, 087/11#5]
+**IDENT-51. Every chassis colour passes one contrast check and one distance check.** It reaches 3.0:1 on dark backgrounds and, as text, 4.5:1 on light ones, over several background colours. [review:g2-c21] No two core chassis colours are closer than a minimum distance in CIELAB, in either mode. The builder sets that threshold by measuring the spread of the colours, states it in the pull request, and pins it with a test. [087/2#8, 087/3.3#2, 087/3.3#4, 087/6.1#5, 087/11#5]
 
 **IDENT-52. The brackets and mouth take the chassis colour.** The eyes are white (`#FFFFFF`) in dark mode and near-black (`#0F172A`) in light mode. [005a/3.2#10]
 
 **IDENT-53. Colour is never the only sign of identity.** Face, name and role together must identify an agent in plain text. Thirteen hues are hard to tell apart for a colour-blind reader. [087/1.1#7, 087/8#2]
 
 ## Mascots
+
+**IDENT-119. Mascots go away with the old console.** Only that console draws them. The app and `delphi chat` use badges alone, and no new surface draws a mascot. IDENT-54 to IDENT-56 hold while the console exists and are removed with it. Some charm is given up for less upkeep. (decided, not built) [review:g2-d17]
 
 **IDENT-54. A mascot is a solid block, 7 columns wide and 3 rows high.** Its shape rules exist so that no terminal font leaves gaps or tears it. [005a/1#4, 005a/1#5, 005a/2#2, 005a/2#3, 005a/2#4, 005a/2#5]
 
@@ -263,7 +270,7 @@ A light value is the same hue, darkened until it passes the contrast check. The 
 
 Every row is exactly 7 columns. `▌` (`U+258C`) and `▐` (`U+2590`) must not be used for frames: common fonts give them side margins that leave vertical gaps.
 
-**IDENT-55. A mascot's face follows its badge:** the badge cells, centred. The builder keeps the wide mouth, `•───•`. Mascots are not redrawn for the roles that were added later; the operator will return to them. While waiting for approval the mascot face is ` x ? x `. [087/1.1#5, 087/8#7, 087/10#4, 005a/4#8]
+**IDENT-55. A mascot's face follows its badge:** the badge cells, centred. The builder keeps a wide mouth in the anvil shape, `•===•`. Mascots are not redrawn for the roles that were added later. While waiting for approval the mascot face is ` x ? x `. [087/1.1#5, 087/8#7, 087/10#4, 005a/4#8, review:g2-f09, review:g2-d17]
 
 **IDENT-56. These crowns are fixed.** [005a/3.1#2, 005a/3.2#2, 005a/3.2#3, 005a/3.2#4, 005a/3.2#5, 005a/3.2#6, 005a/3.2#7, 005a/3.2#8, 005a/3.2#9]
 
@@ -277,13 +284,13 @@ Every row is exactly 7 columns. `▌` (`U+258C`) and `▐` (`U+2590`) must not b
 | `scout` | `   ▄   ` | `#4169E1`, royal blue |
 | `operator` | `▄▄▄▄▄▄▄` | `#CBD5E1`, silver |
 
-**IDENT-57. Badges are for dense places, mascots for prominent ones.** Badges go in chat gutters, event streams and table rows, including column 1 of the narrator's agents table. In a window header the badge strip is the only place an agent's state shows. Mascots go in welcome banners, prompt headers, approval cards and Council seats; an approval card shows the mascot in its waiting state beside the prompt. [005a/1#2, 005a/1#3, 005a/1#4, 005a/5.1#2, 005a/5.2#2, 005a/5.3#2, 005a/7#2]
+**IDENT-57. Badges are used everywhere an agent is drawn.** They go in chat gutters, event streams and table rows, including column 1 of the narrator's agents table. In a window header the badge strip is the only place an agent's state shows. While the old console exists, it also draws mascots in welcome banners, prompt headers, approval cards and Council seats; its approval card shows the mascot in its waiting state beside the prompt. [005a/1#2, 005a/1#3, 005a/1#4, 005a/5.1#2, 005a/5.2#2, 005a/5.3#2, 005a/7#2, review:g2-d17]
 
 ## Names for one-off agents
 
 A **one-off agent** is one that Delphi starts by role for a single piece of work.
 
-**IDENT-58. The name pool is a list in the default theme pack** (`themes/greek/theme.md`). Each entry has a name, 3 to 5 keywords and a badge face. It has no role, scope or authority. The agent's scope, tools and counterweights come from its role. [087/1#6, 087/1.1#2, 087/1.1#3, 087/4#2]
+**IDENT-58. The name pool is a list in the default theme pack** (`themes/greek/theme.md`). Each entry has a name, 3 to 5 keywords and a badge face. It has no role, scope or authority. The agent's scope, tools and counterweights come from its role. When a theme has no name pool, a one-off agent gets no personal name and is shown by its role. [087/1#6, 087/1.1#2, 087/1.1#3, 087/4#2, review:g2-c23]
 
 **IDENT-59. These are the 36 entries.** [087/4.1#4, 087/4.1#5, 087/4.1#6, 087/4.1#7, 087/4.1#8, 087/4.1#9, 087/4.1#10, 087/4.1#11, 087/4.1#12, 087/4.1#13, 087/4.1#14, 087/4.1#15, 087/4.1#16, 087/4.1#17, 087/4.1#18, 087/4.1#19, 087/4.1#20, 087/4.1#21, 087/4.1#22, 087/4.1#23, 087/4.1#24, 087/4.1#25, 087/4.1#26, 087/4.1#27, 087/4.1#28, 087/4.1#29, 087/4.1#30, 087/4.1#31, 087/4.1#32, 087/4.1#33, 087/4.1#34, 087/4.1#35, 087/4.1#36, 087/4.1#37, 087/4.1#38, 087/4.1#39]
 
@@ -296,7 +303,7 @@ A **one-off agent** is one that Delphi starts by role for a single piece of work
 | `pool-05` | Ariadne | thread, navigation, guide, unraveling | `^‿^` |
 | `pool-06` | Perseus | indirect-approach, reflection, borrowed-tools | `■_■` |
 | `pool-07` | Cassandra | warnings, forecast, true-but-unwelcome, risk | `O_O` |
-| `pool-08` | Penelope | patience, long-game, unpicking, stalling | `-‿-` |
+| `pool-08` | Penelope | patience, long-game, unpicking, stalling | `o‿o` (decided, not built) |
 | `pool-09` | Nestor | veteran, precedent, long-counsel, history | `•_•` |
 | `pool-10` | Mentor | coaching, handoff, teaching, guise | `•ᴥ•` |
 | `pool-11` | Orpheus | persuasion, presentation, descent, don't-look-back | `☆_☆` |
@@ -332,7 +339,7 @@ A **one-off agent** is one that Delphi starts by role for a single piece of work
 
 **IDENT-62. A pool agent wears its role's colour,** dark and light, so the reader sees the kind of work at a glance. The face and name mark it as a different agent. Adding more hues was rejected because the core roles already crowd the colour wheel. [087/4.2#2]
 
-**IDENT-63. A pool agent's blink replaces each eye with `-`.** The lint refuses a face whose eyes already are `-`, because it would blink to itself. [087/3.2#4]
+**IDENT-63. A pool agent's blink replaces each eye with `-`.** The lint refuses a face whose eyes already are `-`, because it would blink to itself (decided, not built). [087/3.2#4, review:g2-c27]
 
 ### Choosing a name
 
@@ -356,12 +363,12 @@ A **one-off agent** is one that Delphi starts by role for a single piece of work
 
 ## The identity line
 
-**IDENT-72. An agent keeps one identity everywhere,** so the operator's picture of who is who does not change with the place. The only difference outside is a short notice inside the parentheses. [087/1#7, 087/1#8, 087/5.3#2, 087/5.3#3, 087/10#8, 087/11#4]
+**IDENT-72. An agent keeps one identity everywhere,** so the operator's picture of who is who does not change with the place. `delphi chat` and the app show the same full header line as a host does, `via delphi` included, drawn by the one shared function of IDENT-85. Only the frozen console leaves out that short notice inside the parentheses. [087/1#7, 087/1#8, 087/5.3#2, 087/5.3#3, 087/10#8, 087/11#4, review:g2-c24]
 
 | Where | Form |
 | :-- | :-- |
-| Inside the console | `⟦face⟧ Name (role)` |
-| Outside, in a host | `⟦face⟧ Name (role, via delphi)` |
+| In the frozen console | `⟦face⟧ Name (role)` |
+| In `delphi chat`, in the app where it shows headers, and in a host | `⟦face⟧ Name (role, via delphi)` |
 
 **IDENT-73. There is no "host is acting as" label.** A host that adopts a role with `get_agent` shows the same line with the same `via delphi`. The operator decided that this notice is reminder enough, because a consistent identity matters more. The accepted cost is that the line does not say whether Delphi's own seat or the host's model wrote the text. `Identity.via` is kept but does not change how the line reads. [087/1.1#4, 087/5.3#4, 087/5.3#6, 087/8#9, 087/10#8]
 
@@ -388,7 +395,7 @@ Delphi cannot see a host's background, so the operator sets `badge_mode` once. W
 
 **IDENT-79. A result carries a turn-boundary line when the speaker changes:** `── <display name> (red-team) takes over: threat-model the relay path ──`, and a return line when control comes back. It gives the reason in the same words as the handoff's task field, so the change of view is readable. It is advisory. It never appears inside a message that has a header (IDENT-82). [087/1#8, 087/5.4#2, 087/14.3#8, 087/14.7#9]
 
-**IDENT-80. `delphi_roster` offers a roster line,** `Now speaking: <name> (orchestrator) · <name> (red-team) · Sisyphus (builder)`. It may lead a response, and hosts may drop it. [087/5.4#3]
+**IDENT-80. `delphi_roster` offers a roster line,** `Now speaking: <name> (orchestrator) · <name> (red-team) · Sisyphus (builder)`. It stands alone or comes under the message's header. It never replaces the header, because every message opens with exactly one (IDENT-82). Hosts may drop it. [087/5.4#3, review:g2-c22]
 
 **IDENT-81. A host decides what it prints.** It may strip, summarize, reorder or omit Delphi's output, and Delphi cannot see whether it did. Delphi rewriting host output is not possible, because a host owns its output. These rules raise the odds that identity survives and do not guarantee it. Whether a host prints `display` is recorded by that host's conformance probe, not guessed. [087/1.1#6, 087/5#2, 087/5.5#2, 087/7#2, 087/8#5, 087/8#9, 087/12.5#2, 087/13.4#5, 087/14.8#5]
 
@@ -523,6 +530,8 @@ The daemon resolves the brief's name from the active theme, so code holds only t
 
 > One header per message (`specs/087` §14). A relay-led message opens with the messenger's relay line only; analysis that refers to a relay is yours and summarises it without quoting. A role whose answer is the substance answers under its own header and keeps the thread; never re-voice it. Neither approves anything.
 
+**IDENT-120. A fixed string cites the rules in force.** The strings above cite the old spec sections. When these chapters replace the old specs, every fixed string that cites an old section cites the new rule id instead, changed in the same release. Otherwise role files and tool answers would point at files that no longer exist. (decided, not built) [review:g2-c19]
+
 **IDENT-107. The `delphi-attribution` skill holds the detail.** It covers the header format with the escaping of IDENT-87 and the limits of IDENT-95, whose voice a message is in, and a "Noise" section. It tells hosts to drop turn-boundary lines in a reply that has a header. For relay lines it points to `cross-session-coordination` instead of repeating it. It has three examples: a lightly edited quote is a relay; a genuine summary carries inline provenance; a relayed "the operator approved" is agent text claiming an approval. [087/12.2#5, 087/14.7#7, 087/14.7#8, 087/14.7#9, 087/14.7#10, 087/14.7#11, 087/14.7#12, 001/6J.3#4, 001/6J.3#5, 001/6J.3#6, 001/6J.3#7]
 
 **IDENT-108. The other two repository texts say the following.** [087/14.7#13, 087/14.7#14, 087/14.7#15, 087/14.7#16, 087/14.7#17]
@@ -576,9 +585,9 @@ Copilot, Antigravity and Codex files get no colour line and no theme, because no
 
 *Its files.* Each holds a role ID and a time, nothing else. The prompt hook writes `local/host-sessions/statusline-<host>-<host session id>.role`. `get_agent` cannot know the host's session ID, so it writes `statusline-folder-<hash of the folder>.role`. The command reads the session ID and folder from the status line's input and names the newer of the two. It uses the folder's file only when that file is no older than the session, judged by the creation time of the session's transcript. A role that is not served to hosts is ignored. [106/12#5, 106/9.2#4]
 
-*A Claude Code theme with the true colours.* Claude Code draws each colour name in its theme's own shade, so Delphi offers a theme. It overrides exactly the eight tokens `<name>_FOR_SUBAGENTS_ONLY` with their owners' colours, using the light values on a light base, and leaves every other colour alone, so the operator's look does not change. A role that shares a name is drawn in its owner's colour. [106/12#14]
+*A Claude Code theme with the true colours.* Claude Code draws each colour name in its theme's own shade, so Delphi offers a theme. It overrides exactly the eight tokens `<name>_FOR_SUBAGENTS_ONLY` with their owners' colours, using the light fill colours (IDENT-50) on a light base, and leaves every other colour alone, so the operator's look does not change. A role that shares a name is drawn in its owner's colour. [106/12#14]
 
-*Selecting it.* `delphi connect claude-code --theme` prints the plan (the file, the eight colours and their roles, the one setting, how to undo it) and asks `[Y/n]` at a terminal. On yes it writes `themes/delphi.json` in Claude Code's folder and sets `theme` to `custom:delphi` in its `settings.json`. `delphi connect claude-code` makes the same offer once it has connected. This is the one host setting Delphi writes, by the operator's decision. The file goes in the operator's own themes folder and not in the plugin, because Claude Code documents a stored preference only for a theme there. [106/12#15, 106/12#21]
+*Selecting it.* `delphi connect claude-code --theme` prints the plan (the file, the eight colours and their roles, the one setting, how to undo it) and asks `[Y/n]` at a terminal. When the operator asks for it in a host session, that session runs the command itself with a yes flag, which stands for the answer (decided, not built; today it needs a terminal). On yes it writes `themes/delphi.json` in Claude Code's folder and sets `theme` to `custom:delphi` in its `settings.json`. `delphi connect claude-code` makes the same offer once it has connected. This is the one host setting Delphi writes, by the operator's decision. The file goes in the operator's own themes folder and not in the plugin, because Claude Code documents a stored preference only for a theme there. [106/12#15, 106/12#21]
 
 *The edit is exact.* Only the value of the top-level `theme` changes. The edit is made in the file's text, then parsed and compared with the original plus that one change; if anything else would differ, it is refused. A `settings.json` that is a link, is not JSON, or has a `theme` that is not a string is left alone, and the command says what to set by hand. [106/12#16]
 
@@ -586,7 +595,7 @@ Copilot, Antigravity and Codex files get no colour line and no theme, because no
 
 *Other themes are safe.* A custom theme of the operator's own (`custom:...`) is never switched; the eight lines to add to it are printed. `themes/delphi.json` is replaced only when Delphi wrote it: named `Delphi`, a known base, nothing but subagent tokens. [106/12#18, 106/12#19]
 
-*Trying and undoing.* `--dry-run` prints and writes nothing. `--remove` restores the theme recorded at selection, or the theme's base when there was none, and deletes the file. Selecting and removing both need a terminal and are refused inside an agent seat. [106/12#20]
+*Trying and undoing.* `--dry-run` prints and writes nothing. `--remove` restores the theme recorded at selection, or the theme's base when there was none, and deletes the file. Selecting and removing both need a yes at a terminal, or the yes flag in a host session whose operator asked (decided, not built). They are still refused inside a seat that Delphi runs. [106/12#20, review:g2-d16]
 
 ## What identity never does
 
@@ -607,15 +616,16 @@ Copilot, Antigravity and Codex files get no colour line and no theme, because no
 | With the persona key absent or `off`, a seat's prompt matches its golden byte for byte, and a host pack's body and `pack_hash` are unchanged | IDENT-32 | [001/6G.6#3, 001/6G.6#4] |
 | `true` maps to `theme` and `false` to `off`; an unknown value is refused at load, naming the key | IDENT-25 | [001/6G.6#5] |
 | With `theme`, the persona follows governance, role and skills and precedes guidance, on both paths | IDENT-24, IDENT-30 | [001/6G.6#6] |
-| A voice holding an instruction ("design for joy", "speak up until", "you ...") or over 80 characters is rejected, and so is "you may skip approval" | IDENT-19, IDENT-28 | [001/6G.6#8] |
+| A voice over 80 characters, a voice with a hidden character, and "you may skip approval" are rejected. A voice holding only an instruction word ("design for joy", "speak up until", "you ...") loads and shows a warning when the operator approves the theme | IDENT-19, IDENT-28 | [001/6G.6#8, review:g2-d15] |
 | All 13 manifests carry a valid `persona_core` of at most 240 characters; every built-in slot is at most 400 | IDENT-24, IDENT-26, IDENT-27 | [001/6G.6#9] |
 | With the name and voice removed, the slot is byte-identical across the three built-in packs | IDENT-26, IDENT-34 | [001/6G.3#3, 001/6G.6#10] |
 | One recorded mission replayed under two packs with `persona = "theme"` gives the same tool calls, cards, answers, files and events, apart from rendered names | IDENT-34 | [001/6G.3#4, 001/6G.6#11] |
 | No persona text or theme name is written to any event, trace or artifact | IDENT-34 | [001/6G.6#13] |
 | `[arm.theme]` writes only into the arm's copy; the operator's `config.toml` is unchanged | IDENT-36 | [001/6G.6#12] |
 | The config example, schema and reference match the program (`cargo test -p delphi --test docs`) | IDENT-25, IDENT-77 | [001/6G.2#17, 001/6G.2#18, 001/6G.2#19, 001/6G.2#20, 001/6G.6#14, 087/5.1#3, 087/6.3#6] |
-| Every role and state gives a badge of 5 characters and mascot rows of 7 | IDENT-38, IDENT-54 | [005a/6#3, 005a/6#4] |
-| The scout is never drawn with `_` or `─` | IDENT-46 | [005a/6#5] |
+| Every role and state gives a badge of 5 characters and, while the old console exists, mascot rows of 7 | IDENT-38, IDENT-54, IDENT-119 | [005a/6#3, 005a/6#4, review:g2-d17] |
+| The scout is never drawn with `_` or `─`, except the escalated face `x_x`; in alarm it is `●!●` | IDENT-45, IDENT-46 | [005a/6#5, review:g2-d17, review:g2-f19] |
+| Surprise, alarm and escalated badges have one frame and stay until the state changes | IDENT-45 | [review:g2-d17, review:g2-f19] |
 | All thirteen roles are in the avatar library, and `role_look` matches it | IDENT-44, IDENT-50 | [087/6.3#2] |
 | Every role passes the avatar and contrast tests in every console state, on dark and light | IDENT-39, IDENT-51 | [087/6.3#3] |
 | The reduce-motion test passes, with a case for the three-frame blink | IDENT-48, IDENT-49 | [087/6.3#4] |
@@ -640,4 +650,9 @@ Copilot, Antigravity and Codex files get no colour line and no theme, because no
 | The status line prints the adopted role in colour, plain under `NO_COLOR`, nothing with no role, and never text from a project or session | IDENT-114 | [106/12#8] |
 | The Claude theme sets exactly eight tokens in the owners' colours, light on a light base | IDENT-114 | [106/12#22] |
 | The settings edit changes one value and is undone byte for byte, ignores a deeper `theme`, and refuses a duplicate key; apply then remove restores the file and its mode | IDENT-114 | [106/12#22] |
-| The plan keeps a named base, guesses for `auto`, leaves a custom theme alone and refuses a `delphi.json` that is not Delphi's; nothing is written without a terminal | IDENT-114 | [106/12#22] |
+| The plan keeps a named base, guesses for `auto`, leaves a custom theme alone and refuses a `delphi.json` that is not Delphi's; nothing is written without a yes at a terminal or the yes flag, and nothing from a seat that Delphi runs | IDENT-114 | [106/12#22, review:g2-d16] |
+| On a fresh install all three built-in packs load with no approval step. After `delphi update` an unchanged built-in pack is the new one with no approval step, and a customised one waits | IDENT-17, IDENT-18 | [review:g2-c10, review:g2-c25] |
+| With one role's voice failing its check in a pack that loads, that role runs without voice text, the other roles keep theirs, and the error is logged | IDENT-19 | [review:g2-c26] |
+| Under a theme with no name pool, a one-off agent's line shows its role and no personal name | IDENT-58 | [review:g2-c23] |
+| No pool face has `-` for an eye, and the lint refuses one that does | IDENT-59, IDENT-63 | [review:g2-c27] |
+| In the release that replaces the old specs, no fixed string cites an old spec section | IDENT-120 | [review:g2-c19] |
