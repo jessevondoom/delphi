@@ -1,0 +1,14 @@
+---
+state: built
+date: 2026-12-23
+title: "hybrid vector part active (spec 041 §4.2 as written)"
+---
+
+Follow-up to S2, which built the ranking. Spec 041 §4.2 says the score is the hybrid lexical + vector rank; S2 built the vector part, but only `delphi route` (the CLI) passed the embedding model. The MCP `route` tool and the orchestrator briefing passed none, so the roles were ranked by words alone wherever a host asked.
+
+This slice:
+
+- The MCP `route` tool and the `consult_orchestrator` briefing open the local embedding model (`embed::open_default`, the one compiled into release builds or `$DELPHI_HOME/models/embed.dlphmdl`) and pass it to the ranking; with none they rank by words, as before. No generative model runs.
+- The vector part's share is `agent_registry::VECTOR_SHARE` = 0.25 (was a fixed 0.5). On the tune split of the operator's labels (75 tasks, bge-base-en-v1.5), 0.5 lost recall@3 and @5; 0.25 kept them (0.773, 0.827) and raised recall@1 (0.347 to 0.360). The holdout was not measured.
+- Determinism: each registry entry is embedded in a pass of its own (a batch pads to its longest text, so a vector depended on what else was missing from the cache), and the vector part is rounded to 0.001.
+- Adopt coverage on the tune split falls from 0.160 to 0.067 when a model is present: the vector part narrows the gap to the rival, which lowers confidence. The adopt threshold was set on words alone; recalibrating it is not part of this slice (spec 098 OD-3).

@@ -211,7 +211,7 @@ pub const MCP_SURFACE: [Surface; 49] = [
     Surface { name: "kb_retrieve", how: How::Marks },
     no_return("consult_orchestrator", "advice from the role packs and the rankers of `route`, `search_project` and `search_memory`, which run in the MCP server's own process; their file sets and zones exclude `staged` (`the_mcp_servers_own_readers_never_return_a_noted_entry`)"),
     no_return("spawn_agent_pack", PROJECT_FILES),
-    no_return("route", "ranks roles by words only"),
+    no_return("route", "ranks roles by words and the local embedding model's vectors"),
     no_return("propose_note", WRITES),
     no_return("request_test_authorization", WRITES),
     no_return("propose_kb_entry", WRITES),

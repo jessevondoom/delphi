@@ -25,6 +25,14 @@ pub const INDEX_LINES: usize = 12;
 /// highest value at which the lexical part alone still meets the recall bars.
 pub const TAU: f32 = 0.25;
 const PENALTY: f32 = 0.3;
+/// The vector part's share of the score when an embedding model is present (`specs/041` §4.2: the hybrid lexical + vector rank);
+/// the lexical part has the rest. Lexical stays the primary signal: the roles' words were written for it (`specs/041` S4) and
+/// `TAU` and the adopt threshold were set on it. Only two values were tried, on the tune split of the operator's labels with
+/// bge-base-en-v1.5 (75 tasks, 2026-12-23): equal shares (0.5) lost recall@3 (0.773 to 0.733) and recall@5 (0.827 to 0.747);
+/// 0.25 kept both and raised recall@1 (0.347 to 0.360). The holdout split was not measured.
+pub const VECTOR_SHARE: f32 = 0.25;
+/// The vector part is kept to this many steps of 0 to 1, so a difference in the last bits of a float never reorders two entries.
+const VECTOR_STEPS: f32 = 1000.0;
 /// Display cap of a summary in a tool result.
 const SUMMARY_SHOWN: usize = reg::MAX_SUMMARY;
 
@@ -269,13 +277,13 @@ pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, ti
                 (Some(m), Some(q), Some(v)) => {
                     let cos: f32 = q.iter().zip(&v[i]).map(|(a, b)| a * b).sum();
                     let floor = m.min_similarity();
-                    Some(((cos - floor) / (1.0 - floor)).clamp(0.0, 1.0))
+                    Some((((cos - floor) / (1.0 - floor)).clamp(0.0, 1.0) * VECTOR_STEPS).round() / VECTOR_STEPS)
                 }
                 _ => None,
             };
             let hits = e.not_for.iter().filter(|t| not_for_hits(t, &seq)).count();
             let penalty = (PENALTY * hits as f32).min(2.0 * PENALTY);
-            let base = vector.map_or(lexical, |v| 0.5 * lexical + 0.5 * v);
+            let base = vector.map_or(lexical, |v| (1.0 - VECTOR_SHARE) * lexical + VECTOR_SHARE * v);
             Candidate { entry: (*e).clone(), lexical, vector, penalty, score: (base - penalty).max(0.0) }
         })
         .filter(|c| c.score > 0.0)
@@ -305,7 +313,8 @@ pub(crate) fn explain(entries: &[RegEntry], text: &str) -> Vec<Explained> {
 
 type VecKey = (String, String);
 
-/// Document vectors of the pool. Computed once per process for a given model and text.
+/// Document vectors of the pool. Computed once per process for a given model and text, each text in a pass of its own: a batch
+/// pads its texts to the longest, so a text's vector would otherwise depend on which others were missing from the cache with it.
 fn embed_entries(e: &dyn Embedder, pool: &[&RegEntry]) -> Option<Vec<Vec<f32>>> {
     static CACHE: Mutex<Option<HashMap<VecKey, Vec<f32>>>> = Mutex::new(None);
     let texts: Vec<String> = pool.iter().map(|p| format!("{}. {}. {}", p.agent.replace('-', " "), p.summary, p.tags.join(" "))).collect();
@@ -314,10 +323,7 @@ fn embed_entries(e: &dyn Embedder, pool: &[&RegEntry]) -> Option<Vec<Vec<f32>>> 
     let cache = guard.get_or_insert_with(HashMap::new);
     let missing: Vec<String> = texts.iter().filter(|t| !cache.contains_key(&(id.clone(), (*t).clone()))).cloned().collect::<BTreeSet<_>>().into_iter().collect();
     if !missing.is_empty() {
-        let vs = e.embed_documents(&missing).ok()?;
-        if vs.len() != missing.len() {
-            return None;
-        }
+        let vs = embed_each(e, &missing)?;
         if cache.len() > 4096 {
             cache.clear();
         }
@@ -326,6 +332,25 @@ fn embed_entries(e: &dyn Embedder, pool: &[&RegEntry]) -> Option<Vec<Vec<f32>>> 
         }
     }
     Some(texts.iter().map(|t| cache.get(&(id.clone(), t.clone())).cloned().unwrap_or_default()).collect())
+}
+
+/// One vector per text, each embedded alone, on up to four threads; `None` if any fails.
+fn embed_each(e: &dyn Embedder, texts: &[String]) -> Option<Vec<Vec<f32>>> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out: Mutex<Vec<Option<Vec<f32>>>> = Mutex::new(vec![None; texts.len()]);
+    std::thread::scope(|s| {
+        for _ in 0..texts.len().min(4) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let Some(t) = texts.get(i) else { break };
+                let v = e.embed_documents(std::slice::from_ref(t)).ok().and_then(|mut v| (v.len() == 1).then(|| v.remove(0)));
+                if let Ok(mut o) = out.lock() {
+                    o[i] = v;
+                }
+            });
+        }
+    });
+    out.into_inner().ok()?.into_iter().collect()
 }
 
 /// What `search_agent_registry` returns.

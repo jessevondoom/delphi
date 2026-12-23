@@ -1838,8 +1838,9 @@ impl Server {
         line.unwrap_or_else(|| "working".to_string())
     }
 
-    /// `delphi route`'s dry run, by words only: no embedding model is loaded and nothing is dispatched. It ranks the canonical
-    /// roles and the bundle agents together (`specs/098` §8). When a daemon is running it is told how the answer went (the length
+    /// `delphi route`'s dry run: nothing is dispatched and no generative model runs. It ranks the canonical roles and the bundle
+    /// agents together (`specs/098` §8) by the hybrid rank of `specs/041` §4.2: words, and the local embedding model's vectors when
+    /// one is installed (by words alone when none is). When a daemon is running it is told how the answer went (the length
     /// of the task, never the task); no daemon is started, and a missing one changes nothing.
     fn route(&self, task: &str, domain: Option<&str>, role: Option<&str>, limit: usize) -> Result<String, String> {
         use crate::{agent_registry as ar, route_any as ra};
@@ -1857,7 +1858,8 @@ impl Server {
             r.locus = crate::mcp_hosts::locus_on_host(host, &r.id, &r.locus).to_string();
         }
         let settings = self.config_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| ra::settings_in(&t)).unwrap_or_default();
-        let mut routed = ra::route(&reg.entries, &roles, &ar::Query { text: task, domain, role, limit }, settings.adopt_threshold, None);
+        let emb = crate::embed::open_default(Some(&packs.workspace().home)).ok().flatten();
+        let mut routed = ra::route(&reg.entries, &roles, &ar::Query { text: task, domain, role, limit }, settings.adopt_threshold, emb.as_deref());
         let ranked = ra::ranked_top(&routed);
         ra::name_roles(&mut routed, &roles, &ra::named_in(task, &roles, Some(&packs.theme_resolver())), task, role);
         if let Some(link) = &self.link {
@@ -1955,7 +1957,8 @@ impl Server {
             .as_ref()
             .and_then(|p| Some((ar::registry(p.workspace()), ra::role_rows(p).ok()?)))
             .map(|(reg, rows)| {
-                let mut r = ra::route(&reg.entries, &rows, &ar::Query { text: &text, domain: None, role: None, limit: 10 }, threshold, None);
+                let emb = packs.as_ref().and_then(|p| crate::embed::open_default(Some(&p.workspace().home)).ok().flatten());
+                let mut r = ra::route(&reg.entries, &rows, &ar::Query { text: &text, domain: None, role: None, limit: 10 }, threshold, emb.as_deref());
                 // The duty eligibility (markup, negation), its trigger precedence and the named roles read the full task; the ranking and
                 // the legacy research default see only the cap, as on main.
                 let resolver = packs.as_ref().map(|p| p.theme_resolver());

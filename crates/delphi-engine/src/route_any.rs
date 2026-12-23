@@ -1244,10 +1244,10 @@ pub(crate) mod tests {
 
     /// Recall at 1, 3 and 5 of the full pipeline ([`route`] then [`name_roles`], as `delphi route` answers) over `(task, label,
     /// also_ok)` rows. At 1 only the label counts; at 3 and 5 the label or any `also_ok`.
-    pub(super) fn role_recall(bundle: &[RegEntry], roles: &[RoleRow], rows: &[(String, String, Vec<String>)], show_misses: bool) -> [f64; 3] {
+    pub(super) fn role_recall(bundle: &[RegEntry], roles: &[RoleRow], rows: &[(String, String, Vec<String>)], show_misses: bool, emb: Option<&dyn Embedder>) -> [f64; 3] {
         let mut hits = [0usize; 3];
         for (task, label, also) in rows {
-            let mut r = route(bundle, roles, &Query { text: task, domain: None, role: None, limit: 5 }, DEFAULT_ADOPT_THRESHOLD, None);
+            let mut r = route(bundle, roles, &Query { text: task, domain: None, role: None, limit: 5 }, DEFAULT_ADOPT_THRESHOLD, emb);
             name_roles(&mut r, roles, &named_in(task, roles, None), task, None);
             let got: Vec<String> = r.candidates.iter().map(|c| if c.kind == "role" { c.role.clone() } else { c.target.clone() }).collect();
             let ok = |g: &String| g == label || also.contains(g);
@@ -1271,12 +1271,48 @@ pub(crate) mod tests {
         let roles = real_roles();
         assert_eq!(rows.len(), 75);
         assert!(rows.iter().all(|(_, l, _)| roles.iter().any(|r| &r.id == l)), "every label is a shipped role");
-        let [r1, r3, r5] = role_recall(&[], &roles, &rows, false);
+        let [r1, r3, r5] = role_recall(&[], &roles, &rows, false, None);
         println!("real tune: recall@1 {r1:.3} @3 {r3:.3} @5 {r5:.3}");
         assert!(r3 >= REAL_TUNE_RECALL3_FLOOR, "recall@3 {r3:.3} fell below {REAL_TUNE_RECALL3_FLOOR}");
     }
 
     const REAL_TUNE_RECALL3_FLOOR: f64 = 0.63;
+
+    /// `specs/041` §4.2: with an embedding model the canonical roles and the bundle agents both get the vector part, the same task
+    /// answers identically twice, and with none every candidate is ranked by words alone.
+    #[test]
+    fn role_rows_and_bundle_agents_get_the_vector_part_when_a_model_is_present() {
+        let emb = crate::embed::testing::ConceptEmbedder::new(&[&["prose", "draft", "documentation", "writing"], &["fact", "claim", "source", "sources"]]);
+        let roles = real_roles();
+        let bundle = vec![RegEntry {
+            target: "bundle:acme/doc-writer".into(),
+            bundle: "acme".into(),
+            agent: "doc-writer".into(),
+            host_role: "writer".into(),
+            domain: "acme/docs".into(),
+            summary: "Drafts documentation prose for the product.".into(),
+            tags: vec!["writing".into()],
+            not_for: Vec::new(),
+            weighted: Vec::new(),
+        }];
+        let q = Query { text: "draft the documentation prose for the release", domain: None, role: None, limit: 5 };
+        let with = route(&bundle, &roles, &q, DEFAULT_ADOPT_THRESHOLD, Some(&emb));
+        assert!(with.candidates.iter().any(|c| c.kind == "role") && with.candidates.iter().any(|c| c.kind == "bundle"), "{:?}", with.candidates);
+        assert!(with.candidates.iter().all(|c| c.vector.is_some()), "{:?}", with.candidates);
+        for c in &with.candidates {
+            let v = c.vector.unwrap();
+            assert!((c.score - ((1.0 - ar::VECTOR_SHARE) * c.lexical + ar::VECTOR_SHARE * v - c.penalty).max(0.0)).abs() < 1e-5, "{c:?}");
+        }
+        assert_eq!(with, route(&bundle, &roles, &q, DEFAULT_ADOPT_THRESHOLD, Some(&emb)), "the same task answers identically");
+        let without = route(&bundle, &roles, &q, DEFAULT_ADOPT_THRESHOLD, None);
+        assert!(without.candidates.iter().all(|c| c.vector.is_none() && (c.score - (c.lexical - c.penalty).max(0.0)).abs() < 1e-6));
+    }
+
+    /// For a measurement: the model package named by `DELPHI_EMBED_MODEL`, if any. Unset, the measurement is lexical only.
+    fn measure_embedder() -> Option<std::sync::Arc<dyn Embedder>> {
+        std::env::var("DELPHI_EMBED_MODEL").ok()?;
+        crate::embed::open_default(None).expect("the model named by DELPHI_EMBED_MODEL loads")
+    }
 
     /// The operator-reviewed labels, measured: `DELPHI_ROUTE_LABELS=<file> DELPHI_ROUTE_SPLIT=tune cargo test -p delphi-engine --lib
     /// route_any::tests::real_label_recall -- --ignored --nocapture`. A measurement, not a test.
@@ -1293,9 +1329,16 @@ pub(crate) mod tests {
             .collect();
         let only: Vec<(String, String, Vec<String>)> = rows.iter().map(|(t, l, _)| (t.clone(), l.clone(), Vec::new())).collect();
         let show = std::env::var("DELPHI_ROUTE_MISSES").is_ok();
-        let [a, b, c] = role_recall(&[], &real_roles(), &rows, show);
-        let [_, d, e] = role_recall(&[], &real_roles(), &only, false);
-        println!("split {split} n {} | recall@1 {a:.3} @3 {b:.3} @5 {c:.3} (label or also_ok) | label only @3 {d:.3} @5 {e:.3}", rows.len());
+        let model = measure_embedder();
+        for (name, emb) in [("lexical", None), ("hybrid", model.as_deref())] {
+            if name == "hybrid" && emb.is_none() {
+                println!("hybrid: no model (set DELPHI_EMBED_MODEL to a model package)");
+                continue;
+            }
+            let [a, b, c] = role_recall(&[], &real_roles(), &rows, show, emb);
+            let [_, d, e] = role_recall(&[], &real_roles(), &only, false, emb);
+            println!("{name} | split {split} n {} | recall@1 {a:.3} @3 {b:.3} @5 {c:.3} (label or also_ok) | label only @3 {d:.3} @5 {e:.3}", rows.len());
+        }
     }
 
     /// The scale-test bundle of `dev/bundles/scale-research-org` as registry entries, read from its `bundle.toml` the way
@@ -1342,17 +1385,28 @@ pub(crate) mod tests {
         let bundle = scale_bundle();
         let reg = ar::Registry { entries: bundle.clone(), domains: Default::default() };
         let labeled: Vec<ar::Labeled> = rows.iter().map(|(t, l, _)| ar::Labeled { task: t.clone(), target: l.clone() }).collect();
+        let model = measure_embedder();
         let e = ar::eval(&reg, &labeled, None);
         if let Ok(out) = std::env::var("DELPHI_REGISTRY_TOP5_OUT") {
             let tops: Vec<Vec<String>> = labeled.iter().map(|l| ar::rank(&reg.entries, &Query { text: &l.task, limit: 5, ..Default::default() }, None).into_iter().filter(|c| c.score >= ar::TAU).map(|c| c.entry.target).collect()).collect();
             std::fs::write(out, serde_json::to_string(&tops).unwrap()).unwrap();
         }
-        println!("registry n {} | recall@1 {:.3} @3 {:.3} @5 {:.3} | no_specialist {}", e.n, e.recall1, e.recall3, e.recall5, e.no_specialist);
+        println!("lexical | registry n {} | recall@1 {:.3} @3 {:.3} @5 {:.3} | no_specialist {}", e.n, e.recall1, e.recall3, e.recall5, e.no_specialist);
+        if let Some(m) = model.as_deref() {
+            let h = ar::eval(&reg, &labeled, Some(m));
+            println!("hybrid | registry n {} | recall@1 {:.3} @3 {:.3} @5 {:.3} | no_specialist {}", h.n, h.recall1, h.recall3, h.recall5, h.no_specialist);
+        }
         let show = std::env::var("DELPHI_ROUTE_MISSES").is_ok();
         let only: Vec<(String, String, Vec<String>)> = rows.iter().map(|(t, l, _)| (t.clone(), l.clone(), Vec::new())).collect();
-        let [a, b, c] = role_recall(&bundle, &real_roles(), &only, show);
-        let [_, d, f] = role_recall(&bundle, &real_roles(), &rows, false);
-        println!("with roles n {} | recall@1 {a:.3} @3 {b:.3} @5 {c:.3} (suggested only) | suggested or also_ok @3 {d:.3} @5 {f:.3}", rows.len());
+        for (name, emb) in [("lexical", None), ("hybrid", model.as_deref())] {
+            if name == "hybrid" && emb.is_none() {
+                println!("hybrid: no model (set DELPHI_EMBED_MODEL to a model package)");
+                continue;
+            }
+            let [a, b, c] = role_recall(&bundle, &real_roles(), &only, show, emb);
+            let [_, d, f] = role_recall(&bundle, &real_roles(), &rows, false, emb);
+            println!("{name} | with roles n {} | recall@1 {a:.3} @3 {b:.3} @5 {c:.3} (suggested only) | suggested or also_ok @3 {d:.3} @5 {f:.3}", rows.len());
+        }
     }
 
     /// `DELPHI_ROUTE_TASK="..." cargo test -p delphi-engine --lib route_any::tests::explain_route -- --ignored --nocapture`.
@@ -1377,13 +1431,15 @@ pub(crate) mod tests {
         let split = std::env::var("DELPHI_ROUTE_SPLIT").expect("DELPHI_ROUTE_SPLIT");
         let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let roles = real_roles();
+        let model = measure_embedder();
+        let emb = model.as_deref();
         let (mut n, mut e2e, mut rank, mut adopted, mut adopted_ok) = (0usize, [0usize; 3], [0usize; 3], 0usize, 0usize);
         for r in all.iter().filter(|r| r["split"] == split.as_str()) {
             let task = r["task"].as_str().unwrap();
             let label = r["label"].as_str().unwrap();
             let also: Vec<&str> = r["also_ok"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
             n += 1;
-            let ranked = route(&[], &roles, &Query { text: task, domain: None, role: None, limit: 5 }, DEFAULT_ADOPT_THRESHOLD, None);
+            let ranked = route(&[], &roles, &Query { text: task, domain: None, role: None, limit: 5 }, DEFAULT_ADOPT_THRESHOLD, emb);
             let mut full = ranked.clone();
             name_roles(&mut full, &roles, &named_in(task, &roles, None), task, None);
             for (hits, rr) in [(&mut e2e, &full), (&mut rank, &ranked)] {
@@ -1401,7 +1457,8 @@ pub(crate) mod tests {
         let f = |x: usize| x as f64 / n as f64;
         let precision = if adopted == 0 { 1.0 } else { adopted_ok as f64 / adopted as f64 };
         println!(
-            "S4MEASURE split {split} n {n} | end-to-end @1 {:.3} @3 {:.3} @5 {:.3} | rank-only @1 {:.3} @3 {:.3} @5 {:.3} | adopt coverage {:.3} ({adopted}) precision {precision:.3}",
+            "S4MEASURE {} split {split} n {n} | end-to-end @1 {:.3} @3 {:.3} @5 {:.3} | rank-only @1 {:.3} @3 {:.3} @5 {:.3} | adopt coverage {:.3} ({adopted}) precision {precision:.3}",
+            if emb.is_some() { "hybrid" } else { "lexical" },
             f(e2e[0]), f(e2e[1]), f(e2e[2]), f(rank[0]), f(rank[1]), f(rank[2]), f(adopted)
         );
     }
