@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at f75ab5b53, \"yes, approve 151-A6 and 137-A2 as written\")"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at f75ab5b53, \"yes, approve 151-A6 and [the amendment of specs/137 in PR #1432] as written\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -593,7 +593,7 @@ Other text boxes in the app (notes, card answers, the Council question) keep the
 
 ## 14. Amendment 151-A6 (approved 2026-12-23): the app follows the prototype, and the title bar and switcher first
 
-**Status: approved** by the operator on 2026-12-23 (PR #1429, at `f75ab5b53`), in their words: "yes, approve 151-A6 and 137-A2 as written". They answered a question that asked for approval as written, accepting the outside reads as the required review. `reviewed_by`: none; the reads are in §14.14.
+**Status: approved** by the operator on 2026-12-23 (PR #1429, at `f75ab5b53`), in their words: "yes, approve 151-A6 and [the amendment of specs/137 in PR #1432] as written". They answered a question that asked for approval as written, accepting the outside reads as the required review. `reviewed_by`: none; the reads are in §14.14.
 
 **The operator's words (2026-12-23, verbatim):** "we're still not using the local prototype as source of truth, or if we are we're not following it closely"; "i also want to register my preference for getting it right rather than moving faster"; and, to the four rules of §14.2, "yes those four rules and at a minimum we need to fix the chat scrolling and banner cutoff issues as well". On the switcher and permissions: "i don't think an operator will think about app permissions as tied to a specific project or thread, so the simple switcher is far better. if we're spawning multiple daemons (and i question that) then it should be invisible to the operator in the app or in the host".
 
