@@ -43,8 +43,9 @@ fn every_arm_is_reported_with_misses_and_wrong_picks_apart_and_the_model_named()
     ]"#)
     .unwrap();
     assert_eq!(set[3].target, "role:red-team", "a bare role id is a role target");
-    let r = compare(&f, &set, &FirstShown).unwrap();
+    let r = compare_loose(&f, &set, &FirstShown).unwrap();
     assert_eq!(r.model, "stub-first-shown");
+    assert_eq!(r.set(), &SetEvidence::Loose { kind: SetKind::ProvenanceUnknown });
     assert_eq!(r.arms.len(), 4);
     for (arm, a) in &r.arms {
         assert_eq!(a.n, 4, "{arm:?}");
@@ -111,6 +112,9 @@ impl Picker for CommandPicker {
     fn model(&self) -> String {
         self.model.clone()
     }
+    fn model_backed(&self) -> bool {
+        true
+    }
     fn pick(&self, v: &View) -> Result<Option<String>, String> {
         use std::io::Write;
         let mut child = std::process::Command::new("/bin/sh").arg("-c").arg(&self.command).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())?;
@@ -129,8 +133,9 @@ impl Picker for CommandPicker {
 /// cargo test -p delphi-engine --lib route_compare::tests::matched_comparison_on_a_labelled_set -- --ignored --nocapture
 /// ```
 ///
-/// The set is a JSON list of `{"task", "target", "also_ok"?}`, labelled before any arm runs; the workspace's examples are frozen
-/// for the run. It prints the report as JSON: per arm, the end-to-end hit rate, misses and wrong picks, and the model's name.
+/// For a decision, the set follows the strict schema of [`parse_decision_set`] (`{"task", "operator_label", "also_ok"?}`) and
+/// `DELPHI_ROUTE_COMPARE_MANIFEST` names its manifest, written before the run with [`manifest_for`]; without a manifest the set
+/// is read loosely and the report decides nothing. The workspace's examples are frozen for the run. It prints the report as JSON: per arm, the end-to-end hit rate, misses and wrong picks, and the model's name.
 #[test]
 #[ignore = "opt-in: spends a model's tokens through the operator's own command"]
 fn matched_comparison_on_a_labelled_set() {
@@ -150,12 +155,17 @@ fn matched_comparison_on_a_labelled_set() {
     let mut known: Vec<String> = reg.entries.iter().map(|e| e.target.clone()).collect();
     known.extend(roles.iter().map(|r| format!("role:{}", r.id)));
     let picker = CommandPicker { command: var("DELPHI_ROUTE_COMPARE_PICKER"), model: var("DELPHI_ROUTE_COMPARE_MODEL"), known, roles: roles.clone() };
-    let set_path = std::path::PathBuf::from(var("DELPHI_ROUTE_COMPARE_SET"));
-    let kind = kind_of(Some(&set_path), &set);
-    let r = compare(&f, &set, &picker).unwrap();
-    println!("set kind: {}", kind.label());
+    // A decision needs the operator's manifest, written before this run (`DELPHI_ROUTE_COMPARE_MANIFEST`); without one the set is
+    // read loosely and the report decides nothing.
+    let r = match std::env::var("DELPHI_ROUTE_COMPARE_MANIFEST") {
+        Ok(m) => {
+            let ds = parse_decision_set(&std::fs::read_to_string(var("DELPHI_ROUTE_COMPARE_SET")).unwrap(), &std::fs::read_to_string(m).unwrap(), &picker.known).unwrap();
+            compare(&f, &ds, &picker).unwrap()
+        }
+        Err(_) => compare_loose(&f, &set, &picker).unwrap(),
+    };
     println!("{}", serde_json::to_string_pretty(&r.to_json()).unwrap());
-    match decide(kind, &r) {
+    match decide(&r) {
         Ok(d) => println!("decision (§14 item 6): cards default on {}, example scoring default on {}", d.cards_default_on, d.examples_default_on),
         Err(e) => println!("no decision: {e}"),
     }
@@ -172,21 +182,115 @@ fn the_spent_sets_are_recognised_and_the_decision_refuses_them() {
     let scale = parse_set(&std::fs::read_to_string(repo("dev/bundles/scale-research-org/evals/routing-tasks.json")).unwrap()).unwrap();
     assert!(tune.len() >= 70 && holdout.len() >= 70 && scale.len() >= 40, "{} {} {}", tune.len(), holdout.len(), scale.len());
     assert!(scale[0].target.starts_with("bundle:scale-research-org/"), "{:?}", scale[0]);
-    // By content, whatever the file is called: a copy of a spent set, or a fresh set with one spent task in it, is still spent.
-    assert_eq!(kind_of(None, &tune), SetKind::TunedOn);
-    assert_eq!(kind_of(Some(std::path::Path::new("/tmp/x.json")), &holdout), SetKind::SeenSupporting);
-    assert_eq!(kind_of(None, &scale), SetKind::DelegatedLabels);
+    // By content, whatever the file is called: a copy of a spent set, or a new set with one spent task in it, is still spent.
+    assert_eq!(kind_of(None, &tune).unwrap(), SetKind::TunedOn);
+    assert_eq!(kind_of(Some(std::path::Path::new("/tmp/x.json")), &holdout).unwrap(), SetKind::SeenSupporting);
+    assert_eq!(kind_of(None, &scale).unwrap(), SetKind::DelegatedLabels);
     let mut mixed = parse_set(r#"[{"task": "a task nobody has labelled before", "target": "builder"}]"#).unwrap();
-    assert_eq!(kind_of(None, &mixed), SetKind::Fresh);
+    assert_eq!(kind_of(None, &mixed).unwrap(), SetKind::ProvenanceUnknown, "unmatched is provenance unknown, not fresh");
     mixed.push(holdout[3].clone());
-    assert_eq!(kind_of(None, &mixed), SetKind::SeenSupporting);
-    let r = Report { model: "m".into(), arms: Arm::ALL.iter().map(|a| (*a, ArmReport { n: 1, hits: usize::from(*a != Arm::Today), ..Default::default() })).collect() };
-    for k in [SetKind::TunedOn, SetKind::SeenSupporting, SetKind::DelegatedLabels] {
-        let e = decide(k, &r).unwrap_err();
+    assert_eq!(kind_of(None, &mixed).unwrap(), SetKind::SeenSupporting);
+    // A loose report decides nothing, whatever its kind and however good its numbers.
+    let arms: BTreeMap<Arm, ArmReport> = Arm::ALL.iter().map(|a| (*a, ArmReport { n: 1, hits: usize::from(*a != Arm::Today), ..Default::default() })).collect();
+    for k in [SetKind::TunedOn, SetKind::SeenSupporting, SetKind::DelegatedLabels, SetKind::ProvenanceUnknown] {
+        let r = Report { model: "m".into(), arms: arms.clone(), set: SetEvidence::Loose { kind: k }, run: RunProvenance { model: "m".into(), model_backed: true } };
+        let e = decide(&r).unwrap_err();
         assert!(e.contains(k.label()) && e.contains("decides nothing"), "{e}");
     }
-    let d = decide(SetKind::Fresh, &r).unwrap();
-    assert!(d.cards_default_on && !d.examples_default_on, "(c) must beat (b) as well: {d:?}");
+}
+
+fn known_targets(bundle: &[RegEntry], roles: &[RoleRow]) -> Vec<String> {
+    bundle.iter().map(|e| e.target.clone()).chain(roles.iter().map(|r| format!("role:{}", r.id))).collect()
+}
+
+/// A model-backed stand-in: picks the first result and says it is a model, so `decide` can be reached in a test.
+struct ModelStandIn;
+
+impl Picker for ModelStandIn {
+    fn model(&self) -> String {
+        "test-model".into()
+    }
+    fn model_backed(&self) -> bool {
+        true
+    }
+    fn pick(&self, v: &View) -> Result<Option<String>, String> {
+        Ok(v.results.first().cloned())
+    }
+}
+
+/// Red-team read t_0214: a decision set follows a strict schema (explicit operator labels, no `suggested`, no conflicting label
+/// fields, labels and `also_ok` checked against the registry) and carries a manifest written before the run, whose hash must be
+/// the set's; the decision comes from the evidence the report binds, never from the caller.
+#[test]
+fn a_decision_needs_a_strict_set_a_matching_manifest_and_a_model_run() {
+    let bundle = vec![entry("cmake-fixer", "builder", &["cmake", "build"], "Fixes CMake builds")];
+    let roles = crate::route_any::tests::real_roles();
+    let known = known_targets(&bundle, &roles);
+    let text = r#"[{"task": "the cmake build fails on a fresh toolchain", "operator_label": "bundle:acme/cmake-fixer", "also_ok": ["role:builder"]},
+                   {"task": "threat model the payment webhook end to end", "operator_label": "role:red-team"}]"#;
+    let loose = parse_set(&text.replace("operator_label", "target")).unwrap();
+    let manifest = manifest_for(&loose, "2026-12-01").to_string();
+    let ds = parse_decision_set(text, &manifest, &known).unwrap();
+    assert_eq!(ds.manifest().labeller, "operator");
+    // The strict schema.
+    for (bad, why) in [
+        (r#"[{"task": "t one", "suggested": "role:builder"}]"#, "suggested"),
+        (r#"[{"task": "t one", "operator_label": "role:builder", "target": "role:writer"}]"#, "conflicts"),
+        (r#"[{"task": "t one", "operator_label": "role:builder", "notes": "x"}]"#, "unknown field"),
+        (r#"[{"task": "t one", "operator_label": "builder"}]"#, "not a known target"),
+        (r#"[{"task": "t one", "operator_label": "role:builder", "also_ok": ["bundle:acme/nobody"]}]"#, "also_ok"),
+        (r#"[{"task": "t one", "operator_label": "role:builder"}, {"task": "T  one", "operator_label": "role:writer"}]"#, "repeats"),
+    ] {
+        let e = parse_decision_set(bad, &manifest, &known).unwrap_err();
+        assert!(e.contains(why), "{why}: {e}");
+    }
+    // The manifest: missing, not the operator's, or of other tasks.
+    assert!(parse_decision_set(text, "", &known).unwrap_err().contains("manifest"));
+    assert!(parse_decision_set(text, &json!({"labeller": "scout", "date": "2026-12-01", "sha256": set_hash(&loose)}).to_string(), &known).unwrap_err().contains("labeller"));
+    let mut changed = loose.clone();
+    changed[1].target = "role:strategist".into();
+    assert!(parse_decision_set(text, &manifest_for(&changed, "2026-12-01").to_string(), &known).unwrap_err().contains("hash"));
+    // A spent task cannot hide in a decision set.
+    let spent = parse_set(include_str!("../tests/fixtures/route/real_holdout.json")).unwrap();
+    let with_spent = json!([{"task": spent[0].task, "operator_label": "role:builder"}]).to_string();
+    let l = vec![Labeled { task: spent[0].task.clone(), target: "role:builder".into(), also_ok: vec![] }];
+    assert!(parse_decision_set(&with_spent, &manifest_for(&l, "2026-12-01").to_string(), &known).unwrap_err().contains("spent"));
+    // Run and decide: the evidence is bound into the report.
+    let cards: BTreeMap<String, Card> = bundle.iter().map(|e| (e.target.clone(), crate::role_cards::of_bundle_agent(None, e))).collect();
+    let none = Examples::default();
+    let f = Fixture { bundle: &bundle, cards: &cards, roles: &roles, examples: &none, emb: None, prefix: String::new() };
+    let r = compare(&f, &ds, &ModelStandIn).unwrap();
+    assert!(matches!(r.set(), SetEvidence::Frozen { tasks_sha256, .. } if *tasks_sha256 == ds.manifest().sha256));
+    assert!(decide(&r).is_ok(), "{:?}", decide(&r));
+    assert!(decide(&compare(&f, &ds, &FirstShown).unwrap()).unwrap_err().contains("not a model"), "a stub picker decides nothing");
+    // A report whose tasks do not hash to its manifest, or a manifest dated after the run, decides nothing.
+    let mut forged = r.clone();
+    if let SetEvidence::Frozen { tasks_sha256, .. } = &mut forged.set {
+        *tasks_sha256 = "0".repeat(64);
+    }
+    assert!(decide(&forged).unwrap_err().contains("do not match"));
+    let late = parse_decision_set(text, &manifest_for(&loose, "2999-01-01").to_string(), &known).unwrap();
+    assert!(compare(&f, &late, &ModelStandIn).unwrap_err().contains("dated after"));
+}
+
+/// Red-team read t_0214: `shown` is read from the prompt itself. A target written only in the prefix is shown (its miss is a
+/// wrong pick, not a miss); a role named nowhere in the prompt is not.
+#[test]
+fn shown_comes_from_the_prefix_and_tool_results_in_the_prompt() {
+    let bundle = vec![entry("cmake-fixer", "builder", &["cmake", "build"], "Fixes CMake builds"), entry("quiet-archivist", "scout", &["archive"], "Keeps archives")];
+    let roles = crate::route_any::tests::real_roles();
+    let cards: BTreeMap<String, Card> = bundle.iter().map(|e| (e.target.clone(), crate::role_cards::of_bundle_agent(None, e))).collect();
+    let none = Examples::default();
+    let f = Fixture { bundle: &bundle, cards: &cards, roles: &roles, examples: &none, emb: None, prefix: "- bundle:acme/quiet-archivist (runs as a scout)".into() };
+    let v = view(&f, Arm::Today, "the cmake build fails");
+    assert!(!v.results.contains(&"bundle:acme/quiet-archivist".to_string()), "{:?}", v.results);
+    assert!(v.shown.contains(&"bundle:acme/quiet-archivist".to_string()), "named only in the prefix: {:?}", v.shown);
+    assert!(v.shown.contains(&"bundle:acme/cmake-fixer".to_string()));
+    assert!(v.shown.contains(&"role:scout".to_string()), "a bare role id in the prefix");
+    assert!(!v.shown.contains(&"role:red-team".to_string()), "named nowhere: {:?}", v.shown);
+    let set = parse_set(r#"[{"task": "the cmake build fails", "target": "bundle:acme/quiet-archivist"}]"#).unwrap();
+    let r = compare_loose(&f, &set, &FirstShown).unwrap();
+    assert_eq!((r.arms[&Arm::Today].wrong, r.arms[&Arm::Today].misses), (1, 0), "shown in the prefix and not chosen is a wrong pick");
 }
 
 /// The retrieval half of the arms on the existing labelled sets, with no model (the coordinator's addition to S5, 2026-12-23):
@@ -208,8 +312,8 @@ fn retrieval_on_the_existing_labelled_sets() {
     let canonical = Fixture { bundle: &[], cards: &empty, roles: &roles, examples: &none, emb: None, prefix: String::new() };
     let scaled = Fixture { bundle: &bundle, cards: &cards, roles: &roles, examples: &none, emb: None, prefix: String::new() };
     for (name, set, f) in [("S4 tune split", &tune, &canonical), ("S4 holdout", &holdout, &canonical), ("scale bundle", &scale, &scaled)] {
-        let kind = kind_of(None, set);
-        assert_ne!(kind, SetKind::Fresh, "{name} is spent");
+        let kind = kind_of(None, set).unwrap();
+        assert_ne!(kind, SetKind::ProvenanceUnknown, "{name} is spent");
         let r = retrieval(f, set);
         assert_eq!(r.len(), 4);
         for (arm, x) in &r {

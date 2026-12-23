@@ -228,7 +228,7 @@ fn a_symlinked_local_folder_or_a_shared_file_is_refused() {
 #[test]
 fn an_update_reloads_under_the_lock_and_keeps_a_removal_made_meanwhile() {
     let t = tempfile::tempdir().unwrap();
-    let (a, _) = update(t.path(), |set| add(set, "role:builder", "fix the flaky test", None)).unwrap();
+    let (a, _) = update(t.path(), |set| add(set, "role:builder", "fix the flaky test", None)).unwrap().value;
     let stale = load(t.path()).unwrap();
     update(t.path(), |set| if remove(set, &a) { Ok(()) } else { Err("gone".into()) }).unwrap();
     update(t.path(), |set| add_embedded(set, "role:writer", "draft the release notes", None)).unwrap();
@@ -257,6 +257,8 @@ fn non_regular_files_stale_staging_copies_and_ids() {
     fifo(&file);
     assert!(load(t.path()).is_err(), "a FIFO is refused, and the open did not block");
     std::fs::remove_file(&file).unwrap();
+    // Every write is a locked transaction now, so the lock exists: put the FIFO in its place.
+    std::fs::remove_file(t.path().join("local/.route-examples.lock")).unwrap();
     fifo(&t.path().join("local/.route-examples.lock"));
     assert!(update(t.path(), |_| Ok(())).is_err());
     std::fs::remove_file(t.path().join("local/.route-examples.lock")).unwrap();
@@ -306,4 +308,160 @@ fn local_swapped_for_a_link_between_the_check_and_the_write_writes_nothing_outsi
     // A folder others can write is refused on its descriptor.
     std::fs::set_permissions(ws.join("local"), std::fs::Permissions::from_mode(0o777)).unwrap();
     assert!(load(&ws).unwrap_err().contains("no one else can write"));
+}
+
+fn raw(id: &str, target: &str, text: &str) -> Example {
+    Example { id: id.into(), target: target.into(), text: text.into(), added_ms: 1, vector: None }
+}
+
+fn write_raw(ws: &std::path::Path, bytes: &[u8]) {
+    std::fs::create_dir_all(ws.join("local")).unwrap();
+    let p = path(ws);
+    let _ = std::fs::remove_file(&p);
+    std::fs::write(&p, bytes).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+/// Red-team read t_0213: reads are bounded (a byte cap on the file, then counts, field sizes, id form and uniqueness), the same
+/// limits hold on write, and timestamps saturate.
+#[test]
+fn reads_and_writes_are_bounded_and_validated() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = t.path();
+    // Too large: refused unread.
+    write_raw(ws, b"{}");
+    std::fs::OpenOptions::new().write(true).open(path(ws)).unwrap().set_len(MAX_FILE_BYTES + 1).unwrap();
+    assert!(load(ws).unwrap_err().contains("larger than"));
+    let enc = |v: Vec<Example>| serde_json::to_vec(&Examples { examples: v }).unwrap();
+    let cases: Vec<(&str, Vec<Example>)> = vec![
+        ("malformed id", vec![raw("ex_XYZ", "role:builder", "fix the build")]),
+        ("repeated id", vec![raw("ex_0000000001", "role:builder", "fix the build"), raw("ex_0000000001", "role:writer", "draft notes")]),
+        ("bad target", vec![raw("ex_0000000001", "nobody", "fix the build")]),
+        ("long text", vec![raw("ex_0000000001", "role:builder", "word ".repeat(400).trim())]),
+        ("two lines", vec![raw("ex_0000000001", "role:builder", "fix\nthe build")]),
+        ("bad vector", vec![Example { vector: Some(StoredVector { model: "m".into(), v: vec![] }), ..raw("ex_0000000001", "role:builder", "fix the build") }]),
+        ("per target", (0..=PER_TARGET).map(|i| raw(&format!("ex_{i:010x}"), "role:builder", "fix the build")).collect()),
+    ];
+    for (name, v) in cases {
+        write_raw(ws, &enc(v.clone()));
+        let e = load(ws).unwrap_err();
+        assert!(e.contains("breaks a limit") && !e.contains("fix the build"), "{name}: {e}");
+        // The same limits on write: a change that would break one is refused and nothing is replaced.
+        let _ = std::fs::remove_file(path(ws));
+        let e = update(ws, |s| {
+            s.examples = v.clone();
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(e.contains("breaks a limit"), "{name}: {e}");
+        assert!(!path(ws).exists(), "{name}");
+    }
+    // In all: more than MAX_EXAMPLES across targets.
+    let many: Vec<Example> = (0..=MAX_EXAMPLES).map(|i| raw(&format!("ex_{i:010x}"), &format!("role:r{}", i / PER_TARGET), "fix the build")).collect();
+    assert!(update(ws, |s| {
+        s.examples = many;
+        Ok(())
+    })
+    .unwrap_err()
+    .contains(&MAX_EXAMPLES.to_string()));
+    // Saturating time: a stored maximum does not overflow the next add.
+    let mut set = Examples { examples: vec![Example { added_ms: u64::MAX, ..raw("ex_0000000001", "role:builder", "fix the build") }] };
+    let (id, _) = add_embedded(&mut set, "role:writer", "draft notes", None).unwrap();
+    assert_eq!(set.examples.iter().find(|e| e.id == id).unwrap().added_ms, u64::MAX);
+}
+
+/// Red-team read t_0213: the store and the lock are checked on their descriptors, and a second link (a hard link) to either is
+/// refused.
+#[test]
+fn a_hard_linked_store_or_lock_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = t.path();
+    let mut set = Examples::default();
+    add(&mut set, "role:builder", "fix the flaky test", None).unwrap();
+    save(ws, &set).unwrap();
+    let other = t.path().join("elsewhere.json");
+    std::fs::hard_link(path(ws), &other).unwrap();
+    assert!(load(ws).unwrap_err().contains("one link"));
+    std::fs::remove_file(&other).unwrap();
+    assert_eq!(load(ws).unwrap(), set);
+    std::fs::hard_link(ws.join("local/.route-examples.lock"), t.path().join("lock-elsewhere")).unwrap();
+    assert!(update(ws, |_| Ok(())).unwrap_err().contains("lock"));
+}
+
+/// Red-team read t_0213: every write is one locked transaction with its own staging name; a stale staging copy (a regular file
+/// of this user) is removed under the lock, a link under a staging name is left alone and never followed, a cleanup that fails
+/// is an error before anything is written, and a folder sync that fails after the rename is reported as "replaced, durability
+/// unconfirmed", not as a failure.
+#[test]
+fn staging_cleanup_and_durability_are_reported() {
+    let t = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let ws = t.path();
+    let c = update(ws, |s| add(s, "role:builder", "fix the flaky test", None)).unwrap();
+    assert!(c.durable.is_ok());
+    // A link under a staging name, to an outside file: left alone, and the outside file is untouched.
+    std::fs::write(outside.path().join("keep"), "outside").unwrap();
+    std::os::unix::fs::symlink(outside.path().join("keep"), ws.join("local/.route-examples.link.tmp")).unwrap();
+    std::fs::write(ws.join("local/.route-examples.old.tmp"), "fix the flaky test").unwrap();
+    update(ws, |_| Ok(())).unwrap();
+    assert!(!ws.join("local/.route-examples.old.tmp").exists(), "a stale copy is removed");
+    assert!(std::fs::symlink_metadata(ws.join("local/.route-examples.link.tmp")).unwrap().file_type().is_symlink());
+    assert_eq!(std::fs::read_to_string(outside.path().join("keep")).unwrap(), "outside");
+    std::fs::remove_file(ws.join("local/.route-examples.link.tmp")).unwrap();
+    // A stale copy that cannot be removed (the folder is read-only): an error, and the file is unchanged.
+    std::fs::write(ws.join("local/.route-examples.old.tmp"), "fix the flaky test").unwrap();
+    let before = std::fs::read(path(ws)).unwrap();
+    std::fs::set_permissions(ws.join("local"), std::fs::Permissions::from_mode(0o500)).unwrap();
+    let e = update(ws, |s| {
+        s.examples.clear();
+        Ok(())
+    })
+    .unwrap_err();
+    std::fs::set_permissions(ws.join("local"), std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(e.contains("could not be removed") && e.contains("nothing was written"), "{e}");
+    assert_eq!(std::fs::read(path(ws)).unwrap(), before);
+    std::fs::remove_file(ws.join("local/.route-examples.old.tmp")).unwrap();
+    // The folder sync fails after the rename: committed, the change in place, durability reported unconfirmed.
+    crate::route_examples::tests_hook::set_fail_sync();
+    let c = update(ws, |s| {
+        s.examples.clear();
+        Ok(())
+    })
+    .unwrap();
+    assert!(c.durable.unwrap_err().contains("was replaced"));
+    assert!(load(ws).unwrap().examples.is_empty());
+    let left: Vec<String> = std::fs::read_dir(ws.join("local")).unwrap().flatten().map(|f| f.file_name().to_string_lossy().to_string()).collect();
+    assert!(left.iter().all(|n| !n.ends_with(".tmp")), "{left:?}");
+}
+
+struct Panics;
+
+impl crate::embed::Embedder for Panics {
+    fn model_id(&self) -> &str {
+        "panics"
+    }
+    fn dim(&self) -> usize {
+        3
+    }
+    fn min_similarity(&self) -> f32 {
+        0.0
+    }
+    fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        panic!("cannot embed {}", texts[0])
+    }
+    fn embed_query(&self, text: &str) -> Result<Vec<f32>, String> {
+        Err(format!("cannot embed {text}"))
+    }
+}
+
+/// Red-team read t_0213: `Debug` never shows an example's text, and a panic in the embedder that quotes the text is caught; its
+/// payload is dropped and the example is kept without a vector.
+#[test]
+fn debug_is_redacted_and_an_embedder_panic_drops_the_text() {
+    let mut set = Examples::default();
+    let (id, _) = add(&mut set, "role:builder", "zebra-canary fix the flaky test", Some(&Panics)).unwrap();
+    assert!(set.examples[0].vector.is_none());
+    let shown = format!("{set:?} {:?}", set.examples[0]);
+    assert!(shown.contains(&id) && shown.contains("<redacted>") && !shown.contains("zebra"), "{shown}");
+    assert!(embed("zebra-canary", Some(&Panics)).is_none());
 }

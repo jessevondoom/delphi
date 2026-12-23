@@ -200,6 +200,14 @@ fn card_line(card: &delphi_engine::role_cards::Card) -> String {
 /// agent seat, for list as well as add and remove; the text of `add` is read at a prompt, never from an argument. Returns the
 /// exit code, what to print and what to print as errors. No example text reaches an error or a log. `local_model` opens the local
 /// embedder (the only one an example is ever given to); a test passes one that opens none, as the process caches the model.
+/// What to print as an error when a change is in place but the folder could not be synced after it.
+fn durability_note(durable: &Result<(), String>) -> String {
+    match durable {
+        Ok(()) => String::new(),
+        Err(e) => format!("delphi route examples: {e}\n"),
+    }
+}
+
 /// Printed by `delphi route examples add` before it reads the text, word for word (draft erratum 041-A1-E1).
 pub(crate) const EXAMPLES_WARNING: &str = "Examples guide agents' routing. Agents can see their effect on rankings and scores, and could confirm a guess about what you wrote. Don't put secrets in an example.";
 
@@ -248,7 +256,7 @@ pub(crate) fn examples(
             return refuse("--remove takes an example id of the form ex_ and ten hex digits (`delphi route examples` lists them)");
         }
         return match rx::update(ws_dir, |set| if rx::remove(set, &id) { Ok(()) } else { Err("no example with that id".to_string()) }) {
-            Ok(()) => (0, format!("removed {id}; its text and vector are gone from the examples file.\n"), String::new()),
+            Ok(c) => (0, format!("removed {id}; its text and vector are gone from the examples file.\n"), durability_note(&c.durable)),
             Err(e) => refuse(&e),
         };
     }
@@ -268,8 +276,10 @@ pub(crate) fn examples(
                 return refuse(&e);
             }
             // The warning and the prompt go to the terminal before the read (erratum 041-A1-E1).
-            let _ = write!(prompt, "{EXAMPLES_WARNING}\nType a task the ranking should send to {target}, then Enter (one line; it stays in this workspace and never leaves the machine):\n> ");
-            let _ = prompt.flush();
+            // If the warning cannot be shown, nothing is read and nothing is saved (red-team read t_0215).
+            if write!(prompt, "{EXAMPLES_WARNING}\nType a task the ranking should send to {target}, then Enter (one line; it stays in this workspace and never leaves the machine):\n> ").and_then(|_| prompt.flush()).is_err() {
+                return refuse("the warning could not be shown, so no example was read; nothing was added");
+            }
             let mut line = String::new();
             if input.read_line(&mut line).is_err() {
                 return refuse("could not read the example; nothing was added");
@@ -280,19 +290,11 @@ pub(crate) fn examples(
             };
             // Embedded before the lock is taken. A panic inside the model is caught; its message, which could hold the text, is not printed.
             let emb = local_model();
-            let vector = match emb.as_deref() {
-                Some(m) => {
-                    let hook = std::panic::take_hook();
-                    std::panic::set_hook(Box::new(|_| {}));
-                    let v = rx::embed(&text, Some(m));
-                    std::panic::set_hook(hook);
-                    v
-                }
-                None => None,
-            };
+            // `embed` catches a panic in the model under a silent hook and drops its payload unread.
+            let vector = rx::embed(&text, emb.as_deref());
             let embedded = vector.is_some();
             return match rx::update(ws_dir, |set| rx::add_embedded(set, &target, &text, vector)) {
-                Ok((id, dropped)) => (
+                Ok(rx::Committed { value: (id, dropped), durable }) => (
                     0,
                     format!(
                         "added {id} for {target}{}{}.\n",
@@ -305,7 +307,7 @@ pub(crate) fn examples(
                         },
                         if dropped > 0 { format!("; the oldest {dropped} of its examples were dropped (at most {} per target)", rx::PER_TARGET) } else { String::new() }
                     ),
-                    String::new(),
+                    durability_note(&durable),
                 ),
                 Err(e) => refuse(&e),
             };
@@ -540,6 +542,37 @@ mod tests {
         let (code, _, err) = run_examples(&["--remove", "what should the team plan cost"], false, true, "", &home, &dir);
         assert_eq!(code, 2);
         assert!(!err.contains("team plan"), "{err}");
+    }
+
+    /// A writer that fails every write or every flush.
+    struct Broken(bool);
+
+    impl std::io::Write for Broken {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            if self.0 {
+                Err(std::io::Error::other("closed"))
+            } else {
+                Ok(b.len())
+            }
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::other("closed"))
+        }
+    }
+
+    /// Red-team read t_0215: when the warning cannot be written or flushed, `add` returns a fixed error before it reads stdin,
+    /// and saves nothing.
+    #[test]
+    fn a_warning_that_cannot_be_shown_reads_nothing_and_saves_nothing() {
+        let (_t, home, dir) = ws();
+        for fails_write in [true, false] {
+            let mut input = std::io::Cursor::new(b"what should the team plan cost\n".to_vec());
+            let (code, out, err) = examples(&v(&["add", "strategist"]), false, true, &mut input, &mut Broken(fails_write), &home, &dir, &|| None);
+            assert_eq!(code, 2, "{out}{err}");
+            assert_eq!(err, "delphi route examples: the warning could not be shown, so no example was read; nothing was added\n");
+            assert_eq!(input.position(), 0, "stdin was not read");
+            assert!(!delphi_engine::route_examples::path(&dir).exists(), "nothing was saved");
+        }
     }
 
     #[test]

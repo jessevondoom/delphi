@@ -40,9 +40,25 @@ pub struct Card {
     pub bundle: Option<String>,
 }
 
+/// A Unicode format character (general category Cf): zero-width, joiners, the bidi embeddings, overrides and isolates, the byte
+/// order mark, the interlinear and tag characters. Invisible on screen, so a card or a summary drops them (red-team read t_0212).
+pub fn is_format_char(c: char) -> bool {
+    matches!(c as u32,
+        0x00AD | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2 | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E
+        | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0x110BD | 0x110CD | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3
+        | 0x1D173..=0x1D17A | 0xE0001 | 0xE0020..=0xE007F)
+}
+
+/// Text as a card shows it: one plain line, control characters turned to spaces, format characters dropped, and a trailing
+/// [`CUT`] mark the author wrote spelled `...`, so only a cut this module makes ends in the mark (the `cut` flag stays the
+/// authority either way).
 fn plain(text: &str) -> String {
-    let t: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-    t.split_whitespace().collect::<Vec<_>>().join(" ")
+    let t: String = text.chars().filter(|c| !is_format_char(*c)).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    match t.strip_suffix(CUT) {
+        Some(head) => format!("{head}..."),
+        None => t,
+    }
 }
 
 /// Bundle text as the card shows it: one plain line, or nothing when it fails the registry's text check (withheld, never used).
@@ -99,6 +115,7 @@ impl Card {
     }
 
     /// Shorten the longest text above `floor` characters by about `over` (at least one character, never below `floor`).
+    /// Only called on a card being cut; a source text never ends in [`CUT`] ([`plain`]), so a field ending in it was cut here.
     fn shorten_longest(&mut self, over: usize, floor: usize) -> bool {
         let mut fields: Vec<&mut String> = vec![&mut self.purpose, &mut self.dispatch_when];
         fields.extend(self.not_for.iter_mut());

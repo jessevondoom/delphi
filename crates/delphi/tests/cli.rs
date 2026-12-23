@@ -920,7 +920,7 @@ fn route_shows_cards_and_the_three_score_parts_and_creates_nothing() {
     let (_t, home) = workspace();
     let before = tree(&home);
     const SEAT_MARKERS: [&str; 9] = ["DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "DELPHI_SEAT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "COPILOT_CLI", "COPILOT_HOOK_DIR", "COPILOT_AGENT_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"];
-    let route = |seat: Option<&str>, json: bool| {
+    let route = |seat: Option<(&str, &str)>, json: bool| {
         let mut c = Command::new(DELPHI);
         c.args(["route", "what pricing strategy should we use for the team plan", "--workspace", "w", "--home"]).arg(&home).env_remove("DELPHI_WORKSPACE").env_remove("DELPHI_EMBED_MODEL").stdin(Stdio::null());
         if json {
@@ -930,8 +930,8 @@ fn route_shows_cards_and_the_three_score_parts_and_creates_nothing() {
         for k in SEAT_MARKERS {
             c.env_remove(k);
         }
-        if let Some(k) = seat {
-            c.env(k, "x");
+        if let Some((k, v)) = seat {
+            c.env(k, v);
         }
         let o = c.output().unwrap();
         assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
@@ -943,10 +943,13 @@ fn route_shows_cards_and_the_three_score_parts_and_creates_nothing() {
     assert!(out.contains("role cards for the orchestrator are off"), "{out}");
     assert!(route(None, true).contains("\"example\""));
     // Erratum 041-A1-E1: inside an agent seat or through a bridge, the example part is left out of the text and the JSON.
-    for k in ["CLAUDECODE", "DELPHI_BRIDGE_SOCKET"] {
-        let out = route(Some(k), false);
-        assert!(out.contains("lexical ") && !out.contains(", example "), "{k}: {out}");
-        assert!(!route(Some(k), true).contains("\"example\""), "{k}");
+    // Every marker Delphi knows, set or set but empty.
+    for k in SEAT_MARKERS {
+        for v in ["x", ""] {
+            let out = route(Some((k, v)), false);
+            assert!(out.contains("lexical ") && !out.contains(", example "), "{k}={v:?}: {out}");
+            assert!(!route(Some((k, v)), true).contains("\"example\""), "{k}={v:?}");
+        }
     }
     assert_eq!(tree(&home), before, "the dry run wrote nothing");
     // `route examples` is the operator's: refused without a terminal, and inside an agent seat.
@@ -964,4 +967,94 @@ fn route_shows_cards_and_the_three_score_parts_and_creates_nothing() {
         assert!(text(&o.stderr).contains(want), "{}", text(&o.stderr));
     }
     assert_eq!(tree(&home).into_iter().filter(|(p, _)| p.to_string_lossy().contains("route-examples")).count(), 0);
+}
+
+/// Run `cmd` with stdout on a pseudo-terminal, and stdin on it too when `tty_stdin`, else on an empty pipe. Returns what the
+/// terminal showed, stderr and the exit code.
+fn with_pty(mut cmd: Command, tty_stdin: bool) -> (String, String, Option<i32>) {
+    use std::io::Read;
+    use std::os::unix::io::FromRawFd;
+    let (mut master, mut slave) = (0, 0);
+    // SAFETY: openpty writes two descriptors this function then owns.
+    assert_eq!(unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0, "openpty");
+    let (mut master, slave) = unsafe { (std::fs::File::from_raw_fd(master), std::fs::File::from_raw_fd(slave)) };
+    let out = slave.try_clone().unwrap();
+    if tty_stdin {
+        cmd.stdin(Stdio::from(slave));
+    } else {
+        drop(slave);
+        cmd.stdin(Stdio::piped());
+    }
+    cmd.stdout(Stdio::from(out)).stderr(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    drop(cmd);
+    drop(child.stdin.take());
+    let reader = std::thread::spawn(move || {
+        let (mut all, mut buf) = (Vec::new(), [0u8; 4096]);
+        while let Ok(n) = master.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            all.extend_from_slice(&buf[..n]);
+        }
+        all
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        if start.elapsed() > std::time::Duration::from_secs(30) {
+            let _ = child.kill();
+            panic!("the command did not finish");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let mut err = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    let shown = reader.join().unwrap();
+    (text(&shown), err, status.code())
+}
+
+/// Red-team read t_0215: `route examples` decided by the real `Ctx::here()` of the process. At a terminal with no seat marker,
+/// the list works. Every seat marker Delphi knows (its own and the bridge's; Claude Code's, Copilot's and Antigravity's;
+/// Delphi knows no Codex seat variable) refuses list, add and remove, also when it is set but empty. Piped stdin with terminal
+/// stdout is not a terminal, and refuses too. Nothing is written by any refusal.
+#[test]
+fn route_examples_follows_the_real_seat_markers_and_terminal() {
+    let (_t, home) = workspace();
+    const MARKERS: [&str; 9] = ["DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "DELPHI_SEAT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "COPILOT_CLI", "COPILOT_HOOK_DIR", "COPILOT_AGENT_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"];
+    let cmd = |args: &[&str], marker: Option<(&str, &str)>| {
+        let mut c = Command::new(DELPHI);
+        c.args(["route", "examples"]).args(args).args(["--workspace", "w", "--home"]).arg(&home).env_remove("DELPHI_WORKSPACE");
+        for k in MARKERS {
+            c.env_remove(k);
+        }
+        if let Some((k, v)) = marker {
+            c.env(k, v);
+        }
+        c
+    };
+    let forms: [&[&str]; 3] = [&[], &["add", "strategist"], &["--remove", "ex_0000000000"]];
+    // Absent markers, at a terminal: the list works.
+    let (shown, err, code) = with_pty(cmd(&[], None), true);
+    assert_eq!(code, Some(0), "{shown}{err}");
+    assert!(shown.contains("no examples yet"), "{shown}");
+    for k in MARKERS {
+        for v in ["1", ""] {
+            for f in forms {
+                let (shown, err, code) = with_pty(cmd(f, Some((k, v))), true);
+                assert_eq!(code, Some(2), "{k}={v:?} {f:?}: {shown}{err}");
+                assert!(err.contains("agent seat"), "{k}={v:?} {f:?}: {err}");
+                assert!(!shown.contains("Examples guide"), "no prompt inside a seat: {shown}");
+            }
+        }
+    }
+    // Piped stdin, terminal stdout, no marker: not a terminal.
+    for f in forms {
+        let (shown, err, code) = with_pty(cmd(f, None), false);
+        assert_eq!(code, Some(2), "{f:?}: {shown}{err}");
+        assert!(err.contains("terminal"), "{f:?}: {err}");
+    }
+    assert_eq!(tree(&home).into_iter().filter(|(p, _)| p.to_string_lossy().contains("route-examples")).count(), 0, "no refusal wrote anything");
 }

@@ -25,8 +25,19 @@ pub const FLOOR: f32 = 0.3;
 /// lift a near duplicate's target over the agents that merely share its words; the matched comparison of §14 item 6 measures it.
 pub const WEIGHT: f32 = 0.6;
 
-/// The one staging name of a write, inside the lock.
-const STAGING: &str = ".route-examples.staging.tmp";
+/// The most bytes the examples file may hold; a larger file is refused unread, and a write that would pass it is refused.
+/// Sized for [`MAX_EXAMPLES`] examples with a local model's vector each (compact JSON, a few KiB per example).
+pub const MAX_FILE_BYTES: u64 = 8 << 20;
+/// The most examples the file may hold in all (twenty-five full targets).
+pub const MAX_EXAMPLES: usize = 500;
+/// The longest target, model id and vector the file may hold.
+const MAX_TARGET: usize = 300;
+const MAX_MODEL: usize = 200;
+const MAX_DIM: usize = 4096;
+
+/// Staging copies are named `.route-examples.<unique>.tmp`, one name per transaction.
+const STAGING_PREFIX: &str = ".route-examples.";
+const STAGING_SUFFIX: &str = ".tmp";
 
 /// Whether `id` has the form [`add`] gives an id (`ex_` and ten lowercase hex digits).
 pub fn is_id(id: &str) -> bool {
@@ -39,13 +50,13 @@ pub fn path(ws_dir: &Path) -> PathBuf {
 }
 
 /// A vector made from an example's text by the local embedder named by `model`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredVector {
     pub model: String,
     pub v: Vec<f32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Example {
     pub id: String,
     /// `role:<id>` or `bundle:<bundle>/<agent>`.
@@ -56,10 +67,64 @@ pub struct Example {
     pub vector: Option<StoredVector>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Examples {
     #[serde(default)]
     pub examples: Vec<Example>,
+}
+
+// `Debug` is redacted (red-team read t_0213): an example's text never reaches a panic message, an assertion's output or a log
+// through `{:?}`. Ids, targets and sizes are shown; texts and vectors are not.
+impl std::fmt::Debug for StoredVector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "StoredVector {{ model: {:?}, dim: {} }}", self.model, self.v.len())
+    }
+}
+
+impl std::fmt::Debug for Example {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Example {{ id: {:?}, target: {:?}, text: <redacted>, added_ms: {}, vector: {:?} }}", self.id, self.target, self.added_ms, self.vector)
+    }
+}
+
+impl std::fmt::Debug for Examples {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Examples").field("examples", &self.examples).finish()
+    }
+}
+
+/// Check a set against the file's limits, on read and on write: the count, each field's size and form, unique well-formed ids,
+/// at most [`PER_TARGET`] per target. Errors name the limit, never a text.
+pub fn validate(set: &Examples) -> Result<(), String> {
+    let bad = |m: &str| Err(format!("the examples file breaks a limit ({m}); it is not used"));
+    if set.examples.len() > MAX_EXAMPLES {
+        return bad(&format!("more than {MAX_EXAMPLES} examples"));
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    let mut per: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for e in &set.examples {
+        if !is_id(&e.id) || !ids.insert(e.id.as_str()) {
+            return bad("an id that is malformed or repeated");
+        }
+        let target_ok = (e.target.starts_with("role:") || e.target.starts_with("bundle:")) && e.target.len() <= MAX_TARGET && !e.target.chars().any(|c| c.is_control() || c.is_whitespace());
+        if !target_ok {
+            return bad("a malformed target");
+        }
+        if e.text.chars().count() > MAX_TEXT || clean(&e.text).ok().as_deref() != Some(e.text.as_str()) {
+            return bad("a text that is empty, too long or not one plain line");
+        }
+        if let Some(v) = &e.vector {
+            if v.model.is_empty() || v.model.len() > MAX_MODEL || v.v.is_empty() || v.v.len() > MAX_DIM || !v.v.iter().all(|x| x.is_finite()) {
+                return bad("a malformed vector");
+            }
+        }
+        let n = per.entry(e.target.as_str()).or_default();
+        *n += 1;
+        if *n > PER_TARGET {
+            return bad(&format!("more than {PER_TARGET} examples for one target"));
+        }
+    }
+    Ok(())
 }
 
 /// The examples file's name inside `local/`.
@@ -135,11 +200,14 @@ fn open_at(dir: &std::os::fd::OwnedFd, name: &str, flags: libc::c_int, mode: lib
     Ok(unsafe { std::fs::File::from_raw_fd(fd) })
 }
 
-fn unlink_at(dir: &std::os::fd::OwnedFd, name: &str) {
+fn unlink_at(dir: &std::os::fd::OwnedFd, name: &str) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
     let n = c_name(name);
-    // SAFETY: a valid descriptor and a NUL-terminated name; a missing name is fine.
-    unsafe { libc::unlinkat(dir.as_raw_fd(), n.as_ptr(), 0) };
+    // SAFETY: a valid descriptor and a NUL-terminated name.
+    if unsafe { libc::unlinkat(dir.as_raw_fd(), n.as_ptr(), 0) } != 0 {
+        return Err(errno());
+    }
+    Ok(())
 }
 
 /// The names in the checked folder, read through a duplicate of its descriptor.
@@ -171,8 +239,26 @@ fn names_at(dir: &std::os::fd::OwnedFd) -> Vec<String> {
     out
 }
 
-/// Read the examples. The file must be a regular file (not a link), owned by this user, with no permission for group or others;
-/// anything else is refused rather than read. Errors name the file and the step, never an example's text.
+/// The descriptor's file is a regular file of this user with one link and, when `exact` is given, exactly that mode (otherwise
+/// no permission for group or others). Checked on the open descriptor, never by path (red-team read t_0213).
+fn private_file(f: &std::fs::File, exact: Option<u32>) -> Result<std::fs::Metadata, String> {
+    use std::os::unix::fs::MetadataExt;
+    let m = f.metadata().map_err(|e| format!("cannot read the file's status ({})", e.kind()))?;
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    let mode_ok = match exact {
+        Some(x) => m.mode() & 0o777 == x,
+        None => m.mode() & 0o077 == 0,
+    };
+    if !m.is_file() || m.uid() != me || m.nlink() != 1 || !mode_ok {
+        return Err("not a private regular file of this user with one link".into());
+    }
+    Ok(m)
+}
+
+/// Read the examples. The file must be a regular file (not a link), owned by this user, with mode 0600 and one link, at most
+/// [`MAX_FILE_BYTES`], and within the limits of [`validate`]; anything else is refused rather than read. Errors name the file
+/// and the step, never an example's text.
 pub fn load(ws_dir: &Path) -> Result<Examples, String> {
     let Some(dir) = open_local(ws_dir, false)? else { return Ok(Examples::default()) };
     load_at(&dir)
@@ -180,84 +266,142 @@ pub fn load(ws_dir: &Path) -> Result<Examples, String> {
 
 fn load_at(dir: &std::os::fd::OwnedFd) -> Result<Examples, String> {
     use std::io::Read;
-    use std::os::unix::fs::MetadataExt;
     // Non-blocking, so a FIFO in the file's place cannot stall a search; the type is checked on the descriptor before any read.
-    let mut f = match open_at(dir, FILE, libc::O_RDONLY | libc::O_NONBLOCK, 0) {
+    let f = match open_at(dir, FILE, libc::O_RDONLY | libc::O_NONBLOCK, 0) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Examples::default()),
         Err(e) => return Err(format!("the examples file cannot be opened (a link is refused) ({})", e.kind())),
     };
-    let m = f.metadata().map_err(|e| format!("the examples file cannot be read ({})", e.kind()))?;
-    // SAFETY: geteuid has no preconditions.
-    let me = unsafe { libc::geteuid() };
-    if !m.is_file() || m.uid() != me || m.mode() & 0o777 != 0o600 {
-        return Err("the examples file is not a private regular file of this user (expected mode 0600); it is not read".into());
+    let m = private_file(&f, Some(0o600)).map_err(|e| format!("the examples file is {e} (expected mode 0600); it is not read"))?;
+    if m.len() > MAX_FILE_BYTES {
+        return Err(format!("the examples file is larger than {} bytes; it is not read", MAX_FILE_BYTES));
     }
     let mut b = Vec::new();
-    f.read_to_end(&mut b).map_err(|e| format!("the examples file cannot be read ({})", e.kind()))?;
-    serde_json::from_slice(&b).map_err(|_| "the examples file is not readable JSON; nothing was changed".to_string())
+    f.take(MAX_FILE_BYTES + 1).read_to_end(&mut b).map_err(|e| format!("the examples file cannot be read ({})", e.kind()))?;
+    if b.len() as u64 > MAX_FILE_BYTES {
+        return Err(format!("the examples file is larger than {} bytes; it is not read", MAX_FILE_BYTES));
+    }
+    let set: Examples = serde_json::from_slice(&b).map_err(|_| "the examples file is not readable JSON; nothing was changed".to_string())?;
+    validate(&set)?;
+    Ok(set)
 }
 
-/// Write the whole set: a new 0600 file (opened without following links, its mode set on the open descriptor) renamed over the
-/// old one, then the folder synced, so a removed text is not left in the file Delphi reads. A temporary file is removed on failure.
-pub fn save(ws_dir: &Path, set: &Examples) -> Result<(), String> {
-    let dir = open_local(ws_dir, true)?.ok_or("the workspace's local folder is missing")?;
-    save_at(&dir, set)
+/// What a committed transaction did: its value, and whether the change is known to survive a crash. The file was replaced in
+/// either case; `durable` is `Err` when the folder could not be synced after the rename (the change is in place, but a crash
+/// right now could lose it). A failure before the rename is an `Err` of [`update`] instead, and nothing was replaced.
+#[derive(Debug)]
+pub struct Committed<T> {
+    pub value: T,
+    pub durable: Result<(), String>,
 }
 
-fn save_at(dir: &std::os::fd::OwnedFd, set: &Examples) -> Result<(), String> {
+/// A staging name no other transaction uses: this process, the time and a counter.
+fn staging_name() -> String {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{STAGING_PREFIX}{}-{nanos}-{}{STAGING_SUFFIX}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Remove the staging copies an interrupted transaction left behind. Called under the lock, which every writer holds while its
+/// staging copy exists, so any copy found is stale. Only a regular file of this user under a staging name is removed (a link or
+/// anything else under such a name is left alone and holds no text of ours); a copy that cannot be removed is an error, and
+/// nothing is written.
+fn remove_stale_staging(dir: &std::os::fd::OwnedFd) -> Result<(), String> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    for n in names_at(dir) {
+        if !(n.starts_with(STAGING_PREFIX) && n.ends_with(STAGING_SUFFIX) && n.len() > STAGING_PREFIX.len() + STAGING_SUFFIX.len()) {
+            continue;
+        }
+        let c = c_name(&n);
+        // SAFETY: fstatat on the checked descriptor, a NUL-terminated name and a zeroed buffer; links are not followed.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstatat(dir.as_raw_fd(), c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+            continue;
+        }
+        if (st.st_mode as u32) & (libc::S_IFMT as u32) != libc::S_IFREG as u32 || st.st_uid != me {
+            continue;
+        }
+        unlink_at(dir, &n).map_err(|e| format!("a stale staging copy of the examples could not be removed ({}); nothing was written", e.kind()))?;
+    }
+    Ok(())
+}
+
+/// Write the whole set inside a transaction: limits checked, a new 0600 file under a unique staging name (opened without
+/// following links, its mode set on the open descriptor) renamed over the old one, then the folder synced. A staging copy is
+/// removed on failure, and a failure to remove it is reported with the error.
+fn save_at(dir: &std::os::fd::OwnedFd, set: &Examples) -> Result<Result<(), String>, String> {
     use std::io::Write;
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::PermissionsExt;
-    let bytes = serde_json::to_vec_pretty(set).map_err(|_| "cannot encode the examples".to_string())?;
-    // A staging copy an interrupted write left behind (this name, or the per-process names of earlier builds) holds old text:
-    // it goes before the new one is written.
-    for n in names_at(dir) {
-        if n.starts_with(".route-examples.") && n.ends_with(".tmp") {
-            unlink_at(dir, &n);
-        }
+    validate(set)?;
+    let bytes = serde_json::to_vec(set).map_err(|_| "cannot encode the examples".to_string())?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(format!("the examples would pass {} bytes; nothing was written", MAX_FILE_BYTES));
     }
+    remove_stale_staging(dir)?;
+    let staging = staging_name();
     let write = || -> Result<(), String> {
-        let mut f = open_at(dir, STAGING, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
+        let mut f = open_at(dir, &staging, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
         f.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("cannot set the examples file's permissions ({})", e.kind()))?;
+        private_file(&f, Some(0o600)).map_err(|e| format!("the new examples file is {e}"))?;
         f.write_all(&bytes).and_then(|_| f.sync_all()).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
         drop(f);
-        let (from, to) = (c_name(STAGING), c_name(FILE));
+        let (from, to) = (c_name(&staging), c_name(FILE));
         // SAFETY: both names are NUL-terminated and relative to the one checked descriptor.
         if unsafe { libc::renameat(dir.as_raw_fd(), from.as_ptr(), dir.as_raw_fd(), to.as_ptr()) } != 0 {
             return Err(format!("cannot replace the examples file ({})", errno().kind()));
         }
-        // The change is in place once renamed; syncing the folder only makes it survive a crash, so a failure there is not an
-        // error the caller could retry (a retried add would duplicate, a retried remove would find nothing).
-        // SAFETY: fsync on an open descriptor.
-        unsafe { libc::fsync(dir.as_raw_fd()) };
         Ok(())
     };
-    let r = write();
-    if r.is_err() {
-        unlink_at(dir, STAGING);
+    if let Err(e) = write() {
+        return Err(match unlink_at(dir, &staging) {
+            Ok(()) => format!("{e}; nothing was replaced"),
+            Err(u) if u.kind() == std::io::ErrorKind::NotFound => format!("{e}; nothing was replaced"),
+            Err(u) => format!("{e}; nothing was replaced, and its staging copy could not be removed ({})", u.kind()),
+        });
     }
-    r
+    // Replaced. Syncing the folder makes the rename survive a crash; a failure is reported apart, as the change is in place and
+    // a retry would repeat it.
+    #[cfg(test)]
+    let forced = tests_hook::fail_sync();
+    #[cfg(not(test))]
+    let forced = false;
+    // SAFETY: fsync on an open descriptor.
+    if forced || unsafe { libc::fsync(dir.as_raw_fd()) } != 0 {
+        return Ok(Err(format!("the examples file was replaced, but the folder could not be synced ({}); a crash now could undo the change", errno().kind())));
+    }
+    Ok(Ok(()))
 }
 
-/// Load, change and save the examples under one lock (`flock` on `local/.route-examples.lock`), so an add that waited at its
-/// prompt cannot restore an example another terminal removed meanwhile. Read the text and embed it before calling this. The
-/// folder is opened and checked once; the lock, the read and the write all go through that one descriptor.
-pub fn update<T>(ws_dir: &Path, change: impl FnOnce(&mut Examples) -> Result<T, String>) -> Result<T, String> {
+/// Replace the whole set, as one locked transaction. Tests only: the program changes examples through [`update`].
+#[cfg(test)]
+pub(crate) fn save(ws_dir: &Path, set: &Examples) -> Result<(), String> {
+    update(ws_dir, |s| {
+        *s = set.clone();
+        Ok(())
+    })
+    .map(|_| ())
+}
+
+/// The one way the examples change: load, change and save under one lock (`flock` on `local/.route-examples.lock`), so an add
+/// that waited at its prompt cannot restore an example another terminal removed meanwhile. Read the text and embed it before
+/// calling this. The folder is opened and checked once; the lock, the read and the write all go through that one descriptor,
+/// and the lock file is checked on its descriptor (a private regular file of this user with one link).
+pub fn update<T>(ws_dir: &Path, change: impl FnOnce(&mut Examples) -> Result<T, String>) -> Result<Committed<T>, String> {
     use std::os::fd::AsRawFd;
     let dir = open_local(ws_dir, true)?.ok_or("the workspace's local folder is missing")?;
     let lock = open_at(&dir, LOCK, libc::O_WRONLY | libc::O_CREAT | libc::O_NONBLOCK, 0o600).map_err(|e| format!("cannot lock the examples file ({})", e.kind()))?;
-    if !lock.metadata().is_ok_and(|m| m.is_file()) {
-        return Err("the examples lock is not a regular file".into());
-    }
+    private_file(&lock, None).map_err(|e| format!("the examples lock is {e}"))?;
     // SAFETY: flock on an open descriptor has no other preconditions; the lock is released when `lock` is closed on drop.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
         return Err("cannot lock the examples file".into());
     }
     let mut set = load_at(&dir)?;
-    let out = change(&mut set)?;
-    save_at(&dir, &set)?;
-    Ok(out)
+    let value = change(&mut set)?;
+    let durable = save_at(&dir, &set)?;
+    Ok(Committed { value, durable })
 }
 
 /// A test-only hook run right after `local/` is opened and checked, so a test can swap the folder in that window.
@@ -266,6 +410,14 @@ pub(crate) mod tests_hook {
     use std::cell::RefCell;
     thread_local! {
         static HOOK: RefCell<Option<Box<dyn FnMut()>>> = RefCell::new(None);
+        static FAIL_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    /// Make the next folder sync after a rename report a failure (once).
+    pub(crate) fn set_fail_sync() {
+        FAIL_SYNC.with(|f| f.set(true));
+    }
+    pub(crate) fn fail_sync() -> bool {
+        FAIL_SYNC.with(|f| f.replace(false))
     }
     pub(crate) fn set(f: Option<Box<dyn FnMut()>>) {
         HOOK.with(|h| *h.borrow_mut() = f);
@@ -313,18 +465,34 @@ pub fn add(set: &mut Examples, target: &str, text: &str, emb: Option<&dyn Embedd
 }
 
 /// The local embedder's vector of a cleaned example text, or `None` (no model, an error, a panic or an unusable vector).
+///
+/// The text goes to the model inside a guard: a panic is caught with a silent panic hook in place, and its payload, which could
+/// quote the text, is dropped unread (red-team read t_0213). The hook is swapped under a lock so two calls never restore each
+/// other's hook.
 pub fn embed(text: &str, emb: Option<&dyn Embedder>) -> Option<StoredVector> {
-    emb.and_then(|m| {
-        let t = text.to_string();
-        let v = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| m.embed_documents(std::slice::from_ref(&t)))).ok()?.ok()?.into_iter().next()?;
-        (v.len() == m.dim() && v.iter().all(|x| x.is_finite())).then(|| StoredVector { model: m.model_id().to_string(), v })
-    })
+    static HOOK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let m = emb?;
+    let t = text.to_string();
+    let got = {
+        let _g = HOOK.lock().unwrap_or_else(|p| p.into_inner());
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| m.embed_documents(std::slice::from_ref(&t))));
+        std::panic::set_hook(previous);
+        match r {
+            Ok(Ok(v)) => v.into_iter().next(),
+            // The payload and the error are dropped unread: either could hold the text.
+            Ok(Err(_)) | Err(_) => None,
+        }
+    };
+    let v = got?;
+    (v.len() == m.dim() && v.len() <= MAX_DIM && v.iter().all(|x| x.is_finite())).then(|| StoredVector { model: m.model_id().to_string(), v })
 }
 
 /// [`add`] with the text already cleaned ([`clean`]) and embedded ([`embed`]), for use inside [`update`].
 pub fn add_embedded(set: &mut Examples, target: &str, text: &str, vector: Option<StoredVector>) -> Result<(String, usize), String> {
     let text = clean(text)?;
-    let at = now_ms().max(set.examples.iter().map(|e| e.added_ms + 1).max().unwrap_or(0));
+    let at = now_ms().max(set.examples.iter().map(|e| e.added_ms.saturating_add(1)).max().unwrap_or(0));
     let id = new_id(target, &text, at, &set.examples);
     set.examples.push(Example { id: id.clone(), target: target.to_string(), text, added_ms: at, vector });
     let mut mine: Vec<(u64, String)> = set.examples.iter().filter(|e| e.target == target).map(|e| (e.added_ms, e.id.clone())).collect();

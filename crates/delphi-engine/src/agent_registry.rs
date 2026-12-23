@@ -403,7 +403,7 @@ fn state() -> &'static Mutex<HashMap<String, TaskState>> {
 }
 
 fn quote(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control()).take(SUMMARY_SHOWN).collect()
+    s.chars().filter(|c| !c.is_control() && !crate::role_cards::is_format_char(*c)).take(SUMMARY_SHOWN).collect()
 }
 
 /// The answer to one `search_agent_registry` call and the event to log (`registry.search`): `Err` is a tool error.
@@ -423,22 +423,25 @@ pub fn run_search(ws: &WorkspacePaths, key: &str, args: &Value, emb: Option<&dyn
         return Err("role cards are off in this workspace (`[routing] cards = false`); search by `query` instead".into());
     }
     let examples = settings.examples.then(|| crate::route_examples::load(&ws.dir).unwrap_or_default());
-    if canonical {
+    let query = args["query"].as_str().map(str::trim).filter(|q| !q.is_empty());
+    if canonical && query.is_none() {
+        // The roster in order: no ranking, so it costs no reformulation.
         let roles = crate::route_any::role_rows(&crate::mcp_packs::Packs::new(ws.clone()))?;
-        let query = args["query"].as_str().map(str::trim).filter(|q| !q.is_empty());
-        let cards = crate::role_cards::canonical(&roles, query, emb, examples.as_ref());
-        return Ok((canonical_answer(&cards, query.is_some()), json!({"role_cards": "canonical", "query": query, "targets": cards.iter().map(|c| c.target.clone()).collect::<Vec<_>>()})));
+        let cards = crate::role_cards::canonical(&roles, None, emb, examples.as_ref());
+        return Ok((canonical_answer(&cards, false), json!({"role_cards": "canonical", "query": Value::Null, "targets": cards.iter().map(|c| c.target.clone()).collect::<Vec<_>>()})));
     }
-    let query = args["query"].as_str().map(str::trim).filter(|q| !q.is_empty()).ok_or("search_agent_registry needs a `query`: what you need done, in a sentence")?;
+    let query = query.ok_or("search_agent_registry needs a `query`: what you need done, in a sentence")?;
     let (max, default) = if settings.cards { (MAX_LIMIT, 5) } else { (5, 3) };
     let limit = args["limit"].as_u64().map(|n| n as usize).unwrap_or(default);
-    if !(1..=max).contains(&limit) {
+    if !canonical && !(1..=max).contains(&limit) {
         return Err(format!("`limit` is 1 to {}", max));
     }
     let role = args["role"].as_str().filter(|r| !r.is_empty());
     if let Some(r) = role.filter(|r| !delphi_bundle::ROLES.contains(r)) {
         return Err(format!("`{}` is not a canonical role id", r));
     }
+    // A ranked request, ordinary or canonical, spends the task's reformulation budget (red-team read t_0212): a ranking by a
+    // query is a probe of the scores either way.
     let used = {
         let mut m = state().lock().map_err(|_| "registry state is unavailable")?;
         if m.len() > 1024 {
@@ -456,6 +459,11 @@ pub fn run_search(ws: &WorkspacePaths, key: &str, args: &Value, emb: Option<&dyn
         s.calls += 1;
         s.calls - 1
     };
+    if canonical {
+        let roles = crate::route_any::role_rows(&crate::mcp_packs::Packs::new(ws.clone()))?;
+        let cards = crate::role_cards::canonical(&roles, Some(query), emb, examples.as_ref());
+        return Ok((canonical_answer(&cards, true), json!({"role_cards": "canonical", "query": query, "targets": cards.iter().map(|c| c.target.clone()).collect::<Vec<_>>(), "reformulations_used": used})));
+    }
     let reg = registry(ws);
     let (result, _) = search_scored(&reg.entries, &Query { text: query, domain: args["domain"].as_str().filter(|d| !d.is_empty()), role, limit }, emb, examples.as_ref());
     let left = REFORMULATIONS - used.min(REFORMULATIONS);
@@ -469,10 +477,11 @@ pub fn run_search(ws: &WorkspacePaths, key: &str, args: &Value, emb: Option<&dyn
     }
     let cards = settings.cards.then(|| crate::role_cards::bundle_cards(ws, &result.candidates.iter().map(|c| &c.entry).collect::<Vec<_>>()));
     let out = search_answer(&result, cards.as_ref(), left);
-    // Erratum 041-A1-E1: the answer and the event carry the order and the total score only. The example part is left out,
-    // as is any example's text, id or count.
+    // Erratum 041-A1-E1 and red-team read t_0212: the answer and the event carry the order, the target and the total score only.
+    // No lexical, vector or penalty part either: subtracting them from the total would give the example part back. The parts
+    // are shown by `delphi route` at the operator's terminal only.
     let mut logged = json!({"query": query, "domain": args["domain"], "role": role, "status": out["status"], "candidates": result.candidates.iter().map(|c| {
-        json!({"target": c.entry.target, "score": c.score, "lexical": c.lexical, "vector": c.vector, "penalty": c.penalty})
+        json!({"target": c.entry.target, "score": c.score})
     }).collect::<Vec<_>>(), "fallback": result.fallback, "reformulations_used": used});
     if settings.cards {
         logged["cards"] = json!(true);
