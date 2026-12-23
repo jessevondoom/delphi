@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\")"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at f75ab5b53, \"yes, approve 151-A6 and 137-A2 as written\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -591,9 +591,9 @@ Other text boxes in the app (notes, card answers, the Council question) keep the
 
 **Review.** Waived by the operator in the approval, verbatim: "yes approve 151-A5 and waive review" (2026-12-15). One slice of about 1 hour with no authority change.
 
-## 14. Amendment 151-A6 (draft): the app follows the prototype, and the title bar and switcher first
+## 14. Amendment 151-A6 (approved 2026-12-23): the app follows the prototype, and the title bar and switcher first
 
-**Status: draft (2026-12-23). It binds nothing until the operator approves it.**
+**Status: approved** by the operator on 2026-12-23 (PR #1429, at `f75ab5b53`), in their words: "yes, approve 151-A6 and 137-A2 as written". They answered a question that asked for approval as written, accepting the outside reads as the required review. `reviewed_by`: none; the reads are in §14.14.
 
 **The operator's words (2026-12-23, verbatim):** "we're still not using the local prototype as source of truth, or if we are we're not following it closely"; "i also want to register my preference for getting it right rather than moving faster"; and, to the four rules of §14.2, "yes those four rules and at a minimum we need to fix the chat scrolling and banner cutoff issues as well". On the switcher and permissions: "i don't think an operator will think about app permissions as tied to a specific project or thread, so the simple switcher is far better. if we're spawning multiple daemons (and i question that) then it should be invisible to the operator in the app or in the host".
 
@@ -731,7 +731,7 @@ Each slice also updates its rows in `conformance.md`. AC-A6-6's reading of Setti
 
 ### 14.11 Decisions for the operator
 
-**Answered by the operator, 2026-12-23, verbatim:** "1. yes i'm okay with this approach. 2. yes hide it in the host by default. don't ask. no one expects it to work like a daemon per project though i know why we built it that way. 3. yes." Point 1 is OD-11 (a), point 2 is OD-12 (a) without its question, point 3 is OD-10 (a). These words answer the decisions. They are not recorded as an approval of this section.
+**Answered by the operator, 2026-12-23, verbatim:** "1. yes i'm okay with this approach. 2. yes hide it in the host by default. don't ask. no one expects it to work like a daemon per project though i know why we built it that way. 3. yes." Point 1 is OD-11 (a), point 2 is OD-12 (a) without its question, point 3 is OD-10 (a). These words answer the decisions. The approval of this section came later the same day (its Status line).
 
 - **OD-10: may an app release ship with `owed` rows?** (a) Yes, with the rows listed in the release's notes (recommended, or the brand rows would block every release). (b) No, unless the operator accepts each by name.
 - **OD-11: one process for each project, or one for all?** (a) Keep one for each, hidden (recommended for now). It is what keeps a fault, a lock and an open card inside one project, and the operator chose it on 2026-11-21 (Q1, Q2). (b) One process for the whole home. It would be a rewrite of the daemon's core, and it changes nothing the operator sees once §14.6 is built. Look again with a measured reason, such as memory use with many projects.
