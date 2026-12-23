@@ -2354,7 +2354,7 @@ The list itself is `specs/151` S13, which needs A10-S1 to A10-S3. Those four are
 ### 21.7 Decisions for the operator
 
 - **OD-A10-1 (asked again, because `Continue in <project>` is gone): do conversations with no project become read-only in a workspace that has projects?** Recommendation: yes, as in item 7. Every conversation held in the app before this amendment is one of them. The other way is to put them into a project by a guess.
-- **OD-A10-2: is a workspace with no project one line in the list, under its own name?** Recommendation: yes. Otherwise a new install has an empty list, and work in such a workspace cannot be reached from the app. When its first project is registered, the project's line takes its place, and the earlier conversations are in that project's History.
+- **OD-A10-2: is a workspace with no project one line in the list, under its own name?** **Answered by the operator, 2026-12-23: yes** ("yes please", to the question that named it). This answers the decision; it does not approve this amendment. The reason: otherwise a new install has an empty list, and work in such a workspace cannot be reached from the app. When its first project is registered, the project's line takes its place, and the earlier conversations are in that project's History.
 
 ### 21.8 Review
 
