@@ -1280,33 +1280,40 @@ Revision 4 adds the non-blocking reader and moves the test's delay to the result
 ### 20.1 Why
 
 - Row 51 is "the notebook in the app, read and pin" (§5.4). It is one of the six rows that also need a rehearsal by the operator (§12.3 item 2).
-- **The row can't pass today.** In 0.7.5 a reply can be pinned from its ⋯ menu, but no menu item, button or link opens the screen that lists the pins (`app/src/screens/Notes.tsx`). It was read in the source of `v0.7.5`, not tried in the running app.
+- **The row can't pass today.** In 0.7.5 a reply can be pinned from its ⋯ menu, but no menu item, button or link opens the screen that lists the pins (`app/src/screens/Notes.tsx`). This was read in the source of `v0.7.5`. The operator pinned a reply in the running app (0.7.5) on 2026-12-23 and marked it as working.
 - Closing the row would need a route to that screen, and a release that carries it, before R1 could start. The operator doesn't use the notebook and doesn't want R1 to wait for it.
 
 ### 20.2 The change
 
 1. **Row 51** (`/pin`, `/notes`: the mission notebook) is reclassed from `gap` (138b P1 and P4a) to `dropped`.
-2. **The rehearsal covers five rows:** 19, 33, 36, 39 and 46. §12.3 item 2 and AC-19 no longer apply to row 51, and 138b H6 doesn't rehearse it. Wherever this spec says "six no-fallback rows", or 138b says it of this gate, row 51 is no longer one of them.
-3. **What is lost.** After R1 no Delphi screen or command shows a mission's pins as a list. They stay readable as text in the mission's `notes.md`.
-4. **What stays.** Nothing is removed from the app or the daemon: "Pin to notebook", `app.notes_pin`, `app.notes_get`, `Notes.tsx` and the `notes.md` files stay as they are, with their tests. Row 70 (a pin or an export records one `answer.accepted`) is unchanged and still gates R1.
-5. **The hints R1 rewrites (§17.3).** `/pin` names "Pin to notebook" in the app's Chat. `/notes` says that the pins are in the mission's `notes.md` and gives that file's path. Neither names the notebook screen, because nothing opens it.
+2. **The rehearsal covers five rows:** 19, 33, 36, 39 and 46. §12.3 item 2 and AC-19 no longer apply to row 51, and 138b H6 doesn't rehearse it. Wherever this spec says "six no-fallback rows", or 138b says it of this gate (138b §1, §2.2 and H6), row 51 is no longer one of them. No 138b deliverable is dropped: P1 and P4a are merged, and rows 19, 36, 39 and 70, which rest on them, are untouched.
+3. **What is lost.**
+   - After R1 no Delphi screen or command shows a mission's pins as a list. They stay readable as text in the mission's `notes.md`. The app doesn't say where that file is.
+   - After R1 nothing pins from a terminal, so someone working only in `delphi chat` (over SSH, or on Linux) can't pin at all. OD-1 already kept pins out of `delphi chat` (section 11); this amendment removes the check that the app replaces them in full.
+4. **What stays.** Nothing is removed from the app or the daemon: "Pin to notebook", `app.notes_pin`, `app.notes_get`, `Notes.tsx` and the `notes.md` files stay as they are, with their tests. Row 70 is unchanged and still gates R1: its tests cover a pin, an export and both together (AC-A6-3).
+5. **The hints R1 rewrites (§17.2).** For these two commands this item says what the hint must be; §17.2's general rule stands for the rest.
+   - `/pin` names "Pin to notebook" in the app's Chat.
+   - `/notes` says that the pins are in the mission's `notes.md` and gives the file's full path. With no mission, or no `notes.md` yet, it says that nothing is pinned and gives no path.
+   - Neither names the notebook screen, because nothing opens it.
 6. **Nothing else about the gate changes.** Every other row, its evidence, the rehearsals of the five rows, the 138a live checks and the one-day trial (§12.3 item 6) stand.
-7. **Later.** A route to the notebook screen can be added by any approved app work. It isn't a condition of R1.
+7. **Later.** `Notes.tsx` stays as a screen that nothing opens. Approved app work may add a route to it, after a live check of the screen against the daemon of that day. It isn't a condition of R1.
 
 ### 20.3 The edits that go with approval
 
 One commit records the approval and makes these edits, so the spec, the ledger and the check never disagree on `main`:
 
-- **This section:** `**Status: approved**`, with the operator's words.
+- **This section and the line about 146-A9 at the top of this spec:** approved, with the operator's words.
+- **§5.1 and §5.4, row 51, and AC-19:** a short note that 146-A9 drops the row. §5.1's status cell isn't edited: the lint takes the later amendment's word over it, as it does for rows 7, 9 and 69.
+- **§17.2:** a note that §20.2 item 5 governs `/pin` and `/notes`.
 - **§12.3 item 2:** the list that `delphi lint` reads becomes `(19, 33, 36, 39, 46)`. The words before it stay as they are, because the lint finds the list by them. A note after the sentence says that row 51 was the sixth until this amendment.
 - **The ledger's row 51:** `closed`, kind `dropped`, closed by `146-A9`, with no rehearsal line. The ledger's own rule for `rehearsal` names the five rows.
-- **The lint's test** `spec_146_the_rows_and_their_statuses_are_read_from_the_spec_and_the_ledger_passes`: row 51 is `dropped`, and the rehearsal list is the five rows. The lint's code doesn't change.
+- **The lint's test** `spec_146_the_rows_and_their_statuses_are_read_from_the_spec_and_the_ledger_passes`: row 51 is `dropped`, and the rehearsal list is the five rows. The test gains the comparison of AC-A9-2. The lint's own code doesn't change: it already refuses a ledger kind that the spec doesn't give the row.
 
 ### 20.4 Acceptance criteria
 
-- **AC-A9-1 (the gate reads it).** The test named in §20.3 passes with row 51 `dropped` and five rehearsal rows, and `delphi lint` has no failure on the ledger.
-- **AC-A9-2 (nothing else loosened).** The same test still finds rows 1 to 71, the same 138a live-check rows and the same halt rows. The existing tests that a rehearsal row can't close without its pass, and that R1 fails without a passed day trial, stay unchanged and pass.
-- **AC-A9-3 (the hints, in R1).** §17.3's hint test covers `/pin` and `/notes`: neither names `--full-screen` or a screen nothing opens.
+- **AC-A9-1 (the gate reads it).** The test named in §20.3 finds row 51 `dropped` and the rehearsal list exactly 19, 33, 36, 39 and 46, and `delphi lint` has no failure on the ledger.
+- **AC-A9-2 (nothing else loosened).** The same test reads the spec with this section and without it. The allowed kinds of rows 1 to 50 and 52 to 71, the live-check rows and the halt rows are equal in both. In the ledger's diff, only row 51's line and the rule for `rehearsal` change. The existing tests that a rehearsal row can't close without its pass, and that R1 fails without a passed day trial, stay unchanged and pass.
+- **AC-A9-3 (the hints, in R1).** §17.2's hint test checks both commands: `/pin` names "Pin to notebook"; `/notes` prints the full path of an existing `notes.md`; with no mission, and with no file, it says that nothing is pinned and prints no path; neither names `--full-screen` or the notebook screen.
 
 ### 20.5 Options considered
 
@@ -1314,3 +1321,13 @@ One commit records the approval and makes these edits, so the spec, the ledger a
 - **Drop only the reading half and still rehearse pinning.** The row would keep a rehearsal whose result the operator has no use for. Row 70 already covers what a pin records. Not chosen.
 - **Remove pinning altogether.** It would delete working code and tests, and the learning signal that a pin records (row 70), for no gain to R1. Not chosen.
 - **Chosen: drop the row and leave the feature as it is.**
+
+### 20.6 Review
+
+A red-team seat of another family (`gemini`, ask t_0001) read the draft at `5517fab91` on 2026-12-23. It found no P0, four P1 and one P2, and its verdict was "changes". It saw only this section and the top of the spec.
+
+- **P1, the lint might not read the change, or might let any row be dropped:** not so. The lint reads a later amendment's "reclassed" line and refuses a ledger kind that the spec doesn't give. The approval edits were tried on a local copy: the ledger check passed, and failed when row 51 stayed on the rehearsal list.
+- **P1, texts left contradicting each other:** §20.2 items 2 and 5, and the wider edit list in §20.3.
+- **P1, losses not admitted:** §20.2 item 3 (pinning from a terminal) and item 5 (no mission, no file).
+- **P1, criteria that could pass on a wrong change:** AC-A9-1 to AC-A9-3 now name exact lists and results. The operator's own try of pinning is in §20.1.
+- **P2, a screen nothing opens:** §20.2 item 7.

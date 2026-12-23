@@ -478,27 +478,33 @@
     },
     {
       "level": 3,
-      "line": 1296,
+      "line": 1301,
       "number": "20.3",
       "title": "The edits that go with approval"
     },
     {
       "level": 3,
-      "line": 1305,
+      "line": 1312,
       "number": "20.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 1311,
+      "line": 1318,
       "number": "20.5",
       "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 1325,
+      "number": "20.6",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "674dac55db68d9ecefba2261305ce8ecbba24e8a9be4990bc1bd7ed1038ce82d"
+    "sha256": "f79e4802ee4d1ba903e5d5e3d5af5c5dad107d691b0854133da010f0c2b7c91d"
   },
   "source_status_at_hash": {
     "line": {
@@ -511,7 +517,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "674dac55db68d9ecefba2261305ce8ecbba24e8a9be4990bc1bd7ed1038ce82d",
+    "sha256": "f79e4802ee4d1ba903e5d5e3d5af5c5dad107d691b0854133da010f0c2b7c91d",
     "word": "approved"
   },
   "spec": {
