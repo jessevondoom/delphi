@@ -1,0 +1,158 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 14,
+      "number": null,
+      "title": "Spec 159: Working on one project together"
+    },
+    {
+      "level": 2,
+      "line": 18,
+      "number": "1",
+      "title": "Scope"
+    },
+    {
+      "level": 3,
+      "line": 33,
+      "number": null,
+      "title": "Non-goals"
+    },
+    {
+      "level": 2,
+      "line": 43,
+      "number": "2",
+      "title": "Premises"
+    },
+    {
+      "level": 2,
+      "line": 64,
+      "number": "3",
+      "title": "What this amends"
+    },
+    {
+      "level": 2,
+      "line": 80,
+      "number": "4",
+      "title": "Design"
+    },
+    {
+      "level": 3,
+      "line": 82,
+      "number": "4.1",
+      "title": "Join a shared project"
+    },
+    {
+      "level": 3,
+      "line": 103,
+      "number": "4.2",
+      "title": "The bundle's skills and goals in the coding tool"
+    },
+    {
+      "level": 3,
+      "line": 118,
+      "number": "4.3",
+      "title": "Review a bundle that changed after a pull"
+    },
+    {
+      "level": 3,
+      "line": 132,
+      "number": "4.4",
+      "title": "What teammates added"
+    },
+    {
+      "level": 3,
+      "line": 147,
+      "number": "4.5",
+      "title": "Share claims and links, not the full research"
+    },
+    {
+      "level": 3,
+      "line": 159,
+      "number": "4.6",
+      "title": "The brief line"
+    },
+    {
+      "level": 3,
+      "line": 171,
+      "number": "4.7",
+      "title": "Two people, one slice"
+    },
+    {
+      "level": 2,
+      "line": 177,
+      "number": "5",
+      "title": "Security and trust rules"
+    },
+    {
+      "level": 2,
+      "line": 187,
+      "number": "6",
+      "title": "Acceptance criteria and verification"
+    },
+    {
+      "level": 2,
+      "line": 225,
+      "number": "7",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 238,
+      "number": "8",
+      "title": "Simpler Alternative Considered"
+    },
+    {
+      "level": 2,
+      "line": 246,
+      "number": "9",
+      "title": "Options considered (`specs/124` §7)"
+    },
+    {
+      "level": 2,
+      "line": 260,
+      "number": "10",
+      "title": "Open decisions"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/159-working-on-one-project-together.md",
+    "sha256": "2c3455e7abf56c96352c57ccf258f46045878a3f6bed86e9d3d4291054c7bbf5"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 220,
+        "end_line": 6,
+        "line": 6,
+        "start": 207
+      },
+      "text": "status: draft"
+    },
+    "sha256": "2c3455e7abf56c96352c57ccf258f46045878a3f6bed86e9d3d4291054c7bbf5",
+    "word": "draft"
+  },
+  "spec": {
+    "group": "knowledge-and-memory",
+    "number": "159",
+    "stem": "159-working-on-one-project-together",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "159: Working on one project together: join a shared project, see what teammates added, and use the org bundle in the coding tool"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 832,
+      "end_line": 20,
+      "line": 20,
+      "start": 644
+    },
+    "text": "A small group of close colleagues works on one real project from January 4, 2027. They share it through git. Each person has their own Delphi install and works mostly in their coding tool."
+  }
+}
