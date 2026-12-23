@@ -292,19 +292,19 @@
     },
     {
       "level": 3,
-      "line": 691,
+      "line": 699,
       "number": "21.1",
       "title": "Acceptance criteria (slice A2-S3b carries them)"
     },
     {
       "level": 3,
-      "line": 703,
+      "line": 711,
       "number": "21.2",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 715,
+      "line": 723,
       "number": "21.3",
       "title": "Verification plan"
     }
@@ -312,7 +312,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/126-close-sources-in-a-host-the-scout-and-assistant-reach-the-operators-connectors-and-search-by-closeness.md",
-    "sha256": "89bfcc8c76a60f3a13db804ee0de12b6eee22fb1e5e9b11f95576f426bb3c0f3"
+    "sha256": "87ca12e0d6709bc7be24e27ca5c530ed0969d7252234684aba1407aaf5134b28"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +325,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-19, in a session after the draft pull request (#790) was shown: \"spec approved. merge 790\". The text was written from the operator's earlier words in the same session; the operator has not said they read it line by line. Open decisions OD-1 to OD-6 of section 12 take their recommendations unless the operator says otherwise. It takes effect when the pull request that carries it merges."
     },
-    "sha256": "89bfcc8c76a60f3a13db804ee0de12b6eee22fb1e5e9b11f95576f426bb3c0f3",
+    "sha256": "87ca12e0d6709bc7be24e27ca5c530ed0969d7252234684aba1407aaf5134b28",
     "word": "approved"
   },
   "spec": {
@@ -340,10 +340,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3585,
+      "end": 3780,
       "end_line": 25,
       "line": 25,
-      "start": 3341
+      "start": 3536
     },
     "text": "The operator's goal: **the scout must be able to use the operator's storage, communication and social tools whenever its host has them**, because they are vital research tools. The assistant needs the same reach for email, chat and transcripts."
   }
