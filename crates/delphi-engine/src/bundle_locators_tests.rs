@@ -180,6 +180,8 @@ fn kb_retrieve_lists_the_locator_in_its_own_group_and_it_is_the_same_with_or_wit
     let without = p.kb_retrieve_use("style guide", 5, "all", "all", Use::Explore).unwrap();
     assert!(without.contains("<!-- delphi:rag:group locators -->") && without.contains("<!-- delphi:rag locator source=\"bundle-pointer:acme-style\"") && without.contains("access: connector slack") && without.contains(NOT_READ), "{without}");
     assert!(!without.contains("No matching"), "{without}");
+    // `propositions_included` keeps `noted` text, so it lists the locator too.
+    assert!(p.kb_retrieve_use("style guide", 5, "propositions_included", "all", Use::Explore).unwrap().contains("<!-- delphi:rag locator source=\"bundle-pointer:acme-style\""));
     // The declared connector configured, in the workspace and in the home: the answer and its counts are byte for byte the same.
     let found = find(t.path(), &ws, "style guide", 5, Use::Explore);
     fs::write(ws.join("config.toml"), "[connectors.slack]\ncommand = \"slack-mcp\"\n").unwrap();

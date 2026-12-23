@@ -3487,7 +3487,8 @@ impl EngineService {
         };
         // `status_filter`, as `kb_retrieve` names it: the daemon's search takes the same three values and refuses any other. Today it
         // decides only whether bundle pointer locators are listed (`specs/027` §12 item 2): `validated_only` lists none, as
-        // `kb_retrieve` does, since a locator is never validated text.
+        // `kb_retrieve` does, since a locator is never validated text. An absent field and an explicit JSON `null` both mean `all`; an
+        // unknown value is refused, as `kb_retrieve` refuses one (`mcp_project.rs`, `kb_retrieve_use`).
         let status_filter: &'static str = match p.get("status_filter").filter(|v| !v.is_null()) {
             None => "all",
             Some(v) => match v.as_str() {
@@ -9569,7 +9570,8 @@ mod tests {
             v.as_object_mut().unwrap().remove("index");
             v
         };
-        let validated = |q: &str| {
+        // The same search with `use: explore` and `status_filter` as given (`Value::Null` sends an explicit JSON null).
+        let filtered = |q: &str, filter: Value| {
             let (hsock, htok, cwd, q) = (s.host_sock.clone(), s.host.clone(), f.root.to_string_lossy().to_string(), q.to_string());
             blocking(move || {
                 let mut c = Client::connect(&hsock).unwrap();
@@ -9577,9 +9579,10 @@ mod tests {
                 c.hello(&htok).unwrap();
                 let bad = c.call("host.search_kb", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "query": q, "status_filter": "everything"}));
                 assert!(matches!(bad, Err(ClientError::Rpc { code: got, .. }) if got == code::INVALID_PARAMS), "{bad:?}");
-                c.call("host.search_kb", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "query": q, "use": "explore", "status_filter": "validated_only"})).unwrap()
+                c.call("host.search_kb", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "query": q, "use": "explore", "status_filter": filter})).unwrap()
             })
         };
+        let validated = |q: &str| filtered(q, json!("validated_only"));
         let before = strip(verify("acme style guide").await);
         let before_validated = strip(validated("acme style guide").await);
         crate::bundle_locators::tests::plant(&home, &ws, &[("acme-style", crate::bundle_locators::tests::style())]);
@@ -9596,6 +9599,12 @@ mod tests {
         let after_validated = strip(validated("acme style guide").await);
         assert_eq!(after_validated["locators"], json!([]), "{after_validated}");
         assert_eq!(after_validated, before_validated, "explore with validated_only: no locator, the same hint and counts, nothing else differs");
+        // `propositions_included` lists the locator, and an explicit `null` is `all`: the same answer as no field at all.
+        let props = filtered("acme style guide", json!("propositions_included")).await;
+        assert_eq!(props["locators"].as_array().map(Vec::len), Some(1), "{props}");
+        let null = strip(filtered("acme style guide", Value::Null).await);
+        assert_eq!(null["locators"].as_array().map(Vec::len), Some(1), "{null}");
+        assert_eq!(null, strip(r.clone()), "an explicit null is the same as no status_filter");
         // The declared connector configured in the workspace: the explore answer is the same, counts included.
         let cfg = ws.join("config.toml");
         let mut text = std::fs::read_to_string(&cfg).unwrap_or_default();
@@ -9611,10 +9620,32 @@ mod tests {
         let f = setup(vec![], 5.0, |_| {});
         let s = serve(&f).await;
         let (ws, home) = (f.engine.ws.dir.clone(), f.engine.ws.home.clone());
+        let validated = || {
+            let (hsock, htok, cwd) = (s.host_sock.clone(), s.host.clone(), f.root.to_string_lossy().to_string());
+            blocking(move || {
+                let mut c = Client::connect(&hsock).unwrap();
+                c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+                c.hello(&htok).unwrap();
+                c.call("host.search_kb", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "query": "acme style guide", "use": "explore", "status_filter": "validated_only"})).unwrap()
+            })
+        };
+        let strip = |mut v: Value| {
+            v.as_object_mut().unwrap().remove("index_age_s");
+            v.as_object_mut().unwrap().remove("index");
+            v
+        };
+        // `validated_only` before the pointer is planted, and after: the no-results hint is in both, and nothing else differs.
+        let before = validated().await;
         crate::bundle_locators::tests::plant(&home, &ws, &[("acme-style", crate::bundle_locators::tests::style())]);
         let r = host_search(&f, &s, "acme style guide").await.unwrap();
         assert_eq!(r["locators"].as_array().map(Vec::len), Some(1), "{r}");
         assert!(r.get("hint").is_none(), "no contradictory hint: {r}");
+        let after = validated().await;
+        for v in [&before, &after] {
+            assert!(v["hint"].as_str().is_some_and(|h| !h.is_empty()), "validated_only lists no locator, so the no-results hint is there: {v}");
+            assert_eq!(v["locators"], json!([]), "{v}");
+        }
+        assert_eq!(strip(after), strip(before), "validated_only: the answer with the pointer is the one without it");
     }
 
     /// `specs/116` §5 for a host: a session acting as the investigator records a finding. Its file pointer is checked against the
