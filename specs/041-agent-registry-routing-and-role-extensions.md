@@ -4,6 +4,7 @@ title: "041: Agent Registry, Routing and Role Extensions: Scaling the Fleet With
 author: architect
 timestamp: 2026-10-27T20:00:00Z
 status: approved   # by the operator, 2026-10-27: OD-1 accepted; OD-2..OD-5 follow the recommendations in §12; the text as written is approved when this pull request merges. Section 13 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request.
+approved_by: "operator (2026-10-27; amendment §13 2026-11-16; recorded 2026-12-22 on the operator's words: \"i confirm spec 041 is approved (approved 2026-10-27, amendment §13 2026-11-16); record approved_by and merge 1414 when ready\")"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
