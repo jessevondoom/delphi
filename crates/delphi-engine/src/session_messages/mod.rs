@@ -60,8 +60,8 @@ pub const SOURCE_TYPE: &str = "external_untrusted";
 /// tool for the whole of its check-then-write: the recheck of every other project and the write under its own store's lock. So no
 /// registration under a second project can land between a tool's cross-project check and its write. **Order:** this lock first,
 /// then store locks; nothing takes it while holding a store lock, so the two cannot deadlock. **Hold:** short (one transaction),
-/// with a bounded `wait`; still held at the end, the caller gets [`Error::Busy`] and writes nothing. The tools refuse; a
-/// registration is skipped (the next hook registers).
+/// with a bounded `wait`; still held at the end, the caller gets [`Error::Busy`] and writes no message or presence state (only
+/// `bind.lock` itself may have been created). The tools refuse; a registration is skipped (the next hook registers).
 pub const BIND_LOCK: &str = "bind.lock";
 
 /// Run `f` holding [`BIND_LOCK`] of `home`, trying for `wait`. The `messages/` folder must already exist (a store was opened in

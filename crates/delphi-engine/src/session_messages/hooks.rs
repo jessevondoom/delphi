@@ -30,18 +30,24 @@ pub fn register(ws: &Path, cwd: &Path, host: &str, session: &str, source: Option
         return;
     }
     let (Some((on, home, key)), Some(proc)) = (context(ws, cwd), binding::this_host()) else { return };
-    let Ok(store) = Store::open(&on, &home, &key, true) else { return };
+    // The first registration on a machine makes the `messages/` folder (through a store of this project) so the binding lock has a
+    // place to live; every later one opens and creates its store only while holding the lock.
+    if !home.join("messages").is_dir() && Store::open(&on, &home, &key, true).is_err() {
+        return;
+    }
     let workspace = crate::approval::workspace_id(ws);
     let now = now_ms();
     let src = if prompt { Source::Prompt } else { Source::from_hook(source) };
-    let _ = register_in(&store, &home, host, session, proc, &workspace, src, now, &binding::process_running);
+    let _ = register_in(&on, &home, &key, host, session, proc, &workspace, src, now, &binding::process_running);
 }
 
 /// [`register`]'s write, under the machine-wide binding lock ([`super::with_bind_lock`]) and then the store's lock, each with the
-/// hook's wait: a lock held past it writes nothing (`Error::Busy`).
+/// hook's wait. The store is opened (and made, if new) only once the binding lock is held, so a lock held past the wait
+/// (`Error::Busy`) leaves no message or presence state and no new store (the `bind.lock` file itself may have been created).
 #[allow(clippy::too_many_arguments)]
-pub fn register_in(store: &Store, home: &Path, host: &str, session: &str, proc: HostProc, workspace: &str, src: Source, now: u64, running: &dyn Fn(i32, u64) -> bool) -> Result<(), Error> {
+pub fn register_in(on: &Messaging, home: &Path, key: &ProjectKey, host: &str, session: &str, proc: HostProc, workspace: &str, src: Source, now: u64, running: &dyn Fn(i32, u64) -> bool) -> Result<(), Error> {
     super::with_bind_lock(home, HOOK_WAIT, || {
+        let store = Store::open(on, home, key, true)?;
         store.transact(Access::Write, HOOK_WAIT, now, |tx| {
             let s = Start { host, session, proc, workspace, source: src, subagent: false, now_ms: now };
             tx.presence_mut()?.register(&s, running);

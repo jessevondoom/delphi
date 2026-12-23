@@ -19,6 +19,8 @@ use std::time::Duration;
 /// The rows of one store not yet logged, as events, and the `seq` to move the cursor to once they are.
 pub struct Batch {
     pub key: ProjectKey,
+    /// The `store_id` of the store the rows were read from: the cursor is moved only in that same store.
+    pub store_id: String,
     pub events: Vec<(String, Value)>,
     pub last: u64,
 }
@@ -69,23 +71,33 @@ pub fn pending(ws_dir: &Path, home: &Path, keys: &[ProjectKey], now_ms: u64) -> 
             let id = tx.store_id().unwrap_or_default().to_string();
             let cursor = tx.cursor();
             let events: Vec<(String, Value)> = tx.rows().iter().filter(|r| r.seq > cursor).map(|r| event_of(k.as_str(), &id, r)).collect();
-            Ok((events, tx.last_seq()))
+            Ok((id, events, tx.last_seq()))
         });
-        if let Ok((events, last)) = got {
+        if let Ok((store_id, events, last)) = got {
             if !events.is_empty() {
-                out.push(Batch { key: k.clone(), events, last });
+                out.push(Batch { key: k.clone(), store_id, events, last });
             }
         }
     }
     out
 }
 
-/// Move a store's cursor to `seq` once its rows are logged (only ever forward).
-pub fn mark_logged(ws_dir: &Path, home: &Path, key: &ProjectKey, seq: u64, now_ms: u64) -> bool {
+/// Move a store's cursor to `seq` once its rows are logged (only ever forward), and only if the store under `key` is still the
+/// one the rows were read from (`store_id`, checked under the store's lock; confirming read of #1409, P1): a store recreated in
+/// between keeps its own cursor, so none of its rows is skipped.
+pub fn mark_logged(ws_dir: &Path, home: &Path, key: &ProjectKey, store_id: &str, seq: u64, now_ms: u64) -> bool {
     let text = std::fs::read_to_string(ws_dir.join("config.toml")).unwrap_or_default();
     let Ok(on) = Messaging::from_config(&text) else { return false };
     let Ok(store) = Store::open(&on, home, key, false) else { return false };
-    store.transact(Access::Write, Duration::from_secs(2), now_ms, |tx| tx.set_cursor(seq)).is_ok()
+    store
+        .transact_checked(
+            Access::Write,
+            Duration::from_secs(2),
+            now_ms,
+            |tx| if tx.store_id() == Some(store_id) { Ok(()) } else { Err(crate::session_messages::Error::Invalid("another store".into())) },
+            |tx| tx.set_cursor(seq),
+        )
+        .is_ok()
 }
 
 /// The last `seq` of each store this daemon process logged, kept in memory so a failed cursor move does not log rows twice.
@@ -143,7 +155,9 @@ mod tests {
         assert_eq!(kinds, [crate::messenger_route::SENT, "messenger.taint", crate::messenger_route::DELIVERED]);
         let all = serde_json::to_string(&b[0].events).unwrap();
         assert!(!all.contains("secret"), "no subject or body in the log: {all}");
-        assert!(mark_logged(&ws, home.path(), &key, b[0].last, 3));
+        assert!(!mark_logged(&ws, home.path(), &key, "00000000000000000000000000000000", b[0].last, 3), "another store id moves nothing");
+        assert_eq!(pending(&ws, home.path(), &keys, 3).len(), 1, "the rows are still offered");
+        assert!(mark_logged(&ws, home.path(), &key, &b[0].store_id, b[0].last, 3));
         assert!(pending(&ws, home.path(), &keys, 4).is_empty(), "logged once");
         store
             .transact(Access::Write, Duration::from_secs(1), 5, |tx| {
@@ -155,5 +169,44 @@ mod tests {
         assert_eq!(b[0].events.len(), 1, "only the new row");
         std::fs::write(ws.join("config.toml"), "[mcp]\nsession_messages = false\n").unwrap();
         assert!(pending(&ws, home.path(), &keys, 7).is_empty(), "off: nothing is read");
+    }
+
+    /// Confirming read of #1409, P1: a store recreated between the snapshot and the cursor move keeps its own cursor, so its rows
+    /// (which start again from 1) are all offered on the next pass.
+    #[test]
+    fn a_store_recreated_before_the_cursor_moves_loses_no_row() {
+        let home = tempfile::tempdir().unwrap();
+        let ws = home.path().join("workspaces/w1");
+        std::fs::create_dir_all(&ws).unwrap();
+        let key = ProjectKey::parse("0123456789abcdef").unwrap();
+        let on = Messaging::from_config("").unwrap();
+        let yes = |_: i32, _: u64| true;
+        let fill = |subjects: &[&str]| {
+            let store = Store::open(&on, home.path(), &key, true).unwrap();
+            store
+                .transact(Access::Write, Duration::from_secs(1), 1, |tx| {
+                    for (s, pid) in [("a", 101), ("b", 102)] {
+                        let st = Start { host: "claude-code", session: s, proc: HostProc { pid, started: 1 }, workspace: "ws_0123456789abcdef", source: Source::Startup, subagent: false, now_ms: 1 };
+                        tx.presence_mut()?.register(&st, &yes);
+                    }
+                    let rows = tx.presence().rows.clone();
+                    for sub in subjects {
+                        tx.send(&rows[0], &[&rows[1]], sub, "b", None)?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        };
+        fill(&["one", "two", "three"]);
+        let keys = vec![key.clone()];
+        let old = pending(&ws, home.path(), &keys, 2).remove(0);
+        // The store is recreated in the window: a new store id, rows from 1 again.
+        std::fs::remove_dir_all(home.path().join("messages").join(key.as_str())).unwrap();
+        fill(&["new"]);
+        assert!(!mark_logged(&ws, home.path(), &key, &old.store_id, old.last, 3), "the cursor of the new store is not moved");
+        let now = pending(&ws, home.path(), &keys, 4);
+        assert_eq!(now.len(), 1);
+        assert_ne!(now[0].store_id, old.store_id);
+        assert_eq!(now[0].events.len(), 1, "the new store's row is offered");
     }
 }

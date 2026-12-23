@@ -219,11 +219,21 @@ pub fn record_role(on: &Messaging, home: &Path, own: &ProjectKey, proc: Option<H
 /// ([`MISMATCH_LINE`]); a busy or unreadable store refuses as well. Each store is locked one at a time with a bounded wait, so two
 /// calls that cross can only time out, never hang.
 fn still_bound(on: &Messaging, home: &Path, tx: &Tx, a: &Arrival, now_ms: u64, running: &dyn Fn(i32, u64) -> bool) -> Result<(), Error> {
+    still_bound_here(tx, a, running)?;
+    others_checked(on, home, a, now_ms, running)
+}
+
+/// The own-store half of [`still_bound`].
+fn still_bound_here(tx: &Tx, a: &Arrival, running: &dyn Fn(i32, u64) -> bool) -> Result<(), Error> {
     match binding::bind(&tx.presence().rows, &a.proc, running) {
-        Ok(r) if r.host == a.host && r.session == a.session && r.generation == a.generation => {}
-        Err(BindError::Ambiguous) => return Err(Error::Invalid(NOT_KNOWN.into())),
-        _ => return Err(Error::Invalid(STALE_LINE.into())),
+        Ok(r) if r.host == a.host && r.session == a.session && r.generation == a.generation => Ok(()),
+        Err(BindError::Ambiguous) => Err(Error::Invalid(NOT_KNOWN.into())),
+        _ => Err(Error::Invalid(STALE_LINE.into())),
     }
+}
+
+/// The other-projects half of [`still_bound`], as a tool's refusal.
+fn others_checked(on: &Messaging, home: &Path, a: &Arrival, now_ms: u64, running: &dyn Fn(i32, u64) -> bool) -> Result<(), Error> {
     others_clear(on, home, &a.key, &a.proc, super::HOOK_WAIT, now_ms, running).map_err(|e| match e {
         Error::Invalid(s) if s == MISMATCH_LINE => Error::Invalid(MISMATCH_LINE.into()),
         Error::Busy => Error::Busy,
@@ -233,15 +243,20 @@ fn still_bound(on: &Messaging, home: &Path, tx: &Tx, a: &Arrival, now_ms: u64, r
 
 /// A messenger tool's transaction: [`still_bound`] as the guard, then `f`. A write runs **inside the machine-wide binding lock**
 /// ([`super::with_bind_lock`], round 2 of the red-team read of #1409), so the cross-project recheck and the write are one step that
-/// no registration can come between; a lock held past [`TOOL_WAIT`] refuses (`Busy`) and writes nothing. A read (`sessions`)
-/// writes nothing and does not take it.
+/// no registration can come between; a lock held past [`TOOL_WAIT`] refuses (`Busy`) and writes no message or presence state (the
+/// lock file itself may have been created). A read (`sessions`) writes nothing and does not take it.
 #[allow(clippy::too_many_arguments)]
 fn checked<T>(on: &Messaging, home: &Path, store: &Store, access: Access, a: &Arrival, now_ms: u64, running: &dyn Fn(i32, u64) -> bool, f: impl FnOnce(&mut Tx) -> Result<T, Error>) -> Result<T, Error> {
-    let run = || store.transact_checked(access, TOOL_WAIT, now_ms, |tx| still_bound(on, home, tx, a, now_ms, running), f);
     if access == Access::Write {
+        // Lock order for a write: the binding lock, then its own store, then each other store in turn (only one writer is ever
+        // inside the binding lock, so no two writers can take store locks in opposite orders).
+        let run = || store.transact_checked(access, TOOL_WAIT, now_ms, |tx| still_bound(on, home, tx, a, now_ms, running), f);
         super::with_bind_lock(home, TOOL_WAIT, run)
     } else {
-        run()
+        // A read holds **one store lock at a time** (confirming read of #1409, P2): the other projects are checked first, each
+        // locked and let go in turn, then its own store is locked and checked. It writes nothing, so the binding lock is not needed.
+        others_checked(on, home, a, now_ms, running)?;
+        store.transact_checked(access, TOOL_WAIT, now_ms, |tx| still_bound_here(tx, a, running), f)
     }
 }
 
@@ -675,8 +690,7 @@ mod tests {
             let (h, o) = (home.clone(), other.clone());
             reg = Some(
                 std::thread::spawn(move || {
-                    let store = Store::open(&Messaging::for_tests(), &h, &o, true).unwrap();
-                    crate::session_messages::hooks::register_in(&store, &h, "claude-code", "a", HostProc { pid: 101, started: 1101 }, "ws_0123456789abcdef", Source::Startup, T0 + 1, &yes)
+                    crate::session_messages::hooks::register_in(&Messaging::for_tests(), &h, &o, "claude-code", "a", HostProc { pid: 101, started: 1101 }, "ws_0123456789abcdef", Source::Startup, T0 + 1, &yes)
                 })
                 .join()
                 .unwrap(),
@@ -687,11 +701,9 @@ mod tests {
         let reg = reg.expect("the registration ran inside the window");
         assert!(wrote.is_ok() != reg.is_ok(), "exactly one refuses: write {wrote:?}, registration {reg:?}");
         assert_eq!(reg, Err(Error::Busy), "the registration waited for the binding lock and wrote nothing");
-        let rows = Store::open(&on, dir.path(), &other, false).unwrap().transact(Access::Read, W, T0 + 3, |tx| Ok(tx.presence().rows.len())).unwrap();
-        assert_eq!(rows, 0, "no second binding was written");
+        assert!(!dir.path().join("messages/fedcba9876543210").exists(), "no second binding, and not even the second store, was written");
         // After the write, the registration lands, and the next call refuses (two bindings): the order is serial.
-        let store2 = Store::open(&on, dir.path(), &other, false).unwrap();
-        crate::session_messages::hooks::register_in(&store2, dir.path(), "claude-code", "a", HostProc { pid: 101, started: 1101 }, "ws_0123456789abcdef", Source::Startup, T0 + 4, &yes).unwrap();
+        crate::session_messages::hooks::register_in(&on, dir.path(), &other, "claude-code", "a", HostProc { pid: 101, started: 1101 }, "ws_0123456789abcdef", Source::Startup, T0 + 4, &yes).unwrap();
         assert_eq!(send(&on, dir.path(), &a, "session:b", "s", "x", None, T0 + 5, &yes).unwrap_err(), MISMATCH_LINE);
         // Held by another process for longer than the tool waits: the tool refuses and writes nothing.
         let file = dir.path().join("messages/0123456789abcdef/messages.jsonl");

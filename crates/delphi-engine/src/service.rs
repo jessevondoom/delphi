@@ -3205,8 +3205,7 @@ impl EngineService {
             // crash between the append and the cursor move can still log a row again: each event names its project key, store id
             // and `seq`, so a reader can tell the copy.
             // Keyed by the store id too: a store recreated while this daemon runs starts its rows again from 1 (round 2).
-            let store_id = b.events.first().and_then(|(_, p)| p["store_id"].as_str()).unwrap_or("").to_string();
-            let memo = format!("{}:{}:{store_id}", home.display(), b.key.as_str());
+            let memo = format!("{}:{}:{}", home.display(), b.key.as_str(), b.store_id);
             let done = crate::messenger_mirror::logged_up_to(&memo);
             let events: Vec<EventEnvelope> = b
                 .events
@@ -3221,8 +3220,8 @@ impl EngineService {
             }
             crate::messenger_mirror::note_logged(&memo, b.last);
             logged += n;
-            let (w, h, key, last) = (ws_dir.clone(), home.clone(), b.key, b.last);
-            let _ = tokio::task::spawn_blocking(move || crate::messenger_mirror::mark_logged(&w, &h, &key, last, now)).await;
+            let (w, h, key, sid, last) = (ws_dir.clone(), home.clone(), b.key, b.store_id, b.last);
+            let _ = tokio::task::spawn_blocking(move || crate::messenger_mirror::mark_logged(&w, &h, &key, &sid, last, now)).await;
         }
         logged
     }
