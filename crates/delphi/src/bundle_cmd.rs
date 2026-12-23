@@ -814,6 +814,16 @@ mod tests {
         assert_eq!(add(home.path(), &ws, &archive, &opts(), &Real), 0);
         let s = status_of(home.path(), &ws);
         assert!(s.shipped && s.rejected.is_empty() && s.total > 0 && s.complete(), "{:?}", s);
+        // The victim below is chosen from a sample computed over the cache's keys; production draws it from the keys the adopter
+        // can reach. Checked, not assumed: on the adopter, every key of the cache is reachable, so the two are the same set.
+        let entry = bundles::read(&ws).unwrap().bundle.remove(0);
+        let adopted = bundles::cache_dir(home.path(), &entry.org, &entry.name, &entry.hash);
+        let all: Vec<[u8; 32]> = VecCache::parse(&fs::read(t.path().join("vectors").join(&file)).unwrap()).unwrap().entries().map(|(k, _)| *k).collect();
+        let mut reachable = delphi_engine::bundle_vectors::reachable_keys(&adopted, &entry.org, &entry.name, &fs::read(t.path().join("vectors").join(&file)).unwrap());
+        reachable.sort();
+        let mut sorted = all.clone();
+        sorted.sort();
+        assert!(!reachable.is_empty() && reachable == sorted, "every key of the shipped cache is reachable on the adopter ({} of {})", reachable.len(), all.len());
 
         // The rejection leg, through an archive. One vector is turned around and the bundle packaged again (without --vectors,
         // so the altered cache ships). The spot check's sample is seeded by the bundle hash, which the altered bytes change,
@@ -837,6 +847,10 @@ mod tests {
             }
         }
         let (victim, hash) = victim.expect("some chunk falls in the sample (at least 20 do, or all of them)");
+        // The tampered archive has the same text, so the adopter reaches the same keys: the sample was computed over them.
+        let mut reachable_after = delphi_engine::bundle_vectors::reachable_keys(&adopted, &entry.org, &entry.name, &fs::read(t.path().join("vectors").join(&file)).unwrap());
+        reachable_after.sort();
+        assert_eq!(reachable_after, sorted, "the altered cache's keys are all reachable too");
         for _ in 0..3 {
             let (home, ws) = fresh();
             assert_eq!(add(home.path(), &ws, &tampered, &opts(), &Real), 0, "a rejected cache never refuses the bundle");
