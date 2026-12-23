@@ -25,6 +25,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Amendment 146-A4 (§15) was approved by the operator on 2026-12-11** ("yes i approve 146-A4 and please do run red team passes"): row 9 (timers) is kept at a terminal (chat `/timer`, `delphi timers`); the app has no timers, and 138b P6 is narrowed to the restart banner.
 > **Amendment 146-A5 (§16) was approved by the operator on 2026-12-12** ("1139 and 1140 are approved, merge them. 1137 has conflicts — get it ready and i'll merge it"): row 12 is met by the app's in-place "Show all"; rows 40 and 53 are brought into the app by 138b's new slices P8 and P9 (138b-A7).
 > **Amendment 146-A7 (§18, revision 11) was approved by the operator on 2026-12-18** ("1330 is approved", met once the red-team read found no P0): a card that `delphi chat` can allow carries a 4-character code, and typing the code allows it. The console stays in line mode with no paste markers. It pairs with 058-A14.
+> **Amendment 146-A9 (§20) is a draft (2026-12-23):** it drops row 51 (the mission notebook) from the parity gate, because the operator doesn't use pinning. It binds nothing until the operator approves it.
 
 ---
 
@@ -1271,3 +1272,45 @@ The work is 058 E3-S2 part 2a, now *the terminal yes* (058 §27.3 item 8). The t
 ### 19.4 Review
 
 Revision 4 adds the non-blocking reader and moves the test's delay to the result's delivery. Revision 3 adds the serialised reader and the delayed-read test (item 4, AC-A8-2), answering the confirming read of revision 2. Revision 2 answers the red-team read of revision 1 together with 058-A15 (058 §27.5): the two-discard boundary and generations (item 4, AC-A8-2), daemon-side scope refusal (item 5), and the explicit suspension of §18's code text (item 6).
+
+## 20. Amendment 146-A9: row 51 (the mission notebook) is dropped from the gate (draft, 2026-12-23)
+
+**Status: draft.** A proposal until the operator approves it. Asked for by the operator on 2026-12-23: "also i don't care about pinning. if that's all that we're waiting on to delete the ui folder i'd like to not delay."
+
+### 20.1 Why
+
+- Row 51 is "the notebook in the app, read and pin" (§5.4). It is one of the six rows that also need a rehearsal by the operator (§12.3 item 2).
+- **The row can't pass today.** In 0.7.5 a reply can be pinned from its ⋯ menu, but no menu item, button or link opens the screen that lists the pins (`app/src/screens/Notes.tsx`). It was read in the source of `v0.7.5`, not tried in the running app.
+- Closing the row would need a route to that screen, and a release that carries it, before R1 could start. The operator doesn't use the notebook and doesn't want R1 to wait for it.
+
+### 20.2 The change
+
+1. **Row 51** (`/pin`, `/notes`: the mission notebook) is reclassed from `gap` (138b P1 and P4a) to `dropped`.
+2. **The rehearsal covers five rows:** 19, 33, 36, 39 and 46. §12.3 item 2 and AC-19 no longer apply to row 51, and 138b H6 doesn't rehearse it. Wherever this spec says "six no-fallback rows", or 138b says it of this gate, row 51 is no longer one of them.
+3. **What is lost.** After R1 no Delphi screen or command shows a mission's pins as a list. They stay readable as text in the mission's `notes.md`.
+4. **What stays.** Nothing is removed from the app or the daemon: "Pin to notebook", `app.notes_pin`, `app.notes_get`, `Notes.tsx` and the `notes.md` files stay as they are, with their tests. Row 70 (a pin or an export records one `answer.accepted`) is unchanged and still gates R1.
+5. **The hints R1 rewrites (§17.3).** `/pin` names "Pin to notebook" in the app's Chat. `/notes` says that the pins are in the mission's `notes.md` and gives that file's path. Neither names the notebook screen, because nothing opens it.
+6. **Nothing else about the gate changes.** Every other row, its evidence, the rehearsals of the five rows, the 138a live checks and the one-day trial (§12.3 item 6) stand.
+7. **Later.** A route to the notebook screen can be added by any approved app work. It isn't a condition of R1.
+
+### 20.3 The edits that go with approval
+
+One commit records the approval and makes these edits, so the spec, the ledger and the check never disagree on `main`:
+
+- **This section:** `**Status: approved**`, with the operator's words.
+- **§12.3 item 2:** the list that `delphi lint` reads becomes `(19, 33, 36, 39, 46)`. The words before it stay as they are, because the lint finds the list by them. A note after the sentence says that row 51 was the sixth until this amendment.
+- **The ledger's row 51:** `closed`, kind `dropped`, closed by `146-A9`, with no rehearsal line. The ledger's own rule for `rehearsal` names the five rows.
+- **The lint's test** `spec_146_the_rows_and_their_statuses_are_read_from_the_spec_and_the_ledger_passes`: row 51 is `dropped`, and the rehearsal list is the five rows. The lint's code doesn't change.
+
+### 20.4 Acceptance criteria
+
+- **AC-A9-1 (the gate reads it).** The test named in §20.3 passes with row 51 `dropped` and five rehearsal rows, and `delphi lint` has no failure on the ledger.
+- **AC-A9-2 (nothing else loosened).** The same test still finds rows 1 to 71, the same 138a live-check rows and the same halt rows. The existing tests that a rehearsal row can't close without its pass, and that R1 fails without a passed day trial, stay unchanged and pass.
+- **AC-A9-3 (the hints, in R1).** §17.3's hint test covers `/pin` and `/notes`: neither names `--full-screen` or a screen nothing opens.
+
+### 20.5 Options considered
+
+- **Add a route to the screen, release it and rehearse it.** It keeps the feature whole, but R1 waits for work on something the operator doesn't use. Not chosen.
+- **Drop only the reading half and still rehearse pinning.** The row would keep a rehearsal whose result the operator has no use for. Row 70 already covers what a pin records. Not chosen.
+- **Remove pinning altogether.** It would delete working code and tests, and the learning signal that a pin records (row 70), for no gain to R1. Not chosen.
+- **Chosen: drop the row and leave the feature as it is.**
