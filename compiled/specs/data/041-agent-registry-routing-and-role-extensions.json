@@ -196,19 +196,19 @@
     },
     {
       "level": 3,
-      "line": 266,
+      "line": 268,
       "number": "14.1",
       "title": "Acceptance criteria (slice S5)"
     },
     {
       "level": 3,
-      "line": 276,
+      "line": 278,
       "number": "14.2",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 282,
+      "line": 284,
       "number": "14.3",
       "title": "Verification plan"
     }
@@ -216,7 +216,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/041-agent-registry-routing-and-role-extensions.md",
-    "sha256": "21318d594e0295e23d2ce93f41f186be071ad2a1033a94dc2159c363b5e1d529"
+    "sha256": "5bdd34802928f40c84feab4835780e8281b070ba5626e980a599da120225bd7e"
   },
   "source_status_at_hash": {
     "line": {
@@ -229,7 +229,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-27: OD-1 accepted; OD-2..OD-5 follow the recommendations in §12; the text as written is approved when this pull request merges. Section 13 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "21318d594e0295e23d2ce93f41f186be071ad2a1033a94dc2159c363b5e1d529",
+    "sha256": "5bdd34802928f40c84feab4835780e8281b070ba5626e980a599da120225bd7e",
     "word": "approved"
   },
   "spec": {
