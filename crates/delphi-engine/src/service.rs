@@ -859,6 +859,15 @@ impl EngineService {
         });
         // `specs/098` §22.2 item 2: a daemon that starts in list mode expires the open `source` cards.
         expire_source_cards_at_start(&svc.engine.ws.dir, svc.engine.settings.triage_mode);
+        // `specs/001` §6H.4 item 4: rows the message stores gained while no daemon ran are logged once, at start.
+        if tokio::runtime::Handle::try_current().is_ok() {
+            let weak = Arc::downgrade(&svc);
+            tokio::spawn(async move {
+                if let Some(svc) = weak.upgrade() {
+                    svc.mirror_messages().await;
+                }
+            });
+        }
         // An approved `request_research` card (`specs/058` §20): the mission's own scope decides where the pages go.
         if tokio::runtime::Handle::try_current().is_ok() {
             let weak = Arc::downgrade(&svc);
@@ -3165,6 +3174,58 @@ impl EngineService {
     /// It stops the work (the in-flight model calls end with their tasks), closes the task as `task.cancelled` with the host's reason, and
     /// writes a `host.job.cancelled` audit event. It can only reduce what runs, so it widens no authority. A job another session raised, one
     /// that has already ended, and an id that is nothing are all refused with the same words: the three are not told apart.
+    /// `host.messages_appended` (`specs/001` §6H.4 item 4): a host's MCP process says the message store grew. The notice carries
+    /// nothing; the daemon reads the stores of its projects from their `last_logged_seq` ([`EngineService::mirror_messages`]).
+    async fn host_messages_appended(&self, ctx: CallContext) -> RpcOutcome {
+        need_host(&ctx)?;
+        Ok(json!({"logged": self.mirror_messages().await}))
+    }
+
+    /// Log every unlogged row of the message stores of this workspace's projects as one `messenger.*` event each in the operator's
+    /// mission, then move each store's cursor (`crate::messenger_mirror`). Opens the mission only when there is a row to log. How
+    /// many rows were logged.
+    pub async fn mirror_messages(&self) -> usize {
+        let _one = crate::messenger_mirror::GATE.lock().await;
+        let (ws_dir, home) = (self.engine.ws.dir.clone(), self.engine.ws.home.clone());
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let (w, h) = (ws_dir.clone(), home.clone());
+        let batches = tokio::task::spawn_blocking(move || {
+            let keys = crate::messenger_mirror::keys_of(&w, &h);
+            crate::messenger_mirror::pending(&w, &h, &keys, now)
+        })
+        .await
+        .unwrap_or_default();
+        if batches.is_empty() {
+            return 0;
+        }
+        let Ok(m) = self.mission_at(None, None).await else { return 0 };
+        let mut logged = 0;
+        for b in batches {
+            // Rows this daemon already logged whose cursor move failed are not logged twice (red-team read of #1409, round 1). A
+            // crash between the append and the cursor move can still log a row again: each event names its project key, store id
+            // and `seq`, so a reader can tell the copy.
+            // Keyed by the store id too: a store recreated while this daemon runs starts its rows again from 1 (round 2).
+            let memo = format!("{}:{}:{}", home.display(), b.key.as_str(), b.store_id);
+            let done = crate::messenger_mirror::logged_up_to(&memo);
+            let events: Vec<EventEnvelope> = b
+                .events
+                .into_iter()
+                .filter(|(_, p)| p["seq"].as_u64().is_some_and(|s| s > done))
+                .map(|(kind, payload)| EventEnvelope::new(&m.id, &kind, payload))
+                .collect();
+            let n = events.len();
+            // Logged in no host call's scope: a mirrored row carries no `writer` of whoever sent the notice.
+            if n > 0 && crate::host_writer::WRITER.scope(None, m.append_batch(events)).await.is_err() {
+                break;
+            }
+            crate::messenger_mirror::note_logged(&memo, b.last);
+            logged += n;
+            let (w, h, key, sid, last) = (ws_dir.clone(), home.clone(), b.key, b.store_id, b.last);
+            let _ = tokio::task::spawn_blocking(move || crate::messenger_mirror::mark_logged(&w, &h, &key, &sid, last, now)).await;
+        }
+        logged
+    }
+
     async fn host_cancel_job(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         use crate::host_rpc as h;
         need_host(&ctx)?;
@@ -8126,6 +8187,13 @@ impl Extension for ServiceExt {
     fn call(&self, method: &str, params: Value, ctx: CallContext) -> RpcFuture {
         let (svc, method) = (self.0.clone(), method.to_string());
         Box::pin(async move {
+            // `specs/001` §6H.6 item 1: the `writer` a host's MCP process bound when the tool call arrived travels beside `session`,
+            // `tool` and `cwd`. It is taken out of the parameters (no handler sees it as an argument), checked for shape, and every
+            // event the call persists carries it. Only the host scope sets one; any other caller's is dropped.
+            let mut params = params;
+            let writer = crate::host_writer::take(&mut params, method.starts_with("host.") && method != "host.messages_appended" && ctx.scope == Scope::Host);
+            crate::host_writer::WRITER
+                .scope(writer, async move {
             // Spec 098 §5, §12 item 1: nothing a host sends may be labelled a Council record. Every `host.*` payload is checked for the
             // structural labels; the methods that store a record body (a note, a KB entry, a summary, a handoff) are also scanned for
             // front-matter lines. The fixed answer echoes nothing of the payload.
@@ -8198,6 +8266,7 @@ impl Extension for ServiceExt {
                 "host.research_status" => svc.host_research_read(params, ctx, false).await,
                 "host.research_result" => svc.host_research_read(params, ctx, true).await,
                 "host.cancel_job" => svc.host_cancel_job(params, ctx).await,
+                "host.messages_appended" => svc.host_messages_appended(ctx).await,
                 "recovery.resume" => svc.recovery_resume(params, ctx).await,
                 "handoff.resume" => svc.handoff_resume(params, ctx).await,
                 "mcp.get" => svc.mcp_switch(params, ctx, false).await,
@@ -8378,6 +8447,8 @@ impl Extension for ServiceExt {
             };
             // `specs/138a` §14.2 item 2 (slice K2): the app's replies to the narrator-scope reads it caches carry each row's private flag.
             Some(if crate::app_cache::FLAGGED_READS.contains(&method.as_str()) { svc.app_cache_flags(ctx.scope, out).await } else { out })
+        })
+                .await
         })
     }
 }
@@ -9013,6 +9084,51 @@ mod tests {
                 out.push(p);
             }
         }
+    }
+
+    /// `specs/001` §6H.6 item 1, AC-H19 (the daemon half): a host write that carries the MCP process's `writer` persists it with
+    /// the record; a `writer` that is not exactly the six validated fields, and one sent on a host method's behalf by no host, is
+    /// dropped, and the write still lands at once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_host_write_persists_the_writer_bound_at_arrival() {
+        let f = setup(vec![], 5.0, |_| {});
+        let ws_dir = f.engine.ws.dir.clone();
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        let role = crate::mcp_packs::Packs::new(f.engine.ws.clone()).roles().unwrap().into_iter().find(|r| r.servable).unwrap().id;
+        let good = "0123456789abcdef0123456789abcdef";
+        let bad = "fedcba9876543210fedcba9876543210";
+        let writer = |store: &str| json!({"project_key": "0123456789abcdef", "store_id": store, "host": "claude-code", "session": "abcdef0123456789", "seen_taint_seq": 3, "arrived_ms": 1});
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            c.hello(&htok).unwrap();
+            let base = json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "role": role});
+            let mut one = base.clone();
+            one["text"] = json!("Prefer small commits.");
+            one["evidence"] = json!("turn 2");
+            one["writer"] = writer(good);
+            let ok = c.call("host.propose_note", one).unwrap();
+            assert_eq!(ok["staged"], json!(true), "{ok}");
+            let mut two = base.clone();
+            two["text"] = json!("Prefer short names.");
+            two["evidence"] = json!("turn 3");
+            let mut w = writer(bad);
+            w["extra"] = json!(1);
+            two["writer"] = w;
+            let ok = c.call("host.propose_note", two).unwrap();
+            assert_eq!(ok["staged"], json!(true), "a bad writer is dropped, never a refusal: {ok}");
+        })
+        .await;
+        let mut with_good = Vec::new();
+        files_mentioning(&ws_dir, good, &mut with_good);
+        assert!(!with_good.is_empty(), "the writer is persisted with the record");
+        let text: String = with_good.iter().map(|p| fs::read_to_string(p).unwrap_or_default()).collect();
+        assert!(text.contains("\"seen_taint_seq\":3") && text.contains("\"writer\""), "{text}");
+        let mut with_bad = Vec::new();
+        files_mentioning(&ws_dir, bad, &mut with_bad);
+        assert!(with_bad.is_empty(), "a writer with a seventh field is not stored: {with_bad:?}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

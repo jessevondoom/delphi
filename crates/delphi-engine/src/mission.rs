@@ -391,6 +391,9 @@ impl MissionState {
 
     /// Persist several events together (one fsync), then apply and publish them in order.
     pub async fn append_batch(self: &Arc<Self>, events: Vec<EventEnvelope>) -> Result<Vec<EventEnvelope>, EngineError> {
+        // `specs/001` §6H.6 item 1: an event a host's write persists names its writer (`host_writer`).
+        let mut events = events;
+        events.iter_mut().for_each(crate::host_writer::stamp);
         let events = {
             let mut held = self.held.lock().unwrap();
             if held.is_empty() {
