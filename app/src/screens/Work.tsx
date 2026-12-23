@@ -183,7 +183,7 @@ export function RunStrip({ bridge, state, cards, conn, now, send, onStopped, wor
   const stopAll = () => {
     if (!send) return;
     setConfirming(false);
-    setSaid('');
+    setSaid('Stopping every running task…');
     send({ what: 'task.cancel', arg: { all: true } }).then(() => { setSaid('Stopped every running task.'); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
   return (
@@ -228,18 +228,22 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
   const may = !!send && !!bridge && bridge.kind === 'app' && canControl(conn);
   const ask = stopAllConfirm(running);
 
+  // The tasks a Stop was sent for and has not come back from: the row's own button says so, since the list may be scrolled.
+  const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   // Stop on a task: one click, no confirmation (OD-7).
   const stop = (id: string) => {
     const arg = stopOne(id);
-    if (!send || !arg) return;
-    setSaid('');
-    send({ what: 'task.cancel', arg }).then(() => { setSaid(`Stopped ${id}.`); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
+    if (!send || !arg || stopping.has(id)) return;
+    setSaid(`Stopping ${id}…`);
+    setStopping((s) => new Set(s).add(id));
+    send({ what: 'task.cancel', arg }).then(() => { setSaid(`Stopped ${id}.`); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)))
+      .finally(() => setStopping((s) => { const left = new Set(s); left.delete(id); return left; }));
   };
   // Stop all, after its one confirmation.
   const stopAll = () => {
     if (!send) return;
     setConfirming(false);
-    setSaid('');
+    setSaid('Stopping every running task…');
     send({ what: 'task.cancel', arg: { all: true } }).then(() => { setSaid('Stopped every running task.'); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
 
@@ -305,7 +309,7 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
               {r.elapsed && <span className="time">{r.elapsed}</span>}
               <span className="time">{r.tokens.toLocaleString('en')} tokens</span>
               <span className="push" />
-              {may && LIVE.includes(r.state) && !steady.gone.has(r.id) && <button type="button" className="btn small" aria-label={`Stop ${r.id}`} onClick={() => stop(r.id)}>Stop</button>}
+              {may && LIVE.includes(r.state) && !steady.gone.has(r.id) && <button type="button" className="btn small" aria-label={`Stop ${r.id}`} aria-disabled={stopping.has(r.id) ? true : undefined} onClick={() => stop(r.id)}>{stopping.has(r.id) ? 'Stopping…' : 'Stop'}</button>}
             </div>
             {r.prompt && <div className="doing">{r.prompt}</div>}
             {(() => {
