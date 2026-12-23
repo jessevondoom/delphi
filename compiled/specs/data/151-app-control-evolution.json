@@ -370,31 +370,31 @@
     },
     {
       "level": 3,
-      "line": 717,
+      "line": 719,
       "number": "14.10",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 730,
+      "line": 732,
       "number": "14.11",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 741,
+      "line": 743,
       "number": "14.12",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 747,
+      "line": 749,
       "number": "14.13",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 753,
+      "line": 755,
       "number": "14.14",
       "title": "Red-team read (2026-12-23)"
     }
@@ -402,7 +402,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "9b01808b175180fe0febf41aaad8ae796bdbe51ca03b5ba89520a4aa478f99ae"
+    "sha256": "0197b4b6d7732c4a4738872e5bcb1a9efde319e4a75a2bc001b5da8c749d565b"
   },
   "source_status_at_hash": {
     "line": {
@@ -415,7 +415,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "9b01808b175180fe0febf41aaad8ae796bdbe51ca03b5ba89520a4aa478f99ae",
+    "sha256": "0197b4b6d7732c4a4738872e5bcb1a9efde319e4a75a2bc001b5da8c749d565b",
     "word": "approved"
   },
   "spec": {
