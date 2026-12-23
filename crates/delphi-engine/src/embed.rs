@@ -88,31 +88,61 @@ pub fn embedded_reranker_bytes() -> Option<&'static [u8]> {
 /// How long "no model is installed" is believed before the model is looked for again.
 pub const ABSENT_RECHECK: Duration = Duration::from_secs(60);
 
-/// One installed model, held for the life of the process. A loaded model, or a real error loading one that is installed, is kept;
-/// "none installed" is kept for [`ABSENT_RECHECK`] only, then looked for again. So a daemon started before the model files existed
-/// uses them once they are there, without a restart (2026-11-28: a daemon that cached "absent" for ever never embedded anything).
+/// One installed model per source, held for the life of the process. The answer is keyed by where the model comes from
+/// ([`ModelKey`]: the source and, for a file, its size and modification time), so a process that looks under two homes, or a
+/// model file replaced in place, never gets another model's answer (2026-12-23: a process-wide single slot served the first
+/// model loaded to every later home, which broke `bundle_cmd`'s two-home test in one-process `cargo test`). A loaded model, or a
+/// real error loading one that is installed, is kept for its key; "none installed" is kept for [`ABSENT_RECHECK`] only, then
+/// looked for again. So a daemon started before the model files existed uses them once they are there, without a restart
+/// (2026-11-28: a daemon that cached "absent" for ever never embedded anything).
 pub struct ModelCache<T: ?Sized> {
-    state: Mutex<Option<(Loaded<T>, Instant)>>,
+    state: Mutex<Vec<(ModelKey, Loaded<T>, Instant)>>,
 }
 
 /// What looking for a model found: the model, none installed, or why an installed one could not be used.
 pub type Loaded<T> = Result<Option<Arc<T>>, String>;
 
-impl<T: ?Sized> ModelCache<T> {
-    pub const fn new() -> ModelCache<T> {
-        ModelCache { state: Mutex::new(None) }
+/// Which model an answer belongs to: where it comes from and, for a file, the size and modification time it had when it was
+/// looked at. Two keys that differ never share an answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelKey {
+    source: ModelSource,
+    stamp: Option<(u64, Option<std::time::SystemTime>)>,
+}
+
+impl ModelKey {
+    /// The key of `source` as it is now on disk.
+    pub fn of(source: ModelSource) -> ModelKey {
+        let stamp = match &source {
+            ModelSource::File(p) => std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok())),
+            _ => None,
+        };
+        ModelKey { source, stamp }
     }
 
-    /// The cached answer, or `load`'s when there is none yet or "none installed" is older than [`ABSENT_RECHECK`] at `now`.
-    pub fn get(&self, now: Instant, load: impl FnOnce() -> Loaded<T>) -> Loaded<T> {
+    pub fn source(&self) -> &ModelSource {
+        &self.source
+    }
+}
+
+impl<T: ?Sized> ModelCache<T> {
+    pub const fn new() -> ModelCache<T> {
+        ModelCache { state: Mutex::new(Vec::new()) }
+    }
+
+    /// The answer cached for `key`, or `load`'s when there is none yet or "none installed" is older than [`ABSENT_RECHECK`] at
+    /// `now`. A new answer replaces any older one for the same source (a file replaced in place) and drops answers for files that
+    /// are gone, so the cache holds one entry per model the process can still reach.
+    pub fn get(&self, key: &ModelKey, now: Instant, load: impl FnOnce(&ModelSource) -> Loaded<T>) -> Loaded<T> {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        match &*st {
-            Some((Ok(None), at)) if now.saturating_duration_since(*at) >= ABSENT_RECHECK => {}
-            Some((answer, _)) => return answer.clone(),
+        match st.iter().find(|(k, _, _)| k == key) {
+            Some((_, Ok(None), at)) if now.saturating_duration_since(*at) >= ABSENT_RECHECK => {}
+            Some((_, answer, _)) => return answer.clone(),
             None => {}
         }
-        let answer = load();
-        *st = Some((answer.clone(), now));
+        let answer = load(&key.source);
+        st.retain(|(k, _, _)| k.source != key.source && !matches!(&k.source, ModelSource::File(p) if !p.is_file()));
+        st.push((key.clone(), answer.clone(), now));
         answer
     }
 }
@@ -123,14 +153,15 @@ impl<T: ?Sized> Default for ModelCache<T> {
     }
 }
 
-/// The installed model, loaded once per process ([`ModelCache`]: an absent one is looked for again after a minute). `Err` says why a
-/// model that is installed could not be used.
+/// The installed model, loaded once per process for each model ([`ModelCache`]: keyed by source, so two homes with different
+/// models each get their own; an absent one is looked for again after a minute). `Err` says why a model that is installed could
+/// not be used.
 pub fn open_default(home: Option<&Path>) -> Result<Option<Arc<dyn Embedder>>, String> {
     static LOADED: ModelCache<dyn Embedder> = ModelCache::new();
-    LOADED.get(Instant::now(), || match locate(home) {
+    LOADED.get(&ModelKey::of(locate(home)), Instant::now(), |source| match source {
         ModelSource::Disabled | ModelSource::Absent => Ok(None),
         #[cfg(feature = "local-embeddings")]
-        ModelSource::File(p) => local::open(&p).map(Some),
+        ModelSource::File(p) => local::open(p).map(Some),
         #[cfg(feature = "local-embeddings")]
         ModelSource::Embedded => local::open_bytes(EMBEDDED.unwrap_or_default()).map(Some),
         #[cfg(not(feature = "local-embeddings"))]
@@ -176,14 +207,14 @@ pub fn locate_reranker(home: Option<&Path>) -> ModelSource {
     ModelSource::Absent
 }
 
-/// The installed reranker, loaded once per process and, when absent, looked for again after a minute, as [`open_default`]. `Err`
+/// The installed reranker, loaded once per process for each model (keyed by source) and, when absent, looked for again after a minute, as [`open_default`]. `Err`
 /// says why one that is installed could not be used.
 pub fn open_default_reranker(home: Option<&Path>) -> Result<Option<Arc<dyn Reranker>>, String> {
     static LOADED: ModelCache<dyn Reranker> = ModelCache::new();
-    LOADED.get(Instant::now(), || match locate_reranker(home) {
+    LOADED.get(&ModelKey::of(locate_reranker(home)), Instant::now(), |source| match source {
         ModelSource::Disabled | ModelSource::Absent => Ok(None),
         #[cfg(feature = "local-embeddings")]
-        ModelSource::File(p) => local::open_reranker(&p).map(Some),
+        ModelSource::File(p) => local::open_reranker(p).map(Some),
         #[cfg(feature = "local-embeddings")]
         ModelSource::Embedded => local::open_reranker_bytes(EMBEDDED_RERANK.unwrap_or_default()).map(Some),
         #[cfg(not(feature = "local-embeddings"))]
@@ -335,27 +366,60 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let model = home.path().join(HOME_MODEL);
         let looks = std::cell::Cell::new(0);
-        let look = || {
+        let look = |_: &ModelSource| {
             looks.set(looks.get() + 1);
             Ok(model.is_file().then(|| Arc::new(testing::ConceptEmbedder::new(&[&["tide"]])) as Arc<dyn Embedder>))
         };
+        // The key is held fixed here, to test the recheck on its own; `open_default` derives it from `locate` on every call.
+        let key = ModelKey::of(ModelSource::Absent);
         let cache: ModelCache<dyn Embedder> = ModelCache::new();
         let start = Instant::now();
-        assert!(cache.get(start, look).unwrap().is_none(), "no model yet");
+        assert!(cache.get(&key, start, look).unwrap().is_none(), "no model yet");
         std::fs::create_dir_all(model.parent().unwrap()).unwrap();
         std::fs::write(&model, b"weights").unwrap();
-        assert!(cache.get(start + Duration::from_secs(30), look).unwrap().is_none(), "within the minute the answer stands");
+        assert!(cache.get(&key, start + Duration::from_secs(30), look).unwrap().is_none(), "within the minute the answer stands");
         assert_eq!(looks.get(), 1, "and nothing is looked at");
-        let found = cache.get(start + ABSENT_RECHECK, look).unwrap().expect("the model is found once the minute is over");
+        let found = cache.get(&key, start + ABSENT_RECHECK, look).unwrap().expect("the model is found once the minute is over");
         assert_eq!((found.model_id(), looks.get()), ("test-concepts-v1", 2));
         // Loaded, it is kept: no more looks, even when the file goes.
         std::fs::remove_file(&model).unwrap();
-        assert!(cache.get(start + ABSENT_RECHECK * 10, look).unwrap().is_some());
+        assert!(cache.get(&key, start + ABSENT_RECHECK * 10, look).unwrap().is_some());
         assert_eq!(looks.get(), 2);
         // A model that is installed but cannot be loaded is an error that stands: it is not loaded again every minute.
         let broken: ModelCache<dyn Embedder> = ModelCache::new();
-        assert_eq!(broken.get(start, || Err("bad package".into())).err().as_deref(), Some("bad package"));
-        assert_eq!(broken.get(start + ABSENT_RECHECK * 10, || Ok(None)).err().as_deref(), Some("bad package"));
+        assert_eq!(broken.get(&key, start, |_| Err("bad package".into())).err().as_deref(), Some("bad package"));
+        assert_eq!(broken.get(&key, start + ABSENT_RECHECK * 10, |_| Ok(None)).err().as_deref(), Some("bad package"));
+    }
+
+    /// Two homes with different models in one process each get their own model, never the one loaded first, and a model file
+    /// replaced in place is loaded again (the 2026-12-23 one-process `cargo test` failure of `bundle_cmd`'s two-home test).
+    #[test]
+    fn each_model_file_gets_its_own_answer_and_a_replaced_file_is_loaded_again() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let install = |home: &Path, bytes: &[u8]| {
+            std::fs::create_dir_all(home.join("models")).unwrap();
+            std::fs::write(home.join(HOME_MODEL), bytes).unwrap();
+        };
+        install(a.path(), b"model a");
+        install(b.path(), b"model b, a longer file");
+        let loads = std::cell::Cell::new(0);
+        let load = |s: &ModelSource| {
+            loads.set(loads.get() + 1);
+            Ok(matches!(s, ModelSource::File(_)).then(|| Arc::new(testing::ConceptEmbedder::new(&[&["tide"]])) as Arc<dyn Embedder>))
+        };
+        let cache: ModelCache<dyn Embedder> = ModelCache::new();
+        let now = Instant::now();
+        let key = |home: &Path| ModelKey::of(ModelSource::File(home.join(HOME_MODEL)));
+        let first = cache.get(&key(a.path()), now, load).unwrap().unwrap();
+        let second = cache.get(&key(b.path()), now, load).unwrap().unwrap();
+        assert!(!Arc::ptr_eq(&first, &second), "home b is not served home a's model");
+        assert!(Arc::ptr_eq(&first, &cache.get(&key(a.path()), now, load).unwrap().unwrap()), "home a's model is cached");
+        assert_eq!(loads.get(), 2, "one load per file");
+        // A file replaced in place (here a different size) is a different key: loaded again, the old answer dropped.
+        install(a.path(), b"model a, replaced by a new release");
+        let replaced = cache.get(&key(a.path()), now, load).unwrap().unwrap();
+        assert!(!Arc::ptr_eq(&first, &replaced) && loads.get() == 3);
+        assert_eq!(cache.state.lock().unwrap().len(), 2, "one entry per file the process can reach");
     }
 
     #[test]
