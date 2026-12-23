@@ -310,16 +310,31 @@ impl Store {
     /// write (`specs/001` §6H.6 item 2, AC-H24).
     pub fn transact_checked<T>(&self, access: Access, wait: Duration, now_ms: u64, guard: impl FnOnce(&Tx) -> Result<(), Error>, f: impl FnOnce(&mut Tx) -> Result<T, Error>) -> Result<T, Error> {
         let dir = self.key_fd.as_raw_fd();
-        let lock = open_file_at(dir, "lock", access == Access::Write, access == Access::Write, false, "the store's lock file")?;
+        // The guard sees a store that was never written before anything is created: a guard that refuses there (a stale call
+        // reaching a store recreated since it arrived) leaves no lock file behind (red-team read of #1409, round 1).
+        let mut guard = Some(guard);
+        let existing = open_file_at(dir, "lock", access == Access::Write, false, false, "the store's lock file")?;
+        let lock = match existing {
+            Some(l) => Some(l),
+            None => {
+                let tx = Tx::empty(self, now_ms);
+                (guard.take().expect("the guard runs once"))(&tx)?;
+                open_file_at(dir, "lock", access == Access::Write, access == Access::Write, false, "the store's lock file")?
+            }
+        };
         let Some(lock) = lock else {
             // Never written: nothing to read, and nothing to lock.
             let mut tx = Tx::empty(self, now_ms);
-            guard(&tx)?;
+            if let Some(g) = guard.take() {
+                g(&tx)?;
+            }
             return f(&mut tx);
         };
         delphi_core::lock::with_locked_file(&lock, wait, || -> Result<T, Error> {
             let mut tx = Tx::load(self, access, now_ms)?;
-            guard(&tx)?;
+            if let Some(g) = guard.take() {
+                g(&tx)?;
+            }
             if access == Access::Write {
                 tx.maintain()?;
             }

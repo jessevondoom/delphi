@@ -142,7 +142,12 @@ pub fn run(args: &[String], home: &Path, ws_dir: &Path, cwd: &Path, ctx: Ctx) ->
     if !ctx.terminal {
         return (2, "delphi messages: refused; it needs a terminal (stdin and stdout) and shows an operator what agents said\n".into());
     }
-    let config = std::fs::read_to_string(ws_dir.join("config.toml")).unwrap_or_default();
+    // A config that exists and cannot be read is not taken as the defaults (red-team read of #1409, round 1).
+    let config = match std::fs::read_to_string(ws_dir.join("config.toml")) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return (2, "delphi messages: the workspace's config.toml cannot be read, so whether messaging is on is not known\n".into()),
+    };
     let Ok(on) = Messaging::from_config(&config) else {
         return (2, "delphi messages: messages between sessions are off ([mcp] session_messages = false)\n".into());
     };

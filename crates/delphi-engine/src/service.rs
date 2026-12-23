@@ -3201,11 +3201,23 @@ impl EngineService {
         let Ok(m) = self.mission_at(None, None).await else { return 0 };
         let mut logged = 0;
         for b in batches {
-            let events: Vec<EventEnvelope> = b.events.into_iter().map(|(kind, payload)| EventEnvelope::new(&m.id, &kind, payload)).collect();
+            // Rows this daemon already logged whose cursor move failed are not logged twice (red-team read of #1409, round 1). A
+            // crash between the append and the cursor move can still log a row again: each event names its project key, store id
+            // and `seq`, so a reader can tell the copy.
+            let memo = format!("{}:{}", home.display(), b.key.as_str());
+            let done = crate::messenger_mirror::logged_up_to(&memo);
+            let events: Vec<EventEnvelope> = b
+                .events
+                .into_iter()
+                .filter(|(_, p)| p["seq"].as_u64().is_some_and(|s| s > done))
+                .map(|(kind, payload)| EventEnvelope::new(&m.id, &kind, payload))
+                .collect();
             let n = events.len();
-            if m.append_batch(events).await.is_err() {
+            // Logged in no host call's scope: a mirrored row carries no `writer` of whoever sent the notice.
+            if n > 0 && crate::host_writer::WRITER.scope(None, m.append_batch(events)).await.is_err() {
                 break;
             }
+            crate::messenger_mirror::note_logged(&memo, b.last);
             logged += n;
             let (w, h, key, last) = (ws_dir.clone(), home.clone(), b.key, b.last);
             let _ = tokio::task::spawn_blocking(move || crate::messenger_mirror::mark_logged(&w, &h, &key, last, now)).await;
@@ -8178,7 +8190,7 @@ impl Extension for ServiceExt {
             // `tool` and `cwd`. It is taken out of the parameters (no handler sees it as an argument), checked for shape, and every
             // event the call persists carries it. Only the host scope sets one; any other caller's is dropped.
             let mut params = params;
-            let writer = crate::host_writer::take(&mut params, method.starts_with("host.") && ctx.scope == Scope::Host);
+            let writer = crate::host_writer::take(&mut params, method.starts_with("host.") && method != "host.messages_appended" && ctx.scope == Scope::Host);
             crate::host_writer::WRITER
                 .scope(writer, async move {
             // Spec 098 §5, §12 item 1: nothing a host sends may be labelled a Council record. Every `host.*` payload is checked for the

@@ -88,6 +88,22 @@ pub fn mark_logged(ws_dir: &Path, home: &Path, key: &ProjectKey, seq: u64, now_m
     store.transact(Access::Write, Duration::from_secs(2), now_ms, |tx| tx.set_cursor(seq)).is_ok()
 }
 
+/// The last `seq` of each store this daemon process logged, kept in memory so a failed cursor move does not log rows twice.
+static LOGGED: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> = std::sync::Mutex::new(None);
+
+/// The last `seq` of the store of `key` this process logged (0 when none).
+pub fn logged_up_to(key: &str) -> u64 {
+    LOGGED.lock().map(|m| m.as_ref().and_then(|m| m.get(key).copied()).unwrap_or(0)).unwrap_or(0)
+}
+
+/// Note that the rows of `key` up to `seq` are logged (only ever forward).
+pub fn note_logged(key: &str, seq: u64) {
+    if let Ok(mut m) = LOGGED.lock() {
+        let e = m.get_or_insert_with(Default::default).entry(key.to_string()).or_insert(0);
+        *e = (*e).max(seq);
+    }
+}
+
 /// One mirror pass at a time per daemon process: a notice that arrives during a pass waits, then finds what is left.
 pub static GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 

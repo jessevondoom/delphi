@@ -90,10 +90,23 @@ fn inbox_pre_tool(args: &[String], host: &str, input: &host_hooks::Input, out: &
     let marks = Marks { agent_id: input.agent_id.is_some(), parent_agent_id: input.parent_agent_id.is_some(), conversation: input.session_id.as_deref(), root_conversation: input.root_session_id.as_deref(), copilot };
     let early = mh::early(host, &marks);
     let deny = inbox_deny(host, copilot);
-    if early != Early::Pass {
+    let cwd = || if host == "agy" { input.cwd.clone() } else { input.cwd.clone().or_else(|| std::env::current_dir().ok()) };
+    // A call the host marks as a subagent's is refused before anything is read, and the refusal is final: no switch, workspace,
+    // store or panic can take it back (red-team read of #1409, round 1). With the switches off the tool refuses anyway.
+    if early == Early::Deny {
+        out(Out::Final(Some(deny.clone())));
+        let cwd = cwd();
+        if let Some(ws) = cwd.as_deref().and_then(|c| workspace_for(args, c)) {
+            if mh::switches_on(&ws) != Some(false) {
+                mh::record_refusal(&ws, cwd.as_deref().unwrap_or(Path::new("/")), host);
+            }
+        }
+        return Some(Some(deny));
+    }
+    if early == Early::Compare {
         out(Out::Provisional(deny.clone()));
     }
-    let cwd = if host == "agy" { input.cwd.clone() } else { input.cwd.clone().or_else(|| std::env::current_dir().ok()) };
+    let cwd = cwd();
     let ws = cwd.as_deref().and_then(|c| workspace_for(args, c));
     if ws.as_deref().and_then(mh::switches_on) == Some(false) {
         out(Out::Final(None));
@@ -254,10 +267,11 @@ pub fn run_hook(args: &[String], event: Option<&str>) -> i32 {
         let early = tx.clone();
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook_output_with(&args, &event, &host, std::io::stdin().lock(), &|o| {
             let _ = early.send(o);
-        })))
-        .ok()
-        .flatten();
-        let _ = tx.send(Out::Final(out));
+        })));
+        // A panic sends no answer: the main thread then prints a provisional refusal if one was handed out, and nothing otherwise.
+        if let Ok(out) = out {
+            let _ = tx.send(Out::Final(out));
+        }
     });
     let print = |text: &str| {
         let mut so = std::io::stdout().lock();
@@ -471,9 +485,10 @@ mod tests {
             let rows = store.transact(session_messages::store::Access::Read, std::time::Duration::from_secs(1), 0, |tx| Ok(tx.rows().to_vec())).unwrap();
             assert!(rows.iter().all(|r| matches!(r.body, session_messages::store::Body::Subagent { .. })));
         }
-        // With the session hooks off the call is left to the host: the tools refuse anyway.
+        // With the session hooks off a marked call is still refused (the refusal comes before any read), and a parent's passes.
         std::fs::write(ws.dir.join("config.toml"), "[mcp]\nsession_hooks = false\n").unwrap();
-        assert_eq!(hook_output(&args, "pre-tool", "claude-code", claude_sub.as_bytes()), None);
+        assert!(hook_output(&args, "pre-tool", "claude-code", claude_sub.as_bytes()).is_some());
+        assert_eq!(hook_output(&args, "pre-tool", "claude-code", claude_parent.as_bytes()), None);
     }
 
     /// AC-H18, failing closed (review of #1409, P0): the refusal goes out before any workspace is resolved or lock taken. With no
@@ -485,10 +500,10 @@ mod tests {
         let cwd = project.path().canonicalize().unwrap();
         let home = t.path().to_str().unwrap();
         let sub = fixture("claude-code/fixtures-2026-12-21/PreToolUse-mcp-subagent-denied.json", Some("mcp__plugin_delphi_delphi__inbox"), &cwd);
-        // The first thing handed out is the provisional refusal, before anything else is read.
+        // The first thing handed out is the final refusal, before anything else is read.
         let seen = std::cell::RefCell::new(Vec::new());
         let out = hook_output_with(&a(&["--home", home]), "pre-tool", "claude-code", sub.as_bytes(), &|o| seen.borrow_mut().push(o));
-        assert!(matches!(seen.borrow().first(), Some(Out::Provisional(_))), "{:?}", seen.borrow());
+        assert!(matches!(seen.borrow().first(), Some(Out::Final(Some(_)))), "{:?}", seen.borrow());
         assert!(out.is_some(), "no workspace: the switches cannot be read, so the refusal stands");
         // The store lock held by another transaction for the whole run: still refused, and quickly.
         let ws = delphi_engine::workspace::make_test_workspace(t.path());
