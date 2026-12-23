@@ -55,6 +55,41 @@ pub const TOOL_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// The stamp of every message row: Delphi cannot see what entered a host session's context (§6H.6 item 1).
 pub const SOURCE_TYPE: &str = "external_untrusted";
 
+/// The machine-wide binding lock (§6H.10 item 1, "exactly one binding"; red-team read of #1409, round 2): one file under the Delphi
+/// home, `messages/bind.lock`, not per workspace and not per project. **Who takes it:** presence registration, and each messenger
+/// tool for the whole of its check-then-write: the recheck of every other project and the write under its own store's lock. So no
+/// registration under a second project can land between a tool's cross-project check and its write. **Order:** this lock first,
+/// then store locks; nothing takes it while holding a store lock, so the two cannot deadlock. **Hold:** short (one transaction),
+/// with a bounded `wait`; still held at the end, the caller gets [`Error::Busy`] and writes nothing. The tools refuse; a
+/// registration is skipped (the next hook registers).
+pub const BIND_LOCK: &str = "bind.lock";
+
+/// Run `f` holding [`BIND_LOCK`] of `home`, trying for `wait`. The `messages/` folder must already exist (a store was opened in
+/// it); the lock file is made with mode 0600 and opened without following a link.
+pub fn with_bind_lock<T>(home: &std::path::Path, wait: std::time::Duration, f: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let path = home.join("messages").join(BIND_LOCK);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&path)
+        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { Error::NoStore(format!("{}: {e}", path.display())) } else { Error::Refused(format!("{}: {e}", path.display())) })?;
+    let meta = file.metadata().map_err(|e| Error::Io(e.to_string()))?;
+    // SAFETY: getuid has no preconditions.
+    if !meta.is_file() || meta.uid() != unsafe { libc::getuid() } {
+        return Err(Error::Refused(format!("{}: not a file of this user", path.display())));
+    }
+    match delphi_core::lock::with_locked_file(&file, wait, f) {
+        Ok(r) => r,
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Err(Error::Busy),
+        Err(e) => Err(Error::Io(e.to_string())),
+    }
+}
+
 /// Why an operation did not run or did not finish.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {

@@ -7,7 +7,7 @@
 use super::binding::{self, HostProc};
 use super::presence::{Source, Start};
 use super::store::{Access, Body, Store};
-use super::{Messaging, ProjectKey, Roots, HOOK_WAIT};
+use super::{Error, Messaging, ProjectKey, Roots, HOOK_WAIT};
 use std::path::Path;
 
 fn now_ms() -> u64 {
@@ -34,12 +34,21 @@ pub fn register(ws: &Path, cwd: &Path, host: &str, session: &str, source: Option
     let workspace = crate::approval::workspace_id(ws);
     let now = now_ms();
     let src = if prompt { Source::Prompt } else { Source::from_hook(source) };
-    let _ = store.transact(Access::Write, HOOK_WAIT, now, |tx| {
-        let s = Start { host, session, proc, workspace: &workspace, source: src, subagent: false, now_ms: now };
-        tx.presence_mut()?.register(&s, &binding::process_running);
-        tx.presence_mut()?.expire(now, &binding::process_running);
-        Ok(())
-    });
+    let _ = register_in(&store, &home, host, session, proc, &workspace, src, now, &binding::process_running);
+}
+
+/// [`register`]'s write, under the machine-wide binding lock ([`super::with_bind_lock`]) and then the store's lock, each with the
+/// hook's wait: a lock held past it writes nothing (`Error::Busy`).
+#[allow(clippy::too_many_arguments)]
+pub fn register_in(store: &Store, home: &Path, host: &str, session: &str, proc: HostProc, workspace: &str, src: Source, now: u64, running: &dyn Fn(i32, u64) -> bool) -> Result<(), Error> {
+    super::with_bind_lock(home, HOOK_WAIT, || {
+        store.transact(Access::Write, HOOK_WAIT, now, |tx| {
+            let s = Start { host, session, proc, workspace, source: src, subagent: false, now_ms: now };
+            tx.presence_mut()?.register(&s, running);
+            tx.presence_mut()?.expire(now, running);
+            Ok(())
+        })
+    })
 }
 
 /// End this session's row (`session-end`), only from the host process that owns it (review of #1409): the ending hook's own host
