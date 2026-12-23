@@ -580,49 +580,49 @@
     },
     {
       "level": 3,
-      "line": 2288,
+      "line": 2290,
       "number": "21.1",
       "title": "What goes wrong"
     },
     {
       "level": 3,
-      "line": 2294,
+      "line": 2297,
       "number": "21.2",
       "title": "Design"
     },
     {
       "level": 3,
-      "line": 2314,
+      "line": 2327,
       "number": "21.3",
       "title": "Where work from the app is filed"
     },
     {
       "level": 3,
-      "line": 2321,
+      "line": 2335,
       "number": "21.4",
       "title": "Security"
     },
     {
       "level": 3,
-      "line": 2325,
+      "line": 2339,
       "number": "21.5",
       "title": "Acceptance criteria and slices"
     },
     {
       "level": 3,
-      "line": 2346,
+      "line": 2360,
       "number": "21.6",
       "title": "Options considered (`specs/124` §7)"
     },
     {
       "level": 3,
-      "line": 2354,
+      "line": 2368,
       "number": "21.7",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 2359,
+      "line": 2374,
       "number": "21.8",
       "title": "Review"
     }
@@ -630,7 +630,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "df4bf1e1b94f7d61410e046054f3c12817e5d02a01ff4c18ccbe1c7c9ff5f533"
+    "sha256": "164914a21133dd73ec155b23821492917e978cde216d8509587898ce6e88fc41"
   },
   "source_status_at_hash": {
     "line": {
@@ -643,7 +643,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "df4bf1e1b94f7d61410e046054f3c12817e5d02a01ff4c18ccbe1c7c9ff5f533",
+    "sha256": "164914a21133dd73ec155b23821492917e978cde216d8509587898ce6e88fc41",
     "word": "approved"
   },
   "spec": {
