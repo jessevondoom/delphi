@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs" ; amendment 138b-A10 (§21): operator 2026-12-23, at f8078f6cf, PR #1437, "Approve both, merge 1430, 1429, 1432, 1427, 1436 and 1437"
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -2279,108 +2279,85 @@ The fault cases below run through the recording shim (`durable::Fs`), as AC-45's
 - **`kept` audits as `failed`** (20.17.4 item 3).
 - **Reloads other than the follower** wait `LOCK_WAIT`, and may answer "not reloaded: an app change is settling" (20.17.5 item 2), the console's reload method included.
 
-## 21. Amendment 138b-A10 (operator, 2026-12-23): the app always works in one project
+## 21. Amendment 138b-A10 (draft, 2026-12-23): work in the app belongs to the project that was picked
 
-**Status: approved** by the operator on 2026-12-23: "Approve both, merge 1430, 1429, 1432, 1427, 1436 and 1437". Its cross-family red-team read is recorded in §21.8. Release: 0.7.8.
+**Status: draft, awaiting the operator.** The approval of 2026-12-23 (PR #1437, at `f8078f6cf`) covered an earlier text, in which Chat asked for the project and Settings changed it. The operator then rejected that part, verbatim: "the switcher should let you switch between projects — and if those projects are under multiple workspaces who cares? the user should see a list of projects, pick one, and that's the context. no chat shenanigans needed". Release: 0.7.8.
 
-**Amends:** §2.2 P3 (the app's mission, handoffs, reopening); `specs/120` §5 (two new methods, named with their grants, and one new field on two others). It applies to the app only. The console, `delphi chat` and coding-tool sessions keep the rules of `specs/058` §3.2 as they are. It leaves `specs/151` §14.6 as approved: the switcher keeps one line for each workspace.
+**Amends:** §2.2 P3 (the app's mission, handoffs, reopening) and `specs/120` §5 (one new method under `control`, and new fields on existing ones). It covers what the daemon and missions do. What the list draws, and how a pick starts Delphi, is in `specs/151` §14.6. The console, `delphi chat` and coding-tool sessions keep `specs/058` §3.2 as it is.
 
 ### 21.1 What goes wrong
 
 - The app opens its mission without a folder (`app_requests.rs:1064`), so the mission has no project.
-- With several projects in the workspace, a build stops and tells the operator to "mention one with an @project/<name>/… pointer" (`engine.rs:3641-3648`).
-- That pointer is the first one in the task, so one meant only for reading decides where the build runs.
-- History lists no handoffs, because it lists only those with the mission's own project (`app_work.rs:126-133`).
-- Found by reading the code and events. A10-S2 reproduces it first with a failing test.
+- With several projects in the workspace, a build stops and asks for an `@project/<name>/…` pointer (`engine.rs:3641-3648`). The first pointer in the task then decides where the build runs, also when it was meant only for reading.
+- Handoffs left by a coding tool in a project are not listed (`app_work.rs:126-133`).
 
 ### 21.2 Design
 
-1. **One project for the app.** In each workspace the app works in the project chosen for it:
-   - no registered project: as today, a mission with no project and no stamp;
-   - one, and no choice was ever made: that project, recorded as the choice, with no question;
-   - several, and no choice was ever made: the app asks.
-2. **The question.** Chat shows `Which project are you working in?` and the names, in place of the composer. Nothing is chosen in advance. Reading, History, cards and Stop work without an answer; starting work waits for it. Settings has one row, `Project`, to change it. The switcher does not change.
-3. **Never a silent switch.** If the chosen project is removed, held or missing, the app says so, starts no work, and shows the question. That holds also when only one project is left.
-4. **Who holds the choice.** The daemon, in the workspace's `local/app-project.json`: the project's id and nothing else, written whole or not at all. If the file cannot be read, the app asks.
-   - `app.project_get` (`read`): for each project its id, its name (cleaned, at most 80 characters) and one word: `usable`, `held`, `missing` or `needs_restart`; and the current choice. No path.
-   - `app.project_set {project_id, payload_blake3}` (`control`, no seat): only a `usable` project, bound to the hash of the list and the choice the app drew. It registers nothing.
-   - The list is read from the registry at each call. A project joined after the daemon started is `needs_restart`, because builds read their project list at start (`boot.rs:31-47`). The app says to restart Delphi.
-5. **Missions.** A new app mission is made through `mission_at` with the project's root, which already writes the stamp. The daemon also marks it as the app's, with an empty file `app` beside `scope`. After a restart or a change of project, the app opens the newest usable mission that has both the project's stamp and the mark, or makes one. A stamp is never added to or changed on an existing mission.
-6. **Work stays where it was drawn.** A turn already names its mission and is refused when it is stale (`app_turns.rs:151-226`), so it cannot land in another project. `app.council_start` and `app.research_ask` name none today. Both gain `mission` and are refused when it is not the app's mission now: `The project changed since this was drawn. Nothing was started.`
-7. **The build follows the mission.** For a mission with the app's mark, `project_for` returns the stamped project. A pointer to another project is only read. A held or missing root is refused, never replaced. A mission without the mark keeps today's order. When the app sends a turn in a project's mission made elsewhere, that mission gets the mark.
-8. **After a change of project,** running tasks go on in the project they started in. Approval cards and Stop all already cover the whole workspace, and stay so. The Work view adds one line, `2 tasks are running in <project>`, that opens their mission. Raised decisions stay with their mission, which History opens.
-9. **History** shows each mission's project, or `No project` (`app.missions_list` gains `project_id`). Opening a mission of another usable project changes the app to that project, and says so.
-10. **Missions that have no project today** are not stamped, moved or rewritten. Once a project is chosen, they open for reading and export, and new turns, Councils, research and handoff resumes in them are refused. `Continue in <project>` starts a new mission; the old conversation is not carried over. A task still waiting there keeps its cards and controls until it ends.
-11. **No fixed message asks for a pointer.** With no usable project, work from the app leads to the question. The console and chat say: `This work needs a project. Open Delphi in the project's folder, or name the project in the task.`
+1. **The pick is the context.** The app holds the picked project and its mission, and puts that mission in every read and act that concerns one. The daemon keeps no choice of its own. So a second window or a daemon restart cannot move work to another project: each act runs in the mission it names, or is refused.
+   - `app.council_start`, `app.research_ask`, `app.session_new` and `app.handoff_resume` name no mission today. They gain `mission`. A turn already names one, and is refused when it is stale (`app_turns.rs:151-226`).
+   - After a reconnect the app opens the picked project again before it draws or sends anything.
+2. **`app.project_open {project_id}`** (`control`, no seat) opens a registered project and answers with its mission.
+   - It accepts only a project that passes `scope::admit`: registered, not held, its folder there. Otherwise it changes nothing and says why.
+   - It opens the newest usable mission that has both the project's stamp and the app's mark, or makes one through `mission_at` with the project's root, which writes the stamp. The mark is an empty file `app` beside `scope`. Two calls at once make one mission. A stamp is never added to or changed on an existing mission.
+   - `project_id` may be left out only in a workspace with no registered project. The app then works in the daemon's open mission, as today.
+   - A key without `control` sees the project's newest such mission, if there is one, and starts nothing.
+3. **No restart after a join.** `app.project_open` reads the workspace's project list again. Today it is read once, at start (`boot.rs:856`). The list is not a ratified setting and a restart would load the same one, so this gives no new authority. Tasks already running keep the list they started with.
+4. **The build follows the mission.** For a mission with the app's mark, `project_for` returns the stamped project, with its folder from the registry at that moment. A pointer to another project is only read. A held or missing folder is refused, never replaced. A mission without the mark keeps today's order. When the app sends a turn in a project's mission made elsewhere, that mission gets the mark.
+5. **After another pick,** running tasks go on in the project they started in.
+   - `observe.state` gains the number waiting for each project, from each item's mission, so the list can show it. Items of a mission with no project count on that workspace's first line.
+   - Decisions still shows every waiting card of the workspace, so none is hidden. A card names its mission's project where it names the workspace today.
+   - Stop all stops the tasks of the picked project and those with no project. `app.task_cancel` with `all` gains `project_id`.
+6. **History and Handoffs** show the picked project's. History also lists, after them, the missions with no project (`app.missions_list` gains `project_id`). Missions of other projects are reached by picking those projects.
+7. **Missions with no project,** in a workspace that has projects, open for reading and export. They are not stamped, moved or rewritten, and new work in them is refused. In place of the composer is one sentence: `This conversation belongs to no project, so it is read only. Pick a project to go on.` Without it, a dead composer would mislead. A task still waiting there keeps its cards.
+8. **No fixed message asks for a pointer.** The console and chat say: `This work needs a project. Open Delphi in the project's folder, or name the project in the task.`
 
 ### 21.3 Where work from the app is filed
 
-| What | Before (no project) | After |
-| :-- | :-- | :-- |
-| Research, asked by the operator or an agent | `<workspace>/research/topics/` | the same, until Delphi's code keeps raw topics out of git; then `<project>/research/topics/` (A10-S4) |
-| Staged notes | refused, `no project scope is active` (`route_staged`) | the project's private layer, `local/projects/<id>/` |
-| Memory read | home only | home and the project's layer |
-| Findings | the mission's folder, readable from every project | the mission's folder, readable from that project only |
-| Handoffs listed | none from a project | those of that project |
-
-Nothing filed before is moved. It stays readable as home material. With no registered project, nothing in this table changes.
+- Staged notes go to the project's private layer, `local/projects/<id>/`. Memory is read from home and from that layer.
+- Findings stay in the mission's folder, and are readable from that project only.
+- Research stays in `<workspace>/research/topics/` until Delphi's code keeps raw topics out of git. Then it goes to `<project>/research/topics/` (A10-S5).
+- Nothing filed before is moved. It stays readable as home material.
 
 ### 21.4 Security
 
-- The choice grants nothing. It selects among projects the operator already registered.
-- A project's files are `external_untrusted`, as today.
-- `read` now shows project names. They are drawn inert.
-- Research started in the app does not reach a shared repository through this amendment before code keeps raw topics out of git. The collaboration spec drafted beside this one adds that code.
+A pick grants nothing: it selects among projects the operator already registered. One set of permissions covers them all (`specs/151` §14.7). A project's files stay `external_untrusted`.
 
 ### 21.5 Acceptance criteria and slices
 
-- **AC-A10-1:** one project and no earlier choice: a new app mission is stamped with it, and nothing is asked. No project: no stamp, and findings made then can still be read after a first project is added.
-- **AC-A10-2:** several projects: the app asks once, keeps the answer over a daemon restart, and starts no work before it. With the chosen one removed and one left, it asks again.
-- **AC-A10-3:** with two projects, a build from the app uses the chosen one, also when the task's first pointer names the other. A console build with a pointer behaves as before.
-- **AC-A10-4:** a handoff left in the chosen project is listed and resumes there. Another project's is neither listed nor resumed.
-- **AC-A10-5:** a held, missing or `needs_restart` project is shown and refused. An unknown id, a stale hash and a key without `control` are refused.
-- **AC-A10-6:** an old mission with no running task is byte-for-byte unchanged after a project is chosen, opens for reading, and refuses a new turn.
-- **AC-A10-7:** a turn, a Council or a research request drawn before a change of project never starts in the new one. After the change, a waiting card can still be answered and Stop all stops the earlier task.
-- **AC-A10-8:** no fixed message, prompt or placeholder written by Delphi contains `@project/`. Work is filed where §21.3 says. The switcher's own tests pass unchanged.
+- **AC-A10-1:** with two projects in one workspace, a build from the app uses the picked one, also when the task's first pointer names the other. A console build with a pointer behaves as before.
+- **AC-A10-2:** a turn, a Council, a research request, a new session or a handoff resume drawn before another pick never starts in the new project. The same holds with two windows on two projects, and over a daemon restart.
+- **AC-A10-3:** a project registered while the daemon runs opens, and a build in it runs, with no restart.
+- **AC-A10-4:** an unknown, removed, held or missing project is refused and nothing is created; so is a key without `control`. Two calls at once make one mission.
+- **AC-A10-5:** a handoff left in the picked project is listed and resumes there. Another project's is neither listed nor resumed.
+- **AC-A10-6:** with a card waiting in each of two projects, each project counts one, and each card names its project and can be answered. Stop all leaves the other project's task running.
+- **AC-A10-7:** an old mission with no project is byte-for-byte unchanged, opens for reading and refuses a new turn. In a workspace with no project the app works as today.
+- **AC-A10-8:** no fixed message, prompt or placeholder written by Delphi contains `@project/`. Work is filed where §21.3 says.
 
 | Slice | What | Files | Depends on |
 | :-- | :-- | :-- | :-- |
-| A10-S1 | Councils and research name their mission (item 6), in the daemon and the app together | `crates/delphi-engine/src/app_requests.rs`, `app/src/` | none |
-| A10-S2 | the failing test, the choice file, the two methods, stamp and mark, `project_for`. One project works at once. With several and no choice, the app still behaves as today | `app_work.rs`, `app_requests.rs`, `app_turns.rs`, `service.rs`, `engine.rs`, `crates/delphi-core/src/app_keys.rs` | A10-S1 |
-| A10-S3 | the question, the Settings row, History, the Work line, the messages, and only now the refusals of items 2, 3 and 10 | `app/src/screens/Work.tsx`, `Settings.tsx`, the History screen, `app/test/`, `service.rs` | A10-S2 |
-| A10-S4 | research filed in the project | `app_requests.rs`, `service.rs` | A10-S2, and code on `main` that keeps raw topics out of git |
+| A10-S1 | the four acts name their mission, and the app puts its mission in every read and act, in one place | `app_requests.rs`, `app_work.rs`, `app/src-tauri/src/bridge.rs`, `ask.rs`, `work.rs` | none |
+| A10-S2 | a failing test of §21.1 first; then `app.project_open`, the mark, the list read again, `project_for`, `project_id` in the missions list | `app_work.rs`, `app_requests.rs`, `app_turns.rs`, `engine.rs`, `boot.rs`, `crates/delphi-core/src/app_keys.rs`, `crates/delphi/tests/app_grants.toml` (a gate file: the operator merges at a terminal) | A10-S1 |
+| A10-S3 | the number waiting for each project, the project on a card, Stop all | `observe.rs`, `app_requests.rs`, the card view | A10-S2 |
+| A10-S4 | History, the read-only sentence and its refusal, the messages of item 8 | `app_turns.rs`, `app_requests.rs`, `engine.rs`, the History and Chat screens | `specs/151` S13 |
+| A10-S5 | research filed in the project | `app_requests.rs`, `service.rs` | A10-S2, and code on `main` that keeps raw topics out of git |
 
-Until A10-S4, research that an agent asks for in an app mission is kept in the workspace too, although the mission has a project. A10-S1 to A10-S3 are what the release needs.
-
-The question, the Settings row, the History label and the Work line are not in the prototype. A10-S3 adds them to the conformance ledger, and approval of this amendment is the operator's acceptance of them (`specs/151` §14.2 rule 1).
+The list itself is `specs/151` S13, which needs A10-S1 to A10-S3. Those four are what January 4 needs. A10-S4 comes next if there is time; until it lands, a conversation with no project works as it does today. A10-S5 is later.
 
 ### 21.6 Options considered (`specs/124` §7)
 
-1. **Conventional: list every project in the switcher.** **Test:** two projects of one workspace are two lines. **Why not chosen:** it changes the approved "one line for each workspace", its order, dots and shortcuts.
-2. **Removes the constraint "a workspace holds several projects": one workspace for each project.** **Test:** no workspace has two. **Why not chosen:** it moves existing homes' memory and research, and each new workspace needs its own model access. That needs its own spec.
-3. **By a named method, sticky selection (ask once, remember, show it, let it be changed).** **Test:** AC-A10-2. **Chosen:** people with one project see nothing new.
+1. **Conventional: list the projects and pick one.** **Test:** two projects of one workspace are two lines, and AC-A10-1. **Chosen** by the operator.
+2. **Removes the constraint "a workspace holds several projects": one workspace for each project.** **Test:** no workspace has two. **Why not chosen:** it moves existing memory and research, and each new workspace needs its own model access.
+3. **By a named method, sticky selection: ask once in Chat and remember.** **Test:** the question is not asked twice. **Why not chosen:** the operator rejected it.
 
-**Simpler Alternative Considered:** use the most recently used project without asking. Rejected: a build could start in the wrong repository.
+**Simpler Alternative Considered:** list the projects and leave the missions as they are. Rejected: builds would still stop and ask for a pointer.
 
-### 21.7 Decision for the operator (answered 2026-12-23: as recommended)
+### 21.7 Decisions for the operator
 
-- **OD-A10-1: may an old mission with no project go on in the app once a project is chosen?** Recommendation: no, as in §21.2 item 10. It stays readable, and `Continue in <project>` starts fresh. The other way is to put old missions into the chosen project. That keeps the conversation, but moves records from home scope into one project by a guess.
+- **OD-A10-1 (asked again, because `Continue in <project>` is gone): do conversations with no project become read-only in a workspace that has projects?** Recommendation: yes, as in item 7. Every conversation held in the app before this amendment is one of them. The other way is to put them into a project by a guess.
+- **OD-A10-2: is a workspace with no project one line in the list, under its own name?** Recommendation: yes. Otherwise a new install has an empty list, and work in such a workspace cannot be reached from the app. When its first project is registered, the project's line takes its place, and the earlier conversations are in that project's History.
 
 ### 21.8 Review
 
-**Cross-family red-team read, 2026-12-23** (task t_0008), of the text at commit `4ffd5f5cd`. Verdict: changes. The reader had no access to the repository. The author checked each P0 and P1 finding against the code. **The text as revised after that read has not been read again.**
+One cross-family red-team read (task t_0008, 2026-12-23, commit `4ffd5f5cd`, verdict: changes) covered an earlier text. **This text has not been read by an outside reader, and needs that read before approval.** Kept from that read: no `default` stamp, no silent move to the one project left, a pointer never redirects a build from the app, and Councils and research name their mission.
 
-**Changed:**
-- The `default` stamp is gone. It would have hidden earlier findings once a first project was added.
-- The app never moves to the one project left, and a pointer no longer redirects a build from the app.
-- The rule covers the app only.
-- Councils and research name their mission.
-- Work of another project stays in view after a change.
-- Research stays in the workspace until code keeps it out of git.
-- What "S1 confirms" left open is settled from the code (§21.3).
-- The refusals ship with the screen that answers them, so no slice blocks the app.
-
-**Answered without a change:**
-- *A real project could have the id `default`.* The registry rejects it.
-- *A turn from an old window could run in another project.* A turn names its mission, and a stale one is refused.
-- *Approval cards and Stop are lost after a change.* Both cover the whole workspace today. Only task rows and raised decisions follow the mission, which items 8 and 9 handle.
+**Not verified:** whether every part of the daemon that holds the project list takes the new one (A10-S2 confirms), and whether every event names its mission, so that the window can leave out those of another project (A10-S1 confirms).
