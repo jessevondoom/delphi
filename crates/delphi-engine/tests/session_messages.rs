@@ -171,11 +171,12 @@ fn provenance_survives_expiry_and_tombstone_and_unknown_cases() {
     // A tombstone after the first read: the count is partial and says so.
     store.transact(Access::Write, W, T0 + 5, |tx| tx.tombstone(Target::Taint { host: "claude-code".into(), session: "b".into() })).unwrap();
     assert!(matches!(provenance(&on(), home.path(), Some(&writer(2, None)), W, T0 + 6), Provenance::Unknown(_)));
-    // A read after the tombstone is counted; the removed ones are not.
+    // A read after the tombstone is counted; the two removed reads (one message each) are counted as removed.
     store.transact(Access::Write, W, T0 + 7, |tx| tx.send(&r[0], &[&r[1]], "s", "t", None)).unwrap();
     store.transact(Access::Write, W, T0 + 8, |tx| tx.inbox(&r[1], true)).unwrap();
     let p = provenance(&on(), home.path(), Some(&writer(3, None)), W, T0 + 9);
-    assert!(matches!(p, Provenance::After { count: 1, removed: true, .. }), "{p:?}");
+    assert!(matches!(p, Provenance::After { count: 1, removed: 2, .. }), "{p:?}");
+    assert_eq!(p.to_string(), "after 1 messages (2 removed by the operator); from role unknown @ claude-code:a");
     // Expiry of every sent and read row changes nothing.
     store.transact(Access::Write, W, T0 + 10, |tx| tx.set_cursor(1000)).unwrap();
     store.transact(Access::Write, W, T0 + 40 * DAY, |_| Ok(())).unwrap();

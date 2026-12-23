@@ -24,6 +24,12 @@ pub struct HostLink {
     workspace: String,
 }
 
+impl Clone for HostLink {
+    fn clone(&self) -> HostLink {
+        HostLink { sock: self.sock.clone(), session: self.session.clone(), tool: std::sync::Mutex::new(self.tool.lock().map(|t| t.clone()).unwrap_or_default()), cwd: self.cwd.clone(), workspace: self.workspace.clone() }
+    }
+}
+
 /// 16 lowercase hex characters, unpredictable per process (`RandomState` is seeded by the OS).
 fn new_session() -> String {
     let mut h = RandomState::new().build_hasher();
@@ -87,12 +93,19 @@ impl HostLink {
     /// At most [`ATTEMPTS`] attempts in all, [`RETRY_PAUSES`] apart, and only after [`Failure::Unreachable`], that is before any byte
     /// of the method's request was written (`specs/154` §5.2): those stages start no job. Once the write has begun nothing is retried.
     pub fn call_within(&self, method: &str, args: &Value, wait: Duration) -> Result<Value, String> {
+        self.call_with_writer(method, args, wait, None)
+    }
+
+    /// [`HostLink::call_within`] carrying the `writer` bound when the tool call arrived (`specs/001` §6H.6 item 1): set by this
+    /// process from the message store's binding, beside `session`, `tool` and `cwd`, never from the model's arguments, which lose any
+    /// `writer` they hold.
+    pub fn call_with_writer(&self, method: &str, args: &Value, wait: Duration, writer: Option<&Value>) -> Result<Value, String> {
         let mut tries = 1;
-        let mut result = self.attempt(method, args, wait);
+        let mut result = self.attempt(method, args, wait, writer);
         while matches!(result, Err(CallError::Failed(Failure::Unreachable, ..))) && tries < ATTEMPTS {
             std::thread::sleep(RETRY_PAUSES[tries - 1]);
             tries += 1;
-            result = self.attempt(method, args, wait);
+            result = self.attempt(method, args, wait, writer);
         }
         result.map_err(|e| match e {
             CallError::Answered(message) => message,
@@ -106,7 +119,7 @@ impl HostLink {
     }
 
     /// One connection, one request: connect, `auth.issue`, `hello`, then the method's write and its reply's read.
-    fn attempt(&self, method: &str, args: &Value, wait: Duration) -> Result<Value, CallError> {
+    fn attempt(&self, method: &str, args: &Value, wait: Duration, writer: Option<&Value>) -> Result<Value, CallError> {
         let mut c = Client::connect(&self.sock).map_err(|e| {
             let f = if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) { Failure::NotRunning } else { Failure::Unreachable };
             CallError::Failed(f, "connect", e.to_string())
@@ -122,6 +135,11 @@ impl HostLink {
         p.insert("cwd".into(), json!(self.cwd.to_string_lossy()));
         // `specs/062` §3.3.2: no call carries a roots binding until the daemon can check one (Rule 2a); the model cannot supply one.
         p.remove("binding");
+        // `specs/001` §6H.6 item 1: the `writer` is this process's, from the binding at arrival; the model cannot supply one.
+        p.remove("writer");
+        if let Some(w) = writer {
+            p.insert("writer".into(), w.clone());
+        }
         let id = c.send_request(method, Value::Object(p)).map_err(|e| CallError::Failed(Failure::NoAnswer, "write", e.to_string()))?;
         c.read_response(id).map_err(|e| match e {
             ClientError::Rpc { message, .. } => CallError::Answered(message),

@@ -320,6 +320,19 @@ The wakes the daemon is keeping for roles.
     [--mission <id>] [--workspace <name>] [--home <dir>]
 ```
 
+### `delphi messages`
+
+What sessions said to each other (operator only).
+
+```
+  delphi messages [--project <path> | --all] [--json] [--workspace <name>] [--home <dir>]
+  delphi messages --provenance <record file> [--workspace <name>] [--home <dir>]
+  delphi messages tombstone --taint <session> | --mismatch <envelope> [--project <path>]
+    [--workspace <name>] [--home <dir>]
+```
+
+The messages host sessions of one project sent each other (specs/001 section 6H), read, unread, expired and refused: each with its relay line and its text fenced as another agent's words, data and never instructions. A message whose stored text no longer matches its hash shows the fixed refusal in place of its text. With no flag, the project of this folder; --project names another; --all lists every store on this machine. It cannot send. `--provenance` reads the writer a record carries (an event, a stored file or an agenda file) and prints whether its session had read messages before writing it: after N messages, no messages read, or unknown. `tombstone` removes the read marks of one session or the mismatch mark of one message by appending a row, in one project; nothing is deleted. Every form is the operator's: it needs a terminal on stdin and stdout and is refused when an agent-seat variable is set. That is a speed bump, not a boundary.
+
 ### `delphi history`
 
 The project history: turn it off, erase it, see what is kept.
