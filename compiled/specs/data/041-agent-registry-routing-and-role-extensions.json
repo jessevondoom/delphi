@@ -4,187 +4,187 @@
   "outline": [
     {
       "level": 1,
-      "line": 15,
+      "line": 16,
       "number": null,
       "title": "Spec 041: Agent Registry, Routing and Role Extensions"
     },
     {
       "level": 2,
-      "line": 19,
+      "line": 20,
       "number": "1",
       "title": "Scope & Objectives"
     },
     {
       "level": 3,
-      "line": 26,
+      "line": 27,
       "number": "1.1",
       "title": "Non-Goals"
     },
     {
       "level": 3,
-      "line": 32,
+      "line": 33,
       "number": "1.2",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 35,
+      "line": 36,
       "number": "1.3",
       "title": "Principles"
     },
     {
       "level": 2,
-      "line": 42,
+      "line": 43,
       "number": "2",
       "title": "What Exists Today (verified 2026-10-27)"
     },
     {
       "level": 2,
-      "line": 50,
+      "line": 51,
       "number": "3",
       "title": "The Registry"
     },
     {
       "level": 3,
-      "line": 53,
+      "line": 54,
       "number": "3.1",
       "title": "Entry"
     },
     {
       "level": 3,
-      "line": 65,
+      "line": 66,
       "number": "3.2",
       "title": "Domains"
     },
     {
       "level": 3,
-      "line": 68,
+      "line": 69,
       "number": "3.3",
       "title": "Never truncated silently (slice S0, independent of the router)"
     },
     {
       "level": 2,
-      "line": 71,
+      "line": 72,
       "number": "4",
       "title": "Routing"
     },
     {
       "level": 3,
-      "line": 72,
+      "line": 73,
       "number": "4.1",
       "title": "What the orchestrator sees"
     },
     {
       "level": 3,
-      "line": 76,
+      "line": 77,
       "number": "4.2",
       "title": "The tool: `search_agent_registry`"
     },
     {
       "level": 3,
-      "line": 94,
+      "line": 95,
       "number": "4.3",
       "title": "Dispatch"
     },
     {
       "level": 3,
-      "line": 97,
+      "line": 98,
       "number": "4.4",
       "title": "Operator surfaces"
     },
     {
       "level": 2,
-      "line": 100,
+      "line": 101,
       "number": "5",
       "title": "Role Extensions"
     },
     {
       "level": 3,
-      "line": 101,
+      "line": 102,
       "number": "5.1",
       "title": "The unit"
     },
     {
       "level": 3,
-      "line": 112,
+      "line": 113,
       "number": "5.2",
       "title": "Skills"
     },
     {
       "level": 3,
-      "line": 115,
+      "line": 116,
       "number": "5.3",
       "title": "Guidance"
     },
     {
       "level": 3,
-      "line": 118,
+      "line": 119,
       "number": "5.4",
       "title": "Team"
     },
     {
       "level": 3,
-      "line": 126,
+      "line": 127,
       "number": "5.5",
       "title": "Several bundles extending one role"
     },
     {
       "level": 3,
-      "line": 132,
+      "line": 133,
       "number": "5.6",
       "title": "Asking for help (draft, OD-4)"
     },
     {
       "level": 3,
-      "line": 142,
+      "line": 143,
       "number": "5.7",
       "title": "Disabling"
     },
     {
       "level": 2,
-      "line": 145,
+      "line": 146,
       "number": "6",
       "title": "Authority Invariants (what the tests prove)"
     },
     {
       "level": 2,
-      "line": 159,
+      "line": 160,
       "number": "7",
       "title": "The Pyramid: Teams Now, Reporting Tiers Later (OD-1)"
     },
     {
       "level": 2,
-      "line": 167,
+      "line": 168,
       "number": "8",
       "title": "Xenia and the Bundle Lifecycle"
     },
     {
       "level": 2,
-      "line": 174,
+      "line": 175,
       "number": "9",
       "title": "Observability and Measurement"
     },
     {
       "level": 2,
-      "line": 191,
+      "line": 192,
       "number": "10",
       "title": "Acceptance Criteria"
     },
     {
       "level": 2,
-      "line": 208,
+      "line": 209,
       "number": "11",
       "title": "Build Plan (slices; one per pull request; none starts before approval)"
     },
     {
       "level": 2,
-      "line": 220,
+      "line": 221,
       "number": "12",
       "title": "Open Decisions for the Operator"
     },
     {
       "level": 2,
-      "line": 228,
+      "line": 229,
       "number": "13",
       "title": "Amendment (operator, 2026-11-16): `delphi route` reads the whole task, and a count of corrections"
     }
@@ -192,7 +192,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/041-agent-registry-routing-and-role-extensions.md",
-    "sha256": "e25f4a39ebfcb231e54d249b5fcd5046d529869a8658b8063f1fdd22882be73b"
+    "sha256": "d1a563630a00a62b54e1f8cf7e126d943388dd5f7631631d635f300e800013c5"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +205,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-27: OD-1 accepted; OD-2..OD-5 follow the recommendations in §12; the text as written is approved when this pull request merges. Section 13 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "e25f4a39ebfcb231e54d249b5fcd5046d529869a8658b8063f1fdd22882be73b",
+    "sha256": "d1a563630a00a62b54e1f8cf7e126d943388dd5f7631631d635f300e800013c5",
     "word": "approved"
   },
   "spec": {
@@ -220,10 +220,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2309,
-      "end_line": 22,
-      "line": 20,
-      "start": 1682
+      "end": 2549,
+      "end_line": 23,
+      "line": 21,
+      "start": 1922
     },
     "text": "Two operator goals, one mechanism:\n1. **Scale the fleet.** An organization may define hundreds of specialist agents in bundles. The orchestrator's context must not grow with them, and no agent may become undispatchable by silent truncation (§3, §4).\n2. **Extend a role.** A bundle teaches a built-in role its own craft (`builder` learns a company's C++ stack; the same role in an art collective learns sculpture practice): more **skills**, more **guidance**, and a **team** of specialists attached to the role (§5). Extensions travel in bundles, so they inherit Xenia's signing, provenance, trust, update and rollback (§8)."
   }
