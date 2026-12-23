@@ -4,19 +4,19 @@
   "outline": [
     {
       "level": 1,
-      "line": 15,
+      "line": 14,
       "number": null,
       "title": "Spec 159: Working on one project together"
     },
     {
       "level": 2,
-      "line": 19,
+      "line": 18,
       "number": "1",
       "title": "Scope"
     },
     {
       "level": 3,
-      "line": 34,
+      "line": 33,
       "number": null,
       "title": "Non-goals"
     },
@@ -28,97 +28,97 @@
     },
     {
       "level": 2,
-      "line": 74,
+      "line": 76,
       "number": "3",
       "title": "What this amends"
     },
     {
       "level": 2,
-      "line": 90,
+      "line": 93,
       "number": "4",
       "title": "Design"
     },
     {
       "level": 3,
-      "line": 92,
+      "line": 95,
       "number": "4.1",
       "title": "Join a shared project"
     },
     {
       "level": 3,
-      "line": 116,
+      "line": 126,
       "number": "4.2",
       "title": "The bundle's skills and goals in the coding tool"
     },
     {
       "level": 3,
-      "line": 131,
+      "line": 141,
       "number": "4.3",
       "title": "Review a bundle that changed after a pull"
     },
     {
       "level": 3,
-      "line": 147,
+      "line": 157,
       "number": "4.4",
       "title": "What teammates added"
     },
     {
       "level": 3,
-      "line": 164,
+      "line": 174,
       "number": "4.5",
       "title": "Raw research stays out of git"
     },
     {
       "level": 3,
-      "line": 180,
+      "line": 190,
       "number": "4.6",
       "title": "The brief line"
     },
     {
       "level": 3,
-      "line": 192,
+      "line": 202,
       "number": "4.7",
       "title": "Two people, one slice"
     },
     {
       "level": 2,
-      "line": 198,
+      "line": 208,
       "number": "5",
       "title": "Security and trust rules"
     },
     {
       "level": 2,
-      "line": 208,
+      "line": 218,
       "number": "6",
       "title": "Acceptance criteria and verification"
     },
     {
       "level": 2,
-      "line": 248,
+      "line": 259,
       "number": "7",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 261,
+      "line": 272,
       "number": "8",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 2,
-      "line": 269,
+      "line": 280,
       "number": "9",
       "title": "Options considered (`specs/124` §7)"
     },
     {
       "level": 2,
-      "line": 283,
+      "line": 294,
       "number": "10",
       "title": "Open decisions (answered by the operator, 2026-12-23: all as recommended)"
     },
     {
       "level": 2,
-      "line": 290,
+      "line": 302,
       "number": "11",
       "title": "Review"
     }
@@ -126,21 +126,21 @@
   "schema_version": 1,
   "source": {
     "path": "specs/159-working-on-one-project-together.md",
-    "sha256": "60b095faa93bbd858e6d896d2be86179b4612346bfe07b83c048e4d6604452cf"
+    "sha256": "69f73cf3875e43697255f63babb345da16fc97147f3214dfcba4dcfb61d2c5c8"
   },
   "source_status_at_hash": {
     "line": {
       "kind": "quote",
       "span": {
-        "end": 223,
+        "end": 220,
         "end_line": 6,
         "line": 6,
         "start": 207
       },
-      "text": "status: approved"
+      "text": "status: draft"
     },
-    "sha256": "60b095faa93bbd858e6d896d2be86179b4612346bfe07b83c048e4d6604452cf",
-    "word": "approved"
+    "sha256": "69f73cf3875e43697255f63babb345da16fc97147f3214dfcba4dcfb61d2c5c8",
+    "word": "draft"
   },
   "spec": {
     "group": "knowledge-and-memory",
@@ -154,10 +154,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 995,
-      "end_line": 21,
-      "line": 21,
-      "start": 807
+      "end": 1127,
+      "end_line": 20,
+      "line": 20,
+      "start": 939
     },
     "text": "A small group of close colleagues works on one real project from January 4, 2027. They share it through git. Each person has their own Delphi install and works mostly in their coding tool."
   }

@@ -3,8 +3,7 @@ id: spec-159
 title: "159: Working on one project together: join a shared project, see what teammates added, and use the org bundle in the coding tool"
 author: architect
 timestamp: "2026-12-23T00:00:00Z"
-status: approved
-approved_by: operator (2026-12-23)  # at 39b5c4d74, PR #1436, "Approve both, merge 1430, 1429, 1432, 1427, 1436 and 1437"; the open decisions of section 10 as recommended
+status: draft
 release: "0.7.8"
 source_type: internal_generated
 confidence: medium
@@ -14,7 +13,7 @@ tags: [collaboration, projects, bundles, onboarding, host-tools, 0.7.8]
 
 # Spec 159: Working on one project together
 
-> **Release:** `0.7.8`. **Author:** `architect`. **Status:** approved by the operator on 2026-12-23. Its three cross-family red-team reads are recorded in §11.
+> **Release:** `0.7.8`. **Author:** `architect`. **Status:** draft, awaiting the operator. The approval of 2026-12-23 (PR #1436, at `39b5c4d74`: "Approve both, merge 1430, 1429, 1432, 1427, 1436 and 1437") covered an earlier text and OD-1 to OD-4 of §10 as recommended. What changed since: new projects go into the existing workspace (§4.1 item 11, AC-5c, OD-5), and the restart sentence of §4.1 item 8. Its three cross-family red-team reads are recorded in §11.
 
 ## 1. Scope
 
@@ -27,7 +26,7 @@ What goes wrong for the second person today, in their words:
 3. "Our bundle has a skill and our goals. My coding tool cannot find the skill, and the strategist does not know the goals."
 4. "The bundle in our repository changed. `update` refuses and tells me to add it again, and I cannot see what changed."
 
-This spec fixes those four. It also fixes a fault that a committed marker brings (git worktrees are held as copies), keeps raw research out of git, and fixes one small claim defect.
+This spec fixes those four. It also fixes a fault that a committed marker brings (git worktrees are held as copies), keeps raw research out of git, puts a new project into the workspace that is already there, and fixes one small claim defect.
 
 **Decided by the operator, 2026-12-23, and not open here:** syncing through git is fine; pointers over full research; no agent-to-agent channel; terminal-only add and edit is fine; the coding-tool plugin may be the main surface; one project is what the operator sees, never a daemon; no Xenia in this test; onboarding must not be a poor experience.
 
@@ -40,6 +39,7 @@ This spec fixes those four. It also fixes a fault that a committed marker brings
 - No signing requirement and no change to what a signature means.
 - No shared research notes, and no import of a teammate's claims or sources (§8, later work).
 - No news of branches other than the shared one.
+- No merge of existing workspaces, and no moving of a project from one to another (§8, later work).
 
 ## 2. Premises
 
@@ -70,6 +70,8 @@ Checked by reading the files on 2026-12-23, unless marked **unverified**. Each s
 23. An added bundle's rules, guidance and skills load for the whole workspace, not for one project (`bundle_load.rs:65`, `90`, `141`).
 24. `bundle add` already refuses links, text that is not UTF-8, control characters (NUL and terminal escapes included) and direction-changing characters, in every text file of a bundle (`crates/delphi-bundle/src/tree.rs:162-179`, `195-247`).
 25. The coding tool's Delphi server holds the workspace it was started with (`mcp_host.rs:1074-1110`). **Unverified:** how it picks that workspace at start.
+26. `workspace_for_registration` has one caller, `register`, and is the only caller of `free_workspace_name` (`project.rs:53-102`, `159-168`). `register` serves `project register` and `project init`. Bare `delphi` and `delphi setup` register no project: outside every registered project they use the workspace `default`, and make it when it is not there (`start.rs:18-40`, `setup.rs:652-670`). The host tools only suggest a command (`mcp_project.rs:467-496`). `delphi init` makes the workspace it is told to make (`main.rs:933-960`). **Unverified:** that no other code makes a workspace; S1 confirms it with a text search.
+27. A project outside git goes to `default` today, also when other workspaces exist (`project.rs:91`). No `delphi project` command moves or removes a registration (`project.rs:486-530`).
 
 ## 3. What this amends
 
@@ -79,6 +81,7 @@ Checked by reading the files on 2026-12-23, unless marked **unverified**. Each s
 | `specs/058` §23.3.1 row 2 | An id registered nowhere is still not a project and still not held. When §4.1 item 2's conditions hold, the folder is also reported as joinable. |
 | `specs/058` §23.3.2 | Adds `project join`. `relink_commit` stays the only code that changes an existing record's root (R2). |
 | `specs/058` §23.5 D6 and AC-30 | **Withdrawn.** Keeping the marker out of git would stop every teammate from joining. The marker is committed on purpose. |
+| `specs/006` §3.1 and §3.5, `specs/058` §3.1 | Registering a project no longer makes a workspace named after its folder. It uses the one that is there (§4.1 item 11). |
 | `specs/105` §3 | Adds at most one collaboration line to the brief (§4.6). |
 | `specs/062` §4.1 | Adds one read-only tool, `project_news`. `list_skills` and `get_skill` cover added bundles. |
 | `specs/106` §3 item 4 | The pack fingerprint includes the bundle lock. |
@@ -104,10 +107,17 @@ Checked by reading the files on 2026-12-23, unless marked **unverified**. Each s
 6. **One route in.** `project register` and `project init` in a joinable folder ask the same question. With `--yes`, or with no terminal, they are refused and name `delphi project join`. `register` checks the marker before it picks a workspace. When it refuses a folder, joinable or not, it leaves no new workspace, and a marker that was already there stays.
 7. **A second full clone** stays held. Its message says: `This is a second copy of <name>, registered at <path>. Work there, or run delphi project clone to make this a separate project. That changes the committed .delphi-project file: do not push it to the shared project.`
    - **A fork** joins under the original id when it is the only copy on the machine. Ids matter only inside one home. When both are on one machine, `project clone` gives the fork its own id.
-8. **What it prints next**, in this order: that the project is joined; that a running Delphi must be restarted before it builds in this project, and that a coding-tool session already open in this folder must be started again; the `delphi bundle add '<full path>'` command for each folder that holds a `bundle.toml`, at most five, with the sentence `An added bundle applies to every project in workspace <name>.`; how to connect the coding tool if it is not connected; and the project's name as the app shows it.
+8. **What it prints next**, in this order: that the project is joined; that a coding-tool session already open in this folder must be started again; that a build asked for in the terminal needs a running Delphi restarted first, while the app only needs the project picked (until the companion amendment to `specs/138b` is on `main`, the app needs the restart too); the `delphi bundle add '<full path>'` command for each folder that holds a `bundle.toml`, at most five, with the sentence `An added bundle applies to every project in workspace <name>.`; how to connect the coding tool if it is not connected; and the project's name as the app shows it.
    - The full path makes the command work from any folder. The search follows no links. A command is printed only when the part of the path inside the project uses `A-Z a-z 0-9 . _ / -` with no part starting with `-`, and the rest holds no `'` or control character. Others are counted: `2 more bundles have folder names Delphi will not print as a command.`
 9. **In the coding tool**, a joinable folder is reported in fixed words: `This folder is a shared Delphi project that is not joined on this machine. Ask the operator to run delphi project join, then start a new session here.` No text from the marker or the repository is included. This replaces the wrong `project init` advice. A session that was open before the join keeps saying this and works as in an unregistered folder until it is started again.
 10. **Where joining ends.** S1 makes the coding tool work in the joined project, by its folder, in the workspace that was picked. The app does so through the companion amendment to `specs/138b` that gives work in the app a project. This spec depends on it and does not build it. Until it is on `main`, the guide says that work started in the app has no project.
+11. **A new project goes into the existing workspace.** This is for `project register` and `project init` in a folder that is not joinable and that no registered project contains, in git or not. A folder inside a registered project, `--workspace` and `DELPHI_WORKSPACE` work as today.
+    - **One workspace:** it is used, with no question, also without a terminal. **Several:** the person picks from item 4's list. Without a terminal the command is refused, names `--workspace` and changes nothing; `init --yes` answers the question about the folders to create, not this one. **None:** `default` is made. `free_workspace_name` goes, and one function chooses for joining and registering.
+    - **What it costs.** Projects in one workspace share its model access, settings, bundles (guidance, rules and skills) and general lessons. By default they can also read each other's research, unless one is marked private (`delphi project private`). They share one running Delphi, so stopping or restarting it touches them all. Goals, and lessons kept for one project, stay with that project.
+    - **What it says,** before it registers: `Adding <project> to workspace <name>. Projects in one workspace share its model access, settings, bundles and general lessons, and can read each other's research unless marked private. To keep a project apart, make a workspace for it first: delphi init --workspace <new name>`. The list for several ends with the same text. Afterwards it prints item 8's sentences on open sessions and a running Delphi.
+    - **A separate workspace** is always the person's choice: `delphi init --workspace <new name>`, then `delphi project register <folder> --workspace <new name>`. It starts with no model access and no bundles. When the home already has a workspace, `delphi init` first prints what the projects of one workspace share, and that `delphi project register` adds a project to the one that is there. With `--non-interactive` it prints the same and goes on. The choice comes first, because no command moves a registered project later. The guide says so.
+    - **Nothing registers by itself.** Bare `delphi`, `delphi setup` and the host tools go on registering no project (premise 26). Outside every project, bare `delphi` and `delphi setup` still use `default`, and make it when it is missing.
+    - **Existing workspaces** and their projects stay as they are. Nothing is merged or moved.
 
 **R1 holds.** A marker never joins, selects or activates anything. The operator's answer does.
 
@@ -218,6 +228,7 @@ Every slice runs the three repository gates (`AGENTS.md`). All tests use tempora
 | AC-5 | S1 | With no, one and several workspaces, the project lands where §4.1 item 4 says. A tool server started in the clone before the join still gives the fixed sentence after it and stamps nothing with the project; one started after it uses that workspace and project | same |
 | AC-5a | S1 | The host line is the fixed sentence, also when the folder name and marker hold instruction-like text; credentials are not printed, a lone token before `@` included; a bundle folder named `-x; rm` or reached through a link is not printed; a printed command works from another folder and with a space in the home path | same |
 | AC-5b | S1, with the 138b amendment | After a join, a new session in the clone is stamped with the joined id without a daemon restart, and so is a mission started in the app after the project is chosen there | `cargo test -p delphi --test shared_project` |
+| AC-5c | S1 | `register` and `init` of a new project, once in git and once outside it: with one workspace, whatever its name, the project lands there and no workspace is made, also without a terminal; with several, the list is shown, and without a terminal the command is refused, names `--workspace`, and leaves the home and the folder byte-for-byte unchanged, also with `init --yes`; with none, only `default` is made. `--workspace` still decides. The text of §4.1 item 11 is printed before the project is registered. After `delphi init --workspace <new name>`, a project registered with that name lands in it. Projects already registered in other workspaces are unchanged. Bare `delphi` in an unregistered folder registers nothing | `cargo test -p delphi project_register` |
 | AC-6 | S2 | `list_skills` shows a bundle skill with its prefix; `get_skill` serves a body over 3 KiB; a changed cache file is refused; a release skill of the same name is unaffected; a script is never served; a skill narrowed to no role, a shadowed one and one of a removed bundle are neither listed nor served | `cargo test -p delphi-engine mcp_packs` |
 | AC-7 | S2 | Each `org-context` role gets the active project's goals from `get_agent`; an `unchanged` answer carries them too, also to a second worker on the same server; `builder` never gets them; `goals: false` leaves them out; `pack_hash` is the same with and without; with a second project in the same workspace, neither project gets the other's goals, also in an `unchanged` answer | same |
 | AC-8 | S2 | After a bundle is added, `list_roles` in a running server shows the new pack hashes | same |
@@ -251,7 +262,7 @@ In order of use. Each branches from `origin/main` after this spec and the slices
 
 | Slice | What | Files | Depends on |
 | :-- | :-- | :-- | :-- |
-| S1 | Worktrees not held, join, its brief line, the guide's first part | §4.1, §4.6 | none; AC-5b and AC-16 step 7 wait for the 138b amendment |
+| S1 | Worktrees not held, join, new projects into the existing workspace, the brief line for joining, the guide's first part | §4.1, §4.6 | none; AC-5b and AC-16 step 7 wait for the 138b amendment |
 | S2 | Bundle skills and goals in the coding tool, the fingerprint fix | §4.2 | S1, for its part of AC-16 |
 | S3 | `bundle review`, its brief line | §4.3, §4.6 | S2: AC-16 step 5 reads the new skill text through it |
 | S4 | `project news`, the tool, its brief line (gate-changing) | §4.4, §4.6 | S3: AC-13 tests the order of their brief lines |
@@ -264,7 +275,7 @@ In order of use. Each branches from `origin/main` after this spec and the slices
 
 Rejected. `project clone` does not work here (premise 1). Deleting the marker gives every person a different project id and a change to commit by accident. The agents would still not know the team's skills and goals, which is the point of the test.
 
-**Left for later:** short shared research notes (the claims and links of a topic, with no private material), a news view in the app, news from other branches, a teammate's claims in the reader's library, and signing for a small team.
+**Left for later:** short shared research notes (the claims and links of a topic, with no private material), a news view in the app, news from other branches, a teammate's claims in the reader's library, signing for a small team, and one workspace for a whole install. That last one means merging the workspaces people have, whose settings, model access, bundles, memory and conversations may conflict, and choosing bundles for each project. It needs its own spec.
 
 ## 9. Options considered (`specs/124` §7)
 
@@ -286,6 +297,7 @@ The question is how a second person gets the project, its news and its bundle on
 2. **OD-2: may Delphi go on writing to a research topic that git already tracks?** Recommendation: no, as in §4.5 item 3. Such a topic can take in private material later, and the next commit would share it. The cost: a team that commits its topics today must start a new topic to go on, which is the safe way, or stop tracking the old one. Stopping has a price: after the push, the next pull deletes that topic from every teammate's folder, so anyone who wants it copies it first. Older commits still hold it, so this does not take back what was shared.
 3. **OD-3: what must be in 0.7.8 for January 4?** Recommendation: S1 to S5 and the 138b amendment hold the release. S1 to S4 are the three things the operator named on 2026-12-23: joining, seeing what teammates added, and the bundle in the coding tool. S5 holds it too, because private research that was pushed once cannot be taken back. S6 goes in if it is ready and does not delay it. Until S6, each person uses their own branch name and does not pass the same `--by` as someone else: a claim's holder is the branch name unless `--by` is given (premise 14).
 4. **OD-4: does `status: approved` in the shared repository count for everyone who joined?** In coding tools it does today: `specs_status` says `buildable` from the file alone. The real cost: a teammate who can push can lead a colleague's agent to write code, with that colleague's tokens, for a spec the colleague never read. Only the coding tool's own permissions stand in between. For builds Delphi runs itself it does not count. A build for a spec that is not ratified in that person's own workspace is refused. A build that names no spec asks that person first, on a card, and only for a small build (`crates/delphi-engine/src/engine.rs:3658-3673`, `finalize.rs:22-35`). The merge is checked again (`gates.rs:166-182`). `specs/070` AC-9 asks for the same. Recommendation: accept this for coding-tool sessions in this group. The change is in git with its author, and the news lists it. January 4 needs no new check, only the sentence in the guide and AC-16 step 7. The other choice is that each person approves specs on their own machine for their coding tool too, which needs its own spec.
+5. **OD-5: does a new project go into the workspace that is already there, unless the person chooses a separate one?** Answered by the operator on 2026-12-23, after the approval named in the Status line: "yes please". The cost is in §4.1 item 11. This answers the decision; it does not approve the changed text.
 
 ## 11. Review
 
@@ -320,7 +332,7 @@ The question is how a second person gets the project, its news and its bundle on
 - *`register`'s undo can delete a marker that was there.* Today it removes only one it wrote (premise 19). The rule is stated for joining, and tested for both.
 - *A running tool server should reload after a join.* It asks for a new session instead.
 
-**Third cross-family red-team read, 2026-12-23** (task t_0010), of the text at commit `a0cf2cf86`. Verdict: changes. The reader was given §3 and §4.5 to §11, and saw all of them. It had no access to the repository. Between them, the three outside reads have now covered every section, but at different revisions: §4.1 to §4.4 were not read again after the second read. **The corrections made after this third read have not been read again.**
+**Third cross-family red-team read, 2026-12-23** (task t_0010), of the text at commit `a0cf2cf86`. Verdict: changes. The reader was given §3 and §4.5 to §11, and saw all of them. It had no access to the repository. Between them, the three outside reads have now covered every section, but at different revisions: §4.1 to §4.4 were not read again after the second read. **The corrections made after this third read have not been read again. §4.1 item 11, AC-5c and the new restart sentence in item 8 came later still, and no outside reader has read them.**
 
 **Changed:**
 - What an approved spec in the shared repository reaches is corrected against the code. An earlier version of this spec said that Delphi's own builds had no check; they do (premise 22, §5 items 1 and 3, OD-4, AC-16 step 7).
