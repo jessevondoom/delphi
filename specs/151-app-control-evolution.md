@@ -655,7 +655,7 @@ Only these. A new one needs the operator's words and a row here.
 
 ### 14.6 The switcher: projects, not processes
 
-An operator picks a project. That Delphi runs a process for each is not theirs to know or manage: hiding that is Delphi's own job, "not unlike a browser manages tabs" (the operator, 2026-12-23). `specs/137` amendment 137-A2 (draft) holds the principle.
+An operator picks a project. That Delphi runs a process for each is not theirs to know or manage: hiding that is Delphi's own job, "not unlike a browser manages tabs" (the operator, 2026-12-23). The draft amendment of `specs/137` in pull request #1432 holds the principle.
 
 1. **The menu** is the prototype's: one line for each workspace of the home, with its dot, its name and its shortcut (⌘1 to ⌘9; Ctrl elsewhere). It lists every workspace, running or not. The attached one is named "current" to a screen reader. Beside the name there may be the number waiting, "stopped unexpectedly" or "not paired", and nothing else: no button, command, path or "paired as".
 2. **Picking one opens it.** When its daemon runs, the window attaches. When none runs, the app starts it and then attaches, by the same start, in the same process-start site, as `specs/138a` §2.6 items 2, 3 and 5 allow today. Only picking that project's line (a click, Enter, Space or its shortcut), or pressing Try again or Open for it, starts it. Opening the app, restoring its window, reconnecting, a timer, a summary, a link, or listing and hovering never do.
@@ -740,7 +740,7 @@ Each slice also updates its rows in `conformance.md`. AC-A6-6's reading of Setti
   - (a) **Kept running by default (chosen).** The operating system starts each project's process at login and again after a crash. Nothing asks. No agent and no host tool starts one, so OD-2 stands.
   - (b) A host tool starts it when needed. It is the least waiting, and it reverses OD-2.
   - (c) As today, with "Delphi isn't running" in place of the daemon's name.
-  - It is not built from this amendment: `specs/137` amendment 137-A2 holds the design, with its own red-team read and approval.
+  - It is not built from this amendment: the draft amendment of `specs/137` in pull request #1432 holds the design, with its own red-team read and approval.
 
 ### 14.12 Simpler Alternative Considered
 
