@@ -244,7 +244,7 @@ fn others_checked(on: &Messaging, home: &Path, a: &Arrival, now_ms: u64, running
 /// A messenger tool's transaction: [`still_bound`] as the guard, then `f`. A write runs **inside the machine-wide binding lock**
 /// ([`super::with_bind_lock`], round 2 of the red-team read of #1409), so the cross-project recheck and the write are one step that
 /// no registration can come between; a lock held past [`TOOL_WAIT`] refuses (`Busy`) and writes no message or presence state (the
-/// lock file itself may have been created). A read (`sessions`) writes nothing and does not take it.
+/// lock file itself may have been created). A read (`sessions`) takes it too, around its checks and its read.
 #[allow(clippy::too_many_arguments)]
 fn checked<T>(on: &Messaging, home: &Path, store: &Store, access: Access, a: &Arrival, now_ms: u64, running: &dyn Fn(i32, u64) -> bool, f: impl FnOnce(&mut Tx) -> Result<T, Error>) -> Result<T, Error> {
     if access == Access::Write {
@@ -254,9 +254,12 @@ fn checked<T>(on: &Messaging, home: &Path, store: &Store, access: Access, a: &Ar
         super::with_bind_lock(home, TOOL_WAIT, run)
     } else {
         // A read holds **one store lock at a time** (confirming read of #1409, P2): the other projects are checked first, each
-        // locked and let go in turn, then its own store is locked and checked. It writes nothing, so the binding lock is not needed.
-        others_checked(on, home, a, now_ms, running)?;
-        store.transact_checked(access, TOOL_WAIT, now_ms, |tx| still_bound_here(tx, a, running), f)
+        // locked and let go in turn, then its own store is locked, checked and read. All of it runs inside the binding lock (last
+        // check, P1), so no registration under another project can land between the checks and the read; a timeout refuses.
+        super::with_bind_lock(home, TOOL_WAIT, || {
+            others_checked(on, home, a, now_ms, running)?;
+            store.transact_checked(access, TOOL_WAIT, now_ms, |tx| still_bound_here(tx, a, running), f)
+        })
     }
 }
 
@@ -722,5 +725,81 @@ mod tests {
         assert_eq!(send(&on, dir.path(), &b, "session:a", "s", "x", None, T0 + 6, &yes).unwrap_err(), refusal(&Error::Busy));
         holder.join().unwrap().unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), before, "nothing written while the lock was held");
+    }
+
+    /// Last check of #1409, P1: a second-project registration that arrives while `sessions` checks and reads waits for the binding
+    /// lock and is refused, so the listing is never returned with a second binding in place; a lock held past the wait refuses
+    /// `sessions`.
+    #[test]
+    fn a_second_project_registration_cannot_land_inside_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let on = Messaging::for_tests();
+        let k = key("0123456789abcdef");
+        let other = key("fedcba9876543210");
+        register(dir.path(), &k, "a", 101, T0);
+        register(dir.path(), &k, "b", 102, T0);
+        let a = arrive(&on, dir.path(), Ok(&k), proc(101), T0, &yes).unwrap();
+        let home = dir.path().to_path_buf();
+        let store = Store::open(&on, dir.path(), &k, false).unwrap();
+        let mut reg: Option<Result<(), Error>> = None;
+        let listed = checked(&on, dir.path(), &store, Access::Read, &a, T0 + 1, &yes, |tx| {
+            let (h, o) = (home.clone(), other.clone());
+            reg = Some(
+                std::thread::spawn(move || crate::session_messages::hooks::register_in(&Messaging::for_tests(), &h, &o, "claude-code", "a", HostProc { pid: 101, started: 1101 }, "ws_0123456789abcdef", Source::Startup, T0 + 1, &yes))
+                    .join()
+                    .unwrap(),
+            );
+            Ok(tx.presence().rows.len())
+        });
+        assert_eq!(listed, Ok(2));
+        assert_eq!(reg, Some(Err(Error::Busy)), "the registration waited for the binding lock and wrote nothing");
+        assert!(!dir.path().join("messages/fedcba9876543210").exists());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let h = dir.path().to_path_buf();
+        let holder = std::thread::spawn(move || {
+            crate::session_messages::with_bind_lock(&h, Duration::from_secs(1), || {
+                tx.send(()).unwrap();
+                std::thread::sleep(TOOL_WAIT + Duration::from_millis(500));
+                Ok(())
+            })
+        });
+        rx.recv().unwrap();
+        assert_eq!(sessions(&on, dir.path(), &a, T0 + 2, &yes).unwrap_err(), refusal(&Error::Busy));
+        holder.join().unwrap().unwrap();
+    }
+
+    /// Last check of #1409, P2: two first registrations at once on a machine with no `messages/` folder. Only that folder is made
+    /// before the binding lock; each project's store folder is made under it, both registrations land, and each store holds its
+    /// own one row.
+    #[test]
+    fn two_first_registrations_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let keys = [key("0123456789abcdef"), key("fedcba9876543210")];
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let handles: Vec<_> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                let (home, k, b) = (home.clone(), k.clone(), barrier.clone());
+                std::thread::spawn(move || {
+                    b.wait();
+                    Store::ensure_root(&home)?;
+                    crate::session_messages::hooks::register_in(&Messaging::for_tests(), &home, &k, "claude-code", &format!("s{i}"), HostProc { pid: 200 + i as i32, started: 1 }, "ws_0123456789abcdef", Source::Startup, T0, &yes)
+                })
+            })
+            .collect();
+        for h in handles {
+            // Each waits at most the hook's 500 ms for the other's short hold.
+            assert_eq!(h.join().unwrap(), Ok(()));
+        }
+        for k in &keys {
+            let n = Store::open(&Messaging::for_tests(), &home, k, false).unwrap().transact(Access::Read, W, T0, |tx| Ok(tx.presence().rows.len())).unwrap();
+            assert_eq!(n, 1, "{}", k.as_str());
+        }
+        // `ensure_root` alone makes no store folder.
+        let fresh = dir.path().join("fresh");
+        Store::ensure_root(&fresh).unwrap();
+        assert_eq!(std::fs::read_dir(fresh.join("messages")).unwrap().count(), 0);
     }
 }

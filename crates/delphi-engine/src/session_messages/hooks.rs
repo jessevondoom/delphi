@@ -30,9 +30,9 @@ pub fn register(ws: &Path, cwd: &Path, host: &str, session: &str, source: Option
         return;
     }
     let (Some((on, home, key)), Some(proc)) = (context(ws, cwd), binding::this_host()) else { return };
-    // The first registration on a machine makes the `messages/` folder (through a store of this project) so the binding lock has a
-    // place to live; every later one opens and creates its store only while holding the lock.
-    if !home.join("messages").is_dir() && Store::open(&on, &home, &key, true).is_err() {
+    // Only the `messages/` folder is made before the binding lock (it holds the lock file); this project's store folder is made
+    // only while the lock is held.
+    if Store::ensure_root(&home).is_err() {
         return;
     }
     let workspace = crate::approval::workspace_id(ws);

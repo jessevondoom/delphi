@@ -294,6 +294,23 @@ impl Store {
         Ok(Store { key_fd, key: key.as_str().to_string(), source: key.source().to_string() })
     }
 
+    /// Make the `messages/` folder of `home` (mode 0700, checked as [`Store::open`] checks it) and nothing under it: the one thing a
+    /// registration makes before it holds the binding lock, which lives in that folder (confirming read of #1409, P2). A project's
+    /// store folder is made only under the lock.
+    pub fn ensure_root(home: &Path) -> Result<(), Error> {
+        std::fs::create_dir_all(home)?;
+        let c_home = cname(&home.to_string_lossy())?;
+        // SAFETY: open of the operator's own home folder, read only, as in `open`.
+        let h = unsafe { libc::open(c_home.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
+        if h < 0 {
+            return Err(Error::NoStore(format!("the Delphi home cannot be opened: {}", std::io::Error::last_os_error())));
+        }
+        // SAFETY: a fresh descriptor nothing else owns.
+        let home_fd = unsafe { OwnedFd::from_raw_fd(h) };
+        open_dir_at(home_fd.as_raw_fd(), "messages", true, "messages/")?;
+        Ok(())
+    }
+
     pub fn key(&self) -> &str {
         &self.key
     }
