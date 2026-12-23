@@ -28,8 +28,98 @@ pub(crate) fn workspace_for(args: &[String], cwd: &Path) -> Option<PathBuf> {
     dir.join("config.toml").is_file().then_some(dir)
 }
 
-/// What one run of a hook prints, or `None` for nothing. Pure of the terminal: stdin is given.
+/// What a hook run hands the process that prints, before it has finished (`specs/001` §6H.6 item 6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Out {
+    /// The answer to print if the run does not finish within the deadline: a refusal decided from the input alone, before any
+    /// workspace is resolved or lock taken. A run that stalls in either still refuses.
+    Provisional(String),
+    /// The answer, decided: printed at once. What the run does after it (the audit row) can no longer change or lose it.
+    Final(Option<String>),
+}
+
+/// What one run of a hook prints, or `None` for nothing. Pure of the terminal: stdin is given. (The process itself prints through
+/// [`run_hook`], which also takes an early answer; tests read this.)
+#[cfg(test)]
 pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io::Read) -> Option<String> {
+    let first = std::cell::RefCell::new(None::<Option<String>>);
+    let done = hook_output_with(args, event, host, stdin, &|o| {
+        if let Out::Final(x) = o {
+            first.borrow_mut().get_or_insert(x);
+        }
+    });
+    first.into_inner().unwrap_or(done)
+}
+
+/// The refusal of a subagent's `inbox`, in the host's own words: Claude Code's `hookSpecificOutput`, Copilot's top-level
+/// `permissionDecision` (H0.5 C5), agy's `decision` (H0.5 12.2).
+fn inbox_deny(host: &str, copilot: bool) -> String {
+    let why = session_messages::hooks::SUBAGENT_REFUSAL;
+    let v = if host == "agy" {
+        serde_json::json!({"decision": "deny", "reason": why})
+    } else if copilot {
+        serde_json::json!({"permissionDecision": "deny", "permissionDecisionReason": why})
+    } else {
+        serde_json::json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}})
+    };
+    v.to_string()
+}
+
+/// Whether this hook runs under a Copilot process (H0.5 11.7): never `CLAUDE_PROJECT_DIR`, which Copilot sets too.
+fn in_copilot() -> bool {
+    std::env::var_os("COPILOT_CLI").is_some() || std::env::var_os("COPILOT_HOOK_DIR").is_some()
+}
+
+/// `specs/001` §6H.6 item 6: the pre-tool check of Delphi's `inbox`. `None` when the call is not `inbox`; otherwise the decision,
+/// already handed to `out`. **Order, and failing closed** (review of #1409, P0):
+/// 1. the host's subagent mark is read from the input, and a marked call's refusal goes out as [`Out::Provisional`] before any file is
+///    read or lock taken, so a run that stalls later still refuses;
+/// 2. the switches are read; only a config that says one is off lets the call through (the tools then refuse or are absent anyway);
+///    one that cannot be read keeps the refusal;
+/// 3. the refusal is final, and only then is the `subagent` row written, with the hook's 500 ms wait: a timeout or a failure skips
+///    the row, never the refusal;
+/// 4. Copilot without `parentAgentId` is compared with the bound row's session under the lock; anything but a match refuses.
+fn inbox_pre_tool(args: &[String], host: &str, input: &host_hooks::Input, out: &dyn Fn(Out)) -> Option<Option<String>> {
+    use session_messages::hooks::{self as mh, Early, Marks};
+    let tool = input.tool_name.as_deref()?;
+    let lazy = input.lazy_mcp.as_ref().map(|(t, s)| (t.as_str(), s.as_str()));
+    if !mh::is_inbox_tool(tool, lazy) {
+        return None;
+    }
+    let copilot = host == "copilot" || tool == "delphi-inbox" || in_copilot();
+    let marks = Marks { agent_id: input.agent_id.is_some(), parent_agent_id: input.parent_agent_id.is_some(), conversation: input.session_id.as_deref(), root_conversation: input.root_session_id.as_deref(), copilot };
+    let early = mh::early(host, &marks);
+    let deny = inbox_deny(host, copilot);
+    if early != Early::Pass {
+        out(Out::Provisional(deny.clone()));
+    }
+    let cwd = if host == "agy" { input.cwd.clone() } else { input.cwd.clone().or_else(|| std::env::current_dir().ok()) };
+    let ws = cwd.as_deref().and_then(|c| workspace_for(args, c));
+    if ws.as_deref().and_then(mh::switches_on) == Some(false) {
+        out(Out::Final(None));
+        return Some(None);
+    }
+    let pass = match early {
+        Early::Pass => true,
+        Early::Deny => false,
+        Early::Compare => match (&ws, &cwd) {
+            (Some(ws), Some(cwd)) => mh::same_session(ws, cwd, input.session_id.as_deref()),
+            _ => false,
+        },
+    };
+    if pass {
+        out(Out::Final(None));
+        return Some(None);
+    }
+    out(Out::Final(Some(deny.clone())));
+    if let (Some(ws), Some(cwd)) = (&ws, &cwd) {
+        mh::record_refusal(ws, cwd, host);
+    }
+    Some(Some(deny))
+}
+
+/// [`hook_output`] that hands an early answer to `out` (`run_hook` prints it as soon as it is final, or at the deadline).
+pub fn hook_output_with(args: &[String], event: &str, host: &str, stdin: impl std::io::Read, out: &dyn Fn(Out)) -> Option<String> {
     // `specs/087` §14.10 AC 10: a `post-tool` input carries the subagent's whole result (never read), so it may be longer.
     let max = if event == "post-tool" { host_hooks::MAX_POST_TOOL_INPUT } else { host_hooks::MAX_INPUT };
     let input = host_hooks::read_input_within(stdin, max)?;
@@ -38,24 +128,9 @@ pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io
     if event == "pre-tool" && host == "claude-code" && input.tool_name.as_deref() == Some("WebFetch") {
         return host_hooks::web_fetch_block(&home::delphi_home(flag(args, "--home").as_deref()), &input);
     }
-    // `specs/001` §6H.6 item 6: a subagent's `inbox` is refused before any lock is taken, and before the agy gate below, which would
-    // otherwise drop a subagent's hook call unseen. The host's own mark decides (Claude Code `agent_id`; agy a conversation that is
-    // not the root one).
     if event == "pre-tool" {
-        if let Some(tool) = input.tool_name.as_deref().filter(|t| session_messages::hooks::is_inbox_tool(t)) {
-            let _ = tool;
-            let marked = match host {
-                "agy" => input.session_id.is_none() || input.session_id != input.root_session_id,
-                _ => input.agent_id.is_some(),
-            };
-            let cwd = if host == "agy" { input.cwd.clone() } else { input.cwd.clone().or_else(|| std::env::current_dir().ok()) };
-            if let Some(cwd) = cwd {
-                if let Some(ws) = workspace_for(args, &cwd).filter(|ws| host_hooks::switch_on(ws)) {
-                    if let Some(why) = session_messages::hooks::refuse_subagent(&ws, &cwd, host, marked) {
-                        return Some(serde_json::json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}}).to_string());
-                    }
-                }
-            }
+        if let Some(decided) = inbox_pre_tool(args, host, &input, out) {
+            return decided;
         }
     }
     // `specs/147` §2.5: AGY sets the hook process OS cwd to `<plugin_dir>` and passes the workspace root in JSON `cwd`, so never fall
@@ -70,11 +145,13 @@ pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io
     }
     // `specs/001` §6H.2 (H2): the presence row of a host session, from the hook's own input and the host process it runs under. A
     // failure is silent: a hook never fails a session.
+    // The host's own subagent mark (Claude Code `agent_id`, Copilot `parentAgentId`): such a call writes, refreshes and ends no row.
+    let subagent = input.agent_id.is_some() || input.parent_agent_id.is_some();
     if let Some(id) = input.session_id.as_deref() {
         match event {
-            "session-start" => session_messages::hooks::register(&ws, &cwd, host, id, input.source.as_deref(), false, input.agent_id.is_some()),
-            "prompt" => session_messages::hooks::register(&ws, &cwd, host, id, None, true, input.agent_id.is_some()),
-            "session-end" => session_messages::hooks::end(&ws, &cwd, host, id),
+            "session-start" => session_messages::hooks::register(&ws, &cwd, host, id, input.source.as_deref(), false, subagent),
+            "prompt" => session_messages::hooks::register(&ws, &cwd, host, id, None, true, subagent),
+            "session-end" => session_messages::hooks::end(&ws, &cwd, host, id, subagent),
             _ => {}
         }
     }
@@ -172,15 +249,45 @@ pub fn run_hook(args: &[String], event: Option<&str>) -> i32 {
         return 0;
     }
     let args = args.to_vec();
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = std::sync::mpsc::channel::<Out>();
     std::thread::spawn(move || {
-        let out = std::panic::catch_unwind(|| hook_output(&args, &event, &host, std::io::stdin().lock())).ok().flatten();
-        let _ = tx.send(out);
+        let early = tx.clone();
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook_output_with(&args, &event, &host, std::io::stdin().lock(), &|o| {
+            let _ = early.send(o);
+        })))
+        .ok()
+        .flatten();
+        let _ = tx.send(Out::Final(out));
     });
-    // Past the deadline nothing is printed; the worker is ended with the process.
-    if let Ok(Some(out)) = rx.recv_timeout(host_hooks::DEADLINE) {
+    let print = |text: &str| {
         let mut so = std::io::stdout().lock();
-        let _ = so.write_all(out.as_bytes()).and_then(|_| so.write_all(b"\n")).and_then(|_| so.flush());
+        let _ = so.write_all(text.as_bytes()).and_then(|_| so.write_all(b"\n")).and_then(|_| so.flush());
+    };
+    // The first final answer is printed at once; the run may go on (to write an audit row) until the deadline, then ends with the
+    // process. Past the deadline with no final answer, a provisional one (a refusal) is printed; otherwise nothing (`specs/105` §2).
+    let until = std::time::Instant::now() + host_hooks::DEADLINE;
+    let mut provisional: Option<String> = None;
+    let mut printed = false;
+    loop {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left) {
+            Ok(Out::Provisional(p)) => provisional = Some(p),
+            Ok(Out::Final(x)) if !printed => {
+                if let Some(x) = x {
+                    print(&x);
+                }
+                printed = true;
+            }
+            Ok(Out::Final(_)) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+            // The run ended: every sender is gone.
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    if !printed {
+        if let Some(p) = provisional {
+            print(&p);
+        }
     }
     0
 }
@@ -294,6 +401,112 @@ pub fn hooks_file_line() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A captured H0.5 hook input with its tool renamed to `tool` and its folder set to `cwd`.
+    fn fixture(rel: &str, tool: Option<&str>, cwd: &Path) -> String {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dev/host-probe/001-h0.5").join(rel);
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(base).unwrap()).unwrap();
+        v["cwd"] = serde_json::json!(cwd);
+        if let Some(t) = tool {
+            if v.get("toolCall").is_some() {
+                if v["toolCall"]["name"] == "call_mcp_tool" {
+                    v["toolCall"]["args"]["ToolName"] = serde_json::json!(t);
+                } else {
+                    v["toolCall"]["name"] = serde_json::json!(t);
+                }
+            } else if v.get("toolName").is_some() {
+                v["toolName"] = serde_json::json!(t);
+            } else {
+                v["tool_name"] = serde_json::json!(t);
+            }
+        }
+        v.to_string()
+    }
+
+    /// AC-H18 on the H0.5 fixtures: a subagent's `inbox` is refused under each host's own name and in its own words; the parent's
+    /// passes; `sessions` and `send_message` pass; a refused call writes one `subagent` row and no text.
+    #[test]
+    fn subagent_inbox_refused_parent_passes() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = delphi_engine::workspace::make_test_workspace(t.path());
+        let project = tempfile::tempdir().unwrap();
+        let cwd = project.path().canonicalize().unwrap();
+        std::fs::create_dir_all(cwd.join(".git")).unwrap();
+        let home = t.path().to_str().unwrap();
+        let args = a(&["--home", home, "--workspace", "w"]);
+        host_hooks::set_switch(&ws.dir, true).unwrap();
+        let claude_sub = fixture("claude-code/fixtures-2026-12-21/PreToolUse-mcp-subagent-denied.json", Some("mcp__plugin_delphi_delphi__inbox"), &cwd);
+        let out = hook_output(&args, "pre-tool", "claude-code", claude_sub.as_bytes()).expect("refused");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert_eq!(v["hookSpecificOutput"]["permissionDecisionReason"], session_messages::hooks::SUBAGENT_REFUSAL);
+        let claude_parent = fixture("claude-code/fixtures-2026-12-21/PreToolUse-mcp-parent-allowed.json", Some("mcp__plugin_delphi_delphi__inbox"), &cwd);
+        assert_eq!(hook_output(&args, "pre-tool", "claude-code", claude_parent.as_bytes()), None, "the parent's own call passes");
+        for other in ["mcp__plugin_delphi_delphi__sessions", "mcp__plugin_delphi_delphi__send_message"] {
+            let sub = fixture("claude-code/fixtures-2026-12-21/PreToolUse-mcp-subagent-denied.json", Some(other), &cwd);
+            assert_eq!(hook_output(&args, "pre-tool", "claude-code", sub.as_bytes()), None, "{other} acts as the parent");
+        }
+        // agy, both shapes, in agy's words.
+        for (rel, tool) in [("agy/fixtures-2026-12-21/PreToolUse-mcp-subagent-denied.json", "inbox"), ("agy/fixtures-2026-12-21/PreToolUse-mcp-subagent-denied.json", "mcp_delphi_delphi_inbox")] {
+            let mut v: serde_json::Value = serde_json::from_str(&fixture(rel, Some("inbox"), &cwd)).unwrap();
+            if tool != "inbox" {
+                v["toolCall"]["name"] = serde_json::json!(tool);
+            }
+            let out = hook_output(&args, "pre-tool", "agy", v.to_string().as_bytes()).expect("agy refused");
+            let d: serde_json::Value = serde_json::from_str(&out).unwrap();
+            assert_eq!((d["decision"].as_str(), d["reason"].as_str()), (Some("deny"), Some(session_messages::hooks::SUBAGENT_REFUSAL)), "{tool}");
+        }
+        let agy_parent = fixture("agy/fixtures-2026-12-21/PreToolUse-mcp-parent-allowed.json", Some("inbox"), &cwd);
+        assert_eq!(hook_output(&args, "pre-tool", "agy", agy_parent.as_bytes()), None);
+        // Copilot: `parentAgentId` refuses in Copilot's words; without it and with no bound row, the call cannot be compared and is
+        // refused too.
+        let mut cop: serde_json::Value = serde_json::from_str(&fixture("copilot/fixtures/preToolUse-mcp-denied.json", Some("delphi-inbox"), &cwd)).unwrap();
+        let out = hook_output(&args, "pre-tool", "claude-code", cop.to_string().as_bytes()).expect("refused: no row to compare with");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&out).unwrap()["permissionDecision"], "deny");
+        cop["parentAgentId"] = serde_json::json!("p");
+        assert!(hook_output(&args, "pre-tool", "claude-code", cop.to_string().as_bytes()).is_some());
+        // The rows the refusals wrote: one per refused call, no text.
+        let (on, key) = (session_messages::Messaging::from_config("").unwrap(), session_messages::ProjectKey::of(&cwd, t.path(), &session_messages::Roots::from_env()).unwrap());
+        if let Ok(store) = session_messages::store::Store::open(&on, t.path(), &key, false) {
+            let rows = store.transact(session_messages::store::Access::Read, std::time::Duration::from_secs(1), 0, |tx| Ok(tx.rows().to_vec())).unwrap();
+            assert!(rows.iter().all(|r| matches!(r.body, session_messages::store::Body::Subagent { .. })));
+        }
+        // With the session hooks off the call is left to the host: the tools refuse anyway.
+        std::fs::write(ws.dir.join("config.toml"), "[mcp]\nsession_hooks = false\n").unwrap();
+        assert_eq!(hook_output(&args, "pre-tool", "claude-code", claude_sub.as_bytes()), None);
+    }
+
+    /// AC-H18, failing closed (review of #1409, P0): the refusal goes out before any workspace is resolved or lock taken. With no
+    /// workspace to read the switches from, and with the store lock held elsewhere, a marked call is still refused.
+    #[test]
+    fn subagent_refusal_fails_closed_on_lock() {
+        let t = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let cwd = project.path().canonicalize().unwrap();
+        let home = t.path().to_str().unwrap();
+        let sub = fixture("claude-code/fixtures-2026-12-21/PreToolUse-mcp-subagent-denied.json", Some("mcp__plugin_delphi_delphi__inbox"), &cwd);
+        // The first thing handed out is the provisional refusal, before anything else is read.
+        let seen = std::cell::RefCell::new(Vec::new());
+        let out = hook_output_with(&a(&["--home", home]), "pre-tool", "claude-code", sub.as_bytes(), &|o| seen.borrow_mut().push(o));
+        assert!(matches!(seen.borrow().first(), Some(Out::Provisional(_))), "{:?}", seen.borrow());
+        assert!(out.is_some(), "no workspace: the switches cannot be read, so the refusal stands");
+        // The store lock held by another transaction for the whole run: still refused, and quickly.
+        let ws = delphi_engine::workspace::make_test_workspace(t.path());
+        std::fs::create_dir_all(cwd.join(".git")).unwrap();
+        let on = session_messages::Messaging::from_config("").unwrap();
+        let key = session_messages::ProjectKey::of(&cwd, t.path(), &session_messages::Roots::from_env()).unwrap();
+        let store = session_messages::store::Store::open(&on, t.path(), &key, true).unwrap();
+        host_hooks::set_switch(&ws.dir, true).unwrap();
+        store
+            .transact(session_messages::store::Access::Write, std::time::Duration::from_secs(1), 1, |_| {
+                let start = std::time::Instant::now();
+                let out = hook_output(&a(&["--home", home, "--workspace", "w"]), "pre-tool", "claude-code", sub.as_bytes());
+                assert!(out.is_some_and(|o| o.contains("\"deny\"")));
+                assert!(start.elapsed() < host_hooks::DEADLINE);
+                Ok(())
+            })
+            .unwrap();
+    }
 
     fn a(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()

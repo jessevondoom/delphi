@@ -302,15 +302,24 @@ impl Store {
     /// writes nothing and does not run the expiry pass; a `Write` one runs it first, saves a changed presence file and cursor
     /// at the end, and creates the files of a new store.
     pub fn transact<T>(&self, access: Access, wait: Duration, now_ms: u64, f: impl FnOnce(&mut Tx) -> Result<T, Error>) -> Result<T, Error> {
+        self.transact_checked(access, wait, now_ms, |_| Ok(()), f)
+    }
+
+    /// [`Store::transact`] with a `guard` that runs under the lock on the store as read, **before** the expiry pass or anything else
+    /// writes. A guard that refuses leaves the store byte for byte as it was: this is how a stale tool call is refused without a
+    /// write (`specs/001` §6H.6 item 2, AC-H24).
+    pub fn transact_checked<T>(&self, access: Access, wait: Duration, now_ms: u64, guard: impl FnOnce(&Tx) -> Result<(), Error>, f: impl FnOnce(&mut Tx) -> Result<T, Error>) -> Result<T, Error> {
         let dir = self.key_fd.as_raw_fd();
         let lock = open_file_at(dir, "lock", access == Access::Write, access == Access::Write, false, "the store's lock file")?;
         let Some(lock) = lock else {
             // Never written: nothing to read, and nothing to lock.
             let mut tx = Tx::empty(self, now_ms);
+            guard(&tx)?;
             return f(&mut tx);
         };
         delphi_core::lock::with_locked_file(&lock, wait, || -> Result<T, Error> {
             let mut tx = Tx::load(self, access, now_ms)?;
+            guard(&tx)?;
             if access == Access::Write {
                 tx.maintain()?;
             }

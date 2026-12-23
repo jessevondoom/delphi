@@ -128,6 +128,11 @@ pub struct Input {
     pub root_session_id: Option<String>,
     /// Antigravity (`agy`, `specs/147` §2.5): turn-start invocation counter (`invocationNum`); only `Some(0)` runs `PreInvocation`.
     pub invocation_num: Option<u64>,
+    /// Copilot CLI (`specs/001` §6H.6 item 6): `parentAgentId`, the host's own mark of a subagent's hook call.
+    pub parent_agent_id: Option<String>,
+    /// agy's lazy MCP call (`toolCall.name == "call_mcp_tool"`): the tool (`toolCall.args.ToolName`) and the server
+    /// (`toolCall.args.ServerName`) it names (`specs/001` §6H.6 item 6, erratum 001-A9-E2).
+    pub lazy_mcp: Option<(String, String)>,
 }
 
 impl Input {
@@ -154,12 +159,15 @@ impl Input {
             stop_hook_active: v.get("stop_hook_active").and_then(Value::as_bool),
             last_assistant_message: s("last_assistant_message"),
             agent_transcript_path: abs(&["agent_transcript_path"]),
-            tool_name: s("tool_name"),
+            // Claude Code `tool_name`, Copilot `toolName`, agy `toolCall.name` (`specs/001` §6H.6 item 6).
+            tool_name: s_any(&["tool_name", "toolName"]).or_else(|| v.get("toolCall").and_then(|t| t.get("name")).and_then(Value::as_str).map(String::from)),
             command: v.get("tool_input").and_then(|t| t.get("command")).and_then(Value::as_str).map(String::from),
             url: v.get("tool_input").and_then(|t| t.get("url")).and_then(Value::as_str).map(String::from),
             subagent_type: v.get("tool_input").and_then(|t| t.get("subagent_type")).and_then(Value::as_str).map(String::from),
             root_session_id: s("rootConversationId"),
             invocation_num: v.get("invocationNum").and_then(Value::as_u64),
+            parent_agent_id: s("parentAgentId"),
+            lazy_mcp: v.get("toolCall").and_then(|t| t.get("args")).and_then(|a| Some((a.get("ToolName")?.as_str()?.to_string(), a.get("ServerName")?.as_str()?.to_string()))),
         }
     }
 }
@@ -459,6 +467,11 @@ pub fn brief_with(ws_dir: &Path, project: &Project, held: Option<String>, curren
     // Spec 143 §2.7 item 3: background jobs that could not run are said once for each cause, in one line of fixed words.
     if let Some(l) = crate::daemon_notice::take_brief_line(ws_dir) {
         plain.push(l);
+    }
+    // `specs/001` §6H.2 item 2 (H2): the other live sessions of this project and how many messages each has read, and this session's
+    // unread count, from fixed words and validated fields only (105 A1). A held folder gets none.
+    if let (None, Some(root)) = (&held, project.root()) {
+        plain.extend(crate::session_messages::hooks::brief_lines(ws_dir, root, current));
     }
     let project_id = project.active_project_id();
     // Spec 113 §4 item 4: research the last session left as files and did not hand over is said once, in fixed words and a number.
@@ -1374,18 +1387,24 @@ const ADVISORY_HOSTS: usize = 20;
 
 /// Claude Code's hook events, the `delphi mcp --hook` event each runs, and the tool matcher it is limited to (spec 106 §15.6: the
 /// `PreToolUse` hook runs for `Bash` only).
-pub const CLAUDE_EVENTS: [(&str, &str, Option<&str>); 7] = [
+pub const CLAUDE_EVENTS: [(&str, &str, Option<&str>); 8] = [
     ("SessionStart", "session-start", None),
     ("UserPromptSubmit", "prompt", None),
     ("SessionEnd", "session-end", None),
     ("SubagentStart", "subagent-start", None),
     ("SubagentStop", "subagent-stop", None),
     // `specs/098` §20.11 F2: and for `WebFetch`, whose rejected hosts are denied (`web_fetch_block`).
-    // `specs/001` §6H.6 item 6 (H2): and for Delphi's `inbox`, which a subagent is refused before it runs.
-    ("PreToolUse", "pre-tool", Some("Bash|WebFetch|mcp__.*delphi.*__inbox")),
+    ("PreToolUse", "pre-tool", Some("Bash|WebFetch")),
+    // `specs/001` §6H.6 item 6 (H2): a second entry, for Delphi's `inbox` only, which a subagent is refused before it runs. The
+    // existing entry is unchanged and never sees an MCP tool. `delphi-inbox` is Copilot's name for the same tool: H0.5 (2.6) saw this
+    // file's `pre-tool` hook run under a Copilot process.
+    ("PreToolUse", "pre-tool", Some(INBOX_MATCHER)),
     // `specs/087` §14.5 item 1 (S10): the subagent tool only, registered with the probe record (AC 11).
     ("PostToolUse", "post-tool", Some(SUBAGENT_TOOL)),
 ];
+
+/// The matcher of the `inbox` pre-tool entry (`specs/001` §6H.6 item 6): Claude Code's MCP name, and Copilot's.
+pub const INBOX_MATCHER: &str = "mcp__.*delphi.*__inbox|delphi-inbox";
 
 /// The program a hook runs: the stable path the plugin's `.mcp.json` launches (`specs/074` §10.1), written for the host's shell
 /// and quoted so a home directory with a space in it stays one word.
@@ -1400,12 +1419,20 @@ pub fn claude_hook_command(ours: &str) -> String {
 /// path, not from the host's PATH (A6; 071 E1s, built by `specs/074` §10.1). Generated and drift-tested with the rest of the
 /// plugin (`specs/071` §8).
 pub fn claude_hooks_json() -> String {
-    let mut s = String::from("{\n  \"hooks\": {\n");
-    for (i, (host_event, ours, matcher)) in CLAUDE_EVENTS.iter().enumerate() {
-        let comma = if i + 1 < CLAUDE_EVENTS.len() { "," } else { "" };
+    let mut events: Vec<(&str, Vec<String>)> = Vec::new();
+    for (host_event, ours, matcher) in CLAUDE_EVENTS.iter() {
         let command = serde_json::Value::String(claude_hook_command(ours));
         let matcher = matcher.map(|m| format!("\"matcher\": {}, ", serde_json::Value::String(m.to_string()))).unwrap_or_default();
-        s.push_str(&format!("    \"{host_event}\": [\n      {{ {matcher}\"hooks\": [ {{ \"type\": \"command\", \"command\": {command} }} ] }}\n    ]{comma}\n"));
+        let entry = format!("      {{ {matcher}\"hooks\": [ {{ \"type\": \"command\", \"command\": {command} }} ] }}");
+        match events.iter_mut().find(|(e, _)| e == host_event) {
+            Some((_, entries)) => entries.push(entry),
+            None => events.push((host_event, vec![entry])),
+        }
+    }
+    let mut s = String::from("{\n  \"hooks\": {\n");
+    for (i, (host_event, entries)) in events.iter().enumerate() {
+        let comma = if i + 1 < events.len() { "," } else { "" };
+        s.push_str(&format!("    \"{host_event}\": [\n{}\n    ]{comma}\n", entries.join(",\n")));
     }
     s.push_str("  }\n}\n");
     s
@@ -2356,9 +2383,9 @@ mod tests {
     fn the_hooks_file_declares_every_event_with_the_fixed_command() {
         let v: Value = serde_json::from_str(&claude_hooks_json()).unwrap();
         for (host_event, ours, matcher) in CLAUDE_EVENTS {
-            let h = &v["hooks"][host_event][0]["hooks"][0];
+            let n = v["hooks"][host_event].as_array().unwrap().iter().position(|e| e["matcher"].as_str() == matcher).unwrap();
+            let h = &v["hooks"][host_event][n]["hooks"][0];
             assert_eq!((h["type"].as_str(), h["command"].as_str()), (Some("command"), Some(format!("\"$HOME/.local/bin/delphi\" mcp --hook {ours} --host claude-code").as_str())));
-            assert_eq!(v["hooks"][host_event][0]["matcher"].as_str(), matcher, "{host_event}");
         }
         assert_eq!(v["hooks"].as_object().unwrap().len(), 7);
         // `specs/087` §14.5 item 1 (S10): the subagent tool only.
@@ -2370,7 +2397,10 @@ mod tests {
             assert!(EVENTS.contains(&ours), "{ours} is declared but not answered");
         }
         // Spec 106 A7-AC8: the command hook runs for the shell tool; `specs/098` §20.11 F2 adds the web fetch, and nothing else.
-        assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "Bash|WebFetch|mcp__.*delphi.*__inbox");
+        assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "Bash|WebFetch");
+        // `specs/001` §6H.6 item 6 (AC-H18): a second entry for `inbox` alone, under Claude Code's and Copilot's names.
+        assert_eq!(v["hooks"]["PreToolUse"][1]["matcher"], INBOX_MATCHER);
+        assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
     }
 
     /// Spec 106 §11 G2 item 2: an export on the operator's machine inlines the pack, with its hash first, only for a host without a
