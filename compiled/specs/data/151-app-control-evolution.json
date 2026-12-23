@@ -328,75 +328,81 @@
     },
     {
       "level": 3,
-      "line": 626,
+      "line": 628,
       "number": "14.3",
       "title": "The exceptions"
     },
     {
       "level": 3,
-      "line": 640,
+      "line": 642,
       "number": "14.4",
       "title": "The conformance ledger"
     },
     {
       "level": 3,
-      "line": 648,
+      "line": 650,
       "number": "14.5",
       "title": "The title bar"
     },
     {
       "level": 3,
-      "line": 654,
+      "line": 656,
       "number": "14.6",
       "title": "The switcher: projects, not processes"
     },
     {
       "level": 3,
-      "line": 670,
+      "line": 674,
       "number": "14.7",
       "title": "One set of permissions"
     },
     {
       "level": 3,
-      "line": 679,
+      "line": 697,
       "number": "14.8",
       "title": "Chat, the least that is owed"
     },
     {
       "level": 3,
-      "line": 688,
+      "line": 706,
       "number": "14.9",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 698,
+      "line": 717,
       "number": "14.10",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 711,
+      "line": 730,
       "number": "14.11",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 722,
+      "line": 741,
       "number": "14.12",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 728,
+      "line": 747,
       "number": "14.13",
       "title": "What is not verified"
+    },
+    {
+      "level": 3,
+      "line": 753,
+      "number": "14.14",
+      "title": "Red-team read (2026-12-23)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "0a64340e115e96ec2366ad21b30dd69268e837a43dda8bf76b7c504c4d599c32"
+    "sha256": "9b01808b175180fe0febf41aaad8ae796bdbe51ca03b5ba89520a4aa478f99ae"
   },
   "source_status_at_hash": {
     "line": {
@@ -409,7 +415,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "0a64340e115e96ec2366ad21b30dd69268e837a43dda8bf76b7c504c4d599c32",
+    "sha256": "9b01808b175180fe0febf41aaad8ae796bdbe51ca03b5ba89520a4aa478f99ae",
     "word": "approved"
   },
   "spec": {

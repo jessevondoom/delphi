@@ -614,14 +614,16 @@ An investigation on 2026-12-23 counted 18 prompts typed by the operator since 20
 1. **Compared before done.** A screen is done only when someone other than its builder has compared the installed app with the prototype.
    - The comparer is the operator, or an agent that wrote none of the slice.
    - It is the bundled app on a real daemon, with real data, in light and dark, with every menu, popover and sheet of the screen opened, and a thread or list longer than the window.
-   - Every difference is fixed, or accepted in the operator's own words. An agent accepts none.
+   - Every difference in the ledger rows that slice names is fixed, or accepted in the operator's own words. An agent accepts none. A difference that a later row already owns (fonts, colours) stays `owed` and does not hold the slice.
+   - An agent's comparison commits its pictures of the installed app, light and dark, beside the ledger, and that agent is of another model family than the builder. An agent that cannot open the app cannot compare it; the operator then does.
    - Until then the slice's record says `built`, never `done` or `conformant`.
-2. **The prototype wins.** For how a screen looks, is arranged and behaves, the prototype governs over the text of `specs/111`, `specs/130`, `specs/136`, `specs/138a`, `specs/138b` and this spec, unless §14.3 lists the exception. This reverses `specs/138b` §19.2's "Where v2 and this text differ, this text governs".
-   - Specs still govern what the prototype cannot show: grants, guards, nonces, what is drawn inert, what a card must state, refusals, reduce motion and accessibility.
+2. **The prototype wins.** For how a screen looks and is arranged, the prototype governs over the text of `specs/111`, `specs/130`, `specs/136`, `specs/138a`, `specs/138b` and §1 to §12 of this spec, unless §14.3 lists the exception. This reverses `specs/138b` §19.2's "Where v2 and this text differ, this text governs".
+   - `GOVERNANCE.md`, and every safety and accessibility rule of a spec, win over the prototype even where it draws them differently: grants, guards, nonces, what is drawn inert, how text from outside is shown, the whole diff and contents of a card, refusals, keyboard and input-method behaviour, contrast, focus rings, reduce motion.
+   - §13 and §14 of this spec win over it too.
    - The prototype's names, counts and other sample data are illustration.
-   - Where the prototype and a spec disagree and §14.3 is silent, the builder stops and asks. It does not choose.
-3. **A prototype change says what the app now owes.** The reference is `app-evolution-prototype-v2.html` at one named version, kept with its hash in the conformance ledger (§14.4). A pull request that changes the prototype updates that hash and adds a row for each visible change, in the same pull request.
-4. **One screen at a time.** In order: the title bar with its logo, the switcher, Chat. The next starts when the one before is done by rule 1. Other screens keep their open rows until the operator picks one. Fixing a fault (a wrong or missing behaviour, with no new layout) does not wait its turn.
+   - Where they disagree on what something does, and nothing above settles it, the builder stops and asks. It does not choose.
+3. **A prototype change says what the app now owes.** The reference is `app-evolution-prototype-v2.html` at one named version, kept with its hash in the conformance ledger (§14.4). A pull request that changes the prototype updates that hash and adds a row for each visible change, in the same pull request, and is approved by the operator as an amendment of this spec is: changing the picture changes what must be built. The version this section adopts is the file with SHA-256 `784129bce1cc6d6398ed77b2e6c98cdc5c3da06b67542da67c5db226a515341b`.
+4. **One screen at a time.** In order: the title bar with its logo, the switcher, Chat. The next starts when the one before is done by rule 1. Other screens keep their open rows until the operator picks one. Two things do not wait their turn: fixing a fault (a wrong or missing behaviour, with no new layout), and S13b's list of permissions, which the operator asked for by itself.
 
 ### 14.3 The exceptions
 
@@ -656,24 +658,40 @@ Only these. A new one needs the operator's words and a row here.
 An operator picks a project. That Delphi runs a process for each is not theirs to know or manage.
 
 1. **The menu** is the prototype's: one line for each workspace of the home, with its dot, its name and its shortcut (⌘1 to ⌘9; Ctrl elsewhere). It lists every workspace, running or not. The attached one is named "current" to a screen reader. Nothing else is in the menu: no button, command, path, state of a process, or "paired as".
-2. **Picking one opens it.** When its daemon runs, the window attaches. When none runs, the app starts it and then attaches, by the same start, in the same process-start site, as `specs/138a` §2.6 items 2, 3 and 5 allow today. The pick is the operator's act; nothing is started by listing, hovering, a shortcut's hint or a summary.
+2. **Picking one opens it.** When its daemon runs, the window attaches. When none runs, the app starts it and then attaches, by the same start, in the same process-start site, as `specs/138a` §2.6 items 2, 3 and 5 allow today. Only a click, Enter or a shortcut on that project's line starts it. Opening the app, restoring its window, reconnecting, a timer, a summary, a link, or listing and hovering never do.
    - While it starts, the title bar says "Opening <name>…". The view of the last project is not drawn under the new name.
    - A start that fails says "<name> couldn't be opened", with Try again, and the starter's own message behind Details. The window goes back to the project it was on.
+   - Picking another project while one opens drops the first: the start may finish, and it never takes the window.
    - A home with no paired key for this app keeps `specs/138a` §2.6 item 5's limit: the line says to pair, and starts nothing.
 3. **Order** is by name and does not change when a summary arrives. A workspace that needs you keeps its place and shows exception 5. This amends `specs/136` §3.6 item 1's "sorts first".
-4. **The dot:** green for the attached one, amber for one that needs you, hollow for the rest. A daemon that isn't running looks like one that is idle, because the operator does the same thing with either.
+4. **The dot:** green for the attached one, amber for one that needs you, hollow for the rest. One that is not running looks like one that is idle, because the operator does the same thing with either.
+   - **A crash is not hidden.** One whose process ended without being stopped (its presence file is still there and nobody answers, `specs/130` §3.1 item 3) has an amber dot and the words "stopped unexpectedly". Picking it opens it again.
 5. **Stop workspace, Stop on another workspace, Start, its command and Copy leave the app.** `delphi daemon stop` and `delphi daemon start` stay at a terminal. Stop and Stop all for tasks stay in Chat: they stop work, not a process.
-6. **Words.** The title bar, the menu, the popover, the start screen, Settings and every failure message say "Delphi" or the project's name, never "daemon", "launchd", "socket" or a key's name. Lost contact reads "Reconnecting to Delphi…"; the technical message is behind Details.
+6. **Words.** The title bar, the menu, the popover, the start screen, Settings and every failure message say "Delphi" or the project's name, never "daemon", "launchd", "socket" or a key's name. Lost contact reads "Reconnecting to Delphi…"; the technical message is behind Details. When the attached project was stopped at a terminal, it reads "<name> was stopped", with Open, and does not go on reconnecting.
 7. **The start screen** (`specs/130` §4), drawn when nothing is attached, is the same list in the page.
-8. **Keyboard:** the button is focusable, Enter opens, the arrows move, Enter picks, Escape closes and gives the focus back.
+8. **Keyboard:** the button is focusable, Enter or Space opens, the arrows move, Enter or Space picks, Escape closes and gives the focus back. Lines past the ninth show no shortcut. "Opening…" is announced as a status, a failure as an alert with the focus on Try again.
 
 ### 14.7 One set of permissions
 
 One key already covers every workspace of a home (`specs/136` §3.5). What the operator met hid it: grants named one at a time, on a key named `app-01f5a5`, shown under one workspace.
 
-1. Settings shows one list, "What this app may do", in plain words, the same whichever project is open: read, send work, answer cards, stop work, read private records, change rules and settings. Each says on or off. It names no key and no project.
-2. `delphi app grant <grant>` without a name applies to the home's one key. With several keys it changes nothing and lists them, by when each was paired and last used, with the full command for each. The form with a name stays.
-3. A permission that is off says so where the act would be, with that one command to copy.
+1. Settings shows one list, "What this app may do", the same whichever project is open. Each line says on or off. It names no project. The key's name and when it was paired are behind Details.
+
+   | The words | The grant |
+   | :-- | :-- |
+   | See your work | `read` |
+   | Ask for research and correct pages | `request` |
+   | Answer cards | `answer` |
+   | Send, pause and stop work | `control` |
+   | Read private records | `private` |
+   | Decide what agents learned and researched | `review` |
+   | Ratify rule and access changes | `ratify` |
+   | Install updates | `update` |
+   | Run upkeep jobs | `jobs` |
+
+   S13b checks each line's words against that grant's methods in `crates/delphi-core/src/app_keys.rs`, and corrects the words, never the grant.
+2. `delphi app grant <grant>` without a name applies to the home's one key, and names that key in what it prints. With several keys it changes nothing and lists them, by when each was paired and last used, with the full command for each. The form with a name stays, and is the only form for `ratify` (`GOVERNANCE.md` §5.7).
+3. A permission that is off says so where the act would be, with the one command to copy. For `ratify`, or when the home has several keys, that command holds this app's own name.
 4. Nothing is given by itself. A key keeps what was written at pairing or given at a terminal (`specs/120` §5 item 2), and the app cannot raise its own.
 
 ### 14.8 Chat, the least that is owed
@@ -690,6 +708,7 @@ The rest of Chat (the composer's single box, the dark Send, where Stop all sits)
 | Slice | What | Files | Depends on |
 | :-- | :-- | :-- | :-- |
 | S11 | the ledger, its hash test, the check's wording | `specs/assets/151-app-control-evolution/conformance.md`, `app/test/conformance.test.ts`, `app/dev/visual-check.mjs` | approval |
+| S10d | §14.8's two faults | `app/src/stick.ts`, `app/src/screens/Activity.tsx`, `Restart.tsx`, `app/dev/chat-check.mjs`, their tests | none: `specs/138b` AC-18 and §17.1 item 4 are approved |
 | S12 | the title bar | `app/src/components/Chrome.tsx` or where the mark is drawn, `app/src/theme.css`, `app/test/chrome.test.tsx`, `app/test/drag-region.test.ts` | S11 |
 | S13 | the switcher, the popover's words, the start screen | `app/src/screens/Workspaces.tsx`, `Start.tsx`, `App.tsx`, `components/Conn.tsx`, `app/src/workspaces.ts`, `theme.css`, their tests | S12 done by rule 1 |
 | S13b | one set of permissions | `crates/delphi/src/app_cmd.rs`, generated `docs/reference/`, `app/src/screens/Settings.tsx`, their tests | approval |
@@ -698,15 +717,15 @@ The rest of Chat (the composer's single box, the dark Send, where Stop all sits)
 ### 14.10 Acceptance criteria
 
 - **AC-A6-1 (rule 3).** Changing one byte of the prototype fails `conformance.test.ts` with a message that names the ledger; restoring it passes.
-- **AC-A6-2 (the check's words).** `visual-check.mjs` prints no "conformant".
+- **AC-A6-2 (the check).** `visual-check.mjs` prints no "conformant", and its new checks of §14.5 and §14.6, read from the drawn page in a real browser, pass.
 - **AC-A6-3 (title bar).** The bar draws the lockup in light and dark with the shapes and colours of the prototype's two images, has the accessible name "DELPHI", and holds none of the six dots.
 - **AC-A6-4 (menu).** With two running workspaces, one of them needing you, and one with no daemon: the menu has exactly three lines, in name order before and after the summary; the waiting one shows its number; no line holds a control other than itself, or a command, a path or the word "daemon".
-- **AC-A6-5 (opening).** Picking the one with no daemon calls the present start once with that workspace's selector, then attaches. A failed start shows item 2's words and leaves the window on the project it was on. Opening the menu, hovering and a summary start nothing. With no paired key nothing is started.
+- **AC-A6-5 (opening).** Picking the one with no daemon calls the present start once with that workspace's selector, then attaches. A failed start shows item 2's words and leaves the window on the project it was on. Opening the app, a lost connection, a summary, opening the menu and hovering start nothing. With no paired key nothing is started. Picking B while A opens leaves the window on B when A is ready. A stale presence file shows "stopped unexpectedly".
 - **AC-A6-6 (words).** A test reads the text the title bar, the menu, the popover, the start screen, Settings and their failure messages can draw, outside Details, and finds none of item 6's words.
 - **AC-A6-7 (keys).** §14.6 item 8, mounted.
-- **AC-A6-8 (permissions).** With one key, `delphi app grant review` changes that key and says so; with two, it changes neither and lists both; an unknown grant is refused as today. Settings draws the same list on two workspaces of one home. No request from the app socket changes a grant.
-- **AC-A6-9 (Chat).** `app/dev/chat-check.mjs` passes, and its checks for §14.8 fail on `v0.7.5`'s code.
-- **AC-A6-10 (rule 1).** S12's and S13's ledger rows are `done` or `accepted`, each naming who compared, when, and the app's version.
+- **AC-A6-8 (permissions).** With one key, `delphi app grant review` changes that key and names it; `delphi app grant ratify` is refused and prints the form with the name; with two, it changes neither and lists both; an unknown grant is refused as today. Settings draws the same list on two workspaces of one home. No request from the app socket changes a grant.
+- **AC-A6-9 (Chat).** `app/dev/chat-check.mjs` passes in a real browser, on a thread longer than the window, and its checks for §14.8 fail on `v0.7.5`'s code.
+- **AC-A6-10 (rule 1).** The ledger rows of S10d, S12, S13 and S13b, and later S14, are `done` or `accepted`, each naming who compared, when, and the app's version.
 
 ### 14.11 Decisions for the operator
 
@@ -730,3 +749,18 @@ The rest of Chat (the composer's single box, the dark Send, where Stop all sits)
 - The 16 mismatches and the prompt count are one investigator's reading of transcripts. Prompts typed in Delphi's own app and in other tools were not seen.
 - How long a start takes on a busy machine, and so how long "Opening…" stands, was not measured.
 - §14.11 OD-12's start at login was not tried, on macOS or Linux.
+
+### 14.14 Red-team read (2026-12-23)
+
+One cross-family read (`gemini-4-carbon-medium`, `red-team` seat, t_0002) of commit `1856c2101`: two P0, four P1, one P2, verdict "changes". The daemon's receipt says it is not eligible as a required review, because the rubric in the project differs by five lines of `REVIEW.md` from the ratified one. The text above was revised after it and has not been read again.
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: a nameless grant breaks `GOVERNANCE.md` §5.7 for `ratify` and hides the key | §14.7 item 2 keeps the name for `ratify`; items 1 and 3 show this app's name behind Details and in the command |
+| P0: the prototype could override safety text, and an HTML edit could change six specs | Rule 2 lists what always wins and no longer contradicts itself; rule 3 names the hash here and asks the operator's approval for a change |
+| P1: a start with no pick; a hidden crash; a stop that reads as reconnecting; a late start that takes the window | §14.6 items 2, 4 and 6 |
+| P1: owed brand rows deadlock rule 1; an agent could sign without looking | Rule 1 |
+| P1: the slices missed §14.8, S13b broke rule 4, the grants were not mapped | Rule 4, §14.7 item 1, §14.9 |
+| P1: every criterion could pass with the complaint still there | AC-A6-2, -9 and -10. OD-10 stays the operator's: other screens may still ship with differences listed |
+| P2: shortcuts past nine, announcements, Space | §14.6 item 8 |
+| Its unsure point: many idle projects may each hold memory | not measured (OD-11) |
