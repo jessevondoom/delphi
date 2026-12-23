@@ -227,9 +227,12 @@ pub(crate) fn examples(
         if !words.is_empty() {
             return refuse("refused; --remove takes nothing else");
         }
-        let shown: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(40).collect();
-        return match rx::update(ws_dir, |set| if rx::remove(set, &id) { Ok(()) } else { Err(format!("no example `{shown}`")) }) {
-            Ok(()) => (0, format!("removed {shown}; its text and vector are gone from the examples file.\n"), String::new()),
+        // Checked before the file is opened, and never quoted back: a mistyped id could be example text.
+        if !rx::is_id(&id) {
+            return refuse("--remove takes an example id of the form ex_ and ten hex digits (`delphi route examples` lists them)");
+        }
+        return match rx::update(ws_dir, |set| if rx::remove(set, &id) { Ok(()) } else { Err("no example with that id".to_string()) }) {
+            Ok(()) => (0, format!("removed {id}; its text and vector are gone from the examples file.\n"), String::new()),
             Err(e) => refuse(&e),
         };
     }
@@ -512,6 +515,9 @@ mod tests {
         assert!(!std::fs::read_to_string(&file).unwrap().contains("team plan cost"));
         let (code, _, err) = run_examples(&["--remove", &id], false, true, "", &home, &dir);
         assert_eq!(code, 2, "{err}");
+        let (code, _, err) = run_examples(&["--remove", "what should the team plan cost"], false, true, "", &home, &dir);
+        assert_eq!(code, 2);
+        assert!(!err.contains("team plan"), "{err}");
     }
 
     #[test]

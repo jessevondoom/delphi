@@ -25,6 +25,14 @@ pub const FLOOR: f32 = 0.3;
 /// lift a near duplicate's target over the agents that merely share its words; the matched comparison of §14 item 6 measures it.
 pub const WEIGHT: f32 = 0.6;
 
+/// The one staging name of a write, inside the lock.
+const STAGING: &str = ".route-examples.staging.tmp";
+
+/// Whether `id` has the form [`add`] gives an id (`ex_` and ten lowercase hex digits).
+pub fn is_id(id: &str) -> bool {
+    id.strip_prefix("ex_").is_some_and(|h| h.len() == 10 && h.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)))
+}
+
 /// The examples file of a workspace.
 pub fn path(ws_dir: &Path) -> PathBuf {
     ws_dir.join("local/route-examples.json")
@@ -79,7 +87,8 @@ pub fn load(ws_dir: &Path) -> Result<Examples, String> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let Some(dir) = local_dir(ws_dir, false)? else { return Ok(Examples::default()) };
     let p = dir.join("route-examples.json");
-    let mut f = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(&p) {
+    // Non-blocking, so a FIFO in the file's place cannot stall a search; the type is checked on the descriptor before any read.
+    let mut f = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&p) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Examples::default()),
         Err(e) => return Err(format!("the examples file cannot be opened (a link is refused) ({})", e.kind())),
@@ -87,7 +96,7 @@ pub fn load(ws_dir: &Path) -> Result<Examples, String> {
     let m = f.metadata().map_err(|e| format!("the examples file cannot be read ({})", e.kind()))?;
     // SAFETY: geteuid has no preconditions.
     let me = unsafe { libc::geteuid() };
-    if !m.is_file() || m.uid() != me || m.mode() & 0o077 != 0 {
+    if !m.is_file() || m.uid() != me || m.mode() & 0o777 != 0o600 {
         return Err("the examples file is not a private regular file of this user (expected mode 0600); it is not read".into());
     }
     let mut b = Vec::new();
@@ -102,10 +111,15 @@ pub fn save(ws_dir: &Path, set: &Examples) -> Result<(), String> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let dir = local_dir(ws_dir, true)?.ok_or("the workspace's local folder is missing")?;
     let p = dir.join("route-examples.json");
-    let tmp = dir.join(format!(".route-examples.{}.tmp", std::process::id()));
+    let tmp = dir.join(STAGING);
     let bytes = serde_json::to_vec_pretty(set).map_err(|_| "cannot encode the examples".to_string())?;
-    if std::fs::symlink_metadata(&tmp).is_ok_and(|m| m.is_file() || m.file_type().is_symlink()) {
-        let _ = std::fs::remove_file(&tmp);
+    // A staging copy an interrupted write left behind (this name, or the per-process names of earlier builds) holds old text:
+    // it goes before the new one is written.
+    for f in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let n = f.file_name().to_string_lossy().to_string();
+        if n.starts_with(".route-examples.") && n.ends_with(".tmp") {
+            let _ = std::fs::remove_file(f.path());
+        }
     }
     let write = || -> Result<(), String> {
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&tmp).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
@@ -113,7 +127,10 @@ pub fn save(ws_dir: &Path, set: &Examples) -> Result<(), String> {
         f.write_all(&bytes).and_then(|_| f.sync_all()).map_err(|e| format!("cannot write the examples file ({})", e.kind()))?;
         drop(f);
         std::fs::rename(&tmp, &p).map_err(|e| format!("cannot replace the examples file ({})", e.kind()))?;
-        std::fs::File::open(&dir).and_then(|d| d.sync_all()).map_err(|e| format!("cannot sync the workspace's local folder ({})", e.kind()))
+        // The change is in place once renamed; syncing the folder only makes it survive a crash, so a failure there is not an
+        // error the caller could retry (a retried add would duplicate, a retried remove would find nothing).
+        let _ = std::fs::File::open(&dir).and_then(|d| d.sync_all());
+        Ok(())
     };
     let r = write();
     if r.is_err() {
@@ -128,7 +145,10 @@ pub fn update<T>(ws_dir: &Path, change: impl FnOnce(&mut Examples) -> Result<T, 
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::OpenOptionsExt;
     let dir = local_dir(ws_dir, true)?.ok_or("the workspace's local folder is missing")?;
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(dir.join(".route-examples.lock")).map_err(|e| format!("cannot lock the examples file ({})", e.kind()))?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(dir.join(".route-examples.lock")).map_err(|e| format!("cannot lock the examples file ({})", e.kind()))?;
+    if !lock.metadata().is_ok_and(|m| m.is_file()) {
+        return Err("the examples lock is not a regular file".into());
+    }
     // SAFETY: flock on an open descriptor has no other preconditions; the lock is released when `lock` is closed on drop.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
         return Err("cannot lock the examples file".into());

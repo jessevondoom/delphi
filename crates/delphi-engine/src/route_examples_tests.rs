@@ -227,3 +227,39 @@ fn an_update_reloads_under_the_lock_and_keeps_a_removal_made_meanwhile() {
     assert!(stale.examples.iter().any(|e| e.id == a) && !now.examples.iter().any(|e| e.id == a), "{now:?}");
     assert_eq!(now.examples.len(), 1);
 }
+
+/// Red-team read t_0208: a FIFO in the file's or the lock's place is refused without blocking, a mode other than 0600 is refused,
+/// a staging copy left by an interrupted write is gone after the next write, and ids have one form.
+#[test]
+fn non_regular_files_stale_staging_copies_and_ids() {
+    let t = tempfile::tempdir().unwrap();
+    let mut set = Examples::default();
+    add(&mut set, "role:builder", "fix the flaky test", None).unwrap();
+    save(t.path(), &set).unwrap();
+    let file = path(t.path());
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o400)).unwrap();
+    assert!(load(t.path()).is_err(), "exactly 0600");
+    std::fs::remove_file(&file).unwrap();
+    let fifo = |p: &std::path::Path| {
+        let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: mkfifo with a valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    };
+    fifo(&file);
+    assert!(load(t.path()).is_err(), "a FIFO is refused, and the open did not block");
+    std::fs::remove_file(&file).unwrap();
+    fifo(&t.path().join("local/.route-examples.lock"));
+    assert!(update(t.path(), |_| Ok(())).is_err());
+    std::fs::remove_file(t.path().join("local/.route-examples.lock")).unwrap();
+    // An interrupted write's copy, under any staging name, holds old text; the next write removes it.
+    std::fs::write(t.path().join("local/.route-examples.4242.tmp"), "fix the flaky test").unwrap();
+    std::fs::write(t.path().join("local/.route-examples.staging.tmp"), "fix the flaky test").unwrap();
+    update(t.path(), |s| { s.examples.clear(); Ok(()) }).unwrap();
+    let left: Vec<String> = std::fs::read_dir(t.path().join("local")).unwrap().flatten().map(|f| f.file_name().to_string_lossy().to_string()).collect();
+    assert!(left.iter().all(|n| !n.ends_with(".tmp")), "{left:?}");
+    let (id, _) = add(&mut set, "role:writer", "draft notes", None).unwrap();
+    assert!(is_id(&id));
+    for bad in ["", "ex_", "ex_12345", "ex_ABCDEF1234", "fix the flaky test", "ex_0123456789a"] {
+        assert!(!is_id(bad), "{bad}");
+    }
+}
