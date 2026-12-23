@@ -571,12 +571,60 @@
       "line": 2264,
       "number": "20.17.8",
       "title": "Decision for the operator"
+    },
+    {
+      "level": 2,
+      "line": 2282,
+      "number": "21",
+      "title": "Amendment 138b-A10 (draft, 2026-12-23): the app always works in one project"
+    },
+    {
+      "level": 3,
+      "line": 2288,
+      "number": "21.1",
+      "title": "What goes wrong"
+    },
+    {
+      "level": 3,
+      "line": 2295,
+      "number": "21.2",
+      "title": "Design"
+    },
+    {
+      "level": 3,
+      "line": 2316,
+      "number": "21.3",
+      "title": "Where work from the app is filed"
+    },
+    {
+      "level": 3,
+      "line": 2327,
+      "number": "21.4",
+      "title": "Security"
+    },
+    {
+      "level": 3,
+      "line": 2334,
+      "number": "21.5",
+      "title": "Acceptance criteria and slices"
+    },
+    {
+      "level": 3,
+      "line": 2353,
+      "number": "21.6",
+      "title": "Options considered (`specs/124` §7)"
+    },
+    {
+      "level": 3,
+      "line": 2361,
+      "number": "21.7",
+      "title": "Decision for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "b6209a1316447a0af42b0b598decc6ae36a3bf15eaff2f90e7a674eb2a18ee3a"
+    "sha256": "1cf2adcf4cd98e990b4366be39d841fa0799ed7829436894ee5b53da52669319"
   },
   "source_status_at_hash": {
     "line": {
@@ -589,7 +637,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "b6209a1316447a0af42b0b598decc6ae36a3bf15eaff2f90e7a674eb2a18ee3a",
+    "sha256": "1cf2adcf4cd98e990b4366be39d841fa0799ed7829436894ee5b53da52669319",
     "word": "approved"
   },
   "spec": {
