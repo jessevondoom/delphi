@@ -1,0 +1,1970 @@
+{
+ "note": "Router preview for specs/041 S4, rerun 2026-12-22 after the S4 ranking changes (dispatch_when and role lines read, skill names weighed less, role-noun stems, longer stop list, length normalisation, multi-word not_for matched whole). Scored against the builder's suggested labels, not the operator's; preview only, decides nothing.",
+ "measured_with": "delphi route --eval (registry: bundle agents only) and delphi route --json --limit 5 (canonical roles and bundle agents ranked together), temp home, no embedding model (vector part off)",
+ "before_s4_ranking": {
+  "registry": {
+   "recall@1": 0.8600000143051147,
+   "recall@3": 0.9200000166893005,
+   "recall@5": 0.9200000166893005,
+   "no_specialist": 0
+  },
+  "route_with_roles": {
+   "recall@1": 0.78,
+   "recall@3": 0.88,
+   "recall@5": 0.88
+  },
+  "suggested_or_also_ok_in_registry_top3": 0.94
+ },
+ "registry": {
+  "recall@1": 0.9,
+  "recall@3": 0.94,
+  "recall@5": 0.96,
+  "no_specialist": 0
+ },
+ "route_with_roles": {
+  "recall@1": 0.84,
+  "recall@3": 0.94,
+  "recall@5": 0.96
+ },
+ "suggested_or_also_ok_in_registry_top3": 0.94,
+ "suggested_or_also_ok_in_route_top3": 0.94,
+ "orchestrator_tokens": {
+  "domain_index": 463,
+  "flat_list_uncapped": 3470
+ },
+ "rows": [
+  {
+   "id": "t01",
+   "suggested": "bundle:scale-research-org/market-sizing-analyst",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/market-sizing-analyst",
+    "bundle:scale-research-org/co-marketing-planner",
+    "bundle:scale-research-org/market-entry-strategist",
+    "bundle:scale-research-org/causal-inference-analyst",
+    "bundle:scale-research-org/segmentation-specialist"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/market-sizing-analyst",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/co-marketing-planner",
+     "score": 0.8500000238418579,
+     "lexical": 0.85
+    },
+    {
+     "target": "bundle:scale-research-org/market-entry-strategist",
+     "score": 0.8500000238418579,
+     "lexical": 0.85
+    },
+    {
+     "target": "bundle:scale-research-org/causal-inference-analyst",
+     "score": 0.6700000166893005,
+     "lexical": 0.666
+    },
+    {
+     "target": "bundle:scale-research-org/demand-validation-analyst",
+     "score": 0.6100000143051147,
+     "lexical": 0.613
+    }
+   ]
+  },
+  {
+   "id": "t02",
+   "suggested": "bundle:scale-research-org/survey-designer",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/survey-designer",
+    "bundle:scale-research-org/pricing-page-reviewer",
+    "bundle:scale-research-org/export-controls-checker",
+    "bundle:scale-research-org/public-consultation-responder",
+    "bundle:scale-research-org/accessibility-reviewer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/survey-designer",
+     "score": 1.0,
+     "lexical": 0.995
+    },
+    {
+     "target": "bundle:scale-research-org/pricing-page-reviewer",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/accessibility-reviewer",
+     "score": 0.9100000262260437,
+     "lexical": 0.909
+    },
+    {
+     "target": "bundle:scale-research-org/export-controls-checker",
+     "score": 0.9100000262260437,
+     "lexical": 0.909
+    },
+    {
+     "target": "bundle:scale-research-org/public-consultation-responder",
+     "score": 0.8600000143051147,
+     "lexical": 0.86
+    }
+   ]
+  },
+  {
+   "id": "t03",
+   "suggested": "bundle:scale-research-org/segmentation-specialist",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/segmentation-specialist",
+    "bundle:scale-research-org/ab-test-statistician",
+    "bundle:scale-research-org/usage-based-pricing-specialist",
+    "bundle:scale-research-org/price-change-communicator",
+    "bundle:scale-research-org/problem-interviewer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/segmentation-specialist",
+     "score": 0.9900000095367432,
+     "lexical": 0.99
+    },
+    {
+     "target": "bundle:scale-research-org/usage-based-pricing-specialist",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/ab-test-statistician",
+     "score": 0.949999988079071,
+     "lexical": 0.948
+    },
+    {
+     "target": "bundle:scale-research-org/journey-mapper",
+     "score": 0.8799999952316284,
+     "lexical": 0.881
+    },
+    {
+     "target": "bundle:scale-research-org/problem-interviewer",
+     "score": 0.8799999952316284,
+     "lexical": 0.881
+    }
+   ]
+  },
+  {
+   "id": "t04",
+   "suggested": "bundle:scale-research-org/trend-scout",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/trend-scout",
+    "bundle:scale-research-org/monetization-experiment-designer",
+    "bundle:scale-research-org/diary-study-lead",
+    "bundle:scale-research-org/investment-memo-reviewer",
+    "bundle:scale-research-org/competitive-pricing-tracker"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/trend-scout",
+     "score": 0.9800000190734863,
+     "lexical": 0.983
+    },
+    {
+     "target": "bundle:scale-research-org/monetization-experiment-designer",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/diary-study-lead",
+     "score": 0.949999988079071,
+     "lexical": 0.948
+    },
+    {
+     "target": "bundle:scale-research-org/investment-memo-reviewer",
+     "score": 0.6700000166893005,
+     "lexical": 0.666
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-pricing-tracker",
+     "score": 0.6299999952316284,
+     "lexical": 0.626
+    }
+   ]
+  },
+  {
+   "id": "t05",
+   "suggested": "bundle:scale-research-org/desk-research-librarian",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/desk-research-librarian",
+    "bundle:scale-research-org/packaging-designer",
+    "bundle:scale-research-org/ab-test-statistician",
+    "bundle:scale-research-org/dashboard-builder",
+    "bundle:scale-research-org/competitive-pricing-tracker"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/desk-research-librarian",
+     "score": 1.0,
+     "lexical": 0.997
+    },
+    {
+     "target": "bundle:scale-research-org/packaging-designer",
+     "score": 0.949999988079071,
+     "lexical": 0.948
+    },
+    {
+     "target": "bundle:scale-research-org/ab-test-statistician",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/dashboard-builder",
+     "score": 0.8799999952316284,
+     "lexical": 0.876
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-pricing-tracker",
+     "score": 0.8299999833106995,
+     "lexical": 0.833
+    }
+   ]
+  },
+  {
+   "id": "t06",
+   "suggested": "bundle:scale-research-org/buyer-persona-writer",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/buyer-persona-writer",
+    "bundle:scale-research-org/product-brief-writer",
+    "bundle:scale-research-org/problem-interviewer",
+    "bundle:scale-research-org/jobs-to-be-done-researcher",
+    "bundle:scale-research-org/win-loss-analyst"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/buyer-persona-writer",
+     "score": 1.0,
+     "lexical": 0.999
+    },
+    {
+     "target": "bundle:scale-research-org/product-brief-writer",
+     "score": 0.9700000286102295,
+     "lexical": 0.967
+    },
+    {
+     "target": "bundle:scale-research-org/jobs-to-be-done-researcher",
+     "score": 0.9599999785423279,
+     "lexical": 0.958
+    },
+    {
+     "target": "bundle:scale-research-org/problem-interviewer",
+     "score": 0.9599999785423279,
+     "lexical": 0.958
+    },
+    {
+     "target": "bundle:scale-research-org/win-loss-analyst",
+     "score": 0.949999988079071,
+     "lexical": 0.951
+    }
+   ]
+  },
+  {
+   "id": "t07",
+   "suggested": "bundle:scale-research-org/demand-validation-analyst",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/demand-validation-analyst",
+    "bundle:scale-research-org/pricing-page-reviewer",
+    "bundle:scale-research-org/dashboard-builder",
+    "bundle:scale-research-org/export-controls-checker",
+    "bundle:scale-research-org/fact-checker"
+   ],
+   "route_top5": [
+    {
+     "target": "role:validator",
+     "score": 0.9399999976158142,
+     "lexical": 0.945
+    },
+    {
+     "target": "bundle:scale-research-org/demand-validation-analyst",
+     "score": 0.9300000071525574,
+     "lexical": 0.926
+    },
+    {
+     "target": "bundle:scale-research-org/pricing-page-reviewer",
+     "score": 0.9200000166893005,
+     "lexical": 0.921
+    },
+    {
+     "target": "bundle:scale-research-org/market-entry-strategist",
+     "score": 0.8700000047683716,
+     "lexical": 0.868
+    },
+    {
+     "target": "bundle:scale-research-org/dashboard-builder",
+     "score": 0.8600000143051147,
+     "lexical": 0.863
+    }
+   ]
+  },
+  {
+   "id": "t08",
+   "suggested": "bundle:scale-research-org/market-entry-strategist",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/market-entry-strategist",
+    "bundle:scale-research-org/co-marketing-planner",
+    "bundle:scale-research-org/market-sizing-analyst",
+    "bundle:scale-research-org/information-architecture-tester",
+    "bundle:scale-research-org/segmentation-specialist"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/market-entry-strategist",
+     "score": 1.0,
+     "lexical": 0.999
+    },
+    {
+     "target": "bundle:scale-research-org/market-sizing-analyst",
+     "score": 0.8500000238418579,
+     "lexical": 0.85
+    },
+    {
+     "target": "bundle:scale-research-org/co-marketing-planner",
+     "score": 0.8500000238418579,
+     "lexical": 0.85
+    },
+    {
+     "target": "bundle:scale-research-org/information-architecture-tester",
+     "score": 0.6399999856948853,
+     "lexical": 0.645
+    },
+    {
+     "target": "bundle:scale-research-org/demand-validation-analyst",
+     "score": 0.6100000143051147,
+     "lexical": 0.613
+    }
+   ]
+  },
+  {
+   "id": "t09",
+   "suggested": "bundle:scale-research-org/competitor-profiler",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/competitor-profiler",
+    "bundle:scale-research-org/competitive-strategy-advisor",
+    "bundle:scale-research-org/grant-and-funding-scout",
+    "bundle:scale-research-org/buyer-persona-writer",
+    "bundle:scale-research-org/in-product-feedback-analyst"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/competitor-profiler",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-strategy-advisor",
+     "score": 0.9800000190734863,
+     "lexical": 0.978
+    },
+    {
+     "target": "bundle:scale-research-org/grant-and-funding-scout",
+     "score": 0.9300000071525574,
+     "lexical": 0.928
+    },
+    {
+     "target": "bundle:scale-research-org/buyer-persona-writer",
+     "score": 0.9300000071525574,
+     "lexical": 0.926
+    },
+    {
+     "target": "bundle:scale-research-org/in-product-feedback-analyst",
+     "score": 0.8299999833106995,
+     "lexical": 0.831
+    }
+   ]
+  },
+  {
+   "id": "t10",
+   "suggested": "bundle:scale-research-org/battlecard-writer",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/battlecard-writer",
+    "bundle:scale-research-org/product-brief-writer",
+    "bundle:scale-research-org/competitor-profiler",
+    "bundle:scale-research-org/internal-comms-writer",
+    "bundle:scale-research-org/policy-brief-writer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/battlecard-writer",
+     "score": 0.9900000095367432,
+     "lexical": 0.991
+    },
+    {
+     "target": "bundle:scale-research-org/competitor-profiler",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/product-brief-writer",
+     "score": 0.9300000071525574,
+     "lexical": 0.928
+    },
+    {
+     "target": "bundle:scale-research-org/business-case-writer",
+     "score": 0.8100000023841858,
+     "lexical": 0.807
+    },
+    {
+     "target": "bundle:scale-research-org/buyer-persona-writer",
+     "score": 0.8100000023841858,
+     "lexical": 0.807
+    }
+   ]
+  },
+  {
+   "id": "t11",
+   "suggested": "bundle:scale-research-org/win-loss-analyst",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/win-loss-analyst",
+    "bundle:scale-research-org/research-synthesizer",
+    "bundle:scale-research-org/market-entry-strategist",
+    "bundle:scale-research-org/launch-monitor",
+    "bundle:scale-research-org/partnership-deal-strategist"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/win-loss-analyst",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/research-synthesizer",
+     "score": 0.9900000095367432,
+     "lexical": 0.99
+    },
+    {
+     "target": "bundle:scale-research-org/market-entry-strategist",
+     "score": 0.9200000166893005,
+     "lexical": 0.921
+    },
+    {
+     "target": "bundle:scale-research-org/discount-policy-analyst",
+     "score": 0.9200000166893005,
+     "lexical": 0.915
+    },
+    {
+     "target": "bundle:scale-research-org/partnership-deal-strategist",
+     "score": 0.9200000166893005,
+     "lexical": 0.915
+    }
+   ]
+  },
+  {
+   "id": "t12",
+   "suggested": "bundle:scale-research-org/feature-comparison-analyst",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/feature-comparison-analyst",
+    "bundle:scale-research-org/competitor-profiler",
+    "bundle:scale-research-org/pricing-page-reviewer",
+    "bundle:scale-research-org/dashboard-builder",
+    "bundle:scale-research-org/packaging-designer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/feature-comparison-analyst",
+     "score": 1.0,
+     "lexical": 0.997
+    },
+    {
+     "target": "bundle:scale-research-org/pricing-page-reviewer",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/competitor-profiler",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-strategy-advisor",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/feature-request-triager",
+     "score": 0.8899999856948853,
+     "lexical": 0.892
+    }
+   ]
+  },
+  {
+   "id": "t13",
+   "suggested": "bundle:scale-research-org/competitive-pricing-tracker",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/competitive-pricing-tracker",
+    "bundle:scale-research-org/price-change-communicator",
+    "bundle:scale-research-org/pricing-page-reviewer",
+    "bundle:scale-research-org/packaging-designer",
+    "bundle:scale-research-org/battlecard-writer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/competitive-pricing-tracker",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/pricing-page-reviewer",
+     "score": 0.9800000190734863,
+     "lexical": 0.979
+    },
+    {
+     "target": "bundle:scale-research-org/price-change-communicator",
+     "score": 0.9800000190734863,
+     "lexical": 0.976
+    },
+    {
+     "target": "bundle:scale-research-org/packaging-designer",
+     "score": 0.949999988079071,
+     "lexical": 0.947
+    },
+    {
+     "target": "bundle:scale-research-org/competitor-profiler",
+     "score": 0.8999999761581421,
+     "lexical": 0.898
+    }
+   ]
+  },
+  {
+   "id": "t14",
+   "suggested": "bundle:scale-research-org/patent-landscape-scout",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/patent-landscape-scout",
+    "bundle:scale-research-org/ab-test-statistician",
+    "bundle:scale-research-org/crisis-comms-advisor",
+    "bundle:scale-research-org/opportunity-mapper",
+    "bundle:scale-research-org/problem-interviewer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/patent-landscape-scout",
+     "score": 0.9900000095367432,
+     "lexical": 0.994
+    },
+    {
+     "target": "bundle:scale-research-org/ab-test-statistician",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/crisis-comms-advisor",
+     "score": 0.949999988079071,
+     "lexical": 0.948
+    },
+    {
+     "target": "bundle:scale-research-org/problem-interviewer",
+     "score": 0.9300000071525574,
+     "lexical": 0.928
+    },
+    {
+     "target": "bundle:scale-research-org/opportunity-mapper",
+     "score": 0.9300000071525574,
+     "lexical": 0.928
+    }
+   ]
+  },
+  {
+   "id": "t15",
+   "suggested": "bundle:scale-research-org/competitive-strategy-advisor",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/competitive-strategy-advisor",
+    "bundle:scale-research-org/crisis-comms-advisor",
+    "bundle:scale-research-org/causal-inference-analyst",
+    "bundle:scale-research-org/competitor-profiler",
+    "bundle:scale-research-org/competitive-pricing-tracker"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/competitive-strategy-advisor",
+     "score": 0.9900000095367432,
+     "lexical": 0.992
+    },
+    {
+     "target": "bundle:scale-research-org/crisis-comms-advisor",
+     "score": 0.949999988079071,
+     "lexical": 0.948
+    },
+    {
+     "target": "bundle:scale-research-org/competitor-profiler",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/causal-inference-analyst",
+     "score": 0.9300000071525574,
+     "lexical": 0.933
+    },
+    {
+     "target": "bundle:scale-research-org/pricing-page-reviewer",
+     "score": 0.8399999737739563,
+     "lexical": 0.835
+    }
+   ]
+  },
+  {
+   "id": "t16",
+   "suggested": "bundle:scale-research-org/launch-monitor",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/launch-monitor",
+    "bundle:scale-research-org/cash-runway-analyst",
+    "bundle:scale-research-org/press-release-writer",
+    "bundle:scale-research-org/research-synthesizer",
+    "bundle:scale-research-org/competitive-pricing-tracker"
+   ],
+   "route_top5": [
+    {
+     "target": "role:writer",
+     "score": 0.0,
+     "lexical": 0.0
+    },
+    {
+     "target": "bundle:scale-research-org/launch-monitor",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/cash-runway-analyst",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/press-release-writer",
+     "score": 0.9200000166893005,
+     "lexical": 0.921
+    },
+    {
+     "target": "bundle:scale-research-org/research-synthesizer",
+     "score": 0.8999999761581421,
+     "lexical": 0.903
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-pricing-tracker",
+     "score": 0.8999999761581421,
+     "lexical": 0.898
+    }
+   ]
+  },
+  {
+   "id": "t17",
+   "suggested": "bundle:scale-research-org/pricing-strategist",
+   "registry_rank": 3,
+   "registry_top5": [
+    "bundle:scale-research-org/competitive-pricing-tracker",
+    "bundle:scale-research-org/pricing-page-reviewer",
+    "bundle:scale-research-org/pricing-strategist",
+    "bundle:scale-research-org/packaging-designer",
+    "bundle:scale-research-org/export-controls-checker"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/pricing-page-reviewer",
+     "score": 0.9800000190734863,
+     "lexical": 0.979
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-pricing-tracker",
+     "score": 0.9800000190734863,
+     "lexical": 0.979
+    },
+    {
+     "target": "bundle:scale-research-org/pricing-strategist",
+     "score": 0.9700000286102295,
+     "lexical": 0.973
+    },
+    {
+     "target": "bundle:scale-research-org/packaging-designer",
+     "score": 0.949999988079071,
+     "lexical": 0.947
+    },
+    {
+     "target": "bundle:scale-research-org/export-controls-checker",
+     "score": 0.8700000047683716,
+     "lexical": 0.865
+    }
+   ]
+  },
+  {
+   "id": "t18",
+   "suggested": "bundle:scale-research-org/pricing-analyst",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/pricing-analyst",
+    "bundle:scale-research-org/survey-designer",
+    "bundle:scale-research-org/revenue-forecaster",
+    "bundle:scale-research-org/public-consultation-responder",
+    "bundle:scale-research-org/competitive-strategy-advisor"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/pricing-analyst",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/survey-designer",
+     "score": 0.9700000286102295,
+     "lexical": 0.974
+    },
+    {
+     "target": "bundle:scale-research-org/revenue-forecaster",
+     "score": 0.9700000286102295,
+     "lexical": 0.967
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-strategy-advisor",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/public-consultation-responder",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    }
+   ]
+  },
+  {
+   "id": "t19",
+   "suggested": "bundle:scale-research-org/packaging-designer",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/packaging-designer",
+    "bundle:scale-research-org/feature-request-triager",
+    "bundle:scale-research-org/feature-comparison-analyst"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/feature-request-triager",
+     "score": 0.8899999856948853,
+     "lexical": 0.892
+    },
+    {
+     "target": "bundle:scale-research-org/feature-comparison-analyst",
+     "score": 0.8899999856948853,
+     "lexical": 0.892
+    },
+    {
+     "target": "bundle:scale-research-org/packaging-designer",
+     "score": 0.8899999856948853,
+     "lexical": 0.892
+    },
+    {
+     "target": "role:advocate",
+     "score": 0.5099999904632568,
+     "lexical": 0.51
+    },
+    {
+     "target": "role:red-team",
+     "score": 0.25,
+     "lexical": 0.254
+    }
+   ]
+  },
+  {
+   "id": "t20",
+   "suggested": "bundle:scale-research-org/discount-policy-analyst",
+   "registry_rank": null,
+   "registry_top5": [
+    "bundle:scale-research-org/battlecard-writer",
+    "bundle:scale-research-org/competitive-pricing-tracker",
+    "bundle:scale-research-org/diary-study-lead",
+    "bundle:scale-research-org/win-loss-analyst",
+    "bundle:scale-research-org/export-controls-checker"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/battlecard-writer",
+     "score": 0.9700000286102295,
+     "lexical": 0.966
+    },
+    {
+     "target": "bundle:scale-research-org/diary-study-lead",
+     "score": 0.949999988079071,
+     "lexical": 0.948
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-pricing-tracker",
+     "score": 0.9399999976158142,
+     "lexical": 0.938
+    },
+    {
+     "target": "bundle:scale-research-org/win-loss-analyst",
+     "score": 0.9300000071525574,
+     "lexical": 0.928
+    },
+    {
+     "target": "bundle:scale-research-org/pricing-page-reviewer",
+     "score": 0.8399999737739563,
+     "lexical": 0.835
+    }
+   ]
+  },
+  {
+   "id": "t21",
+   "suggested": "bundle:scale-research-org/monetization-experiment-designer",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/monetization-experiment-designer",
+    "bundle:scale-research-org/experiment-designer",
+    "bundle:scale-research-org/channel-program-designer",
+    "bundle:scale-research-org/packaging-designer",
+    "bundle:scale-research-org/survey-designer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/monetization-experiment-designer",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/experiment-designer",
+     "score": 0.9700000286102295,
+     "lexical": 0.968
+    },
+    {
+     "target": "bundle:scale-research-org/survey-designer",
+     "score": 0.8299999833106995,
+     "lexical": 0.834
+    },
+    {
+     "target": "bundle:scale-research-org/channel-program-designer",
+     "score": 0.8299999833106995,
+     "lexical": 0.834
+    },
+    {
+     "target": "bundle:scale-research-org/packaging-designer",
+     "score": 0.8299999833106995,
+     "lexical": 0.834
+    }
+   ]
+  },
+  {
+   "id": "t22",
+   "suggested": "bundle:scale-research-org/price-change-communicator",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/price-change-communicator",
+    "bundle:scale-research-org/problem-interviewer",
+    "bundle:scale-research-org/buyer-persona-writer",
+    "bundle:scale-research-org/journey-mapper",
+    "bundle:scale-research-org/internal-comms-writer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/price-change-communicator",
+     "score": 1.0,
+     "lexical": 0.999
+    },
+    {
+     "target": "bundle:scale-research-org/problem-interviewer",
+     "score": 0.949999988079071,
+     "lexical": 0.954
+    },
+    {
+     "target": "bundle:scale-research-org/buyer-persona-writer",
+     "score": 0.9200000166893005,
+     "lexical": 0.925
+    },
+    {
+     "target": "bundle:scale-research-org/journey-mapper",
+     "score": 0.8799999952316284,
+     "lexical": 0.881
+    },
+    {
+     "target": "bundle:scale-research-org/pricing-page-reviewer",
+     "score": 0.8399999737739563,
+     "lexical": 0.835
+    }
+   ]
+  },
+  {
+   "id": "t23",
+   "suggested": "bundle:scale-research-org/usage-based-pricing-specialist",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/usage-based-pricing-specialist",
+    "bundle:scale-research-org/grant-and-funding-scout",
+    "bundle:scale-research-org/public-consultation-responder"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/usage-based-pricing-specialist",
+     "score": 1.0,
+     "lexical": 0.998
+    },
+    {
+     "target": "bundle:scale-research-org/grant-and-funding-scout",
+     "score": 0.9300000071525574,
+     "lexical": 0.928
+    },
+    {
+     "target": "bundle:scale-research-org/public-consultation-responder",
+     "score": 0.9300000071525574,
+     "lexical": 0.928
+    },
+    {
+     "target": "role:investigator",
+     "score": 0.5,
+     "lexical": 0.499
+    },
+    {
+     "target": "role:builder",
+     "score": 0.47999998927116394,
+     "lexical": 0.484
+    }
+   ]
+  },
+  {
+   "id": "t24",
+   "suggested": "bundle:scale-research-org/pricing-page-reviewer",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/pricing-page-reviewer",
+    "bundle:scale-research-org/competitive-pricing-tracker",
+    "bundle:scale-research-org/diary-study-lead",
+    "bundle:scale-research-org/buyer-persona-writer",
+    "bundle:scale-research-org/monetization-experiment-designer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/pricing-page-reviewer",
+     "score": 1.0,
+     "lexical": 0.999
+    },
+    {
+     "target": "bundle:scale-research-org/diary-study-lead",
+     "score": 0.949999988079071,
+     "lexical": 0.948
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-pricing-tracker",
+     "score": 0.9399999976158142,
+     "lexical": 0.938
+    },
+    {
+     "target": "bundle:scale-research-org/buyer-persona-writer",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/monetization-experiment-designer",
+     "score": 0.8399999737739563,
+     "lexical": 0.835
+    }
+   ]
+  },
+  {
+   "id": "t25",
+   "suggested": "bundle:scale-research-org/opportunity-mapper",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/opportunity-mapper",
+    "bundle:scale-research-org/information-architecture-tester",
+    "bundle:scale-research-org/funnel-analyst",
+    "bundle:scale-research-org/metrics-definer",
+    "bundle:scale-research-org/research-ops-coordinator"
+   ],
+   "route_top5": [
+    {
+     "target": "role:scout",
+     "score": 0.0,
+     "lexical": 0.0
+    },
+    {
+     "target": "bundle:scale-research-org/opportunity-mapper",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/information-architecture-tester",
+     "score": 0.9599999785423279,
+     "lexical": 0.96
+    },
+    {
+     "target": "bundle:scale-research-org/funnel-analyst",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/metrics-definer",
+     "score": 0.9200000166893005,
+     "lexical": 0.915
+    },
+    {
+     "target": "bundle:scale-research-org/research-ops-coordinator",
+     "score": 0.7699999809265137,
+     "lexical": 0.773
+    }
+   ]
+  },
+  {
+   "id": "t26",
+   "suggested": "bundle:scale-research-org/jobs-to-be-done-researcher",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/jobs-to-be-done-researcher",
+    "bundle:scale-research-org/win-loss-analyst",
+    "bundle:scale-research-org/launch-monitor",
+    "bundle:scale-research-org/problem-interviewer",
+    "bundle:scale-research-org/research-synthesizer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/jobs-to-be-done-researcher",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/win-loss-analyst",
+     "score": 0.949999988079071,
+     "lexical": 0.951
+    },
+    {
+     "target": "bundle:scale-research-org/launch-monitor",
+     "score": 0.9300000071525574,
+     "lexical": 0.928
+    },
+    {
+     "target": "bundle:scale-research-org/problem-interviewer",
+     "score": 0.8999999761581421,
+     "lexical": 0.898
+    },
+    {
+     "target": "bundle:scale-research-org/research-synthesizer",
+     "score": 0.8999999761581421,
+     "lexical": 0.898
+    }
+   ]
+  },
+  {
+   "id": "t27",
+   "suggested": "bundle:scale-research-org/problem-interviewer",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/problem-interviewer",
+    "bundle:scale-research-org/opportunity-mapper",
+    "bundle:scale-research-org/battlecard-writer",
+    "bundle:scale-research-org/research-synthesizer",
+    "bundle:scale-research-org/jobs-to-be-done-researcher"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/problem-interviewer",
+     "score": 1.0,
+     "lexical": 0.998
+    },
+    {
+     "target": "bundle:scale-research-org/opportunity-mapper",
+     "score": 0.949999988079071,
+     "lexical": 0.948
+    },
+    {
+     "target": "bundle:scale-research-org/battlecard-writer",
+     "score": 0.9399999976158142,
+     "lexical": 0.936
+    },
+    {
+     "target": "bundle:scale-research-org/jobs-to-be-done-researcher",
+     "score": 0.8999999761581421,
+     "lexical": 0.898
+    },
+    {
+     "target": "bundle:scale-research-org/win-loss-analyst",
+     "score": 0.8999999761581421,
+     "lexical": 0.898
+    }
+   ]
+  },
+  {
+   "id": "t28",
+   "suggested": "bundle:scale-research-org/roadmap-prioritizer",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/roadmap-prioritizer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/roadmap-prioritizer",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "role:strategist",
+     "score": 0.5,
+     "lexical": 0.501
+    }
+   ]
+  },
+  {
+   "id": "t29",
+   "suggested": "bundle:scale-research-org/feature-request-triager",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/feature-request-triager",
+    "bundle:scale-research-org/packaging-designer",
+    "bundle:scale-research-org/launch-monitor",
+    "bundle:scale-research-org/cash-runway-analyst",
+    "bundle:scale-research-org/market-entry-strategist"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/feature-request-triager",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/cash-runway-analyst",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/packaging-designer",
+     "score": 0.949999988079071,
+     "lexical": 0.954
+    },
+    {
+     "target": "bundle:scale-research-org/launch-monitor",
+     "score": 0.9399999976158142,
+     "lexical": 0.941
+    },
+    {
+     "target": "bundle:scale-research-org/research-synthesizer",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    }
+   ]
+  },
+  {
+   "id": "t30",
+   "suggested": "bundle:scale-research-org/product-brief-writer",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/product-brief-writer",
+    "bundle:scale-research-org/export-controls-checker",
+    "bundle:scale-research-org/usage-based-pricing-specialist",
+    "bundle:scale-research-org/segmentation-specialist",
+    "bundle:scale-research-org/internal-comms-writer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/product-brief-writer",
+     "score": 0.9900000095367432,
+     "lexical": 0.991
+    },
+    {
+     "target": "bundle:scale-research-org/export-controls-checker",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/segmentation-specialist",
+     "score": 0.9200000166893005,
+     "lexical": 0.921
+    },
+    {
+     "target": "bundle:scale-research-org/usage-based-pricing-specialist",
+     "score": 0.9200000166893005,
+     "lexical": 0.921
+    },
+    {
+     "target": "bundle:scale-research-org/battlecard-writer",
+     "score": 0.8100000023841858,
+     "lexical": 0.807
+    }
+   ]
+  },
+  {
+   "id": "t31",
+   "suggested": "bundle:scale-research-org/assumption-mapper",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/assumption-mapper",
+    "bundle:scale-research-org/launch-monitor",
+    "bundle:scale-research-org/press-release-writer",
+    "bundle:scale-research-org/investment-memo-reviewer",
+    "bundle:scale-research-org/revenue-forecaster"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/assumption-mapper",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/launch-monitor",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/press-release-writer",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/investment-memo-reviewer",
+     "score": 0.9100000262260437,
+     "lexical": 0.914
+    },
+    {
+     "target": "bundle:scale-research-org/revenue-forecaster",
+     "score": 0.8899999856948853,
+     "lexical": 0.892
+    }
+   ]
+  },
+  {
+   "id": "t32",
+   "suggested": "bundle:scale-research-org/usability-tester",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/usability-tester",
+    "bundle:scale-research-org/experiment-designer",
+    "bundle:scale-research-org/revenue-forecaster",
+    "bundle:scale-research-org/ab-test-statistician",
+    "bundle:scale-research-org/information-architecture-tester"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/usability-tester",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/experiment-designer",
+     "score": 0.9900000095367432,
+     "lexical": 0.988
+    },
+    {
+     "target": "bundle:scale-research-org/revenue-forecaster",
+     "score": 0.8899999856948853,
+     "lexical": 0.892
+    },
+    {
+     "target": "role:advocate",
+     "score": 0.8600000143051147,
+     "lexical": 0.858
+    },
+    {
+     "target": "bundle:scale-research-org/information-architecture-tester",
+     "score": 0.8100000023841858,
+     "lexical": 0.81
+    }
+   ]
+  },
+  {
+   "id": "t33",
+   "suggested": "bundle:scale-research-org/accessibility-reviewer",
+   "registry_rank": 3,
+   "registry_top5": [
+    "bundle:scale-research-org/funnel-analyst",
+    "bundle:scale-research-org/cash-runway-analyst",
+    "bundle:scale-research-org/accessibility-reviewer",
+    "bundle:scale-research-org/privacy-compliance-reviewer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/accessibility-reviewer",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/funnel-analyst",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/cash-runway-analyst",
+     "score": 0.9300000071525574,
+     "lexical": 0.928
+    },
+    {
+     "target": "bundle:scale-research-org/privacy-compliance-reviewer",
+     "score": 0.5799999833106995,
+     "lexical": 0.583
+    },
+    {
+     "target": "role:advocate",
+     "score": 0.3400000035762787,
+     "lexical": 0.344
+    }
+   ]
+  },
+  {
+   "id": "t34",
+   "suggested": "bundle:scale-research-org/diary-study-lead",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/diary-study-lead",
+    "bundle:scale-research-org/export-controls-checker",
+    "bundle:scale-research-org/competitive-pricing-tracker",
+    "bundle:scale-research-org/packaging-designer",
+    "bundle:scale-research-org/pricing-page-reviewer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/diary-study-lead",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/pricing-page-reviewer",
+     "score": 0.8700000047683716,
+     "lexical": 0.87
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-pricing-tracker",
+     "score": 0.8700000047683716,
+     "lexical": 0.87
+    },
+    {
+     "target": "bundle:scale-research-org/packaging-designer",
+     "score": 0.8700000047683716,
+     "lexical": 0.87
+    },
+    {
+     "target": "bundle:scale-research-org/export-controls-checker",
+     "score": 0.8700000047683716,
+     "lexical": 0.865
+    }
+   ]
+  },
+  {
+   "id": "t35",
+   "suggested": "bundle:scale-research-org/research-synthesizer",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/research-synthesizer",
+    "bundle:scale-research-org/feature-request-triager",
+    "bundle:scale-research-org/problem-interviewer",
+    "bundle:scale-research-org/jobs-to-be-done-researcher",
+    "bundle:scale-research-org/win-loss-analyst"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/research-synthesizer",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/feature-request-triager",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/jobs-to-be-done-researcher",
+     "score": 0.8999999761581421,
+     "lexical": 0.898
+    },
+    {
+     "target": "bundle:scale-research-org/problem-interviewer",
+     "score": 0.8999999761581421,
+     "lexical": 0.898
+    },
+    {
+     "target": "bundle:scale-research-org/win-loss-analyst",
+     "score": 0.8999999761581421,
+     "lexical": 0.898
+    }
+   ]
+  },
+  {
+   "id": "t36",
+   "suggested": "bundle:scale-research-org/journey-mapper",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/journey-mapper",
+    "bundle:scale-research-org/patent-landscape-scout",
+    "bundle:scale-research-org/claims-substantiation-reviewer",
+    "bundle:scale-research-org/executive-speechwriter",
+    "bundle:scale-research-org/messaging-architect"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/journey-mapper",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/patent-landscape-scout",
+     "score": 0.9900000095367432,
+     "lexical": 0.991
+    },
+    {
+     "target": "bundle:scale-research-org/messaging-architect",
+     "score": 0.8999999761581421,
+     "lexical": 0.898
+    },
+    {
+     "target": "bundle:scale-research-org/executive-speechwriter",
+     "score": 0.8999999761581421,
+     "lexical": 0.898
+    },
+    {
+     "target": "bundle:scale-research-org/claims-substantiation-reviewer",
+     "score": 0.8899999856948853,
+     "lexical": 0.892
+    }
+   ]
+  },
+  {
+   "id": "t37",
+   "suggested": "bundle:scale-research-org/information-architecture-tester",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/information-architecture-tester",
+    "bundle:scale-research-org/opportunity-mapper",
+    "bundle:scale-research-org/usability-tester",
+    "bundle:scale-research-org/metrics-definer",
+    "bundle:scale-research-org/revenue-forecaster"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/information-architecture-tester",
+     "score": 1.0,
+     "lexical": 0.999
+    },
+    {
+     "target": "bundle:scale-research-org/opportunity-mapper",
+     "score": 0.949999988079071,
+     "lexical": 0.951
+    },
+    {
+     "target": "bundle:scale-research-org/metrics-definer",
+     "score": 0.9200000166893005,
+     "lexical": 0.915
+    },
+    {
+     "target": "bundle:scale-research-org/usability-tester",
+     "score": 0.9100000262260437,
+     "lexical": 0.91
+    },
+    {
+     "target": "bundle:scale-research-org/revenue-forecaster",
+     "score": 0.8899999856948853,
+     "lexical": 0.892
+    }
+   ]
+  },
+  {
+   "id": "t38",
+   "suggested": "bundle:scale-research-org/research-ops-coordinator",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/research-ops-coordinator",
+    "bundle:scale-research-org/diary-study-lead",
+    "bundle:scale-research-org/information-architecture-tester",
+    "bundle:scale-research-org/privacy-compliance-reviewer",
+    "bundle:scale-research-org/problem-interviewer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/research-ops-coordinator",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/diary-study-lead",
+     "score": 0.9900000095367432,
+     "lexical": 0.986
+    },
+    {
+     "target": "bundle:scale-research-org/information-architecture-tester",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/problem-interviewer",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/privacy-compliance-reviewer",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    }
+   ]
+  },
+  {
+   "id": "t39",
+   "suggested": "bundle:scale-research-org/in-product-feedback-analyst",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/in-product-feedback-analyst",
+    "bundle:scale-research-org/funnel-analyst",
+    "bundle:scale-research-org/cohort-retention-analyst"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/in-product-feedback-analyst",
+     "score": 1.0,
+     "lexical": 0.997
+    },
+    {
+     "target": "bundle:scale-research-org/funnel-analyst",
+     "score": 0.9399999976158142,
+     "lexical": 0.941
+    },
+    {
+     "target": "bundle:scale-research-org/cohort-retention-analyst",
+     "score": 0.6100000143051147,
+     "lexical": 0.61
+    },
+    {
+     "target": "role:assistant",
+     "score": 0.36000001430511475,
+     "lexical": 0.362
+    },
+    {
+     "target": "role:investigator",
+     "score": 0.3400000035762787,
+     "lexical": 0.341
+    }
+   ]
+  },
+  {
+   "id": "t40",
+   "suggested": "bundle:scale-research-org/cohort-retention-analyst",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/cohort-retention-analyst",
+    "bundle:scale-research-org/cash-runway-analyst",
+    "bundle:scale-research-org/privacy-compliance-reviewer",
+    "bundle:scale-research-org/segmentation-specialist",
+    "bundle:scale-research-org/churn-prediction-modeler"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/cohort-retention-analyst",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/cash-runway-analyst",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/segmentation-specialist",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/privacy-compliance-reviewer",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/churn-prediction-modeler",
+     "score": 0.6899999976158142,
+     "lexical": 0.693
+    }
+   ]
+  },
+  {
+   "id": "t41",
+   "suggested": "bundle:scale-research-org/ab-test-statistician",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/ab-test-statistician",
+    "bundle:scale-research-org/funnel-analyst",
+    "bundle:scale-research-org/survey-designer",
+    "bundle:scale-research-org/information-architecture-tester",
+    "bundle:scale-research-org/monetization-experiment-designer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/ab-test-statistician",
+     "score": 0.9900000095367432,
+     "lexical": 0.988
+    },
+    {
+     "target": "bundle:scale-research-org/funnel-analyst",
+     "score": 0.9399999976158142,
+     "lexical": 0.941
+    },
+    {
+     "target": "bundle:scale-research-org/survey-designer",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/information-architecture-tester",
+     "score": 0.8100000023841858,
+     "lexical": 0.81
+    },
+    {
+     "target": "bundle:scale-research-org/usability-tester",
+     "score": 0.8100000023841858,
+     "lexical": 0.81
+    }
+   ]
+  },
+  {
+   "id": "t42",
+   "suggested": "bundle:scale-research-org/funnel-analyst",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/funnel-analyst",
+    "bundle:scale-research-org/cohort-retention-analyst",
+    "bundle:scale-research-org/budget-planner",
+    "bundle:scale-research-org/product-brief-writer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/funnel-analyst",
+     "score": 0.9800000190734863,
+     "lexical": 0.981
+    },
+    {
+     "target": "bundle:scale-research-org/cohort-retention-analyst",
+     "score": 0.8399999737739563,
+     "lexical": 0.844
+    },
+    {
+     "target": "role:messenger",
+     "score": 0.7400000095367432,
+     "lexical": 0.738
+    },
+    {
+     "target": "role:scout",
+     "score": 0.6600000262260437,
+     "lexical": 0.663
+    },
+    {
+     "target": "role:builder",
+     "score": 0.6600000262260437,
+     "lexical": 0.659
+    }
+   ]
+  },
+  {
+   "id": "t43",
+   "suggested": "bundle:scale-research-org/data-quality-auditor",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/data-quality-auditor",
+    "bundle:scale-research-org/competitive-pricing-tracker",
+    "bundle:scale-research-org/cohort-retention-analyst",
+    "bundle:scale-research-org/product-brief-writer",
+    "bundle:scale-research-org/regulatory-scanner"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/data-quality-auditor",
+     "score": 0.9700000286102295,
+     "lexical": 0.974
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-pricing-tracker",
+     "score": 0.9200000166893005,
+     "lexical": 0.921
+    },
+    {
+     "target": "bundle:scale-research-org/cohort-retention-analyst",
+     "score": 0.6299999952316284,
+     "lexical": 0.626
+    },
+    {
+     "target": "bundle:scale-research-org/product-brief-writer",
+     "score": 0.6299999952316284,
+     "lexical": 0.626
+    },
+    {
+     "target": "role:advocate",
+     "score": 0.6100000143051147,
+     "lexical": 0.612
+    }
+   ]
+  },
+  {
+   "id": "t44",
+   "suggested": "bundle:scale-research-org/causal-inference-analyst",
+   "registry_rank": null,
+   "registry_top5": [
+    "bundle:scale-research-org/price-change-communicator",
+    "bundle:scale-research-org/monetization-experiment-designer",
+    "bundle:scale-research-org/experiment-designer",
+    "bundle:scale-research-org/churn-prediction-modeler",
+    "bundle:scale-research-org/cohort-retention-analyst"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/price-change-communicator",
+     "score": 0.9900000095367432,
+     "lexical": 0.993
+    },
+    {
+     "target": "bundle:scale-research-org/monetization-experiment-designer",
+     "score": 0.9900000095367432,
+     "lexical": 0.989
+    },
+    {
+     "target": "bundle:scale-research-org/experiment-designer",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/churn-prediction-modeler",
+     "score": 0.9200000166893005,
+     "lexical": 0.915
+    },
+    {
+     "target": "bundle:scale-research-org/cohort-retention-analyst",
+     "score": 0.9200000166893005,
+     "lexical": 0.915
+    }
+   ]
+  },
+  {
+   "id": "t45",
+   "suggested": "bundle:scale-research-org/regulatory-scanner",
+   "registry_rank": 4,
+   "registry_top5": [
+    "bundle:scale-research-org/co-marketing-planner",
+    "bundle:scale-research-org/market-entry-strategist",
+    "bundle:scale-research-org/market-sizing-analyst",
+    "bundle:scale-research-org/regulatory-scanner",
+    "bundle:scale-research-org/regulatory-impact-forecaster"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/market-sizing-analyst",
+     "score": 0.8500000238418579,
+     "lexical": 0.85
+    },
+    {
+     "target": "bundle:scale-research-org/co-marketing-planner",
+     "score": 0.8500000238418579,
+     "lexical": 0.85
+    },
+    {
+     "target": "bundle:scale-research-org/market-entry-strategist",
+     "score": 0.8500000238418579,
+     "lexical": 0.85
+    },
+    {
+     "target": "bundle:scale-research-org/regulatory-scanner",
+     "score": 0.7799999713897705,
+     "lexical": 0.779
+    },
+    {
+     "target": "bundle:scale-research-org/regulatory-impact-forecaster",
+     "score": 0.6899999976158142,
+     "lexical": 0.693
+    }
+   ]
+  },
+  {
+   "id": "t46",
+   "suggested": "bundle:scale-research-org/privacy-compliance-reviewer",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/privacy-compliance-reviewer",
+    "bundle:scale-research-org/competitive-pricing-tracker",
+    "bundle:scale-research-org/packaging-designer",
+    "bundle:scale-research-org/data-quality-auditor",
+    "bundle:scale-research-org/feature-request-triager"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/privacy-compliance-reviewer",
+     "score": 0.9599999785423279,
+     "lexical": 0.955
+    },
+    {
+     "target": "bundle:scale-research-org/competitive-pricing-tracker",
+     "score": 0.9200000166893005,
+     "lexical": 0.921
+    },
+    {
+     "target": "bundle:scale-research-org/data-quality-auditor",
+     "score": 0.9200000166893005,
+     "lexical": 0.921
+    },
+    {
+     "target": "bundle:scale-research-org/feature-request-triager",
+     "score": 0.8899999856948853,
+     "lexical": 0.892
+    },
+    {
+     "target": "bundle:scale-research-org/feature-comparison-analyst",
+     "score": 0.8899999856948853,
+     "lexical": 0.892
+    }
+   ]
+  },
+  {
+   "id": "t47",
+   "suggested": "bundle:scale-research-org/fact-checker",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/fact-checker",
+    "bundle:scale-research-org/press-release-writer",
+    "bundle:scale-research-org/export-controls-checker",
+    "bundle:scale-research-org/launch-monitor",
+    "bundle:scale-research-org/media-monitor"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/fact-checker",
+     "score": 1.0,
+     "lexical": 0.997
+    },
+    {
+     "target": "bundle:scale-research-org/press-release-writer",
+     "score": 0.9900000095367432,
+     "lexical": 0.995
+    },
+    {
+     "target": "bundle:scale-research-org/media-monitor",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/export-controls-checker",
+     "score": 0.9300000071525574,
+     "lexical": 0.929
+    },
+    {
+     "target": "bundle:scale-research-org/launch-monitor",
+     "score": 0.9200000166893005,
+     "lexical": 0.921
+    }
+   ]
+  },
+  {
+   "id": "t48",
+   "suggested": "bundle:scale-research-org/revenue-forecaster",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/revenue-forecaster",
+    "bundle:scale-research-org/alliance-health-analyst",
+    "bundle:scale-research-org/cash-runway-analyst",
+    "bundle:scale-research-org/partnership-deal-strategist",
+    "bundle:scale-research-org/regulatory-impact-forecaster"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/revenue-forecaster",
+     "score": 1.0,
+     "lexical": 1.0
+    },
+    {
+     "target": "bundle:scale-research-org/alliance-health-analyst",
+     "score": 1.0,
+     "lexical": 0.997
+    },
+    {
+     "target": "bundle:scale-research-org/cash-runway-analyst",
+     "score": 0.9800000190734863,
+     "lexical": 0.977
+    },
+    {
+     "target": "bundle:scale-research-org/partnership-deal-strategist",
+     "score": 0.9300000071525574,
+     "lexical": 0.934
+    },
+    {
+     "target": "bundle:scale-research-org/regulatory-impact-forecaster",
+     "score": 0.8700000047683716,
+     "lexical": 0.873
+    }
+   ]
+  },
+  {
+   "id": "t49",
+   "suggested": "bundle:scale-research-org/unit-economics-analyst",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/unit-economics-analyst",
+    "bundle:scale-research-org/segmentation-specialist",
+    "bundle:scale-research-org/market-entry-strategist",
+    "bundle:scale-research-org/market-sizing-analyst",
+    "bundle:scale-research-org/co-marketing-planner"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/unit-economics-analyst",
+     "score": 1.0,
+     "lexical": 0.999
+    },
+    {
+     "target": "bundle:scale-research-org/segmentation-specialist",
+     "score": 0.9700000286102295,
+     "lexical": 0.974
+    },
+    {
+     "target": "bundle:scale-research-org/market-sizing-analyst",
+     "score": 0.9399999976158142,
+     "lexical": 0.939
+    },
+    {
+     "target": "bundle:scale-research-org/market-entry-strategist",
+     "score": 0.9399999976158142,
+     "lexical": 0.939
+    },
+    {
+     "target": "bundle:scale-research-org/co-marketing-planner",
+     "score": 0.8500000238418579,
+     "lexical": 0.85
+    }
+   ]
+  },
+  {
+   "id": "t50",
+   "suggested": "bundle:scale-research-org/partner-scout",
+   "registry_rank": 1,
+   "registry_top5": [
+    "bundle:scale-research-org/partner-scout",
+    "bundle:scale-research-org/in-product-feedback-analyst",
+    "bundle:scale-research-org/channel-program-designer",
+    "bundle:scale-research-org/co-marketing-planner",
+    "bundle:scale-research-org/partner-agreement-reviewer"
+   ],
+   "route_top5": [
+    {
+     "target": "bundle:scale-research-org/partner-scout",
+     "score": 0.9900000095367432,
+     "lexical": 0.994
+    },
+    {
+     "target": "bundle:scale-research-org/in-product-feedback-analyst",
+     "score": 0.9200000166893005,
+     "lexical": 0.92
+    },
+    {
+     "target": "bundle:scale-research-org/partner-agreement-reviewer",
+     "score": 0.8799999952316284,
+     "lexical": 0.876
+    },
+    {
+     "target": "bundle:scale-research-org/channel-program-designer",
+     "score": 0.8799999952316284,
+     "lexical": 0.876
+    },
+    {
+     "target": "bundle:scale-research-org/co-marketing-planner",
+     "score": 0.8799999952316284,
+     "lexical": 0.876
+    }
+   ]
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 ---
 name: delphi-strategist-worker
-description: "Delphi strategist (Long-Horizon Strategist, Sequencer & Scope Auditor). Use when the user addresses @strategist or its themed name, or when work fits this role and deserves its own context."
+description: "Delphi strategist (Strategist: Goals, Priorities, Sequencing & Scope). Use when the user addresses @strategist or its themed name, or when work fits this role and deserves its own context."
 subagent: true
 mainAgent: false
 inheritMcp: true

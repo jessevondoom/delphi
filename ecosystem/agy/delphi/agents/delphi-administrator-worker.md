@@ -1,6 +1,6 @@
 ---
 name: delphi-administrator-worker
-description: "Delphi administrator (Workspace Administrator: Health, Endpoints, Connectors & Project Setup). Use when the user addresses @administrator or its themed name, or when work fits this role and deserves its own context."
+description: "Delphi administrator (Workspace Administrator: Doctor, Check Installs, Endpoints, Connectors & Setup). Use when the user addresses @administrator or its themed name, or when work fits this role and deserves its own context."
 subagent: true
 mainAgent: false
 inheritMcp: true

@@ -1,6 +1,6 @@
 ---
 name: delphi-strategist
-description: "Delphi strategist seat for a Council Panel (Long-Horizon Strategist, Sequencer & Scope Auditor). Use only when the delphi-council skill or the user asks for this seat; it briefs itself from Delphi and returns a stance."
+description: "Delphi strategist seat for a Council Panel (Strategist: Goals, Priorities, Sequencing & Scope). Use only when the delphi-council skill or the user asks for this seat; it briefs itself from Delphi and returns a stance."
 model: flash
 subagent: true
 mainAgent: false

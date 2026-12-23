@@ -1,0 +1,411 @@
+{
+  "note": "Pre-labelled suggestions for the operator to confirm or correct (specs/041 S4). Not ground truth.",
+  "bundle": "scale-research-org",
+  "tasks": [
+    {
+      "id": "t01",
+      "task": "How big is the market for refurbished lab equipment in Europe? Give me a bottom-up estimate.",
+      "suggested": "bundle:scale-research-org/market-sizing-analyst",
+      "also_ok": [],
+      "why": "Market size, bottom-up: the sizing analyst's core job."
+    },
+    {
+      "id": "t02",
+      "task": "Draft a 15-question survey for IT buyers about backup software, with a screener.",
+      "suggested": "bundle:scale-research-org/survey-designer",
+      "also_ok": [],
+      "why": "Questionnaire and screener design."
+    },
+    {
+      "id": "t03",
+      "task": "Split our customer list into segments that behave differently, using usage and company size.",
+      "suggested": "bundle:scale-research-org/segmentation-specialist",
+      "also_ok": [
+        "bundle:scale-research-org/churn-prediction-modeler"
+      ],
+      "why": "Segmentation by behaviour and firmographics; a modeler could cluster too."
+    },
+    {
+      "id": "t04",
+      "task": "What weak signals suggest remote clinical trials will grow over the next five years?",
+      "suggested": "bundle:scale-research-org/trend-scout",
+      "also_ok": [],
+      "why": "Horizon scanning of emerging signals."
+    },
+    {
+      "id": "t05",
+      "task": "Pull together the best published industry reports and statistics on vertical farming.",
+      "suggested": "bundle:scale-research-org/desk-research-librarian",
+      "also_ok": [
+        "bundle:scale-research-org/trend-scout"
+      ],
+      "why": "Secondary research gathering."
+    },
+    {
+      "id": "t06",
+      "task": "Write three buyer personas for our analytics product from last quarter's interview findings.",
+      "suggested": "bundle:scale-research-org/buyer-persona-writer",
+      "also_ok": [
+        "bundle:scale-research-org/research-synthesizer"
+      ],
+      "why": "Personas from existing research; synthesis is a neighbour."
+    },
+    {
+      "id": "t07",
+      "task": "Before we build the offline mode, check whether anyone actually wants it. A landing page test maybe?",
+      "suggested": "bundle:scale-research-org/demand-validation-analyst",
+      "also_ok": [
+        "bundle:scale-research-org/experiment-designer"
+      ],
+      "why": "Demand validation by smoke test; near the product experiment designer."
+    },
+    {
+      "id": "t08",
+      "task": "Should we enter the Japanese market next year or wait? Recommend an entry approach.",
+      "suggested": "bundle:scale-research-org/market-entry-strategist",
+      "also_ok": [],
+      "why": "Geography entry strategy."
+    },
+    {
+      "id": "t09",
+      "task": "Give me a full profile of Brindlemoor Labs (a rival): products, funding, leadership and recent moves.",
+      "suggested": "bundle:scale-research-org/competitor-profiler",
+      "also_ok": [],
+      "why": "Competitor profile."
+    },
+    {
+      "id": "t10",
+      "task": "Our sellers keep losing to a rival on security questions. Write them a battlecard.",
+      "suggested": "bundle:scale-research-org/battlecard-writer",
+      "also_ok": [
+        "bundle:scale-research-org/competitive-strategy-advisor"
+      ],
+      "why": "Sales-facing battlecard."
+    },
+    {
+      "id": "t11",
+      "task": "Why did we lose the last 30 enterprise deals? Go through the CRM notes and loss interviews.",
+      "suggested": "bundle:scale-research-org/win-loss-analyst",
+      "also_ok": [],
+      "why": "Win-loss analysis."
+    },
+    {
+      "id": "t12",
+      "task": "Make a feature-by-feature comparison of us against the top four rivals in reporting.",
+      "suggested": "bundle:scale-research-org/feature-comparison-analyst",
+      "also_ok": [],
+      "why": "Feature matrix."
+    },
+    {
+      "id": "t13",
+      "task": "Has any competitor changed its plans or prices in the last quarter?",
+      "suggested": "bundle:scale-research-org/competitive-pricing-tracker",
+      "also_ok": [
+        "bundle:scale-research-org/pricing-analyst"
+      ],
+      "why": "Tracking rivals' prices, not our own pricing."
+    },
+    {
+      "id": "t14",
+      "task": "Who holds patents on low-power soil moisture sensors, and is there white space?",
+      "suggested": "bundle:scale-research-org/patent-landscape-scout",
+      "also_ok": [],
+      "why": "Patent landscape."
+    },
+    {
+      "id": "t15",
+      "task": "A rival just cut prices 30%. Do we match, hold, or reposition?",
+      "suggested": "bundle:scale-research-org/competitive-strategy-advisor",
+      "also_ok": [
+        "bundle:scale-research-org/pricing-strategist"
+      ],
+      "why": "Competitive response; pricing strategy is a close neighbour."
+    },
+    {
+      "id": "t16",
+      "task": "Summarise what our competitors shipped this month from their changelogs and release notes.",
+      "suggested": "bundle:scale-research-org/launch-monitor",
+      "also_ok": [
+        "bundle:scale-research-org/media-monitor"
+      ],
+      "why": "Rival release monitoring, not press coverage."
+    },
+    {
+      "id": "t17",
+      "task": "What pricing strategy should we use for the new team plan?",
+      "suggested": "bundle:scale-research-org/pricing-strategist",
+      "also_ok": [
+        "bundle:scale-research-org/packaging-designer",
+        "bundle:scale-research-org/pricing-analyst"
+      ],
+      "why": "The known hard case from 041 \u00a713.3: pricing strategy."
+    },
+    {
+      "id": "t18",
+      "task": "Run a Van Westendorp analysis on the survey responses and tell me the acceptable price range.",
+      "suggested": "bundle:scale-research-org/pricing-analyst",
+      "also_ok": [],
+      "why": "Willingness-to-pay analysis."
+    },
+    {
+      "id": "t19",
+      "task": "Which features should be in Pro versus Enterprise, and should SSO be an add-on?",
+      "suggested": "bundle:scale-research-org/packaging-designer",
+      "also_ok": [
+        "bundle:scale-research-org/pricing-strategist"
+      ],
+      "why": "Packaging and feature gating."
+    },
+    {
+      "id": "t20",
+      "task": "Sales discounts are all over the place. How much are we leaking against list price?",
+      "suggested": "bundle:scale-research-org/discount-policy-analyst",
+      "also_ok": [],
+      "why": "Discount leakage."
+    },
+    {
+      "id": "t21",
+      "task": "Design a test of a 14-day versus 30-day trial on the paywall.",
+      "suggested": "bundle:scale-research-org/monetization-experiment-designer",
+      "also_ok": [
+        "bundle:scale-research-org/experiment-designer",
+        "bundle:scale-research-org/ab-test-statistician"
+      ],
+      "why": "Monetisation experiment; three near neighbours."
+    },
+    {
+      "id": "t22",
+      "task": "Write the email telling existing customers their price goes up in March, with an FAQ.",
+      "suggested": "bundle:scale-research-org/price-change-communicator",
+      "also_ok": [
+        "bundle:scale-research-org/internal-comms-writer",
+        "bundle:scale-research-org/press-release-writer"
+      ],
+      "why": "Customer price change notice."
+    },
+    {
+      "id": "t23",
+      "task": "We want to charge by API calls instead of seats. How would metering and overages work?",
+      "suggested": "bundle:scale-research-org/usage-based-pricing-specialist",
+      "also_ok": [
+        "bundle:scale-research-org/pricing-strategist"
+      ],
+      "why": "Usage-based pricing design."
+    },
+    {
+      "id": "t24",
+      "task": "Look at our pricing page as a first-time buyer. What is confusing?",
+      "suggested": "bundle:scale-research-org/pricing-page-reviewer",
+      "also_ok": [
+        "bundle:scale-research-org/usability-tester"
+      ],
+      "why": "Buyer-side review of the pricing page."
+    },
+    {
+      "id": "t25",
+      "task": "Turn our research into an opportunity solution tree for the activation outcome.",
+      "suggested": "bundle:scale-research-org/opportunity-mapper",
+      "also_ok": [],
+      "why": "Opportunity tree."
+    },
+    {
+      "id": "t26",
+      "task": "Interview people who recently switched to us from spreadsheets and find the job they hired us for.",
+      "suggested": "bundle:scale-research-org/jobs-to-be-done-researcher",
+      "also_ok": [
+        "bundle:scale-research-org/problem-interviewer"
+      ],
+      "why": "Switch interviews, JTBD."
+    },
+    {
+      "id": "t27",
+      "task": "Write an interview guide to explore how small clinics handle appointment no-shows. No solution yet.",
+      "suggested": "bundle:scale-research-org/problem-interviewer",
+      "also_ok": [
+        "bundle:scale-research-org/jobs-to-be-done-researcher"
+      ],
+      "why": "Problem-space discovery interviews."
+    },
+    {
+      "id": "t28",
+      "task": "Prioritise these 40 backlog items for next quarter with RICE.",
+      "suggested": "bundle:scale-research-org/roadmap-prioritizer",
+      "also_ok": [],
+      "why": "Prioritisation."
+    },
+    {
+      "id": "t29",
+      "task": "Go through this month's support tickets and forum posts and group the feature requests by theme.",
+      "suggested": "bundle:scale-research-org/feature-request-triager",
+      "also_ok": [
+        "bundle:scale-research-org/in-product-feedback-analyst"
+      ],
+      "why": "Triage and dedupe of requests."
+    },
+    {
+      "id": "t30",
+      "task": "Write the PRD for bulk export based on the decisions so far.",
+      "suggested": "bundle:scale-research-org/product-brief-writer",
+      "also_ok": [],
+      "why": "Product brief."
+    },
+    {
+      "id": "t31",
+      "task": "What are the riskiest assumptions in our plan to launch a marketplace? Run a pre-mortem.",
+      "suggested": "bundle:scale-research-org/assumption-mapper",
+      "also_ok": [
+        "bundle:scale-research-org/investment-memo-reviewer"
+      ],
+      "why": "Assumption mapping, pre-mortem."
+    },
+    {
+      "id": "t32",
+      "task": "Run a usability test on the new onboarding prototype with five users.",
+      "suggested": "bundle:scale-research-org/usability-tester",
+      "also_ok": [],
+      "why": "Usability test."
+    },
+    {
+      "id": "t33",
+      "task": "Is our signup flow WCAG 2.2 AA compliant?",
+      "suggested": "bundle:scale-research-org/accessibility-reviewer",
+      "also_ok": [],
+      "why": "Accessibility audit."
+    },
+    {
+      "id": "t34",
+      "task": "Plan a three-week diary study of how field technicians use the app.",
+      "suggested": "bundle:scale-research-org/diary-study-lead",
+      "also_ok": [],
+      "why": "Diary study."
+    },
+    {
+      "id": "t35",
+      "task": "Synthesise these twelve interview transcripts into themes and insights.",
+      "suggested": "bundle:scale-research-org/research-synthesizer",
+      "also_ok": [],
+      "why": "Research synthesis."
+    },
+    {
+      "id": "t36",
+      "task": "Map the end-to-end journey of a customer filing an insurance claim and mark the pain points.",
+      "suggested": "bundle:scale-research-org/journey-mapper",
+      "also_ok": [],
+      "why": "Journey mapping."
+    },
+    {
+      "id": "t37",
+      "task": "Users can't find settings. Run a tree test on the navigation.",
+      "suggested": "bundle:scale-research-org/information-architecture-tester",
+      "also_ok": [
+        "bundle:scale-research-org/usability-tester"
+      ],
+      "why": "Tree test of navigation."
+    },
+    {
+      "id": "t38",
+      "task": "Recruit 10 participants for next week's study and sort out consent forms and incentives.",
+      "suggested": "bundle:scale-research-org/research-ops-coordinator",
+      "also_ok": [],
+      "why": "Research operations."
+    },
+    {
+      "id": "t39",
+      "task": "Why did NPS drop this quarter? Dig into the verbatims.",
+      "suggested": "bundle:scale-research-org/in-product-feedback-analyst",
+      "also_ok": [],
+      "why": "NPS verbatim analysis."
+    },
+    {
+      "id": "t40",
+      "task": "Show retention curves by signup month and explain why the March cohort is weaker.",
+      "suggested": "bundle:scale-research-org/cohort-retention-analyst",
+      "also_ok": [],
+      "why": "Cohort retention."
+    },
+    {
+      "id": "t41",
+      "task": "Is the checkout test result significant, and was the sample big enough?",
+      "suggested": "bundle:scale-research-org/ab-test-statistician",
+      "also_ok": [],
+      "why": "A/B test statistics."
+    },
+    {
+      "id": "t42",
+      "task": "Where are users dropping between signup and first project?",
+      "suggested": "bundle:scale-research-org/funnel-analyst",
+      "also_ok": [
+        "bundle:scale-research-org/cohort-retention-analyst"
+      ],
+      "why": "Activation funnel."
+    },
+    {
+      "id": "t43",
+      "task": "Weekly active users jumped 40% overnight. Is that real or broken tracking?",
+      "suggested": "bundle:scale-research-org/data-quality-auditor",
+      "also_ok": [
+        "bundle:scale-research-org/funnel-analyst"
+      ],
+      "why": "Suspicious number; data quality."
+    },
+    {
+      "id": "t44",
+      "task": "Did the price increase in Germany cause the churn spike? We couldn't run an experiment.",
+      "suggested": "bundle:scale-research-org/causal-inference-analyst",
+      "also_ok": [
+        "bundle:scale-research-org/cohort-retention-analyst",
+        "bundle:scale-research-org/pricing-analyst"
+      ],
+      "why": "Observational causal question with pricing words in it."
+    },
+    {
+      "id": "t45",
+      "task": "What new rules on battery recycling are coming in our markets?",
+      "suggested": "bundle:scale-research-org/regulatory-scanner",
+      "also_ok": [],
+      "why": "Regulation tracking."
+    },
+    {
+      "id": "t46",
+      "task": "Do we need a DPIA for the new location-tracking feature?",
+      "suggested": "bundle:scale-research-org/privacy-compliance-reviewer",
+      "also_ok": [],
+      "why": "Privacy compliance."
+    },
+    {
+      "id": "t47",
+      "task": "Check the numbers in this press release against our sources before it goes out.",
+      "suggested": "bundle:scale-research-org/fact-checker",
+      "also_ok": [
+        "bundle:scale-research-org/claims-substantiation-reviewer",
+        "bundle:scale-research-org/financial-statement-reviewer"
+      ],
+      "why": "Fact-checking content; claims and figures reviewers are neighbours."
+    },
+    {
+      "id": "t48",
+      "task": "Forecast next year's revenue from the current pipeline and renewal rates.",
+      "suggested": "bundle:scale-research-org/revenue-forecaster",
+      "also_ok": [
+        "bundle:scale-research-org/scenario-modeler"
+      ],
+      "why": "Revenue forecast."
+    },
+    {
+      "id": "t49",
+      "task": "What is our CAC payback for the mid-market segment?",
+      "suggested": "bundle:scale-research-org/unit-economics-analyst",
+      "also_ok": [],
+      "why": "Unit economics."
+    },
+    {
+      "id": "t50",
+      "task": "Find potential distribution partners for our product in Southeast Asia.",
+      "suggested": "bundle:scale-research-org/partner-scout",
+      "also_ok": [
+        "bundle:scale-research-org/market-entry-strategist"
+      ],
+      "why": "Partner search; entry strategy is a neighbour."
+    }
+  ]
+}

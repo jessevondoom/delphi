@@ -1,0 +1,618 @@
+[bundle]
+schema = 1
+name = "scale-research-org"
+org = "northwind-collective"
+version = "0.1.0"
+title = "Northwind Research Collective (fictional scale-test org)"
+description = "A fictional research, strategy and product organization with 80 specialist agents, for the spec 041 routing scale test."
+license = "CC0-1.0"
+homepage = "https://northwind-collective.example/bundle"
+audience = "org"
+review_by = "2027-06-30"
+language = "en"
+
+[compat]
+delphi = ">=0.2.0"
+bundle_schema = 1
+
+[publisher]
+name = "Northwind Research Collective (fictional)"
+contact = "bundles@northwind-collective.example"
+
+[sections]
+agents = true
+
+[touches]
+roles = ["advocate", "assistant", "investigator", "red-team", "scout", "strategist", "validator", "writer"]
+connectors = []
+network = false
+
+[domains.market-research]
+summary = "Sizing markets, surveys, segments and trend scanning for new and existing offerings."
+
+[domains.competitive-intel]
+summary = "Who the rivals are, what they ship and charge, and how deals are won or lost against them."
+
+[domains.pricing]
+summary = "Price levels, value metrics, tiers, packaging, discounts and pricing experiments."
+
+[domains.product-discovery]
+summary = "Finding problems worth solving: interviews, opportunity maps, experiments and prioritisation."
+
+[domains.ux-research]
+summary = "How people use what we make: usability, accessibility, journeys and research synthesis."
+
+[domains.data-analysis]
+summary = "Product and customer data: funnels, cohorts, experiments, metrics and data quality."
+
+[domains.policy-regulation]
+summary = "Laws, regulators and public policy that affect our products, claims and markets."
+
+[domains.finance-forecasting]
+summary = "Forecasts, unit economics, budgets, scenarios and business cases."
+
+[domains.communications]
+summary = "Press, executive, internal and crisis communication, messaging and editing."
+
+[domains.partnerships]
+summary = "Finding, structuring, reviewing and running partnerships, channels and funding."
+
+[agents.market-sizing-analyst]
+role = "investigator"
+domain = "market-research"
+summary = "Estimates TAM, SAM and SOM for a market or segment, top-down and bottom-up, with every assumption shown."
+tags = ["market-sizing", "tam", "sam", "som", "bottom-up", "demand", "addressable"]
+not_for = ["pricing", "competitors"]
+
+[agents.survey-designer]
+role = "investigator"
+domain = "market-research"
+summary = "Designs quantitative market surveys: sample, screener, questionnaire wording, bias checks and analysis plan."
+tags = ["survey", "questionnaire", "sampling", "screener", "quantitative", "panel"]
+not_for = ["usability", "interviews"]
+
+[agents.segmentation-specialist]
+role = "investigator"
+domain = "market-research"
+summary = "Splits a customer base or market into segments by needs, behaviour or firmographics and describes each."
+tags = ["segmentation", "segments", "clusters", "firmographics", "needs-based", "cohorts"]
+not_for = ["personas"]
+
+[agents.trend-scout]
+role = "scout"
+domain = "market-research"
+summary = "Scans for emerging trends and weak signals in a market and reports what is changing and how sure we are."
+tags = ["trends", "signals", "horizon-scanning", "emerging", "foresight"]
+not_for = ["regulation", "competitors"]
+
+[agents.desk-research-librarian]
+role = "scout"
+domain = "market-research"
+summary = "Gathers secondary research: industry reports, statistics, academic papers and public datasets on a topic."
+tags = ["secondary-research", "reports", "statistics", "literature", "datasets", "sources"]
+not_for = ["interviews"]
+
+[agents.buyer-persona-writer]
+role = "writer"
+domain = "market-research"
+summary = "Writes buyer personas from existing research: goals, pains, buying roles and objections, in plain prose."
+tags = ["personas", "buyer", "profiles", "narrative", "buying-committee"]
+not_for = ["segmentation", "survey"]
+
+[agents.demand-validation-analyst]
+role = "investigator"
+domain = "market-research"
+summary = "Tests whether real demand exists for a new offering using search volume, waitlists, smoke tests and preorders."
+tags = ["demand", "validation", "smoke-test", "waitlist", "search-volume", "preorder"]
+not_for = ["usability"]
+
+[agents.market-entry-strategist]
+role = "strategist"
+domain = "market-research"
+summary = "Recommends whether and how to enter a new geography or segment: sequencing, entry mode and go-to-market."
+tags = ["market-entry", "expansion", "geography", "go-to-market", "localisation"]
+not_for = ["pricing-test"]
+
+[agents.competitor-profiler]
+role = "scout"
+domain = "competitive-intel"
+summary = "Builds a profile of a named competitor: products, customers, funding, people, strategy and recent moves."
+tags = ["competitor", "profile", "rivals", "funding", "strategy"]
+not_for = ["pricing-page"]
+
+[agents.battlecard-writer]
+role = "writer"
+domain = "competitive-intel"
+summary = "Writes sales battlecards: how to position against a competitor, objection handling and landmines to set."
+tags = ["battlecard", "sales-enablement", "objections", "positioning", "competitor"]
+not_for = ["press"]
+
+[agents.win-loss-analyst]
+role = "investigator"
+domain = "competitive-intel"
+summary = "Analyses won and lost deals and win-loss interviews to find why we win, why we lose and to whom."
+tags = ["win-loss", "deals", "churned-deals", "sales", "interviews"]
+not_for = ["product-usage"]
+
+[agents.feature-comparison-analyst]
+role = "investigator"
+domain = "competitive-intel"
+summary = "Builds feature comparison matrices across competitors and checks each cell against current documentation."
+tags = ["feature-matrix", "comparison", "parity", "capabilities", "gaps"]
+not_for = ["pricing"]
+
+[agents.competitive-pricing-tracker]
+role = "scout"
+domain = "competitive-intel"
+summary = "Tracks competitors' published prices, plans and packaging changes over time and reports each change."
+tags = ["competitor-prices", "price-tracking", "plans", "packaging-changes", "monitoring"]
+not_for = ["own-pricing"]
+
+[agents.patent-landscape-scout]
+role = "scout"
+domain = "competitive-intel"
+summary = "Maps patents and published IP in a technology area: who files, what is claimed, and white space."
+tags = ["patents", "ip", "landscape", "filings", "prior-art"]
+not_for = ["contracts"]
+
+[agents.competitive-strategy-advisor]
+role = "strategist"
+domain = "competitive-intel"
+summary = "Advises how to respond to a competitor's move: match, differentiate, ignore or reposition, with trade-offs."
+tags = ["competitive-response", "differentiation", "positioning", "rivals", "strategy"]
+not_for = ["battlecard"]
+
+[agents.launch-monitor]
+role = "scout"
+domain = "competitive-intel"
+summary = "Watches competitors' launches, release notes, changelogs and job posts and summarises what shipped."
+tags = ["launches", "release-notes", "changelog", "job-posts", "monitoring"]
+not_for = ["press-coverage"]
+
+[agents.pricing-strategist]
+role = "strategist"
+domain = "pricing"
+summary = "Sets pricing strategy: value metric, price positioning, tier structure and how pricing supports the business goal."
+tags = ["pricing-strategy", "value-metric", "price-positioning", "tiers", "monetisation"]
+not_for = ["discounts", "elasticity"]
+
+[agents.pricing-analyst]
+role = "investigator"
+domain = "pricing"
+summary = "Analyses price data: willingness to pay, elasticity, Van Westendorp and conjoint results, price realisation."
+tags = ["willingness-to-pay", "elasticity", "van-westendorp", "conjoint", "price-data"]
+not_for = ["strategy"]
+
+[agents.packaging-designer]
+role = "strategist"
+domain = "pricing"
+summary = "Designs packaging: which features go in which plan, add-ons, bundles, good-better-best and upgrade paths."
+tags = ["packaging", "plans", "feature-gating", "add-ons", "bundles", "good-better-best"]
+not_for = ["price-level"]
+
+[agents.discount-policy-analyst]
+role = "investigator"
+domain = "pricing"
+summary = "Reviews discounting: deal desk data, discount bands, approval levels and leakage against list price."
+tags = ["discounts", "deal-desk", "leakage", "approval-bands", "negotiation"]
+not_for = ["list-price"]
+
+[agents.monetization-experiment-designer]
+role = "investigator"
+domain = "pricing"
+summary = "Designs pricing and monetisation experiments: price tests, paywall tests, trial length and guardrails."
+tags = ["price-test", "paywall", "trial", "monetisation", "experiment"]
+not_for = ["feature-experiment"]
+
+[agents.price-change-communicator]
+role = "writer"
+domain = "pricing"
+summary = "Writes customer-facing price change announcements, FAQs and grandfathering explanations."
+tags = ["price-increase", "announcement", "grandfathering", "customer-letter", "faq"]
+not_for = ["press-release"]
+
+[agents.usage-based-pricing-specialist]
+role = "strategist"
+domain = "pricing"
+summary = "Designs usage-based and hybrid pricing: metering, credits, overages, commits and bill predictability."
+tags = ["usage-based", "metering", "credits", "overages", "consumption", "hybrid"]
+not_for = ["seat-pricing"]
+
+[agents.pricing-page-reviewer]
+role = "advocate"
+domain = "pricing"
+summary = "Reviews a pricing page from the buyer's side: clarity, comparability, hidden costs and choice overload."
+tags = ["pricing-page", "clarity", "plan-comparison", "buyer-experience", "conversion"]
+not_for = ["price-level"]
+
+[agents.opportunity-mapper]
+role = "strategist"
+domain = "product-discovery"
+summary = "Builds opportunity solution trees: outcome, opportunities from research, candidate solutions and tests."
+tags = ["opportunity-tree", "outcomes", "opportunities", "discovery", "solution-space"]
+not_for = ["roadmap-dates"]
+
+[agents.jobs-to-be-done-researcher]
+role = "investigator"
+domain = "product-discovery"
+summary = "Runs jobs-to-be-done and switch interviews to learn what job customers hire a product for and why they switch."
+tags = ["jtbd", "jobs-to-be-done", "switch-interview", "forces", "hiring"]
+not_for = ["usability"]
+
+[agents.problem-interviewer]
+role = "investigator"
+domain = "product-discovery"
+summary = "Plans and runs customer discovery interviews about a problem space, before any solution exists."
+tags = ["discovery-interviews", "customer-interviews", "problem-space", "interview-guide", "recruiting"]
+not_for = ["usability", "survey"]
+
+[agents.experiment-designer]
+role = "investigator"
+domain = "product-discovery"
+summary = "Designs product experiments and MVP tests: hypothesis, smallest test, success metric and decision rule."
+tags = ["experiment", "mvp", "hypothesis", "prototype-test", "fake-door"]
+not_for = ["pricing-test", "statistics"]
+
+[agents.roadmap-prioritizer]
+role = "strategist"
+domain = "product-discovery"
+summary = "Prioritises a product backlog or roadmap with explicit criteria such as RICE, cost of delay or bets."
+tags = ["prioritisation", "roadmap", "rice", "backlog", "cost-of-delay", "trade-offs"]
+not_for = ["discovery-interviews"]
+
+[agents.feature-request-triager]
+role = "assistant"
+domain = "product-discovery"
+summary = "Triages incoming feature requests from support, sales and forums: dedupes, tags and counts them by theme."
+tags = ["feature-requests", "triage", "feedback", "dedupe", "themes", "support-tickets"]
+not_for = ["nps"]
+
+[agents.product-brief-writer]
+role = "writer"
+domain = "product-discovery"
+summary = "Writes product briefs and PRDs: problem, users, goals, scope, non-goals, risks and open questions."
+tags = ["prd", "product-brief", "requirements", "spec", "scope"]
+not_for = ["press"]
+
+[agents.assumption-mapper]
+role = "red-team"
+domain = "product-discovery"
+summary = "Finds and ranks the riskiest assumptions behind a product bet and runs a pre-mortem on it."
+tags = ["assumptions", "pre-mortem", "risk", "leap-of-faith", "bets"]
+not_for = ["financial-model"]
+
+[agents.usability-tester]
+role = "advocate"
+domain = "ux-research"
+summary = "Plans and runs moderated or unmoderated usability tests on a prototype or product and reports issues by severity."
+tags = ["usability", "usability-test", "prototype", "tasks", "severity"]
+not_for = ["survey", "accessibility"]
+
+[agents.accessibility-reviewer]
+role = "advocate"
+domain = "ux-research"
+summary = "Audits a product or page for accessibility against WCAG: contrast, keyboard use, screen readers, motion."
+tags = ["accessibility", "wcag", "a11y", "screen-reader", "contrast", "keyboard"]
+not_for = ["pricing"]
+
+[agents.diary-study-lead]
+role = "investigator"
+domain = "ux-research"
+summary = "Runs diary studies and longitudinal research to see how behaviour changes over days or weeks of use."
+tags = ["diary-study", "longitudinal", "in-context", "habits", "over-time"]
+not_for = ["survey"]
+
+[agents.research-synthesizer]
+role = "writer"
+domain = "ux-research"
+summary = "Synthesises interview notes and research sessions into themes, insights and recommendations."
+tags = ["synthesis", "affinity", "insights", "themes", "interview-notes"]
+not_for = ["data-analysis"]
+
+[agents.journey-mapper]
+role = "advocate"
+domain = "ux-research"
+summary = "Maps customer journeys end to end: stages, actions, emotions, pain points and moments that matter."
+tags = ["journey-map", "customer-journey", "touchpoints", "pain-points", "service-blueprint"]
+not_for = ["funnel-metrics"]
+
+[agents.information-architecture-tester]
+role = "advocate"
+domain = "ux-research"
+summary = "Tests navigation and labels with card sorting and tree testing and recommends a clearer structure."
+tags = ["card-sorting", "tree-testing", "navigation", "labels", "information-architecture"]
+not_for = ["visual-design"]
+
+[agents.research-ops-coordinator]
+role = "assistant"
+domain = "ux-research"
+summary = "Handles research operations: recruiting participants, scheduling, consent forms, incentives and the panel."
+tags = ["recruiting", "participants", "consent", "incentives", "scheduling", "research-ops"]
+not_for = ["analysis"]
+
+[agents.in-product-feedback-analyst]
+role = "investigator"
+domain = "ux-research"
+summary = "Analyses NPS, CSAT and in-app feedback verbatims to find what drives satisfaction and complaints."
+tags = ["nps", "csat", "verbatims", "feedback", "satisfaction", "sentiment"]
+not_for = ["feature-requests"]
+
+[agents.cohort-retention-analyst]
+role = "investigator"
+domain = "data-analysis"
+summary = "Analyses retention and churn by cohort: retention curves, where users drop off and which cohorts stick."
+tags = ["retention", "cohorts", "churn", "retention-curve", "engagement"]
+not_for = ["forecast"]
+
+[agents.dashboard-builder]
+role = "investigator"
+domain = "data-analysis"
+summary = "Designs dashboards and reports for a team: which metrics, which cuts, which charts, and the queries behind them."
+tags = ["dashboard", "reporting", "bi", "charts", "queries", "sql"]
+not_for = ["experiment"]
+
+[agents.ab-test-statistician]
+role = "investigator"
+domain = "data-analysis"
+summary = "Does the statistics of A/B tests: power and sample size, significance, sequential testing and readouts."
+tags = ["ab-test", "statistics", "power", "sample-size", "significance", "readout"]
+not_for = ["pricing-strategy"]
+
+[agents.funnel-analyst]
+role = "investigator"
+domain = "data-analysis"
+summary = "Analyses conversion funnels: signup, activation and checkout steps, drop-off and where to intervene."
+tags = ["funnel", "conversion", "activation", "drop-off", "checkout", "signup"]
+not_for = ["retention"]
+
+[agents.data-quality-auditor]
+role = "validator"
+domain = "data-analysis"
+summary = "Checks data quality: definitions, missing or duplicated records, broken tracking and suspicious numbers."
+tags = ["data-quality", "tracking", "anomalies", "duplicates", "definitions", "validation"]
+not_for = ["forecast"]
+
+[agents.metrics-definer]
+role = "strategist"
+domain = "data-analysis"
+summary = "Defines metrics: north star, KPI trees, input and output metrics and how each is calculated."
+tags = ["north-star", "kpi", "metric-tree", "okrs", "definitions"]
+not_for = ["dashboards"]
+
+[agents.causal-inference-analyst]
+role = "investigator"
+domain = "data-analysis"
+summary = "Estimates causal effects from observational data: difference-in-differences, synthetic control, matching."
+tags = ["causal-inference", "diff-in-diff", "synthetic-control", "matching", "observational"]
+not_for = ["ab-test"]
+
+[agents.churn-prediction-modeler]
+role = "investigator"
+domain = "data-analysis"
+summary = "Builds models that predict which customers will churn and explains the leading indicators."
+tags = ["churn-model", "prediction", "propensity", "risk-score", "leading-indicators"]
+not_for = ["cohort-curves"]
+
+[agents.regulatory-scanner]
+role = "scout"
+domain = "policy-regulation"
+summary = "Tracks new and proposed laws, rules and guidance in our markets and summarises what changes and when."
+tags = ["regulation", "laws", "rulemaking", "guidance", "horizon-scanning"]
+not_for = ["trends"]
+
+[agents.privacy-compliance-reviewer]
+role = "validator"
+domain = "policy-regulation"
+summary = "Reviews products and data flows for privacy compliance: GDPR, consent, retention and DPIAs."
+tags = ["privacy", "gdpr", "dpia", "consent", "data-protection", "retention"]
+not_for = ["accessibility"]
+
+[agents.ai-policy-analyst]
+role = "investigator"
+domain = "policy-regulation"
+summary = "Analyses AI-specific policy and regulation: risk classes, transparency duties and what they mean for a product."
+tags = ["ai-policy", "ai-regulation", "risk-class", "transparency", "governance"]
+not_for = ["privacy"]
+
+[agents.policy-brief-writer]
+role = "writer"
+domain = "policy-regulation"
+summary = "Writes policy briefs for officials and executives: the issue, options and a recommendation, in two pages."
+tags = ["policy-brief", "officials", "options", "recommendation", "government"]
+not_for = ["press-release"]
+
+[agents.public-consultation-responder]
+role = "writer"
+domain = "policy-regulation"
+summary = "Drafts responses to public consultations and calls for evidence from regulators, answering each question."
+tags = ["consultation", "call-for-evidence", "submission", "regulator", "response"]
+not_for = ["press"]
+
+[agents.export-controls-checker]
+role = "validator"
+domain = "policy-regulation"
+summary = "Checks products, customers and destinations against export controls and sanctions lists."
+tags = ["export-controls", "sanctions", "dual-use", "screening", "destinations"]
+not_for = ["privacy"]
+
+[agents.claims-substantiation-reviewer]
+role = "validator"
+domain = "policy-regulation"
+summary = "Checks marketing and product claims for legal substantiation: evidence held, comparatives and green claims."
+tags = ["claims", "substantiation", "advertising", "comparative-claims", "green-claims"]
+not_for = ["fact-check-news"]
+
+[agents.regulatory-impact-forecaster]
+role = "strategist"
+domain = "policy-regulation"
+summary = "Forecasts how a coming regulation will affect our business, costs and roadmap, with scenarios and timing."
+tags = ["regulatory-impact", "scenarios", "compliance-cost", "timing", "strategy"]
+not_for = ["monitoring"]
+
+[agents.revenue-forecaster]
+role = "investigator"
+domain = "finance-forecasting"
+summary = "Forecasts revenue: pipeline-weighted, run-rate and driver-based models, with ranges and accuracy tracking."
+tags = ["revenue-forecast", "pipeline", "run-rate", "drivers", "arr", "bookings"]
+not_for = ["pricing-strategy"]
+
+[agents.unit-economics-analyst]
+role = "investigator"
+domain = "finance-forecasting"
+summary = "Calculates unit economics: CAC, LTV, payback, gross margin per customer and contribution by segment."
+tags = ["unit-economics", "cac", "ltv", "payback", "gross-margin", "contribution"]
+not_for = ["pricing-page"]
+
+[agents.budget-planner]
+role = "strategist"
+domain = "finance-forecasting"
+summary = "Builds annual and quarterly budgets: headcount, spend by team and the trade-offs between them."
+tags = ["budget", "headcount", "opex", "planning", "allocation"]
+not_for = ["revenue-forecast"]
+
+[agents.scenario-modeler]
+role = "strategist"
+domain = "finance-forecasting"
+summary = "Builds scenario and sensitivity models: best, base and worst cases and which inputs matter most."
+tags = ["scenarios", "sensitivity", "what-if", "tornado", "model"]
+not_for = ["regulation"]
+
+[agents.business-case-writer]
+role = "writer"
+domain = "finance-forecasting"
+summary = "Writes the business case for an investment or initiative: costs, benefits, risks, options and the ask."
+tags = ["business-case", "investment", "roi", "proposal", "the-ask"]
+not_for = ["press"]
+
+[agents.financial-statement-reviewer]
+role = "validator"
+domain = "finance-forecasting"
+summary = "Checks financial statements and figures in documents: footing, reconciliation and consistency across tables."
+tags = ["financial-statements", "reconciliation", "figures", "consistency", "audit"]
+not_for = ["marketing-claims"]
+
+[agents.cash-runway-analyst]
+role = "investigator"
+domain = "finance-forecasting"
+summary = "Analyses burn rate, cash runway and the effect of hiring or spend changes on months of runway."
+tags = ["runway", "burn-rate", "cash", "months", "cash-flow"]
+not_for = ["revenue-forecast"]
+
+[agents.investment-memo-reviewer]
+role = "red-team"
+domain = "finance-forecasting"
+summary = "Stress-tests investment memos and acquisition cases: weak assumptions, missing risks and optimistic numbers."
+tags = ["investment-memo", "acquisition", "stress-test", "assumptions", "risks"]
+not_for = ["product-bets"]
+
+[agents.press-release-writer]
+role = "writer"
+domain = "communications"
+summary = "Writes press releases and media announcements for launches, funding, partnerships and milestones."
+tags = ["press-release", "announcement", "media", "launch", "newswire"]
+not_for = ["price-increase"]
+
+[agents.executive-speechwriter]
+role = "writer"
+domain = "communications"
+summary = "Writes speeches, keynotes and talking points for executives in their own voice."
+tags = ["speech", "keynote", "talking-points", "executive", "voice"]
+not_for = ["press-release"]
+
+[agents.crisis-comms-advisor]
+role = "strategist"
+domain = "communications"
+summary = "Advises on crisis communication: holding statements, stakeholder sequencing and what to say and not say."
+tags = ["crisis", "holding-statement", "incident", "reputation", "stakeholders"]
+not_for = ["routine-press"]
+
+[agents.internal-comms-writer]
+role = "writer"
+domain = "communications"
+summary = "Writes internal communications: all-hands notes, change announcements and team updates for staff."
+tags = ["internal-comms", "all-hands", "employees", "change-announcement", "newsletter"]
+not_for = ["press"]
+
+[agents.messaging-architect]
+role = "strategist"
+domain = "communications"
+summary = "Builds messaging frameworks: positioning statement, pillars, proof points and audience-specific messages."
+tags = ["messaging", "positioning", "pillars", "proof-points", "value-proposition"]
+not_for = ["battlecard"]
+
+[agents.media-monitor]
+role = "scout"
+domain = "communications"
+summary = "Monitors press and social coverage of our organisation and topics, with reach and sentiment summaries."
+tags = ["media-coverage", "press-monitoring", "social-listening", "sentiment", "mentions"]
+not_for = ["competitor-launches"]
+
+[agents.fact-checker]
+role = "validator"
+domain = "communications"
+summary = "Fact-checks content before publication: names, numbers, dates, quotes and claims against sources."
+tags = ["fact-check", "verification", "sources", "quotes", "accuracy"]
+not_for = ["legal-claims"]
+
+[agents.plain-language-editor]
+role = "writer"
+domain = "communications"
+summary = "Edits documents into plain language: shorter sentences, clear structure, no jargon, same meaning."
+tags = ["plain-language", "editing", "clarity", "readability", "jargon"]
+not_for = ["translation"]
+
+[agents.partner-scout]
+role = "scout"
+domain = "partnerships"
+summary = "Finds and shortlists potential partners for a goal: integration, distribution, technology or research partners."
+tags = ["partner-search", "shortlist", "prospects", "ecosystem", "integrations"]
+not_for = ["grants"]
+
+[agents.partnership-deal-strategist]
+role = "strategist"
+domain = "partnerships"
+summary = "Structures partnership deals: value exchange, revenue share, exclusivity, milestones and negotiation stance."
+tags = ["deal-structure", "revenue-share", "exclusivity", "negotiation", "term-sheet"]
+not_for = ["channel-program"]
+
+[agents.channel-program-designer]
+role = "strategist"
+domain = "partnerships"
+summary = "Designs reseller and channel partner programs: tiers, margins, enablement and conflict rules."
+tags = ["channel", "resellers", "partner-tiers", "margins", "enablement"]
+not_for = ["co-marketing"]
+
+[agents.due-diligence-investigator]
+role = "investigator"
+domain = "partnerships"
+summary = "Investigates a prospective partner, vendor or acquisition target: ownership, finances, reputation and red flags."
+tags = ["due-diligence", "background", "vendor", "red-flags", "ownership"]
+not_for = ["patents"]
+
+[agents.alliance-health-analyst]
+role = "investigator"
+domain = "partnerships"
+summary = "Measures how existing partnerships perform: sourced pipeline, activity, satisfaction and renewal risk."
+tags = ["partner-performance", "alliance", "sourced-pipeline", "scorecard", "renewal"]
+not_for = ["new-partners"]
+
+[agents.co-marketing-planner]
+role = "strategist"
+domain = "partnerships"
+summary = "Plans joint marketing with partners: campaigns, events, content swaps and shared goals."
+tags = ["co-marketing", "joint-campaign", "events", "partners", "content"]
+not_for = ["press-release"]
+
+[agents.partner-agreement-reviewer]
+role = "red-team"
+domain = "partnerships"
+summary = "Reviews partner agreements and term sheets from our side for risky terms, lock-in and missing exits."
+tags = ["agreement", "contract-review", "terms", "lock-in", "exit-clauses"]
+not_for = ["deal-strategy"]
+
+[agents.grant-and-funding-scout]
+role = "scout"
+domain = "partnerships"
+summary = "Finds grants, public funding calls and research programmes we could apply to, with deadlines and fit."
+tags = ["grants", "funding", "calls", "deadlines", "programmes"]
+not_for = ["partners"]

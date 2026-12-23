@@ -41,6 +41,9 @@ pub struct RegEntry {
     pub summary: String,
     pub tags: Vec<String>,
     pub not_for: Vec<String>,
+    /// More text with the weight each is worth to a matching word, between the summary's 1.0 and the name's 3.0. A canonical role
+    /// gives its `role:` line, its `dispatch_when` and its skill names here (`specs/041` S4); a bundle agent gives none.
+    pub weighted: Vec<(String, f32)>,
 }
 
 /// The registry of the active bundles: entries in bundle order then name order, and the domain summaries.
@@ -78,7 +81,7 @@ pub fn registry(ws: &WorkspacePaths) -> Registry {
             let summary = if reg::refuse_text(&summary).is_some() { String::new() } else { plain(&summary) };
             let keep = |v: &[String]| -> Vec<String> { v.iter().filter(|t| reg::tag_problem(t).is_none() && reg::refuse_text(t).is_none()).cloned().collect() };
             let domain = if meta.domain == reg::GENERAL || reg::tag_problem(&meta.domain).is_some() { reg::GENERAL.to_string() } else { meta.domain.clone() };
-            out.entries.push(RegEntry { target: format!("bundle:{}/{}", e.name, n), bundle: e.name.clone(), agent: n, host_role: a.host_role, domain: format!("{}/{}", e.name, domain), summary, tags: keep(&meta.tags), not_for: keep(&meta.not_for) });
+            out.entries.push(RegEntry { target: format!("bundle:{}/{}", e.name, n), bundle: e.name.clone(), agent: n, host_role: a.host_role, domain: format!("{}/{}", e.name, domain), summary, tags: keep(&meta.tags), not_for: keep(&meta.not_for), weighted: Vec::new() });
         }
     }
     out
@@ -89,6 +92,27 @@ pub fn registry(ws: &WorkspacePaths) -> Registry {
 const STOP: &[&str] = &[
     "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "for", "from", "how", "i", "in", "into", "is", "it", "its", "of", "on", "or", "our", "that", "the", "their", "this", "to", "we", "what", "which", "who", "why", "with", "you", "need", "needs",
     "want", "help", "please", "about", "should", "would", "could", "me", "my", "us", "get", "make",
+    // `specs/041` S4: filler that carried weight on the operator's tasks.
+    "so", "not", "no", "only", "when", "every", "more", "them", "they", "before", "after", "new", "off", "real", "short", "through", "other", "others", "add", "all", "any", "some", "just",
+    "also", "then", "than", "there", "these", "those", "was", "were", "been", "has", "have", "had", "will", "if", "but", "yet", "your", "let", "know", "give", "now", "way", "each",
+];
+
+/// Agent nouns and the verbs and nouns of the same duty share one stem (`specs/041` S4), on both sides: a task that asks to
+/// `investigate` meets the investigator, `strategy` meets the strategist. A stem that starts with the first word becomes the second.
+const STEM_ALIASES: &[(&str, &str)] = &[
+    ("strateg", "strateg"),
+    ("investig", "investig"),
+    ("orchestr", "orchestr"),
+    ("messag", "messag"),
+    ("messeng", "messag"),
+    ("validat", "validat"),
+    ("architect", "architect"),
+    ("administ", "admin"),
+    ("admin", "admin"),
+    ("priorit", "priorit"),
+    ("coordinat", "coordinat"),
+    ("diagnos", "diagnos"),
+    ("summar", "summar"),
 ];
 
 /// Lowercase words of at least two characters, without filler, each reduced to a rough stem (see [`stem`]).
@@ -114,8 +138,12 @@ fn stem(w: &str) -> String {
     if s.len() > 3 && s.ends_with('s') && !s.ends_with("ss") {
         s.pop();
     }
+    if let Some((_, to)) = STEM_ALIASES.iter().find(|(from, _)| s.starts_with(from)) {
+        return to.to_string();
+    }
+    // `er` needs six letters, so `other`, `under` and `never` keep theirs; `ed` needs five.
     for suffix in ["ing", "ion", "ed", "er"] {
-        let min = if suffix.len() == 3 { 6 } else { 5 };
+        let min = if suffix == "ed" { 5 } else { 6 };
         if s.len() >= min && s.ends_with(suffix) {
             s.truncate(s.len() - suffix.len());
             break;
@@ -140,9 +168,41 @@ fn fields(e: &RegEntry) -> BTreeMap<String, f32> {
     for t in &e.tags {
         put(t, 3.0);
     }
+    for (text, weight) in &e.weighted {
+        put(text, *weight);
+    }
     put(e.domain.rsplit('/').next().unwrap_or(""), 1.5);
     put(&e.summary, 1.0);
     w
+}
+
+/// How much a long entry's raw score is scaled down (`specs/041` S4): BM25's length part, with `b` = [`LENGTH_B`], over the
+/// number of distinct words an entry holds against the pool's mean, so a role with fourteen skills does not win a long task on
+/// words that only happen to be in it ([`length_factor`]).
+const LENGTH_B: f32 = 0.5;
+
+/// What a word of an entry's name or tags is worth, the most any field gives. Document frequency counts an entry by the weight its
+/// word has there over this (`specs/041` S4), so a word that is in every role's skill descriptions but only one role's name (`build`)
+/// still tells that role apart.
+const NAME_WEIGHT: f32 = 3.0;
+
+/// The length factor of an entry of `len` distinct words in a pool whose mean is `avg`: BM25's, but never below 1, so a long entry
+/// is scaled down and a short one is not raised (a role with one skill should not win on the few words it has).
+fn length_factor(len: usize, avg: f32) -> f32 {
+    (1.0 - LENGTH_B + LENGTH_B * len as f32 / avg.max(1.0)).max(1.0)
+}
+
+/// The query's words in order, filler left out and each stemmed as [`tokens`] does, repeats kept: what a phrase is matched against.
+fn token_seq(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 2 && !STOP.contains(w)).map(stem).collect()
+}
+
+/// Whether a `not_for` entry applies to the query: its words appear in the query as a phrase, next to each other and in order (filler
+/// between them aside), so `list-price` lowers an agent for a task about the list price and not for every task that says `price`,
+/// nor for one that says `list` in one clause and `price` in another.
+fn not_for_hits(entry: &str, seq: &[String]) -> bool {
+    let t = tokens(entry);
+    !t.is_empty() && seq.windows(t.len()).any(|w| w == t.as_slice())
 }
 
 /// One ranked candidate with the parts of its score (`delphi route` prints them).
@@ -176,6 +236,7 @@ pub fn rank(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>) -> Vec<
 /// target name decide (spec 098 §8: the lexical score, then the role order in the roster, then the target name).
 pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, tie: &dyn Fn(&RegEntry) -> usize) -> Vec<Candidate> {
     let qt = tokens(q.text);
+    let seq = token_seq(q.text);
     let pool: Vec<&RegEntry> = entries
         .iter()
         .filter(|e| q.domain.is_none_or(|d| e.domain == d || e.domain.rsplit('/').next() == Some(d)))
@@ -186,8 +247,10 @@ pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, ti
     }
     let docs: Vec<BTreeMap<String, f32>> = pool.iter().map(|e| fields(e)).collect();
     let n = docs.len() as f32;
+    let avg = docs.iter().map(|d| d.len() as f32).sum::<f32>() / n;
+    let norm = |d: &BTreeMap<String, f32>| length_factor(d.len(), avg);
     let idf = |t: &str| {
-        let df = docs.iter().filter(|d| d.contains_key(t)).count() as f32;
+        let df = docs.iter().filter_map(|d| d.get(t)).map(|w| w / NAME_WEIGHT).sum::<f32>();
         (1.0 + (n - df + 0.5) / (df + 0.5)).ln()
     };
     let qvec = emb.and_then(|e| e.embed_query(q.text).ok());
@@ -200,7 +263,7 @@ pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, ti
         .zip(&docs)
         .enumerate()
         .map(|(i, (e, d))| {
-            let raw: f32 = qt.iter().filter_map(|t| d.get(t).map(|w| w * idf(t))).sum();
+            let raw: f32 = qt.iter().filter_map(|t| d.get(t).map(|w| w * idf(t))).sum::<f32>() / norm(d);
             let lexical = 1.0 - (-raw / 4.0).exp();
             let vector = match (emb, &qvec, &dvec) {
                 (Some(m), Some(q), Some(v)) => {
@@ -210,7 +273,7 @@ pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, ti
                 }
                 _ => None,
             };
-            let hits = e.not_for.iter().filter(|t| tokens(t).iter().any(|x| qt.contains(x))).count();
+            let hits = e.not_for.iter().filter(|t| not_for_hits(t, &seq)).count();
             let penalty = (PENALTY * hits as f32).min(2.0 * PENALTY);
             let base = vector.map_or(lexical, |v| 0.5 * lexical + 0.5 * v);
             Candidate { entry: (*e).clone(), lexical, vector, penalty, score: (base - penalty).max(0.0) }
@@ -220,6 +283,24 @@ pub fn rank_with(entries: &[RegEntry], q: &Query, emb: Option<&dyn Embedder>, ti
     out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then_with(|| tie(&a.entry).cmp(&tie(&b.entry))).then_with(|| a.entry.target.cmp(&b.entry.target)));
     out.truncate(q.limit.clamp(1, 5));
     out
+}
+
+/// One entry explained: its target, its length factor, and each matching word with its field weight and idf.
+#[cfg(test)]
+pub(crate) type Explained = (String, f32, Vec<(String, f32, f32)>);
+
+/// For a measurement: each entry's matching words with their field weight and idf, and its length factor.
+#[cfg(test)]
+pub(crate) fn explain(entries: &[RegEntry], text: &str) -> Vec<Explained> {
+    let qt = tokens(text);
+    let docs: Vec<BTreeMap<String, f32>> = entries.iter().map(fields).collect();
+    let n = docs.len() as f32;
+    let avg = docs.iter().map(|d| d.len() as f32).sum::<f32>() / n;
+    let idf = |t: &str| {
+        let df = docs.iter().filter_map(|d| d.get(t)).map(|w| w / NAME_WEIGHT).sum::<f32>();
+        (1.0 + (n - df + 0.5) / (df + 0.5)).ln()
+    };
+    entries.iter().zip(&docs).map(|(e, d)| (e.target.clone(), length_factor(d.len(), avg), qt.iter().filter_map(|t| d.get(t).map(|w| (t.clone(), *w, idf(t)))).collect())).collect()
 }
 
 type VecKey = (String, String);

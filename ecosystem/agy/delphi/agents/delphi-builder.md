@@ -1,6 +1,6 @@
 ---
 name: delphi-builder
-description: "Delphi builder seat for a Council Panel (Lead Engineer, Builder & Verification Specialist). Use only when the delphi-council skill or the user asks for this seat; it briefs itself from Delphi and returns a stance."
+description: "Delphi builder seat for a Council Panel (Lead Engineer: Builds, Fixes Bugs, Runs Gates & PRs). Use only when the delphi-council skill or the user asks for this seat; it briefs itself from Delphi and returns a stance."
 model: pro
 subagent: true
 mainAgent: false

@@ -29,10 +29,21 @@ pub struct RoleRow {
     pub purpose: String,
     /// `host`, `inside` or `either` (spec 098 §3.2).
     pub locus: String,
+    /// The role's skills that ranking reads: every authorized skill except one not available in this build ([`skill_unavailable`]).
     pub skills: Vec<String>,
     /// The one-line descriptions of the role's skills, joined. They say what the role does in the words a task uses, which a
     /// terse purpose line does not; ranking reads them, a result shows only the first 200 characters of the summary.
     pub skill_text: String,
+    /// The manifest's `dispatch_when` line, empty when it gives none (`specs/041` S4).
+    pub dispatch_when: String,
+    /// Words that lower this role for a task that holds all of a word's parts (`specs/041` S4), as a bundle agent's `not_for` does.
+    pub not_for: Vec<String>,
+}
+
+/// A skill whose description says it is not available in this build gives a role no ranking words (`specs/041` S4): the role
+/// cannot do it, so a task about it should not reach the role.
+pub fn skill_unavailable(description: &str) -> bool {
+    description.trim_start().starts_with("Not available in this build")
 }
 
 /// The canonical roles of a workspace, in roster order, with the descriptions of their skills.
@@ -42,8 +53,10 @@ pub fn role_rows(p: &crate::mcp_packs::Packs) -> Result<Vec<RoleRow>, String> {
         .roles()?
         .into_iter()
         .map(|r| {
-            let skill_text = r.skills.iter().filter_map(|n| skills.iter().find(|s| &s.name == n)).map(|s| s.description.clone()).collect::<Vec<_>>().join(" ");
-            RoleRow { id: r.id, title: r.title, purpose: r.purpose, locus: r.locus, skills: r.skills, skill_text }
+            let skill_text = r.skills.iter().filter_map(|n| skills.iter().find(|s| &s.name == n)).map(|s| s.description.clone()).filter(|d| !skill_unavailable(d)).collect::<Vec<_>>().join(" ");
+            let ranked_skills = r.skills.iter().filter(|n| !skills.iter().any(|s| &s.name == *n && skill_unavailable(&s.description))).cloned().collect();
+            let (dispatch_when, not_for) = p.role_routing(&r.id).unwrap_or_default();
+            RoleRow { id: r.id, title: r.title, purpose: r.purpose, locus: r.locus, skills: ranked_skills, skill_text, dispatch_when, not_for }
         })
         .collect())
 }
@@ -78,10 +91,11 @@ fn flat(text: &str, max: usize) -> String {
     t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()
 }
 
-/// The canonical roles as registry entries, so one ranking covers them and the bundle agents. The role's id and its skills are
-/// what a matching word is worth most; its title, purpose and the descriptions of its skills are the summary. The id has its
-/// hyphen taken out (`redteam`) so that a lone `team` in a task does not reach the red team; [`normal_query`] does the same to
-/// the phrase `red team` in a task.
+/// The canonical roles as registry entries, so one ranking covers them and the bundle agents. The role's id is what a matching
+/// word is worth most (3.0); then its `role:` line and its `dispatch_when` ([`ROLE_LINE_WEIGHT`]), then the words of its skill
+/// names ([`SKILL_NAME_WEIGHT`]), and its title, purpose and the descriptions of its skills are the summary (1.0) (`specs/041`
+/// S4). The id has its hyphen taken out (`redteam`) so that a lone `team` in a task does not reach the red team;
+/// [`normal_query`] does the same to the phrase `red team` in a task.
 pub fn canonical_entries(roles: &[RoleRow]) -> Vec<RegEntry> {
     roles
         .iter()
@@ -92,11 +106,18 @@ pub fn canonical_entries(roles: &[RoleRow]) -> Vec<RegEntry> {
             host_role: r.id.clone(),
             domain: CANONICAL_DOMAIN.into(),
             summary: flat(&format!("{}. {}. {}", r.title, r.purpose, r.skill_text), 1200),
-            tags: r.skills.clone(),
-            not_for: Vec::new(),
+            tags: Vec::new(),
+            not_for: r.not_for.clone(),
+            weighted: vec![(r.purpose.clone(), ROLE_LINE_WEIGHT), (r.dispatch_when.clone(), ROLE_LINE_WEIGHT), (r.skills.join(" "), SKILL_NAME_WEIGHT)],
         })
         .collect()
 }
+
+/// What a word of a role's `role:` line or `dispatch_when` is worth: below its id (3.0), above its skill names.
+pub const ROLE_LINE_WEIGHT: f32 = 2.0;
+/// What a word of a role's skill names is worth: a skill name such as `adversarial-test-gen` is a discipline, not the role's duty,
+/// so its words (`test`) weigh little more than the summary's 1.0.
+pub const SKILL_NAME_WEIGHT: f32 = 1.25;
 
 /// The task as the ranking reads it: `red team` and `red-team` are one word, as they are in the red team's entry.
 pub fn normal_query(task: &str) -> String {
@@ -645,16 +666,19 @@ pub(crate) mod tests {
                 let s = |k: &str| fm.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let inside = fm.get("host_servable").and_then(|v| v.as_bool()) == Some(false);
                 let locus = if inside { "inside".to_string() } else { fm.get("locus").and_then(|v| v.as_str()).unwrap_or("either").to_string() };
-                let skills: Vec<String> = fm.get("authorized_skills").and_then(|v| v.as_sequence()).map(|q| q.iter().filter_map(|x| x.as_str()).map(String::from).collect()).unwrap_or_default();
+                let all: Vec<String> = fm.get("authorized_skills").and_then(|v| v.as_sequence()).map(|q| q.iter().filter_map(|x| x.as_str()).map(String::from).collect()).unwrap_or_default();
                 let skill_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills");
-                let skill_text = skills
+                let described: Vec<(String, String)> = all
                     .iter()
-                    .filter_map(|n| std::fs::read_to_string(skill_dir.join(n).join("SKILL.md")).ok())
-                    .filter_map(|t| serde_yaml::from_str::<serde_yaml::Value>(t.split("---").nth(1)?).ok())
-                    .filter_map(|v| v.get("description").and_then(|d| d.as_str()).map(String::from))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                RoleRow { title: s("title"), purpose: s("role"), id, locus, skills, skill_text }
+                    .filter_map(|n| Some((n.clone(), std::fs::read_to_string(skill_dir.join(n).join("SKILL.md")).ok()?)))
+                    .filter_map(|(n, t)| Some((n, serde_yaml::from_str::<serde_yaml::Value>(t.split("---").nth(1)?).ok()?)))
+                    .filter_map(|(n, v)| Some((n, v.get("description")?.as_str()?.to_string())))
+                    .collect();
+                // As `role_rows` does: a skill not available in this build gives no ranking words.
+                let skills: Vec<String> = all.iter().filter(|n| !described.iter().any(|(m, d)| m == *n && skill_unavailable(d))).cloned().collect();
+                let skill_text = described.iter().map(|(_, d)| d.clone()).filter(|d| !skill_unavailable(d)).collect::<Vec<_>>().join(" ");
+                let (dispatch_when, not_for) = crate::mcp_packs::routing_of(&Some(fm.clone()));
+                RoleRow { title: s("title"), purpose: s("role"), id, locus, skills, skill_text, dispatch_when, not_for }
             })
             .collect()
     }
@@ -688,7 +712,10 @@ pub(crate) mod tests {
     // Counted again for `specs/107` §12 (A4 D2), which added key words to the writer's, investigator's, validator's and messenger's
     // summaries: 20 of 40 name a role. The one case that moved, "is the claim that the library is thread safe actually true"
     // (labeled validator), named the builder on main (0.58, a wrong role) and now falls below the adopt bar to the orchestrator alone.
-    const BRIEFING_COUNTS: &str = "40 cases: {\"council_open\": 1, \"get_agent\": 20, \"request_help\": 1, \"roster: 1 role(s)\": 20, \"roster: orchestrator alone\": 20}";
+    // Counted again for `specs/041` S4 (dispatch_when and role lines read, skill names weighed less, length-normalised, new role
+    // lines): 16 of 40 name a role (20 before). Scores of long roles are lower, so fewer reach the adopt bar; adopt precision on this
+    // set still meets its bar (`adopt_meets_the_precision_bar_…`).
+    const BRIEFING_COUNTS: &str = "40 cases: {\"council_open\": 1, \"get_agent\": 16, \"request_help\": 1, \"roster: 1 role(s)\": 16, \"roster: orchestrator alone\": 24}";
 
     fn q(text: &str) -> Query<'_> {
         Query { text, domain: None, role: None, limit: 3 }
@@ -799,7 +826,7 @@ pub(crate) mod tests {
         assert_eq!(a, b);
         // Two entries that score the same: the one whose role comes first in the roster leads, and a bundle agent hosted by
         // the same role follows the canonical role (its target sorts after `role:`? no: by name), never the other way by luck.
-        let twin = |name: &str, role: &str| RegEntry { target: format!("bundle:acme/{name}"), bundle: "acme".into(), agent: name.into(), host_role: role.into(), domain: "acme/general".into(), summary: "zzqx widget polishing".into(), tags: vec![], not_for: vec![] };
+        let twin = |name: &str, role: &str| RegEntry { target: format!("bundle:acme/{name}"), bundle: "acme".into(), agent: name.into(), host_role: role.into(), domain: "acme/general".into(), summary: "zzqx widget polishing".into(), tags: vec![], not_for: vec![], weighted: vec![] };
         let pool = vec![twin("b-polisher", "writer"), twin("a-polisher", "scout"), twin("c-polisher", "scout")];
         let r = route(&pool, &roles, &q("zzqx widget polishing"), 0.0, None);
         let order: Vec<&str> = r.candidates.iter().map(|c| c.target.as_str()).collect();
@@ -1211,5 +1238,171 @@ pub(crate) mod tests {
             assert_eq!(top.role, winner, "{t}");
             assert!(top.confidence >= was - 0.05 - 1e-4, "{t}: {:.3} against a baseline of {was:.2}", top.confidence);
         }
+    }
+
+    // ---- `specs/041` S4: the evidence run ----
+
+    /// Recall at 1, 3 and 5 of the full pipeline ([`route`] then [`name_roles`], as `delphi route` answers) over `(task, label,
+    /// also_ok)` rows. At 1 only the label counts; at 3 and 5 the label or any `also_ok`.
+    pub(super) fn role_recall(bundle: &[RegEntry], roles: &[RoleRow], rows: &[(String, String, Vec<String>)], show_misses: bool) -> [f64; 3] {
+        let mut hits = [0usize; 3];
+        for (task, label, also) in rows {
+            let mut r = route(bundle, roles, &Query { text: task, domain: None, role: None, limit: 5 }, DEFAULT_ADOPT_THRESHOLD, None);
+            name_roles(&mut r, roles, &named_in(task, roles, None), task, None);
+            let got: Vec<String> = r.candidates.iter().map(|c| if c.kind == "role" { c.role.clone() } else { c.target.clone() }).collect();
+            let ok = |g: &String| g == label || also.contains(g);
+            hits[0] += usize::from(got.first() == Some(label));
+            hits[1] += usize::from(got.iter().take(3).any(ok));
+            hits[2] += usize::from(got.iter().take(5).any(ok));
+            if show_misses && got.first() != Some(label) {
+                println!("miss | {label} | got {:?} | {task}", got.iter().take(3).collect::<Vec<_>>());
+            }
+        }
+        let n = rows.len().max(1) as f64;
+        [hits[0] as f64 / n, hits[1] as f64 / n, hits[2] as f64 / n]
+    }
+
+    /// `specs/041` S4: recall@3 of the full pipeline on the tune split of the operator's real tasks (`real_tune.json`, label only)
+    /// holds at the value S4 reached, less 0.03. Measured 0.667 at S4's first cut and 0.653 after its wording pass (0.547 before S4); the floor stays 0.63.
+    #[test]
+    fn recall_at_three_on_the_real_tune_split_holds() {
+        let v: Value = serde_json::from_str(include_str!("../tests/fixtures/route/real_tune.json")).unwrap();
+        let rows: Vec<(String, String, Vec<String>)> = v["tasks"].as_array().unwrap().iter().map(|r| (r["task"].as_str().unwrap().to_string(), r["label"].as_str().unwrap().to_string(), Vec::new())).collect();
+        let roles = real_roles();
+        assert_eq!(rows.len(), 75);
+        assert!(rows.iter().all(|(_, l, _)| roles.iter().any(|r| &r.id == l)), "every label is a shipped role");
+        let [r1, r3, r5] = role_recall(&[], &roles, &rows, false);
+        println!("real tune: recall@1 {r1:.3} @3 {r3:.3} @5 {r5:.3}");
+        assert!(r3 >= REAL_TUNE_RECALL3_FLOOR, "recall@3 {r3:.3} fell below {REAL_TUNE_RECALL3_FLOOR}");
+    }
+
+    const REAL_TUNE_RECALL3_FLOOR: f64 = 0.63;
+
+    /// The operator-reviewed labels, measured: `DELPHI_ROUTE_LABELS=<file> DELPHI_ROUTE_SPLIT=tune cargo test -p delphi-engine --lib
+    /// route_any::tests::real_label_recall -- --ignored --nocapture`. A measurement, not a test.
+    #[test]
+    #[ignore = "a measurement over a file outside the repository"]
+    fn real_label_recall() {
+        let path = std::env::var("DELPHI_ROUTE_LABELS").expect("DELPHI_ROUTE_LABELS");
+        let split = std::env::var("DELPHI_ROUTE_SPLIT").expect("DELPHI_ROUTE_SPLIT");
+        let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let rows: Vec<(String, String, Vec<String>)> = all
+            .iter()
+            .filter(|r| r["split"] == split.as_str())
+            .map(|r| (r["task"].as_str().unwrap().to_string(), r["label"].as_str().unwrap().to_string(), r["also_ok"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()))
+            .collect();
+        let only: Vec<(String, String, Vec<String>)> = rows.iter().map(|(t, l, _)| (t.clone(), l.clone(), Vec::new())).collect();
+        let show = std::env::var("DELPHI_ROUTE_MISSES").is_ok();
+        let [a, b, c] = role_recall(&[], &real_roles(), &rows, show);
+        let [_, d, e] = role_recall(&[], &real_roles(), &only, false);
+        println!("split {split} n {} | recall@1 {a:.3} @3 {b:.3} @5 {c:.3} (label or also_ok) | label only @3 {d:.3} @5 {e:.3}", rows.len());
+    }
+
+    /// The scale-test bundle of `dev/bundles/scale-research-org` as registry entries, read from its `bundle.toml` the way
+    /// [`crate::agent_registry::registry`] reads a verified cache (summary, domain, tags, `not_for`, host role).
+    fn scale_bundle() -> Vec<RegEntry> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dev/bundles/scale-research-org");
+        let text = std::fs::read_to_string(dir.join("bundle.toml")).unwrap();
+        let t: toml::Table = text.parse().unwrap();
+        let name = "scale-research-org";
+        t["agents"]
+            .as_table()
+            .unwrap()
+            .iter()
+            .map(|(n, a)| {
+                let meta = delphi_bundle::registry::meta_from_toml(&text, n);
+                RegEntry {
+                    target: format!("bundle:{name}/{n}"),
+                    bundle: name.into(),
+                    agent: n.clone(),
+                    host_role: a["role"].as_str().unwrap().to_string(),
+                    domain: format!("{name}/{}", meta.domain),
+                    summary: meta.summary.unwrap_or_default(),
+                    tags: meta.tags,
+                    not_for: meta.not_for,
+                    weighted: Vec::new(),
+                }
+            })
+            .collect()
+    }
+
+    /// The 50-task preview of the scale-test bundle: `cargo test -p delphi-engine --lib route_any::tests::scale_bundle_recall --
+    /// --ignored --nocapture`. Registry alone (bundle agents, the `--eval` way) and ranked beside the canonical roles.
+    #[test]
+    #[ignore = "a measurement, not a test"]
+    fn scale_bundle_recall() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dev/bundles/scale-research-org/evals/routing-tasks.json");
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(dir).unwrap()).unwrap();
+        let rows: Vec<(String, String, Vec<String>)> = v["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["task"].as_str().unwrap().to_string(), r["suggested"].as_str().unwrap().to_string(), r["also_ok"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()))
+            .collect();
+        let bundle = scale_bundle();
+        let reg = ar::Registry { entries: bundle.clone(), domains: Default::default() };
+        let labeled: Vec<ar::Labeled> = rows.iter().map(|(t, l, _)| ar::Labeled { task: t.clone(), target: l.clone() }).collect();
+        let e = ar::eval(&reg, &labeled, None);
+        if let Ok(out) = std::env::var("DELPHI_REGISTRY_TOP5_OUT") {
+            let tops: Vec<Vec<String>> = labeled.iter().map(|l| ar::rank(&reg.entries, &Query { text: &l.task, limit: 5, ..Default::default() }, None).into_iter().filter(|c| c.score >= ar::TAU).map(|c| c.entry.target).collect()).collect();
+            std::fs::write(out, serde_json::to_string(&tops).unwrap()).unwrap();
+        }
+        println!("registry n {} | recall@1 {:.3} @3 {:.3} @5 {:.3} | no_specialist {}", e.n, e.recall1, e.recall3, e.recall5, e.no_specialist);
+        let show = std::env::var("DELPHI_ROUTE_MISSES").is_ok();
+        let only: Vec<(String, String, Vec<String>)> = rows.iter().map(|(t, l, _)| (t.clone(), l.clone(), Vec::new())).collect();
+        let [a, b, c] = role_recall(&bundle, &real_roles(), &only, show);
+        let [_, d, f] = role_recall(&bundle, &real_roles(), &rows, false);
+        println!("with roles n {} | recall@1 {a:.3} @3 {b:.3} @5 {c:.3} (suggested only) | suggested or also_ok @3 {d:.3} @5 {f:.3}", rows.len());
+    }
+
+    /// `DELPHI_ROUTE_TASK="..." cargo test -p delphi-engine --lib route_any::tests::explain_route -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement, not a test"]
+    fn explain_route() {
+        let t = std::env::var("DELPHI_ROUTE_TASK").expect("DELPHI_ROUTE_TASK");
+        let roles = real_roles();
+        println!("tokens {:?}", ar::tokens(&normal_query(&t)));
+        for (target, norm, hits) in ar::explain(&canonical_entries(&roles), &normal_query(&t)) {
+            let raw: f32 = hits.iter().map(|(_, w, i)| w * i).sum::<f32>() / norm;
+            println!("{target} raw {raw:.2} norm {norm:.2} {:?}", hits.iter().map(|(t, w, i)| format!("{t}:{w}x{i:.2}")).collect::<Vec<_>>());
+        }
+    }
+
+    /// `specs/041` S4: end-to-end and rank-only recall, and adopt coverage, on a split of the reviewed labels (a file outside the
+    /// repository): `DELPHI_ROUTE_LABELS=<file> DELPHI_ROUTE_SPLIT=<split> cargo test -p delphi-engine --lib s4_split_measure -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement over a file outside the repository"]
+    fn s4_split_measure() {
+        let path = std::env::var("DELPHI_ROUTE_LABELS").expect("DELPHI_ROUTE_LABELS");
+        let split = std::env::var("DELPHI_ROUTE_SPLIT").expect("DELPHI_ROUTE_SPLIT");
+        let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let roles = real_roles();
+        let (mut n, mut e2e, mut rank, mut adopted, mut adopted_ok) = (0usize, [0usize; 3], [0usize; 3], 0usize, 0usize);
+        for r in all.iter().filter(|r| r["split"] == split.as_str()) {
+            let task = r["task"].as_str().unwrap();
+            let label = r["label"].as_str().unwrap();
+            let also: Vec<&str> = r["also_ok"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+            n += 1;
+            let ranked = route(&[], &roles, &Query { text: task, domain: None, role: None, limit: 5 }, DEFAULT_ADOPT_THRESHOLD, None);
+            let mut full = ranked.clone();
+            name_roles(&mut full, &roles, &named_in(task, &roles, None), task, None);
+            for (hits, rr) in [(&mut e2e, &full), (&mut rank, &ranked)] {
+                let got: Vec<&str> = rr.candidates.iter().map(|c| c.role.as_str()).collect();
+                let ok = |g: &&str| *g == label || also.contains(g);
+                hits[0] += usize::from(got.first() == Some(&label));
+                hits[1] += usize::from(got.iter().take(3).any(ok));
+                hits[2] += usize::from(got.iter().take(5).any(ok));
+            }
+            if let Some(c) = full.candidates.first().filter(|c| c.adopt) {
+                adopted += 1;
+                adopted_ok += usize::from(c.role == label);
+            }
+        }
+        let f = |x: usize| x as f64 / n as f64;
+        let precision = if adopted == 0 { 1.0 } else { adopted_ok as f64 / adopted as f64 };
+        println!(
+            "S4MEASURE split {split} n {n} | end-to-end @1 {:.3} @3 {:.3} @5 {:.3} | rank-only @1 {:.3} @3 {:.3} @5 {:.3} | adopt coverage {:.3} ({adopted}) precision {precision:.3}",
+            f(e2e[0]), f(e2e[1]), f(e2e[2]), f(rank[0]), f(rank[1]), f(rank[2]), f(adopted)
+        );
     }
 }
