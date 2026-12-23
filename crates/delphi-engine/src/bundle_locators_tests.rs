@@ -93,6 +93,14 @@ fn a_matching_pointer_is_listed_as_a_locator_with_its_fields_and_no_text() {
     plant(t2.path(), &ws2, &[("acme-style", plain)]);
     assert_eq!(find(t2.path(), &ws2, "style", 5, Use::Explore)[0].access, "host wiki.acme.example");
     assert!(find(t.path(), &ws, "nothing matches this", 5, Use::Explore).is_empty());
+    // A URL is shown exactly or not at all: a long one is never cut into another address.
+    let mut long = style();
+    long["canonical_url"] = json!(format!("https://wiki.acme.example/{}", "a".repeat(2100)));
+    let (t3, ws3, _) = home_ws();
+    plant(t3.path(), &ws3, &[("acme-style", long)]);
+    let l3 = &find(t3.path(), &ws3, "style", 5, Use::Explore)[0];
+    assert_eq!((l3.url.as_deref(), l3.access.as_str()), (None, "connector slack"));
+    assert!(l3.fenced().contains("url: none shown") && !l3.fenced().contains("aaaa"), "{}", l3.fenced());
 }
 
 #[test]
@@ -124,12 +132,14 @@ fn a_pointer_the_asker_cannot_see_is_not_listed_and_changes_nothing() {
     let p = crate::mcp_project::Project::new(&ws, &root);
     let empty = p.kb_retrieve_use("style guide", 5, "all", "all", Use::Explore).unwrap();
     let empty_verify = p.kb_retrieve_use("style guide", 5, "all", "all", Use::Verify).unwrap();
+    let empty_validated = p.kb_retrieve_use("style guide", 5, "validated_only", "all", Use::Explore).unwrap();
     plant(t.path(), &ws, &[("acme-style", style())]);
     assert_eq!(find(t.path(), &ws, "style guide", 5, Use::Explore).len(), 1);
     // `verify`: a locator is never validated text.
     assert!(find(t.path(), &ws, "style guide", 5, Use::Verify).is_empty());
     assert_eq!(p.kb_retrieve_use("style guide", 5, "all", "all", Use::Verify).unwrap(), empty_verify);
     assert!(!p.kb_retrieve_use("style guide", 5, "validated_only", "all", Use::Explore).unwrap().contains("locator"));
+    assert_eq!(p.kb_retrieve_use("style guide", 5, "validated_only", "all", Use::Explore).unwrap(), empty_validated, "validated_only: the whole answer is the one with no pointer");
     // The bundle removed, or changed since the source came in: not shown, and the answer is the one with no pointer at all.
     for (status, hash) in [("removed", HASH), ("active", "blake3:other")] {
         lock(&ws, status, hash);

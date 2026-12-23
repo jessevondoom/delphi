@@ -31,10 +31,6 @@ impl Printed {
     fn contains(&self, s: &str) -> bool {
         self.stdout.contains(s) || self.stderr.contains(s)
     }
-
-    fn lines(&self) -> impl Iterator<Item = &str> {
-        self.stdout.lines().chain(self.stderr.lines())
-    }
 }
 
 /// Run `delphi <args> --home <home> --workspace w`, inside a seat (`seat` names the marker) or not. Asserts it succeeded and
@@ -72,9 +68,10 @@ fn installed(home: &Path) -> bool {
     std::fs::read_to_string(home.join("workspaces/w/local/bundles.lock")).is_ok_and(|t| t.contains("name = \"acme-platform\"") && t.contains("status = \"active\""))
 }
 
-/// The lines of the doctor's check 12 (`12 bundles`, `12c bundle connectors`).
-fn check_12(doctor: &Printed) -> Vec<String> {
-    doctor.lines().filter(|l| l.contains("] 12 ") || l.contains("] 12c ")).map(String::from).collect()
+/// The lines of the doctor's check 12 (`12 bundles`, `12c bundle connectors`), each stream's apart.
+fn check_12(doctor: &Printed) -> (Vec<String>, Vec<String>) {
+    let pick = |t: &str| t.lines().filter(|l| l.contains("] 12 ") || l.contains("] 12c ")).map(String::from).collect();
+    (pick(&doctor.stdout), pick(&doctor.stderr))
 }
 
 #[test]
@@ -110,7 +107,8 @@ fn spec_027_ac_a1_3_inside_an_agent_seat_add_list_and_doctor_print_the_same_norm
         let doctor = |h: &Path| check_12(&delphi(h, &["doctor"], Some(seat)));
         let (cw, cn) = (doctor(&with), doctor(&without));
         assert_eq!(cw, cn, "{seat}: doctor check 12, normalised");
-        assert!(cw.iter().any(|l| l.contains("12c bundle connectors") && l.contains("shown to the operator only")) && !cw.iter().any(|l| l.contains("slack")), "{seat}: {cw:?}");
+        let all: Vec<&String> = cw.0.iter().chain(&cw.1).collect();
+        assert!(all.iter().any(|l| l.contains("12c bundle connectors") && l.contains("shown to the operator only")) && !all.iter().any(|l| l.contains("slack")), "{seat}: {cw:?}");
     }
 
     // At a terminal (no seat marker) the operator sees the difference.
@@ -126,5 +124,5 @@ fn spec_027_ac_a1_3_inside_an_agent_seat_add_list_and_doctor_print_the_same_norm
     assert!(delphi(&with, &["bundle", "list"], None).contains("slack: present"));
     assert!(delphi(&without, &["bundle", "list"], None).contains("slack: missing"));
     let doc = check_12(&delphi(&without, &["doctor"], None));
-    assert!(doc.iter().any(|l| l.contains("[warn] 12c bundle connectors") && l.contains("`slack`")), "{doc:?}");
+    assert!(doc.0.iter().chain(&doc.1).any(|l| l.contains("[warn] 12c bundle connectors") && l.contains("`slack`")), "{doc:?}");
 }

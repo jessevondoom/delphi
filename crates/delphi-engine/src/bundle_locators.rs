@@ -30,15 +30,20 @@ pub const MAX: usize = 5;
 /// How much of one bundle-written field is shown.
 const FIELD_CHARS: usize = 200;
 
+/// The longest URL shown; a longer one is left out whole, never cut.
+const URL_CHARS: usize = 2000;
+
 /// One pointer source as a host is shown it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Locator {
-    /// The library id of the source.
+    /// The library id of the source: `Library::list` returns only ids of its own grammar (lowercase a-z, 0-9 and `-`, at most 64),
+    /// which is what makes it safe inside the `delphi:rag` header's quoted attribute; [`find`] checks it again.
     pub id: String,
     /// The bundle's label from the lock (`acme/a@1.0.0 · unsigned · validated bundle source`): Delphi's own words, not the bundle's.
     pub bundle: String,
     pub title: String,
-    /// The `canonical_url` (or `URL`), only when it is an `https://` URL with a plain host.
+    /// The `canonical_url` (or `URL`), exactly as the bundle wrote it, only when it is an `https://` URL with a plain host, at most
+    /// [`URL_CHARS`] characters and without whitespace or control characters; otherwise none.
     pub url: Option<String>,
     pub licence: String,
     pub rights_holder: Option<String>,
@@ -90,7 +95,8 @@ impl Locator {
             id: id.to_string(),
             bundle,
             title: field(meta, &["title"]).unwrap_or_else(|| "(untitled)".into()),
-            url: host.is_some().then(|| plain(url)).filter(|u| !u.is_empty()),
+            // The exact URL or none: never a cut or rewritten one, which could name another resource.
+            url: host.is_some().then(|| url.to_string()).filter(|u| u.chars().count() <= URL_CHARS && !u.chars().any(|c| c.is_whitespace() || c.is_control())),
             licence: field(meta, &["licence"]).unwrap_or_else(|| "internal".into()),
             rights_holder: field(meta, &["rights_holder"]),
             access,
@@ -104,7 +110,7 @@ impl Locator {
 
     /// The locator's lines, bundle-written fields and Delphi's fixed words, before fencing.
     fn lines(&self) -> String {
-        let mut s = format!("title: {}\nurl: {}\nlicence: {}\nrights holder: {}\naccess: {}\n{}", self.title, self.url.as_deref().unwrap_or("none given"), self.licence, self.rights_holder.as_deref().unwrap_or("not stated"), self.access, NOT_READ);
+        let mut s = format!("title: {}\nurl: {}\nlicence: {}\nrights holder: {}\naccess: {}\n{}", self.title, self.url.as_deref().unwrap_or("none shown"), self.licence, self.rights_holder.as_deref().unwrap_or("not stated"), self.access, NOT_READ);
         s.retain(|c| c != '\r');
         s
     }
@@ -161,7 +167,7 @@ pub fn find(home: &Path, ws_dir: &Path, query: &str, limit: usize, use_: Use) ->
     let mut found: Vec<(usize, Locator)> = crate::library::Library::in_home(home)
         .list()
         .into_iter()
-        .filter(|(_, m)| m["capture_level"] == "pointer" && !crate::library::is_private(m) && m["purged"].is_null() && m["imported_from"].is_string())
+        .filter(|(id, m)| id.len() <= 64 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && m["capture_level"] == "pointer" && !crate::library::is_private(m) && m["purged"].is_null() && m["imported_from"].is_string())
         .filter_map(|(id, m)| {
             let o = m.get("bundle_origin").filter(|o| o.is_object() && o["revoked"].is_null())?;
             let (bundle, hash, kid) = (o["bundle"].as_str()?, o["hash"].as_str()?, o["kid"].as_str());

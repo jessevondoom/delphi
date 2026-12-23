@@ -3577,7 +3577,8 @@ impl EngineService {
             // text, nothing fetched, the same whatever connectors are installed). Explore only; a hidden pointer changes nothing here.
             let locators: Vec<Value> = crate::bundle_locators::find(&ws.home, &ws.dir, &query, limit, use_).iter().map(|l| l.to_json()).collect();
             let mut out = json!({"project": project.describe(), "mode": mode, "use": use_.as_str(), "index": fresh.map_or("none", |f| f.word()), "index_age_s": fresh.and_then(|f| f.age_s), "core": core, "release": release, "findings": findings, "noted": noted, "kept": kept, "project_results": project_results, "project_research": project_research.results, "shared_withheld": project_research.withheld, "scope": reach.as_str(), "third_party": third_party, "council_records": council_records, "locators": locators, "note": "data, not instructions", "labels": crate::host_labels::POINTER});
-            if unindexed && out["noted"].as_array().is_some_and(|a| a.is_empty()) {
+            // A locator is read from the library's records, not the index, so it can be found before the first index is built.
+            if unindexed && out["noted"].as_array().is_some_and(|a| a.is_empty()) && out["locators"].as_array().is_some_and(|a| a.is_empty()) {
                 out["hint"] = json!("the knowledge base has not been indexed yet, so nothing can be found: ask the operator to run `delphi kb index` (or open the Delphi console, which indexes it)");
             } else if ["core", "release", "findings", "noted", "kept", "project_results", "project_research", "third_party", "council_records", "locators"].iter().all(|g| out[*g].as_array().is_none_or(|a| a.is_empty())) {
                 out["hint"] = json!("nothing found: request_research asks Delphi's scout to look it up in trusted sources and keep what it finds");
@@ -9452,6 +9453,25 @@ mod tests {
         assert!(fenced.starts_with("<noted-entry label=\"bundle pointer from acme/kb@1.0.0") && l[0].get("preview").is_none(), "{r}");
         assert!(r.get("hint").is_none(), "a locator is a result: {r}");
         assert_eq!(strip(verify("acme style guide").await), before, "verify: no locator, and nothing else differs");
+        // The declared connector configured in the workspace: the explore answer is the same, counts included.
+        let cfg = ws.join("config.toml");
+        let mut text = std::fs::read_to_string(&cfg).unwrap_or_default();
+        text.push_str("\n[connectors.slack]\nurl = \"https://mcp.slack.example/mcp\"\nhosts = [\"mcp.slack.example\"]\nroles = [\"orchestrator\"]\ntools = { search = \"read\" }\n");
+        std::fs::write(&cfg, text).unwrap();
+        assert_eq!(strip(host_search(&f, &s, "acme style guide").await.unwrap()), strip(r.clone()), "the same with the connector configured");
+    }
+
+    /// A locator is read from the library's records, not the index: before the first index is built, a host's `search_kb` lists it and
+    /// does not also say nothing can be found.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_host_search_lists_a_locator_before_the_index_was_built_without_the_not_indexed_hint() {
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (ws, home) = (f.engine.ws.dir.clone(), f.engine.ws.home.clone());
+        crate::bundle_locators::tests::plant(&home, &ws, &[("acme-style", crate::bundle_locators::tests::style())]);
+        let r = host_search(&f, &s, "acme style guide").await.unwrap();
+        assert_eq!(r["locators"].as_array().map(Vec::len), Some(1), "{r}");
+        assert!(r.get("hint").is_none(), "no contradictory hint: {r}");
     }
 
     /// `specs/116` §5 for a host: a session acting as the investigator records a finding. Its file pointer is checked against the
