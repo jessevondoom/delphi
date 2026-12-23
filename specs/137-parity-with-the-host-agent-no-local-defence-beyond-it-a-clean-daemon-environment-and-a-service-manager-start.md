@@ -261,3 +261,109 @@ The console's answers gain the full binding of section 2 item 4 in slice K (AC-2
   - P1s taken: not reusing `granted_env` (it sets `DELPHI_AUTHORIZED_RUN=1`, verified at `spawn.rs:182`); a ratified tool `PATH` and a real-build test; reserved names; helpers sanitized from the first launch; crash cleanup of handoff files; serialized launchers and attempt-owned rollback; lock continuity across upgrades; per-backend checks moved to S2b and Linux backends tested separately; P16 (protected folders, keychain after update, SSH and no-GUI); W and R after G; non-operator inputs (loopback Host and Origin, other OS users, imported bundles) and queued work in section 2 item 5.
 - **Revision 5, the architect's final review** (Delphi help `t_0006`, 2026-12-01, at the operator's request: "consult [the architect] for any refinements as we finalize"; read the texts and the Council records, ran nothing). Applied: arming retired everywhere in 129, keeping its text-hash code, origin and digest and cutting the hourly limit (5.2); trim 1 narrowed to explicit commands storing typed bytes, workspace scope, no app composer (5.2, AC-19); `delphi mcp`'s auto-start gets no console token (4.2 item 4, AC-18); the handoff file and AC-8 moved to S2a and S2b, helper sanitizing and missing credentials tested (AC-5); console answers bound to the exact action and expiry in a new slice K with its enforcement-map row (AC-20); every seat but the interactive one sandboxed under `"unattended"`, with no attached-client detection, and the red-team's per-run opt-in declined (4.3 item 1); the lock loser exits 4 (4.2 item 3, AC-9). Its P0 to cut trim 2 was accepted by the operator (D11).
 - **Still needed:** the operator's ratification of slice G.
+
+## 13. Amendment 137-A2 (draft): Delphi keeps itself running, and the host never talks about a daemon
+
+**Status: draft (2026-12-23). It binds nothing until the operator approves it.**
+
+**The operator's words (2026-12-23, verbatim):** "if we're spawning multiple daemons (and i question that) then it should be invisible to the operator in the app or in the host"; and, to the proposal to start it at login after asking once, "yes hide it in the host by default. don't ask. no one expects it to work like a daemon per project though i know why we built it that way."
+
+**Amends:** §4.2's table (macOS: "no `KeepAlive`", "never in `~/Library/LaunchAgents`"; Linux: the unit), §4.1 item 6 and §4.2 items 2 and 4 (which name an auto-start by `delphi mcp`), and `specs/154` §3.2 and §3.3's words. `specs/154` OD-2 stays: no host tool starts Delphi.
+
+### 13.1 The problem
+
+After a restart of the computer, or a crash, no daemon runs. The first Delphi tool a coding tool calls then answers `daemon_not_running` and asks the operator to type `delphi daemon start --workspace <name>`. The operator thinks in projects and did nothing to stop one.
+
+This spec also contradicts `specs/154`: §4.1 item 6 and §4.2 items 2 and 4 speak of `delphi mcp`'s auto-start, and 154 OD-2 forbids it. 154 is the later decision and the code follows it. The mentions here are withdrawn.
+
+**The principle.** The operator, 2026-12-23, verbatim: "consder the normalization of multiple daemons part of delphi's core job, not unlike a browser manages tabs. probably a pattern worth thinking about and remembering". A browser runs a process for each tab and nobody manages them. For Delphi, that means:
+
+| A browser | Delphi | Where |
+| :-- | :-- | :-- |
+| you open a page, not a process | you pick a project; its process is Delphi's to start | `specs/151` §14.6 |
+| your tabs are there after a restart | your projects run after login | §13.2 item 1 |
+| a crashed tab says so, offers Reload, and the others go on | a crash stays in its project, is repaired, and is said when it cannot be | §13.2 item 2 |
+| permissions are the browser's, not a process's | one set of app permissions | `specs/151` §14.7 |
+| an unused tab is put to sleep and wakes when you return | not built here | §13.9 OD-A2-1 |
+
+A later change that would make the operator start, stop, name, count or repair a process is measured against this table first.
+
+### 13.2 Kept running
+
+1. **At login.** One login item for each Delphi home starts that home's projects through the one starter (§4.2). It is `delphi daemon start --at-login`, which starts every workspace of the home that has been started before and is not marked stopped (item 4), one after another.
+   - macOS: one file in `~/Library/LaunchAgents` (0600, `RunAtLoad`), with the program, its arguments and the log path only. Each project's own job file stays in `<home>/run/`.
+   - Linux with a user systemd: one enabled user unit. It runs after the operator logs in; it does not turn on lingering.
+   - Linux without one: nothing. The operator starts it as today, and §13.4's words apply.
+2. **After a crash.** The starter's job restarts a daemon that ended abnormally (`KeepAlive` with `SuccessfulExit` false; `Restart=on-failure`). A daemon that starts a fourth time within ten minutes writes the reason to the log, leaves its presence file, and ends as a success, so the system stops trying and the app says "stopped unexpectedly" (`specs/151` §14.6).
+3. **Work does not resume by itself.** A daemon started at login or after a crash leaves unfinished tasks paused behind the present restart banner (`specs/138b` P6). It holds the grants, guards and ratified settings of any other start, and no console token is given to anyone.
+4. **Stopped stays stopped.** `delphi daemon stop` ends the daemon, and marks the workspace stopped in `<home>/run/`. Neither login nor the crash rule starts it. The next deliberate start (`delphi`, `delphi daemon start`, a pick in the app) clears the mark.
+5. **When the login item is made.** By default, with no question: by the installer, by `delphi update`, and by the first start of a home at a terminal or from the app. One plain line says so: "Delphi will keep running in the background. `delphi daemon at-login off` turns this off." macOS shows its own notice as well.
+   - A daemon, a seat and `delphi mcp` never make, change or remove it.
+   - A scratch home (a home under the system's temporary folders, or any test) never gets one.
+   - `off` removes the item and is remembered: no update puts it back. `on` makes it again. Delphi's documented removal steps gain the line that removes it.
+6. **An update** stops and starts each daemon as today. The login item names the installed `delphi` by its stable path, so an update does not rewrite it.
+
+### 13.3 Keys that live in a terminal
+
+A daemon started at login has none of the shell's variables, so an endpoint whose credential is `env:NAME` has no key. Started from a terminal today, it has. Without a remedy this amendment would break those endpoints at every login.
+
+1. Such a daemon starts, marks that endpoint "waiting for its key", and routes past it as it does for an endpoint that is down.
+2. The next `delphi` command the operator runs at a terminal hands over the variables the ratified configuration names and the daemon lacks, by 137-A1's existing path: from the console, over the console socket, once, in memory only, never written or logged. Nothing but a terminal client that holds a console token may do so.
+3. `delphi doctor` and Settings name the endpoint and recommend `keychain:`, which needs no terminal.
+4. Setup proposes `keychain:` for a new key, with `env:` still allowed.
+
+### 13.4 What the host says
+
+1. **A tool called while Delphi starts** (the start lock is held) waits for it, up to 10 seconds, before it answers. It starts nothing itself.
+2. **The words.** The two-line shape and the three slugs of `specs/154` §3 stay, because programs read them. What a person reads changes:
+   - `daemon_not_running`, line 1 after the slug: "Delphi isn't running for <project>, so nothing was recorded. Roles, skills, specs and memory still work." `next`: "Ask the operator to open <project> in the Delphi app, or to run `delphi` in the project's folder."
+   - `daemon_unreachable`: "Delphi is running but didn't accept the connection. Nothing was sent." `next`: "Try once more; if it keeps happening, ask the operator to run `delphi doctor`."
+   - `daemon_no_answer`: its sentences stay; they do not name the daemon.
+   - `run_by` and `starts_daemon: false` stay.
+3. This changes `specs/154` AC-D1a, which holds line 1 to the old sentence byte for byte. The slug stays its first word, so a host that matches the prefix keeps working. The release notes say that line 1 changed.
+4. The guide, the plugin's skills and the tool descriptions say "Delphi", not "the daemon", where a person reads them.
+
+### 13.5 Authority
+
+- **What changes:** a process that acts with the operator's accounts exists from login on, without a command that day. The operator chose this as the default on 2026-12-23, for every install.
+- **What does not:** no agent, seat, host tool or message can start one, make the login item or clear a stopped mark through a Delphi tool. An agent with its own shell can run `delphi daemon start` today, and still can (§2).
+- Relays and timers that are ratified run whenever the daemon does, so they now run from login. The line of §13.2 item 5 and the release notes say so.
+
+### 13.6 Slices
+
+| Slice | What | Depends on |
+| :-- | :-- | :-- |
+| K1 | the crash rule, its limit, the stopped mark | approval |
+| K2 | the login item on macOS and Linux, `delphi daemon at-login on|off`, `--at-login`, the installer and update | K1, K3 |
+| K3 | the terminal hands over missing keys; the endpoint's "waiting" state; doctor and Settings | approval |
+| K4 | the host's wait and words, the guide and skills | approval |
+
+K3 comes before K2, so that no release starts daemons at login that have lost their keys.
+
+### 13.7 Acceptance criteria
+
+- **AC-A2-1.** A daemon killed by a signal is back within 30 seconds and its unfinished task waits at the banner. After four starts in ten minutes it stays down, and its presence file remains.
+- **AC-A2-2.** After `delphi daemon stop`, neither the login command nor the crash rule starts it. `delphi daemon start` does, and clears the mark.
+- **AC-A2-3.** `delphi daemon start --at-login` starts two projects of a home, skips a stopped one and one never started, and starts none twice when two copies of it run together.
+- **AC-A2-4.** The login file and unit hold no variable's value and no secret. A scratch home, a seat and `delphi mcp` leave no login item (a test that counts the call sites and tries each).
+- **AC-A2-5.** After `at-login off`, an update leaves it off.
+- **AC-A2-6.** With an `env:` endpoint and a daemon started with an empty environment: the endpoint is "waiting for its key", another endpoint serves, the next terminal `delphi` hands the key over, and the endpoint serves. The value is in no file or log. The same message on the host, app or narrator socket is refused.
+- **AC-A2-7.** A host tool called during a start gets its answer from the started daemon. With none starting, it answers at once. No path in the MCP process starts one (`specs/154` AC-D1d still passes).
+- **AC-A2-8.** What a person reads in the three host answers does not contain "daemon", apart from the slug, and each `next` runs through the real command line's parser.
+- **AC-A2-9 (live, on macOS and on Linux with systemd).** Log out and in: with no command typed, a host tool in the project answers.
+
+### 13.8 Simpler Alternative Considered
+
+- **Let the host tool start it.** One change in one place, and nothing runs until it is wanted. It lets any tool call, from any agent, bring the operator's accounts to life, which `specs/154` OD-2 refused, and it passes the host's environment on. Rejected.
+- **Change the words only.** The operator would still have to type a command after every restart. Rejected; it is what K4 alone gives, and K4 may ship first.
+- **One process for all projects.** `specs/151` OD-11: a rewrite of the core, and it would still need to start at login. Not now.
+
+### 13.9 Decision for the operator
+
+- **OD-A2-1: projects you have not used for a while.** (a) Start them all (recommended now: 22 to 73 MB each was measured, and nothing new is needed). (b) Put them to sleep as a browser does, and wake one when the app or a host tool asks. Waking on a host tool's request is what `specs/154` OD-2 forbids, so this would need a small part of Delphi that is always there and decides, and its own spec. Look at it when an operator has more than ten projects, or the measured memory hurts.
+
+### 13.10 What is not verified
+
+- Nothing here was built or tried. The memory of a running daemon was read once, on the operator's Mac on 2026-12-23: 22 MB for one with little in it, 73 MB for this project's.
+- Whether a login item may read a project in `~/Documents`, `~/Desktop` or `~/Downloads` (§4.2 item 9's question) at login, before any window is open.
+- How macOS words its notice for an unsigned program, and whether an update raises it again.

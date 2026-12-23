@@ -139,12 +139,78 @@
       "line": 252,
       "number": "12",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 265,
+      "number": "13",
+      "title": "Amendment 137-A2 (draft): Delphi keeps itself running, and the host never talks about a daemon"
+    },
+    {
+      "level": 3,
+      "line": 273,
+      "number": "13.1",
+      "title": "The problem"
+    },
+    {
+      "level": 3,
+      "line": 291,
+      "number": "13.2",
+      "title": "Kept running"
+    },
+    {
+      "level": 3,
+      "line": 306,
+      "number": "13.3",
+      "title": "Keys that live in a terminal"
+    },
+    {
+      "level": 3,
+      "line": 315,
+      "number": "13.4",
+      "title": "What the host says"
+    },
+    {
+      "level": 3,
+      "line": 326,
+      "number": "13.5",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 332,
+      "number": "13.6",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 343,
+      "number": "13.7",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 355,
+      "number": "13.8",
+      "title": "Simpler Alternative Considered"
+    },
+    {
+      "level": 3,
+      "line": 361,
+      "number": "13.9",
+      "title": "Decision for the operator"
+    },
+    {
+      "level": 3,
+      "line": 365,
+      "number": "13.10",
+      "title": "What is not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/137-parity-with-the-host-agent-no-local-defence-beyond-it-a-clean-daemon-environment-and-a-service-manager-start.md",
-    "sha256": "380a1f05b99a1e658e9e6b17817e8505615a188c2da09a9910cc9a0d83193b36"
+    "sha256": "50f7c232f3774b56304a8d52b6215f91ba40ddcaf09f3aca4b54b47db3769380"
   },
   "source_status_at_hash": {
     "line": {
@@ -157,7 +223,7 @@
       },
       "text": "status: approved   # by the operator on 2026-12-01 (\"yes both 137 ans 136 are approved\"), revision 3; revision 4 folds in Council t_0003's corrections and keeps the posture"
     },
-    "sha256": "380a1f05b99a1e658e9e6b17817e8505615a188c2da09a9910cc9a0d83193b36",
+    "sha256": "50f7c232f3774b56304a8d52b6215f91ba40ddcaf09f3aca4b54b47db3769380",
     "word": "approved"
   },
   "spec": {
