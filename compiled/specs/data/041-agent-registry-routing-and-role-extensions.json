@@ -216,7 +216,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/041-agent-registry-routing-and-role-extensions.md",
-    "sha256": "a7eec652fe0d481b549d15f8d14fcb0c1e043e5c5ff25069ea2e7838638cc1ea"
+    "sha256": "8875833db8f1d70652681f891614fe31eb4d4bdf97ed8b32eed4796566d2bff9"
   },
   "source_status_at_hash": {
     "line": {
@@ -229,7 +229,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-27: OD-1 accepted; OD-2..OD-5 follow the recommendations in §12; the text as written is approved when this pull request merges. Section 13 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "a7eec652fe0d481b549d15f8d14fcb0c1e043e5c5ff25069ea2e7838638cc1ea",
+    "sha256": "8875833db8f1d70652681f891614fe31eb4d4bdf97ed8b32eed4796566d2bff9",
     "word": "approved"
   },
   "spec": {
@@ -244,10 +244,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2728,
+      "end": 2972,
       "end_line": 23,
       "line": 21,
-      "start": 2101
+      "start": 2345
     },
     "text": "Two operator goals, one mechanism:\n1. **Scale the fleet.** An organization may define hundreds of specialist agents in bundles. The orchestrator's context must not grow with them, and no agent may become undispatchable by silent truncation (§3, §4).\n2. **Extend a role.** A bundle teaches a built-in role its own craft (`builder` learns a company's C++ stack; the same role in an art collective learns sculpture practice): more **skills**, more **guidance**, and a **team** of specialists attached to the role (§5). Extensions travel in bundles, so they inherit Xenia's signing, provenance, trust, update and rollback (§8)."
   }
