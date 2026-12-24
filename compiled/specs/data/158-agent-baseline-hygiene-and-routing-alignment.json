@@ -85,12 +85,18 @@
       "line": 182,
       "number": "9",
       "title": "Erratum 158-E2: the orchestrator's pack loses repeats, and empty scopes get no section (operator, 2026-12-23)"
+    },
+    {
+      "level": 2,
+      "line": 204,
+      "number": "10",
+      "title": "Erratum 158-E3: the messenger's manifest tier rises to match its routing (operator, 2026-12-24)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/158-agent-baseline-hygiene-and-routing-alignment.md",
-    "sha256": "d15bdc00716c69ee6dcb41d254306a4cd9e9bffd2c1286205ce49ced3de9c653"
+    "sha256": "c36b7453680f661a728c7499be820c1cae65817f6aa476d6e1aff958caa827e2"
   },
   "source_status_at_hash": {
     "line": {
@@ -103,7 +109,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "d15bdc00716c69ee6dcb41d254306a4cd9e9bffd2c1286205ce49ced3de9c653",
+    "sha256": "c36b7453680f661a728c7499be820c1cae65817f6aa476d6e1aff958caa827e2",
     "word": "approved"
   },
   "spec": {
