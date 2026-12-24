@@ -43,6 +43,8 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
     }
     let ws = WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() };
     let reg = ar::registry(&ws);
+    // The vector part's deadline counts opening the model (`specs/041` §4.2).
+    let start = std::time::Instant::now();
     let emb = match delphi_engine::embed::open_default(Some(home)) {
         Ok(e) => e,
         Err(e) => {
@@ -69,10 +71,10 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
         }
     };
     if let Some(path) = flag("--eval") {
-        return eval(&reg, &path, emb.as_deref(), json);
+        return eval(&reg, &path, emb.as_ref(), json);
     }
     if let Some(path) = flag("--adopt-eval") {
-        return adopt_eval(&reg, &roles, &path, threshold, emb.as_deref(), json);
+        return adopt_eval(&reg, &roles, &path, threshold, emb.as_ref(), json);
     }
     if task.trim().is_empty() {
         eprintln!("delphi route: give the task in words, for example: delphi route \"who can review our pricing strategy?\"");
@@ -101,7 +103,7 @@ pub fn run(args: &[String], home: &std::path::Path, ws_dir: &std::path::Path) ->
     } else {
         None
     };
-    let mut found = ra::route_with(&reg.entries, &roles, &q, threshold, emb.as_deref(), examples.as_ref());
+    let mut found = ra::route_from(&reg.entries, &roles, &q, threshold, emb.as_ref(), examples.as_ref(), start);
     // Erratum 041-A1-E1: the example part is shown only at the operator's own terminal, never inside an agent seat or through a
     // bridge (the seat markers cover both); no output here carries an example's text, id or count.
     let show_example = !crate::messages_cmd::Ctx::here().seat;
@@ -368,7 +370,7 @@ pub(crate) fn examples(
 
 /// Measure how `adopt = true` does on a labeled set of `{"task", "expect"}` (`expect` is a canonical role id, or `none` for a task
 /// that should adopt nothing) at `threshold`: the way to replace the provisional default with one set on your own tasks.
-fn adopt_eval(reg: &ar::Registry, roles: &[ra::RoleRow], path: &str, threshold: f32, emb: Option<&dyn delphi_engine::embed::Embedder>, json: bool) -> i32 {
+fn adopt_eval(reg: &ar::Registry, roles: &[ra::RoleRow], path: &str, threshold: f32, emb: Option<&ar::Model>, json: bool) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
@@ -399,7 +401,7 @@ fn adopt_eval(reg: &ar::Registry, roles: &[ra::RoleRow], path: &str, threshold: 
     0
 }
 
-fn eval(reg: &ar::Registry, path: &str, emb: Option<&dyn delphi_engine::embed::Embedder>, json: bool) -> i32 {
+fn eval(reg: &ar::Registry, path: &str, emb: Option<&ar::Model>, json: bool) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {

@@ -201,13 +201,354 @@ fn filters_narrow_by_domain_and_role() {
 
 #[test]
 fn the_vector_part_blends_in_when_an_embedder_is_installed() {
-    let emb = crate::embed::testing::ConceptEmbedder::new(&[&["price", "pricing", "fee"], &["paper", "literature"]]);
+    let emb: Model = std::sync::Arc::new(crate::embed::testing::ConceptEmbedder::new(&[&["price", "pricing", "fee"], &["paper", "literature"]]));
     let es = entries();
     let q = Query { text: "what fee should we charge", limit: 3, ..Default::default() };
     let with = rank(&es, &q, Some(&emb));
     assert!(with.iter().all(|c| c.vector.is_some()));
     assert!(with.first().is_some_and(|c| c.entry.agent == "pricing-strategist"), "{:?}", with.iter().map(|c| &c.entry.agent).collect::<Vec<_>>());
     assert!(rank(&es, &q, None).iter().all(|c| c.vector.is_none()));
+}
+
+/// An embedder that misbehaves in one of the ways a model can: a vector of the wrong size, a NaN, an error or a panic.
+struct BadEmbedder(&'static str);
+
+impl Embedder for BadEmbedder {
+    fn model_id(&self) -> &str {
+        if self.0 == "id-panic" {
+            panic!("no id");
+        }
+        self.0
+    }
+    fn dim(&self) -> usize {
+        3
+    }
+    fn min_similarity(&self) -> f32 {
+        match self.0 {
+            "floor-panic" => panic!("no floor"),
+            "floor-nan" => f32::NAN,
+            "floor-one" => 1.0,
+            "floor-inf" => f32::INFINITY,
+            "floor-neg-inf" => f32::NEG_INFINITY,
+            _ => 0.0,
+        }
+    }
+    fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        match self.0 {
+            "short" => Ok(texts.iter().map(|_| vec![1.0, 0.0]).collect()),
+            "nan" => Ok(texts.iter().map(|_| vec![f32::NAN, 0.0, 0.0]).collect()),
+            "error" => Err("no".into()),
+            "query-panic" | "query-short" | "id-panic" | "floor-panic" | "floor-nan" | "floor-one" | "floor-inf" | "floor-neg-inf" => Ok(texts.iter().map(|_| vec![1.0, 0.0, 0.0]).collect()),
+            "overflow" => Ok(texts.iter().map(|_| vec![f32::MAX, -f32::MAX, 0.0]).collect()),
+            "overflow-inf" => Ok(texts.iter().map(|_| vec![2.0, 0.0, 0.0]).collect()),
+            _ => panic!("the model fell over"),
+        }
+    }
+    fn embed_query(&self, _: &str) -> Result<Vec<f32>, String> {
+        match self.0 {
+            "query-panic" => panic!("the model fell over on the query"),
+            "query-short" => Ok(vec![1.0]),
+            "overflow" => Ok(vec![f32::MAX, f32::MAX, 0.0]),
+            "overflow-inf" => Ok(vec![f32::MAX, 0.0, 0.0]),
+            _ => Ok(vec![1.0, 0.0, 0.0]),
+        }
+    }
+}
+
+#[test]
+fn a_model_that_misbehaves_leaves_the_ranking_to_words() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    // P1 (spec 041 S2b review): a panic in the model's id or floor, and a floor that is not finite or not below 1, are caught too.
+    for bad in ["short", "nan", "error", "panic", "query-panic", "query-short", "overflow", "overflow-inf", "id-panic", "floor-panic", "floor-nan", "floor-one", "floor-inf", "floor-neg-inf"] {
+        let got = rank(&es, &q, Some(&(std::sync::Arc::new(BadEmbedder(bad)) as Model)));
+        assert_eq!(got, words, "{bad}: the pool is ranked by words alone");
+    }
+}
+
+/// A well-behaved model that can be slow and counts how many of its calls run at once.
+struct Probe {
+    id: &'static str,
+    sleep: std::time::Duration,
+    live: std::sync::atomic::AtomicUsize,
+    peak: std::sync::atomic::AtomicUsize,
+}
+
+impl Probe {
+    fn new(id: &'static str, sleep_ms: u64) -> Probe {
+        Probe { id, sleep: std::time::Duration::from_millis(sleep_ms), live: Default::default(), peak: Default::default() }
+    }
+}
+
+impl Embedder for Probe {
+    fn model_id(&self) -> &str {
+        self.id
+    }
+    fn dim(&self) -> usize {
+        2
+    }
+    fn min_similarity(&self) -> f32 {
+        0.0
+    }
+    fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let now = self.live.fetch_add(1, SeqCst) + 1;
+        self.peak.fetch_max(now, SeqCst);
+        std::thread::sleep(self.sleep);
+        self.live.fetch_sub(1, SeqCst);
+        Ok(texts.iter().map(|t| if t.contains("pric") { vec![1.0, 0.0] } else { vec![0.0, 1.0] }).collect())
+    }
+    fn embed_query(&self, _: &str) -> Result<Vec<f32>, String> {
+        Ok(vec![1.0, 0.0])
+    }
+}
+
+#[test]
+fn the_vector_part_stays_within_its_budget_or_the_pool_is_ranked_by_words() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    let tie = |_: &RegEntry| 0;
+    let under = |p: &std::sync::Arc<Probe>, b: Budget| rank_budgeted(&es, &q, Some(&(p.clone() as Model)), &tie, &b, std::time::Instant::now(), 5);
+    // More entries missing from the cache than the budget allows: words, but what was embedded is kept, so the pool warms over calls.
+    let p = std::sync::Arc::new(Probe::new("budget-misses", 0));
+    let b = Budget { misses: 7, ..Budget::DEFAULT };
+    assert_eq!(under(&p, b), words, "over the miss budget");
+    let calls = es.len().div_ceil(7);
+    let mut warmed = Vec::new();
+    for _ in 1..calls {
+        warmed = under(&p, b);
+    }
+    assert!(warmed.iter().all(|c| c.vector.is_some()), "warmed after {calls} calls: {warmed:?}");
+    // A task or an entry longer than the budget allows.
+    assert_eq!(under(&std::sync::Arc::new(Probe::new("budget-chars", 0)), Budget { chars: 10, ..Budget::DEFAULT }), words, "over the size budget");
+    // Out of time: one slow worker, a deadline shorter than one call.
+    assert_eq!(under(&std::sync::Arc::new(Probe::new("budget-wall", 40)), Budget { workers: 1, wall: std::time::Duration::from_millis(5), ..Budget::DEFAULT }), words, "over the time budget");
+    // The workers are bounded.
+    let p = std::sync::Arc::new(Probe::new("budget-workers", 5));
+    let got = under(&p, Budget { workers: 2, ..Budget::DEFAULT });
+    assert!(got.iter().all(|c| c.vector.is_some()));
+    assert!(p.peak.load(std::sync::atomic::Ordering::SeqCst) <= 2, "at most two calls at once");
+}
+
+/// The deadline bounds the answer, not only the result: a document call that stalls for 30 s does not hold the ranking past its
+/// (here shortened) budget; the pool is ranked by words, and the stalled thread may finish later in the background.
+#[test]
+fn a_stalled_model_call_returns_by_words_at_the_deadline() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    let p: Model = std::sync::Arc::new(Probe::new("stall", 30_000));
+    let started = std::time::Instant::now();
+    let got = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { wall: std::time::Duration::from_millis(300), ..Budget::DEFAULT }, started, 5);
+    let took = started.elapsed();
+    assert_eq!(got, words);
+    assert!(took < std::time::Duration::from_secs(5), "returned after {took:?}");
+    // A start taken earlier (before the model was opened) counts against the same deadline, an all-cache-hit call included.
+    let warm: Model = std::sync::Arc::new(Probe::new("deadline-warm", 0));
+    assert!(rank(&es, &q, Some(&warm)).iter().all(|c| c.vector.is_some()), "warms the cache");
+    let long_ago = std::time::Instant::now() - std::time::Duration::from_secs(11);
+    assert_eq!(rank_budgeted(&es, &q, Some(&warm), &|_| 0, &Budget::DEFAULT, long_ago, 5), words, "past the deadline before ranking");
+}
+
+/// A model whose query call stalls for 30 s, counting how many query calls ever started and how many run at once.
+struct QueryStall {
+    started: std::sync::atomic::AtomicUsize,
+    live: std::sync::atomic::AtomicUsize,
+    peak: std::sync::atomic::AtomicUsize,
+}
+
+impl Embedder for QueryStall {
+    fn model_id(&self) -> &str {
+        "query-stall"
+    }
+    fn dim(&self) -> usize {
+        2
+    }
+    fn min_similarity(&self) -> f32 {
+        0.0
+    }
+    fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        Ok(texts.iter().map(|_| vec![1.0, 0.0]).collect())
+    }
+    fn embed_query(&self, _: &str) -> Result<Vec<f32>, String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.started.fetch_add(1, SeqCst);
+        let now = self.live.fetch_add(1, SeqCst) + 1;
+        self.peak.fetch_max(now, SeqCst);
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        self.live.fetch_sub(1, SeqCst);
+        Ok(vec![1.0, 0.0])
+    }
+}
+
+/// While the model stalls, 10 sequential and 4 concurrent requests each return by words by their deadline, and only one
+/// background thread is ever started for the model: the admission slot is held until the stalled work ends.
+#[test]
+fn a_stalled_model_starts_one_background_thread_however_many_requests_come() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    let stall = std::sync::Arc::new(QueryStall { started: Default::default(), live: Default::default(), peak: Default::default() });
+    let m: Model = stall.clone();
+    let budget = Budget { wall: std::time::Duration::from_millis(200), ..Budget::DEFAULT };
+    let one = || {
+        let t = std::time::Instant::now();
+        let got = rank_budgeted(&es, &q, Some(&m), &|_| 0, &budget, t, 5);
+        assert_eq!(got, words);
+        assert!(t.elapsed() < std::time::Duration::from_secs(2), "returned after {:?}", t.elapsed());
+    };
+    for _ in 0..10 {
+        one();
+    }
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(one);
+        }
+    });
+    use std::sync::atomic::Ordering::SeqCst;
+    assert_eq!(stall.started.load(SeqCst), 1, "one background thread reached the model");
+    assert!(stall.peak.load(SeqCst) <= 1);
+}
+
+/// A stalled open of the model is coalesced: 10 sequential and 4 concurrent callers each get no model (words) by the deadline,
+/// and the loader runs once.
+#[test]
+fn a_stalled_model_open_is_started_once_and_everyone_ranks_by_words() {
+    let runs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let one = || {
+        let t = std::time::Instant::now();
+        let r = runs.clone();
+        let got = open_with("test:stalled-open", t + std::time::Duration::from_millis(200), move || {
+            r.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            None
+        });
+        assert!(got.is_none());
+        assert!(t.elapsed() < std::time::Duration::from_secs(2), "returned after {:?}", t.elapsed());
+    };
+    for _ in 0..10 {
+        one();
+    }
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(one);
+        }
+    });
+    assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1, "the loader ran once");
+    // A model once opened is handed out from memory without a thread.
+    let m: Model = std::sync::Arc::new(Probe::new("opened", 0));
+    let k = m.clone();
+    assert!(open_with("test:opens", std::time::Instant::now() + std::time::Duration::from_secs(5), move || Some(k)).is_some());
+    assert!(open_with("test:opens", std::time::Instant::now(), || panic!("not loaded again")).is_some_and(|x| std::sync::Arc::ptr_eq(&x, &m)));
+}
+
+/// An open that finishes between a caller's first look in memory and its claim of the open slot is found by the second look:
+/// the caller uses that model and starts no loader.
+#[test]
+fn an_open_that_finishes_before_the_claim_is_used_and_no_loader_starts() {
+    let m: Model = std::sync::Arc::new(Probe::new("opened-meanwhile", 0));
+    let other = m.clone();
+    let got = open_stepped(
+        "test:opened-meanwhile",
+        std::time::Instant::now() + std::time::Duration::from_secs(5),
+        || panic!("no loader starts"),
+        move || {
+            OPENED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert("test:opened-meanwhile".into(), other);
+        },
+    );
+    assert!(got.is_some_and(|x| std::sync::Arc::ptr_eq(&x, &m)));
+    assert!(Slot::take(&MODEL_OPEN, key_of("test:opened-meanwhile")).is_some(), "the slot was given back");
+}
+
+/// After an open that finds no model, and after one that panics, the same home opens the model.
+#[test]
+fn an_open_that_failed_or_panicked_does_not_stop_the_next_one() {
+    let soon = || std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let m: Model = std::sync::Arc::new(Probe::new("reopened", 0));
+    assert!(open_with("test:reopen-none", soon(), || None).is_none());
+    let k = m.clone();
+    assert!(open_with("test:reopen-none", soon(), move || Some(k)).is_some_and(|x| std::sync::Arc::ptr_eq(&x, &m)));
+    assert!(open_with("test:reopen-panic", soon(), || panic!("the load fell over")).is_none());
+    let k = m.clone();
+    assert!(open_with("test:reopen-panic", soon(), move || Some(k)).is_some_and(|x| std::sync::Arc::ptr_eq(&x, &m)));
+}
+
+/// A model whose query call waits until it is let go.
+struct Held {
+    go: std::sync::atomic::AtomicBool,
+}
+
+impl Embedder for Held {
+    fn model_id(&self) -> &str {
+        "held"
+    }
+    fn dim(&self) -> usize {
+        2
+    }
+    fn min_similarity(&self) -> f32 {
+        0.0
+    }
+    fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        Ok(texts.iter().map(|t| if t.contains("pric") { vec![1.0, 0.0] } else { vec![0.0, 1.0] }).collect())
+    }
+    fn embed_query(&self, _: &str) -> Result<Vec<f32>, String> {
+        while !self.go.load(std::sync::atomic::Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        Ok(vec![1.0, 0.0])
+    }
+}
+
+/// After a stalled vector worker is let go and exits, the same model does vector work again: the slot is not leaked.
+#[test]
+fn a_released_worker_frees_the_model_for_the_next_request() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    let held = std::sync::Arc::new(Held { go: std::sync::atomic::AtomicBool::new(false) });
+    let m: Model = held.clone();
+    let short = Budget { wall: std::time::Duration::from_millis(100), ..Budget::DEFAULT };
+    assert_eq!(rank_budgeted(&es, &q, Some(&m), &|_| 0, &short, std::time::Instant::now(), 5), words, "stalled: words");
+    held.go.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut hybrid = false;
+    for _ in 0..200 {
+        if rank_budgeted(&es, &q, Some(&m), &|_| 0, &Budget::DEFAULT, std::time::Instant::now(), 5).iter().all(|c| c.vector.is_some()) {
+            hybrid = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(hybrid, "the same model does vector work again once the stalled worker exits");
+}
+
+/// A worker that cannot be started sends the whole pool to words, even when the others empty the queue.
+#[test]
+fn a_worker_that_cannot_start_sends_the_pool_to_words() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    let p: Model = std::sync::Arc::new(Probe::new("spawn-fails", 0));
+    let got = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { workers: 2, fail_spawn: 1, ..Budget::DEFAULT }, std::time::Instant::now(), 5);
+    assert_eq!(got, words);
+    let fine = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { workers: 2, ..Budget::DEFAULT }, std::time::Instant::now(), 5);
+    assert!(fine.iter().all(|c| c.vector.is_some()), "with both workers started the vector part is used");
+}
+
+#[test]
+fn every_entry_keeps_its_vector_across_a_cache_eviction() {
+    let emb: Model = std::sync::Arc::new(crate::embed::testing::ConceptEmbedder::new(&[&["price", "pricing", "fee"]]));
+    let base = entries();
+    let filler: Vec<RegEntry> = (0..VECTOR_CACHE).map(|i| RegEntry { target: format!("bundle:fill/a{i}"), agent: format!("a{i}"), summary: format!("filler number {i}"), ..base[0].clone() }).collect();
+    let q = Query { text: "pricing fee", limit: 5, ..Default::default() };
+    // Cache the fixture's vectors, then fill the cache past its limit with a call that mixes those hits with new texts.
+    assert!(rank(&base, &q, Some(&emb)).iter().all(|c| c.vector.is_some()));
+    let mut mixed = base.clone();
+    mixed.extend(filler);
+    assert!(rank_budgeted(&mixed, &q, Some(&emb), &|_| 0, &Budget { misses: usize::MAX, ..Budget::DEFAULT }, std::time::Instant::now(), 5).iter().all(|c| c.vector.is_some()));
+    let again = rank(&base, &q, Some(&emb));
+    assert!(again.iter().all(|c| c.vector.is_some()) && again.first().is_some_and(|c| c.entry.agent == "pricing-strategist"), "{again:?}");
 }
 
 #[test]

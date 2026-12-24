@@ -106,8 +106,31 @@ fn now() -> u64 {
 
 // ── the daemon's own launches of host CLIs ─────────────────────────────────────────────────────────────────────────────────
 
-static REGISTERED: Mutex<Vec<(u64, std::sync::Weak<Taint>)>> = Mutex::new(Vec::new());
+static REGISTERED: Mutex<Vec<(u64, std::sync::Weak<Taint>, Scope)>> = Mutex::new(Vec::new());
 static NEXT_REG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Which launches a registration records: in Delphi, every launch of the process ([`Scope`] is empty and every scope matches).
+#[cfg(not(test))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Scope;
+
+#[cfg(not(test))]
+fn scope() -> Scope {
+    Scope
+}
+
+/// Under test, the thread that registered: each test runs on a thread of its own, and a test's launches are made from its own
+/// thread (the body of a `#[tokio::test]`, of either flavour, is polled on it), so a test's home records its own launches and not
+/// those of the tests running beside it in the same binary. Without this, one test's launch in flight was a `pending` entry in the
+/// record of another (`harness::tests::a_host_cli_is_recorded_before_it_spawns_and_refuses_the_terminal_yes_only_while_it_lives`),
+/// and every daemon a test boots registers its home for life and would take every other test's host CLI as its own.
+#[cfg(test)]
+type Scope = std::thread::ThreadId;
+
+#[cfg(test)]
+fn scope() -> Scope {
+    std::thread::current().id()
+}
 
 /// This process's registration of a home's record: every launch of a host CLI ([`launch_in_process`]) is recorded in the registered
 /// homes until it is dropped. The daemon registers its home for its life ([`register_for_life`]), so no seat launch can forget it.
@@ -115,13 +138,13 @@ pub struct Registration(u64);
 
 impl Drop for Registration {
     fn drop(&mut self) {
-        REGISTERED.lock().unwrap().retain(|(id, _)| *id != self.0);
+        REGISTERED.lock().unwrap().retain(|(id, _, _)| *id != self.0);
     }
 }
 
 pub fn register(t: &Arc<Taint>) -> Registration {
     let id = NEXT_REG.fetch_add(1, Ordering::SeqCst);
-    REGISTERED.lock().unwrap().push((id, Arc::downgrade(t)));
+    REGISTERED.lock().unwrap().push((id, Arc::downgrade(t), scope()));
     Registration(id)
 }
 
@@ -149,7 +172,8 @@ impl ProcessLaunch {
 /// Decide a launch of a process outside the sandbox on every home registered in this process: each record is written and fsynced
 /// first, and if any cannot be, nothing starts.
 pub fn launch_in_process(why: &str) -> Result<ProcessLaunch, String> {
-    let live: Vec<Arc<Taint>> = REGISTERED.lock().unwrap().iter().filter_map(|(_, w)| w.upgrade()).collect();
+    let here = scope();
+    let live: Vec<Arc<Taint>> = REGISTERED.lock().unwrap().iter().filter(|(_, _, s)| *s == here).filter_map(|(_, w, _)| w.upgrade()).collect();
     Ok(ProcessLaunch { guards: live.iter().map(|t| t.begin_launch(why)).collect::<Result<_, _>>()? })
 }
 
@@ -445,6 +469,27 @@ mod tests {
         std::fs::remove_dir(t.launches_path()).unwrap();
         std::fs::write(t.launches_path(), "{not json\n").unwrap();
         assert!(Taint::open(d.path()).check().is_err(), "a malformed ledger");
+    }
+
+    /// A launch is decided on every home registered with it, and under test only on those its own test registered: a launch made
+    /// on another test's thread is never in flight in this test's record.
+    #[test]
+    fn a_launch_is_decided_on_every_home_registered_with_it_and_under_test_on_no_other_tests() {
+        let (d1, d2, d3) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (a, b) = (Taint::open(d1.path()), Taint::open(d2.path()));
+        let (_ra, _rb) = (register(&a), register(&b));
+        let launch = launch_in_process("off").unwrap();
+        assert!(a.check().is_err() && b.check().is_err(), "in flight in both homes");
+        drop(launch);
+        assert!(a.check().is_ok() && b.check().is_ok());
+        let other = Taint::open(d3.path());
+        let held = {
+            let other = other.clone();
+            std::thread::spawn(move || register(&other)).join().unwrap()
+        };
+        let launch = launch_in_process("off").unwrap();
+        assert!(a.check().is_err() && other.check().is_ok(), "another test's home records none of this test's launches");
+        drop((launch, held));
     }
 
     /// A group that cannot be recorded leaves the launch in flight: it refuses.

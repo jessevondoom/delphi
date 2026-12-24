@@ -148,7 +148,7 @@ fn matched_comparison_on_a_labelled_set() {
     let emb = crate::embed::open_default(Some(&home)).ok().flatten();
     let listing = if reg.entries.len() > crate::bundle_load::CATALOG_MAX { ar::domain_index(&reg) } else { crate::bundle_load::catalog(&ws) };
     let prefix = format!("{listing}\nThe canonical roles stay dispatchable by name: {}.", roles.iter().map(|r| r.id.as_str()).collect::<Vec<_>>().join(", "));
-    let f = Fixture { bundle: &reg.entries, cards: &cards, roles: &roles, examples: &examples, emb: emb.as_deref(), prefix };
+    let f = Fixture { bundle: &reg.entries, cards: &cards, roles: &roles, examples: &examples, emb: emb.as_ref(), prefix };
     let mut known: Vec<String> = reg.entries.iter().map(|e| e.target.clone()).collect();
     known.extend(roles.iter().map(|r| format!("role:{}", r.id)));
     let picker = CommandPicker { command: var("DELPHI_ROUTE_COMPARE_PICKER"), model: var("DELPHI_ROUTE_COMPARE_MODEL"), known, roles: roles.clone() };

@@ -11,7 +11,6 @@
 //! read this module (a test in `role_cards_tests.rs` holds it).
 
 use crate::agent_registry::{self as ar, Query, RegEntry};
-use crate::embed::Embedder;
 use crate::route_any::RoleRow;
 use crate::workspace::WorkspacePaths;
 use delphi_bundle::{load, registry as reg};
@@ -203,7 +202,7 @@ pub struct CanonicalCard {
 
 /// One card for every canonical role (§14 item 3): ranked by `query` when one is given (roles the query does not reach follow,
 /// in roster order), in roster order when it is not. No limit applies.
-pub fn canonical(roles: &[RoleRow], query: Option<&str>, emb: Option<&dyn Embedder>, examples: Option<&crate::route_examples::Examples>) -> Vec<CanonicalCard> {
+pub fn canonical(roles: &[RoleRow], query: Option<&str>, emb: Option<&ar::Model>, examples: Option<&crate::route_examples::Examples>) -> Vec<CanonicalCard> {
     let place = |e: &RegEntry| roles.iter().position(|r| r.id == e.host_role).unwrap_or(usize::MAX);
     let mut order: Vec<(String, Option<f32>, Option<f32>)> = Vec::new();
     if let Some(q) = query.map(str::trim).filter(|q| !q.is_empty()) {
@@ -212,7 +211,7 @@ pub fn canonical(roles: &[RoleRow], query: Option<&str>, emb: Option<&dyn Embedd
         let ranked = ar::rank_upto(&pool, &Query { text: &text, limit: usize::MAX, ..Default::default() }, emb, &place, usize::MAX);
         match examples {
             Some(set) => {
-                let scorer = crate::route_examples::Scorer::new(set, &text, emb);
+                let scorer = crate::route_examples::Scorer::new(set, &text, emb.map(|m| m.as_ref()));
                 for (c, p) in crate::route_examples::apply(ranked, &pool, &text, &scorer, &place, usize::MAX) {
                     order.push((c.entry.host_role.clone(), Some(c.score), Some(p)));
                 }
