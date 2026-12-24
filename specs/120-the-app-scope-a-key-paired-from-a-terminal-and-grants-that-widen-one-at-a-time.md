@@ -108,7 +108,7 @@ Rules for all four:
 ## 6. What the app shows
 
 1. With a paired key holding `request`, the four clipboard actions of 117 §6 become buttons. Without one, they stay clipboard actions and the app says how to pair (`delphi app`).
-2. The title row shows whether the window is read-only or paired, and the grants it holds.
+2. The title row says "Connected", and adds "read-only" when the window is not paired. The grants it holds are listed in Settings (`specs/151` §14.7). (Changed by erratum 151-A6-E2, `specs/151` §16.1, approved 2026-12-24.)
 3. A request shows its state (queued, running, done, refused and why, waiting on a card elsewhere) from the events the app already reads.
 
 ## 7. Acceptance criteria
