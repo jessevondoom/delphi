@@ -130,6 +130,7 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | SE-2 | Connectors & CLIs has parts that say "Not wired" (F10) | v1 | owed | |
 | SE-3 | A row shows a setting's name and not its value; the old value shows only in the preview (138b R2) | v2 12-13 | owed | |
 | SE-4 | Pace is under Routing & Quotas; the prototype has it under Workspace & Appearance (138b P8, whose §18.2 says so) | v2 12-16 | owed | |
+| SE-5 | Workspace & Theme has the list "What this app may do" (§14.7, §16.1), which the prototype does not draw. S13a | not drawn | built | |
 
 ## Every screen
 

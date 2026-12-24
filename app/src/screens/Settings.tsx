@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Narrow, PageHead } from '../components/Page.tsx';
 import { NotLive, NotWired } from '../components/NotLive.tsx';
 import type { Bridge } from '../bridge.ts';
+import { permissionsOf } from '../permissions.ts';
 import type { Prefs } from '../prefs.ts';
 import { CANONICAL_ROLES, councilShown, readRefusedWords, settingsCannot, settingsOf, tokensShown, waitingWords, type SettingsRead } from '../settings.ts';
 import { daemonFacts, usageFacts } from '../team.ts';
@@ -204,7 +205,6 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
             <h2 className="caps">Connection</h2>
             <dl className="facts">
               <div><dt>Daemon</dt><dd>{conn.connected ? 'connected' : 'not connected'}</dd></div>
-              <div><dt>Access</dt><dd>read-only (narrator scope)</dd></div>
               {info?.version && <div><dt>Delphi</dt><dd>{info.version}</dd></div>}
               {info?.workspace_name && <div><dt>Workspace</dt><dd>{info.workspace_name}</dd></div>}
             </dl>
@@ -240,6 +240,7 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
             </div>
             <div className="muted" style={{ fontSize: 12 }}>Kept by this window only. Nothing here is written to Delphi's files.</div>
           </div>
+          <AppPermissions conn={conn} />
           <h2 className="caps">This workspace</h2>
           <div className="card">
             <div className="setting-row"><span><code>[theme] name</code></span><SetAt how="config.toml" /></div>
@@ -259,6 +260,33 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
       )}
       </Narrow>
     </main>
+  );
+}
+
+/**
+ * Spec 151 §14.7 item 1 and §16.1 (S13a): "What this app may do", the same list whichever project is open. The nine lines keep their
+ * places in every state; the line above them says what the window can tell. The key's name shows only behind Details.
+ */
+export function AppPermissions({ conn }: { conn: Conn }) {
+  const { state, lines } = permissionsOf(conn);
+  return (
+    <section className="stack" aria-label="What this app may do">
+      <h2 className="caps">What this app may do</h2>
+      <div role="status" style={{ fontSize: 13, lineHeight: '20px', color: 'var(--text2)' }}>
+        {state === 'paired' ? 'The same in every project. You change these at a terminal; one you add shows here the next time this window connects.'
+          : state === 'read-only' ? <>This window can only read. To pair it, run <span className="mono" style={{ lineHeight: 1 }}>delphi app</span> in a terminal.</>
+          : "This window can't tell until Delphi answers."}
+      </div>
+      <div className="card" role="list" aria-label="Permissions">
+        {lines.map((l) => (
+          <div key={l.words} className="setting-row" role="listitem">
+            <span>{l.words}</span>
+            {l.on === null ? <span className="tag" style={{ borderColor: 'transparent' }} aria-hidden="true">—</span> : <span className={l.on ? 'tag green' : 'tag'}>{l.on ? 'on' : 'off'}</span>}
+          </div>
+        ))}
+      </div>
+      {state === 'paired' && <details className="details"><summary>Details</summary><div className="rel-time">Paired as <span className="mono">{escapeHidden(conn.paired ?? '')}</span></div></details>}
+    </section>
   );
 }
 
