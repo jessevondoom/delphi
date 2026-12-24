@@ -30,6 +30,8 @@ tags: [spec]
 > **Erratum 001-A9-E1 (draft, 2026-12-18):** corrects §6H with a code reading and the H0.5 probe of Claude Code, Copilot CLI and agy: the taint row (a provenance label since revision 6A), the files the MCP process writes, presence with several claims, subagent refusal and presence, the operator-prompt budget, and the probe items; see §6H.16.
 
 > **Erratum 001-A9-E2 (approved 2026-12-21):** OD-19's probe result, from H0.5 item 12.2; see §6H.18.
+>
+> **Erratum 001-A9-E3 (draft, 2026-12-24):** Copilot's hooks file is installed by `delphi connect copilot`, `copilot` stays the one host name, and the Claude Code hook guard in Copilot applies only when that file is present; see §6H.19.
 
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
@@ -1443,6 +1445,44 @@ Items 1 and 2 are applied in place above (OD-19 in 6H.12, and 6H.9 item 5).
 3. **agy's two call shapes** (red-team read 1). H0.5 finding 1 shows agy sends an eager MCP call as `mcp_<server>_<tool>` and a lazy one as `call_mcp_tool` with the tool in `args.ToolName`. The H2 wiring line in 6H.9 and AC-H18 now match both, in place. Row 12.2's captured deny was a lazy `list_roles`, not `inbox`: it verifies the mechanism, not `inbox` isolation, which still needs its own capture.
 4. **The earlier blanket line** in 6H.16 ("the per-call refusal of `inbox` works on each") is replaced, in place, by the qualified result above.
 5. Nothing else in H2's gate changes, including 6H.10 item 1's two 062 items.
+
+### 6H.19 Erratum 001-A9-E3 (draft, 2026-12-24): Copilot's hooks file is installed by setup, one host name, the guard needs its partner
+
+**Status: draft.** Proposed 2026-12-24 at the operator's request. The operator asked "can we install the copilot file by default when we set up copilot?", then said "yes run the probe". The operator's stated aim is that Claude Code, Copilot CLI and agy be co-equal hosts. This text approves nothing; it is approved only by the operator's own words, after the cross-family red-team read.
+
+**Why.** Building H3 (PR #1458) found two gaps in 6H.8 item 1:
+- **The guard cut some Copilot sessions off.** It makes a `--host claude-code` hook inside a Copilot process exit, but nothing installs Copilot's own file. A Copilot session that loads only the Claude Code plugin (as spec 148 has it do) would then get no Delphi hook at all: no brief, no presence row, so the messaging tools refuse.
+- **The host name was ambiguous.** 6H.8 asks for a new host ID `copilot-cli`, but spec 148 already made `copilot` the host ID, and `CLIENT_NAMES` maps the client name `copilot-cli` to it.
+
+**Probe (2026-12-24, Copilot CLI 1.0.129, two headless calls, canary hooks that only appended an event name to a scratch file).**
+- `copilot help hooks` documents `~/.copilot/hooks/` (`$COPILOT_HOME/hooks`) as hooks that run "in every repository", next to a repository's `.github/hooks/`; only repository hooks wait for folder trust.
+- A canary at `~/.copilot/hooks/delphi-probe.json` fired `sessionStart`, `userPromptSubmitted` and `postToolUse` in a folder with no `.github/hooks`.
+- A Copilot-format `hooks/hooks.json` in a scratch plugin loaded with `--plugin-dir` also fired all three.
+- With spec 148's `s148p` probe, which showed the Claude Code plugin's own hooks firing in Copilot, this settles 6H.15 item 2: **Copilot runs both the plugin's hooks and its own user-level hooks**, so the guard is needed whenever both are installed.
+- The probe's canary was removed and Copilot's config files were checked byte-identical afterwards.
+
+1. **Setup installs Copilot's file (6H.8 item 1).** `delphi connect copilot` writes Delphi's Copilot hooks file to `$COPILOT_HOME/hooks/delphi.json` (default `~/.copilot/hooks/delphi.json`), in Copilot's documented format, as part of the same setup and the same consent as the plugin install.
+   - `--dry-run` shows it.
+   - `--status` reports it missing or stale.
+   - `--update` rewrites it.
+   - `--remove` deletes it only if it is Delphi's (it carries Delphi's marker and matches a shipped version); a changed file is reported and left alone.
+   - `delphi mcp --check copilot` reports it.
+   - Setup never writes into a project's `.github/hooks/`.
+   - As 6H.8 item 1 already says, a hooks file that setup installs or changes takes effect in new sessions only, and `delphi connect` says so.
+   - The file is the same one `delphi plugin export --host copilot` produces, so the two cannot drift; one test checks they are byte-identical.
+2. **One host name (6H.8 item 1).** `copilot` stays the one host ID, in `HOSTS`, packs, presence rows, session records and `CLIENT_NAMES`. Copilot's hooks file passes `--host copilot`. `--host copilot-cli` is accepted as an alias and recorded as `copilot`; nothing writes `copilot-cli` into a record. The sentence "a new file passing `--host copilot-cli`, added to the host IDs and `CLIENT_NAMES`" is replaced by this item.
+3. **The guard needs its partner (6H.8 item 1).** A `--host claude-code` hook that finds itself in a Copilot process (from `COPILOT_CLI` or `COPILOT_HOOK_DIR`, never `CLAUDE_PROJECT_DIR`) exits at once, as 6H.8 says, **only when Delphi's Copilot hooks file is present** at `$COPILOT_HOME/hooks/delphi.json`. That check is one `stat` of a regular file, not following a symbolic link, before anything else is read. When the file is absent, the hook runs as it does today, except that what it records names the host `copilot`, not `claude-code`. No Copilot session is left without the brief, presence and the messaging tools because a file is missing.
+4. **Stale text, corrected in place by this erratum's build.**
+   - 6H.1 item 2 ("Copilot CLI has no file of its own") has been out of date since spec 148 S3. It now says Copilot has its own file, installed by `delphi connect copilot` (item 1).
+   - 6H.8 item 4's count ("from six to nine") no longer holds, because `stop` and `pre-compact` moved to `specs/105` §15 (105-A11). It now says `EVENTS` gains the events H3 adds, which the code's list states, and that `stop` and `pre-compact` are counted under 105-A11.
+   - AC-H9 to AC-H12 name tests under `host_hooks::tests::`. The code they drive lives in `crates/delphi/src/hook_cmd.rs`, and the tests may sit there under the names the criteria give.
+5. **Acceptance criteria added.**
+   - **AC-H21:** `delphi connect copilot` writes the file to a scratch `$COPILOT_HOME`; a second run is a no-op; `--update` replaces a stale copy; `--remove` deletes Delphi's file and leaves a changed one in place; nothing is written under any `.github/`; the written file is byte-identical to the export's.
+   - **AC-H22:** the guard both ways, in a Copilot process environment: with the file present, a `--host claude-code` hook leaves the whole home byte-identical; with it absent, the hook runs and its records name `copilot`. A symbolic link at the file's path counts as absent.
+   - **AC-H23:** `--host copilot-cli` is recorded as `copilot`.
+6. **Slice.** H3 (PR #1458) carries items 1 to 5, so the guard never ships without the install path. Nothing changes for Claude Code or agy, and no gate path changes.
+
+**Not verified.** A Copilot-format hooks file inside a plugin installed through `copilot plugin install` was not tried (only `--plugin-dir`); this erratum does not use that location. Windows was not tried. The `hooks` key of Copilot's user `settings.json` was not tried and is not used.
 
 ## 7. Verification Plan
 1. **Schema Linter (`delphi lint`, compiled in per D-02):** validates all `agents/*/AGENT.md`, any `skills/*/SKILL.md`, and the §5 frontmatter of every Markdown file. It applies the §2.3 skill-reference and narrowing rules, and fails if any manifest, governance file or spec names an agent by anything other than its canonical role ID. Historical council records under `missions/**/councils/` are exempt from the name check only.
