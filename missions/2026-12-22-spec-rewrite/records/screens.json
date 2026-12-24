@@ -1,0 +1,601 @@
+{
+ "contradictions": [
+  {
+   "what": "How the connection is shown in the title bar.",
+   "a": "A dot and \"Connected\"; the rest is in a popover on click [138b/19.3#3]",
+   "b": "The words `paired · <grants>` / `read-only` / `not attached` stay in the title row, never truncated, because specs 120 and 138a require them [151/9.2#21, 151/9.2#22]; the visual check asserts them [151/9.5#11]",
+   "recommendation": "Let the newer text win: dot and one state word (Connected, Read-only, Not attached) in the row, grants in the popover and aria-label. Change the visual check to match.",
+   "weight": "medium"
+  },
+  {
+   "what": "The sidebar's groups.",
+   "a": "Four groups NOW, KNOWLEDGE, ARCHIVE, TEAM, checked as four groups with Work Output under ARCHIVE [151/2.1#3, 151/9.2#8, 151/5#2, 151/9.5#5, 151/9.5#6]",
+   "b": "Three sets of items, Work Output beside Library, Missions and Handoffs gone, no group titles given [138b/19.3#2]. The code draws NOW, KNOWLEDGE, ARCHIVE & TEAM (app/src/components/Chrome.tsx).",
+   "recommendation": "Adopt the three groups as built, name them in the text, and correct the visual check, which would otherwise fail a correct app.",
+   "weight": "medium"
+  },
+  {
+   "what": "Who may resolve a decision.",
+   "a": "Only a console or relay client [044/1.3#7, 044/6.1#2, 044/10#2]",
+   "b": "The app answers decisions and Councils itself [138b/19.5#6, 138b/19.6#5, 138b/19.17#9]",
+   "recommendation": "Say \"only an operator surface: a console, a relay, or an app key holding `answer`\", and keep the ban on agents, briefs, readings and timers.",
+   "weight": "high"
+  },
+  {
+   "what": "What happens to an answered item in the Decisions list.",
+   "a": "An answered one stays marked in place [151/9.2#16]",
+   "b": "Answered items leave the inbox and are found in History; the next item opens [138b/19.5#10, 138b/19.5#2]",
+   "recommendation": "Keep an answered item marked until the operator moves on or the list is next refreshed, then remove it.",
+   "weight": "medium"
+  },
+  {
+   "what": "What Defer does.",
+   "a": "Defer only moves a card down the operator's own list [151/9.2#14]",
+   "b": "Defer is a snooze recorded in the daemon that hides the item everywhere; a Red card cannot be snoozed [138b/19.5#7]",
+   "recommendation": "The snooze governs. Remove Defer from Red cards, or define it there as moving the card down the list.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether Settings changes anything.",
+   "a": "Settings shows and never changes [151/11.3#3]; ratifying needs /ratify or delphi chat [151/1.1#3, 151/3#3]",
+   "b": "Settings edits and ratifies in place under `ratify` [138b/19#3, 138b/19#8]. The code has both: RatifySettings is drawn above the sentence \"The app shows settings and never changes them\" (app/src/screens/Settings.tsx).",
+   "recommendation": "The newer text governs, as drafted. Correct the stale sentence and the subtitle on the screen.",
+   "weight": "medium"
+  },
+  {
+   "what": "Labels for roles without a live state.",
+   "a": "Where `observe.state` gives no per-role state, the screen says so [151/9.2#10], and an unserved panel is marked not wired [151/9.3#5]",
+   "b": "\"No seat in this mission\" and \"not served yet\" are removed [138b/19.8#9]",
+   "recommendation": "Newer text governs for the roster rows; keep one sentence at the foot of the screen that names what is not served.",
+   "weight": "low"
+  },
+  {
+   "what": "Access shown in Settings.",
+   "a": "The connection words name the key's real grants [151/9.2#22]",
+   "b": "The code always shows \"Access: read-only (narrator scope)\", also for a paired key with grants; recorded as found and not fixed [151/12.8#23], and still present in app/src/screens/Settings.tsx",
+   "recommendation": "Fix the row to show the grants. It misleads the operator about what the window may do.",
+   "weight": "medium"
+  },
+  {
+   "what": "Host Connect actions.",
+   "a": "The column offers Connect, Update and Remove [152/2#7], with Copy CLI Command when `control` is missing [152/2#8]",
+   "b": "The code draws only \"Dry-run connect…\" and \"Dry-run update…\", and tells the operator which command to run instead of offering a copy button (app/src/screens/Settings.tsx)",
+   "recommendation": "Add Remove and the copy button, or record the narrower form.",
+   "weight": "low"
+  },
+  {
+   "what": "The configured tier of a role.",
+   "a": "The configured tier is not served [151/12.3#20], and no config read serves workspace values [151/12.3#12]",
+   "b": "The code reads each role's shipped, override and effective tier, plus pace, from `app.settings_get` (app/src/screens/Settings.tsx, app/src/settings.ts)",
+   "recommendation": "Drop the configured tier from the not-served list and let the role page use the same read.",
+   "weight": "low"
+  },
+  {
+   "what": "Stop all.",
+   "a": "Stop all keeps its confirmation [151/9.2#19]",
+   "b": "\"Stop all\" is a plain button [138b/19.4#3]",
+   "recommendation": "Read \"plain\" as styling only, or drop the confirmation; stopping work is the safe direction. Ask the operator.",
+   "weight": "low"
+  },
+  {
+   "what": "The Library's name in its breadcrumb.",
+   "a": "The trail starts `Research › …` [151/2.3#4]",
+   "b": "\"Research\" is renamed \"Library\" [138b/19.3#2]",
+   "recommendation": "Start the trail with `Library`.",
+   "weight": "low"
+  },
+  {
+   "what": "Work Output pictures.",
+   "a": "A tile shows the kind icon, not the picture, because no read serves it [151/11.2#4, 151/11.5#14]",
+   "b": "Images and PDFs preview as images [138b/19.8#4]",
+   "recommendation": "The newer text governs. Name the read that serves the preview bytes (see gaps).",
+   "weight": "medium"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "SCREEN-167",
+   "gate": "The typed confirmation phrase before `app.connect_run`",
+   "why": "The operator has clicked an action on a host, seen the exact plan and holds a key with `control`. Their own host tool would run `delphi connect` without a typed phrase. The plan hash already ensures that what runs is what was shown; the phrase adds only typing.",
+   "boundary_considered": "Spread of credentials and records later reloaded: the command writes host configuration that is loaded later. The plan hash, digest check and grant cover that; the phrase does not add to it.",
+   "recommendation": "Keep the plan, the hash and the click guard. Replace the typed phrase with the Confirm & Run click, here and in the command, if the operator agrees.",
+   "sources": [
+    "152/2#5",
+    "152/3#3",
+    "152/5#3",
+    "152/5#4"
+   ]
+  },
+  {
+   "rule": "SCREEN-168",
+   "gate": "`app.connect_run` refuses inside any agent seat",
+   "why": "The method runs in the daemon. If the refusal reads the environment of the process that runs the check, it sees the daemon and not the caller, so it cannot tell a call that began in a seat. I did not check the code.",
+   "boundary_considered": "Unattended work and Delphi's own approvals. The real boundary is that no agent token reaches an `app.*` method.",
+   "recommendation": "State the boundary as the app key and its `control` grant. Keep the seat check for the CLI, where it can see its caller.",
+   "sources": [
+    "152/3#3",
+    "152/1.1#2"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "How is a real system notification raised for Red items: a new dependency, or the system API from a bundled app? The operator has not decided.",
+   "sources": [
+    "138b/19.17#17",
+    "138b/19.17#30"
+   ]
+  },
+  {
+   "question": "Which spec builds the \"verdict followed\" read that the Decisions row for `Choose & Follow` needs?",
+   "sources": [
+    "151/10.4#2",
+    "151/10.6#3"
+   ]
+  },
+  {
+   "question": "Does the app offer the typed answer in the operator's own words (READ AS and Confirm), or does that exist only in the console that will be deleted?",
+   "sources": [
+    "044/6.3#2",
+    "138b/19.5#2"
+   ]
+  },
+  {
+   "question": "Does the app offer ticks and batch acceptance, beyond \"Keep all\" on grouped notes? If not, the tick rule loses its only user when the console goes.",
+   "sources": [
+    "044/5.4#2",
+    "138b/19.5#6"
+   ]
+  },
+  {
+   "question": "Which read serves the bytes for image, PDF, deck and HTML previews in Work Output, under which grant? `app.outputs_list` is described as a list only.",
+   "sources": [
+    "138b/19.8#3",
+    "138b/19.8#4",
+    "151/11.5#14",
+    "151/11.5#23"
+   ]
+  },
+  {
+   "question": "What are the number ranges and title words that map a spec to an area? The map is only said to be listed in a pull request, and a renumbered or rewritten spec set would break it.",
+   "sources": [
+    "138b/19.8#6"
+   ]
+  },
+  {
+   "question": "What does the Mission Notebook look like now that missions are chapters of History: a separate view, or the expanded chapter?",
+   "sources": [
+    "138b/19.7#5",
+    "151/2.3#7"
+   ]
+  },
+  {
+   "question": "What does \"Later today\" mean late in the evening? It is fixed at 4 hours, which can fall on the next day.",
+   "sources": [
+    "138b/19.17#6"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "044/0",
+    "044/1#1",
+    "044/1.1#1",
+    "044/1.2#1",
+    "044/1.3#1",
+    "044/2#1",
+    "044/2#2",
+    "044/4#1",
+    "044/4.1#1",
+    "044/4.1#3",
+    "044/4.2#1",
+    "044/4.3#1",
+    "044/4.3#2",
+    "044/4.4#1",
+    "044/4.4#3",
+    "044/4.5#1",
+    "044/5#1",
+    "044/5.1#1",
+    "044/5.2#1",
+    "044/5.3#1",
+    "044/5.4#1",
+    "044/5.5#1",
+    "044/6#1",
+    "044/6.1#1",
+    "044/6.2#1",
+    "044/6.3#1",
+    "044/7#1",
+    "044/7.1#1",
+    "044/7.1#2",
+    "044/7.2#1",
+    "044/7.3#1",
+    "044/7.4#1",
+    "044/8#1",
+    "044/8#2",
+    "044/9#1",
+    "044/10#1",
+    "044/11.1#1",
+    "044/12#1"
+   ],
+   "why": "record (headings, table heads and the status line)"
+  },
+  {
+   "ids": [
+    "044/3"
+   ],
+   "why": "history (what existed before the pane; its live values are carried by SCREEN-68 and SCREEN-183)"
+  },
+  {
+   "ids": [
+    "044/11#1",
+    "044/11#2",
+    "044/11#3",
+    "044/11#4",
+    "044/11#5",
+    "044/11#6",
+    "044/11#7",
+    "044/11#8"
+   ],
+   "why": "history (slices; every rule in them is carried from its own section)"
+  },
+  {
+   "ids": [
+    "138b/19#1",
+    "138b/19#2",
+    "138b/19#9",
+    "138b/19.1#1",
+    "138b/19.2#1",
+    "138b/19.3#1",
+    "138b/19.4#1",
+    "138b/19.5#1",
+    "138b/19.6#1",
+    "138b/19.7#1",
+    "138b/19.8#1",
+    "138b/19.8#8",
+    "138b/19.10#1",
+    "138b/19.11#1",
+    "138b/19.15#1"
+   ],
+   "why": "record (headings, approval record and scope notes)"
+  },
+  {
+   "ids": [
+    "138b/19.12"
+   ],
+   "why": "history (slices and hours; 138b/19.12#18, whether the raise accepts extra fields, was settled by 138b/19.17#5)"
+  },
+  {
+   "ids": [
+    "138b/19.13"
+   ],
+   "why": "record (review findings, folded into the rules)"
+  },
+  {
+   "ids": [
+    "138b/19.14#1",
+    "138b/19.14#2",
+    "138b/19.14#3",
+    "138b/19.14#6"
+   ],
+   "why": "history (rejected options; terminal-only ratification is superseded by 138b/19#3)"
+  },
+  {
+   "ids": [
+    "138b/19.17#1",
+    "138b/19.17#2",
+    "138b/19.17#3",
+    "138b/19.17#13",
+    "138b/19.17#20",
+    "138b/19.17#26",
+    "138b/19.17#33"
+   ],
+   "why": "record (headings, approval record, options)"
+  },
+  {
+   "ids": [
+    "151/0",
+    "151/1#1",
+    "151/1#2",
+    "151/1#7",
+    "151/1.1#1",
+    "151/1.2#1",
+    "151/1.2#2",
+    "151/1.3#1",
+    "151/1.3#2",
+    "151/1.3#3",
+    "151/2#1",
+    "151/2.1#1",
+    "151/2.2#1",
+    "151/2.2#4",
+    "151/2.3#1",
+    "151/2.3#2",
+    "151/2.4#1",
+    "151/2.4#3",
+    "151/2.5#1",
+    "151/3#1",
+    "151/5#1"
+   ],
+   "why": "record (headings, scope line and rejected option A)"
+  },
+  {
+   "ids": [
+    "151/1.1#3"
+   ],
+   "why": "superseded by 138b/19#8 (the app now ratifies under the ratify grant)"
+  },
+  {
+   "ids": [
+    "151/2.1#4",
+    "151/2.1#5",
+    "151/2.1#6",
+    "151/2.1#7"
+   ],
+   "why": "superseded by 138b/19.3#2"
+  },
+  {
+   "ids": [
+    "151/4"
+   ],
+   "why": "history (slices; file paths corrected by 151/9.4#2)"
+  },
+  {
+   "ids": [
+    "151/6#1",
+    "151/6#2",
+    "151/6#4",
+    "151/7"
+   ],
+   "why": "record (verification table heads, repository gates and an outdated not-verified note)"
+  },
+  {
+   "ids": [
+    "151/8"
+   ],
+   "why": "belongs to chat-and-retirement (deleting ui/ in its own pull request)"
+  },
+  {
+   "ids": [
+    "151/9#1",
+    "151/9#2",
+    "151/9.1#1",
+    "151/9.1#2",
+    "151/9.1#3",
+    "151/9.1#5",
+    "151/9.1#6",
+    "151/9.1#8"
+   ],
+   "why": "history (approval record and the audit that led to the amendment)"
+  },
+  {
+   "ids": [
+    "151/9.2#1",
+    "151/9.2#2",
+    "151/9.2#5",
+    "151/9.2#6",
+    "151/9.2#7"
+   ],
+   "why": "record (approval quotes)"
+  },
+  {
+   "ids": [
+    "151/9.2#3",
+    "151/9.2#8",
+    "151/9.5#6"
+   ],
+   "why": "superseded by 138b/19.3#2 (Work Output now sits beside Library)"
+  },
+  {
+   "ids": [
+    "151/9.2#17"
+   ],
+   "why": "belongs to chat-and-retirement (parity rows)"
+  },
+  {
+   "ids": [
+    "151/9.3#1",
+    "151/9.3#3",
+    "151/9.3#8"
+   ],
+   "why": "record (heading and table head)"
+  },
+  {
+   "ids": [
+    "151/9.3#15"
+   ],
+   "why": "superseded by 151/12.3#14"
+  },
+  {
+   "ids": [
+    "151/9.4#1",
+    "151/9.4#3",
+    "151/9.4#4",
+    "151/9.4#5",
+    "151/9.4#6",
+    "151/9.4#7",
+    "151/9.4#10"
+   ],
+   "why": "history (how the fix slices were claimed, bundled and recorded; general rules belong to claims-and-finishing and merging)"
+  },
+  {
+   "ids": [
+    "151/9.5#1",
+    "151/9.5#3",
+    "151/9.5#15"
+   ],
+   "why": "record (headings and lead-in lines)"
+  },
+  {
+   "ids": [
+    "151/9.6#1",
+    "151/9.6#2",
+    "151/9.6#3",
+    "151/9.6#4"
+   ],
+   "why": "record (decision table, answered in 151/9.6#5)"
+  },
+  {
+   "ids": [
+    "151/10#1",
+    "151/10#2",
+    "151/10.1#1",
+    "151/10.1#2",
+    "151/10.2#1",
+    "151/10.3#1",
+    "151/10.4#1",
+    "151/10.5#1",
+    "151/10.6#1",
+    "151/10.6#2",
+    "151/10.6#4",
+    "151/10.6#5"
+   ],
+   "why": "record (headings, approval quotes and reviews)"
+  },
+  {
+   "ids": [
+    "151/11#1",
+    "151/11#2",
+    "151/11#3",
+    "151/11.1#1",
+    "151/11.2#1",
+    "151/11.2#2",
+    "151/11.3#1",
+    "151/11.4#1",
+    "151/11.4#2",
+    "151/11.4#8"
+   ],
+   "why": "record (headings, approval quotes and lead-in lines)"
+  },
+  {
+   "ids": [
+    "151/11.3#3"
+   ],
+   "why": "superseded by 138b/19#3 and 138b/19#8 (settings are edited and ratified in place)"
+  },
+  {
+   "ids": [
+    "151/11.5#1",
+    "151/11.5#2",
+    "151/11.5#3",
+    "151/11.5#4"
+   ],
+   "why": "record (heading, table head and a missing fixture entry)"
+  },
+  {
+   "ids": [
+    "151/11.5#14"
+   ],
+   "why": "superseded by 138b/19.8#4 (cards show previews)"
+  },
+  {
+   "ids": [
+    "151/11.6#1",
+    "151/11.6#2",
+    "151/11.6#3",
+    "151/11.6#4",
+    "151/11.6#5",
+    "151/11.6#7",
+    "151/11.6#8",
+    "151/11.6#9"
+   ],
+   "why": "history (slices)"
+  },
+  {
+   "ids": [
+    "151/11.7#1",
+    "151/11.7#2",
+    "151/11.7#3",
+    "151/11.7#5"
+   ],
+   "why": "record (decisions answered as recommended; their content is in the rules)"
+  },
+  {
+   "ids": [
+    "151/11.8"
+   ],
+   "why": "record (reviews)"
+  },
+  {
+   "ids": [
+    "151/12#1",
+    "151/12#2",
+    "151/12#3",
+    "151/12#5",
+    "151/12#6",
+    "151/12.1#1",
+    "151/12.2#1",
+    "151/12.3#1",
+    "151/12.4#1",
+    "151/12.5#1",
+    "151/12.6#1",
+    "151/12.7#1",
+    "151/12.9#1",
+    "151/12.9#2"
+   ],
+   "why": "record (headings and approval record)"
+  },
+  {
+   "ids": [
+    "151/12.8"
+   ],
+   "why": "record (reviews; the open fault in 151/12.8#23 is logged under contradictions)"
+  },
+  {
+   "ids": [
+    "151/13#1",
+    "151/13#2",
+    "151/13#3",
+    "151/13#13"
+   ],
+   "why": "record (approval, earlier behaviour and review waiver)"
+  },
+  {
+   "ids": [
+    "152/0",
+    "152/1#1",
+    "152/1.1#1",
+    "152/1.2#1",
+    "152/1.2#2",
+    "152/2#1",
+    "152/2#2",
+    "152/2#6",
+    "152/3#1",
+    "152/4",
+    "152/5#1",
+    "152/6#1",
+    "152/6#2",
+    "152/6~Options-considered#1"
+   ],
+   "why": "record (headings, table heads and slices)"
+  },
+  {
+   "ids": [
+    "151/11.1#7"
+   ],
+   "why": "review: replaced by 138a/13.5#2"
+  },
+  {
+   "ids": [
+    "151/11.1#8"
+   ],
+   "why": "review: replaced by 138a/13.3#2"
+  },
+  {
+   "ids": [
+    "151/12.5#2"
+   ],
+   "why": "review: replaced by 138a/13.2#2 and 138a/13.5#2"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": [
+  "138a/13.2#3",
+  "138a/13.2#7",
+  "138a/13.3#2",
+  "138a/13.5#2",
+  "138a/13.7#3",
+  "138b/20.15#10",
+  "138b/20.5#2"
+ ]
+}

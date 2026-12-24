@@ -1,0 +1,479 @@
+{
+ "contradictions": [
+  {
+   "what": "Does compaction repeat a pointer that was already announced?",
+   "a": "`session-start` with `source: compact` reprints the unread pointer [001/6H.8#15, 001/6H.13#13] (MSG-107)",
+   "b": "A hook on any surface prints only when an unread envelope has a `seq` above `last_announced_seq`; each envelope is announced once per session [001/6H.5#6, 001/6H.13#11] (MSG-103)",
+   "recommendation": "State compaction as the one exception: it prints the pointer when anything is unread, whatever `last_announced_seq` is, because the earlier pointer may have been lost with the context. Without this a builder following MSG-103 fails the compaction check.",
+   "weight": "medium"
+  },
+  {
+   "what": "Who wraps a message between host sessions",
+   "a": "Every message is wrapped by the daemon [001/6E.2#2] (MSG-1), and `xenia_tier` is written by the daemon [001/6F.1#4]",
+   "b": "The store works with no daemon; the in-process MCP server and the hooks write it directly [001/6H.4#21] (MSG-36)",
+   "recommendation": "Say `Delphi's own code (the daemon, or the MCP server for stored messages), never the sender's model`.",
+   "weight": "medium"
+  },
+  {
+   "what": "Does a host write read taint state?",
+   "a": "The server reads the store's last `taint_seq` for `writer.seen_taint_seq` when the call arrives [001/6H.6#8]",
+   "b": "`No write reads a taint row` in the same clause, and the test `writes_never_read_taint` [001/6H.6#8, 001/6H.13#21]",
+   "recommendation": "Keep both by saying where the counter is stored: a store header or counter field, not the last `taint` row. The chapter says only that no write waits, or fails, because of a taint row.",
+   "weight": "low"
+  },
+  {
+   "what": "What a record carries after a read",
+   "a": "Decision OD-13 says records written afterwards carry `after_messages` [001/6H.12#24]",
+   "b": "A record carries `writer`, and the `after messages` line is derived when shown [001/6H.6#8, 001/6H.6#9]",
+   "recommendation": "The chapter follows 6H.6, the later design. Drop the OD-13 wording.",
+   "weight": "low"
+  },
+  {
+   "what": "agy's subagent mark is stated two ways",
+   "a": "`conversationId` different from `rootConversationId`, or no `rootConversationId` [001/6H.6#44, 001/6H.13#20]",
+   "b": "Only `conversationId != rootConversationId` for the silent hooks [001/6H.13#11]",
+   "recommendation": "Use the first form everywhere, through one shared function.",
+   "weight": "low"
+  },
+  {
+   "what": "The set of hook events against code",
+   "a": "`EVENTS` holds six events and grows to nine with `messages`, `stop` and `pre-compact` [001/6H.1#9, 001/6H.8#18]",
+   "b": "`crates/delphi-engine/src/host_hooks.rs` `EVENTS` holds seven, `post-tool` included",
+   "recommendation": "Drop the counts here; let the hooks chapter hold the list. The chapter states no count.",
+   "weight": "low"
+  },
+  {
+   "what": "The rule line in AGENTS.md",
+   "a": "AGENTS.md carries a fixed sentence about messages from another session [001/6E.6#3] (MSG-28)",
+   "b": "The current AGENTS.md does not hold that sentence. It says a relay-led message opens with the messenger's relay line only, and refers to the cross-session skills",
+   "recommendation": "Require the meaning, not the exact sentence, or restore the sentence.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether the two project items the tools wait for are done",
+   "a": "The 062 amendment holding the two items is not written yet [001/6H.10#6]",
+   "b": "001-A9-E2 records the operator approving 062-A5 on 2026-12-21, and still says the two items gate the tools [001/6H.18#2, 001/6H.18#11]",
+   "recommendation": "Check whether 062-A5 is that amendment and is built. If so, reword MSG-56 as a satisfied dependency.",
+   "weight": "medium"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "MSG-99",
+   "gate": "`delphi messages tombstone` refuses without an interactive terminal or when an agent-seat variable is set",
+   "why": "The source itself calls it a speed bump: any process running as the operator can write the store, and an agent can unset a variable or allocate a terminal. It protects a label that gates nothing. It does refuse the operator who asks a host agent to run the command.",
+   "boundary_considered": "Records later trusted or reloaded: provenance informs a person's later trust decision, but no code reads it, and a removed read shows as `unknown`, not as clean.",
+   "recommendation": "Drop the terminal and variable checks; keep the append-only tombstone and its logged event, which show the removal. Or keep it as a stated hint only.",
+   "sources": [
+    "001/6H.6#38",
+    "001/6H.6#39",
+    "001/6H.13#15"
+   ]
+  },
+  {
+   "rule": "MSG-33",
+   "gate": "A cross-session payload that holds an absolute path or a foreign project name is refused when it crosses to another workspace or project on the same machine",
+   "why": "The sources call the same check theater between sessions of one project, because every receiver runs as the same operator and can read the same paths and registry. That reason also covers two workspaces of one user on one machine.",
+   "boundary_considered": "What leaves the machine: these envelopes do not. Private projects: the label could still justify the refusal, since a name written into another project's records may travel later.",
+   "recommendation": "Ask the operator. Suggested: keep the refusal for a private project's name, and drop it for plain absolute paths and non-private project names while the message stays on the machine.",
+   "sources": [
+    "001/6E.5#4",
+    "001/6H.3#32",
+    "001/6E.8#9"
+   ]
+  },
+  {
+   "rule": "MSG-53",
+   "gate": "Two conversations at once in one host process get no messaging at all",
+   "why": "The sources flag it for the operator and leave it unchanged. The host itself would let both conversations work. An IDE or desktop app with several tabs may hit this constantly.",
+   "boundary_considered": "Correct identity of the sender and reader: a wrong binding would file one conversation's reads under another. That is correctness, not a security boundary.",
+   "recommendation": "Keep it until the host probe finds a signal, but consider letting `send_message` through with the sender shown as `one of N sessions in this process`, and refusing only `inbox`.",
+   "sources": [
+    "001/6H.2#26",
+    "001/6H.6#27",
+    "001/6H.16#40"
+   ]
+  },
+  {
+   "rule": "MSG-77",
+   "gate": "Hourly caps of 20 envelopes per session and 60 per project",
+   "why": "They can stop coordination the operator directed. A `project` send to six sessions uses six, so four broadcasts exhaust a session's hour.",
+   "boundary_considered": "Unattended loops between agents, whose input is not the operator's. The caps do bound a loop, which is a real purpose.",
+   "recommendation": "Keep a loop bound, but make the caps config keys, or count a `project` send once against the per-session cap.",
+   "sources": [
+    "001/6H.6#33",
+    "001/6H.6#34",
+    "001/6H.12#14"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What does `inbox`'s `since` argument take (a `seq`, a time or an envelope id), and can it return messages already read?",
+   "sources": [
+    "001/6H.3#16",
+    "001/6H.3#17"
+   ]
+  },
+  {
+   "question": "What happens to a `project` send that would pass a cap part-way: is it refused whole, or sent to some receivers? What does it answer when no other session is live?",
+   "sources": [
+    "001/6H.3#13",
+    "001/6H.6#33",
+    "001/6H.6#36"
+   ]
+  },
+  {
+   "question": "Does the expiry pass ever drop `announced`, `subagent` and `tombstone` rows? Only `sent`, `read` and `expired` are named as dropped, and only `mismatch` and `taint` as kept.",
+   "sources": [
+    "001/6H.4#25"
+   ]
+  },
+  {
+   "question": "If the daemon never runs, `last_logged_seq` never advances and the expiry pass may drop nothing. Should the store have a size or age limit for that case?",
+   "sources": [
+    "001/6H.4#24",
+    "001/6H.4#25",
+    "001/6H.4#21"
+   ]
+  },
+  {
+   "question": "`delphi messages` shows refused messages. Which are these: tampered ones only, or also sends refused by a limit or cap? No row kind records a refused send.",
+   "sources": [
+    "001/6H.6#37",
+    "001/6H.13#15",
+    "001/6H.4#3"
+   ]
+  },
+  {
+   "question": "After a `mismatch` row is written, is the message offered again (and another row written) at the next `inbox`, or never? What does its tombstone change?",
+   "sources": [
+    "001/6H.3#18",
+    "001/6H.4#25"
+   ]
+  },
+  {
+   "question": "What does `from.role` hold in the envelope when the sender has adopted no role? The field needs a role ID, and display says `role unknown`.",
+   "sources": [
+    "001/6E.2#13",
+    "001/6H.6#31"
+   ]
+  },
+  {
+   "question": "`delphi messages tombstone --taint <session>` covers one (`host`, `session`), but the argument names only a session. How is the host given when one id exists under two hosts?",
+   "sources": [
+    "001/6H.6#37"
+   ]
+  },
+  {
+   "question": "Does `to: session:<id>` accept the short id that the brief, the pointer and the relay line show, or only the full id?",
+   "sources": [
+    "001/6H.3#4",
+    "001/6E.4#3",
+    "001/6H.2#33"
+   ]
+  },
+  {
+   "question": "Which form of record id does `delphi messages --provenance <record>` accept, and do all daemon write handlers store an added `writer` field as it is?",
+   "sources": [
+    "001/6H.6#14",
+    "001/6H.15#41"
+   ]
+  },
+  {
+   "question": "How is a quote passed to `delphi merge --operator-said` checked against the operator's recorded prompts? A whole-prompt hash cannot check part of a prompt.",
+   "sources": [
+    "001/6H.12#33",
+    "001/6H.9#21"
+   ]
+  },
+  {
+   "question": "Which variables count as agent-seat variables for the tombstone command? The text points to the probe report and lists none.",
+   "sources": [
+    "001/6H.6#38"
+   ]
+  },
+  {
+   "question": "Typed messages use `reply_to_seq`, while free-text messages use `in_reply_to` with an envelope id. Should there be one way to thread?",
+   "sources": [
+    "001/6H.17#12",
+    "001/6H.3#30"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "001/6E"
+   ],
+   "why": "record: approval, the operator's request quotes and ownership; the live scope of the relay is in MSG-13 and section 4"
+  },
+  {
+   "ids": [
+    "001/6E.1"
+   ],
+   "why": "history: the state before the envelope"
+  },
+  {
+   "ids": [
+    "001/6E.2",
+    "001/6E.3",
+    "001/6E.4",
+    "001/6E.5",
+    "001/6E.6",
+    "001/6E.8"
+   ],
+   "why": "record: headings, lead-ins and table headers only"
+  },
+  {
+   "ids": [
+    "001/6E.7"
+   ],
+   "why": "record: headings and lead-ins; each decision is cited"
+  },
+  {
+   "ids": [
+    "001/6E.9"
+   ],
+   "why": "history: slices and hours"
+  },
+  {
+   "ids": [
+    "001/6E.10"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "001/6F",
+    "001/6F.1",
+    "001/6F.2"
+   ],
+   "why": "record: headings, approval and lead-ins"
+  },
+  {
+   "ids": [
+    "001/6F.3"
+   ],
+   "why": "history: slice placement and hours; the required closed field is in MSG-4"
+  },
+  {
+   "ids": [
+    "001/6H"
+   ],
+   "why": "record: approval, ownership and the list of cited specs"
+  },
+  {
+   "ids": [
+    "001/6H.1"
+   ],
+   "why": "history: what existed before; the live parts (hook injection rule, MCP writes, optional daemon, OperatorWords) are cited"
+  },
+  {
+   "ids": [
+    "001/6H.2",
+    "001/6H.3",
+    "001/6H.4",
+    "001/6H.5",
+    "001/6H.7",
+    "001/6H.9",
+    "001/6H.10"
+   ],
+   "why": "record: headings, lead-ins and links to other sections whose rules are cited"
+  },
+  {
+   "ids": [
+    "001/6H.6#18"
+   ],
+   "why": "superseded by 001/6H.6#15: the card, handover and grant expiry were withdrawn"
+  },
+  {
+   "ids": [
+    "001/6H.6"
+   ],
+   "why": "record: headings and lead-ins"
+  },
+  {
+   "ids": [
+    "001/6H.8#8",
+    "001/6H.8#9",
+    "001/6H.8#10",
+    "001/6H.8#11",
+    "001/6H.8#12",
+    "001/6H.8#14",
+    "001/6H.8#16",
+    "001/6H.8#17"
+   ],
+   "why": "belongs to packs-and-hooks: the stop and pre-compact events moved to 105-A11"
+  },
+  {
+   "ids": [
+    "001/6H.8"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "001/6H.11"
+   ],
+   "why": "history: premise check, rethink options and assumptions; the live reasons are cited in MSG-52, MSG-84, MSG-86, MSG-89 and MSG-106"
+  },
+  {
+   "ids": [
+    "001/6H.12#17"
+   ],
+   "why": "history: why `message` was added to the closed list; the value is in MSG-4"
+  },
+  {
+   "ids": [
+    "001/6H.12#22"
+   ],
+   "why": "belongs to packs-and-hooks: the stop event records only"
+  },
+  {
+   "ids": [
+    "001/6H.12#31"
+   ],
+   "why": "history: the stop and pre-compact events moved to 105-A11"
+  },
+  {
+   "ids": [
+    "001/6H.12"
+   ],
+   "why": "history: alternatives not taken and lead-ins"
+  },
+  {
+   "ids": [
+    "001/6H.13#23",
+    "001/6H.13#24"
+   ],
+   "why": "superseded by 001/6H.16#75: withdrawn criteria"
+  },
+  {
+   "ids": [
+    "001/6H.13"
+   ],
+   "why": "record: heading and table header"
+  },
+  {
+   "ids": [
+    "001/6H.14"
+   ],
+   "why": "history: slices and hours; build order that is still a condition is in MSG-55, MSG-56, MSG-106, MSG-115 and MSG-120"
+  },
+  {
+   "ids": [
+    "001/6H.15#38"
+   ],
+   "why": "history: withdrawn helper"
+  },
+  {
+   "ids": [
+    "001/6H.15#7",
+    "001/6H.15#20",
+    "001/6H.15#21",
+    "001/6H.15#26",
+    "001/6H.15#30"
+   ],
+   "why": "belongs to packs-and-hooks: inputs of the stop and compaction events"
+  },
+  {
+   "ids": [
+    "001/6H.15#33",
+    "001/6H.15#34",
+    "001/6H.15#35"
+   ],
+   "why": "record: code reading behind MSG-84 and MSG-92"
+  },
+  {
+   "ids": [
+    "001/6H.15"
+   ],
+   "why": "record: headings, probe notes repeated in MSG-113, MSG-116, MSG-119 and MSG-120, and test questions settled by checks 34 and 40"
+  },
+  {
+   "ids": [
+    "001/6H.16#8",
+    "001/6H.16#9",
+    "001/6H.16#10",
+    "001/6H.16#11",
+    "001/6H.16#12",
+    "001/6H.16#26",
+    "001/6H.16#29",
+    "001/6H.16#34",
+    "001/6H.16#37",
+    "001/6H.16#41",
+    "001/6H.16#43",
+    "001/6H.16#44",
+    "001/6H.16#45",
+    "001/6H.16#46",
+    "001/6H.16#47",
+    "001/6H.16#52"
+   ],
+   "why": "superseded by 001/6H.16#75: the taint gate, its card and the stranded-Council handover were withdrawn"
+  },
+  {
+   "ids": [
+    "001/6H.16#77",
+    "001/6H.16#83",
+    "001/6H.16#86"
+   ],
+   "why": "superseded by 001/6H.6#8 and 001/6H.6#9: the write-time label became a writer and a derived line"
+  },
+  {
+   "ids": [
+    "001/6H.16#89"
+   ],
+   "why": "superseded by 001/6H.6#12: a tombstoned read shows unknown, not `no messages read`; the listing of tombstones is kept in MSG-98 through 001/6H.13#21"
+  },
+  {
+   "ids": [
+    "001/6H.16"
+   ],
+   "why": "record: approval, review findings, dispositions and hours; the rules they changed are cited in place"
+  },
+  {
+   "ids": [
+    "001/6H.17#25",
+    "001/6H.17#26",
+    "001/6H.17#27",
+    "001/6H.17#28",
+    "001/6H.17#29"
+   ],
+   "why": "history: the operator-witness option, withdrawn; the reason is in MSG-126"
+  },
+  {
+   "ids": [
+    "001/6H.17#37",
+    "001/6H.17#39",
+    "001/6H.17#40",
+    "001/6H.17#41",
+    "001/6H.17#42",
+    "001/6H.17#43",
+    "001/6H.17#44",
+    "001/6H.17#45",
+    "001/6H.17#46",
+    "001/6H.17#47",
+    "001/6H.17#48",
+    "001/6H.17#49",
+    "001/6H.17#50"
+   ],
+   "why": "history: the trust grant, withdrawn; the reason is in MSG-126"
+  },
+  {
+   "ids": [
+    "001/6H.17"
+   ],
+   "why": "record: threat note, estimates, unverified notes and headings of the draft options"
+  },
+  {
+   "ids": [
+    "001/6H.18"
+   ],
+   "why": "record: approval and edit notes; the probe results are cited in MSG-116"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

@@ -1,0 +1,451 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether private passages are part of a golden-set run",
+   "a": "140/2.1#12 and 140/3#5: private and internal passages are in the set, and the eval reads the operator's view, private passages included",
+   "b": "140/10#8 (later amendment): private material is withheld in both views; kb_eval.rs says the same",
+   "recommendation": "The chapter follows the later amendment. Decide what happens to a case whose only passages are private: it can only miss, which lowers every score for a reason that is not ranking. Leave such cases out and count them, or add an operator view that admits private text.",
+   "weight": "high"
+  },
+  {
+   "what": "Real and synthetic cases reported apart",
+   "a": "140/6.1#3 names 'real and synthetic reported apart' as the response to synthetic questions flattering keyword search",
+   "b": "kb_eval.rs `score` and `summary` compute and print one set of metrics over all cases of a path and view",
+   "recommendation": "Report the two kinds apart, as the rule says.",
+   "weight": "medium"
+  },
+  {
+   "what": "Is a dollar budget required before a training run?",
+   "a": "037/8#2 and 037/8#5: a budget in dollars is required; the runner never spends before the operator sets a cap",
+   "b": "037/12#37: --no-session-cap drops the session total on purpose, at the operator's choice",
+   "recommendation": "Keep the later text: the operator gives a budget or says --no-session-cap.",
+   "weight": "medium"
+  },
+  {
+   "what": "Dollars or tokens",
+   "a": "048/2#5: tokens and counts, not money (operator rule)",
+   "b": "037/8#2, 037/12#22, 037/12#31: budgets, call caps and one of the two frontiers are in dollars, though subscription seats report none",
+   "recommendation": "Move training caps to tokens; show dollars only where a carrier reports them.",
+   "weight": "medium"
+  },
+  {
+   "what": "No gate on a number, but a test fails on a number",
+   "a": "140/1.1#4: nothing is blocked for being lower",
+   "b": "140/2.4#5 and 140/5#11: a cargo test, so CI, fails when the repository set falls by more than 0.02 without the baseline file changing",
+   "recommendation": "Say that the no-gate rule covers the operator's golden set, and that the repository baseline must be changed on purpose, which is always possible.",
+   "weight": "medium"
+  },
+  {
+   "what": "Reports hidden from seats, against retrieval quality shown to agents",
+   "a": "081/1#6: no seat sees any report and none enters a prompt; 081/0#2: no persisted view (draft)",
+   "b": "140/2.6#23 (approved): a persisted view of retrieval quality that an agent's search finds; 140/2.3#3: an agent may run and compare evals",
+   "recommendation": "Limit the draft conventions to figures about seats, overrides and rules. The approved golden-set text wins where they meet.",
+   "weight": "medium"
+  },
+  {
+   "what": "Status of the training-experiments text",
+   "a": "037/0#2: draft; nothing below has run",
+   "b": "037/12#49, 037/12#61, 037/12#62: built, and run live on research and code cases",
+   "recommendation": "The operator approves it as built, or says what must change.",
+   "weight": "medium"
+  },
+  {
+   "what": "The jury's machinery",
+   "a": "037/6.1#2: judged through the Council machinery",
+   "b": "037/12#24: one red-team call per order, not a Council round",
+   "recommendation": "Keep the single call; the chapter states that.",
+   "weight": "low"
+  },
+  {
+   "what": "Validate rejects or flags an unverified pack",
+   "a": "037/5.2#2: harvest and validate reject an unverified pack",
+   "b": "037/12#4: validate flags it; run refuses it without --allow-unverified",
+   "recommendation": "Keep the as-built behaviour.",
+   "weight": "low"
+  },
+  {
+   "what": "What a solo arm is",
+   "a": "037/2#4: one builder (code) or strategist (research) pinned to a model",
+   "b": "037/12#43: one model on every role and tier of the full team",
+   "recommendation": "Keep as built, and note that a solo arm then does not remove the team, so question 2 (team or model class) needs a true single-seat arm.",
+   "weight": "medium"
+  },
+  {
+   "what": "The set of arms",
+   "a": "037/2#4, 037/2#5, 037/2#9: nine arms, with solo-gemini-pro and no solo Opus",
+   "b": "037/12#41: ten arms, with solo Opus and Gemini 4 Argon in place of a pro tier",
+   "recommendation": "Make the definitions file the source and drop the fixed list from the spec text.",
+   "weight": "low"
+  },
+  {
+   "what": "Which judgement view reaches a judge",
+   "a": "037/12#47: an insight reaches a judge only once the operator has written operator_view",
+   "b": "dev/train/README.md: each pack ships baseline views in truth/views.toml that reach a judge, labelled as a default the operator has not set, and an operator views file overrides both",
+   "recommendation": "The operator chooses. If the baseline stays, write it into the rule, and note that views.toml sits outside the verification fingerprint.",
+   "weight": "medium"
+  },
+  {
+   "what": "What the view name 'default' means",
+   "a": "140/10#6 and 140/10#7: default is an acting role's default search while the held-text switch is off",
+   "b": "kb_eval.rs comment on View::Reading: the switch is on, so every role's default search now matches the reading view",
+   "recommendation": "Rename the view (for example no-held), or state that the name is historical.",
+   "weight": "low"
+  },
+  {
+   "what": "The commands' retrieval gate in the finisher: fail or advice",
+   "a": "140/2.4#4: forge finish fails without the runs",
+   "b": "140/2.4#6: the finisher's check stays advice for now",
+   "recommendation": "Read together: the finisher reports a finding and fails, but no merge gate or CI check does (140/3#4). Say 'advisory for the merge'.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "EVAL-105",
+   "gate": "build is refused inside an agent seat, --real-only included",
+   "why": "build --real-only calls no model, sends nothing, and writes only a draft that counts for nothing until the operator accepts it. The operator may well ask an agent to build it.",
+   "boundary_considered": "Records later trusted: the acceptance step guards that, not the build. Synthetic builds call a model, which is a separate case.",
+   "recommendation": "Allow build --real-only in a seat the operator directs; keep accept for the operator.",
+   "sources": [
+    "140/2.3#3",
+    "140/5#4"
+   ]
+  },
+  {
+   "rule": "EVAL-100",
+   "gate": "the synthetic build asks before it sends (on another install by the text; always, as a y/N prompt, in kb_eval.rs)",
+   "why": "The operator typed the command at a terminal, and the model is one they configured. The host tool would not ask again.",
+   "boundary_considered": "What leaves the machine: the operator ruled that a configured model route is not a leak. On a different install that ruling was not made, so the question there may still inform.",
+   "recommendation": "Keep the printed line with the model and cost; drop the y/N on installs where the ruling holds, or add --yes.",
+   "sources": [
+    "140/3#2",
+    "140/2.1#10"
+   ]
+  },
+  {
+   "rule": "EVAL-50",
+   "gate": "train run needs a dollar budget or an explicit --no-session-cap",
+   "why": "It caps work the operator starts. Dollars do not measure subscription seats at all, so there the cap does not bind on what is really spent.",
+   "boundary_considered": "Unattended work: a long study does run with nobody watching, which supports the per-case cap and timeout, not a second total in dollars.",
+   "recommendation": "Keep the per-case cap and the timeout, in tokens; make the session total optional.",
+   "sources": [
+    "037/8#2",
+    "037/8#5",
+    "037/12#37"
+   ]
+  },
+  {
+   "rule": "EVAL-42",
+   "gate": "the operator's verification stamp on a truth pack",
+   "why": "The verify command takes any name through --by, and a hand-written stamp with no fingerprint still counts. So it cannot prove that the operator reviewed the pack, nor that the pack is unchanged since.",
+   "boundary_considered": "Records later trusted.",
+   "recommendation": "Refuse a stamp with no fingerprint. Say plainly that the name is a statement, not a proof, or take the stamp only at the operator's terminal.",
+   "sources": [
+    "037/12#46"
+   ]
+  },
+  {
+   "rule": "EVAL-60",
+   "gate": "a judge never scores its own model",
+   "why": "A judge with no declared models cannot be checked and is allowed, so the rule does not hold exactly where nothing is known.",
+   "boundary_considered": "None: this is measurement quality.",
+   "recommendation": "Require expect_models for a judge, or mark its verdicts unchecked in the report.",
+   "sources": [
+    "037/12#23"
+   ]
+  },
+  {
+   "rule": "EVAL-116",
+   "gate": "eval_waived in the tracker file",
+   "why": "The session that made the change writes its own waiver, so the before-and-after rule holds only as long as someone reads the reason.",
+   "boundary_considered": "Merges: the operator still merges and sees the reason in the body.",
+   "recommendation": "Keep it as advice and do not describe the rule as enforced.",
+   "sources": [
+    "140/2.4#4",
+    "140/6.1#5"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Which record holds the operator's choice of the warm-up? The spike measured 94.5% of warm searches inside 800 ms, just under the 95% line, where the text sends the choice to the operator. The warm-up is in the code.",
+   "sources": [
+    "140/2.5#7",
+    "140/7#7",
+    "140/8#6"
+   ]
+  },
+  {
+   "question": "Is a history series per view as well as per path and set version? If so, does the scheduled run score both views, and which view do the health line and the noticeable-change note use?",
+   "sources": [
+    "140/2.6#15",
+    "140/2.6#22",
+    "140/2.6#25",
+    "140/10#9"
+   ]
+  },
+  {
+   "question": "What are the exact ledger triggers? The text lists manual, scheduled, before and after, but does not say what sets before and after.",
+   "sources": [
+    "140/2.6#5"
+   ]
+  },
+  {
+   "question": "What happens to handoff and tool-count results: who turns a technique off when it no longer clears the bar, the operator or the code?",
+   "sources": [
+    "048/5#5",
+    "048/10#3",
+    "081/1#2"
+   ]
+  },
+  {
+   "question": "Are the behaviour suites, the tool-count benchmark and the phase-effort arm built? dev/train/README.md describes harness arms, efficiency columns, handoff fidelity and scripted context retention only.",
+   "sources": [
+    "048/3#6",
+    "048/3#8",
+    "048/3#10"
+   ]
+  },
+  {
+   "question": "What is the agreement floor below which judged scores are labelled advisory?",
+   "sources": [
+    "037/7#6"
+   ]
+  },
+  {
+   "question": "Should truth packs R1 to R6 count as verified? The text says the operator had not checked them.",
+   "sources": [
+    "037/12#5",
+    "037/12#7",
+    "037/12#53"
+   ]
+  },
+  {
+   "question": "Which paths of the repository set does the baseline test cover? The text says recall@10 or nDCG@10 on the set; the committed file holds keyword numbers only, so a fall in vector ranking would pass unseen.",
+   "sources": [
+    "140/2.4#5"
+   ]
+  },
+  {
+   "question": "The seeded-defect review cases, the routing gate benchmark and pacing by quota window are in dev/train/README.md but in none of this chapter's sources. Which chapter owns them?",
+   "sources": [
+    "048/3#6"
+   ]
+  },
+  {
+   "question": "Does promoting a statement in the knowledge base already emit an event?",
+   "sources": [
+    "081/4#3"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "037/0"
+   ],
+   "why": "record: title and the draft notice, now in the state table"
+  },
+  {
+   "ids": [
+    "037/1",
+    "037/2",
+    "037/3",
+    "037/4",
+    "037/5",
+    "037/5.1",
+    "037/5.2",
+    "037/5.3",
+    "037/6",
+    "037/6.1",
+    "037/6.2",
+    "037/6.3",
+    "037/7",
+    "037/8"
+   ],
+   "why": "record: headings and table header rows only; every rule is cited"
+  },
+  {
+   "ids": [
+    "037/9"
+   ],
+   "why": "record: hours estimate"
+  },
+  {
+   "ids": [
+    "037/10"
+   ],
+   "why": "history: which Gemini tiers were reachable in October 2026, and the proposal for R6's company, now carried by the case itself"
+  },
+  {
+   "ids": [
+    "037/11"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "037/12"
+   ],
+   "why": "history: slice headings, 'unverified' notes, the first survey, the first arm build, and the results of the first live runs; rules found there are cited"
+  },
+  {
+   "ids": [
+    "048/0#1"
+   ],
+   "why": "record: title"
+  },
+  {
+   "ids": [
+    "048/1",
+    "048/2",
+    "048/3",
+    "048/4",
+    "048/5",
+    "048/6"
+   ],
+   "why": "record: headings, table header rows, and the list of what already existed"
+  },
+  {
+   "ids": [
+    "048/7"
+   ],
+   "why": "record: slice plan and its dependencies; the ones that hold back building are cited"
+  },
+  {
+   "ids": [
+    "048/8",
+    "048/9",
+    "048/10"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "081/0#1"
+   ],
+   "why": "record: title"
+  },
+  {
+   "ids": [
+    "081/1",
+    "081/2",
+    "081/4",
+    "081/5",
+    "081/6"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "081/3"
+   ],
+   "why": "record: build order across sibling drafts; the blocker for min_taint is cited"
+  },
+  {
+   "ids": [
+    "081/7"
+   ],
+   "why": "record: not-verified list"
+  },
+  {
+   "ids": [
+    "140/0"
+   ],
+   "why": "record: title, approval, links to other specs"
+  },
+  {
+   "ids": [
+    "140/1"
+   ],
+   "why": "history: observations of 2026-11-25 behind the design, and the answer to the Council's finding"
+  },
+  {
+   "ids": [
+    "140/1.1",
+    "140/1.2"
+   ],
+   "why": "record: headings and the statement of the rejected alternative; its reason is cited"
+  },
+  {
+   "ids": [
+    "140/1.3"
+   ],
+   "why": "history: options considered"
+  },
+  {
+   "ids": [
+    "140/2",
+    "140/2.1",
+    "140/2.2",
+    "140/2.3",
+    "140/2.4",
+    "140/2.6"
+   ],
+   "why": "record: headings and table header rows"
+  },
+  {
+   "ids": [
+    "140/2.5"
+   ],
+   "why": "history: what the code suggested before the measurement, and the measuring slice"
+  },
+  {
+   "ids": [
+    "140/3"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "140/4"
+   ],
+   "why": "record: slices, files, hours and build order"
+  },
+  {
+   "ids": [
+    "140/5"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "140/6"
+   ],
+   "why": "record: which test file verifies which criterion; the checks themselves are in the acceptance table"
+  },
+  {
+   "ids": [
+    "140/6.1"
+   ],
+   "why": "record: premortem rows whose response is a rule cited from its own clause"
+  },
+  {
+   "ids": [
+    "140/7"
+   ],
+   "why": "history: the raw measurements of 2026-11-25 and notes on what was not verified"
+  },
+  {
+   "ids": [
+    "140/8"
+   ],
+   "why": "record: heading and table header"
+  },
+  {
+   "ids": [
+    "140/9"
+   ],
+   "why": "record: review findings"
+  },
+  {
+   "ids": [
+    "140/10"
+   ],
+   "why": "record: amendment heading, approval words, slice line"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

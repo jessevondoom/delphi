@@ -1,0 +1,407 @@
+{
+ "contradictions": [
+  {
+   "what": "Round 1 is blind to earlier Council verdicts, but a Round 1 seat may search for them.",
+   "a": "Round 1 seats do not get prior verdicts unless the operator attaches them; earlier rulings are never shown in Round 1 [003/4.1#3, 123/9#4]",
+   "b": "Round 1 seats keep kb_search [131/3.5#2], and kb_search returns Council records on purpose [123/15#9]",
+   "recommendation": "Leave Council records out of kb_search results for a Round 1 seat, or accept the hole and say so.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether a change to the checkout still discards every seat's answer.",
+   "a": "A difference that is not in the ledger discards the run [128/3#5, 128/5#9, 128/5#10]",
+   "b": "Spec 089 sections 18 and 20 (not in this chapter's sources; read in the repo) keep the answer of a toolless or read-only seat with an advisory, and of a seat whose gate allowed only commands, flagged",
+   "recommendation": "The later 089 text governs. Put the whole guard in panels-and-foreign-seats and keep only the ledger here, or move the ledger there too.",
+   "weight": "medium"
+  },
+  {
+   "what": "What a host sees when too few seats answer.",
+   "a": "State not_decided means too few seats answered [062/7.3#3]",
+   "b": "Fewer than two seats heard means the Council escalates [131/3.4#5], and escalated is needs_operator [062/7.3#3]",
+   "recommendation": "Choose one. not_decided fits, because there are no options to choose between.",
+   "weight": "medium"
+  },
+  {
+   "what": "Does a lone unresolved P1 go to the operator?",
+   "a": "The diagram presents a verdict only when there is no unresolved red-team P0/P1 and the recommendations agree [003/4#3]",
+   "b": "Escalation needs an unresolved P0 or conflicting recommendations [003/4.1#11]. The code (council.rs, decide) follows this",
+   "recommendation": "State that a P1 is reported in the Minority Report and does not escalate by itself.",
+   "weight": "medium"
+  },
+  {
+   "what": "Which unreadable Round 2 escalates.",
+   "a": "A Council escalates when a seat's Round 2 cannot be read [099/1#2]",
+   "b": "In council.rs, decide escalates only for red-team's unreadable Round 2; another seat's becomes a P1 line in the Minority Report. It also escalates when red-team does not concur and lists no P0/P1, which no clause here states",
+   "recommendation": "Adopt the code's rule in COUN-31 once the operator agrees.",
+   "weight": "medium"
+  },
+  {
+   "what": "A money ceiling is still enforced although the operator's standing rule is tokens or counts, never dollars.",
+   "a": "The standing rule is that limits are token shares or counts, never dollars [123/1#7]",
+   "b": "council_budget_usd (default 20.0) is kept and still checked [123/4#3, 123/16#6]; the draft scorecard also reports cost_usd [078/1#3]",
+   "recommendation": "Apply the money key only when a workspace sets it, with no default. Report tokens in the scorecard.",
+   "weight": "medium"
+  },
+  {
+   "what": "Build state of the prompt budget and the heard rule.",
+   "a": "Nothing is built [131/0#2]",
+   "b": "099/8.1#6 cites prompt_budget::fit in use; prompt_budget.rs, refusal.rs, ipr.rs and council.rs hold the budget, the task head, the matcher and heard. capabilities.rs still says effective context limits are not probed",
+   "recommendation": "The chapter treats them as current except the ceiling probe (COUN-81). The reading-only offer (COUN-84), the half-budget retry (COUN-88) and the neutral token-ratio check (COUN-46) were not confirmed in code.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether a decline may affect a decision.",
+   "a": "A decline makes a seat not heard, and below two heard the Council escalates [131/3.4#4, 131/3.4#5]",
+   "b": "Comments in refusal.rs and council.rs say the decline check is diagnostic only and is never read by a decision, citing spec 078",
+   "recommendation": "The approved spec 131 governs; correct the comments.",
+   "weight": "low"
+  },
+  {
+   "what": "Which linter checks the record.",
+   "a": "lint_spec.py rejects a record without the Minority Report [003/4.1#7]",
+   "b": "The code uses lint_artifact in council.rs, run by delphi lint",
+   "recommendation": "Name delphi lint in the chapter once confirmed.",
+   "weight": "low"
+  },
+  {
+   "what": "When a seat moves to another family.",
+   "a": "Only to span two families or when require_families asks [131/7#4]",
+   "b": "council.rs also has [seats] spread = all, from spec 132, which moves seats apart when three or more families are usable",
+   "recommendation": "Add the spread setting here, or cross-reference the chapter that holds it.",
+   "weight": "low"
+  },
+  {
+   "what": "The closed list of Council states.",
+   "a": "Five states [062/7.3#3]",
+   "b": "The council_status tool description also has convening, and the tail ends on cancelled [123/7#5]",
+   "recommendation": "Add convening and cancelled to COUN-10.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "COUN-4",
+   "gate": "A Council asked for below a seat's default tier is refused, for the console and for a host.",
+   "why": "The operator may want a cheap quick Council, and a host tool would run one without asking. The refusal protects ruling quality, not a boundary.",
+   "boundary_considered": "Records later trusted or reloaded: records are untrusted L3 anyway, and the card can state the tier.",
+   "recommendation": "Allow a lower tier when the operator asks, and label it on the card as a homogeneous Council is labelled.",
+   "sources": [
+    "003/4.2#4",
+    "123/6#4"
+   ]
+  },
+  {
+   "rule": "COUN-64",
+   "gate": "After a same-family Panel, a choice the host relays does not resolve the decision; the operator must confirm it again.",
+   "why": "The operator has already chosen. The effect is only a record entry, and the same relay resolves the decision after a daemon Council, so the step does not test whether the choice is genuine; it tests which models sat.",
+   "boundary_considered": "Input that is not the operator's, and Delphi's own approvals. Neither differs between the two cases.",
+   "recommendation": "Resolve both with by: host-relayed and keep the same-family label. The operator chose this split on 2026-11-17, so ask before changing it.",
+   "sources": [
+    "123/15#6",
+    "123/15#7"
+   ]
+  },
+  {
+   "rule": "COUN-55",
+   "gate": "A default 400,000-token ceiling stops a Council the operator raised, after the tokens are spent, with nothing decided.",
+   "why": "Host tools do not stop such work, and stopping before the synthesis throws away what was paid for.",
+   "boundary_considered": "Unattended work and other families' tokens and seats: it does guard these when no operator is present or a foreign family sits.",
+   "recommendation": "Keep it for unattended Councils. For an attended one, report at the ceiling and let the operator continue. 0 already turns it off.",
+   "sources": [
+    "123/4#2",
+    "123/15#11"
+   ]
+  },
+  {
+   "rule": "COUN-56",
+   "gate": "A second ceiling in dollars, 20.0 by default.",
+   "why": "It duplicates the token ceiling and contradicts the standing rule on units.",
+   "boundary_considered": "Unattended work, already covered by the token ceiling.",
+   "recommendation": "Remove the default, or remove the key.",
+   "sources": [
+    "123/4#3",
+    "123/16#6"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Should the synthesis seat run without tools, since it reads every seat's Round 2 words? Left as an open decision with a recommendation not to change it.",
+   "sources": [
+    "128/8#3",
+    "128/2~S1-A-seat-that-reads-p#4"
+   ]
+  },
+  {
+   "question": "Does a seat heard only in Round 1 count toward families and require_families? The text says heard in Round 1 AND Round 2, then adds a round 1 only label; the acceptance check says an unreadable Round 2 does not count.",
+   "sources": [
+    "131/3.4#6",
+    "131/9#10"
+   ]
+  },
+  {
+   "question": "Should a wider pointer window (up to 1,000 lines, off by default, only when the prompt fits the budget) be offered? Recommended, not decided.",
+   "sources": [
+    "099/8.3.1#3",
+    "099/8.5#10",
+    "099/8.10#3"
+   ]
+  },
+  {
+   "question": "Should unknown pointer keys ever be refused? Recommended: not now, at most an opt-in strict mode later.",
+   "sources": [
+    "099/8.10#4"
+   ]
+  },
+  {
+   "question": "What makes an option the one the Council favours, so that followed can be told from escalated_choice? The verdict event has no recommended flag.",
+   "sources": [
+    "078/1#5"
+   ]
+  },
+  {
+   "question": "Is a daemon event wanted for an operator who declines every option?",
+   "sources": [
+    "078/1#6"
+   ]
+  },
+  {
+   "question": "How long is a ceiling-probe record trusted? The source says only a time limit like the gate record.",
+   "sources": [
+    "131/8#3"
+   ]
+  },
+  {
+   "question": "Who answers an operator card raised inside a host's Council that runs headless? The reading-only offer removes the known case (request_research) but the question was left unchecked.",
+   "sources": [
+    "131/8#7"
+   ]
+  },
+  {
+   "question": "What happens when every tool call of an agy seat is denied because the gate could not be reached? Only a count is recorded; no recovery is defined.",
+   "sources": [
+    "131/8#5",
+    "131/1.1#14"
+   ]
+  },
+  {
+   "question": "When a console Council asks for more than three seats, which roles may sit beside the default three, and who chooses?",
+   "sources": [
+    "003/4#3"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "003/0",
+    "003/1.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "003/1#1",
+    "003/1#2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "003/1#3",
+    "003/1#4",
+    "003/5#3"
+   ],
+   "why": "belongs to the-orchestrator"
+  },
+  {
+   "ids": [
+    "003/1.1",
+    "003/4",
+    "003/4.1",
+    "003/4.2",
+    "003/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "062/7.1",
+    "062/7.2",
+    "062/7.3",
+    "062/7.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "078/0",
+    "078/1",
+    "078/1b",
+    "078/2",
+    "078/3",
+    "078/4",
+    "078/5",
+    "078/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "099/0",
+    "099/1",
+    "099/1.1",
+    "099/1.2",
+    "099/2",
+    "099/2~R1-The-reader-built-in",
+    "099/2~R2-Ask-and-repair-once",
+    "099/2~R3-Say-why-a-separate",
+    "099/3",
+    "099/4",
+    "099/5",
+    "099/6",
+    "099/7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "099/1#10"
+   ],
+   "why": "belongs to panels-and-foreign-seats"
+  },
+  {
+   "ids": [
+    "099/8",
+    "099/8.1",
+    "099/8.2",
+    "099/8.3",
+    "099/8.3.1",
+    "099/8.4",
+    "099/8.5",
+    "099/8.6",
+    "099/8.7",
+    "099/8.8",
+    "099/8.9",
+    "099/8.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "099/8.5#10",
+    "099/8.10#3",
+    "099/8.10#4"
+   ],
+   "why": "record: open decisions, logged as gaps"
+  },
+  {
+   "ids": [
+    "123/0",
+    "123/1",
+    "123/2",
+    "123/3",
+    "123/4",
+    "123/5",
+    "123/6",
+    "123/7",
+    "123/8",
+    "123/9",
+    "123/10",
+    "123/11",
+    "123/13",
+    "123/14"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "123/12"
+   ],
+   "why": "superseded by 123/15"
+  },
+  {
+   "ids": [
+    "123/15",
+    "123/16",
+    "123/17",
+    "123/18",
+    "123/18.1",
+    "123/18.2",
+    "123/18.3",
+    "123/18.4",
+    "123/18.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "128/1.1#4",
+    "128/3#3"
+   ],
+   "why": "superseded by 131/3.5#4"
+  },
+  {
+   "ids": [
+    "128/7#4"
+   ],
+   "why": "superseded by 128/2~S3-The-checkout-guard#6"
+  },
+  {
+   "ids": [
+    "128/0",
+    "128/1",
+    "128/1.1",
+    "128/1.2",
+    "128/2",
+    "128/2~S1-A-seat-that-reads-p",
+    "128/2~S2-One-retry-for-an-em",
+    "128/2~S3-The-checkout-guard",
+    "128/3",
+    "128/4",
+    "128/5",
+    "128/6",
+    "128/7",
+    "128/8",
+    "128/9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "131/2"
+   ],
+   "why": "superseded by 131/3.2#10: the interim 150 KB rule held only until the budget was built, and the budget is in the code"
+  },
+  {
+   "ids": [
+    "131/0",
+    "131/1",
+    "131/1.1",
+    "131/1.2",
+    "131/1.3",
+    "131/1.4",
+    "131/3",
+    "131/3.1",
+    "131/3.2",
+    "131/3.3",
+    "131/3.4",
+    "131/3.5",
+    "131/4",
+    "131/5",
+    "131/6",
+    "131/7",
+    "131/8",
+    "131/9",
+    "131/10",
+    "131/11",
+    "131/12",
+    "131/13"
+   ],
+   "why": "history"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

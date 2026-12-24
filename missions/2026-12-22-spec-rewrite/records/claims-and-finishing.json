@@ -1,0 +1,679 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether a tracker state of `approved` counts as finished",
+   "a": "The finisher: a file whose state is `not-built` is unfinished; any other state passes (135/14.10#7)",
+   "b": "The stop check: the state must be past `not-built` and `approved` (135/16.4#4), although 135/16.4#3 says it applies the rules `forge finish` applies. A builder can pass `forge finish` and still be refused at its stop. stop_check.rs refuses `approved`.",
+   "recommendation": "Make the finisher treat `approved` as unfinished too: an approved slice is not a built one.",
+   "weight": "medium"
+  },
+  {
+   "what": "Frontmatter keys of a per-slice tracker file",
+   "a": "`state`, `date`, `pr`, `title` and no others (135/14.10#4)",
+   "b": "crates/delphi/src/finisher.rs reads `eval_before`, `eval_after` and `eval_waived` from the same file, citing specs/140 section 2.4",
+   "recommendation": "Add the three keys to the table of CLAIM-56 as optional, with a pointer to the chapter on experiments and the golden set.",
+   "weight": "medium"
+  },
+  {
+   "what": "What happens to a pull request that is behind main",
+   "a": "`delphi merge` refuses a pull request whose head does not contain the base tip (135/14.4#3), or refreshes it itself (135/15.2#8)",
+   "b": "AGENTS.md says behind is fine and only a conflict needs an update; forge_preflight.rs prints that a BEHIND pull request merges on its own green CI (spec 094 section 20)",
+   "recommendation": "The chapter Merging to main decides. CLAIM-85 says only that BEHIND passes preflight with a note.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether a claim is visible to other machines",
+   "a": "A claim is also a ref on origin that other machines see (135/14.11#4)",
+   "b": "AGENTS.md: a claim binds only sessions on this machine; 135/4.4#2 says two machines do not see each other's claims",
+   "recommendation": "Keep 14.11, which is later and built. Correct AGENTS.md.",
+   "weight": "low"
+  },
+  {
+   "what": "Which run of the finisher renews the claim",
+   "a": "F1 renews the claim of the branch it runs on (135/4.2#10)",
+   "b": "Only `--body` renews it (135/5.4#3, 135/14.13#5), and the code does the same",
+   "recommendation": "Keep `--body` only, as CLAIM-18 and CLAIM-73 say.",
+   "weight": "low"
+  },
+  {
+   "what": "An expired claim of the same holder",
+   "a": "An expired claim by anyone is replaced, printing that the old one had expired (135/4.2#7)",
+   "b": "slice_claims.rs prints `renewed` when the holder is the same, expired or not",
+   "recommendation": "Print the expiry in both cases, or fold this into the acquire/renew split that 135/22.14#8 asks for.",
+   "weight": "low"
+  },
+  {
+   "what": "Slice ids that can be claimed but not tracked, and the reverse",
+   "a": "A claim accepts `_` and the section sign, up to 16 characters (135/4.1#4)",
+   "b": "A tracker file accepts only letters, digits, `.` and `-`, up to 32 characters (135/14.10#4)",
+   "recommendation": "Use one grammar: the tracker's characters, with one length for both.",
+   "weight": "medium"
+  },
+  {
+   "what": "Preflight's merge-state check",
+   "a": "Passes on anything but DIRTY (135/15.2#8)",
+   "b": "forge_preflight.rs waits on UNKNOWN and fails a merged or closed pull request with its own `next`",
+   "recommendation": "Adopt the code's behaviour in the text.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether a dirty worktree spoils a gate receipt",
+   "a": "The stop check asks for a receipt for HEAD whose gates all passed; nothing says the tree must be clean (135/16.4#6, 135/16.5#2)",
+   "b": "finisher.rs prints that a receipt from a tree with uncommitted changes does not count for the stop check",
+   "recommendation": "Adopt the code's behaviour: gates that ran on uncommitted text say nothing about HEAD.",
+   "weight": "low"
+  },
+  {
+   "what": "The acceptance check for a draft amendment",
+   "a": "AC-A7-10 expects `135 A7-K1` to be refused because section 22 is a draft (135/22.12#50)",
+   "b": "Section 22 is approved (135/22#2), so the check cannot be run as written against today's text",
+   "recommendation": "Use a fixture spec with a draft amendment.",
+   "weight": "low"
+  },
+  {
+   "what": "The claim fields named in spec 001 section 6H",
+   "a": "6H still describes a self-named session handle and a claim holder field, citing the draft of 135-A7",
+   "b": "135/22.9#8 and 135/22.9#9: there is no handle, the owner is advisory, and the label is never printed by the brief",
+   "recommendation": "Correct the text in the chapter Messages between agents and sessions.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether the notes, the brief block and `remote-claims.json` exist",
+   "a": "135-A2 is approved, and other specs' text points at `forge notes` and the brief block",
+   "b": "There is no forge_brief.rs or forge_notes.rs, forge_cmd.rs has no `note` or `notes`, hook_cmd.rs adds no forge block, and forge_status.rs always returns empty notes and remote claims. forge_keys.rs is also absent. The chapter marks all of these approved, not built.",
+   "recommendation": "Confirm on main before approval, then build or drop slices B1 and B2.",
+   "weight": "medium"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "CLAIM-125",
+   "gate": "The stop check refuses a builder subagent's first stop when tracker, trailer or gates are missing",
+   "why": "It blocks a stop that the host would allow without asking, and nothing downstream trusts the result; CI and preflight find the same gaps. It also asks for full gates again when a builder stops for a good reason.",
+   "boundary_considered": "Merges: not guarded, because no gate, merge or check reads a receipt or stops.jsonl",
+   "recommendation": "Low concern: it yields after one refusal, fails open and has a switch. Keep it only if stops.jsonl shows that builders finish after a refusal; else make it advice.",
+   "sources": [
+    "135/16.4#8",
+    "135/16.4#11",
+    "135/16.4#12"
+   ]
+  },
+  {
+   "rule": "CLAIM-97",
+   "gate": "More than 10 code conflicts is a hard stop that hands the work to the operator",
+   "why": "A fixed count is a cap on ordinary work on the author's own branch, where nothing is pushed without --push. The host would let the agent carry on.",
+   "boundary_considered": "Merges and gate paths: the gate-path half is justified; the count half guards neither",
+   "recommendation": "Keep the hard stop for gate paths. Turn the count into advice.",
+   "sources": [
+    "135/15.3#14"
+   ]
+  },
+  {
+   "rule": "CLAIM-13",
+   "gate": "The amendment approval check looks only at slice ids that start with `A<n>-`",
+   "why": "It cannot stop what it claims to stop when a draft amendment names its slices without the prefix, as 135-A1 (P1) and 135-A2 (B1, T1) did. Those pass on the parent spec's approval alone.",
+   "boundary_considered": "Spec status: a kept boundary, so the aim is right",
+   "recommendation": "Require the prefix for new amendment slices by lint, or look the slice up in the amendment's own slice table.",
+   "sources": [
+    "135/22.8#2",
+    "135/22.8#14"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What exit code does `forge finish --gates` give when a gate fails? The exit table names only drift, tracker findings, usage and generator failures. The code returns 1.",
+   "sources": [
+    "135/5.2#2",
+    "135/14.4#2"
+   ]
+  },
+  {
+   "question": "`forge finish --body` can reacquire a slice claim that has already expired, and the rollback after a remote refusal can release a claim it did not make. Both need slice claims to have the acquire/renew split and a generation, as keys do. Which amendment does this?",
+   "sources": [
+    "135/22.14#6",
+    "135/22.14#7",
+    "135/22.14#8"
+   ]
+  },
+  {
+   "question": "The questions on keys (the guard, a shorter life for `fix` and `review`, how the legacy check is run, how a new kind is added) carry recommendations, but the approval does not say they were adopted. The chapter states only what the body of the amendment states. Are the recommendations adopted?",
+   "sources": [
+    "135/22.13#2",
+    "135/22.13#3",
+    "135/22.13#4",
+    "135/22.13#5",
+    "135/22#2"
+   ]
+  },
+  {
+   "question": "Which chapter owns the guard on where a slice may be claimed (clean checkout, not the default branch, one spec per worktree)? Its clauses are not in these sources; CLAIM-12 states it from the key rules and points to the orchestrator chapter.",
+   "sources": [
+    "135/22.4#12"
+   ]
+  },
+  {
+   "question": "Is the decided AGENTS.md line on preflight still wanted? It was decided on 2026-12-03 and is not in the present AGENTS.md.",
+   "sources": [
+    "135/15.6#18",
+    "135/15.12#8"
+   ]
+  },
+  {
+   "question": "Has the live command-choice eval been run? Its README says the live path has not been run.",
+   "sources": [
+    "135/15.6#17",
+    "135/15.7#10"
+   ]
+  },
+  {
+   "question": "Is the proposed protected approval ledger (spec 126 amendment A2) approved elsewhere? If so, CLAIM-130 and CLAIM-133 need a pointer to it.",
+   "sources": [
+    "135/20.3#8"
+   ]
+  },
+  {
+   "question": "The documentation fast path decides which gates run, but its list of paths is in spec 094. The chapter Merging to main must carry it.",
+   "sources": [
+    "135/16.4#6",
+    "135/16.5#2"
+   ]
+  },
+  {
+   "question": "Rules CLAIM-53a to CLAIM-53k carry letters because they follow the key rules. Should the final numbering be made plain?",
+   "sources": [
+    "135/22.4#1"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "135/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/1",
+    "135/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/1#5",
+    "135/1#10"
+   ],
+   "why": "belongs to red-team-reads"
+  },
+  {
+   "ids": [
+    "135/1.1#3"
+   ],
+   "why": "superseded by 135/8#2"
+  },
+  {
+   "ids": [
+    "135/1.1#4"
+   ],
+   "why": "superseded by 135/14.4#2"
+  },
+  {
+   "ids": [
+    "135/1.2",
+    "135/1.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/1.3#5"
+   ],
+   "why": "belongs to red-team-reads"
+  },
+  {
+   "ids": [
+    "135/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/2#4"
+   ],
+   "why": "belongs to red-team-reads"
+  },
+  {
+   "ids": [
+    "135/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/3#7",
+    "135/3#8"
+   ],
+   "why": "belongs to red-team-reads"
+  },
+  {
+   "ids": [
+    "135/4",
+    "135/4.1",
+    "135/4.2",
+    "135/4.3",
+    "135/4.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/5",
+    "135/5.1",
+    "135/5.2",
+    "135/5.3",
+    "135/5.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/6"
+   ],
+   "why": "belongs to red-team-reads"
+  },
+  {
+   "ids": [
+    "135/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/8#3"
+   ],
+   "why": "superseded by 135/14.4#2"
+  },
+  {
+   "ids": [
+    "135/9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/10#4"
+   ],
+   "why": "belongs to red-team-reads"
+  },
+  {
+   "ids": [
+    "135/10#5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/11#3",
+    "135/11#4"
+   ],
+   "why": "belongs to red-team-reads"
+  },
+  {
+   "ids": [
+    "135/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/12#9",
+    "135/12#10",
+    "135/12#11"
+   ],
+   "why": "belongs to red-team-reads"
+  },
+  {
+   "ids": [
+    "135/13"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/14"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/14.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/14.4#3"
+   ],
+   "why": "belongs to merging"
+  },
+  {
+   "ids": [
+    "135/14.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/14.6#2",
+    "135/14.6#3",
+    "135/14.6#4",
+    "135/14.6#6"
+   ],
+   "why": "belongs to red-team-reads"
+  },
+  {
+   "ids": [
+    "135/14.10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/14.10#9"
+   ],
+   "why": "superseded by 135/14.14#18"
+  },
+  {
+   "ids": [
+    "135/14.11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/14.12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/14.13"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/14.14"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/15"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/15.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/15.1#8",
+    "135/15.1#9"
+   ],
+   "why": "belongs to tests-and-ci"
+  },
+  {
+   "ids": [
+    "135/15.2",
+    "135/15.2.1",
+    "135/15.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/15.5",
+    "135/15.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/15.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/15.7#7",
+    "135/15.7#8"
+   ],
+   "why": "belongs to tests-and-ci"
+  },
+  {
+   "ids": [
+    "135/15.8",
+    "135/15.9",
+    "135/15.11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/15.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/15.12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/15.12#5",
+    "135/15.12#6"
+   ],
+   "why": "belongs to tests-and-ci"
+  },
+  {
+   "ids": [
+    "135/16"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/16.1",
+    "135/16.2",
+    "135/16.3",
+    "135/16.4",
+    "135/16.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/16.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/16.7",
+    "135/16.8",
+    "135/16.9",
+    "135/16.10",
+    "135/16.11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/16.12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/17"
+   ],
+   "why": "belongs to the-shared-machine"
+  },
+  {
+   "ids": [
+    "135/18",
+    "135/18.1",
+    "135/18.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/20",
+    "135/20.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/20.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/20.4",
+    "135/20.7",
+    "135/20.8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/20.9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/20.9#4",
+    "135/20.9#5"
+   ],
+   "why": "belongs to the-shared-machine"
+  },
+  {
+   "ids": [
+    "135/20.9#6",
+    "135/20.9#7",
+    "135/20.9#8",
+    "135/20.9#9",
+    "135/20.9#10"
+   ],
+   "why": "belongs to red-team-reads"
+  },
+  {
+   "ids": [
+    "135/20.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/20.10#2",
+    "135/20.10#3",
+    "135/20.10#4"
+   ],
+   "why": "belongs to red-team-reads"
+  },
+  {
+   "ids": [
+    "135/20.10#5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/22",
+    "135/22.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/22.2",
+    "135/22.3",
+    "135/22.4",
+    "135/22.5",
+    "135/22.6",
+    "135/22.7",
+    "135/22.8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/22.9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/22.9#8",
+    "135/22.9#9",
+    "135/22.9#10"
+   ],
+   "why": "belongs to messages-between-agents"
+  },
+  {
+   "ids": [
+    "135/22.10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/22.11",
+    "135/22.12",
+    "135/22.13",
+    "135/22.14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/16.10#15",
+    "135/16.10#7",
+    "135/16.3#2",
+    "135/16.3#3",
+    "135/16.3#4",
+    "135/16.3#5",
+    "135/16.3#6",
+    "135/16.7#9"
+   ],
+   "why": "review: replaced by g5-d18"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

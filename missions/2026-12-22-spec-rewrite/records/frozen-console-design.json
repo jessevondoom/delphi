@@ -1,0 +1,771 @@
+{
+ "contradictions": [
+  {
+   "what": "Which key opens tool output",
+   "a": "Ctrl+O opens tool output (005d/3#4, 005d/4#9, 005e/7.2#12, 005e/10.1#3)",
+   "b": "ui/src/app.tsx: Ctrl+O is link mode (specs/029) and Ctrl+T expands tool output",
+   "recommendation": "State Ctrl+T for tool output and Ctrl+O for links, as built; the frozen-console-panes chapter should carry the link key.",
+   "weight": "medium"
+  },
+  {
+   "what": "The approval modes and the Shift+Tab cycle",
+   "a": "default, accept-edits, auto (005/3.1#8-#11, 005d/13#2, 005e/10.3#2)",
+   "b": "ui/src/mode.ts and commands.json have four modes: shell-auto sits between accept-edits and mission-auto",
+   "recommendation": "Take the mode list and what each mode allows from approvals-and-cards and show four stops here.",
+   "weight": "medium"
+  },
+  {
+   "what": "What mission-auto allows",
+   "a": "Additionally only dependency installs pinned in a committed lockfile (005/3.1#11)",
+   "b": "The note the console posts says 'Amber actions run without asking this mission' (005e/10.3#2, 005e/10.3#3)",
+   "recommendation": "The operator is told something wider than the rule. Settle the scope in approvals-and-cards, then correct whichever text is wrong.",
+   "weight": "high"
+  },
+  {
+   "what": "Leaving with Ctrl+C",
+   "a": "Always twice within two seconds, whatever is on screen (005e/10.5#2; the code agrees)",
+   "b": "Asks once only when there is text, a queue or a running task, else leaves at once (005f/6#3, ui/README.md)",
+   "recommendation": "Keep the later rule (twice, always) and correct ui/README.md.",
+   "weight": "low"
+  },
+  {
+   "what": "The blanket retirement of the thread design",
+   "a": "All of 005g is marked superseded, 'read what follows as history' (005g/0#1)",
+   "b": "Its daemon half is described as built (005g/4) and is still in the code: crates/delphi-engine/src/thread_nudge.rs and thread.named in observe.rs",
+   "recommendation": "Keep FCON-94 to FCON-100 as live daemon rules, and move them to the-orchestrator and quota-and-spend before ui/ is deleted.",
+   "weight": "high"
+  },
+  {
+   "what": "The blanket retirement of the narrator's data",
+   "a": "005f/7 and 005e/9 are marked history",
+   "b": "observe.state still carries started_ms, ended_ms, after and per-task tokens, and comments in observe.rs say the app's Work view reads the task times",
+   "recommendation": "Move FCON-91 to FCON-93 to the daemons chapter.",
+   "weight": "medium"
+  },
+  {
+   "what": "The document viewer",
+   "a": "The browser path is dropped for a native Rust window (005c/2.2#7, draft)",
+   "b": "The chromeless browser viewer stays later work (005e/1#4, approved); the native window stays later work (005d/11#2, approved)",
+   "recommendation": "Drop both. The app is the main interface, and neither design is built or scheduled.",
+   "weight": "medium"
+  },
+  {
+   "what": "Commands with no entry in the single command list",
+   "a": "/scale (005/3.1#14); /operator and /decide (005b/2.1#7, 005c/2.1#7)",
+   "b": "ui/src/commands.json is the single list (005e/16.1#9) and has none of them",
+   "recommendation": "Remove /scale, /operator and /decide from the text unless another chapter still needs them. Do not add them to frozen code.",
+   "weight": "low"
+  },
+  {
+   "what": "Which cards 'approve all Amber' covers",
+   "a": "Every Amber card, each by its own hash (005d/5#2)",
+   "b": "ui/src/inbox.ts covers only Amber cards already opened in focus mode",
+   "recommendation": "State the rule of approvals-and-cards here. The code is the stricter of the two.",
+   "weight": "low"
+  },
+  {
+   "what": "The order in which dark or light is decided",
+   "a": "OSC 11, then DELPHI_THEME, then COLORFGBG, else dark (005e/7.2#20)",
+   "b": "DELPHI_THEME, then OSC 11, then COLORFGBG, then dark (005f/2#7; ui/README.md and theme.ts agree)",
+   "recommendation": "DELPHI_THEME first: it is an explicit setting. The chapter gives no order.",
+   "weight": "low"
+  },
+  {
+   "what": "The footer with no model",
+   "a": "0 tokens, then no model (005e/6.7#4)",
+   "b": "The mode always follows the tokens, then no model (005e/10.2#13, 005e/16.1#4)",
+   "recommendation": "Keep the later rule, as FCON-24 does.",
+   "weight": "low"
+  },
+  {
+   "what": "How the mode is spelled in the footer",
+   "a": "accept-edits (005b/2.4#4, 005e/7.2#21)",
+   "b": "accept edits (005e/10.2#13; the code agrees)",
+   "recommendation": "Keep 'accept edits' on screen and accept-edits as the id.",
+   "weight": "low"
+  },
+  {
+   "what": "The wording of the budget stop",
+   "a": "Stopped: this mission's ceiling of $N is reached. (005e/6.6#6)",
+   "b": "ui/src/attention.ts prints 'Stopped: this mission's ceiling is reached.' without the amount",
+   "recommendation": "Accept the shorter text; do not change frozen code for it.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "FCON-63",
+   "gate": "A second Shift+Tab before entering auto",
+   "why": "The operator presses the key personally, the mode is always shown, and the change is reversible with one key. The operator first chose no confirmation; a Council later added it.",
+   "boundary_considered": "Delphi's own approvals: the mode decides which Amber cards are skipped, and a stray key can reach it. Red actions still ask in every mode.",
+   "recommendation": "Leave it in the frozen code. Do not copy it into the app without asking the operator.",
+   "sources": [
+    "005d/13#2",
+    "005e/10.3#2",
+    "005e/10.3#3"
+   ]
+  },
+  {
+   "rule": "FCON-75",
+   "gate": "Previews refuse absolute paths, paths with .. and @project paths",
+   "why": "A host tool lets the operator open any file they can read. When the operator picks the path, the refusal protects nothing.",
+   "boundary_considered": "Input that is not the operator's: these paths come from search hits and from documents that model replies cite, so a refusal there has a reason.",
+   "recommendation": "Keep it for paths that come from model text. Do not carry it to paths the operator types or picks.",
+   "sources": [
+    "005d/6#2"
+   ]
+  },
+  {
+   "rule": "FCON-101",
+   "gate": "delphi view refuses a path outside the workspace and registered projects",
+   "why": "The operator types the command and could open the file with any other program. The design already makes the content inert.",
+   "boundary_considered": "What leaves the machine, and input that is not the operator's: the window has no network and no daemon connection.",
+   "recommendation": "If the viewer is ever built, drop the path refusal for operator-typed paths and keep the inert rendering.",
+   "sources": [
+    "005c/4#9",
+    "005c/6#11"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "After ui/ is deleted, does anything still read thread names? If the app does not, are name_thread, its reminder slice and its metrics kept or removed?",
+   "sources": [
+    "005g/4#2",
+    "005g/4#6",
+    "005g/0#1"
+   ]
+  },
+  {
+   "question": "The inline console's design was never recorded as approved in its own right, though approved texts keep it as the fallback. Does it stay after ui/ is deleted, or does the new delphi chat replace it?",
+   "sources": [
+    "005c/0#2",
+    "005d/0#2"
+   ]
+  },
+  {
+   "question": "observe.state was described as part of a 12-method read-only allowlist, and observe.diff was removed later. Where is the current allowlist stated?",
+   "sources": [
+    "005d/8#3",
+    "005g/6#2"
+   ]
+  },
+  {
+   "question": "The left deck changed from activity to knowledge, but no source here gives the title-row name of the new pane. The code uses 'knowledge'.",
+   "sources": [
+    "005g/6#2",
+    "005e/10.2#2"
+   ]
+  },
+  {
+   "question": "The full-screen console was never checked by a person on Terminal.app, iTerm2, Ghostty, tmux or ssh. Is that check still wanted for code due for deletion?",
+   "sources": [
+    "005d/9#2",
+    "005f/11#2"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "005/0",
+    "005/1",
+    "005/1.1",
+    "005/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "005/3",
+    "005/3.1#1",
+    "005/3.1#5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005/3.1#2"
+   ],
+   "why": "superseded by 005d/3#4 and 005c/4#10"
+  },
+  {
+   "ids": [
+    "005/3.1#18"
+   ],
+   "why": "superseded by 005/4#2"
+  },
+  {
+   "ids": [
+    "005/4",
+    "005/4.1",
+    "005/4.2",
+    "005/5"
+   ],
+   "why": "superseded by 005/4#2"
+  },
+  {
+   "ids": [
+    "005/6#3",
+    "005/6#10"
+   ],
+   "why": "superseded by 005/4#2"
+  },
+  {
+   "ids": [
+    "005/6#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005b/0",
+    "005b/2",
+    "005b/2.2",
+    "005b/2.3",
+    "005b/2.4",
+    "005b/6#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005b/1"
+   ],
+   "why": "superseded by 005b/2.4"
+  },
+  {
+   "ids": [
+    "005b/2.1#1",
+    "005b/2.1#2",
+    "005b/2.1#3",
+    "005b/2.1#5"
+   ],
+   "why": "superseded by 005b/2.2, 005d/4 and 005e/7.3#2"
+  },
+  {
+   "ids": [
+    "005b/2.1#4"
+   ],
+   "why": "superseded by 005d/13#2"
+  },
+  {
+   "ids": [
+    "005b/2.1#6"
+   ],
+   "why": "superseded by 005d/4#4"
+  },
+  {
+   "ids": [
+    "005b/2.1#7"
+   ],
+   "why": "superseded by 005e/16.1#9"
+  },
+  {
+   "ids": [
+    "005b/2.2#7",
+    "005b/2.3#3",
+    "005b/2.3#4",
+    "005b/2.3#6"
+   ],
+   "why": "superseded by 005b/2.4#3 and 005b/2.4#4"
+  },
+  {
+   "ids": [
+    "005b/2.2#8"
+   ],
+   "why": "superseded by 005b/4#2"
+  },
+  {
+   "ids": [
+    "005b/2.4#6"
+   ],
+   "why": "superseded by 005g/6#2"
+  },
+  {
+   "ids": [
+    "005b/3",
+    "005b/3.1",
+    "005b/3.1~Line-1-Top-Priority-Li",
+    "005b/3.1~Line-2-Sub-Header-Bran",
+    "005b/3.1~Inline-Agent-Badges-in",
+    "005b/3.1~Footer-Global-Anatomy#1",
+    "005b/3.1~Footer-Global-Anatomy#3"
+   ],
+   "why": "superseded by 005b/2.4"
+  },
+  {
+   "ids": [
+    "005b/3.1~Avatar-Badge-Eye-Contr"
+   ],
+   "why": "superseded by 005e/5#12"
+  },
+  {
+   "ids": [
+    "005b/3.2",
+    "005b/3.2~Visual-Mockups-Dark-Li"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005b/3.2~less-Style-Mechanics#1",
+    "005b/3.2~less-Style-Mechanics#3",
+    "005b/3.2~less-Style-Mechanics#4"
+   ],
+   "why": "superseded by 005e/7.2#14"
+  },
+  {
+   "ids": [
+    "005b/3.3",
+    "005b/3.3~Visual-Mockup",
+    "005b/3.3~Thinking-Stream-Mechan"
+   ],
+   "why": "superseded by 005g/6#2"
+  },
+  {
+   "ids": [
+    "005b/3.4",
+    "005b/3.4~Visual-Mockups-Rendere",
+    "005b/3.4~Focus-Mode-1-by-1-Revi",
+    "005b/3.4~List-Mode-Bird-s-Eye-T"
+   ],
+   "why": "superseded by 005d/5#2"
+  },
+  {
+   "ids": [
+    "005b/4",
+    "005b/4.1",
+    "005b/4.2",
+    "005b/4.3",
+    "005b/4.3~Visual-Mockup-Observer",
+    "005b/4.5",
+    "005b/4.5~Visual-Mockup"
+   ],
+   "why": "superseded by 005b/4#2"
+  },
+  {
+   "ids": [
+    "005b/5",
+    "005b/5.1",
+    "005b/5.2",
+    "005b/5.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005b/6#3"
+   ],
+   "why": "superseded by 005e/7.4#6"
+  },
+  {
+   "ids": [
+    "005b/6#5"
+   ],
+   "why": "superseded by 005b/4#2"
+  },
+  {
+   "ids": [
+    "005b/6#6"
+   ],
+   "why": "superseded by 005c/2.2#7"
+  },
+  {
+   "ids": [
+    "005c/0",
+    "005c/1",
+    "005c/2",
+    "005c/2.2",
+    "005c/5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "005c/2.1#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005c/2.1#3",
+    "005c/2.1#4"
+   ],
+   "why": "superseded by 005e/10.2 and 005e/16.1#4"
+  },
+  {
+   "ids": [
+    "005c/2.1#8"
+   ],
+   "why": "superseded by 005d/13#2"
+  },
+  {
+   "ids": [
+    "005c/3#1"
+   ],
+   "why": "superseded by 005c/3#2"
+  },
+  {
+   "ids": [
+    "005c/4#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005c/6#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005c/6#6"
+   ],
+   "why": "superseded by 005e/16.1#3"
+  },
+  {
+   "ids": [
+    "005c/6#7"
+   ],
+   "why": "superseded by 005/6#5 and 005/6#24"
+  },
+  {
+   "ids": [
+    "005c/6#8"
+   ],
+   "why": "superseded by 005e/10.2 and 005e/5#12"
+  },
+  {
+   "ids": [
+    "005c/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005d/0",
+    "005d/1",
+    "005d/2#1",
+    "005d/4#1",
+    "005d/4#2",
+    "005d/5#1",
+    "005d/6#1",
+    "005d/8#1",
+    "005d/9#1",
+    "005d/10#1",
+    "005d/11",
+    "005d/12",
+    "005d/13#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005d/3#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005d/3#3"
+   ],
+   "why": "superseded by 005b/2.4#3"
+  },
+  {
+   "ids": [
+    "005d/7"
+   ],
+   "why": "superseded by 005d/7#2"
+  },
+  {
+   "ids": [
+    "005e/0",
+    "005e/1",
+    "005e/1.1",
+    "005e/2",
+    "005e/3",
+    "005e/3~P0",
+    "005e/3~P1",
+    "005e/3~P2",
+    "005e/3~What-is-good-and-must"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "005e/4#1",
+    "005e/5#1",
+    "005e/5#2",
+    "005e/5#15"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005e/4#5"
+   ],
+   "why": "superseded by 005g/6#2"
+  },
+  {
+   "ids": [
+    "005e/4#6"
+   ],
+   "why": "superseded by 005e/9#2"
+  },
+  {
+   "ids": [
+    "005e/6",
+    "005e/6.1",
+    "005e/6.2",
+    "005e/6.3",
+    "005e/6.4",
+    "005e/6.5",
+    "005e/6.6",
+    "005e/6.7#1",
+    "005e/6.8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005e/6.7#4"
+   ],
+   "why": "superseded by 005e/10.2#13"
+  },
+  {
+   "ids": [
+    "005e/7",
+    "005e/7.1",
+    "005e/7.2",
+    "005e/7.3",
+    "005e/7.4",
+    "005e/7.5",
+    "005e/7.6",
+    "005e/7.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005e/8",
+    "005e/8.1",
+    "005e/8.2",
+    "005e/8.3",
+    "005e/8.4"
+   ],
+   "why": "superseded by 005g/6#2"
+  },
+  {
+   "ids": [
+    "005e/9",
+    "005e/9.1",
+    "005e/9.2",
+    "005e/9.3",
+    "005e/9.4",
+    "005e/9.5"
+   ],
+   "why": "superseded by 005e/9#2"
+  },
+  {
+   "ids": [
+    "005e/10",
+    "005e/10.1",
+    "005e/10.2",
+    "005e/10.3",
+    "005e/10.4",
+    "005e/10.5",
+    "005e/10.6",
+    "005e/10.7#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005e/11#1",
+    "005e/11#2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005e/11#5",
+    "005e/11#10"
+   ],
+   "why": "superseded by 005e/9#2"
+  },
+  {
+   "ids": [
+    "005e/12",
+    "005e/13",
+    "005e/14",
+    "005e/15",
+    "005e/17"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "005e/16#1",
+    "005e/16#2",
+    "005e/16#3",
+    "005e/16#10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005e/16#5"
+   ],
+   "why": "superseded by 005g/6#2"
+  },
+  {
+   "ids": [
+    "005e/16#6"
+   ],
+   "why": "superseded by 005e/10.3#2"
+  },
+  {
+   "ids": [
+    "005e/16#7",
+    "005e/16#11"
+   ],
+   "why": "superseded by 005e/9#2"
+  },
+  {
+   "ids": [
+    "005e/16.1#1",
+    "005e/16.1#2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005e/16.1#5",
+    "005e/16.1#8",
+    "005e/16.1#10"
+   ],
+   "why": "superseded by 005e/9#2"
+  },
+  {
+   "ids": [
+    "005e/16.1#7"
+   ],
+   "why": "superseded by 005g/6#2"
+  },
+  {
+   "ids": [
+    "005f/0",
+    "005f/0~Scope",
+    "005f/0~Simpler-Alternative-Co",
+    "005f/0~Verification-Plan",
+    "005f/0_2#1",
+    "005f/0_2#7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "005f/1",
+    "005f/2",
+    "005f/3",
+    "005f/4",
+    "005f/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005f/2#6"
+   ],
+   "why": "superseded by 005e/5#18"
+  },
+  {
+   "ids": [
+    "005f/3#10"
+   ],
+   "why": "superseded by 005e/10.3#2"
+  },
+  {
+   "ids": [
+    "005f/6#3"
+   ],
+   "why": "superseded by 005e/10.5#2 and 005e/16.1#9"
+  },
+  {
+   "ids": [
+    "005f/5"
+   ],
+   "why": "superseded by 005g/6#2"
+  },
+  {
+   "ids": [
+    "005f/7",
+    "005f/8",
+    "005f/9",
+    "005f/10"
+   ],
+   "why": "superseded by 005f/7#2"
+  },
+  {
+   "ids": [
+    "005f/11",
+    "005f/12",
+    "005f/13"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "005g/0",
+    "005g/1",
+    "005g/2",
+    "005g/3",
+    "005g/5",
+    "005g/6#1",
+    "005g/7"
+   ],
+   "why": "superseded by 005g/0#1"
+  },
+  {
+   "ids": [
+    "005g/4#1",
+    "005g/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "005b/5.1#3",
+    "005b/5.1#4",
+    "005b/5.1#9",
+    "005b/5.3#2",
+    "005b/5.3#3",
+    "005b/5.3#4",
+    "005c/4#3",
+    "005c/4#4",
+    "005c/4#5",
+    "005c/4#6",
+    "005c/4#7",
+    "005c/4#8",
+    "005c/4#9",
+    "005c/4#11",
+    "005c/6#11"
+   ],
+   "why": "review: replaced by g7-c18"
+  },
+  {
+   "ids": [
+    "005d/8#2",
+    "005d/8#3",
+    "005e/16#12",
+    "005e/9.3#2",
+    "005f/7#4"
+   ],
+   "why": "review: replaced by g7-c20 (moved whole to daemons, DAEM-150 to DAEM-152)"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

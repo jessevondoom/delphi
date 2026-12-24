@@ -1,0 +1,425 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether a private item may be in a document the operator has permitted. The ask lets the operator include or paraphrase private material and keeps the document labelled private; the sink table refuses every document or deck written out that carries `personal`, with no override.",
+   "a": "121/5#6, 121/5#8: on the operator's answer the document includes the passage and is labelled private",
+   "b": "141/2.4#7, 141/8#7: a document or deck written out with `personal` is R, refuse outright; yet 141/2.6#7 says documents, decks and exports stay under 121 section 5",
+   "recommendation": "Let a recorded permission turn R into L for the listed items in that output. Otherwise the ask can never produce a file.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether a web query from a task holding the private-read mark needs the operator.",
+   "a": "103/7.1#5, 103/7.1#9: each query by a marked task asks the operator, and an inherited mark asks too",
+   "b": "141/1#4 and 141/2.5#2: web searches are safe, never refused, no card per query; 119/15#3, 119/15#5: research under the mark uses the web like any other run and is only logged. 141/1.1#3 nevertheless keeps the mark unchanged.",
+   "recommendation": "Later rulings and their reasons fit the notice. Replace the marked-query card with `planned_under_mark` and `planned_with`, and keep the mark for connector writes, relay and mail. The operator decides.",
+   "weight": "high"
+  },
+  {
+   "what": "The confidential reader grant and the refused document kinds are current text in the older spec and withdrawn by decision in the newer one, which says the withdrawal is made by an amendment it does not make.",
+   "a": "121/6#2, 121/6#4, 121/6#5, 121/6#6, 121/6#8, 121/4#5, 121/11#8",
+   "b": "141/8#9 (withdraw S3), 141/1.1#5, 141/2.6#6 (nothing is left out for a mark)",
+   "recommendation": "Treat it as withdrawn, as LABEL-39 does, and have the operator confirm it when approving this chapter, because the amendment itself is not in the sources.",
+   "weight": "high"
+  },
+  {
+   "what": "What a replaced origin item does to an old copy or title.",
+   "a": "141/10.1#7: copies made before an origin item is replaced are every mark, and after a relabel the old title still stays at every mark until a rebuild",
+   "b": "141/11#8, 141/11#18, 141/11#26: no fingerprint or version is compared, and the operator can lower a topic by name; 141/11.1#1 and 141/11.3#2 still require all the older checks to pass",
+   "recommendation": "Drop the replacement parts of the older check. This chapter keeps only the parts that still hold.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether agents may search `private_text`.",
+   "a": "121/11#11: an inside agent does not search sources kept as `private_text`, unchanged unless the operator answers otherwise",
+   "b": "141/1#7: models should have access to all of the knowledge base when operating as delphi agents",
+   "recommendation": "Ask the operator to confirm that the later words settle it, and lift the limit.",
+   "weight": "medium"
+  },
+  {
+   "what": "What the permission does to the label.",
+   "a": "121/8#6: the operator lowers an output's label by clearing traits or by the permission",
+   "b": "121/5#8: a document that includes private material by permission keeps the private label",
+   "recommendation": "Say that only the drop answer lowers the label.",
+   "weight": "low"
+  },
+  {
+   "what": "Status of the private-read mark spec.",
+   "a": "103/0#2: status draft, it governs only as a proposal",
+   "b": "103/7.1#3 to 103/7.1#9 record the operator's decisions and slices as built; the code in crates/delphi-engine/src/private_read.rs implements the mark",
+   "recommendation": "Treat it as in force and record the approval when this chapter is approved.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "LABEL-116",
+   "gate": "A card for every web query or fetch by a task that read a private entry, or whose parent did",
+   "why": "The operator directed the research, the host's own web search runs with no such card, and the later rulings call web search safe. It cannot stop what it claims to stop when the host searches with its own tools. The source itself says it stops public searches started by a marked task.",
+   "boundary_considered": "What leaves the machine. The guard acts on the task, not on the query, so it cannot tell whether anything private leaves; the query cleaning and the identifier guard do act on the text.",
+   "recommendation": "Replace it with the logged notice (`planned_under_mark`, `planned_with`). Keep the hold for connector writes, relay and mail.",
+   "sources": [
+    "103/7.1#5",
+    "103/7.1#9",
+    "119/15#3",
+    "141/1#4",
+    "141/2.5#3"
+   ]
+  },
+  {
+   "rule": "LABEL-68",
+   "gate": "Outright refusal, with no override, of export to a file, print, copy to the clipboard or a document write for a page with a private, confidential or library-private mark",
+   "why": "The operator asks for it and can open the same page and copy it with any other tool; a host can write the same file unasked. One private item makes the whole page unexportable, and the source's own premortem rates this as likely to end trust in labels.",
+   "boundary_considered": "What leaves the machine. A local file, a print or a clipboard copy does not leave by itself. Bundles, Xenia, remote serve and pushes do, and keep their refusals.",
+   "recommendation": "For local sinks, send labelled when the operator asks directly. Keep refusal for sinks that really transmit.",
+   "sources": [
+    "141/2.4#4",
+    "141/2.4#7",
+    "141/2.4#8",
+    "141/8#7",
+    "141/8#8",
+    "141/6.1#4"
+   ]
+  },
+  {
+   "rule": "LABEL-70",
+   "gate": "Confirmation, at a terminal or in the app only, before an internal page is written to a local file, printed or copied",
+   "why": "The operator already asked for the export. From a host session with no terminal the same request is refused, although the host could write the file itself.",
+   "boundary_considered": "What leaves the machine; a file on disk has not left. For a publish or a push the confirmation guards the boundary.",
+   "recommendation": "For local files, prints and copies, write the visible line and do not ask. Keep the confirmation for publishing.",
+   "sources": [
+    "141/2.4#17",
+    "141/2.4#4",
+    "141/2.4#8"
+   ]
+  },
+  {
+   "rule": "LABEL-17",
+   "gate": "`delphi handling set` and `clear` refused outside a terminal, even when the operator tells the host agent to do it",
+   "why": "Adding `personal` or `confidential` only restricts, and an agent may already add them. Refusing the operator's own words in a host session sends them to a terminal for nothing.",
+   "boundary_considered": "Records later trusted: an operator-set `internal` gives research weight, and clearing lowers a label a sink reads. That part does guard a boundary.",
+   "recommendation": "Allow `set` of `personal` and `confidential` from a host on the operator's words. Record operator weight and clears with the operator's quoted turn instead of a terminal check.",
+   "sources": [
+    "121/17#6",
+    "121/3#15"
+   ]
+  },
+  {
+   "rule": "LABEL-58",
+   "gate": "Placeholder and ask before private material appears in a document or deck",
+   "why": "The document stays local, and a host can write it with its own tools, as the source itself says. When the operator asked for the material to be used, the ask repeats their instruction.",
+   "boundary_considered": "What leaves the machine: a document is often meant to be shared, and the operator asked for this rule in their own words, so it may be a wanted courtesy and not a gate.",
+   "recommendation": "Keep it for material the operator did not mention. Skip it when the operator's request already names the item.",
+   "sources": [
+    "121/5#5",
+    "121/5#6",
+    "121/5#10"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Which marks do `deny` and `allow` exclude from a prompt? The text names library-private entries, but the masking rule speaks of any mark those values exclude. Do they reach `personal`, `internal` and `confidential`?",
+   "sources": [
+    "141/10#8",
+    "141/5#19",
+    "141/2.4#16"
+   ]
+  },
+  {
+   "question": "Does an unattributed paraphrase of private material need the ask? Open for the operator.",
+   "sources": [
+    "121/16#4",
+    "121/5#11"
+   ]
+  },
+  {
+   "question": "Where does the operator approve a marked card, clear a mark or give the private permission once the console is deleted: in the app, in delphi chat, at a terminal, or in a host turn?",
+   "sources": [
+    "103/4.2#7",
+    "103/4.3#3",
+    "103/7.1#11",
+    "121/5#10"
+   ]
+  },
+  {
+   "question": "What form does the authorization take that lets an agent carry the operator's permission to clear a mark?",
+   "sources": [
+    "103/7.1#8"
+   ]
+  },
+  {
+   "question": "With the confidential reader grant withdrawn, is a separate refusal of PRD documents and decks still wanted, given the operator's original words that confidential data should not be available for them? The sink table refuses all documents written out, but not their drafting.",
+   "sources": [
+    "121/6#8",
+    "141/8#9",
+    "141/2.4#7"
+   ]
+  },
+  {
+   "question": "Should a handoff carry the private-read mark of the session that wrote it? Today the reader skips it, and the page and excerpt readers are not marked.",
+   "sources": [
+    "103/7.1#9"
+   ]
+  },
+  {
+   "question": "Where do `library_private` and `text_held` stand in the visible headline? The sources order only confidential, private and internal; the code in label.rs puts library-private after private and text-held last.",
+   "sources": [
+    "121/8#5",
+    "141/2.2#6"
+   ]
+  },
+  {
+   "question": "What is the aggregate cap in the `Q` column? The value is set in the held-text rule of another chapter.",
+   "sources": [
+    "141/2.4#2",
+    "141/5#21"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "103/0",
+    "103/1",
+    "103/2",
+    "103/3",
+    "103/5",
+    "103/7",
+    "103/9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "103/4.2#3",
+    "103/6#6"
+   ],
+   "why": "superseded by 103/7.1#5"
+  },
+  {
+   "ids": [
+    "103/7#8",
+    "103/7.1#10",
+    "103/7.1#12",
+    "103/7.1#13"
+   ],
+   "why": "superseded by 121/11#5"
+  },
+  {
+   "ids": [
+    "103/6#10"
+   ],
+   "why": "superseded by 103/7.1#8"
+  },
+  {
+   "ids": [
+    "103/7#7"
+   ],
+   "why": "superseded by 103/7.1#9"
+  },
+  {
+   "ids": [
+    "103/4.1#5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "103/4",
+    "103/4.1",
+    "103/4.2",
+    "103/4.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "103/4.4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "103/6#4"
+   ],
+   "why": "superseded by 141/6#28"
+  },
+  {
+   "ids": [
+    "103/6",
+    "103/7.1",
+    "103/8#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "103/8#6"
+   ],
+   "why": "superseded by 141/2.4#16"
+  },
+  {
+   "ids": [
+    "115/11",
+    "115/11.1",
+    "115/11.2",
+    "115/11.3",
+    "115/11.4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "119/15"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "121/0",
+    "121/1",
+    "121/1.1#1",
+    "121/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "121/1.1#4",
+    "121/10"
+   ],
+   "why": "superseded by 141/2.4#2"
+  },
+  {
+   "ids": [
+    "121/2",
+    "121/3",
+    "121/4",
+    "121/5",
+    "121/7",
+    "121/8",
+    "121/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "121/4#5",
+    "121/6#2",
+    "121/6#4",
+    "121/6#5",
+    "121/6#6",
+    "121/6#7",
+    "121/6#8",
+    "121/12#11",
+    "121/12#12",
+    "121/12#13",
+    "121/13#3",
+    "121/14#6",
+    "121/16#6",
+    "121/16#7"
+   ],
+   "why": "superseded by 141/8#9"
+  },
+  {
+   "ids": [
+    "121/6#9",
+    "121/16#5"
+   ],
+   "why": "superseded by 141/8#5"
+  },
+  {
+   "ids": [
+    "121/16#8"
+   ],
+   "why": "superseded by 141/8#4"
+  },
+  {
+   "ids": [
+    "121/11#6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "121/6",
+    "121/11",
+    "121/12",
+    "121/13",
+    "121/14",
+    "121/15",
+    "121/16",
+    "121/17"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "141/0",
+    "141/1",
+    "141/1.1#1",
+    "141/1.2",
+    "141/1.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "141/2",
+    "141/2.1",
+    "141/2.2",
+    "141/2.3",
+    "141/2.4",
+    "141/2.5",
+    "141/2.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "141/3",
+    "141/4",
+    "141/5",
+    "141/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "141/6.1#8"
+   ],
+   "why": "superseded by 141/2.2#8"
+  },
+  {
+   "ids": [
+    "141/6.1",
+    "141/7",
+    "141/8",
+    "141/9",
+    "141/9.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "141/10",
+    "141/10.1",
+    "141/10.2",
+    "141/10.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "141/11",
+    "141/11.1",
+    "141/11.2",
+    "141/11.3"
+   ],
+   "why": "history"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

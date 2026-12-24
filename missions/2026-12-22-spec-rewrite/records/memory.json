@@ -1,0 +1,426 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether host notes and session summaries become provisional notes or stay only staged",
+   "a": "propose_note and record_session_summary are sources of the provisional tier, kept in local/memory/provisional [116/2#3]",
+   "b": "propose_note and record_session_summary stay L0-staged [108/12#2], approved later (2026-12-16)",
+   "recommendation": "Say both plainly: they are stamped L0 and, with the tier on, also kept as provisional notes that only an explicit search finds. Confirm with the operator.",
+   "weight": "high"
+  },
+  {
+   "what": "Provisional notes, episodes and findings retire without a ratified proposal",
+   "a": "Supersession and expiry only propose; nothing is deleted without ratification; stale entries are flagged, not removed [050/2#2]",
+   "b": "An unused note moves out of the index at valid_until [116/2#7]; a later episode supersedes an earlier one automatically [116/6#6]; a finding's supersedes takes effect at once [116/5#5]",
+   "recommendation": "Limit the ratification rule to always-loaded memory. Retrieved memory may retire by rule, because nothing is deleted.",
+   "weight": "medium"
+  },
+  {
+   "what": "The word kind has two closed lists for notes",
+   "a": "kind is fact, episode or procedure [050/3#3]",
+   "b": "kind is practice, pitfall, fact or preference for provisional notes, and finding for findings [116/2#2, 116/5#3]",
+   "recommendation": "Use one field name for each list, or one merged list with a stated value set for each store.",
+   "weight": "medium"
+  },
+  {
+   "what": "Repo and project names in operator-scope lessons",
+   "a": "Operator-scope proposals are rejected if they contain repo names, hosts, paths or listed privacy identifiers [004/5.4#5, 004/6#15]",
+   "b": "learn promote rejects home paths and project roots but never a bare folder name, and names no privacy identifier check [006/7.2#12, 006/7.4#10]",
+   "recommendation": "Decide one rule for both routes. The narrower one fits text the operator promotes; keep listed identifiers for agents' proposals.",
+   "weight": "medium"
+  },
+  {
+   "what": "Reading another workspace's lessons",
+   "a": "No daemon ever reads another workspace's local/; equivalence uses rule hashes in $DELPHI_HOME/operator/ [004/5.4#4]",
+   "b": "A keep or candidates listing reads other workspaces' local/ratified/ copies [006/7.2#4, 006/7.2#8]",
+   "recommendation": "Both hold only because the second is a terminal command and not the daemon. State that, and drop the hash mechanism if the direct read replaces it.",
+   "weight": "low"
+  },
+  {
+   "what": "Every change is ratified at /retro",
+   "a": "Every change is a proposal ratified at /retro [004/2.1#10, 004/4.2#5]",
+   "b": "delphi learn keep, teach, promote and /ratify write directly on the operator's act [108/3#2, 006/7.3#2]",
+   "recommendation": "Read the first as covering agents' changes only, as the chapter does.",
+   "weight": "low"
+  },
+  {
+   "what": "Red-team review before every operator-scope ratification",
+   "a": "The red-team reviews every operator-scope, team-scope and override change before it is offered [004/5.2#15]",
+   "b": "learn keep, teach and promote write operator scope with deterministic checks only and no red-team read [108/3#2, 006/7.2#12]",
+   "recommendation": "Limit the red-team read to changes an agent proposes to team files and overrides, or drop it. See theater.",
+   "weight": "medium"
+  },
+  {
+   "what": "The episode file's name",
+   "a": "missions/<id>/traces/<role>-<task>.md [065/1#5, 065/2#2], and the header comment of crates/delphi-engine/src/trace_miner.rs",
+   "b": "missions/<id>/traces/<task>.md [108/5#2]",
+   "recommendation": "Keep <role>-<task>.md if the writer uses it; check the write call. The chapter names only the folder.",
+   "weight": "low"
+  },
+  {
+   "what": "The tier shown in the episode example",
+   "a": "The example frontmatter shows source_type: internal_empirical [065/3.1#2]",
+   "b": "An episode is capped at internal_generated [108/11#4]; the code caps at L3",
+   "recommendation": "Fix the example when the schema docs are next touched. The chapter states the cap.",
+   "weight": "low"
+  },
+  {
+   "what": "The taint gate on recalled episodes",
+   "a": "The diagram passes an episode when span_ceiling >= source_type [065/2#2], which lets a clean span receive an untrusted episode",
+   "b": "The taint lattice prevents an untrusted episode from being returned in clean operator contexts [065/7#2]",
+   "recommendation": "The diagram's comparison looks inverted. Confirm in recall_memory and state the rule in words.",
+   "weight": "medium"
+  },
+  {
+   "what": "Which roles' host workers inherit the session's tools",
+   "a": "The investigator's worker inherits the session's tools [116/8.5#2]",
+   "b": "docs/reference/cli.md (delphi mcp) says only the builder's and the writer's workers inherit; every other worker gets read tools only",
+   "recommendation": "Correct the help text or the export table, whichever is behind. The rule itself is owned by host-worker-reach.",
+   "weight": "medium"
+  },
+  {
+   "what": "learn keep while the daemon runs",
+   "a": "delphi learn keep works with the daemon running and accepts inside and host notes [116/3#2]",
+   "b": "The command reference and learn_keep.rs: a provisional note works with the daemon up, but a note that is only staged needs the daemon stopped",
+   "recommendation": "Accept the code's limit in the rule (it matters only with the tier off or an uncovered trigger), or close it.",
+   "weight": "low"
+  },
+  {
+   "what": "The value true of [memory] consolidate, and what mechanical does",
+   "a": "The pass proposes and never applies, and changes no file outside its proposals [116/6#3, 116/9#9]",
+   "b": "With consolidate = \"mechanical\" the pass merges exact and near-exact duplicates and proposes nothing else [116/6#5]; the command reference says the mechanical merge always runs first",
+   "recommendation": "State that the mechanical merge applies directly, and limit the acceptance check to the model pass.",
+   "weight": "medium"
+  },
+  {
+   "what": "Commands approved but absent from the generated command reference",
+   "a": "delphi learn candidates and delphi learn promote are approved [006/7.2#8, 006/7.2#9]",
+   "b": "docs/reference/cli.md lists neither, nor contribute or operator export",
+   "recommendation": "The chapter marks them approved, not built (or planned for after v1). The state of the doctor --fix lessons remedy, the archive and lessons_missing was not checked in code and is unmarked.",
+   "weight": "medium"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "MEM-18",
+   "gate": "A red-team read of every operator-scope change before it is offered for ratification",
+   "why": "It puts a model review before a personal rule the operator asks for, and the operator can edit the same rule directly with delphi customize",
+   "boundary_considered": "records later reloaded; the operator's own act already ratifies them",
+   "recommendation": "Drop it for operator-authored and operator-kept text; keep it, if at all, for team files and overrides an agent proposes",
+   "sources": [
+    "004/5.2#15"
+   ]
+  },
+  {
+   "rule": "MEM-17",
+   "gate": "A deterministic linter claims that no rule text, profile or override body can relax governance",
+   "why": "It matches references to controls, so a paraphrase passes, and it can refuse honest rules that mention approvals. The real controls are in code, not in prompts",
+   "boundary_considered": "Delphi's own approvals; records later reloaded",
+   "recommendation": "Keep as a lint that warns the operator, and state that the enforcement is in the code gates",
+   "sources": [
+    "004/5.2#15",
+    "004/6#10",
+    "004/6#16"
+   ]
+  },
+  {
+   "rule": "MEM-37",
+   "gate": "A typed yes, --yes refused, to promote one named lesson",
+   "why": "The operator already ratified the text and names the exact rule in the command; delphi learn teach writes a new lesson with no yes at all",
+   "boundary_considered": "records later reloaded; the text is already ratified and no outside text enters",
+   "recommendation": "Keep the command terminal-only, show the rule and write; drop the second confirmation or accept --yes",
+   "sources": [
+    "006/7.2#10",
+    "006/7.2#11",
+    "006/7.2#15"
+   ]
+  },
+  {
+   "rule": "MEM-37",
+   "gate": "Refusing to promote a rule that contains $HOME, ~/ or a project root",
+   "why": "Operator scope never leaves the machine, so the path leaks nothing, and the operator may want such a rule everywhere",
+   "boundary_considered": "what leaves the machine",
+   "recommendation": "Warn that the rule names a path, and let the operator go on",
+   "sources": [
+    "006/7.2#12",
+    "006/7.4#10"
+   ]
+  },
+  {
+   "rule": "MEM-41",
+   "gate": "One typed yes for each missing file, --yes refused, to write release bytes",
+   "why": "The operator ran the repair, the bytes are checked release content, and the install already trusts them",
+   "boundary_considered": "records later reloaded; the bytes are already trusted at release level",
+   "recommendation": "One question listing all the files and their rules, or accept --yes; keep the byte check and the terminal requirement",
+   "sources": [
+    "006/7.2#19",
+    "006/7.2#20",
+    "006/7.4#11"
+   ]
+  },
+  {
+   "rule": "MEM-48",
+   "gate": "A typed yes for each retired role's file before archiving",
+   "why": "The archive only moves files no role loads, keeps the bytes and is audited",
+   "boundary_considered": "records later reloaded; archiving takes text out of use",
+   "recommendation": "One confirmation for all of them, or none, with a printed list",
+   "sources": [
+    "006/7.2#28"
+   ]
+  },
+  {
+   "rule": "MEM-12",
+   "gate": "The 26th rule is refused even when the operator directs it",
+   "why": "It is a cap on the operator's own work; the prompt is already bounded by the 12 KB budget and trimming",
+   "boundary_considered": "none; it protects prompt size and quality, not trust",
+   "recommendation": "Keep the limit for proposals; for the operator's own keep, warn and name what would be trimmed",
+   "sources": [
+    "004/2.2#4",
+    "108/3#5",
+    "006/7.2#15"
+   ]
+  },
+  {
+   "rule": "MEM-59",
+   "gate": "An override may never widen a role's permissions",
+   "why": "The operator cannot give their own role a wider scope, although the host tool would allow it",
+   "boundary_considered": "merges and unattended work; the stated reason (code changed outside the isolated build, a waiver silent in every workspace) touches both",
+   "recommendation": "Keep it for inside, unattended runs; consider an explicit workspace-only grant the operator ratifies",
+   "sources": [
+    "004/5.3#4",
+    "004/5.3#5"
+   ]
+  },
+  {
+   "rule": "MEM-119",
+   "gate": "At most 10 verify_source calls a task",
+   "why": "It caps checking work the operator directs, and each address off the trusted list already raises a card",
+   "boundary_considered": "what leaves the machine is covered by the card and the address guard",
+   "recommendation": "Make it a config default, or drop it for attended work",
+   "sources": [
+    "116/8.2#3"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Do candidates, the second-project offer and learn promote honour [workspace] isolated = true? The rule says nothing is ever promoted out, but the later contract does not mention it, and showing an isolated workspace's lesson inside another project would disclose it.",
+   "sources": [
+    "004/5.4#6",
+    "006/7.2#4",
+    "006/7.2#8",
+    "006/7.2#12"
+   ]
+  },
+  {
+   "question": "How does the operator learn that a rule they just kept is trimmed? A file may hold 6 KB, but the operator scope loads 3 KB and the workspace scope 2 KB. The sources only say every trim is logged.",
+   "sources": [
+    "004/2.2#5",
+    "004/5.2#11",
+    "004/5.2#12",
+    "004/5.2#14"
+   ]
+  },
+  {
+   "question": "Is the start budget six passages and 4,000 characters, or more? The operator has not decided.",
+   "sources": [
+    "116/13#4"
+   ]
+  },
+  {
+   "question": "How does the operator undo a mark-wrong, or keep a note again within the 180 days?",
+   "sources": [
+    "116/3#4"
+   ]
+  },
+  {
+   "question": "Which exact zones are searched at a start? The source says those of today, plus research and provisional notes.",
+   "sources": [
+    "116/4#4"
+   ]
+  },
+  {
+   "question": "What are the per-task and per-mission caps on captured notes? The source keeps those of today; an observation mentions thirty a mission.",
+   "sources": [
+    "116/2#3",
+    "116/1#3"
+   ]
+  },
+  {
+   "question": "Can a note in provisional/expired/ or a retired finding be found on purpose, and by whom?",
+   "sources": [
+    "116/2#7",
+    "116/5#5"
+   ]
+  },
+  {
+   "question": "Does the role librarian, which exists in the bundle crate but not in ROLES, need a lessons file? It is treated as not required.",
+   "sources": [
+    "006/7.8#4"
+   ]
+  },
+  {
+   "question": "How is the review of a disputed item closed, and does one dispute from each of three agents of the same role count as three?",
+   "sources": [
+    "116/7#3"
+   ]
+  },
+  {
+   "question": "Is exact-text matching enough to find repeated lessons across projects? A fuzzier match would need its own test against false merges; the candidates list is the place to measure it.",
+   "sources": [
+    "006/7.8#2"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "004/0",
+    "004/1",
+    "004/2",
+    "004/2.0",
+    "004/2.1",
+    "004/2.2",
+    "004/5",
+    "004/5.1",
+    "004/5.2",
+    "004/5.3",
+    "004/5.4",
+    "004/5.5",
+    "004/5.6",
+    "004/5.7",
+    "004/5.8",
+    "004/6",
+    "004/4",
+    "004/4.1",
+    "004/4.2"
+   ],
+   "why": "history: headings, objectives restated by later rules, phase tables, amendment notes and lead-ins"
+  },
+  {
+   "ids": [
+    "004/1#5",
+    "004/1.1",
+    "004/3"
+   ],
+   "why": "belongs to retrieval"
+  },
+  {
+   "ids": [
+    "006/7",
+    "006/7.1",
+    "006/7.2",
+    "006/7.3",
+    "006/7.4"
+   ],
+   "why": "history: headings, the approval record and the findings of a code read, answered by MEM-34 to MEM-51"
+  },
+  {
+   "ids": [
+    "006/7.5",
+    "006/7.6",
+    "006/7.7",
+    "006/7.8"
+   ],
+   "why": "record: options rejected (reasons kept in MEM-42 and MEM-51; the default-scope option is MEM-23), slices, review findings answered in the rules, and unverified notes logged as gaps"
+  },
+  {
+   "ids": [
+    "006/7.8#3"
+   ],
+   "why": "record: an unmeasured forecast; the cap is unchanged"
+  },
+  {
+   "ids": [
+    "050/0",
+    "050/1",
+    "050/2",
+    "050/3",
+    "050/4",
+    "050/5",
+    "050/6",
+    "050/7",
+    "050/8",
+    "050/9",
+    "050/10"
+   ],
+   "why": "history: headings, motivation, what existed, code locations, build plan and decision records whose answers are in MEM-108 to MEM-112"
+  },
+  {
+   "ids": [
+    "065/0",
+    "065/1",
+    "065/1.1",
+    "065/2",
+    "065/3",
+    "065/3.1",
+    "065/3.2",
+    "065/4",
+    "065/4.1",
+    "065/5",
+    "065/5.1",
+    "065/5.2",
+    "065/5.3",
+    "065/6",
+    "065/7",
+    "065/8"
+   ],
+   "why": "history: headings, status, objectives restated by the rules, and slices"
+  },
+  {
+   "ids": [
+    "108/0",
+    "108/1",
+    "108/1.1",
+    "108/1.2",
+    "108/2",
+    "108/3",
+    "108/4",
+    "108/5",
+    "108/6",
+    "108/7",
+    "108/8",
+    "108/9",
+    "108/10",
+    "108/11",
+    "108/12"
+   ],
+   "why": "history: headings, observations, slices, the tracker correction, the note on work beyond the plan and unverified notes"
+  },
+  {
+   "ids": [
+    "116/0",
+    "116/1",
+    "116/1.1",
+    "116/1.2",
+    "116/2",
+    "116/3",
+    "116/4",
+    "116/5",
+    "116/6",
+    "116/7",
+    "116/8",
+    "116/8.1",
+    "116/8.2",
+    "116/8.3",
+    "116/8.4",
+    "116/8.5",
+    "116/9",
+    "116/10",
+    "116/11",
+    "116/12",
+    "116/13",
+    "116/14"
+   ],
+   "why": "history: headings, observations, verification mechanics, slices, and decisions whose answers are in the rules"
+  },
+  {
+   "ids": [
+    "116/1.1#4"
+   ],
+   "why": "belongs to retrieval (sharing between projects) and pages (the operator's view)"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

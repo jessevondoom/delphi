@@ -1,0 +1,299 @@
+{
+ "contradictions": [
+  {
+   "what": "What evidence approves a spec above 153",
+   "a": "GOVERNANCE.md 1.3, the skeleton and skills/spec-authoring step 7 still accept any cited Council or witnessed Panel, or a waiver quoted in the status line (134/2.1#3, 133/2.3#7, 133/2.2#3)",
+   "b": "Spec 153, approved, requires a cross-family red-team read or a full Council, a Panel only with the operator's words, and says a prose waiver no longer counts (153/1#5, 153/3.4#3). crates/delphi-engine/src/spec_review.rs does not exist and host_guidance.rs (lines 1-130 read) has no SPEC_REVIEW_RULE",
+   "recommendation": "State spec 153's rule as the operator's rule applied by hand now, and change the charter, skeleton and skill text together instead of waiting for the last slice.",
+   "weight": "high"
+  },
+  {
+   "what": "A Council as the way out when the asking family is unknown",
+   "a": "asking-family-unknown suggests a council or panel (153/4#4)",
+   "b": "A Council counts only when its red-team seat differs from asking_family (153/3.3#2); only an unknown author_family is excused",
+   "recommendation": "Say whether an unknown asking_family also does not stop a Council, or drop council from that suggestion.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether a foreign red-team record with a host-declared asker counts",
+   "a": "A record foreign to both families, with both seats answered and accept, counts (153/9#3); host-declared is merely recorded as such (153/6#6)",
+   "b": "No host-declared record counts, so approvals above 153 rest on a waiver (153/14#24, 153/14#26)",
+   "recommendation": "The later amendment wins: add the provenance condition to the counting list and to AC-2.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether a waiver must bind a text hash",
+   "a": "A waiver needs only said and on; covers_to only for a delta (153/3.4#2, 153/3.4#3, 153/9#6)",
+   "b": "Draft 153-A3 always requires covers_to and a clause with a hash (153/13.2#13, 153/13.4#21), against the operator's words that they can waive all of it by saying so (153/1#3)",
+   "recommendation": "Let the writing session fill covers_to from the committed text and keep the operator's words free.",
+   "weight": "medium"
+  },
+  {
+   "what": "Builder and spec files",
+   "a": "The builder never edits a spec, with no exception (134/2.1#5, 134/2.2#2, 134/2.4#2); step 7 of spec-driven-build still says never edit the spec yourself",
+   "b": "GOVERNANCE.md 1.4 and section 2 and agents/builder/AGENT.md section 2 item 6 now allow a daemon-bound commit of the architect's text",
+   "recommendation": "Keep never authors, rewords or approves here, with the bound commit in host-worker-reach.",
+   "weight": "low"
+  },
+  {
+   "what": "When to split a spec",
+   "a": "A spec that needs a second amendment is split into a new spec unless it says why (133/2.3#3)",
+   "b": "Spec 153 itself carries at least amendments A2, A3 and A4 with no stated reason in these sources (153/13#1, 153/14#1)",
+   "recommendation": "Drop the second-amendment guidance or replace it with rewriting the chapter in place.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "APPR-76",
+   "gate": "Draft: the operator's words must contain a fixed clause with 16-character hex digests, in a sentence with no negation word, for a ruling, a Panel or a waiver",
+   "why": "It makes the operator recite a machine string to approve. An agent able to write invented words can also write the printed clause, so it adds friction for the honest operator and does not stop the actor it is aimed at; the source keeps that residual gap.",
+   "boundary_considered": "Spec status and ratification",
+   "recommendation": "Keep the digests as fields the session fills and the verifier compares. Keep said as the operator's free words. Check negation when writing the entry, not with a word list.",
+   "sources": [
+    "153/13.2#14",
+    "153/13.2#18",
+    "153/13.2#19",
+    "153/13.2#35",
+    "153/13.6#5"
+   ]
+  },
+  {
+   "rule": "APPR-58",
+   "gate": "A Panel the operator approved still fails unless why_unavailable names a listed reason",
+   "why": "If the operator prefers a Panel while a foreign family is available, the check refuses the operator's own choice, although the operator may waive all review with no reason. The stricter path is thus applied to the choice that keeps more evidence.",
+   "boundary_considered": "Spec status; other families' tokens",
+   "recommendation": "Record why_unavailable when there is one, and let the operator's words carry the Panel without it.",
+   "sources": [
+    "153/3.4#3",
+    "153/1#8",
+    "153/1#9"
+   ]
+  },
+  {
+   "rule": "APPR-69",
+   "gate": "Adding a model to the family table needs the operator at a terminal",
+   "why": "Every new model family or id stops routine upkeep, and new served ids are unknown, so reads do not count until then. The source accepts this price.",
+   "boundary_considered": "Spec status: a wrong mapping could make a same-family read count",
+   "recommendation": "Keep the verifier's source gated. Consider letting additions to the table merge on the operator's words in chat, gating only changes to existing mappings.",
+   "sources": [
+    "153/3.6#6",
+    "153/14#12"
+   ]
+  },
+  {
+   "rule": "APPR-37",
+   "gate": "author_family is declared by the session whose read is being judged",
+   "why": "A wrong declaration passes, so the comparison cannot stop a mislabelled author. The source says so and leans on asking_family, which is itself host-declared today.",
+   "boundary_considered": "Spec status",
+   "recommendation": "Keep it as hygiene and never describe it as proof.",
+   "sources": [
+    "153/2#3",
+    "153/2#5",
+    "153/7#3",
+    "153/14#23"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "The rule and verifier judge specs by number (above 153). How are the rewritten, unnumbered chapters and later edits to them judged?",
+   "sources": [
+    "153/1#5",
+    "153/3.6#2",
+    "153/1.2#6"
+   ]
+  },
+  {
+   "question": "Until the verifier and review tool exist, what exact hand evidence approves a spec above 153? The hand rule is in 153-A2 (section 12.2 item 6), which is not in this chapter's sources.",
+   "sources": [
+    "153/14#24",
+    "153/14#26",
+    "153/13.2#36"
+   ]
+  },
+  {
+   "question": "Under the approved text, does a waiver without covers_to still hold after the spec is edited?",
+   "sources": [
+    "153/3.4#2",
+    "153/3.4#3",
+    "153/1#5"
+   ]
+  },
+  {
+   "question": "Does a delta read need its own answered strategist scope seat, or only the red-team seat?",
+   "sources": [
+    "153/3.1#7",
+    "153/3.2#3",
+    "153/7#5"
+   ]
+  },
+  {
+   "question": "Review ids are the daemon's t_NNNN. If they restart per session as Council ids do, how is red-team:<id> resolved to one record?",
+   "sources": [
+    "153/3.2#2",
+    "133/7#4"
+   ]
+  },
+  {
+   "question": "The trigger for the deferred structure check was at the latest 2026-12-18. Was the tally written, and who does it now?",
+   "sources": [
+    "133/2.4#2"
+   ]
+  },
+  {
+   "question": "Which events of a Copilot, agy or Claude stream carry a model id?",
+   "sources": [
+    "153/14#23",
+    "153/14#51"
+   ]
+  },
+  {
+   "question": "When the only unavailable part is the asker's identity, and the operator has a foreign family configured, is a waiver really the only path until rulings are approved?",
+   "sources": [
+    "153/14#26",
+    "153/13.7#2"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "133/0",
+    "133/1",
+    "133/1.1",
+    "133/1.2",
+    "133/1.3",
+    "133/2",
+    "133/4",
+    "133/7",
+    "133/8",
+    "133/9",
+    "133/10",
+    "134/0",
+    "134/1",
+    "134/1.1",
+    "134/1.2",
+    "134/1.3",
+    "134/2",
+    "134/2.2",
+    "134/2.3",
+    "134/2.4",
+    "134/2.5",
+    "134/4",
+    "134/7",
+    "134/8",
+    "134/9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "133/3",
+    "133/5",
+    "133/6",
+    "134/3",
+    "134/5",
+    "134/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "134/7#3"
+   ],
+   "why": "belongs to packs-and-hooks"
+  },
+  {
+   "ids": [
+    "153/0",
+    "153/1",
+    "153/1.1",
+    "153/1.2",
+    "153/1.3",
+    "153/8",
+    "153/10",
+    "153/10~Options-considered",
+    "153/11",
+    "153/13.1",
+    "153/13.3",
+    "153/13.5",
+    "153/13.6",
+    "153/13.7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "153/6",
+    "153/7",
+    "153/9",
+    "153/13.4",
+    "153/14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "153/14~Review-of-2026-12-11-f",
+    "153/14~Review-of-2026-12-11-s",
+    "153/14~Review-of-2026-12-11-t",
+    "153/14~Review-of-2026-12-11-s_2",
+    "153/14~Review-of-2026-12-11-f_2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "153/13.2#1"
+   ],
+   "why": "heading, or an observation of the state before the spec was built (added by the orchestrator)"
+  },
+  {
+   "ids": [
+    "133/2.4#2",
+    "133/2.4#3",
+    "133/2.4#4"
+   ],
+   "why": "review: replaced by g5-d07"
+  },
+  {
+   "ids": [
+    "133/2.4#5"
+   ],
+   "why": "review: replaced by g5-d07 and, for the clash of Council ids, g5-c06"
+  },
+  {
+   "ids": [
+    "153/13.2#15",
+    "153/13.4#3",
+    "153/13.4#4",
+    "153/13.4#5"
+   ],
+   "why": "review: replaced by g5-d02"
+  },
+  {
+   "ids": [
+    "153/13.2#16"
+   ],
+   "why": "review: replaced by g5-d04"
+  },
+  {
+   "ids": [
+    "153/13.2#17",
+    "153/13.6#5"
+   ],
+   "why": "review: replaced by g5-d03"
+  },
+  {
+   "ids": [
+    "153/13.2#18",
+    "153/13.2#19"
+   ],
+   "why": "review: replaced by g5-d02, g5-d03, g5-d04"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

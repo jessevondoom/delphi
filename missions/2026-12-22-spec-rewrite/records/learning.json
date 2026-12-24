@@ -1,0 +1,645 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether the app may take a lesson typed from nothing",
+   "a": "LEARN-52: app.lesson_teach is not in the first cut and waits for its own red-team pass (129/5.1#4, 129/10#4, 129/18#11)",
+   "b": "crates/delphi/tests/app_grants.toml lists app.lesson_teach under `review`, citing spec 138b section 2.3 C2: it stores what the operator typed, accepted at once in workspace scope",
+   "recommendation": "If 138b C2 is approved and later, replace LEARN-52 with its rule and point to the app-actions chapter",
+   "weight": "high"
+  },
+  {
+   "what": "Whether rules can be accepted in the app",
+   "a": "LEARN-62: rules and skills are not accepted in the app in v1; they stay at a terminal (129/6#8)",
+   "b": "app_grants.toml lists app.retro_accept and app.retro_reject under `review`, bound by the daemon's hash (138b C2)",
+   "recommendation": "Keep the terminal-only text for skills at most; let the app-actions chapter state how rules are accepted",
+   "weight": "high"
+  },
+  {
+   "what": "The names and scope of the `review` grant's methods",
+   "a": "app.cards_list, app.card_show, app.card_keep, app.card_wrong, app.lesson_unteach (129/10#4)",
+   "b": "app_grants.toml `review` holds app.digest_review, app.retro_accept, app.retro_reject, app.lesson_unteach, app.lesson_teach and the pending and decision methods; none of the four card methods is there. Its lists sit under `private` (app.rules_list), not `read` as 129/10#4 and 129/7#3 say",
+   "recommendation": "Decide whether the lesson-card inbox is still to be built or was replaced by 138b C2, then keep one method list in one chapter",
+   "weight": "high"
+  },
+  {
+   "what": "Status of spec 031",
+   "a": "The status line in the text says draft (031/0#2)",
+   "b": "The file's frontmatter says approved by the operator on 2026-10-26, with OD-1 to OD-6 following the recommendations",
+   "recommendation": "The chapter treats it as approved; the operator should confirm",
+   "weight": "medium"
+  },
+  {
+   "what": "What happens when a new lesson duplicates an existing one",
+   "a": "Near-duplicate detection is one of the accept checks, and a lesson that duplicates another is refused (129/6#4, 129/16#7)",
+   "b": "On overlap the operator may merge or confirm that both stay (129/6#6)",
+   "recommendation": "Say that overlap stops the accept until the operator merges or confirms both, or give two thresholds",
+   "weight": "medium"
+  },
+  {
+   "what": "The name of the proposal tool and where proposals are stored",
+   "a": "suggest_rule, stored as events in the mission log (031/7.1#36, 031/7.1#39, 031/7.1#54)",
+   "b": "GOVERNANCE.md section 7 says proposals go through the daemon's `propose` tool into local/proposals/<mission-id>/",
+   "recommendation": "Amend the charter text to name suggest_rule and the log",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether arming is needed to accept in the app",
+   "a": "Arming, the hourly limit and the presence proof are retired (129/0#2, 129/6#9, 129/6#14, 129/9#12, 129/18#12)",
+   "b": "The older texts still sit in the source and require them (129/6#11, 129/6#12, 129/18#10)",
+   "recommendation": "Retired text removed; the operator-app label, digest line and one-click unteach kept",
+   "weight": "low"
+  },
+  {
+   "what": "How exposure randomization is switched on",
+   "a": "Off by default, on per rule with one flag (031/8#4)",
+   "b": "A single [learning] setting, on or off (031/3.6#2); the code has the boolean exposure_randomization",
+   "recommendation": "State the global setting, or add the per-rule flag; the chapter carries both texts",
+   "weight": "low"
+  },
+  {
+   "what": "What the dismissal hash covers",
+   "a": "A changed source set offers the claim again (083/5#4)",
+   "b": "learn.rs computes source_hash from the trigger, the summary and the tier, not from the set of source events",
+   "recommendation": "Say that changed words or trust offer the claim again, if the code is what is wanted",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "LEARN-39a",
+   "gate": "`delphi customize note` needs a terminal and a typed `yes`",
+   "why": "The operator has just typed the note, and a staged note never loads into a prompt. Any agent can stage a note through the `note` tool without being asked anything",
+   "boundary_considered": "Records later trusted or reloaded: the note is L5 at its source but still needs a separate accept",
+   "recommendation": "Drop the typed yes for `note`",
+   "sources": [
+    "031/7.1#59"
+   ]
+  },
+  {
+   "rule": "LEARN-50",
+   "gate": "`delphi teach` needs a typed `yes` with no way to skip it",
+   "why": "`delphi learn teach` stores the same kind of operator-typed text with no yes (LEARN-51), so in workspace scope the confirmation protects nothing the other command does not already allow",
+   "boundary_considered": "Records later reloaded. Operator scope reaches every workspace, which is a reason to keep the yes there",
+   "recommendation": "Merge the two commands: accepted on creation in workspace scope, typed yes only for --scope operator",
+   "sources": [
+    "129/5.1#3",
+    "129/5.1#5",
+    "129/16#2"
+   ]
+  },
+  {
+   "rule": "LEARN-37",
+   "gate": "Terminal and typed `yes` on `delphi retro accept`, described as stopping a script or an agent's shell",
+   "why": "The source itself notes that a host agent or a seat's native shell can drive a terminal and type yes, so it cannot stop what the older sentence claims",
+   "boundary_considered": "Delphi's own approvals and records later loaded: it does hold for agents that have only Delphi's tools, so the gate has a use",
+   "recommendation": "Keep it, described only as LEARN-39b does",
+   "sources": [
+    "031/7.1#43",
+    "031/7.1#61"
+   ]
+  },
+  {
+   "rule": "LEARN-37",
+   "gate": "`delphi retro reject` needs a terminal and a typed `yes`",
+   "why": "Rejecting loads nothing and raises no trust, and the event stays in the log",
+   "boundary_considered": "Delphi's own approvals: an agent could hide a proposal from the operator, but it would need the operator's reach to do so",
+   "recommendation": "Consider dropping the typed yes for reject",
+   "sources": [
+    "031/7.1#43"
+   ]
+  },
+  {
+   "rule": "LEARN-62",
+   "gate": "Skills and rules cannot be accepted in the app",
+   "why": "The operator directs it, and the app already accepts always-loaded lessons under the same grant",
+   "boundary_considered": "Records later loaded, and the spread of the app key's reach; the source gives no reason",
+   "recommendation": "Remove for rules, which 138b C2 appears to have done; keep for skills only with a stated reason",
+   "sources": [
+    "129/6#8"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Which parts of spec 129 are built now? The source says nothing is, but the code has the G: grammar, cards in `learn list`, and lesson teach and unteach methods. The chapter marks as unbuilt only what the source lists as not built and the code I read did not contradict.",
+   "sources": [
+    "129/0#2",
+    "129/11#2",
+    "129/11#3",
+    "129/11#4",
+    "129/11#5",
+    "129/11#6"
+   ]
+  },
+  {
+   "question": "Which training slices after the first two (probe runs, grader calibration, `train propose`, the CI check, delivery in `delphi update`) exist? The as-built record stops before them.",
+   "sources": [
+    "031/7#12",
+    "031/7#13",
+    "031/7#14",
+    "031/7.1#18"
+   ]
+  },
+  {
+   "question": "What are the numeric limits on unproven connections per peer and for the whole socket?",
+   "sources": [
+    "129/10#2"
+   ]
+  },
+  {
+   "question": "Can a page rebuild be cancelled when its key is revoked, or does it run to its end?",
+   "sources": [
+    "129/10#3",
+    "129/13#7"
+   ]
+  },
+  {
+   "question": "How does the drafter mark a goal as a guess, given that the grammar has only `G: <goal>` and `none given`?",
+   "sources": [
+    "129/4#8",
+    "129/4#14"
+   ]
+  },
+  {
+   "question": "What agreement floor must a model-graded rubric reach, and where is it registered?",
+   "sources": [
+    "031/4.5#3"
+   ]
+  },
+  {
+   "question": "How is a rule marked `always`, or tagged `security`, so that it is never withheld? The proposal checks look for the word `security`, while exposure speaks of a tag.",
+   "sources": [
+    "031/3.4#4",
+    "031/7.1#45"
+   ]
+  },
+  {
+   "question": "What does `delphi learn drop` do to a note while the daemon runs, beyond refusing? No daemon method for dropping a staged note is given.",
+   "sources": [
+    "031/7.1#26"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "031/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "031/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "031/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/3.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/3.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/3.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/3.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/3.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/3.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/4.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/4.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/4.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/4.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/4.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/4.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/4.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/4.8#1",
+    "031/4.8#2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "031/7.1#33"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/7.1#40"
+   ],
+   "why": "superseded by 031/7.1#50"
+  },
+  {
+   "ids": [
+    "031/7.1#48"
+   ],
+   "why": "superseded by 031/7.1#50"
+  },
+  {
+   "ids": [
+    "031/7.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "031/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "083/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "083/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "083/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "083/2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "083/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "083/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "083/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "083/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "083/7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "083/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "083/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "083/10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "129/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "129/1.1#8"
+   ],
+   "why": "belongs to screens"
+  },
+  {
+   "ids": [
+    "129/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "129/1.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "129/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "129/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/5.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/5.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/5.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/6#11"
+   ],
+   "why": "superseded by 129/6#9"
+  },
+  {
+   "ids": [
+    "129/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "129/12#7"
+   ],
+   "why": "superseded by 129/6#14"
+  },
+  {
+   "ids": [
+    "129/12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "129/13"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/15"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "129/16"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/17"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "129/18"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "031/10#7",
+    "031/3.4#4",
+    "031/6#6",
+    "031/8#4",
+    "031/9#4"
+   ],
+   "why": "review: replaced by g8-d22"
+  },
+  {
+   "ids": [
+    "129/18#11"
+   ],
+   "why": "review: replaced by g8-c08"
+  },
+  {
+   "ids": [
+    "129/18#12",
+    "129/6#14",
+    "129/9#12"
+   ],
+   "why": "review: replaced by g8-f11"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

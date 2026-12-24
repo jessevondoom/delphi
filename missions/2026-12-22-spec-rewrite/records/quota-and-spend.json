@@ -1,0 +1,309 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether a stale source gives null figures or usable ones",
+   "a": "A stale source's numbers are null, never a figure (149/10.2#3, 149/10.9#5).",
+   "b": "A stale checkpoint still gives host_total, lower_bound and breached: true (149/10.5#4, 149/10.9#23), and the policy estimate uses rows and checkpoint 'whether or not the checkpoint is live' (149/10.5#18, 149/10.9#25). An idle session with no call for 15 minutes would also lose all its figures although nothing changed.",
+   "recommendation": "Say that stale figures are shown with their age and marked stale; only missing and unreadable sources give null. Keep 'false needs a live checkpoint'.",
+   "weight": "high"
+  },
+  {
+   "what": "What one row with a bad created_at does",
+   "a": "A value that does not parse, or lies in the future, makes the whole answer invalid_time with null figures (149/10.2#3, 149/10.9#13).",
+   "b": "A row that does not parse is counted in invalid_time_rows, the other figures stay, and breached is null with reason invalid_time_rows (149/10.2#4, 149/10.5#6, 149/10.9#23).",
+   "recommendation": "Keep the per-row count for bad rows. Use the invalid_time error only when no valid row time remains.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether an incomplete row sum has a value",
+   "a": "rows_total is null if a needed value is NULL, and a NULL makes the unit null (149/10.2#2, 149/10.2#4).",
+   "b": "The policy estimate must include 'an incomplete row sum of 70' (149/10.9#25).",
+   "recommendation": "Add a separate field for the sum of the non-NULL rows, used only by the policy estimate and rows_reach_limit.",
+   "weight": "medium"
+  },
+  {
+   "what": "The shape of incomplete_rows",
+   "a": "Unit has one incomplete_rows field per unit (149/10.2#2).",
+   "b": "The counts are incomplete_rows.units and incomplete_rows.aic, and they are per group (149/10.2#4, 149/10.9#3, 149/10.9#15).",
+   "recommendation": "Use one count inside each Unit and one inside each group; drop the dotted names.",
+   "weight": "low"
+  },
+  {
+   "what": "The doctor line against the one-session rule",
+   "a": "delphi doctor shows the newest event age for each host (149/10.7#4). Doctor has no bound session.",
+   "b": "Only rows of the one bound session are selected, in the WHERE (149/10.6#5, 149/10.2#11).",
+   "recommendation": "Allow doctor the store file's modification time, or drop the newest-event age from the line.",
+   "weight": "medium"
+  },
+  {
+   "what": "A meter is never a gate, but can take a pair out",
+   "a": "A meter can only lower a seat's preference; it is never a gate (149/5#6), and avoid still proposes a spent seat when no other is left (149/5#4).",
+   "b": "A meter that says reached rests the pair until resets_at, like an exhaustion report (149/5#5, 149/7#11).",
+   "recommendation": "State that a fresh reached reading is a fact about availability, and say which rule wins when it is the only seat.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether overage affects routing",
+   "a": "extra_usage is shown, never acted on (149/9#3).",
+   "b": "Billable overage stops a reached meter from resting the pair (149/5#5, 149/7#11).",
+   "recommendation": "Say that overage is never bought or switched on, but is read when deciding whether a pair is out.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether headroom is shown in council_frame with routing off",
+   "a": "council_frame and capabilities show headroom beside each seat, with no condition (149/4#12).",
+   "b": "advise is what shows headroom in council_frame, delphi quota and the doctor, and with the setting off nothing changes (149/5#3, 149/1#6).",
+   "recommendation": "Show it always; the setting changes order only.",
+   "weight": "low"
+  },
+  {
+   "what": "A policy test case that cannot occur",
+   "a": "A policy estimate of 89 with rows_reach_limit: true at limit 100 stops and asks (149/10.9#25).",
+   "b": "rows_reach_limit is true only when one of the two totals reaches the limit, and the policy estimate is the maximum of those totals, so it would be at least 100 (149/10.5#7, 149/10.5#18).",
+   "recommendation": "Drop the case.",
+   "weight": "low"
+  },
+  {
+   "what": "What a Claude host gets",
+   "a": "A host with no reader returns freshness: missing and host: unknown (149/10.3#13).",
+   "b": "In v1 a Claude host gets unsupported_host with null figures (149/10.3#12, 149/10.10#10), while the shape names claude as a host value (149/10.2#2).",
+   "recommendation": "Use unsupported_host for every host without a reader, with host set when it is known.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "QUOTA-92",
+   "gate": "At most 2 new dispatches while the balance is unknown, with atomically reserved slots",
+   "why": "It holds back work the operator directs, although the operator has already chosen to continue below 90 percent. The source says the bound is the builder's wording of red-team bounds, not the operator's. The orchestrator works in the host, which can start a worker without taking a slot, and the tool gates nothing, so the cap cannot stop what it counts.",
+   "boundary_considered": "Unattended work: it could matter in a headless run. In an attended session no kept boundary is involved.",
+   "recommendation": "Drop the cap for attended sessions and keep the 90 percent line and the recheck. If a cap is wanted for headless runs, state it in the chapter on unattended work.",
+   "sources": [
+    "149/10.5#19",
+    "149/10.10#21",
+    "149/10.9#25"
+   ]
+  },
+  {
+   "rule": "QUOTA-73",
+   "gate": "The private-read mark refuses the operator's own delphi spend --session command",
+   "why": "The operator names one session of their own at a terminal and asks for token counts and model names. The answer holds no text and stays on the machine. The operator could read the same store with sqlite3.",
+   "boundary_considered": "Private text leaving the machine or reaching a model: not involved in a terminal command that prints counts.",
+   "recommendation": "Keep the refusal for the MCP tool, whose answer reaches a model. Drop it for the operator-run command.",
+   "sources": [
+    "149/10.4#5",
+    "149/10.4#6",
+    "149/10.6#6"
+   ]
+  },
+  {
+   "rule": "QUOTA-71",
+   "gate": "Session binding by process identity, lock file and store check before session_spend answers",
+   "why": "The text says itself that a same-user process in the host tree can forge it. The host's own shell can read the same store directly without asking. What is protected is counts and model names of the operator's own sessions. The binding also serves correctness, by picking the right session, and that part is worth keeping.",
+   "boundary_considered": "Private data (metadata only, and marked sessions are checked separately); input that is not the operator's (the id cannot come from the model).",
+   "recommendation": "Keep the lock lookup as the way to find the right session. Consider letting the host name its own session id, labelled as declared, when the lookup fails, instead of refusing.",
+   "sources": [
+    "149/10.4#2",
+    "149/10.4#3",
+    "149/10.4.1#5",
+    "149/10.4.1#10"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Is a limit for one session, or for a period or the whole workspace? The spend figure covers one host session, but the limit persists in [spend] for later sessions, so each new session starts again at zero against the same limit.",
+   "sources": [
+    "149/10.1#2",
+    "149/10.5#2",
+    "149/10.5#22"
+   ]
+  },
+  {
+   "question": "What code holds the workspace's spend state and the dispatch slots, and how does a host-run orchestrator reach it, when session_spend is read-only and takes no argument?",
+   "sources": [
+    "149/10.5#19",
+    "149/10.5#15",
+    "149/10.9#11"
+   ]
+  },
+  {
+   "question": "How is a worker's declared cost expressed in units or AI credits, when worker budgets are set in tokens or not at all?",
+   "sources": [
+    "149/10.5#18"
+   ]
+  },
+  {
+   "question": "What is the authorised config path for [spend]: is the table ratified, and may the orchestrator write it directly at the operator's words?",
+   "sources": [
+    "149/10.5#15",
+    "149/10.5#22"
+   ]
+  },
+  {
+   "question": "What did the live Copilot probe find (ancestor, lock behaviour on resume and exit, shared locks)? The choice between lock only and hook fallback rests on it.",
+   "sources": [
+    "149/10.4.1#6",
+    "149/10.8#5",
+    "149/10.11#12",
+    "149/10.11#17",
+    "149/10.11#21"
+   ]
+  },
+  {
+   "question": "Does a reached meter rest the pair under advise as well as avoid, and does a stale reached reading still count until its resets_at?",
+   "sources": [
+    "149/5#2",
+    "149/5#5",
+    "149/4#10"
+   ]
+  },
+  {
+   "question": "A Claude meter taken from the last run is stale after 10 minutes, so routing would rarely use it. Is that intended, or should its age limit differ?",
+   "sources": [
+    "149/4#8",
+    "149/4#10"
+   ]
+  },
+  {
+   "question": "by_worker and by_model entries have no initiator field, yet agent, sub-agent and compaction rows are to be shown under their initiator. Which field carries it, and what do their units show?",
+   "sources": [
+    "149/10.2#2",
+    "149/10.2#4",
+    "149/10.9#2"
+   ]
+  },
+  {
+   "question": "Where does unavailable_for_host appear in a limit's fields? It is not in the list of breached_unknown_reason values.",
+   "sources": [
+    "149/10.5#6",
+    "149/10.5#10"
+   ]
+  },
+  {
+   "question": "The agents pane that shows live tokens, the cap meter, and the quiet and loop signals is in the frozen console. Which of these must the app show before ui/ is deleted?",
+   "sources": [
+    "033/3#2",
+    "033/3#3",
+    "033/3#5"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "033/0",
+    "033/1",
+    "033/2",
+    "033/3",
+    "033/4",
+    "033/5",
+    "033/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "149/0",
+    "149/1",
+    "149/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "149/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "149/3",
+    "149/4",
+    "149/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "149/6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "149/7",
+    "149/8",
+    "149/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "149/10",
+    "149/10.1",
+    "149/10.1.1",
+    "149/10.2",
+    "149/10.3",
+    "149/10.4",
+    "149/10.4.1",
+    "149/10.5",
+    "149/10.6",
+    "149/10.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "149/10.8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "149/10.9#4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "149/10.9",
+    "149/10.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "149/10.10#20"
+   ],
+   "why": "superseded by 149/10.12#43"
+  },
+  {
+   "ids": [
+    "149/10.11#20"
+   ],
+   "why": "superseded by 149/10.12#45"
+  },
+  {
+   "ids": [
+    "149/10.11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "149/10.12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "149/10.5#19"
+   ],
+   "why": "review: replaced by g4-d11"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

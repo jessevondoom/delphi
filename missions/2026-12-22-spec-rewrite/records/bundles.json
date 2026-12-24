@@ -1,0 +1,433 @@
+{
+ "contradictions": [
+  {
+   "what": "Effective tier for directory and archive bundles",
+   "a": "Behavior is stamped L5 on add and knowledge can be raised to L5, for any bundle (024/3.4#2, 024/3.7#3)",
+   "b": "A directory or archive bundle is treated as internal_generated in min(section tier, source ceiling), which taken literally caps both below L5 (024/3.5#2)",
+   "recommendation": "Say that the ceiling comparison applies to knowledge at its default tier only, or that a bundle with no stamped ceiling has none; the operator's add and raise are the approval of the bytes.",
+   "weight": "high"
+  },
+  {
+   "what": "report.json is not accounted for in the file manifest",
+   "a": "licence_acknowledged is written to .delphi-bundle/report.json (023/2.1#6)",
+   "b": "Every file except files.json, sig.json and eval.json must be listed in files.json, and an unlisted file or changed entry fails step 5 (023/3.4#3, 023/10#8)",
+   "recommendation": "Add report.json to the exclusions, or write the acknowledgement before files.json is built and signed.",
+   "weight": "medium"
+  },
+  {
+   "what": "Oversize vector cache",
+   "a": "A cache over the limit is ignored with a note and the install embeds locally (023/8#7)",
+   "b": "Step 12 fails when a cache is not under the caps (023/10#16); the acceptance check says 'fail or warn' (023/12#11)",
+   "recommendation": "Fail for the publisher at package, ignore with a note at add.",
+   "weight": "medium"
+  },
+  {
+   "what": "Total size of vectors/",
+   "a": "vectors/ is at most 256 MiB (023/8#7)",
+   "b": "The archive reader allows 64 files, 256 MiB each, 1 GiB in all (024/10.4#8), and the code comment reads the cap as per cache",
+   "recommendation": "Make 256 MiB per cache and 1 GiB for the section the one rule.",
+   "weight": "low"
+  },
+  {
+   "what": "Archive limits and sources/",
+   "a": "The import caps listed are 2,000 files, 1 MiB each and 64 MiB outside vectors/ (024/10.4#8)",
+   "b": "sources/ allows 20,000 files and 1 GiB outside those limits (023/2.1#8); crates/delphi-bundle/src/archive.rs has separate sources limits",
+   "recommendation": "State the sources limits in the archive rule, as the code does.",
+   "weight": "low"
+  },
+  {
+   "what": "Order of the schema check",
+   "a": "Steps run in order and the manifest is step 4 (023/10#2, 023/10#7)",
+   "b": "schema = 2 is refused with no other check run (023/12#12); the code checks it before step 1",
+   "recommendation": "State the unknown schema check as step 0.",
+   "weight": "low"
+  },
+  {
+   "what": "Who writes the lock",
+   "a": "local/bundles.lock is written only by the daemon (024/4.1#3, 024/6#13)",
+   "b": "add, list and remove run in the CLI process, which writes the lock under an advisory lock (024/10.1#2, 024/10.1#4)",
+   "recommendation": "Say 'written only by Delphi's own commands, never by an agent'. The chapter leaves the writer out of BUND-115.",
+   "weight": "low"
+  },
+  {
+   "what": "Same-name skills or agents in two bundles",
+   "a": "The higher order wins and the summary says which (024/5.2#6, 024/8#6)",
+   "b": "The same skill or agent name in two bundles fails add unless supersession is declared (024/7.1#2)",
+   "recommendation": "Decide whether order applies only to a declared supersession; BUND-135 is worded that way so both can hold, but the source does not say it.",
+   "weight": "high"
+  },
+  {
+   "what": "When the red-team role gets the slice",
+   "a": "Red-team gets it when it reviews a spec (026/3.1#2)",
+   "b": "Red-team lists org-context in its manifest and gets it on any tool-using span that is not a Council seat (026/11.1#3)",
+   "recommendation": "Keep the built rule, as BUND-155 states.",
+   "weight": "low"
+  },
+  {
+   "what": "Rejected key names in the lock and manifest",
+   "a": "MCP connector mapping is listed as an /org action (026/7.1#2)",
+   "b": "map_connector is refused by name (026/11.2#3)",
+   "recommendation": "Mapping stays a shell command (see Making bundles, and outside plugins and skills); drop it from /org since the console is frozen.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "BUND-38",
+   "gate": "A terminal-only confirmation on `bundle package` for a public bundle",
+   "why": "Packaging writes a local file; nothing leaves the machine. An operator who tells their host agent to package a public bundle is stopped, and must open a terminal, to acknowledge a licence warning that the same text calls information, not a gate.",
+   "boundary_considered": "What leaves the machine: applies to publish, store upload and mirror, not to package.",
+   "recommendation": "Print the warning at package and ask only at publish, upload or mirror.",
+   "sources": [
+    "023/2.1#6",
+    "023/2.1#4"
+   ]
+  },
+  {
+   "rule": "BUND-153",
+   "gate": "An Amber card on Green reads that match a bundle's require_card pattern",
+   "why": "It raises a card on reads the operator directs, which the host tool would allow. It cannot stop what it claims to: it matches the path only as the agent wrote it, search returns the same content without a path, and run_command is not covered.",
+   "boundary_considered": "Input that is not the operator's: the pattern is the publisher's, and it guards the operator's own files. Unattended work is the one case where a card has value.",
+   "recommendation": "Turn it into a note on the read in attended work, or drop it; keep it for headless runs if wanted.",
+   "sources": [
+    "024/10.5#3",
+    "023/6.5#2"
+   ]
+  },
+  {
+   "rule": "BUND-152",
+   "gate": "deny_commands refuses a run_command by a regular expression over the command line",
+   "why": "It blocks a command the operator directs with no way through except removing the bundle, and a script, a wrapper or a differently spelled command passes it. It advises an honest agent; it does not enforce.",
+   "boundary_considered": "Unattended work and what leaves the machine: a pattern over text does not hold either.",
+   "recommendation": "Describe it as guidance with a refusal the operator can override, or limit the refusal to unattended work.",
+   "sources": [
+    "024/10.3#5",
+    "023/6.5#2"
+   ]
+  },
+  {
+   "rule": "BUND-76",
+   "gate": "The no-relaxation check is an error in agents, guidance, goals, perspectives and rules",
+   "why": "A keyword and pattern linter over single lines cannot stop a rephrased or multi-line instruction, so it does not prove that behavior text relaxes nothing. A perspective that merely mentions 'tools' or 'approvals' is refused.",
+   "boundary_considered": "Input that is not the operator's, and records later loaded: real here, since behavior loads at L5 from a publisher. The holding controls are the host role's scope and the schema.",
+   "recommendation": "Keep it, describe it as a lint for honest mistakes, and drop the word ban on perspectives to a warning.",
+   "sources": [
+    "023/14.1#4",
+    "023/6.2#2",
+    "023/5B#6"
+   ]
+  },
+  {
+   "rule": "BUND-97",
+   "gate": "Terminal check and typed name to raise a bundle to user_ratified",
+   "why": "The source itself says it is a confirmation, not a defence, against a process with the operator's reach. The operator cannot raise a bundle by saying so to their host agent.",
+   "boundary_considered": "Promotion of trust: this is a kept boundary, so logged only because the check cannot stop such a process.",
+   "recommendation": "Keep the operator's act; consider accepting the operator's own words in a host turn, recorded verbatim, as other approvals do.",
+   "sources": [
+    "024/3.7#5"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "How does a bundle act when agents run in a host session (the normal case under the host-first rule)? The sources describe the daemon's prompt, dispatch and policy paths only: do guidance, rules, skills, bundle agents and the org-context slice reach a host role pack, and do deny_commands, red_paths, connector_denied and require_card apply at all there?",
+   "sources": [
+    "024/10.2#3",
+    "024/10.3#5",
+    "024/10.5#3",
+    "026/11.1#3"
+   ]
+  },
+  {
+   "question": "What replaces /org when the frozen console is deleted? Raising a tier, trusting a source and the bundle view have a shell form, but no app surface is named.",
+   "sources": [
+    "026/7.1#2",
+    "026/11.2#6",
+    "024/10.7#9"
+   ]
+  },
+  {
+   "question": "How does a role read a bundle skill that did not fit the inline limit, or a skill's references/ and templates/? They are listed by name, but skills/ is never readable as files.",
+   "sources": [
+    "024/10.2#8",
+    "024/4.1#2"
+   ]
+  },
+  {
+   "question": "What happens when goals alone exceed 1.5 KiB per bundle or 4 KiB in all? Goals are never trimmed, yet eight goals of up to 600 characters can exceed both limits.",
+   "sources": [
+    "026/3.2#9",
+    "026/11.1#5",
+    "023/6.1#2"
+   ]
+  },
+  {
+   "question": "By what path does an agent read an imported source.md by range? The bundle path guard opens knowledge/ only, and sources go to the library.",
+   "sources": [
+    "023/2.1#8",
+    "024/4.1#2",
+    "024/4.1a#3"
+   ]
+  },
+  {
+   "question": "Is the ranking penalty for an unmatched bundle built? It was deferred to the org-context slice, whose record does not mention it. The chapter states it as not built.",
+   "sources": [
+    "024/10.1#6",
+    "023/3.3#2",
+    "026/11.1#7"
+   ]
+  },
+  {
+   "question": "May a team's own files collide with a bundle's ids? The rule refuses it but no check exists, and shadowing a bundle skill by a team skill of the same name is expected behavior.",
+   "sources": [
+    "024/7.1#2",
+    "024/10.1#8",
+    "024/5.2#4"
+   ]
+  },
+  {
+   "question": "Which file staleness counts in ranking: only the bundle's review_by, or a file's own too? The rule names both, the built factor only the bundle's.",
+   "sources": [
+    "024/4.6#2",
+    "024/10.1#6"
+   ]
+  },
+  {
+   "question": "Is `delphi xenia sync --auto-update-bundles` a flag or a stored per-store setting, and is it built? The text calls it both; it was waiting on the store slice.",
+   "sources": [
+    "024/4.3#2",
+    "024/10.5#5"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "023/0",
+    "024/0",
+    "026/0",
+    "023/15",
+    "026/12",
+    "024/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "023/1",
+    "023/1.1",
+    "023/1.2",
+    "023/1.3",
+    "023/1.4",
+    "024/1",
+    "024/1.1",
+    "024/1.2",
+    "024/1.3",
+    "026/1",
+    "026/1.1",
+    "026/1.2"
+   ],
+   "why": "record: headings, tables of contents, cross-references and rejected alternatives whose reasons are kept in BUND-6, BUND-10 and BUND-154"
+  },
+  {
+   "ids": [
+    "023/1.1#5",
+    "024/1.1#2"
+   ],
+   "why": "belongs to xenia"
+  },
+  {
+   "ids": [
+    "026/1.1#4"
+   ],
+   "why": "belongs to authoring-and-exchange"
+  },
+  {
+   "ids": [
+    "026/1.3#6"
+   ],
+   "why": "record: carried by BUND-137 and BUND-140"
+  },
+  {
+   "ids": [
+    "026/1.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "026/2"
+   ],
+   "why": "record: a restatement of BUND-89, BUND-146, BUND-150 and BUND-154"
+  },
+  {
+   "ids": [
+    "023/2",
+    "023/2.1",
+    "023/3",
+    "023/3.1",
+    "023/3.2",
+    "023/3.3",
+    "023/3.4",
+    "023/4",
+    "023/4.1",
+    "023/4.2",
+    "023/4.3",
+    "023/4.4",
+    "023/4.5",
+    "023/5A",
+    "023/5B",
+    "023/6",
+    "023/6.1",
+    "023/6.2",
+    "023/6.3",
+    "023/6.4",
+    "023/6.5",
+    "023/7",
+    "023/8",
+    "023/9",
+    "023/10",
+    "023/12"
+   ],
+   "why": "record: section headings"
+  },
+  {
+   "ids": [
+    "023/11"
+   ],
+   "why": "record: a worked example of the format, kept in the golden bundle dev/bundles/acme-platform"
+  },
+  {
+   "ids": [
+    "023/13",
+    "023/14",
+    "023/14.1"
+   ],
+   "why": "history: verification plan, build plan and build notes"
+  },
+  {
+   "ids": [
+    "024/2",
+    "024/2.1",
+    "024/2.2",
+    "024/2.3",
+    "024/2.4",
+    "024/3",
+    "024/3.1",
+    "024/3.2",
+    "024/3.3",
+    "024/3.4",
+    "024/3.5",
+    "024/3.6",
+    "024/3.7",
+    "024/3.8",
+    "024/4",
+    "024/4.1",
+    "024/4.1a",
+    "024/4.2",
+    "024/4.3",
+    "024/4.4",
+    "024/4.5",
+    "024/4.6",
+    "024/5",
+    "024/5.1",
+    "024/5.2",
+    "024/5.3",
+    "024/5.4",
+    "024/6",
+    "024/7",
+    "024/7.1",
+    "024/7.2",
+    "024/7.3",
+    "024/8"
+   ],
+   "why": "record: section headings"
+  },
+  {
+   "ids": [
+    "024/9",
+    "024/10"
+   ],
+   "why": "history: verification and build plan"
+  },
+  {
+   "ids": [
+    "024/10.1#7"
+   ],
+   "why": "superseded by 024/10.4#3"
+  },
+  {
+   "ids": [
+    "024/10.1#9"
+   ],
+   "why": "superseded by 024/10.4#11 and 026/11.2#7"
+  },
+  {
+   "ids": [
+    "024/10.2#9"
+   ],
+   "why": "superseded by 024/10.3#4, 024/10.3#6 and 026/11.2#3"
+  },
+  {
+   "ids": [
+    "024/10.3#7"
+   ],
+   "why": "superseded by 024/10.5#3 and 024/10.5#4"
+  },
+  {
+   "ids": [
+    "024/10.7#3"
+   ],
+   "why": "record: code locations"
+  },
+  {
+   "ids": [
+    "024/10.1",
+    "024/10.2",
+    "024/10.3",
+    "024/10.4",
+    "024/10.5",
+    "024/10.6",
+    "024/10.7"
+   ],
+   "why": "history: slice headings and build notes"
+  },
+  {
+   "ids": [
+    "026/7.2#2"
+   ],
+   "why": "superseded by 026/11.3#4"
+  },
+  {
+   "ids": [
+    "026/3",
+    "026/3.1",
+    "026/3.2",
+    "026/3.3",
+    "026/4",
+    "026/5",
+    "026/6",
+    "026/7",
+    "026/7.1",
+    "026/7.2",
+    "026/7.3",
+    "026/8",
+    "026/9"
+   ],
+   "why": "record: section headings and the introduction of the alignment check"
+  },
+  {
+   "ids": [
+    "026/10",
+    "026/11",
+    "026/11.1",
+    "026/11.2",
+    "026/11.3"
+   ],
+   "why": "history: verification plan, build plan and slice notes"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

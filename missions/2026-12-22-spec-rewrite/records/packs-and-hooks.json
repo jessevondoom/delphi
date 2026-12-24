@@ -1,0 +1,478 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether a host hook may block or deny",
+   "a": "No hook approves or denies anything, or blocks a prompt, a tool or a stop (105/1.1#2, 105/1.1#3, 105/8#6)",
+   "b": "The code answers subagent-stop with Claude Code's block for an unfinished builder, and pre-tool with web_fetch_block for a WebFetch to a rejected host (crates/delphi/src/hook_cmd.rs, citing spec 135 §16.4 and spec 098 §20.11 F2)",
+   "recommendation": "Limit the rule to the hooks of this chapter, as PACK-94 does, and name the two exceptions with pointers to their chapters.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether [mcp] enabled = false and session_hooks = false silence every hook",
+   "a": "Both silence every hook, and nothing but the config is read (105/2#3, 105/13#6)",
+   "b": "The code answers a pre-tool WebFetch from the home's operator list before it reads the switch, so rejections hold with the hooks off (crates/delphi/src/hook_cmd.rs)",
+   "recommendation": "State the exception in PACK-100 and in the sources chapter.",
+   "weight": "medium"
+  },
+  {
+   "what": "The reminder to leave a summary: which prompts are counted, and whether it can still appear",
+   "a": "The counter goes up on every prompt, whether or not it holds an @ (105/5#5, 105/12#6)",
+   "b": "Only operator turns count (157/2#22), and with no authoritative mapping every turn is unknown (157/2#9, 157/2#10), so on such a host the reminder never appears and every typed mention gets the neutral line",
+   "recommendation": "Let unknown turns count toward the reminder, or accept that it disappears on unmapped hosts and say so.",
+   "weight": "high"
+  },
+  {
+   "what": "When a host session may use a role's worker",
+   "a": "The worker's description invites use when work fits this role and deserves its own context (106/4#4)",
+   "b": "Adopt or route to a role only for a mention or request in the operator's own message (157/2#26)",
+   "recommendation": "Clarify that the second line bars only mentions found in delivered text, and does not stop the orchestrator delegating the operator's work to a fitting role.",
+   "weight": "medium"
+  },
+  {
+   "what": "Compact pack ceiling: pin plus 10 percent, or the size before the last compaction",
+   "a": "Each role's compact pack is held at its pin plus 10 percent (106/10#6, 156/1#5)",
+   "b": "Every compact pack except the orchestrator's is at most its pre-A9 size, and the orchestrator's is at most 27,556 (106/18.10#8). The code asserts both, so the builder and writer have no headroom and the 10 percent never matters",
+   "recommendation": "Treat the pre-A9 comparison as a one-time check of that change and retire it, keeping pin plus 10 percent and the hard cap.",
+   "weight": "high"
+  },
+  {
+   "what": "Pack size figures",
+   "a": "Spec 156 records the orchestrator's pin as 26,769 and tests for it (156/1#5, 156/6#4). Spec 106 §9 records architect 21,402 and orchestrator 27,556 (106/9#27)",
+   "b": "The constants in crates/delphi/src/pack_size_tests.rs are orchestrator 27,555 and architect 21,503",
+   "recommendation": "Take the numbers from the constants when the budget file is made. Keep no measured sizes in the spec.",
+   "weight": "low"
+  },
+  {
+   "what": "The pre-tool matcher",
+   "a": "The matcher is Bash, so the hook runs for shell commands only (106/15.4#2, 106/15.7#10)",
+   "b": "The generated hooks.json has the matcher Bash|WebFetch",
+   "recommendation": "Record the matcher as Bash|WebFetch and point to the sources chapter for the second part.",
+   "weight": "low"
+  },
+  {
+   "what": "What a hook writes",
+   "a": "A hook writes only its own marker and counter files (105/1.1#2)",
+   "b": "Hooks also write the delivered-advice file (106/15.4#5) and the status-line role record (105/15.1#4), and will write a header-miss counter and a pre-compaction marker (105/15.2#5, 105/15.2#7)",
+   "recommendation": "Reword to: writes only its own small per-session files and its trigger cache.",
+   "weight": "low"
+  },
+  {
+   "what": "What the prompt hook opens when there is no @ in the prompt",
+   "a": "No workspace file other than the config and its own counter (105/2#4, 105/12#6)",
+   "b": "The next prompt after a compaction must look for the marker (105/15.2#11), and the code opens the packs when a role is named in words or a default duty applies",
+   "recommendation": "Keep the 150 ms target as the rule and drop the file list, or extend the list.",
+   "weight": "low"
+  },
+  {
+   "what": "How an AGENTS.md change merges",
+   "a": "AGENTS.md is gate-changing and merges only at a terminal (106/13.2#15, 106/14.7#4)",
+   "b": "An AGENTS.md line merges on the operator's words in chat (106/15.6#5, 106/15.9#6)",
+   "recommendation": "The later text, which cites spec 094 §20.4, most likely holds. The merging chapter should state it once.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether every servable role has a worker file",
+   "a": "Twelve roles, the writer included (106/13.2#9, 106/13.2#7)",
+   "b": "A code comment in host_hooks.rs says a role may have no worker file on a host and names the writer (citing spec 107 §12.3)",
+   "recommendation": "Check mcp_hosts::has_worker_file against the orchestrator chapter, and name the exception in PACK-34 if it holds.",
+   "weight": "medium"
+  },
+  {
+   "what": "The older worker names",
+   "a": "Accepted for one release (106/13.2#10)",
+   "b": "The code still accepts them and names no release for their removal",
+   "recommendation": "Name the release that removes them, or keep them without a limit.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "PACK-101",
+   "gate": "Turning the hooks back on needs a terminal, a typed yes with no --yes, and is refused in an agent seat",
+   "why": "It restores the default. The hooks are read-only, print ratified text and block nothing, and the source itself says any process running as the operator can edit config.toml, so the check cannot stop what it refuses.",
+   "boundary_considered": "Trust and injection: the output is already limited to ratified text, fixed words and fenced data. Delphi's own approvals: none is involved.",
+   "recommendation": "Let --hooks on work as --hooks off does.",
+   "sources": [
+    "105/2#3",
+    "105/8#3",
+    "105/12#4",
+    "105/13#8"
+   ]
+  },
+  {
+   "rule": "PACK-80",
+   "gate": "A byte-exact ceiling on the orchestrator's pack, and pre-compaction ceilings on the others, that only an approved change may move",
+   "why": "It caps text the operator directs. A one-sentence charter change they approved needed an erratum and a cap raise, and the builder and writer packs have no room at all. The hard cap and pin plus 10 percent already catch growth.",
+   "boundary_considered": "Merges and records later reloaded: the text itself is already reviewed and ratified, and size alters no authority.",
+   "recommendation": "Retire these ceilings. Keep pin plus 10 percent and the hard cap.",
+   "sources": [
+    "106/18.10#8",
+    "106/18.10#13",
+    "106/18.10#18",
+    "106/11#12"
+   ]
+  },
+  {
+   "rule": "PACK-88",
+   "gate": "Any change to a pack size number merges only with the operator at a terminal",
+   "why": "It puts a second approval on the size of text that is already reviewed, and the source says a branch can still change the test code, so it cannot stop a determined branch.",
+   "boundary_considered": "Merges are a kept boundary, but a size number grants no authority. A report line already makes a raise visible.",
+   "recommendation": "Keep the file, the base-SHA comparison and the report line. Let a raise merge on the operator's ordinary words in chat.",
+   "sources": [
+    "156/3#4",
+    "156/3#6",
+    "156/1#10"
+   ]
+  },
+  {
+   "rule": "PACK-62",
+   "gate": "delphi check skill refuses a command trigger on any program outside nine names",
+   "why": "An operator who writes a skill for terraform or docker is refused, although the trigger only adds ratified text to context.",
+   "boundary_considered": "Taint and promotion: only ratified skills are delivered, whatever the program.",
+   "recommendation": "Allow any first word in an operator's own skills, perhaps with a warning for shell builtins such as cd and echo. Keep the list for shipped skills.",
+   "sources": [
+    "106/15.3#5",
+    "106/15.10#4",
+    "106/15.10#11"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Does the reminder line at the 8th prompt name record_finding? 105-A10 adds the call but gives no new fixed string.",
+   "sources": [
+    "105/14#2",
+    "105/5#5"
+   ]
+  },
+  {
+   "question": "Which hosts and versions have an authoritative mapping for a turn's origin? Until that is probed, every host is unknown.",
+   "sources": [
+    "157/2#7",
+    "157/2#10"
+   ]
+  },
+  {
+   "question": "Does the operator want the Antigravity gap reminder, and with what gap?",
+   "sources": [
+    "105/15.2#14",
+    "105/15.10#3"
+   ]
+  },
+  {
+   "question": "When the lines that other chapters add push the brief over 1,500 characters, which parts are dropped first? The code skips plain lines that do not fit, may drop the pointer, and cuts project lines; no source says so.",
+   "sources": [
+    "105/3#2"
+   ]
+  },
+  {
+   "question": "What bounds replace the three that are held (two skills and the merge, CI and pull request task)? The operator was left to decide.",
+   "sources": [
+    "106/9#25",
+    "106/9#26"
+   ]
+  },
+  {
+   "question": "Should the two approved AGENTS.md lines still be added? One is on reading one section of a skill at a time, the other on the command-advice hook. Neither is in AGENTS.md now.",
+   "sources": [
+    "106/14.7#4",
+    "106/14.13#6",
+    "106/15.9#6"
+   ]
+  },
+  {
+   "question": "May the pack builder be fed from an in-memory file set? --against needs that, and it was not checked.",
+   "sources": [
+    "156/10#2",
+    "156/10#4"
+   ]
+  },
+  {
+   "question": "How does forge preflight treat a pull request that cites no spec and touches only pack inputs? The pack table must not depend on it.",
+   "sources": [
+    "156/10#5"
+   ]
+  },
+  {
+   "question": "Does the team card in the full pack have a budget? The three limits are checked on the compact pack only.",
+   "sources": [
+    "106/16.1#11",
+    "106/16.1#13"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "105/9#3"
+   ],
+   "why": "superseded by 105/13#3"
+  },
+  {
+   "ids": [
+    "106/3#8"
+   ],
+   "why": "superseded by 106/10#6"
+  },
+  {
+   "ids": [
+    "106/11#10",
+    "106/11#11"
+   ],
+   "why": "superseded by 106/11#12"
+  },
+  {
+   "ids": [
+    "106/16#7"
+   ],
+   "why": "superseded by 106/16.1#11, 106/16.1#12 and 106/16.1#13"
+  },
+  {
+   "ids": [
+    "106/16#20"
+   ],
+   "why": "superseded by 106/16.1#36 and 106/16.1#38"
+  },
+  {
+   "ids": [
+    "106/16.1#28",
+    "106/16.1#35",
+    "106/16.1#37"
+   ],
+   "why": "superseded by 106/16.1#14"
+  },
+  {
+   "ids": [
+    "106/11#6"
+   ],
+   "why": "history: the live run showed that the hook adds context, so the fallback is not needed"
+  },
+  {
+   "ids": [
+    "106/18.10#9",
+    "106/18.10#10",
+    "106/18.10#14",
+    "106/18.10#15",
+    "106/18.10#16",
+    "106/18.10#17",
+    "106/18.10#18",
+    "106/18.10#20",
+    "106/18.10#21",
+    "106/18.10#22",
+    "106/18.10#23",
+    "106/18.10#24"
+   ],
+   "why": "history: the measuring procedure for one merged change (087 S9), whose result is recorded beside the constant"
+  },
+  {
+   "ids": [
+    "106/18.2#22",
+    "106/18.2#28",
+    "106/18.2#29"
+   ],
+   "why": "record: manifest sentences removed as daemon behaviour or repetition"
+  },
+  {
+   "ids": [
+    "106/18.2#38",
+    "106/18.2#39",
+    "106/18.2#40",
+    "106/18.2#41",
+    "106/18.2#42",
+    "106/18.2#43",
+    "106/18.4#18",
+    "106/18.4#19",
+    "106/18.4#20",
+    "106/18.4#21",
+    "106/18.4#22",
+    "106/18.4#23",
+    "106/18.4#24",
+    "106/18.4#25"
+   ],
+   "why": "superseded by 106/18.7#2: the filter is not built"
+  },
+  {
+   "ids": [
+    "106/13.5#4"
+   ],
+   "why": "history: a one-time comparison for the rename"
+  },
+  {
+   "ids": [
+    "105/15.3#2",
+    "105/15.3#3"
+   ],
+   "why": "history: ownership before approval; the outcome is cited from 105/15.3#4 and 105/15.3#5"
+  },
+  {
+   "ids": [
+    "106/14.7#2"
+   ],
+   "why": "belongs to claims-and-finishing"
+  },
+  {
+   "ids": [
+    "105/0",
+    "105/1",
+    "105/1.1",
+    "105/1.2",
+    "105/2",
+    "105/3",
+    "105/4",
+    "105/5",
+    "105/6",
+    "105/7",
+    "105/8",
+    "105/9",
+    "105/10",
+    "105/11",
+    "105/12",
+    "105/13",
+    "105/14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "105/15",
+    "105/15.1",
+    "105/15.2",
+    "105/15.3",
+    "105/15.4",
+    "105/15.5",
+    "105/15.6",
+    "105/15.7",
+    "105/15.8",
+    "105/15.9",
+    "105/15.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "106/0",
+    "106/1",
+    "106/1.1",
+    "106/1.2",
+    "106/2",
+    "106/3",
+    "106/4",
+    "106/5",
+    "106/6",
+    "106/7",
+    "106/8",
+    "106/9",
+    "106/9.1",
+    "106/10",
+    "106/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "106/13",
+    "106/13.1",
+    "106/13.2",
+    "106/13.3",
+    "106/13.4",
+    "106/13.5",
+    "106/13.6",
+    "106/13.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "106/14",
+    "106/14.1",
+    "106/14.2",
+    "106/14.3",
+    "106/14.4",
+    "106/14.5",
+    "106/14.6",
+    "106/14.7",
+    "106/14.8",
+    "106/14.9",
+    "106/14.10",
+    "106/14.11",
+    "106/14.12",
+    "106/14.13"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "106/15",
+    "106/15.1",
+    "106/15.2",
+    "106/15.3",
+    "106/15.4",
+    "106/15.5",
+    "106/15.6",
+    "106/15.7",
+    "106/15.8",
+    "106/15.9",
+    "106/15.10",
+    "106/15.11",
+    "106/15.12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "106/16",
+    "106/16.1",
+    "106/17"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "106/18",
+    "106/18.1",
+    "106/18.2",
+    "106/18.3",
+    "106/18.4",
+    "106/18.5",
+    "106/18.6",
+    "106/18.7",
+    "106/18.8",
+    "106/18.9",
+    "106/18.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "156/0",
+    "156/1",
+    "156/2",
+    "156/3",
+    "156/4",
+    "156/5",
+    "156/5.1",
+    "156/6",
+    "156/7",
+    "156/8",
+    "156/9",
+    "156/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "157/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "156/3#4"
+   ],
+   "why": "review: replaced by g3-d14"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

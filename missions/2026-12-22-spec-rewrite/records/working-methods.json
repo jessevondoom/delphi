@@ -1,0 +1,622 @@
+{
+ "contradictions": [
+  {
+   "what": "The architect's charter points at a larger rethink that is not in the skill yet",
+   "a": "124/20.7#5, 124/20.7#8: the AGENT.md line names spec-authoring's larger rethink, and the skill holds its text",
+   "b": "Code: agents/architect/AGENT.md carries the line, but skills/spec-authoring/SKILL.md has no larger-rethink section, and agents/orchestrator/AGENT.md has no read list or finding ledger",
+   "recommendation": "Build A2-S1, or say in the charter line that the rethink is not available yet. METHOD-42 to METHOD-58 and METHOD-62 are marked approved, not built.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether load-aware-scheduling will be granted to three roles",
+   "a": "158/3.2#11, 158/5#7: remove the catalog's claim; no skill grant is intended; the skill stays on demand",
+   "b": "Code: skills/CATALOG.md now says the skill's frontmatter authorizes orchestrator, builder and investigator and that 'their manifests list it with A9-L3', a planned grant from another spec",
+   "recommendation": "The claim 158 removes has already been reworded. Ask whether the A9-L3 grant still stands; if not, delete that clause.",
+   "weight": "medium"
+  },
+  {
+   "what": "The on-demand skill allowlist",
+   "a": "124/18#6: three allowlisted skills (reading-labels, work-breakdown-structures, critical-path-sequencing)",
+   "b": "Code: skills/CATALOG.md lists four in ON_DEMAND_SKILLS, adding load-aware-scheduling; 158/3.2#11 also calls that skill on demand",
+   "recommendation": "State the allowlist as four in METHOD-6 once checked against crates/delphi/src/lint.rs.",
+   "weight": "low"
+  },
+  {
+   "what": "The 'Options considered' lint should be an error by now",
+   "a": "124/7#4: a warning for one release, then an error",
+   "b": "Code: spec-authoring says a missing section 'gets a warning now and will fail later'; 158/8#2 shows a repository test already fails main on any such finding, so in practice it blocks",
+   "recommendation": "Decide one state. Keeping it a warning would match the premise-check rule, which never becomes an error (124/20.2#2).",
+   "weight": "medium"
+  },
+  {
+   "what": "The strategist worker's exact tool list",
+   "a": "124/16.2#2: exactly the three research tools beyond the read tools",
+   "b": "Code: agents/strategist/AGENT.md ends every task with record_finding, a write tool from a later spec",
+   "recommendation": "Reword METHOD-25's check to 'the three research tools and record_finding beyond the read tools', after checking worker_tools.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether a staged note can reach a prompt before ratification",
+   "a": "124/2#6 and 124/13#4: a note never loads into a prompt until the operator ratifies it",
+   "b": "124/18#4: an untainted staged note can be retrieved by a later span of the same role for about 30 days, labelled unreviewed",
+   "recommendation": "The later text wins and METHOD-13 and METHOD-14 say so. The source records that the operator was not asked about it: confirm this is acceptable.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether the red-team runs code",
+   "a": "124/4#10, 124/11#3: the red-team has no shell and asks the builder to run the code",
+   "b": "toc.md: the red-team chapter covers review of a pull request with read tools and tests",
+   "recommendation": "Check METHOD-9 and METHOD-10 against the red-team chapter. If a cross-family review seat may run tests, say that the limit is on the role inside Delphi and in host workers.",
+   "weight": "medium"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "METHOD-38",
+   "gate": "A hold on revising a design area until the premise check is recorded",
+   "why": "No exception is written for an operator who directs the revision. In the host, any session could edit the text without asking. The hold is prompt text, so it also cannot stop what it holds.",
+   "boundary_considered": "Spec status and approval. The hold does not guard these: the review and approval gates stay whatever it does.",
+   "recommendation": "Keep it as a working method, and add that the operator's word lifts it.",
+   "sources": [
+    "124/20.1#11"
+   ]
+  },
+  {
+   "rule": "METHOD-47",
+   "gate": "The read count restarts only on the operator's explicit decision",
+   "why": "The counts are advice and block nothing (124/21.4#2), so the operator is asked for a decision that changes only when an advisory rethink fires.",
+   "boundary_considered": "Delphi's own approvals and spec status. The count feeds neither.",
+   "recommendation": "Let the architect restart the count with a stated reason and tell the operator, or keep it as is, since it asks nothing in ordinary work. Low priority.",
+   "sources": [
+    "124/21.1#11",
+    "124/21.4#2"
+   ]
+  },
+  {
+   "rule": "METHOD-30",
+   "gate": "The missing 'Options considered' section becomes a lint error",
+   "why": "It refuses a spec the operator has already approved and merged. This happened: spec 158 was merged without the section, main failed, and an erratum had to be written and approved to add a record that changed nothing. The check sees a heading, not whether options were considered.",
+   "boundary_considered": "Spec status and ratification. The operator's approval is the control; a heading is not.",
+   "recommendation": "Keep it a warning for good, like the premise-check warning.",
+   "sources": [
+    "124/7#4",
+    "158/8#2"
+   ]
+  },
+  {
+   "rule": "METHOD-24",
+   "gate": "An edit by the strategist outside its three paths is refused",
+   "why": "When the operator directs this role to write somewhere else, the host's own tool would allow it.",
+   "boundary_considered": "Unattended seats and ratified files. The refusal is justified for a daemon seat working alone and for ratified files and specs, not for an attended host session on an ordinary mission file.",
+   "recommendation": "Settle this with the chapter on what a role's worker may read and write. The same question applies to METHOD-84.",
+   "sources": [
+    "124/16.2#3",
+    "124/16#4"
+   ]
+  },
+  {
+   "rule": "METHOD-90",
+   "gate": "A custom, team or bundle role may not use a retired role ID",
+   "why": "An operator who names their own role 'integrator' is told it is a conflict, though only confusion is prevented.",
+   "boundary_considered": "Records later trusted or reloaded (the ratified lock). The provenance check in METHOD-91 already tells a custom role from the retired one.",
+   "recommendation": "Keep doctor's report as information, and do not refuse the role.",
+   "sources": [
+    "158/3.3#2"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "The administrator's parliamentarian duty was left open (drop it, or give it a Council seat), with a recommendation to drop it. The charter in the code has dropped it. Did the operator decide?",
+   "sources": [
+    "124/12#4",
+    "124/4#6"
+   ]
+  },
+  {
+   "question": "The messenger question (shrink to drafting now, or wait for outbound tools) was left open with a recommendation to shrink. The charter in the code has shrunk. Did the operator decide?",
+   "sources": [
+    "124/12#5",
+    "124/4#4"
+   ]
+  },
+  {
+   "question": "The text that must be word for word in the architect's charter names specs/124 §21, and the larger-rethink record writes '§20 also'. What should they say once the old specs are replaced? The bullet has a byte budget.",
+   "sources": [
+    "124/20.7#5",
+    "124/21.2#11"
+   ]
+  },
+  {
+   "question": "Where are the read list and the finding ledger stored, and in what format? The orchestrator keeps them, but no path is given.",
+   "sources": [
+    "124/21.1#13"
+   ]
+  },
+  {
+   "question": "What blocks a custom role from taking a retired ID: only doctor's report, or also the registry when it loads the role?",
+   "sources": [
+    "158/3.3#2"
+   ]
+  },
+  {
+   "question": "Can earlier 'recurring pattern:' findings be found reliably by design area with the project's search tools? METHOD-58 depends on it.",
+   "sources": [
+    "124/21.9#3"
+   ]
+  },
+  {
+   "question": "The rule that an unconventional option without a test is flagged names a checklist. Is that the skill's text only, or a check in code?",
+   "sources": [
+    "124/7#6"
+   ]
+  },
+  {
+   "question": "How should the investigator's fast-triage profile be reconciled with its workhorse tier? The manifest comment says the profile sets only the thinking budget. Is that the answer?",
+   "sources": [
+    "124/4#13",
+    "158/2#4"
+   ]
+  },
+  {
+   "question": "Three empty words are defined here. The other 18, and the rest of the research result, are not in this chapter's sources. Should METHOD-75 to METHOD-77 move to 'Running a piece of research'?",
+   "sources": [
+    "124/19#2"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "124/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "124/2#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/3#1",
+    "124/3#6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/4#1",
+    "124/4#2",
+    "124/4#3",
+    "124/4#18"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/5#1",
+    "124/5#5",
+    "124/5#7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "124/6#1",
+    "124/6#7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/7#1",
+    "124/7#7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/8#1",
+    "124/8#3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/9#1",
+    "124/9#3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/10#1",
+    "124/10#3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/11#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/12#1",
+    "124/12#3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/12#4",
+    "124/12#5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/12#6"
+   ],
+   "why": "superseded by 124/16#3"
+  },
+  {
+   "ids": [
+    "124/12#7"
+   ],
+   "why": "superseded by 124/7#4"
+  },
+  {
+   "ids": [
+    "124/13#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/13#5"
+   ],
+   "why": "belongs to spec-gate-and-current-set"
+  },
+  {
+   "ids": [
+    "124/14"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "124/15#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/15#10"
+   ],
+   "why": "belongs to claims-and-finishing"
+  },
+  {
+   "ids": [
+    "124/16#1",
+    "124/16#2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/16#5"
+   ],
+   "why": "belongs to tests-and-ci"
+  },
+  {
+   "ids": [
+    "124/16.1#1",
+    "124/16.1#2",
+    "124/16.1#3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "124/16.2#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/17#1",
+    "124/17#2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/17.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "124/17.2#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/17.3#1",
+    "124/17.3#2",
+    "124/17.3#3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "124/18#1",
+    "124/18#2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/19#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/20#1",
+    "124/20#2",
+    "124/20#3",
+    "124/20#4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/20.1#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/20.2#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/20.3#1",
+    "124/20.3#2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/20.3#3"
+   ],
+   "why": "superseded by 124/20.7#10"
+  },
+  {
+   "ids": [
+    "124/20.4#1",
+    "124/20.4#2",
+    "124/20.4#3",
+    "124/20.4#4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "124/20.4#5"
+   ],
+   "why": "superseded by 124/20.7#4"
+  },
+  {
+   "ids": [
+    "124/20.5#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/20.6#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/20.7#1",
+    "124/20.7#2",
+    "124/20.7#12",
+    "124/20.7#13",
+    "124/20.7#14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/21#1",
+    "124/21#2",
+    "124/21#3",
+    "124/21#4",
+    "124/21#5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/21.1#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/21.2#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/21.3#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/21.4#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/21.5#1",
+    "124/21.5#4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "124/21.6#1",
+    "124/21.6#2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/21.7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "124/21.8#1",
+    "124/21.8#2",
+    "124/21.8#3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/21.9#1",
+    "124/21.9#3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "158/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "158/1#1",
+    "158/1#4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "158/1~Non-goals#1",
+    "158/1~Non-goals#6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "158/2#1",
+    "158/2#2",
+    "158/2#3",
+    "158/2#10",
+    "158/2#11",
+    "158/2#12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "158/3#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "158/3.1#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "158/3.2#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "158/3.3#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "158/4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "158/5#1",
+    "158/5#4",
+    "158/5#12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "158/6#1",
+    "158/6#2",
+    "158/6#3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "158/7#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "158/8#1",
+    "158/8#2",
+    "158/8#3",
+    "158/8#4",
+    "158/8#5",
+    "158/8#6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/14#13",
+    "124/19#2",
+    "124/19#3",
+    "124/19#4"
+   ],
+   "why": "review: replaced by g2-f27 (moved out, NOT YET LANDED: knowledge/01-running-research.md, read in full just now, holds none of METHOD-75, METHOD-76 or METHOD-77 and none of these four clauses. Add all three rules there from agents/02-working-methods.md at commit 3fafc5e5a, section \"When research comes back empty\", or they are lost)"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

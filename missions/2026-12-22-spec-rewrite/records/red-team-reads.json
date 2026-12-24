@@ -1,0 +1,441 @@
+{
+ "contradictions": [
+  {
+   "what": "What the host gets when another family than the one asked for served the seat",
+   "a": "The answer is returned with `family_substituted: true` and a first sentence naming the family (153/12.2#15, 153/12.6#4)",
+   "b": "The answer is not returned as a cross-family answer: receipt outcome `model_mismatch`, seat `unanswered` (135/21#27, later). The live ask_family tool description states both.",
+   "recommendation": "Keep `model_mismatch` and `unanswered` as the one outcome. Say whether the text is still shown, labelled, and drop `family_substituted` or define it as a field of that outcome.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether a changed CLI version keeps its read tools until re-probed",
+   "a": "5 days of grace with read tools (135/14.7#6, 135/14.7#11)",
+   "b": "Reads turn off when the CLI version changes, until the probe passes (135/21#17, 135/21#47)",
+   "recommendation": "The chapter keeps grace for forge reviewers and the stricter rule for ask_family seats. The operator should choose one rule for all; the stricter one fits 'the watchdog cannot take back data already sent'.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether a request_review seat has tools",
+   "a": "Rounds run with tools_none, and the note says the reviewer had no tools (135/6.2#5, 135/6.2#7, 135/6.3#4). The live tool description says 'a seat with NO tools'.",
+   "b": "Forge reviewers may now use their carrier's read tools on the review copy (135/14.7#3). forge_tools.rs implements this for F2 reviewers.",
+   "recommendation": "Make the note and the tool description report `tools` as run, as ask_family does.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether an ask_family seat is toolless",
+   "a": "The seat is offered no tools, whatever its pack lists; `tools_offered` is empty (153/12.3#3, 153/12.4#7, 153/12.4#17; also 135/20.6#5)",
+   "b": "`readonly` is the default for every seat (135/21#8, 135/21#12)",
+   "recommendation": "The later 135-A8 wins and is what the chapter states. Retire the empty `tools_offered` criterion for reading seats.",
+   "weight": "low"
+  },
+  {
+   "what": "Where an approved native shell call of a forge seat runs",
+   "a": "It runs in the sandbox (135/14.7#5, first sentences)",
+   "b": "It does not; the carrier runs it on the operator's machine (135/14.7#5, corrected by specs/137). In forge_tools.rs a forge reader has no edit or shell at all: such a call is refused.",
+   "recommendation": "State plainly that a reviewer seat's edits and shell calls are refused, and keep the bridge rule for future writer seats only.",
+   "weight": "medium"
+  },
+  {
+   "what": "What a failed probe does",
+   "a": "A fail drops the CLI version to bridge-only at once (135/14.7#6)",
+   "b": "forge_tools.rs comments and constants: a version that failed once is probed once more after 24 hours and a second fail is final; three undecided probes also end in bridge-only",
+   "recommendation": "Add the retry rule to the text.",
+   "weight": "low"
+  },
+  {
+   "what": "Which rubric a review loads",
+   "a": "The operator's ratified copies plus the base's copies, never the branch's (135/21#67, 135/21#68)",
+   "b": "skills/review-md-audit/SKILL.md step 1 loads only the base branch's copy, and nothing in it names the ratified one",
+   "recommendation": "Amend the skill to name the ratified copy first and the base copy second.",
+   "weight": "medium"
+  },
+  {
+   "what": "The `cwd` field of request_review",
+   "a": "Required and absolute (135/6.1#4)",
+   "b": "The live MCP schema has no `cwd` argument; its description speaks of 'your working directory'",
+   "recommendation": "Say that `cwd` belongs to the host RPC and is not an argument of the MCP tool.",
+   "weight": "low"
+  },
+  {
+   "what": "Two scales for the same red-team role",
+   "a": "ask_family: P0/P1/P2 and accept | changes | reject (153/12.2#3)",
+   "b": "request_review: high/medium/low and accept | changes | unsure (135/6.3#3)",
+   "recommendation": "Use one scale. The dispositions depend on P0, which request_review cannot express.",
+   "weight": "medium"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "READ-38",
+   "gate": "Refusal (`uncommitted`) of a pointer to a file with uncommitted changes when the seat has read tools",
+   "why": "The operator's host can show the same bytes to another model without asking, and a toolless ask accepts them. For a plain advisory question the refusal only forces a work-in-progress commit.",
+   "boundary_considered": "What leaves the machine (the secret list and redactor still apply) and records later trusted (only a required review needs committed text)",
+   "recommendation": "Keep it for reviews. For plain questions, send the filtered live bytes and record their hash.",
+   "sources": [
+    "135/21#18",
+    "135/21#119"
+   ]
+  },
+  {
+   "rule": "READ-70",
+   "gate": "With no OS sandbox, the operator's own configured review commands do not run",
+   "why": "The host runs the same test command on the same branch without asking.",
+   "boundary_considered": "Unattended work and input that is not the operator's: the branch may hold code from others and nobody watches the run. This may justify it.",
+   "recommendation": "Keep it for commands the seat requests. Ask the operator whether their own configured commands may run unsandboxed on a branch of their own.",
+   "sources": [
+    "135/6.2#4"
+   ]
+  },
+  {
+   "rule": "READ-100",
+   "gate": "At 40 accepted entries or 16 KiB, a risk the operator has accepted is not recorded and its finding keeps coming back",
+   "why": "It overrides a decision the operator just made, to keep a file short.",
+   "boundary_considered": "Records later reloaded: the cap limits size, not trust",
+   "recommendation": "Record the entry and let lint warn over the cap.",
+   "sources": [
+    "124/22.2#12"
+   ]
+  },
+  {
+   "rule": "READ-62",
+   "gate": "The approval check counts no record with a host-declared family, which today is every record",
+   "why": "It cannot tell an honest read from a misdeclared one, so it blocks both and leaves the operator's waiver as the usual route. The cross-family requirement then has no code path that satisfies it.",
+   "boundary_considered": "Spec status, a kept boundary, so refusing is legitimate; the concern is that it always refuses",
+   "recommendation": "Do not build this check before the operator has a checked way to rule on a record, or before the family is derived from the connection.",
+   "sources": [
+    "153/12.2#26",
+    "153/12.6#9"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Which disposition does a finding carry when the host policy is unknown? Every finding must end with one of three dispositions, yet this case is called an open question, which is none of them.",
+   "sources": [
+    "124/22.1#2",
+    "124/22.1#6",
+    "124/22.3#7"
+   ]
+  },
+  {
+   "question": "Do the secret list, redactor, rubric copies, pinned IDs, `required_eligible` and `rubric_snapshot` apply to request_review as well? The text gives them to ask_family, yet the bundle review they serve may come from either tool.",
+   "sources": [
+    "135/21#20",
+    "135/21#68",
+    "135/21#69",
+    "135/6.2#5"
+   ]
+  },
+  {
+   "question": "How does a host mark an ask without `diff` as a required review? No field is named, and the live schema has none.",
+   "sources": [
+    "135/21#120"
+   ]
+  },
+  {
+   "question": "What is `cross_family` when the served model cannot be mapped or is not reported? Only an unknown host family is given `null`.",
+   "sources": [
+    "153/12.2#7",
+    "135/21#27"
+   ]
+  },
+  {
+   "question": "Where do ratified rubric copies of a project other than the home project live, and how does the operator make them? Until this is defined, no read in another project can count as a required review.",
+   "sources": [
+    "135/21#118",
+    "135/21#108"
+   ]
+  },
+  {
+   "question": "Does each carrier take an output ceiling at launch, and does any make provider calls with no tool call between them? A per-call reservation cannot see those.",
+   "sources": [
+    "135/21#60"
+   ]
+  },
+  {
+   "question": "Does agy report the model it served? If not, no agy read can earn cross-family credit.",
+   "sources": [
+    "135/21#58",
+    "135/21#27"
+   ]
+  },
+  {
+   "question": "Is reading a pull request by number still wanted, given its extra process site and network read? The open question OQ-A6-3 is cited but its answer is not in the sources, and the live tool has no `pr` field.",
+   "sources": [
+    "135/20.6#6"
+   ]
+  },
+  {
+   "question": "How does an agent state the author's family of a spec when checking that `family_served` differs from it?",
+   "sources": [
+    "153/12.2#21"
+   ]
+  },
+  {
+   "question": "Does AR-001 still hold if the app's `review` credential becomes reachable by something other than a process running as the operator? The entry assumes not; its revisit event covers only the key leaving the file.",
+   "sources": [
+    "124/22.9#5",
+    "124/22.8#10"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "124/22"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/22.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/22.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/22.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/22.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/22.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/22.5~Larger-rethink-read-6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "124/22.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/22.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/22.8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "124/22.9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/6.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/6.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/6.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/6.4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/14.1#5"
+   ],
+   "why": "belongs to daemons"
+  },
+  {
+   "ids": [
+    "135/14.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/14.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/14.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/14.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/14.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/14.8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/14.9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/20.6#7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/20.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/21#42"
+   ],
+   "why": "superseded by 135/21#73"
+  },
+  {
+   "ids": [
+    "135/21#52"
+   ],
+   "why": "superseded by 135/21#74"
+  },
+  {
+   "ids": [
+    "135/21#28"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/21#97",
+    "135/21#98",
+    "135/21#99"
+   ],
+   "why": "belongs to merging"
+  },
+  {
+   "ids": [
+    "135/21#121"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/21"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "153/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "153/12.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "153/12.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "153/12.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "153/12.4#7"
+   ],
+   "why": "superseded by 135/21#12"
+  },
+  {
+   "ids": [
+    "153/12.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "153/12.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "153/12.6#7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "153/12.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "153/12.7"
+   ],
+   "why": "history"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

@@ -1,0 +1,373 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether Copilot can be a Builder",
+   "a": "No Builder on Codex or Copilot, both stay readers (132/1.1#3); a Builder is refused (051/7#4). docs/guides/model-access.md also says 'never as a Builder'.",
+   "b": "132/17.1#3 speaks of an ACP seat as 'a Copilot Builder', 132/17.2#2 gives it edit and create tools, and crates/delphi-engine/coverage/copilot.cov says 'a Builder `--acp`'.",
+   "recommendation": "State that a Copilot Builder exists over ACP only, and whether it is enabled today or waits for a conformance record; then correct the guide.",
+   "weight": "high"
+  },
+  {
+   "what": "Kimi and MAI as families",
+   "a": "They resolve to 'unknown' and never count; recommendation OD-5 is 'not now' (132/5.1#2, 132/8#7, 132/14#6, 132/2#12).",
+   "b": "docs/reference/config.md says the shipped family table names claude, gemini, openai, kimi and mai, and the guide says delphi setup offers copilot-kimi and copilot-mai.",
+   "recommendation": "The code reflects a later decision that is not in these sources. Make kimi and mai families here and close OD-5.",
+   "weight": "high"
+  },
+  {
+   "what": "What is built",
+   "a": "132/0#2 'Nothing is built'; 046/0#4 'Nothing here is built'; the slice tables show most work as open.",
+   "b": "The manifests, config reference and guide show built: per-family endpoints, catalog cache, cost class, fractional premium requests, [seats] spread, Copilot L1 flags (C8), ACP confinement (C10), Codex exhaustion parsing (X1). I found no evidence either way for the JSON-in-text fallback (C5) or the full conformance probe (C6).",
+   "recommendation": "Check C5 and C6 against the tracker before approval and mark them. The chapter leaves them unmarked.",
+   "weight": "high"
+  },
+  {
+   "what": "Tie between two endpoints of one family",
+   "a": "Fit, then higher measured ceiling, then config order (132/5.4#5).",
+   "b": "By measured fit, agy first on a tie (132/14#10, OD-9). 132/11#9 says config order decides when the prompt is under both budgets, skipping the measured ceiling.",
+   "recommendation": "Keep fit, ceiling, config order; drop 'agy first', since config order already expresses it; correct the acceptance check.",
+   "weight": "medium"
+  },
+  {
+   "what": "Dispositions in 046 that the manifest has overtaken",
+   "a": "--permission-prompts none and --disallowedTools are planned, --safe-mode is n/a (046/3.1#6, 046/3.1#7, 046/3.1#22).",
+   "b": "claude.cov marks all three 'used': --safe-mode and --permission-prompts none for single calls through the bridge, --disallowedTools for launches holding an operator authorization.",
+   "recommendation": "Say 'used in the single-turn bridge or authorized launches, planned for ordinary spans' in CARR-40 and CARR-43.",
+   "weight": "medium"
+  },
+  {
+   "what": "Codex approval policy that triggers the bridge",
+   "a": "approvalPolicy 'on-request' with sandbox read-only produced the approval request (047/5.1#5).",
+   "b": "Under read-only with on-request the model declined without asking, so only 'untrusted' exercises the bridge (051/6.5#7).",
+   "recommendation": "Probe again and pin one policy before any Codex Builder work.",
+   "weight": "medium"
+  },
+  {
+   "what": "Copilot options described as always passed",
+   "a": "--deny-url, --disallow-temp-dir, --secret-env-vars, --session-id, --max-ai-credits and --usage-output-file are S1, some 'always' (051/2.2#11, 051/2.2#16, 051/2.2#18, 051/2.2#19, 051/2.2#20).",
+   "b": "The S1 launch as built passes none of them (051/7#3), and copilot.cov lists all but --disallow-temp-dir as planned S2.",
+   "recommendation": "Follow the manifest, as the chapter does.",
+   "weight": "low"
+  },
+  {
+   "what": "Codex -C, -o and --no-daemon",
+   "a": "All S1 (047/2.2#5, 047/2.2#21, 047/5#6).",
+   "b": "codex.cov marks --cd and --output-last-message 'na', and notes --no-daemon is not a flag of exec in 0.165.0. It also still marks 'cmd exec' as planned although its flags are used.",
+   "recommendation": "Follow the manifest and mark exec 'used'.",
+   "weight": "low"
+  },
+  {
+   "what": "The list of dispositions",
+   "a": "Five words: used, slice Sn, read-only, refused, n/a (046/1#2).",
+   "b": "operator-only is used throughout (046/3.2#4, 046/11#4) and in the manifests.",
+   "recommendation": "Adopt the six words of the manifests, as CARR-1 does.",
+   "weight": "low"
+  },
+  {
+   "what": "The name L0",
+   "a": "L0 is the untrusted taint level (047/0#3, 051/7#5).",
+   "b": "L0 is also the 'no tools' level (132/4#9, 132/6.2#3), and 132/6.2#4 uses both senses in one bullet.",
+   "recommendation": "Rename the tool levels, for example T0 and T1.",
+   "weight": "medium"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "CARR-116",
+   "gate": "Refuse a Copilot span that would take the ledger past 20% of the current window",
+   "why": "It blocks work the operator asked for on the operator's own subscription; the operator's own copilot CLI would run it.",
+   "boundary_considered": "Other families' tokens and unattended work. Foreign seats already have their own caps and standing consent, and unattended work has its own limits.",
+   "recommendation": "Not built. Show the share in the plan, and refuse only unattended spans, or drop it.",
+   "sources": [
+    "051/2.4#4",
+    "051/4#4",
+    "051/8#5"
+   ]
+  },
+  {
+   "rule": "CARR-21",
+   "gate": "A separate yes after the operator has already typed delphi endpoints test --probe",
+   "why": "When the operator types the command at a terminal, the command is the consent.",
+   "boundary_considered": "Other families' tokens. The gate does guard them when an agent starts the probe.",
+   "recommendation": "Always print calls and cost; keep the yes for agent-started runs; let an operator at a terminal pass a flag.",
+   "sources": [
+    "132/4.1#4",
+    "132/9#6"
+   ]
+  },
+  {
+   "rule": "CARR-80",
+   "gate": "--disallow-temp-dir on the Copilot launch",
+   "why": "A view in the temporary directory ran unasked with this flag set, so for that read it does not stop what it claims to.",
+   "boundary_considered": "What leaves the machine: a file read here goes to another vendor's model. The boundary is real; this flag does not hold it.",
+   "recommendation": "Do not count it as a control. Rely on the deny rules only after the live check passes, or move the seat out of the temporary directory.",
+   "sources": [
+    "051/2.2#11",
+    "132/17.1#6",
+    "132/17.2#3"
+   ]
+  },
+  {
+   "rule": "CARR-82",
+   "gate": "The watchdog that stops a seat after an unasked read outside its places",
+   "why": "It sees the read in the stream, so the file may already have been read and sent to the vendor. It limits later harm; it does not prevent the read.",
+   "boundary_considered": "What leaves the machine.",
+   "recommendation": "Keep it, but describe it as detection, not as confinement.",
+   "sources": [
+    "132/17.2#5"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Did the live re-probe show that the deny rules close the unasked temporary-directory read, or does the fallback (seat outside the temporary directory) apply?",
+   "sources": [
+    "132/17.2#3",
+    "132/17.3#3"
+   ]
+  },
+  {
+   "question": "Does Copilot's ACP session/new alone cost a premium request?",
+   "sources": [
+    "132/5.2#3",
+    "132/13#5"
+   ]
+  },
+  {
+   "question": "How long is a conformance record valid? The text says only 'a time limit like the agy gate record'.",
+   "sources": [
+    "132/4.1#6"
+   ]
+  },
+  {
+   "question": "CLIs ship weekly and an unprobed version drops to L0 and the default budget until the operator runs the probe. Is there a grace period or an automatic re-probe, as the config reference describes for forge review tools?",
+   "sources": [
+    "132/4#12",
+    "046/1#6"
+   ]
+  },
+  {
+   "question": "Is a premium-request fraction stored as thousandths (premium_milli) or as a float?",
+   "sources": [
+    "132/6.4#2"
+   ]
+  },
+  {
+   "question": "Who deletes a task's .copilot-home, which holds prompts and tool output, and when?",
+   "sources": [
+    "051/7#10"
+   ]
+  },
+  {
+   "question": "What happens when a Codex or ACP approval request is never answered?",
+   "sources": [
+    "047/5.1#8"
+   ]
+  },
+  {
+   "question": "What is the real out-of-quota output of Copilot?",
+   "sources": [
+    "051/6.2#5",
+    "051/6.3#4"
+   ]
+  },
+  {
+   "question": "Which reason stands behind refusing --ide, --desktop, --dynamic-retrieval and --extension-sdk-path? The sources give none.",
+   "sources": [
+    "046/3.1#21",
+    "051/2.2#27",
+    "051/6.3#2"
+   ]
+  },
+  {
+   "question": "Do the prompt-echo and token-count problems of Gemini through Copilot make Delphi's own input count zero and trip the truncation check?",
+   "sources": [
+    "132/3#12",
+    "132/13#9"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "046/0",
+    "046/1",
+    "046/2",
+    "046/3",
+    "046/3.1",
+    "046/3.2",
+    "046/3.3",
+    "046/4",
+    "046/4.1",
+    "046/4.2",
+    "046/5",
+    "046/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "046/7",
+    "046/8",
+    "046/9",
+    "046/10",
+    "046/11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "047/0",
+    "047/1",
+    "047/2",
+    "047/2.1",
+    "047/2.2",
+    "047/2.3",
+    "047/3",
+    "047/4",
+    "047/5",
+    "047/5.1",
+    "047/6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "051/0",
+    "051/1",
+    "051/2",
+    "051/2.1",
+    "051/2.2",
+    "051/2.3",
+    "051/2.4",
+    "051/3",
+    "051/4",
+    "051/5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "051/6",
+    "051/6.1",
+    "051/6.2",
+    "051/6.3",
+    "051/6.4",
+    "051/6.5",
+    "051/7",
+    "051/8",
+    "051/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "132/0",
+    "132/1",
+    "132/1.1",
+    "132/1.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "132/2",
+    "132/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "132/2#7"
+   ],
+   "why": "superseded by 132/6.1#7"
+  },
+  {
+   "ids": [
+    "132/2#12"
+   ],
+   "why": "superseded by the shipped family table, see the contradictions"
+  },
+  {
+   "ids": [
+    "132/2#15"
+   ],
+   "why": "superseded by 132/7#3"
+  },
+  {
+   "ids": [
+    "132/2#16"
+   ],
+   "why": "superseded by 132/6.4#2"
+  },
+  {
+   "ids": [
+    "132/2#18"
+   ],
+   "why": "superseded by 132/6.5#2"
+  },
+  {
+   "ids": [
+    "132/2#21"
+   ],
+   "why": "superseded by 132/5.4#3"
+  },
+  {
+   "ids": [
+    "132/4",
+    "132/4.1",
+    "132/5",
+    "132/5.1",
+    "132/5.2",
+    "132/5.3",
+    "132/5.4",
+    "132/5.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "132/6",
+    "132/6.1",
+    "132/6.2",
+    "132/6.3",
+    "132/6.4",
+    "132/6.5",
+    "132/7",
+    "132/8",
+    "132/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "132/10",
+    "132/11",
+    "132/12",
+    "132/13",
+    "132/14",
+    "132/15",
+    "132/16"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "132/17",
+    "132/17.1",
+    "132/17.2",
+    "132/17.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "132/14#10"
+   ],
+   "why": "review: replaced by g4-c18"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

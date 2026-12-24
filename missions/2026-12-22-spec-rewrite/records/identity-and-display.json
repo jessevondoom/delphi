@@ -1,0 +1,421 @@
+{
+ "contradictions": [
+  {
+   "what": "A pool face blinks to itself, although the text says none does and the lint refuses it.",
+   "a": "The mechanical blink replaces each eye with `-`; a face whose eyes already are `-` '(none in the pool)' is refused by the lint [087/3.2#4]; every blink differs from idle [087/6.1#4]",
+   "b": "pool-08 has the face `-‿-` [087/4.1#11]. It is also the assistant's blink frame [087/3.1#9]. themes/greek/theme.md ships it, and agent_pool::validate has no such check.",
+   "recommendation": "Give pool-08 another face, or give it its own blink, and add the missing lint check.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether a changed built-in theme pack waits for ratification on update.",
+   "a": "On `delphi update` a changed built-in pack is staged like any constitutional change [001/6.4#2, 001/6G.1#13]",
+   "b": "GOVERNANCE.md §5.7: the operator running `delphi update` themselves is their approval of the files the signed release ships, exactly as shipped; only customized files wait.",
+   "recommendation": "Follow GOVERNANCE: an unmodified built-in pack applies with the update; a customized one is staged.",
+   "weight": "high"
+  },
+  {
+   "what": "The builder's mascot mouth.",
+   "a": "The mascot follows the badge and the builder keeps `•───•` [087/10#4]",
+   "b": "avatar.rs draws `•===•` (blink `>===<`), widening the badge's anvil mouth.",
+   "recommendation": "Keep the code: it follows the badge. Correct the text.",
+   "weight": "low"
+  },
+  {
+   "what": "The scout's mascot blink closes all three eyes.",
+   "a": "The scout closes one eye at a time, never all asleep [087/3.1#16], and mascot faces follow the badge [087/10#4]",
+   "b": "The mascot table gives `- - -` [005a/4#5], and avatar.rs still has blink_face `- - -`.",
+   "recommendation": "Let the mascot follow the badge, or drop the question with the mascots if they go with the frozen console.",
+   "weight": "low"
+  },
+  {
+   "what": "The scout's alarm badge.",
+   "a": "`● ! ●` [005a/4#10]",
+   "b": "avatar.rs badge_cells has no Alarm case for the scout and shows its idle `•••`, so an alarm looks like rest.",
+   "recommendation": "Add `●!●` in code, or decide that the scout has no alarm face.",
+   "weight": "low"
+  },
+  {
+   "what": "Hues of the validator and the messenger.",
+   "a": "Validator emerald, messenger orange [087/3.3#3]",
+   "b": "role_look and avatar.rs use green `#22c55e` and lime `#84cc16`, chosen by measured distance.",
+   "recommendation": "State the measured values as the rule; orange sits too near the builder's amber.",
+   "weight": "medium"
+  },
+  {
+   "what": "The contrast floor for light colours.",
+   "a": "4.0:1 on light backgrounds [087/2#8]",
+   "b": "Comments in research.rs and avatar.rs say every light text value reaches 4.5:1 by an operator decision of 2026-11-14, and add a separate light fill colour at 3:1.",
+   "recommendation": "Adopt the stricter values and name the fill colour in the text.",
+   "weight": "low"
+  },
+  {
+   "what": "The ASCII badge switch is described as provisional.",
+   "a": "`DELPHI_ASCII_BADGES=1` is proposed and 'the name is not final' [087/6.2#2]",
+   "b": "ascii_badge.rs implements that name, and a host-side key `[mcp] badge_ascii` that no source clause mentions.",
+   "recommendation": "Confirm both names as settled.",
+   "weight": "low"
+  },
+  {
+   "what": "The roster line may lead a response, but every message opens with exactly one header.",
+   "a": "The roster line may lead a response [087/5.4#3], and roster lines are 'not affected' [087/14.3#38]",
+   "b": "Every message to the operator in scope opens with exactly one agent header [087/14.3#2]",
+   "recommendation": "Say that the roster line, when used, comes under the header or stands alone.",
+   "weight": "low"
+  },
+  {
+   "what": "`integrator` as a writable role.",
+   "a": "Nothing Delphi creates carries `integrator` [001/6D#5]",
+   "b": "crates/delphi-xenia/src/record.rs still lists Integrator in the one `Role` enum. Whether a writer can still emit it was not checked.",
+   "recommendation": "Confirm that the follow-through is built, or mark IDENT-4 as not built.",
+   "weight": "medium"
+  },
+  {
+   "what": "Worked example of a one-off agent's badge.",
+   "a": "`⟦•_•⟧ Sisyphus (flaky-test-hunter, via delphi)` [087/4.3#5]",
+   "b": "The pool gives that name the face `×_×` [087/4.1#39]",
+   "recommendation": "The chapter uses the pool's face in the example.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "IDENT-28",
+   "gate": "The voice lint rejects a theme's `voice` that holds any of 20 ordinary words (design, name, keep, report and so on), `you`, a sentence break or more than 10 words.",
+   "why": "It refuses text the operator writes for their own pack and then ratifies. The source says the lint catches only obvious cases and that ratification is the real control, so it cannot stop what it is there to stop. With the default `persona = \"off\"` the voice reaches no prompt.",
+   "boundary_considered": "Records later trusted or reloaded: already held by ratify-before-load (IDENT-17). The length limit and the forbidden characters are worth keeping, because they stop hidden text.",
+   "recommendation": "Turn the word list, `you`, sentence and word-count checks into warnings shown when the pack is ratified. Keep the hard refusal for forbidden characters and lengths.",
+   "sources": [
+    "001/6G.1#8",
+    "001/6G.1#9",
+    "001/6G.1#10",
+    "001/6G.1#11",
+    "001/6G.9#6"
+   ]
+  },
+  {
+   "rule": "IDENT-114",
+   "gate": "`delphi connect claude-code --theme` and its removal are refused inside an agent seat and need a terminal, with a `[Y/n]`.",
+   "why": "It changes eight colours and one reversible setting in the operator's own host. If the operator asks a session to do it, the host's own tool could edit the file.",
+   "boundary_considered": "Input that is not the operator's, and unattended work: this justifies a refusal in a daemon seat with no operator present, not when the operator asked in the session.",
+   "recommendation": "Accept a flag such as `--yes` when the operator asked in the session. Keep the printed plan, the exact-edit check and `--remove`.",
+   "sources": [
+    "106/12#15",
+    "106/12#20"
+   ]
+  },
+  {
+   "rule": "IDENT-22",
+   "gate": "A red-team review of every new theme draft, before the operator ratifies it.",
+   "why": "A theme is display text and one short phrase that is off by default. The operator reads the whole pack at ratification.",
+   "boundary_considered": "Taint: the draft may come from outside research, so ratification stays.",
+   "recommendation": "Make the red-team read optional.",
+   "sources": [
+    "001/6.5#4"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What name does a one-off agent get when the active theme has no pool? Only `greek` is said to carry one. The code allows a pack without a pool and then gives no name.",
+   "sources": [
+    "087/4#2",
+    "087/6.1#6",
+    "150/2#5"
+   ]
+  },
+  {
+   "question": "Which form of the line do `delphi chat` and the app show? 'Inside the console' has no `via delphi`, but the shared renderer they must use is Identity::header_block, whose signature always includes it.",
+   "sources": [
+    "087/5.3#3",
+    "087/14.3#9",
+    "087/14.3#12",
+    "087/12.5#2"
+   ]
+  },
+  {
+   "question": "Where does the operator ratify a theme once the console and its `/theme review` are deleted?",
+   "sources": [
+    "001/6.5#5"
+   ]
+  },
+  {
+   "question": "Are `ponies` and `adventure` pre-ratified at release? Only the default pack is said to be.",
+   "sources": [
+    "001/6.4#2",
+    "150/2#3"
+   ]
+  },
+  {
+   "question": "What is the face of an escalated agent? The state is named as static but has no row; the code draws `x_x`.",
+   "sources": [
+    "005a/7#6",
+    "005a/4#10"
+   ]
+  },
+  {
+   "question": "How long do Surprise and Alarm last, and are they static?",
+   "sources": [
+    "005a/4#9",
+    "005a/4#10",
+    "005a/7#6"
+   ]
+  },
+  {
+   "question": "What are the crowns of the seven roles added later? The code has them; no text does.",
+   "sources": [
+    "005a/3.2#2",
+    "087/8#7"
+   ]
+  },
+  {
+   "question": "Do the mascots outlive the frozen console? Their approval-card and agents-table uses are console screens.",
+   "sources": [
+    "005a/5.2#2",
+    "005a/5.3#2"
+   ]
+  },
+  {
+   "question": "The fixed guidance strings cite `specs/087` and `specs/001`. What should they cite once the rewritten specs replace those files?",
+   "sources": [
+    "087/14.7#2",
+    "087/14.7#3",
+    "087/14.7#4",
+    "087/14.7#6",
+    "087/14.5#12"
+   ]
+  },
+  {
+   "question": "Which host rules bind a theme pack that Delphi loads but whose assembled persona fails a check? The code leaves the slot empty and says so; no clause states this.",
+   "sources": [
+    "001/6G.1#7",
+    "001/6.4#3"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "001/6.1",
+    "001/6.2",
+    "001/6.3",
+    "001/6.4",
+    "001/6.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "001/6D"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "001/6G",
+    "001/6G.1",
+    "001/6G.2",
+    "001/6G.3",
+    "001/6G.4",
+    "001/6G.5",
+    "001/6G.6",
+    "001/6G.7",
+    "001/6G.8",
+    "001/6G.9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "001/6G.2#6",
+    "001/6G.6#7"
+   ],
+   "why": "superseded by 001/6G.1#7"
+  },
+  {
+   "ids": [
+    "001/6J",
+    "001/6J.1",
+    "001/6J.3",
+    "001/6J.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "001/6J.2"
+   ],
+   "why": "belongs to messages-between-agents"
+  },
+  {
+   "ids": [
+    "005a/0",
+    "005a/1",
+    "005a/2",
+    "005a/3",
+    "005a/3.1",
+    "005a/3.2",
+    "005a/4",
+    "005a/5",
+    "005a/5.1",
+    "005a/5.2",
+    "005a/5.3",
+    "005a/6",
+    "005a/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "087/0",
+    "087/1",
+    "087/1.1",
+    "087/2",
+    "087/7",
+    "087/8",
+    "087/9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "087/1.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "087/2#4",
+    "087/2#5",
+    "087/2#6"
+   ],
+   "why": "superseded by 087/3.1#2"
+  },
+  {
+   "ids": [
+    "087/3",
+    "087/3.1",
+    "087/3.2",
+    "087/3.3",
+    "087/4",
+    "087/4.1",
+    "087/4.2",
+    "087/4.3",
+    "087/4.4",
+    "087/5",
+    "087/5.1",
+    "087/5.2",
+    "087/5.3",
+    "087/5.4",
+    "087/5.5",
+    "087/6",
+    "087/6.1",
+    "087/6.2",
+    "087/6.3",
+    "087/10",
+    "087/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "087/3.1#18"
+   ],
+   "why": "superseded by 087/10#7"
+  },
+  {
+   "ids": [
+    "087/12",
+    "087/12.1",
+    "087/12.2",
+    "087/12.3",
+    "087/12.4",
+    "087/12.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "087/13",
+    "087/13.1",
+    "087/13.3",
+    "087/13.4",
+    "087/13.5",
+    "087/13.6",
+    "087/13.7",
+    "087/13.8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "087/13.2#6"
+   ],
+   "why": "superseded by 087/14.3#31"
+  },
+  {
+   "ids": [
+    "087/13.2#5"
+   ],
+   "why": "belongs to messages-between-agents"
+  },
+  {
+   "ids": [
+    "087/13.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "087/14",
+    "087/14.1",
+    "087/14.2",
+    "087/14.3",
+    "087/14.4",
+    "087/14.5",
+    "087/14.6",
+    "087/14.7",
+    "087/14.8",
+    "087/14.10",
+    "087/14.11",
+    "087/14.12",
+    "087/14.13"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "087/14.9"
+   ],
+   "why": "belongs to packs-and-hooks"
+  },
+  {
+   "ids": [
+    "106/9.2",
+    "106/9.3",
+    "106/12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "150/0",
+    "150/1",
+    "150/2",
+    "150/3",
+    "150/4",
+    "150/5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "150/2#4"
+   ],
+   "why": "superseded by 001/6G.1#6"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

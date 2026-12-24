@@ -1,0 +1,338 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether the workspace bootstrap runs processes to find tools.",
+   "a": "T4: 'a lookup, no process is run' (045/3#6)",
+   "b": "loopctl has no I/O except the directory listing 'and --version probes, which run through ExecEnv' (045/4#2)",
+   "recommendation": "Keep the lookup. loopctl.rs looks for the file on the path and runs nothing. Drop the probes wording.",
+   "weight": "low"
+  },
+  {
+   "what": "Which causes a daemon notice can carry.",
+   "a": "Six causes: no_route, budget, quota, timeout, check_failed, harness_tool (143/2.7#2)",
+   "b": "CallError maps one to one onto the notice causes and also has Launch, Empty and Provider (143/2.2#16); AC-24 wants a matching cause for each (143/5#25)",
+   "recommendation": "Add launch, empty and provider to the list; summary.rs already maps them.",
+   "weight": "medium"
+  },
+  {
+   "what": "The default of [bridge.jobs] pages.",
+   "a": "'auto' for every job (143/2.8#13, 143/2.8#14)",
+   "b": "docs/reference/config.md gives 'manual' for pages, citing spec 144 §2.7 item 5",
+   "recommendation": "Use manual for pages and correct TURN-140; the pages chapter should own the reason.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether codex can become eligible for the bridge.",
+   "a": "Eligible once probed (143/2.1#7, 143/5#11)",
+   "b": "docs/reference/config.md and harness_single.rs: codex cannot be run with its tools off by construction, so it never serves a single call",
+   "recommendation": "State codex as not eligible, with that reason, until its CLI gains the missing flags.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether the bridge has a file sandbox.",
+   "a": "A file profile wherever the CLI signs in under it (143/2.2#13); 'under a file sandbox where one fits' (143/3#3)",
+   "b": "harness_single.rs says there is no OS sandbox behind the bridge: the crate has no profile that leaves the network open, and the CLI opens a per-user directory outside its home",
+   "recommendation": "State the outcome: the bridge has no OS sandbox, as a stated limit.",
+   "weight": "medium"
+  },
+  {
+   "what": "What the count of passages that did not fit counts.",
+   "a": "The number of other ranked eligible hits left unrepresented (058/25.5#4 part d)",
+   "b": "The number of documents with an eligible hit left unrepresented, 'defined once' (058/25.5#5). The approval note says the first slice must fix this before it builds (058/25#2).",
+   "recommendation": "Use documents in both and fix the fixture of part (d).",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether a session summary writes agent.usage.",
+   "a": "No agent.usage, not charged to the mission (030/4.3#8, 049/3#7)",
+   "b": "Every bridged call records agent.usage with cost_model = subscription (143/2.3#2, 143/5#6), and session summaries are a bridged job",
+   "recommendation": "Record usage in the bridge ledger and keep it out of the mission budget and the agent views; say so in one rule.",
+   "weight": "medium"
+  },
+  {
+   "what": "What a new session is told about the one before.",
+   "a": "What is cleared on screen is exactly what the model forgets (030/1#3); a task after /new has none of the earlier exchange (030/9#3)",
+   "b": "Up to three earlier digests go first in the preamble (030/4.2#2, 030/2#6)",
+   "recommendation": "Say that /new drops the turns and keeps one line per earlier session, and tell the operator so at /new.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether the latest exchange can break the token cap.",
+   "a": "The preamble never exceeds conversation_tokens (030/9#9)",
+   "b": "The most recent exchange is never dropped (030/4.2#4)",
+   "recommendation": "Decide how a latest exchange larger than the budget is cut, for example its head and tail with a count.",
+   "weight": "medium"
+  },
+  {
+   "what": "Limits per endpoint or per credential.",
+   "a": "The confirmed limits are 'for each endpoint' (143/8#8)",
+   "b": "Keyed by credential, not by endpoint (143/2.3#9, 143/2.3#10)",
+   "recommendation": "Per credential, as in the later design text; the chapter states that.",
+   "weight": "low"
+  },
+  {
+   "what": "How often a notice may appear.",
+   "a": "Once for each cause in a day, across all jobs (143/2.7#4, 143/5#19)",
+   "b": "One notice for a job and a cause in a day (143/6.1#7)",
+   "recommendation": "Per cause across jobs, as in the rule and the test.",
+   "weight": "low"
+  },
+  {
+   "what": "Which slices must merge before repeats can be skipped.",
+   "a": "The continuity checks and the trust computation (058/25.2#28, first sentence)",
+   "b": "Those two and the settings slice (058/25.4#8, and the default sentence in 058/25.2#28)",
+   "recommendation": "All three; the chapter states that.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "TURN-141",
+   "gate": "A random word typed at a terminal before an operator's own command may pass the rolling window or the daily cap; a dialog in the app.",
+   "why": "The operator directs the work and it spends their own subscription; their host tool would run the same calls with no word. It also cannot stop what it claims to stop: a host agent's shell can open a pseudo-terminal, read the word and type it.",
+   "boundary_considered": "Unattended work and the spread of spend started by an agent. Idle work is already held by its own share, the pause and the caps, none of which needs this word.",
+   "recommendation": "Print the expected spend and proceed on an explicit flag or an ordinary yes. Keep the caps for idle jobs. This was the operator's decision, so ask before changing it.",
+   "sources": [
+    "143/2.8#11",
+    "143/5#20",
+    "143/7#6"
+   ]
+  },
+  {
+   "rule": "TURN-133",
+   "gate": "The daily cap and the absolute ceiling, applied to work the operator starts.",
+   "why": "Nothing passes the ceiling, not even the operator's confirmed command. The numbers are admitted guesses, and the provider enforces the real quota. The operator can only pass it by ratifying a larger ceiling_factor.",
+   "boundary_considered": "Unattended work: valid for idle jobs. Other families' tokens: does not apply to the operator's own subscription.",
+   "recommendation": "Hold idle jobs to the limits; for operator-started jobs show use and warn.",
+   "sources": [
+    "143/2.3#10",
+    "143/2.3#13",
+    "143/8#10"
+   ]
+  },
+  {
+   "rule": "TURN-72",
+   "gate": "A span is ended and escalated after one unanswered nudge: 6 more calls of the same tool, or 8 writes to one file.",
+   "why": "In attended work this stops honest work the operator directed, such as many reads or shell runs in a row. The operator's host tool sets no such stop.",
+   "boundary_considered": "Unattended work: a stuck span with no operator watching should stop.",
+   "recommendation": "Keep the hard stop for headless runs. In attended work keep the nudge and the alert to the operator, and let the span go on.",
+   "sources": [
+    "045/3#3",
+    "045/8#3"
+   ]
+  },
+  {
+   "rule": "TURN-117",
+   "gate": "delphi bridge setup is refused inside an agent seat.",
+   "why": "The check is the presence of two variables, which a host agent's own shell does not have, so it does not stop a host agent from running the command.",
+   "boundary_considered": "The spread of credentials: kept. The hidden prompt for the token does the real work.",
+   "recommendation": "Keep the refusal as hygiene and do not describe it as proof of the operator.",
+   "sources": [
+    "143/2.9#2",
+    "143/7#6"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What happens to a handle when the payload store reaches its existing limits before the mission ends? TURN-80 promises both the life of the mission and those limits.",
+   "sources": [
+    "049/2#3",
+    "049/8#2"
+   ]
+  },
+  {
+   "question": "Which app grants may call session.new and session.context, now that the app replaces the console? The sources give console scope only.",
+   "sources": [
+    "030/3#3",
+    "030/6#4"
+   ]
+  },
+  {
+   "question": "What are the config keys for argument trimming and for the turns kept intact? The code has [loop] trim_arguments_kb and keep_recent_turns; no source clause names them. Cache accounting, context composition and result handles have no named switch either.",
+   "sources": [
+    "049/2#6",
+    "049/3#3",
+    "049/6#7",
+    "049/8#3"
+   ]
+  },
+  {
+   "question": "Which files make up the sign-in home's manifest, and was that second rung built? The code read uses the token.",
+   "sources": [
+    "143/2.2#12",
+    "143/7#5"
+   ]
+  },
+  {
+   "question": "What are the closed names of instruction files and CLI project directories? The sources leave them to the spike; harness_single.rs holds a list of twelve.",
+   "sources": [
+    "143/7#4"
+   ]
+  },
+  {
+   "question": "What is copilot's exact launch recipe, token variable and setup command? The sources spell out claude only; the config reference has [bridge.copilot] credential and probed, and delphi bridge setup copilot.",
+   "sources": [
+    "143/2.2#3",
+    "143/10#13"
+   ]
+  },
+  {
+   "question": "Do delphi sessions summarize and the app buttons exist? The sources left some commands to be confirmed at build time, and this was not checked.",
+   "sources": [
+    "143/7#16",
+    "143/2.8#8",
+    "143/2.8#10"
+   ]
+  },
+  {
+   "question": "Are progressive tools, family overlays, trace review, context composition and result handles built? The sources give approval but no build state, and this was not checked.",
+   "sources": [
+    "045/3#10",
+    "045/3#12",
+    "045/3#13",
+    "049/3#8",
+    "049/3#9"
+   ]
+  },
+  {
+   "question": "What is the second limit past which old turns become a count, and what are the N recent results that clearing keeps?",
+   "sources": [
+    "030/4.2#4",
+    "045/3#7"
+   ]
+  },
+  {
+   "question": "Can a provider refuse a Council seat while a bridged call runs on the same account? Unknown; if so, stopping the bridged call is the first thing to add.",
+   "sources": [
+    "143/7#10",
+    "143/9.2#3"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "030/0",
+    "030/1",
+    "030/2",
+    "030/3",
+    "030/4",
+    "030/4.1",
+    "030/4.2",
+    "030/4.3",
+    "030/5",
+    "030/6",
+    "030/7",
+    "030/8",
+    "030/9",
+    "030/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "030/5#3"
+   ],
+   "why": "superseded by 030/5#2"
+  },
+  {
+   "ids": [
+    "030/2#7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "030/6.5",
+    "030/9#6"
+   ],
+   "why": "superseded by 030/6.5#2 (the narrator window is retired by 111/10)"
+  },
+  {
+   "ids": [
+    "030/8#4",
+    "030/8#5"
+   ],
+   "why": "superseded by 030/3#2 and 030/4.2#5"
+  },
+  {
+   "ids": [
+    "045/045",
+    "045/1",
+    "045/2",
+    "045/3",
+    "045/4",
+    "045/5",
+    "045/6",
+    "045/7",
+    "045/8",
+    "045/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "049/0",
+    "049/1",
+    "049/2",
+    "049/3",
+    "049/4",
+    "049/5",
+    "049/6",
+    "049/7",
+    "049/8",
+    "049/9",
+    "049/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/25",
+    "058/25.1",
+    "058/25.2",
+    "058/25.3",
+    "058/25.4",
+    "058/25.5",
+    "058/25.6",
+    "058/25.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "143/0",
+    "143/1",
+    "143/1.1",
+    "143/1.2",
+    "143/1.3",
+    "143/2",
+    "143/2.1",
+    "143/2.2",
+    "143/2.3",
+    "143/2.4",
+    "143/2.5",
+    "143/2.6",
+    "143/2.7",
+    "143/2.8",
+    "143/2.9",
+    "143/3",
+    "143/4",
+    "143/5",
+    "143/6",
+    "143/6.1",
+    "143/7",
+    "143/8",
+    "143/9",
+    "143/9.1",
+    "143/9.2",
+    "143/10"
+   ],
+   "why": "record"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

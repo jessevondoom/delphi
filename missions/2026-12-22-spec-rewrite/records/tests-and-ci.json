@@ -1,0 +1,239 @@
+{
+ "contradictions": [
+  {
+   "what": "The ruleset call still turns the strict up-to-date policy on, while the later decision is strict off.",
+   "a": "094/12.2#4 and 094/12.2#5: `strict_required_status_checks_policy: true`; a pull request behind main cannot merge",
+   "b": "094/20.3#15: 'Strict off, Linux-only pull request CI ...' adopted by the operator 2026-12-03 (AGENTS.md also says behind is fine)",
+   "recommendation": "Strict off is current, and CI-11 says so. Print the full call once, in the merging chapter, with strict false: anyone who runs the old text turns strict back on.",
+   "weight": "medium"
+  },
+  {
+   "what": "ci.yml has a job `app` (window and Tauri bridge) that no clause in this chapter's sources lists; it is required by `ci-gate` and never skipped (on the fast path its steps are skipped and it succeeds).",
+   "a": "094/20.3#4 to 094/20.3#9: the closed job table has no `app`",
+   "b": ".github/workflows/ci.yml, job `app`, and the `needs` list of `ci-gate`",
+   "recommendation": "Add `app` to the CI-6 table as never skipped, and to CI-18 as shortened to nothing on the fast path. Also add it to the job list in ci_gate.sh's self-test.",
+   "weight": "medium"
+  },
+  {
+   "what": "There is no second retry, but `delphi ci why` advises rerunning a test that already failed both tries.",
+   "a": "125/10.2#2: a second failure fails the run; there is no second retry",
+   "b": "135/15.4#7: a test that failed both tries here but is flaky elsewhere: `gh run rerun <run> --failed`, once",
+   "recommendation": "Keep both if meant: the first is automatic, the second is a person's choice. Say so in one sentence, and have the advice show the assertion first, so that a race made worse by the diff is read and not rerun.",
+   "weight": "medium"
+  },
+  {
+   "what": "Which runs count towards 'flaky in two runs'.",
+   "a": "125/10.2#4: on main or on any pull request",
+   "b": "135/15.4#7: the last --runs runs on main or this pull request only",
+   "recommendation": "Let the owner advice in `ci why` say it covers only main and this pull request, or widen its window; `dev/flaky_record.py` covers all recent ci runs.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether `ci-gate` has a checkout.",
+   "a": "094/12.2#2: it has no checkout",
+   "b": "094/20.3#4: its judgement moves to .github/scripts/ci_gate.sh; the code does a sparse checkout of .github/scripts",
+   "recommendation": "The later text wins. The chapter leaves out 'no checkout' and keeps the token and third-party limits.",
+   "weight": "low"
+  },
+  {
+   "what": "The cache path of a run's JUnit report.",
+   "a": "135/15.4#12: <home>/ci/junit/<run>/",
+   "b": "header comment of crates/delphi/src/ci_why.rs: <home>/ci/junit/<run>/<attempt>/",
+   "recommendation": "Take the code's path: a rerun makes a new attempt with other artifacts.",
+   "weight": "low"
+  }
+ ],
+ "theater": [],
+ "gaps": [
+  {
+   "question": "Which class does `delphi ci why` give a run that holds both a flaky pass and a real failure of another test, and a run that is green apart from a flaky pass? The table order puts `flake` before `failure` and `green`, but its evidence speaks of 'the failing test'.",
+   "sources": [
+    "135/15.4#7",
+    "135/15.4#8",
+    "135/15.4#9",
+    "135/15.4#10"
+   ]
+  },
+  {
+   "question": "Who watches for tests that are flaky twice, and when? The record is run by hand and files nothing, so rule CI-38 has no trigger.",
+   "sources": [
+    "125/10.2#4",
+    "125/10.8#5"
+   ]
+  },
+  {
+   "question": "What do `lint`, `deny`, `ui` and `linux-sandbox` each have to run? The sources name the jobs and say when they are skipped, but do not give their contents beyond Clippy and the repository lint.",
+   "sources": [
+    "094/20.3#3",
+    "094/20.3#9"
+   ]
+  },
+  {
+   "question": "What counts as an outage or a failure when GitHub's own artifact or cache service breaks a step while the status page is green? The code has a case for it (`SERVICE_ERRORS` in ci_why.rs); the text has none.",
+   "sources": [
+    "135/15.4#6",
+    "135/15.4#8"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "094/12.1#3"
+   ],
+   "why": "history: the reason is carried by CI-10 from 094/12.3#3"
+  },
+  {
+   "ids": [
+    "094/12.1#5",
+    "094/12.6#4",
+    "094/12.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/12.1",
+    "094/12.2",
+    "094/12.3",
+    "094/12.4",
+    "094/12.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/14",
+    "094/14.1",
+    "094/14.2",
+    "094/14.3",
+    "094/14.4",
+    "094/14.5",
+    "094/14.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/15",
+    "094/15.1",
+    "094/15.2",
+    "094/15.3",
+    "094/15.4",
+    "094/15.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/20.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "125/0",
+    "125/1",
+    "125/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "125/3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "125/4",
+    "125/5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "125/6#4"
+   ],
+   "why": "superseded by 125/10.2#2"
+  },
+  {
+   "ids": [
+    "125/6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "125/7",
+    "125/7~Simpler-Alternative-Co",
+    "125/8",
+    "125/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "125/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "125/10.1",
+    "125/10.2",
+    "125/10.3",
+    "125/10.4",
+    "125/10.5",
+    "125/10.6",
+    "125/10.7",
+    "125/10.8",
+    "125/10.9",
+    "125/10.10",
+    "125/10.11",
+    "125/10.12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "125/11.2#6"
+   ],
+   "why": "superseded by 094/20.3#6"
+  },
+  {
+   "ids": [
+    "125/11",
+    "125/11.1",
+    "125/11.2",
+    "125/11.3",
+    "125/11.4",
+    "125/11.5",
+    "125/11.6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "125/12",
+    "125/12.1",
+    "125/12.2",
+    "125/12.3",
+    "125/12.4",
+    "125/12.5",
+    "125/12.6",
+    "125/12.7"
+   ],
+   "why": "history"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

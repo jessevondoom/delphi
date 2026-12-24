@@ -1,0 +1,425 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether a history purge leaves prompt text behind.",
+   "a": "No residual prompt or reply text anywhere under the Delphi home, event logs included [102/11#8, 102/7#8, 102/14#7]",
+   "b": "docs/reference/config.md, [history] row: 'the mission logs keep prompts after a purge'. The artifact prompt log is also kept [102/3.5#5], which is stated as an exception in 3.5 but not in invariant 7.",
+   "recommendation": "Decide which is true and say it in one rule and in the purge output: name every place that still holds the prompt (mission logs, artifact prompt log), or erase them.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether the session-level outcome exists as a base for the exchange outcome.",
+   "a": "The outcome slice is not buildable until the operator answers Q-1, and may be dropped [084/0#2, 084/1.2#2, 084/10#3]",
+   "b": "The later approved spec reuses that type and keeps 'the one-per-session rule' for the session-level outcome [102/0#2, 102/3.1#7, 102/10#3, 102/11#3]",
+   "recommendation": "Ask the operator Q-1 again. Suggested: keep the type for exchange records and drop the session-level argument.",
+   "weight": "high"
+  },
+  {
+   "what": "Verbatim prompts against redacted prompts in the artifact prompt log.",
+   "a": "Verbatim text of the operator prompt [070/3#2]; the scrubber question is open [070/3#7]",
+   "b": "The scrubber redacts before writing [102/3.5#4, 070/9.16#5]; PromptLog::append in crates/delphi-core/src/artifact.rs redacts first.",
+   "recommendation": "State one rule: the operator's words, redacted by the scrubber, otherwise verbatim. Close the open scrubber question.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether host artifact capture Part B may be built.",
+   "a": "Approved by the operator on 2026-12-14; the cross-family read did not run, so approval stands on the operator's words [070/9#2]",
+   "b": "Part B slices start only once that read, or a delta read, has no open P0 against Part B [070/9#3, 070/9.12#7]",
+   "recommendation": "Keep the gate as stated until the operator says whether approval waived it. The draft keeps it as WORK-22.",
+   "weight": "medium"
+  },
+  {
+   "what": "Surfaces that these records rely on are frozen or due for removal.",
+   "a": "The recap is shown at the console's session start with new golden screens [084/5#6, 084/9#4]; the changes view, the operator's longer report and the first-run notice live in the console or narrator [032/4#2, 102/5#5, 102/7#9]",
+   "b": "toc.md and the repository's AGENTS.md: the Ink console is frozen (bug fixes and protocol upkeep only) and will be deleted.",
+   "recommendation": "Name the app, or delphi chat where needed, as the surface for the recap, the change log, the operator's report view and the notice. Do not build the console half of the recap.",
+   "weight": "medium"
+  },
+  {
+   "what": "Free-form script is promised on an approval card that may never appear.",
+   "a": "Free-form script is shown in full on the approval card [095/7.3#5]; the card shows the size and blake3 [095/7.1#5] and an archive's manifest [095/7.2#8]",
+   "b": "Output under missions/<id>/artifacts/ is Green, so no card is raised [095/7.1#3, 095/7.2#9]",
+   "recommendation": "Say that the card carries these when one is raised, and that Green writes carry them in the tool result or sidecar.",
+   "weight": "medium"
+  },
+  {
+   "what": "data: URLs in generated pages.",
+   "a": "The linter refuses data: URLs in src [095/7.3#3]",
+   "b": "The injected policy allows img-src data: [095/7.3#6]",
+   "recommendation": "Allow data: images in src and refuse other data: uses, or drop data: from the policy.",
+   "weight": "low"
+  },
+  {
+   "what": "The gate before the creation tools.",
+   "a": "Creation does not start until the report on real documents is accepted [095/10~Decisions-ratified-bef#6]; format claims are not final until then [095/9#11]",
+   "b": "crates/delphi-docs/src/lib.rs already has the writers: chart, diagram, htmllint, htmlpage, raster, sheetwriter, zipwriter.",
+   "recommendation": "Treat the build-order gate as spent. Ask whether the real-document report was accepted; if so, remove the 'not final' note from WORK-153.",
+   "weight": "low"
+  },
+  {
+   "what": "Which prompts over 400 characters are hashed.",
+   "a": "A span over paste_chars is pasted unless the daemon saw it typed [102/3.4#3]",
+   "b": "A long typed paragraph may be kept as a hash [102/3.4#6], and the test may show it kept or hashed by the length rule [102/15#5]",
+   "recommendation": "State one result for a typed paragraph over 400 characters. The exception in the rule implies it is kept, up to 2,000 characters.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "WORK-48",
+   "gate": "Exporting any host artifact from the app is refused until the operator clears its marks one by one with a terminal command.",
+   "why": "Every host artifact starts with every mark, so this blocks ordinary work: the operator cannot export a deck they just had made. The same file is in the project folder, where the operator or the host can copy or send it without asking, so the refusal does not stop the text from leaving.",
+   "boundary_considered": "What leaves the machine.",
+   "recommendation": "Keep the label and the held-source check. For an artifact whose label_reason is inputs_unknown alone, let the operator's own export action in the app proceed with the label shown.",
+   "sources": [
+    "070/9.4#5",
+    "070/9.4#11",
+    "070/9.8#10"
+   ]
+  },
+  {
+   "rule": "WORK-70",
+   "gate": "A file with active content (a PDF with /OpenAction, an RTF with an object, a document with an external template) is refused a copy in the store.",
+   "why": "The store is daemon-only and runs nothing, so holding the bytes is harmless; the risk is in the preview, which has its own frame. The refusal loses the operator's work, and many ordinary PDFs would fail.",
+   "boundary_considered": "Records later trusted or reloaded; the copy enters no prompt and no index.",
+   "recommendation": "Keep the bytes with a mark such as active_content and refuse only the preview. This would also remove most of the ZIP and PDF parsing.",
+   "sources": [
+    "070/9.2#17",
+    "070/9.2#18",
+    "070/9.15#2",
+    "070/9.8#4",
+    "070/9.10#10"
+   ]
+  },
+  {
+   "rule": "WORK-167",
+   "gate": "Any http(s) link in a generated page's href is refused.",
+   "why": "An operator who asks for a report or deck with links to its sources cannot have them. A link sends nothing until a person clicks it, and the host's own tool would write the page without asking.",
+   "boundary_considered": "What leaves the machine: real for resources that load by themselves and for URLs an agent builds after reading untrusted text.",
+   "recommendation": "Keep the refusal for anything that loads by itself. Allow plain a href links with the address visible, at least when the span is not tainted.",
+   "sources": [
+    "095/7.3#3"
+   ]
+  },
+  {
+   "rule": "WORK-170",
+   "gate": "The Content-Security-Policy tag is said to guarantee that a linter bypass cannot reach the network.",
+   "why": "The policy allows inline script and has no control over top-level navigation, so script that sets location to an address with data in it would still send that data. The linter's list does not name navigation either. The check cannot stop all of what it claims.",
+   "boundary_considered": "What leaves the machine.",
+   "recommendation": "Add script-driven navigation, window.open and form submission to the linter's list and correct the claim, or drop free-form script and allow only the audited runtime with a hash-based script-src.",
+   "sources": [
+    "095/7.3#3",
+    "095/7.3#6"
+   ]
+  },
+  {
+   "rule": "WORK-176",
+   "gate": "A chart type judged wrong for its data, and every dual axis, is refused.",
+   "why": "If the operator directly asks for that chart, the host's own tool would draw it. This is a judgement of quality, not of safety.",
+   "boundary_considered": "None applies.",
+   "recommendation": "Keep the refusal as the default for the agent's own choice, with the better type named. Allow an explicit override that is noted on the chart, as y_zero: false already is.",
+   "sources": [
+    "095/8.2#2",
+    "095/8.2#6"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What does the 90-day history budget do at 90 days? The text says only that the daemon stops adding at the budget; the configuration reference says the age budget deletes nothing and is only counted.",
+   "sources": [
+    "102/7#11",
+    "102/16#9"
+   ]
+  },
+  {
+   "question": "What is the retention rule for the artifact prompt log? One is required but the policy is deferred.",
+   "sources": [
+    "070/3#7",
+    "102/3.5#2",
+    "102/3.5#5"
+   ]
+  },
+  {
+   "question": "Which outcome word does artifact.captured carry for a skipped file (excluded name, placeholder, link)? Every skip is to be logged, but the listed outcomes have no word for it, and logging every excluded file could flood the log.",
+   "sources": [
+    "070/9.5#4",
+    "070/9.2#8",
+    "070/9.2#9"
+   ]
+  },
+  {
+   "question": "Does evicting a copy under store_max_mib write an audit line? artifact.removed is defined beside the count limits, before the size rules; eviction only marks the record.",
+   "sources": [
+    "070/9.3#11",
+    "070/9.3#14"
+   ]
+  },
+  {
+   "question": "What is the final name of the after-write hook beside the existing post-tool hook on Claude Code's PostToolUse, and how do the two share the event? The current command reference lists post-tool and no after-write.",
+   "sources": [
+    "070/9.13#2"
+   ]
+  },
+  {
+   "question": "Has the share of tasks that call record_change been measured, and is the fallback needed?",
+   "sources": [
+    "032/7#3",
+    "032/7#5"
+   ]
+  },
+  {
+   "question": "Has the share of real dissents that yield a usable flip question been measured, so that the field may ship?",
+   "sources": [
+    "084/0#2",
+    "084/7#3",
+    "084/10#5"
+   ]
+  },
+  {
+   "question": "How is an image file offered to a model that can see images? The text leaves it to a follow-up spec.",
+   "sources": [
+    "095/4#18",
+    "095/11#2"
+   ]
+  },
+  {
+   "question": "How does a project whose history.off marker is set turn it on again? The text defines the off command and the marker but no on command.",
+   "sources": [
+    "102/7#7",
+    "102/7#8"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "032/0",
+    "032/1",
+    "032/2",
+    "032/3",
+    "032/4",
+    "032/5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "032/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "032/7#6",
+    "032/7#7"
+   ],
+   "why": "belongs to frozen-console-panes"
+  },
+  {
+   "ids": [
+    "032/7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "070/3#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "070/9#4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "070/9#1",
+    "070/9~Part-A-five-types-a-se#1",
+    "070/9.1",
+    "070/9.2",
+    "070/9.3",
+    "070/9.4",
+    "070/9.5",
+    "070/9.6",
+    "070/9.7",
+    "070/9.8",
+    "070/9.9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "070/9.10#11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "070/9.10",
+    "070/9.11",
+    "070/9~Part-B-the-full-scope#1",
+    "070/9.11~Part-B-the-full-scope#1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "070/9.12",
+    "070/9.13",
+    "070/9.14",
+    "070/9.15",
+    "070/9.16",
+    "070/9.17",
+    "070/9.18",
+    "070/9.19"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "084/0",
+    "084/1",
+    "084/1.1",
+    "084/1.2",
+    "084/2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "084/3",
+    "084/4",
+    "084/5",
+    "084/6",
+    "084/6.1",
+    "084/6.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "084/7",
+    "084/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "084/9",
+    "084/10",
+    "084/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "095/0",
+    "095/1",
+    "095/1.1",
+    "095/1.2",
+    "095/2",
+    "095/3",
+    "095/3.1",
+    "095/4",
+    "095/5",
+    "095/5.1",
+    "095/5.2",
+    "095/6",
+    "095/6.1",
+    "095/7",
+    "095/7.1",
+    "095/7.2",
+    "095/7.3",
+    "095/8",
+    "095/8.1",
+    "095/8.2",
+    "095/8.3",
+    "095/8.4",
+    "095/8.5",
+    "095/8.6",
+    "095/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "095/10~Decisions-ratified-bef#6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "095/10",
+    "095/10~Phase-1-Read",
+    "095/10~Phase-2-Create",
+    "095/10~Decisions-ratified-bef",
+    "095/11"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "102/0",
+    "102/1",
+    "102/1.1",
+    "102/1.2",
+    "102/2",
+    "102/3",
+    "102/3.1",
+    "102/3.2",
+    "102/3.3",
+    "102/3.4",
+    "102/3.5",
+    "102/4",
+    "102/5",
+    "102/5.1",
+    "102/6",
+    "102/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "102/8",
+    "102/12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "102/9",
+    "102/10",
+    "102/11",
+    "102/13",
+    "102/14",
+    "102/15"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "102/16#14"
+   ],
+   "why": "superseded by 102/7#12"
+  },
+  {
+   "ids": [
+    "102/16"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "095/9#11",
+    "095/10~Phase-1-Read#8"
+   ],
+   "why": "review: replaced by g8-c24"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

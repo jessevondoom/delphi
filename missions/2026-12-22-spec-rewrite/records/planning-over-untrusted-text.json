@@ -1,0 +1,547 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether the orchestrator can act on 'do what you just suggested' after a tainted turn",
+   "a": "'Do what you just said' works because the orchestrator can read every earlier turn; it works as on main (058/24.10#10, 058/24.19.2#5)",
+   "b": "The attended orchestrator turn is an acting turn and sees an earlier below-threshold turn only as a pointer; relaxing this is 'not in E6' (058/24.8#18, 058/24.19.7#5)",
+   "recommendation": "Give the attended orchestrator turn its earlier tainted turns as labelled data with the taint, exactly as it gets a child's result. Otherwise the follow-up depends on a read_untrusted answer that is not built to reach the turn.",
+   "weight": "high"
+  },
+  {
+   "what": "When a plan is carded",
+   "a": "A dispatch is carded exactly when decide(plan) returns a card, fitted to the parity table; no other rule triggers or waives one, and both launchers also require a start tier below the threshold (058/24.20.2#2, 058/24.20.5#3)",
+   "b": "E4's trust and standing-policy items, still in force: a plan with a principal-admitted item is carded whenever its grants are outside E3-1 item 3's closed list, and any builder plan 'is always carded, whatever an entry says' (058/24.15#40, 058/24.15#43, 058/24.15#98)",
+   "recommendation": "Let decide(plan) and the parity table decide everywhere. Restate E4's text as 'a standing entry never waives this card' rather than 'this is always carded'.",
+   "weight": "high"
+  },
+  {
+   "what": "Refusals in chat",
+   "a": "No chat turn ends in a refusal; every case has an answer path (058/24.10#11)",
+   "b": "Timers and widening settings are refused in a tainted turn, and a tool-holding child after an L0 or L1 read gets a refusal line with no card (058/24.19.3#21, 058/24.19.3#22, 058/24.20.8#4)",
+   "recommendation": "State AC-8 as 'the turn still gets a reply'. Decide separately whether the refused launch should become a card (see theater).",
+   "weight": "medium"
+  },
+  {
+   "what": "What suspends a source entry",
+   "a": "Suspended when the sensor marks an item looks_hostile or asks_for_authority: true (058/24.15#72)",
+   "b": "Suspended when an item does not pass inspection, which also covers kind unclear and an object that fails validation (058/24.15#87, 058/24.15#88)",
+   "recommendation": "Suspend only on the two hostile signals. An unclear item should just stay at its prior tier.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether spam passes inspection",
+   "a": "An item passes unless it is unclear, looks_hostile or asks for authority, so spam_or_noise passes (058/24.15#87)",
+   "b": "The retroactive card excludes spam_or_noise (058/24.15#80)",
+   "recommendation": "Use one pass test for both, and fail spam_or_noise in it.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether library claims may enter an acting turn as text",
+   "a": "Retrieval covers library claims, and passages at or above the threshold go in as text (058/24.2#7, 058/24.2#15)",
+   "b": "A read-write span gets claim pointers, never claim text, citing spec 055 section 5 (058/24.1#7)",
+   "recommendation": "Settle against the library chapter. If the claim's recorded tier is L3 or higher, text is consistent with the rest of this chapter.",
+   "weight": "low"
+  },
+  {
+   "what": "Header comment of crates/delphi-engine/src/talk_only.rs",
+   "a": "The child starts at the plan's start tier, never raised by a yes, and the card follows decide(plan) alone (058/24.20.2#4, 058/24.20.5#4; the code body does this)",
+   "b": "The module header still says a child 'starts at the operator's trust on yes' and that any acting child waits for approval; the read_untrusted tool description also says 'an acting role waits for the operator's approval'",
+   "recommendation": "Correct the comment and the tool description. The description is prompt text the planner reads.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "PLAN-22",
+   "gate": "In the attended chat turn, Delphi's read tools and retrieval give a pointer instead of below-threshold text",
+   "why": "The same turn already receives below-threshold text as a child's result, with the turn tainted. The planner can dispatch a scout and get the same words, so the withholding protects nothing the taint rules do not. A host CLI reads the file without asking, and the source itself calls a read gate stricter than the host theater.",
+   "boundary_considered": "Taint: it is kept by lowering the ceiling, as for child results. The remaining reason is the launch refusal and the unbuilt mid-run step.",
+   "recommendation": "Deliver these reads as labelled data that taints the turn, once the mid-run ceiling step is built. Treat the pointer as a temporary limit, not a principle.",
+   "sources": [
+    "058/24.13#9",
+    "058/24.19.2#28",
+    "058/24.19.9#3",
+    "058/24.19.1#25"
+   ]
+  },
+  {
+   "rule": "PLAN-81",
+   "gate": "A tool-holding child from a turn at L1 or lower is refused before any card, with no way for the operator to allow it",
+   "why": "Web research followed by a build is a core workflow. The host would start the subagent and ask per call. Here the operator cannot say yes at all, and is pushed to work around Delphi.",
+   "boundary_considered": "Taint: the child would start at the lowered tier anyway, and a Red card for its off-list grants already exists for turns at L2.",
+   "recommendation": "Show the Red launch card at L0 and L1 as at L2, with the child at the lowered tier, as soon as the launch gate can admit it. The source leaves this to a separate erratum; prioritise it.",
+   "sources": [
+    "058/24.20.2#24",
+    "058/24.20.4#6",
+    "058/24.20.8#4"
+   ]
+  },
+  {
+   "rule": "PLAN-45",
+   "gate": "The attended orchestrator turn sees its own earlier tainted reply only as a pointer",
+   "why": "The operator has the reply on screen and refers to it. The host's model keeps its whole conversation. Reading a result as text in one turn and withholding it in the next adds friction without a new boundary.",
+   "boundary_considered": "Taint: kept if the later turn takes the earlier turn's tier. Other acting roles are a different case.",
+   "recommendation": "For the attended orchestrator turn only, include earlier turns as labelled data and lower the ceiling.",
+   "sources": [
+    "058/24.8#18",
+    "058/24.19.7#5"
+   ]
+  },
+  {
+   "rule": "PLAN-101",
+   "gate": "Five trust cards and 25 item raises per rolling hour, refused whole beyond that",
+   "why": "Each decision is already made by the operator, one item at a time, through a verified input path. A cap then refuses the operator's own verified decision. It cannot tell a careful operator from a careless one.",
+   "boundary_considered": "Promotion of trust: guarded by the verified path, the token and the per-item choice. The source's reason is habituation, which a quiet notice serves as well.",
+   "recommendation": "Keep the per-principal admission limit, which bounds unattended intake. Replace the two operator caps by a notice.",
+   "sources": [
+    "058/24.15#84",
+    "058/24.15#108"
+   ]
+  },
+  {
+   "rule": "PLAN-98",
+   "gate": "The source entry must be 10 minutes old before items already received can be raised",
+   "why": "No reason is given, and the operator has just decided to trust the source.",
+   "boundary_considered": "Promotion of trust: the separate card, the item-by-item choice and the inspection already guard it.",
+   "recommendation": "Remove the wait, or state what it stops.",
+   "sources": [
+    "058/24.15#84"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Which tier does a file or source trust card offer, who picks it, and what is internal_empirical's reading rule? The text refers to a previous draft that is not in the sources.",
+   "sources": [
+    "058/24.15#67",
+    "058/24.15#72",
+    "058/24.15#75"
+   ]
+  },
+  {
+   "question": "What is the full layout of the trust cards? The source says 'as the earlier draft'.",
+   "sources": [
+    "058/24.15#156"
+   ]
+  },
+  {
+   "question": "What does the deterministic routing table contain: which kind, reason and suggested_role lead to which operation?",
+   "sources": [
+    "058/24.15#30",
+    "058/24.19.2#15"
+   ]
+  },
+  {
+   "question": "Which cost cap, rolling window and tripwire bind findings-driven dispatches? The source points to section 24.10 item 6, which is about explaining a carrier's limit.",
+   "sources": [
+    "058/24.15#31"
+   ]
+  },
+  {
+   "question": "What happens when the tripwire of 1 in 5 launch cards is crossed: who is told, and what changes?",
+   "sources": [
+    "058/24.8#24",
+    "058/24.20.2#14"
+   ]
+  },
+  {
+   "question": "Are the amendments this depends on approved: 145-A4 for source trust, the protected policy path of spec 126 rule 8, and the span lock of spec 020?",
+   "sources": [
+    "058/24.15#38",
+    "058/24.15#70",
+    "058/24.15#133",
+    "058/24.15#142"
+   ]
+  },
+  {
+   "question": "Now that every-turn retrieval is specified, does the pasted project layer stay for read-only spans or give way to pointers?",
+   "sources": [
+    "058/24.12#11"
+   ]
+  },
+  {
+   "question": "Once a read_untrusted answer reaches the planner, does the reader keep its own right to ask for dispatches, or does only the planner dispatch? Both routes would then act on one read.",
+   "sources": [
+    "058/24.8#15",
+    "058/24.19.2#18",
+    "058/24.20.6#5"
+   ]
+  },
+  {
+   "question": "What is a 'mission class', and which code assigns it?",
+   "sources": [
+    "058/24.15#44"
+   ]
+  },
+  {
+   "question": "Which record and which channels authenticate a sender well enough to be a principal, for each channel Delphi has today?",
+   "sources": [
+    "058/24.15#69"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "058/24"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/24.2#18",
+    "058/24.2#19"
+   ],
+   "why": "superseded by 058/24.13#7"
+  },
+  {
+   "ids": [
+    "058/24.2#21"
+   ],
+   "why": "superseded by 058/24.19.3#2"
+  },
+  {
+   "ids": [
+    "058/24.2#33"
+   ],
+   "why": "superseded by 058/24.8#18"
+  },
+  {
+   "ids": [
+    "058/24.2#25"
+   ],
+   "why": "superseded by 058/24.20.2#2"
+  },
+  {
+   "ids": [
+    "058/24.2#1",
+    "058/24.2#17"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.3#1",
+    "058/24.3#5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.4#6"
+   ],
+   "why": "superseded by 058/24.20.4#3"
+  },
+  {
+   "ids": [
+    "058/24.4#1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.4#10"
+   ],
+   "why": "belongs to approvals-and-cards"
+  },
+  {
+   "ids": [
+    "058/24.5",
+    "058/24.6",
+    "058/24.7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.8#4"
+   ],
+   "why": "superseded by 058/24.13#11"
+  },
+  {
+   "ids": [
+    "058/24.8#5"
+   ],
+   "why": "superseded by 058/24.13#11"
+  },
+  {
+   "ids": [
+    "058/24.8#14"
+   ],
+   "why": "superseded by 058/24.9#4"
+  },
+  {
+   "ids": [
+    "058/24.8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/24.12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.13#6",
+    "058/24.13#10",
+    "058/24.13#17"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.13"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.15#4",
+    "058/24.15#5",
+    "058/24.15#6",
+    "058/24.15#7",
+    "058/24.15#8",
+    "058/24.15#9"
+   ],
+   "why": "superseded by 058/24.19.2#13"
+  },
+  {
+   "ids": [
+    "058/24.15#20",
+    "058/24.15#21",
+    "058/24.15#22"
+   ],
+   "why": "superseded by 058/24.19.2#2"
+  },
+  {
+   "ids": [
+    "058/24.15#32",
+    "058/24.15#33",
+    "058/24.15#34",
+    "058/24.15#36"
+   ],
+   "why": "superseded by 058/24.19.2#5"
+  },
+  {
+   "ids": [
+    "058/24.15#48"
+   ],
+   "why": "superseded by 058/24.19.2#6"
+  },
+  {
+   "ids": [
+    "058/24.15#49"
+   ],
+   "why": "superseded by 058/24.19.2#7"
+  },
+  {
+   "ids": [
+    "058/24.15#47",
+    "058/24.15#56",
+    "058/24.15#57"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/24.15#99"
+   ],
+   "why": "superseded by 058/24.19.2#8"
+  },
+  {
+   "ids": [
+    "058/24.15#93",
+    "058/24.15#96"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/24.15#159",
+    "058/24.15#160",
+    "058/24.15#161",
+    "058/24.15#167"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/24.15#162",
+    "058/24.15#163",
+    "058/24.15#164",
+    "058/24.15#165",
+    "058/24.15#166"
+   ],
+   "why": "superseded by 058/24.19.2#9"
+  },
+  {
+   "ids": [
+    "058/24.15#168"
+   ],
+   "why": "superseded by 058/24.19.2#12"
+  },
+  {
+   "ids": [
+    "058/24.15#169",
+    "058/24.15#175"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/24.15#179",
+    "058/24.15#182",
+    "058/24.15#201",
+    "058/24.15#214",
+    "058/24.15#215",
+    "058/24.15#224",
+    "058/24.15#235",
+    "058/24.15#242"
+   ],
+   "why": "superseded by 058/24.19.2#2"
+  },
+  {
+   "ids": [
+    "058/24.15#187"
+   ],
+   "why": "superseded by 058/24.15#227"
+  },
+  {
+   "ids": [
+    "058/24.15#190"
+   ],
+   "why": "superseded by 058/24.15#212"
+  },
+  {
+   "ids": [
+    "058/24.15#194"
+   ],
+   "why": "superseded by 058/24.15#221"
+  },
+  {
+   "ids": [
+    "058/24.15#222",
+    "058/24.15#260"
+   ],
+   "why": "superseded by 058/24.19.2#12"
+  },
+  {
+   "ids": [
+    "058/24.15#246",
+    "058/24.15#247"
+   ],
+   "why": "superseded by 058/24.19.2#2"
+  },
+  {
+   "ids": [
+    "058/24.15#249",
+    "058/24.15#263"
+   ],
+   "why": "superseded by 058/24.19.2#7"
+  },
+  {
+   "ids": [
+    "058/24.15"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.19",
+    "058/24.19.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.19.2#24",
+    "058/24.19.2#25",
+    "058/24.19.2#29",
+    "058/24.19.2#31"
+   ],
+   "why": "belongs to taint-and-launch"
+  },
+  {
+   "ids": [
+    "058/24.19.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/24.19.3#1",
+    "058/24.19.3#30",
+    "058/24.19.3#38",
+    "058/24.19.3#39",
+    "058/24.19.3#40"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/24.19.4",
+    "058/24.19.5",
+    "058/24.19.6",
+    "058/24.19.7",
+    "058/24.19.8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "058/24.19.9"
+   ],
+   "why": "belongs to taint-and-launch"
+  },
+  {
+   "ids": [
+    "058/24.20",
+    "058/24.20.1",
+    "058/24.20.2",
+    "058/24.20.3",
+    "058/24.20.4",
+    "058/24.20.5",
+    "058/24.20.6",
+    "058/24.20.7",
+    "058/24.20.8",
+    "058/24.20.9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/24.15#147"
+   ],
+   "why": "review: replaced by g1-c06"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

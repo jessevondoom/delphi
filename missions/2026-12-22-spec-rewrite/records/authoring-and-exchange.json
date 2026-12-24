@@ -1,0 +1,376 @@
+{
+ "contradictions": [
+  {
+   "what": "What package --vectors embeds",
+   "a": "knowledge/ and skill references/ (027/5.1#2), and amendment A1 says the build follows that section as written (027/12#7)",
+   "b": "knowledge/ only (027/10.2#10, 025/10.3#6)",
+   "recommendation": "Decide. If knowledge only, keep AUTH-47 as written; if A1 means references too, the publisher side and the adopter's chunk keys both need a change.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether package --vectors is still to be built",
+   "a": "A1 takes it out of the deferred list as if unbuilt (027/12#6, 027/12#7)",
+   "b": "Slice B10 records it as built (027/10.2#10), and crates/delphi/src/bundle_cmd.rs has the flag",
+   "recommendation": "Treat as built; what A1 adds is the real-model round-trip test AC-A1-1.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether package ever asks the operator",
+   "a": "Local package needs no approval because nothing leaves the machine (027/6#7, 027/10.2#9)",
+   "b": "package or publish asks the operator to confirm a public bundle's source-licence warnings (027/2.3a#2). The code also asks or refuses at package for a labelled bundle.",
+   "recommendation": "Ask once, at publish. Keep package silent except for printed warnings, unless the sensitivity-labels chapter requires more.",
+   "weight": "medium"
+  },
+  {
+   "what": "Approval of the redaction report",
+   "a": "The human approves the report before package, and the scan is mandatory before package (027/2.3#5, 027/2.4#2, 027/6#5)",
+   "b": "No command enforces the approval; it is a step of the skill (027/10.2#9)",
+   "recommendation": "Keep it prompt-only and say so; publish has the real gate.",
+   "weight": "medium"
+  },
+  {
+   "what": "Is Delphi an MCP server elsewhere",
+   "a": "bundle serve is 'the one exception' to 'Delphi is not an MCP server' (025/4.4#7)",
+   "b": "The contents list has a chapter on Delphi's own MCP server and its tools, and that server is live",
+   "recommendation": "Drop the 'one exception' wording (done). Consider whether bundle serve still earns its place beside search_kb.",
+   "weight": "medium"
+  },
+  {
+   "what": "Caps on a fetched tree",
+   "a": "More than 5,000 files or 1 GiB refused (025/10.1#9)",
+   "b": "2,064 files and 1 GiB + 64 MiB (025/10.1#11); crates/delphi/src/bundle_fetch.rs has these values",
+   "recommendation": "Use the second; AUTH-92 does.",
+   "weight": "low"
+  },
+  {
+   "what": "Bundle hash in plugin.json",
+   "a": "metadata.delphi.bundle_hash is generated (025/2.2#10)",
+   "b": "It is absent, because it would be circular (025/10.1#7). That clause speaks of the export; the generated file in general is not stated.",
+   "recommendation": "State that plugin.json never carries the hash and correct the table row in AUTH-140.",
+   "weight": "low"
+  },
+  {
+   "what": "Provenance levels bundle serve accepts",
+   "a": "Only unsigned, signed and known-publisher are served (025/10.2#6)",
+   "b": "Store bundles have the levels member-signed and endorsed, both at L2 (027/10.4#5, 027/4.3#4), so a store bundle is not served; 027/10.4#12 lists only a 'hosted' serve of a store bundle as not built",
+   "recommendation": "Add member-signed and endorsed to the served levels; the reason for the filter is 'below L2'.",
+   "weight": "high"
+  },
+  {
+   "what": "An endorsed Xenia record or team rule as a distill input",
+   "a": "Ratified team rules are an allowed input (027/2.3#3)",
+   "b": "The built ALLOW list names only context, specs, decisions and council verdicts (027/10.2#4), and the not-done list does not mention team rules (027/10.2#6)",
+   "recommendation": "Confirm whether team rules sit under team/context. If so, delete the separate entry.",
+   "weight": "low"
+  },
+  {
+   "what": "bundle sources add",
+   "a": "Built with specs/055 SK7 (027/2.3a#2)",
+   "b": "The bundle command's usage and dispatch in crates/delphi/src/bundle_cmd.rs have no 'sources' subcommand",
+   "recommendation": "Marked approved, not built. Confirm against the library chapter.",
+   "weight": "medium"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "AUTH-77",
+   "gate": "Connector reports 'never into an agent's context'",
+   "why": "The reports are printed by delphi bundle list, delphi doctor and add --dry-run. A host agent with a shell can run these and read the output, so the rule cannot stop what it claims to stop.",
+   "boundary_considered": "Input that is not the operator's, and what an agent can infer from the install; the host's own tool already shows an agent its connectors.",
+   "recommendation": "Restate as: Delphi does not put the report in agent-facing results. Drop 'never into an agent's context' as a guarantee.",
+   "sources": [
+    "027/12#23",
+    "027/12#27"
+   ]
+  },
+  {
+   "rule": "AUTH-175",
+   "gate": "Typing the connector name at a terminal, no --yes, refused from an agent or pipe, for a command whose flags already state everything; then pin and /ratify again",
+   "why": "The operator directs the mapping, and a host tool adds an MCP server on one instruction. The operator confirms the same entry up to three times: map, pin and ratify.",
+   "boundary_considered": "Records later reloaded (config.toml) and what leaves the machine. Those justify one approval, not three, and not terminal-only.",
+   "recommendation": "Make it one approval that covers the entry and its pins, answerable in the app or on the operator's words in session.",
+   "sources": [
+    "025/4.1#3",
+    "025/10.3#5"
+   ]
+  },
+  {
+   "rule": "AUTH-174",
+   "gate": "map refuses every stdio server",
+   "why": "The operator can add the same local server to their host in one command. The refusal only means the bundle's server is used outside Delphi.",
+   "boundary_considered": "Unattended execution and spread of credentials; an operator-directed, attended mapping of a named command is neither.",
+   "recommendation": "Ask the operator whether attended mapping of a stdio server should be allowed; keep 'never auto-launched'.",
+   "sources": [
+    "025/4.1#4",
+    "025/10.3#4"
+   ]
+  },
+  {
+   "rule": "AUTH-162",
+   "gate": "A skill the operator imports by command, naming its roles, still waits as a Red proposal for /ratify",
+   "why": "A skill inside a bundle stages no proposal (AUTH-163), so wrapping the same skill in a bundle avoids the gate. Host tools load a skill the user copies in.",
+   "boundary_considered": "Records later trusted or reloaded: a kept boundary, but the bundle path already treats the operator's act as the approval.",
+   "recommendation": "Let the operator's own import be the ratification, with the text shown, as add is for a bundle; keep the proposal when an agent runs the import.",
+   "sources": [
+    "019/3#12",
+    "019/0#2",
+    "025/3#5"
+   ]
+  },
+  {
+   "rule": "AUTH-146",
+   "gate": "import refuses a whole plugin because it has bin/",
+   "why": "import copies only a named list of parts, so bin/ would never be copied. Hooks, which also execute, are ignored with a note.",
+   "boundary_considered": "Execution of foreign code; not copying already covers it.",
+   "recommendation": "Skip bin/ with a note at import; keep refusing it in a bundle at validate.",
+   "sources": [
+    "025/2.3#10",
+    "025/10.1#6"
+   ]
+  },
+  {
+   "rule": "AUTH-10",
+   "gate": "init refuses a directory inside a registered project",
+   "why": "The operator names the directory, and any host tool would create the files there.",
+   "boundary_considered": "None of the kept boundaries. The sources give only the principle that Delphi keeps out of project repositories.",
+   "recommendation": "Warn instead of refusing.",
+   "sources": [
+    "027/2.1#2",
+    "027/10.2#3"
+   ]
+  },
+  {
+   "rule": "AUTH-44",
+   "gate": "sign needs a typed terminal challenge with no non-interactive mode, and publish then asks again",
+   "why": "Signing sends nothing out, and the publish preview is the decision about what leaves. Someone who publishes answers two prompts about the same bytes.",
+   "boundary_considered": "Records others later trust: a kept boundary, since an archive can be carried by hand after signing.",
+   "recommendation": "Keep one human act on the signature, but let the app or the operator's session answer it; have publish offer to sign in the same step.",
+   "sources": [
+    "027/2.5#2",
+    "027/8#4",
+    "027/10.4#7"
+   ]
+  },
+  {
+   "rule": "AUTH-195",
+   "gate": "The no-relaxation keyword filter on the AGENTS.md fragment",
+   "why": "The source calls it a keyword check; reworded text passes, so it cannot stop what it is there to stop.",
+   "boundary_considered": "Untrusted text reaching another agent as instructions. The exclusion of guidance and rules is what does the work.",
+   "recommendation": "Keep it as hygiene with a note, and never count it as protection.",
+   "sources": [
+    "025/10.1#7",
+    "025/10.1#12"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What is the closed vocabulary for a pointer source's access value? The amendment refers to spec 025's vocabulary, but no source lists connector names; mapped connectors are named <bundle>-<server> and touches.connectors uses free names such as slack.",
+   "sources": [
+    "027/12#21",
+    "027/12.1#4",
+    "025/6#7"
+   ]
+  },
+  {
+   "question": "How does doctor match a declared name such as slack to an installed connector whose key is <bundle>-<server> or an operator's own name, and how does it inspect a host's connectors?",
+   "sources": [
+    "027/12#23",
+    "027/12#24"
+   ]
+  },
+  {
+   "question": "How does a bundle with a large vector cache travel by marketplace or store, when the scratch repository is capped at 64 MiB and a cache may be 256 MiB?",
+   "sources": [
+    "025/10.1#11",
+    "027/10.2#10"
+   ]
+  },
+  {
+   "question": "How is a bundle from a marketplace updated, since update refuses that source?",
+   "sources": [
+    "025/10.1#9"
+   ]
+  },
+  {
+   "question": "What replaces the console-only parts (/distill, /org and its actions) once the console is removed: does the app offer them?",
+   "sources": [
+    "027/10.2#4",
+    "027/10.4#9",
+    "027/10.4#12"
+   ]
+  },
+  {
+   "question": "The spot-check floor of 0.98 is proposed and has not been calibrated against a real model. Who sets the final value, and on what evidence?",
+   "sources": [
+    "027/5.3#3",
+    "027/10.1#12"
+   ]
+  },
+  {
+   "question": "The Xenia roster is now built. Should the scan's handle class move from [privacy] handles to the roster, and should disputes and endorsement figures now appear in bundle report?",
+   "sources": [
+    "027/10.2#8",
+    "027/10.3#7"
+   ]
+  },
+  {
+   "question": "The pre-registration pin is to be recorded as a dated line in the old spec. Where does it go in the rewritten specs?",
+   "sources": [
+    "027/7.2#4",
+    "027/10.3#8"
+   ]
+  },
+  {
+   "question": "The retrieval thresholds are defined for the shipped models, but the example bundle has been measured only by words. Do the frozen thresholds hold with the models?",
+   "sources": [
+    "027/10.3#10"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "019/0",
+    "019/1",
+    "019/1.1",
+    "019/1.2",
+    "019/2",
+    "019/3",
+    "019/4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "025/0",
+    "025/1",
+    "025/1.1",
+    "025/1.2",
+    "025/1.3",
+    "025/2",
+    "025/2.1",
+    "025/2.2",
+    "025/2.3",
+    "025/2.4",
+    "025/3",
+    "025/4",
+    "025/4.1",
+    "025/4.2",
+    "025/4.3",
+    "025/4.4",
+    "025/5",
+    "025/5.1",
+    "025/5.2",
+    "025/6",
+    "025/7",
+    "025/7.1",
+    "025/7.2",
+    "025/7.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "025/8",
+    "025/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "025/10",
+    "025/10.1",
+    "025/10.2",
+    "025/10.3",
+    "025/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "027/0",
+    "027/1",
+    "027/1.1",
+    "027/1.2",
+    "027/2",
+    "027/2.1",
+    "027/2.2",
+    "027/2.3",
+    "027/2.3a",
+    "027/2.4",
+    "027/2.5",
+    "027/2.6",
+    "027/3",
+    "027/4",
+    "027/4.1",
+    "027/4.2",
+    "027/4.3",
+    "027/4.4",
+    "027/4.5",
+    "027/4.6",
+    "027/4.7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "027/5",
+    "027/5.1",
+    "027/5.2",
+    "027/5.3",
+    "027/5.4",
+    "027/5.5",
+    "027/5.6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "027/6",
+    "027/7",
+    "027/7.1",
+    "027/7.2",
+    "027/7.3",
+    "027/7.4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "027/8",
+    "027/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "027/10",
+    "027/10.1",
+    "027/10.2",
+    "027/10.3",
+    "027/10.4",
+    "027/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "027/10.1#12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "027/12",
+    "027/12.1",
+    "027/12.2",
+    "027/12.3"
+   ],
+   "why": "record"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

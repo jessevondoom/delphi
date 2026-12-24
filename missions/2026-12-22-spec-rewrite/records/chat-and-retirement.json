@@ -1,0 +1,370 @@
+{
+ "contradictions": [
+  {
+   "what": "How a terminal allows a card: a typed y, or a 4-character code printed on the card.",
+   "a": "y or yes allows; prompt strings 'allow? [y/N]  a = similar, s = this session, d = details' and, on Red, 'allow? [y/N]  d = details' (146/2.2#8, 146/2.2#9, 146/2.2#10, 146/6#4)",
+   "b": "146-A7: a card chat can allow carries a 4-character code, and typing the code allows it (146/0#11). The code (chat.rs card_prompt, card_input) and spec 146 section 19, approved 2026-12-19 and not in this chapter's sources, say y again, defer the code, change the prompt to 'allow? y = allow  (a = similar, s = this session, d = details, Enter = deny, \\ sends a line as chat)' and make a leading backslash send a line as chat.",
+   "recommendation": "y governs, with the section 19 prompt words. The chapter states y and leaves the exact words, the backslash and the input boundary to approvals-and-cards. Check that that chapter carries sections 18 and 19.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether ratifying and changing settings can be done in the app.",
+   "a": "/ratify, settings changes, pace, solo and budget changes stay at a terminal; off-list settings have no app path by design; the app's Settings view is read-only (146/5.1#25, 146/5.1#28, 146/12.2#58, 146/14.2#5, 146/14.4#6, 146/16.1#8)",
+   "b": "The contents list has an app-settings chapter for changing every config.toml key and ratifying staged changes from the app, and GOVERNANCE 5.7 allows ratifying in a paired app that holds the ratify grant.",
+   "recommendation": "The later app text governs what the app may do. The checklist rows stay true as terminal places that count for the gate, and the chapter says only that. Decide whether rows 21, 24, 41 and 43 should now name the app too.",
+   "weight": "high"
+  },
+  {
+   "what": "Checklist row number 66 is used twice.",
+   "a": "Row 66 is /workspace set, show, clear, sessions, proposed and not approved (146/5.1#75)",
+   "b": "Row 66 is the decisions pane's other acts, approved (146/12.2#17)",
+   "recommendation": "Keep 66 for the decisions pane and give /workspace the next free number (72). The ledger lint reads one line per row, so the clash can confuse it.",
+   "weight": "medium"
+  },
+  {
+   "what": "Which rows section 17.2 points at for the stale hints.",
+   "a": "R1 rewrites the /pin, /notes, /follow, /resume-host and /export hints, (rows 31, 37, 38, 44 and 48) (146/17.2#2)",
+   "b": "In the checklist those acts are rows 51, 33, 46 and 36 (146/5.1#59, 146/5.1#38, 146/5.1#53, 146/5.1#42)",
+   "recommendation": "The row numbers in 17.2 are wrong. The chapter names the commands instead.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether the app can open on Linux.",
+   "a": "There is no Linux build of the app; on Linux, delphi runs delphi chat (146/1.1#6)",
+   "b": "On Linux the app opens when DISPLAY or WAYLAND_DISPLAY is set and no SSH variable is (146/2.3#6); the code does the same",
+   "recommendation": "Both hold today, because no release puts an app on Linux. State the first as a fact about releases, as the chapter does.",
+   "weight": "low"
+  },
+  {
+   "what": "Bare delphi inside an agent seat.",
+   "a": "The conditions for opening the app do not mention an agent seat (146/2.3#3, 146/2.3#4, 146/2.3#5, 146/2.3#6, 146/2.3#7, 146/2.3#8, 146/2.3#9)",
+   "b": "start::interface in the code also returns Chat inside an agent seat, because delphi app refuses one",
+   "recommendation": "Add the condition to CHAT-55: the code is right and the text is silent.",
+   "weight": "low"
+  },
+  {
+   "what": "/sources in delphi chat.",
+   "a": "/sources is a console command covered by the app's Activity, so chat should answer 'not in delphi chat' (146/5.1#58, 146/2.2#19)",
+   "b": "The code has a chat command /sources [list | notnow <n>] for open source cards, with a different meaning, and still lists /sources among the commands that are not in chat",
+   "recommendation": "Add /sources to the command table with a pointer to sources-and-triage, and remove the dead hint in the code.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "CHAT-49",
+   "gate": "From a pipe, delphi chat refuses /budget above the cap, /solo off, a bare /solo, /pace away from frugal, off-list /settings moves and /attest y|n.",
+   "why": "These are the operator's own settings and curation. A script the operator runs can open a pseudo-terminal, use the console token, or run delphi kb attest --yes; the source itself says the /attest refusal adds little and that the check is not a boundary.",
+   "boundary_considered": "Input that is not the operator's, and Delphi's own approvals and ratification. Those hold for cards, /ratify apply, /permissions, /merge, /decisions ratify, /unquarantine and /validate, but only weakly for pace, solo, budget, tiers and /attest.",
+   "recommendation": "Keep the rule for approval, ratification, permission and merge acts. Consider sending the settings, pace, solo, budget and /attest acts from a pipe.",
+   "sources": [
+    "146/12.5#21",
+    "146/12.5#27",
+    "146/12.5#28",
+    "146/12.5#32",
+    "146/12.5#35",
+    "146/12.5#36",
+    "146/12.5#37",
+    "146/12.8#61"
+   ]
+  },
+  {
+   "rule": "CHAT-52",
+   "gate": "Inside an agent seat, chat refuses /attest and /validate acts and settings or pace moves that do not narrow.",
+   "why": "The check reads environment variables that any command in the seat can unset, so it cannot stop a seat that means to act.",
+   "boundary_considered": "Trust promotion by an agent. That is a kept boundary, but this check only confirms intent, as the source says.",
+   "recommendation": "Keep it as a guard against accidents, and never describe it as protection.",
+   "sources": [
+    "146/12.1#25",
+    "146/12.5#38",
+    "146/12.8#60"
+   ]
+  },
+  {
+   "rule": "CHAT-86",
+   "gate": "The lint requires operator-said: on every rehearsal line and on the day trial before R1 can pass CI.",
+   "why": "The lint sees that the field is present, not who wrote it, so it cannot stop what it is for: an agent claiming the operator's acceptance.",
+   "boundary_considered": "Records later trusted, and merges. The operator also merges R1 at a terminal with the ledger in front of them, which is the real check.",
+   "recommendation": "Keep the field as a record. Rely on the terminal merge as the approval.",
+   "sources": [
+    "146/12.3#10",
+    "146/12.3#21",
+    "146/12.3#23",
+    "146/12.8#63"
+   ]
+  },
+  {
+   "rule": "CHAT-90",
+   "gate": "R1 fails CI while any checklist row is open or the day trial has not passed, with no way for the operator to accept an open row at merge time.",
+   "why": "The operator directs the deletion of the operator's own console. To go ahead with one row open, a spec change must be approved first.",
+   "boundary_considered": "Merges. The merge at a terminal is already the operator's own decision.",
+   "recommendation": "Keep the ledger, and consider a waived status that carries the operator's words, so one unimportant row does not need a spec change.",
+   "sources": [
+    "146/12.3#24",
+    "146/12.3#26",
+    "146/12.4#5",
+    "146/12.8#41"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "The ledger lint reads each row's allowed statuses from the text of specs/146 (section 5.1 and 12.2). What does it read once this chapter replaces that spec, and in what table form?",
+   "sources": [
+    "146/12.8#28",
+    "146/12.8#45"
+   ]
+  },
+  {
+   "question": "What do --plain, --inline and --no-mouse do before R1? The text covers only the release after R1. The code still opens the inline console for --inline.",
+   "sources": [
+    "146/2.2#20",
+    "146/11#5"
+   ]
+  },
+  {
+   "question": "Is a chat prompt containing @<kb pointer> resolved by the daemon as the console's cite is?",
+   "sources": [
+    "146/12.5#43",
+    "146/12.4#16"
+   ]
+  },
+  {
+   "question": "How does chat read the current mission budget for the pipe comparison: session.snapshot or settings.get? Only the refusal when it cannot read it is decided.",
+   "sources": [
+    "146/12.5#44"
+   ]
+  },
+  {
+   "question": "Which ledger rows are closed today, and are G3 and G4 built? The sources do not say. G1 and G2 are in the generated command reference; the ledger was not opened for this chapter.",
+   "sources": [
+    "146/17.3#5",
+    "146/17.3#6",
+    "146/17.3#7",
+    "146/12.3#15"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "146/2.1#2",
+    "146/2.1#3",
+    "146/2.1#4",
+    "146/2.1#5",
+    "146/2.1#6"
+   ],
+   "why": "superseded by 146/12.3#3"
+  },
+  {
+   "ids": [
+    "146/5.1#10",
+    "146/5.1#14"
+   ],
+   "why": "superseded by 146/13.1#2"
+  },
+  {
+   "ids": [
+    "146/5.1#12"
+   ],
+   "why": "superseded by 146/15.1#2"
+  },
+  {
+   "ids": [
+    "146/5.1#13",
+    "146/5.1#26",
+    "146/5.1#32",
+    "146/5.1#33",
+    "146/5.1#34",
+    "146/5.1#48",
+    "146/5.1#50",
+    "146/12.2#8",
+    "146/12.2#10",
+    "146/12.2#11",
+    "146/12.2#12",
+    "146/12.2#13",
+    "146/12.2#14",
+    "146/12.2#15"
+   ],
+   "why": "superseded by 146/14.2#2"
+  },
+  {
+   "ids": [
+    "146/5.1#15"
+   ],
+   "why": "superseded by 146/16.1#2"
+  },
+  {
+   "ids": [
+    "146/5.1#47"
+   ],
+   "why": "superseded by 146/16.1#7"
+  },
+  {
+   "ids": [
+    "146/5.1#61"
+   ],
+   "why": "superseded by 146/16.1#10"
+  },
+  {
+   "ids": [
+    "146/5.1#23"
+   ],
+   "why": "superseded by 146/12.2#7"
+  },
+  {
+   "ids": [
+    "146/5.1#31"
+   ],
+   "why": "superseded by 146/12.2#9"
+  },
+  {
+   "ids": [
+    "146/5.1#42"
+   ],
+   "why": "superseded by 146/12.2#16"
+  },
+  {
+   "ids": [
+    "146/12.2#34",
+    "146/12.2#37"
+   ],
+   "why": "superseded by 146/13.1#2"
+  },
+  {
+   "ids": [
+    "146/12.2#36"
+   ],
+   "why": "superseded by 146/15.1#2"
+  },
+  {
+   "ids": [
+    "146/12.4#4",
+    "146/12.4#7"
+   ],
+   "why": "superseded by 146/14.2#2"
+  },
+  {
+   "ids": [
+    "146/0",
+    "146/1",
+    "146/1.1",
+    "146/1.2",
+    "146/1.3",
+    "146/2",
+    "146/2.1",
+    "146/2.2",
+    "146/2.3",
+    "146/2.4",
+    "146/2.5",
+    "146/3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/4",
+    "146/12.6",
+    "146/17.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "146/5",
+    "146/5.1",
+    "146/5.2",
+    "146/5.3",
+    "146/5.4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/6",
+    "146/7",
+    "146/8",
+    "146/9",
+    "146/10",
+    "146/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "146/12",
+    "146/12.1",
+    "146/12.2",
+    "146/12.3",
+    "146/12.4",
+    "146/12.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/12.7",
+    "146/12.8",
+    "146/12.9",
+    "146/12.10",
+    "146/12.11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "146/13",
+    "146/13.1",
+    "146/13.2",
+    "146/13.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/14",
+    "146/14.1",
+    "146/14.2",
+    "146/14.3",
+    "146/14.4",
+    "146/14.5",
+    "146/14.6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/15",
+    "146/15.1",
+    "146/15.2",
+    "146/15.3",
+    "146/15.4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/16",
+    "146/16.1",
+    "146/16.2",
+    "146/16.3",
+    "146/16.4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "146/17",
+    "146/17.1",
+    "146/17.2",
+    "146/17.4",
+    "146/17.5",
+    "146/17.6"
+   ],
+   "why": "history"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

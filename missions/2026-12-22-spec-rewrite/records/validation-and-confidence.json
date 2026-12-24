@@ -1,0 +1,549 @@
+{
+ "contradictions": [
+  {
+   "what": "Operator label of an attributed statement from a known source",
+   "a": "Label 'validated', as an attribution only (040/19.3#4, 040/19.3#5)",
+   "b": "`attributed` maps to 'not validated' (040/27#6)",
+   "recommendation": "Keep 'not validated'. It is later and safer, and agrees with excluding attributed records from factual search. VALID-60 states it.",
+   "weight": "medium"
+  },
+  {
+   "what": "What happens when valid_until passes",
+   "a": "The fact becomes contested or retired (040/23.3#2); retired includes 'past valid_until' (040/23.1#8) and 'expired' (052/3.1#9)",
+   "b": "Moves to a visible 'review due' state, not to retired (052/3.4#3)",
+   "recommendation": "Use one rule for all claims: 'review due', still visible, queued for re-validation. Section 040/23 says it wins on conflict, but only over 040/7, 15.7 and 22. VALID-142 carries both.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether one Primary source is enough for a plain fact",
+   "a": "One is enough (040/6.1#3, 040/7.2#4, 040/27#5)",
+   "b": "A known source alone validates only the attribution, except for immutable, version-pinned artifacts or source-of-record statements; mutable, operational, security-relevant or action-guiding claims need corroboration (040/24#6)",
+   "recommendation": "State that 040/24#6 limits every single-source ratification, not only the known-source shortcut, and make the fact check enforce it.",
+   "weight": "high"
+  },
+  {
+   "what": "Which verdicts are audited",
+   "a": "All, until volume exceeds 50 a week, then by stratum (040/15.3#4, 040/15.4#9, 040/25#4)",
+   "b": "By risk: 100% of multi-secondary claims, about 1 in 5 of primary-source claims, adopted as default plan 'unless the operator objects' (040/22#15, 040/23.5#2)",
+   "recommendation": "Keep 040/25#4, which is what was built, and ask the operator to drop or confirm audit-by-risk.",
+   "weight": "medium"
+  },
+  {
+   "what": "How often a failed check may be retried",
+   "a": "The validator may retry once (040/7.2#5, 040/9.1#2)",
+   "b": "At most 2 retries, citing the same section (040/20.3#2); background candidates at most twice (040/18.3#7)",
+   "recommendation": "One retry for a submission, two for a background candidate; correct 040/20.3#2.",
+   "weight": "low"
+  },
+  {
+   "what": "Name of the verdict event, and whether it holds the claim",
+   "a": "`validator.verdict` with the claim and its details (040/8#3); agents/validator/AGENT.md still says `validator.verdict`",
+   "b": "One type, `validator.event`, with a kind; claim text only in the mission record (040/15.3#2)",
+   "recommendation": "Keep `validator.event` and correct AGENT.md. VALID-201 and VALID-202 state it.",
+   "weight": "low"
+  },
+  {
+   "what": "Who is authorised to use the fact-validation skill",
+   "a": "`[scout, orchestrator]`, with validator added when the role exists (040/15.5#2, 040/23.4#2)",
+   "b": "The shipped skills/fact-validation/SKILL.md lists only `validator`",
+   "recommendation": "Take the code: a fresh validator runs the checks and the author never does (040/19.4#3). Rewrite VALID-24 as `[validator]`.",
+   "weight": "medium"
+  },
+  {
+   "what": "The validator's skills",
+   "a": "fact-validation and primary-source-verification (040/2.1#2)",
+   "b": "The shipped manifest has fact-validation and spec-driven-build",
+   "recommendation": "Follow the shipped manifest once the operator confirms why it changed; correct VALID-9.",
+   "weight": "low"
+  },
+  {
+   "what": "Where snapshots live",
+   "a": "`context/facts/.snapshots/` (040/7.3#3)",
+   "b": "Under the install home, never in the project git tree (040/15.2#5)",
+   "recommendation": "Keep the install home; it is later and gives a reason. VALID-82 states it.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether material is held out of the index because of its source",
+   "a": "Nothing is held back from the library because of its tier (100/1.1#5); everything read is kept and indexed (040/18.1#2); weak claims are searchable (040/27#12)",
+   "b": "Held research in local/pending/web and research/web is not indexed until the operator ratifies it, and then reads only 'noted' (058/14#2, 058/14#4)",
+   "recommendation": "Decide which holds. Indexing held pages as 'noted' at once would fit the ladder and the pointer-only search rule, and would remove a manual step.",
+   "weight": "high"
+  },
+  {
+   "what": "Which act raises the validator latch",
+   "a": "An approval-path act, 'not a CLI flag an agent could run' (040/15.2#3)",
+   "b": "`delphi validation latch raise --force` at a terminal (040/25#17), which a process with the operator's own reach can run",
+   "recommendation": "Say plainly, as 100/7.3#7 does, that this is a broker boundary and otherwise a confirmation.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether attributed records are reachable through kb_search",
+   "a": "Returned on an explicit `include_attributed` request (040/24#5)",
+   "b": "kb_search does not return attributed records (040/25#6)",
+   "recommendation": "Read 25#6 as the default and add the `include_attributed` exception explicitly.",
+   "weight": "low"
+  },
+  {
+   "what": "The daemon has no write path to config.toml",
+   "a": "Given as the reason for both latches (040/15.1#2, 100/7.3#2)",
+   "b": "The contents list says the app reads and changes every config.toml key through one writer (app-settings)",
+   "recommendation": "Keep the latches; restate the reason as 'the daemon never changes a ratified setting by itself'. Check against app-settings.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "VALID-212",
+   "gate": "Per-entry `/validate ratify` before held research is even searchable",
+   "why": "The operator asked for the research. The result still reads 'noted, not validated', and search would show only a pointer, so ratifying changes no trust; it only lets the operator's own material be found.",
+   "boundary_considered": "Taint and promotion of trust; records later reloaded. Neither is relaxed by indexing at the research tier, because opening an item still taints.",
+   "recommendation": "Index held pages as noted and keep discard. Ask the operator.",
+   "sources": [
+    "058/14#2",
+    "058/14#3",
+    "058/14#4",
+    "058/14#7"
+   ]
+  },
+  {
+   "rule": "VALID-161",
+   "gate": "The 15% mission cap, 20-claim cap and 5-fetch cap also apply to validation the operator directs",
+   "why": "A host tool would keep checking when asked. Past the cap the operator must run `delphi validation more` with a reason, repeatedly, 50,000 tokens at a time.",
+   "boundary_considered": "Unattended work, and other families' tokens. Both justify the background cap and a cap on scout requests, not a cap on checks the operator asks for in the turn.",
+   "recommendation": "Keep the caps for background and scout requests; for operator-directed checks show the spend instead.",
+   "sources": [
+    "040/20.1#2",
+    "040/20.1#5",
+    "040/20.3#2",
+    "040/25#12",
+    "040/25#14"
+   ]
+  },
+  {
+   "rule": "VALID-174",
+   "gate": "Typing the exact word `ratify` or `force ratify` after already giving a reason",
+   "why": "It confirms an act the operator has just requested with a reason; the terminal path has no such step in the text.",
+   "boundary_considered": "Promotion of trust and unattended work: raising the mode does need the operator's own act. The typed word is a second confirmation of the same act.",
+   "recommendation": "Keep the operator-only raise and the reason; let one confirmation be enough.",
+   "sources": [
+    "040/25#16"
+   ]
+  },
+  {
+   "rule": "VALID-83",
+   "gate": "Direct reads of `context/facts/**` denied to agents so that the reader list is complete",
+   "why": "It cannot do what it claims against a host agent or a seat's native file tools, which read the files freely. The list is then still a lower bound.",
+   "boundary_considered": "Records later trusted. The denial works for agents with only Delphi's tools.",
+   "recommendation": "Keep the denial for Delphi's own tools, but say that the reader list covers only reads through Delphi.",
+   "sources": [
+    "040/15.2#8",
+    "040/23.4#2"
+   ]
+  },
+  {
+   "rule": "VALID-198",
+   "gate": "Refusal of `tier-*`, `score`, `more` and `unquarantine` inside an agent seat",
+   "why": "A host agent with the operator's shell can run the same command outside a seat; the sources admit this for `score` and `restore` only.",
+   "boundary_considered": "Promotion of trust. As a broker boundary it holds for agents with only Delphi's tools.",
+   "recommendation": "Keep, and state the same limit for every one of these commands. For read-only commands such as tier-report, consider dropping the refusal.",
+   "sources": [
+    "100/7.1#3",
+    "100/7.3#7",
+    "100/10#8",
+    "040/23.7#4",
+    "040/25#5",
+    "040/25#14"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "How does the operator accept a claim that passed the fact check (`would_ratify`) but has fewer than 5 origins or fewer than 2 trusted sources? One primary source satisfies the fact check but can never make a claim vetted, so in advisory mode it has no stated route to 'accept'.",
+   "sources": [
+    "040/7.2#4",
+    "100/3.2#5",
+    "100/4#3",
+    "100/1#9"
+   ]
+  },
+  {
+   "question": "What is written, and where, when the operator accepts a vetted claim in advisory mode, given that advisory writes nothing to context/facts?",
+   "sources": [
+    "100/4#5",
+    "100/4#6",
+    "040/15.1#5"
+   ]
+  },
+  {
+   "question": "Is the error-rate threshold of any use for vetted and batch, when a single false audit already trips the tier at once? What does latching `batch` mean, given that only substantiated and vetted have a described fallback?",
+   "sources": [
+    "100/7.2#3",
+    "100/7.2#4",
+    "100/7.1#3",
+    "100/7.3#3"
+   ]
+  },
+  {
+   "question": "Are the validator's source list (`[validator.sources]`, `delphi validation sources add`) and the operator's trusted-source list used for `trusted_sources` one list or two?",
+   "sources": [
+    "040/6.1#7",
+    "040/19.3#6",
+    "100/3.1#3"
+   ]
+  },
+  {
+   "question": "What are the values of the per-mission card cap, the daily background fetch cap, the per-domain rate limit, the capture cap per mission, the claim length cap and the snapshot size cap?",
+   "sources": [
+    "040/7.2#4",
+    "040/18.3#7",
+    "040/20.2#2",
+    "040/20.3#2",
+    "052/3.2#7"
+   ]
+  },
+  {
+   "question": "Which app or `delphi chat` surface replaces the console's `/validate`, `validation.latch` card and `learn` items once the console is deleted? Both method sets are console scope only.",
+   "sources": [
+    "058/14#3",
+    "040/25#17",
+    "040/25#18",
+    "052/3.3#2"
+   ]
+  },
+  {
+   "question": "Has Delphi's own Council repeated the stand-in review, and are its four conditions met, so that an automatic path may write validated?",
+   "sources": [
+    "040/24#2",
+    "040/23.8#8"
+   ]
+  },
+  {
+   "question": "How is a single fact retracted? Only `retract --all` is specified, while the ladder says `retract` works on a batch-accepted fact and that the operator may retract the batch.",
+   "sources": [
+    "040/15.2#4",
+    "100/6#6",
+    "100/7.3#5",
+    "040/7.4#3"
+   ]
+  },
+  {
+   "question": "What exactly is on the skill's closed list of definitional statements?",
+   "sources": [
+    "040/14#4"
+   ]
+  },
+  {
+   "question": "What starts the 'validation is the task' exemption, and what stops an orchestrator from declaring it too freely?",
+   "sources": [
+    "040/20.1#4",
+    "040/24#4"
+   ]
+  },
+  {
+   "question": "Is the default roll-back behaviour before the operator has set a threshold that only hard failures and the operator's word can trip a tier?",
+   "sources": [
+    "100/7.2#3",
+    "100/14#12"
+   ]
+  },
+  {
+   "question": "Is the Xenia kind for a shared fact `memory` or a new `fact` kind?",
+   "sources": [
+    "040/17.3#4",
+    "040/22#17"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "040/7.4#3"
+   ],
+   "why": "superseded by 040/15.2#4 and 040/25#5"
+  },
+  {
+   "ids": [
+    "040/11.1#2"
+   ],
+   "why": "superseded by 040/19.3#6, 040/15.2#4 and 040/23.3#2; the auto-add rule stays rejected in 040/3#4"
+  },
+  {
+   "ids": [
+    "040/14#6"
+   ],
+   "why": "superseded by 040/22#3"
+  },
+  {
+   "ids": [
+    "040/14~A-5-Open-questions-on#3"
+   ],
+   "why": "superseded by 040/22#5"
+  },
+  {
+   "ids": [
+    "040/18.1#4"
+   ],
+   "why": "superseded by 040/19.1#2 and 040/24#3"
+  },
+  {
+   "ids": [
+    "040/19.1#6"
+   ],
+   "why": "superseded by 040/24#3"
+  },
+  {
+   "ids": [
+    "040/19.3#3",
+    "040/19.3#4"
+   ],
+   "why": "superseded by 040/24#6 and 040/27#6; the label conflict is logged"
+  },
+  {
+   "ids": [
+    "040/20.5#4"
+   ],
+   "why": "superseded by 040/22#8"
+  },
+  {
+   "ids": [
+    "040/26#4"
+   ],
+   "why": "superseded by 040/27#10 and 040/27#13"
+  },
+  {
+   "ids": [
+    "040/23.4#4"
+   ],
+   "why": "superseded by 040/23.6#2 and 040/24#2"
+  },
+  {
+   "ids": [
+    "040/15.5#4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "040/10#2",
+    "040/10#4"
+   ],
+   "why": "belongs to identity-and-display"
+  },
+  {
+   "ids": [
+    "040/0",
+    "040/1",
+    "040/1.1",
+    "040/2",
+    "040/2.1",
+    "040/2.2",
+    "040/3",
+    "040/4",
+    "040/4.1",
+    "040/4.2",
+    "040/4.3",
+    "040/5",
+    "040/5.1",
+    "040/6",
+    "040/6.1",
+    "040/6.2",
+    "040/6.3",
+    "040/7",
+    "040/7.1",
+    "040/7.2",
+    "040/7.3",
+    "040/7.4",
+    "040/8",
+    "040/9",
+    "040/9.1",
+    "040/9.2",
+    "040/9.3",
+    "040/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "040/11",
+    "040/11.1",
+    "040/12",
+    "040/13",
+    "040/14",
+    "040/14~Appendix-A-Proposed-De",
+    "040/14~A-1-Primary-one-is-eno",
+    "040/14~A-2-Reputable-secondar",
+    "040/14~A-3-Weak-a-pointer-to",
+    "040/14~A-4-Excluded-and-noted",
+    "040/14~A-5-Open-questions-on"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "040/15",
+    "040/15.1",
+    "040/15.2",
+    "040/15.3",
+    "040/15.4",
+    "040/15.5",
+    "040/15.6",
+    "040/15.7",
+    "040/16"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "040/17",
+    "040/17.1",
+    "040/17.2",
+    "040/17.3",
+    "040/17.4",
+    "040/18",
+    "040/18.1",
+    "040/18.2",
+    "040/18.3",
+    "040/18.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "040/19",
+    "040/19.1",
+    "040/19.2",
+    "040/19.3",
+    "040/19.4",
+    "040/19.5",
+    "040/19.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "040/20",
+    "040/20.1",
+    "040/20.2",
+    "040/20.3",
+    "040/20.4",
+    "040/20.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "040/21",
+    "040/21.1",
+    "040/21.2",
+    "040/21.3",
+    "040/21.4",
+    "040/21.5",
+    "040/21.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "040/22",
+    "040/23",
+    "040/23.1",
+    "040/23.2",
+    "040/23.3",
+    "040/23.4",
+    "040/23.5",
+    "040/23.6",
+    "040/23.7",
+    "040/23.8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "040/24",
+    "040/25",
+    "040/26",
+    "040/27",
+    "040/28",
+    "040/29",
+    "040/30"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "052/0",
+    "052/1",
+    "052/1.1",
+    "052/1.2",
+    "052/2",
+    "052/3",
+    "052/3.1",
+    "052/3.2",
+    "052/3.3",
+    "052/3.4",
+    "052/4",
+    "052/5",
+    "052/6",
+    "052/7",
+    "052/8",
+    "052/9",
+    "052/10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/14",
+    "058/18"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "100/0",
+    "100/1",
+    "100/1.1",
+    "100/1.2",
+    "100/2",
+    "100/3",
+    "100/3.1",
+    "100/3.2",
+    "100/4",
+    "100/5",
+    "100/6",
+    "100/7",
+    "100/7.1",
+    "100/7.2",
+    "100/7.3",
+    "100/7.4",
+    "100/8",
+    "100/9",
+    "100/9.1",
+    "100/9.2",
+    "100/10",
+    "100/11",
+    "100/12",
+    "100/13",
+    "100/14",
+    "100/15",
+    "100/16"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "058/14#3",
+    "058/14#7",
+    "058/18#2",
+    "058/18#3",
+    "058/18#4",
+    "058/18#5"
+   ],
+   "why": "review: replaced by g6-d08"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

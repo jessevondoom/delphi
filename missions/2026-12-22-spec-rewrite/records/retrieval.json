@@ -1,0 +1,369 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether a search may refresh the index before answering",
+   "a": "No reader refreshes; a search never starts a sync; the daemon is the only writer. [064/2#4, 064/3#4]",
+   "b": "Every search first brings the index up to date, including the CLI's `kb search` [004/3.7#3]; `host.search_kb` refreshes first, bounded at 2 s [109/3#2].",
+   "recommendation": "Settle one rule: the daemon may refresh before an operator or host search, agents never trigger one. Say explicitly whether `delphi kb search` writes the index itself when no daemon runs, since it is then a second writer. The chapter splits the rule by caller (RETR-26 to RETR-28).",
+   "weight": "high"
+  },
+  {
+   "what": "How much a span starts with, and which spans",
+   "a": "At most 3 passages, one per document, 1,500 characters; root spans only; off for child spans. [064/4#3, 064/9#10]",
+   "b": "Code (retrieval.rs START_PASSAGES=6, START_CHARS=4000, START_PER_DOC=2, configurable by `[retrieval] start_passages` and `start_chars`; child spans always ask), citing specs/116 section 4, which is not in this chapter's sources.",
+   "recommendation": "Take the numbers and the child-span rule from spec 116 and correct RETR-91 and RETR-92, or point to the chapter that carries 116 section 4.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether `about` is returned to a host by default",
+   "a": "`search_kb` never returns `about/` unless `about: true`; AC-3 says never. [064/5#4, 064/7#3, 064/9#4]",
+   "b": "`host.search_kb` and `kb_retrieve` return the `about` zone, in its own group. [109/12#6, 109/12#8]",
+   "recommendation": "The later operator decision (109/12) wins and the chapter states it. Confirm that agents' and the operator's own search still leave `about` out.",
+   "weight": "medium"
+  },
+  {
+   "what": "Why an agent gets bibliography files instead of summaries",
+   "a": "Reading a summary drops the span to L0 and strips its outbound and mutating tools. [075/2.1#2, 075/4.1#3]",
+   "b": "Code comment in retrieval.rs (held_by_default): since specs/145 (GOVERNANCE 4.3, 'Taint gates what leaves') reading untrusted text marks what a span writes and leaves its tools in place; held text is now given to every role by default.",
+   "recommendation": "Restate the reason under the current taint table, or decide whether the substitution is still needed. RETR-97 leaves out the tool-loss reason.",
+   "weight": "medium"
+  },
+  {
+   "what": "Tier of project files in the index",
+   "a": "`external_untrusted` unless their frontmatter names a tier the daemon wrote. [109/11#6]",
+   "b": "Code (kb.rs project_sources and upsert_with): always `external_untrusted`, whatever a file says.",
+   "recommendation": "Adopt the code's rule: it is simpler, and frontmatter cannot prove that the daemon wrote it.",
+   "weight": "medium"
+  },
+  {
+   "what": "What a project's layer holds",
+   "a": "The project files, and the layer's context and knowledge. [109/11#3]",
+   "b": "Code also indexes the layer's `memory/agents`, citing specs/058 section 24.12.",
+   "recommendation": "Add it from 058, with the own-role-only rule.",
+   "weight": "medium"
+  },
+  {
+   "what": "What a default agent search leaves out",
+   "a": "`external_untrusted` and `federated_peer` are filtered out unless asked for. [004/3.4#2]",
+   "b": "Code admits held library text, evidence packs and research material to every role by default (specs/142, 144, 145).",
+   "recommendation": "State the exceptions from 142, 144 and 145 in RETR-61, or point to the chapter that holds them.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether an explicit `rerank` argument works in the service",
+   "a": "Reranking is on for an explicit `rerank` argument. [064/3#8]",
+   "b": "retrieval.rs sets rerank_weight to 0 on every service search and never loads the reranker.",
+   "recommendation": "Say that the service never reranks and that only the operator's `kb.search` path does, or build the argument.",
+   "weight": "low"
+  },
+  {
+   "what": "The `mode` words",
+   "a": "`mode` is `hybrid` or `lexical`. [064/3#7]; `lexical` until the model is ready [064/3#6].",
+   "b": "Code also returns `lexical-deadline` and `lexical-warming` (specs/140 section 2.5).",
+   "recommendation": "Take the four words from spec 140.",
+   "weight": "low"
+  },
+  {
+   "what": "When a reader reopens",
+   "a": "Only on a schema or model change or an unhealthy connection; a small fixed pool. [064/3#3, 064/3#5]",
+   "b": "Code keeps one reader per index and reopens it whenever the generation changes.",
+   "recommendation": "State the outcome (a committed change is seen by the next search) and leave the mechanism to the code.",
+   "weight": "low"
+  },
+  {
+   "what": "Only Markdown is indexed",
+   "a": "[004/3.1#6]",
+   "b": "Code also indexes topic pages (`research/pages/<slug>.json`) and other document files in `context` (kb_docs). RETR-11 also says generated pages are never indexed into the ranking corpus [064/8#3], while the topic pages of spec 144 are searchable.",
+   "recommendation": "Widen the list from the owning specs, and say which generated pages are searchable.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether the read-count event is built",
+   "a": "Nothing is to be built yet; `host_search_kb` appends no event. [080/0#2, 080/1#2]",
+   "b": "The daemon already records which entries a host session was shown by `search_kb` (ids only). [109/13.1#3]",
+   "recommendation": "Check service.rs and mark RETR-103 built or not.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "RETR-101",
+   "gate": "`[library.pages] per_day` cap and budget on a new page that the operator's own search starts",
+   "why": "The operator directed the search; a host tool would write the page without a daily cap.",
+   "boundary_considered": "unattended work: the page starts on submit without a separate request, so tokens are spent the operator may not have meant to spend",
+   "recommendation": "Keep a cap only on pages that start automatically; an explicit request for a page should pass.",
+   "sources": [
+    "064/8#2"
+   ]
+  },
+  {
+   "rule": "RETR-109",
+   "gate": "Refusal of executable extensions, execute bits, and config and manifest names in `scratch/`",
+   "why": "A host tool writes a script into a scratch folder when asked, without a card. An operator who asks for a throwaway script there is refused.",
+   "boundary_considered": "input that is not the operator's: an agent could plant a file that later runs",
+   "recommendation": "Make these ordinary writes at the ordinary tier when the operator's own turn asks; keep the refusal of symlinks, hard links and path escapes, which is hygiene.",
+   "sources": [
+    "064/6#3"
+   ]
+  },
+  {
+   "rule": "RETR-81",
+   "gate": "`research_sharing` is a config key an agent may not write",
+   "why": "A host agent with the operator's reach can edit the file from its shell, so the check stops only Delphi's own tools. The sources themselves say a host can read files directly.",
+   "boundary_considered": "what leaves the machine: the host's model sees shared research",
+   "recommendation": "Keep it for Delphi's own agents and state the limit in the rule, as RETR-99 does for the terminal default.",
+   "sources": [
+    "115/8#2",
+    "109/13.1#4"
+   ]
+  },
+  {
+   "rule": "RETR-84",
+   "gate": "Results from the operator's other projects that contain a privacy identifier are withheld from the operator's own session",
+   "why": "The text belongs to the operator, and a host tool that reads the file would show it.",
+   "boundary_considered": "what leaves the machine: the result goes to the host's model provider",
+   "recommendation": "Consider a label and the private-read mark, as for internal-source claims, with the check at the exits instead of the read.",
+   "sources": [
+    "115/3#7",
+    "115/2#8"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "What did the hybrid measurement at depths 50 and 200 show? The rule for hybrid search depends on it, and the code uses 200 for every search.",
+   "sources": [
+    "004/7.7#19",
+    "004/7.7#20"
+   ]
+  },
+  {
+   "question": "Do the 0.1 (sentence) and 0.15 (any-word) factors multiply when both apply, or does one replace the other?",
+   "sources": [
+    "004/3.5#7",
+    "004/3.7#6"
+   ]
+  },
+  {
+   "question": "What is the index's file size cap? The sources say only 'the index's present size cap' (code: 512 KiB). The split of very long sections (code: 3,500 characters) is also unstated.",
+   "sources": [
+    "109/11#3",
+    "004/3.2#2"
+   ]
+  },
+  {
+   "question": "What are the config key and value of the own-project boost?",
+   "sources": [
+    "115/3#4"
+   ]
+  },
+  {
+   "question": "What are the size of the reader pool and the concurrency limit, and what does a caller see when it is reached?",
+   "sources": [
+    "064/3#3",
+    "064/3#9"
+   ]
+  },
+  {
+   "question": "Which `summary_target` do the host tools use: summary prose in the `third_party` group, or bibliography files?",
+   "sources": [
+    "075/3.4#2",
+    "109/12.1#3"
+   ]
+  },
+  {
+   "question": "Is `context/facts` still hidden from `search_kb` after labels replaced exclusion? The decision's list of what stays hidden does not name it, though validated facts are what `verify` should find, and the read-count event carries fact ids.",
+   "sources": [
+    "064/5#4",
+    "109/12#4",
+    "080/1#2"
+   ]
+  },
+  {
+   "question": "How is a session's memory role decided for `search_memory`, and does it read the role's own private memory or only promoted summaries and the project layer?",
+   "sources": [
+    "064/5#7",
+    "109/2#6",
+    "109/5#2"
+   ]
+  },
+  {
+   "question": "Does a `confidential` claim cross projects at all?",
+   "sources": [
+    "115/2#2"
+   ]
+  },
+  {
+   "question": "Is the amendment to the project roots mechanics (062-A4) in effect, and does it change the symlinked-folder case?",
+   "sources": [
+    "064/5#5",
+    "064/9#6"
+   ]
+  },
+  {
+   "question": "What is the fixed list of executable extensions and refused file names for `scratch/`?",
+   "sources": [
+    "064/6#3"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "004/3.1",
+    "004/3.2",
+    "004/3.3",
+    "004/3.4",
+    "004/3.5",
+    "004/3.6",
+    "004/3.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "004/7.2#4",
+    "004/7.6#3"
+   ],
+   "why": "superseded by 004/7.7#6"
+  },
+  {
+   "ids": [
+    "004/7",
+    "004/7.1",
+    "004/7.2",
+    "004/7.3",
+    "004/7.4",
+    "004/7.5",
+    "004/7.6",
+    "004/7.7",
+    "004/7.8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "064/0",
+    "064/1",
+    "064/2",
+    "064/3",
+    "064/4",
+    "064/5",
+    "064/6",
+    "064/7",
+    "064/8",
+    "064/9",
+    "064/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "075/0",
+    "075/1",
+    "075/2",
+    "075/2.1",
+    "075/2.2",
+    "075/3",
+    "075/3.1",
+    "075/3.2",
+    "075/3.3",
+    "075/3.4",
+    "075/4",
+    "075/4.1",
+    "075/4.2",
+    "075/5",
+    "075/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "080/0",
+    "080/1",
+    "080/2",
+    "080/3",
+    "080/4",
+    "080/5",
+    "080/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "109/4#3"
+   ],
+   "why": "superseded by 109/10#5"
+  },
+  {
+   "ids": [
+    "109/4#2",
+    "109/4#4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "109/9.2#10",
+    "109/9.2#11",
+    "109/9.2#12",
+    "109/9.2#13"
+   ],
+   "why": "superseded by 109/12#6"
+  },
+  {
+   "ids": [
+    "109/1.1#3"
+   ],
+   "why": "superseded by 080/1#2"
+  },
+  {
+   "ids": [
+    "109/0",
+    "109/1",
+    "109/1.1",
+    "109/1.2",
+    "109/2",
+    "109/3",
+    "109/4",
+    "109/5",
+    "109/6",
+    "109/7",
+    "109/8",
+    "109/9",
+    "109/9.1",
+    "109/9.2",
+    "109/10",
+    "109/11",
+    "109/12",
+    "109/12.1",
+    "109/13",
+    "109/13.1",
+    "109/13.2",
+    "109/13.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "115/0",
+    "115/1",
+    "115/1.1",
+    "115/1.2",
+    "115/2",
+    "115/3",
+    "115/4",
+    "115/5",
+    "115/6",
+    "115/7",
+    "115/8",
+    "115/9",
+    "115/10"
+   ],
+   "why": "record"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

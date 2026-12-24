@@ -1,0 +1,804 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether the pinned admin must be active in the pinned epoch or at the head, and whether a moved head breaks joining",
+   "a": "011/3.3#4: active in the pinned epoch; a later roster change does not break joining. 011/10#32 agrees.",
+   "b": "011/10#6: a chain whose head hash differs from the pinned one is refused, and the pinned admin must be active at the head.",
+   "recommendation": "Keep 011/3.3#4 (written into XEN-35) and drop those two parts of test 5. Decide whether an admin removed after the pin should at least warn.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether all of a compromised key's hiding acts are void",
+   "a": "011/8.2#2: after rotate --compromised, records, endorsements and tombstones are all void; nothing the old key signed has standing. 011/10#19 agrees.",
+   "b": "011/3.4#5: an endorsement withdraw or dispute by a non-active DID still takes effect, and voids_tombstones removes the exception only for that DID's tombstones.",
+   "recommendation": "Make the flag, or the compromise state, void the DID's endorsement withdraw and dispute too.",
+   "weight": "high"
+  },
+  {
+   "what": "Whether something federated can be unsigned",
+   "a": "011/13.4#4, 011/13.5#5, 011/13.2#9: the federated tier is signed and checked against the roster, bundles included; anything else from outside is L0.",
+   "b": "022/3#15, 022/4.1#5, 022/7#4 and 007/3#10: an unsigned local bundle feeds the index at L2 because the operator added it.",
+   "recommendation": "Say that a bundle's way into the federated tier is the operator's add, with signing optional; keep the roster check for records only.",
+   "weight": "high"
+  },
+  {
+   "what": "The command for withdrawing an endorsement, batch endorsement, and re-signing after rotation",
+   "a": "011/1.4#11, 011/1.4#14, 011/5.2#3, 011/8.1#2: endorse --withdraw, endorse --all-pending, republish --resign.",
+   "b": "Code (crates/delphi/src/xenia_cmd.rs usage): retract <id>, republish --old <did>, and no --all-pending in the usage text or in Action::build. join also takes --org and --store.",
+   "recommendation": "Take the built names into the spec; mark --all-pending not built, or build it.",
+   "weight": "medium"
+  },
+  {
+   "what": "Default review_by of a memory record",
+   "a": "012/5.1#3: default 90 days from updated.",
+   "b": "Code (crates/delphi-core/src/xenia_action.rs, Action::build): 180 days from today.",
+   "recommendation": "Operator picks one; 90 is the approved value.",
+   "weight": "medium"
+  },
+  {
+   "what": "How source_ceiling is set at publish",
+   "a": "011/5.1#7, 011/7.1#7, 012/2#3: stamped by the publishing daemon from the span's ceilings, carrying the draft's taint.",
+   "b": "Code (xenia_action.rs, Action::build): a CLI publish always sets internal_generated, whatever the file's provenance.",
+   "recommendation": "Derive it from the file's provenance record, and cap at internal_generated only when there is none. Not checked further down the publish path.",
+   "weight": "high"
+  },
+  {
+   "what": "What may be paused when the load is high",
+   "a": "011/13.2#6: pause your own heavy processes, by PID, when the load stays above 20; heavy processes include the gates and long test runs.",
+   "b": "skills/cross-session-coordination: never stop a running cargo test, since its timed calls fail; pause only a build or clippy, between steps. The slot rules of the-shared-machine have also replaced the 13 threshold for starts.",
+   "recommendation": "Drop the numbers and the pause rule here and keep only the pointer to the-shared-machine.",
+   "weight": "medium"
+  },
+  {
+   "what": "The best tier of a teammate's rules over delphi sync",
+   "a": "007/4#4: a teammate's rules are at best L2.",
+   "b": "007/4#6: nothing in Plane 3 verifies a signature, so a plain merge cannot earn L2.",
+   "recommendation": "Say L1. The result is the same: every change is a proposal.",
+   "weight": "low"
+  },
+  {
+   "what": "Same rev on re-sync",
+   "a": "011/3.4#7 and 012/10#22: an equal rev with an identical hash is accepted.",
+   "b": "012/10#7: a record whose rev is not greater than the stored one is rejected.",
+   "recommendation": "Keep the idempotent rule (written).",
+   "weight": "low"
+  },
+  {
+   "what": "issued_at in the future",
+   "a": "011/4.1#3 and 011/10#16: rejected when more than 5 minutes ahead.",
+   "b": "012/10#16: rejected when in the future.",
+   "recommendation": "Keep 5 minutes (written).",
+   "weight": "low"
+  },
+  {
+   "what": "A second tombstone or endorsement file by the same signer for the same target",
+   "a": "012/10#10: the second is rejected unless it is a higher rev of the first.",
+   "b": "011/3.4#7, 012/5.3#10, 011/10#31: the smallest ULID survives, which may be the second file.",
+   "recommendation": "Keep the smallest-ULID rule.",
+   "weight": "low"
+  },
+  {
+   "what": "The docs say the envelope's tier field is not built",
+   "a": "docs/xenia/README.md: xenia_tier is not built yet.",
+   "b": "schemas/messenger-envelope.schema.json requires xenia_tier: local, set by the daemon.",
+   "recommendation": "Correct the docs page.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "XEN-94",
+   "gate": "Only content already promoted by the operator can be published; the CLI requires the --promoted switch.",
+   "why": "In Action::build the promoted state is whatever the switch says. The caller asserts it and nothing looks up a promotion record there, so the switch does not show that a promotion happened.",
+   "boundary_considered": "What leaves the machine. The scope check (a file outside team or workspace is operator scope), the scan and the exact-bytes approval do guard it.",
+   "recommendation": "Read promotion from Delphi's own provenance record, or drop the switch and rely on scope, scan and the approval of exact bytes.",
+   "sources": [
+    "011/7.1#3"
+   ]
+  },
+  {
+   "rule": "XEN-37",
+   "gate": "Agents cannot read the store clone.",
+   "why": "The text now admits that this holds only for agents with Delphi's tools alone, but the test 011/10#25 and threat row 011/9#20 still claim that agents cannot read it. A host agent can.",
+   "boundary_considered": "Promotion of trust: keeping the clone out of workspace zones does stop its files taking a trusted tier.",
+   "recommendation": "Keep the location rule; reword the test to agents that have only Delphi's tools.",
+   "sources": [
+    "011/3.3#6",
+    "011/10#25",
+    "012/7#5"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Where does a quarantine read of an L1 or L0 record happen now that the console is due for removal: the app, delphi chat or a CLI command? What enforces the taint when the reader is a host session?",
+   "sources": [
+    "011/5.2#2",
+    "011/5.3#4",
+    "011/5.3#5"
+   ]
+  },
+  {
+   "question": "Which surface shows a steward what they attest and takes the approval: a terminal card, the app or both? The sources say the console.",
+   "sources": [
+    "011/7.3#4",
+    "011/7.1#5"
+   ]
+  },
+  {
+   "question": "How is a sensitive withdraw by a steward who has since left in good standing reversed? Only that steward may reverse it, a restore from a non-active DID has no effect, and voids_tombstones is set for cause. May admins set the flag later on a retired or removed entry?",
+   "sources": [
+    "011/3.4#5",
+    "011/7.4#2",
+    "011/8.3#2",
+    "012/5.3#6",
+    "012/5.3#9"
+   ]
+  },
+  {
+   "question": "Are the two-week use trial and its thresholds still a condition for the rest of Phase 2? The bundle kind, a Phase 2 item, is already built, and the sources record no trial.",
+   "sources": [
+    "011/1.4#16",
+    "011/12#9",
+    "012/11#3",
+    "022/6#18"
+   ]
+  },
+  {
+   "question": "What does a wide endorsement of a bundle record change besides its displayed provenance level, given that only memory records are lifted and a bundle is at L2 from the add?",
+   "sources": [
+    "007/3#10",
+    "011/5.1#8",
+    "012/11#3",
+    "022/3#17"
+   ]
+  },
+  {
+   "question": "Is delphi sync still wanted? No such command is in the generated command reference, and records and bundles now cover most of what it was for.",
+   "sources": [
+    "007/0#3",
+    "007/0#4",
+    "007/4#2"
+   ]
+  },
+  {
+   "question": "How does the first route to L2 (teammate DID, git commit and CI attestation) work? No format or verifier is defined, and 011/5.1#8 says there is no attestation format.",
+   "sources": [
+    "007/3#7",
+    "007/3#10",
+    "011/5.1#8"
+   ]
+  },
+  {
+   "question": "Peer budgets for live delegation are in dollars a day. Should they be token limits if this is ever built?",
+   "sources": [
+    "007/2.1#5"
+   ]
+  },
+  {
+   "question": "How does a person change the freshness validity cap: which file and key?",
+   "sources": [
+    "011/4.1#3",
+    "011/4.3#5"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "007/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "007/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "007/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "007/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "007/2.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "007/2.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "007/2.2~The-DelphiCap-Object-C"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "007/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "007/3.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "007/3.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "007/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "007/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/1.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/1.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/1.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/2.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/2.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/2.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/3.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/3.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/3.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/3.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/3.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/4.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/4.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/4.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/5.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/5.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/5.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/5.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/7.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/7.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/7.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/7.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/8.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/8.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/8.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/8.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/11#3"
+   ],
+   "why": "superseded by 012/11#3"
+  },
+  {
+   "ids": [
+    "011/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/13"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "011/13.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "011/13.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/13.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/13.4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/13.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/13.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/13.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "011/13.8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "011/13.9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "011/13.10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "011/13.11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/1.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/2.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/5.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/5.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/5.3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/11#4",
+    "012/12#6"
+   ],
+   "why": "superseded by 012/11#3"
+  },
+  {
+   "ids": [
+    "012/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "012/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "022/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "022/1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "022/1.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "022/1.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "022/2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "022/3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "022/4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "022/4.1"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "022/4.2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "022/5#17"
+   ],
+   "why": "belongs to authoring-and-exchange"
+  },
+  {
+   "ids": [
+    "022/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "022/6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "022/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "022/8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "022/9"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "022/10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "007/4#3"
+   ],
+   "why": "review: replaced by g8-d36"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

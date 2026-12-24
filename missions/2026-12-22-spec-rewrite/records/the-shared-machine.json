@@ -1,0 +1,397 @@
+{
+ "contradictions": [
+  {
+   "what": "The cross-session-coordination skill still teaches the retired way to run cargo.",
+   "a": "135/23.2.7#22, 135/23.2.7#41 and 135/23.2.1#18: never start cargo and register it afterwards; the skill's step 3 points to the slot recipe, and its stale line that the merge lane is not built is corrected.",
+   "b": "skills/cross-session-coordination/SKILL.md step 3 in the worktree: `nice -n 19 cargo test -j 2 ... &` followed by `forge heavy start --pid`, and 'the merge lane ... is not built yet'. The lane is built (crates/delphi/src/merge/lane.rs). The same three roles also hold load-aware-scheduling, which forbids every part of that pattern.",
+   "recommendation": "Rewrite step 3 of the skill to point at MACH-85 and drop the 'not built' line.",
+   "weight": "high"
+  },
+  {
+   "what": "AGENTS.md sends agents to the finisher for gates; the slot rules do not.",
+   "a": "135/23.2.7#15 and 135/23.7#33: agents run the gate block by hand under a slot; `cargo run ... -- forge finish --gates` was rejected as the route.",
+   "b": "AGENTS.md 'Claim, then finish': `cargo run -q -p delphi -- forge finish --body` (add `--gates` to run the gates below).",
+   "recommendation": "The operator picks one. If the finisher is acceptable where the host already allows it, say so in the skill; otherwise remove the `--gates` hint from AGENTS.md.",
+   "weight": "high"
+  },
+  {
+   "what": "The gate block carries a prefix the skill forbids.",
+   "a": "135/23.2.7#19 and the 'done when' rule 135/23.2.7#33: nothing in front of cargo; every cargo run was literal bare cargo.",
+   "b": "135/23.7#32: agents run AGENTS.md's gate block with its `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` prefix, as the operator wrote it.",
+   "recommendation": "Write the exception for the operator's own gate block into the skill's Never list and its done-when rule, or move the settings to cargo's configuration and make the block bare.",
+   "weight": "medium"
+  },
+  {
+   "what": "Status can say 'room' while admission refuses.",
+   "a": "135/19.5#5 with 135/19.4#10: verdict `room` while the 5-minute load is under `heavy_start_load`, default 13.",
+   "b": "135/23.2.2#7 with 135/23.2.1#5: admission needs both loads under `build_load`, 12 on 8 cores. At 12.5, or with only the 1-minute load high, status says `room` and `take` refuses.",
+   "recommendation": "Remove the verdict words now; the band replaces them and their one release is up or nearly so.",
+   "weight": "medium"
+  },
+  {
+   "what": "The finisher's signal handler.",
+   "a": "135/23.2.5#14 and 135/23.2.5#15: a SIGINT/SIGTERM handler releases the slot when no build process of its entry lives.",
+   "b": "missions/2026-10-23-foundational-design/tracker/135/A9-L2.md: no handler was built, because writing the register from inside one is not safe; the entry is dropped at the next read because its owner is dead.",
+   "recommendation": "Adopt the built behaviour and rewrite MACH-101. The outcome is the same apart from a slot staying listed until the next read.",
+   "weight": "medium"
+  },
+  {
+   "what": "How long the finisher defers a gate.",
+   "a": "135/23.7#35: the finisher defers its next gate when the band rises, with no bound given.",
+   "b": "Tracker A9-L2: it waits up to `--slot-wait`, polling every 10 s and renewing, then that gate and every later one print `not run (band <band>)` and the exit code is 1.",
+   "recommendation": "Adopt the built bound as a rule.",
+   "weight": "medium"
+  },
+  {
+   "what": "The charge for a `cargo run` that launched a finisher.",
+   "a": "135/23.2.3#51: every live top-level cargo of a root is charged.",
+   "b": "crates/delphi/src/forge_slots.rs `account`: a cargo that is an ancestor of a live finisher owning an entry is not charged, because otherwise with `build_slots` 1 the finisher could never take its slot.",
+   "recommendation": "Adopt the built exception, with its reason.",
+   "weight": "medium"
+  },
+  {
+   "what": "A slot does not name a target directory.",
+   "a": "135/24.10#10: builds under the slot rules hold a slot that names their target directory, which keeps the cache.",
+   "b": "135/19.4#3 and 135/23.2.3#5: the entry's fields hold no target directory; only the free text `what`, `repo` and the owner exist.",
+   "recommendation": "Either record the target directory on an entry, or drop the claim and rely on the idle time and the open-file check.",
+   "weight": "medium"
+  },
+  {
+   "what": "Who can load the cleaning skill.",
+   "a": "135/24.5#2: any role, the administrator included, can load worktree-isolation.",
+   "b": "skills/worktree-isolation/SKILL.md lists only `builder` under authorized_agents.",
+   "recommendation": "Add at least `administrator` and `orchestrator`; the operator's request named the administrator.",
+   "weight": "medium"
+  },
+  {
+   "what": "Pausing one's own heavy work.",
+   "a": "135/19.4#18: over the pause threshold, stop your own heavy processes by PID with `kill -STOP`.",
+   "b": "135/23.2.2#5: a running `cargo test` is never paused. The status words in crates/delphi/src/forge_status.rs differ from 135/19.5#5 for this reason.",
+   "recommendation": "Keep the exception as MACH-94 states it. If the verdict words go, consider dropping pausing altogether.",
+   "weight": "low"
+  },
+  {
+   "what": "What identifies the holder of a heavy entry.",
+   "a": "135/19.4#2 and 135/19.4#15: `heavy done --by <holder>` removes the holder's entry.",
+   "b": "135/23.2.3#28: `--by` is a label that no decision reads. crates/delphi/src/forge_heavy.rs compares `by` only for an entry with no session root.",
+   "recommendation": "State that `by` identifies the holder only when the entry has no owner.",
+   "weight": "low"
+  },
+  {
+   "what": "The --force warning line.",
+   "a": "135/19.4#9 and 135/23.2.3#16: `started over the load agreement (load 15.2 ≥ 13)`.",
+   "b": "crates/delphi/src/forge_slots.rs `admit` prints `recorded over the slot admission with --force (...)`.",
+   "recommendation": "Adopt the code's line; it also covers a capacity refusal.",
+   "weight": "low"
+  },
+  {
+   "what": "One printed line or two.",
+   "a": "135/24.9#5: a remove row has 'exactly the two commands of 24.3 item 4'.",
+   "b": "135/24.3#8 and 135/24.9#9: one line per row, and no branch deletion.",
+   "recommendation": "One line. The 'two' is left from an earlier revision.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "MACH-91",
+   "gate": "An agent on a host with no passing row in the attribution record runs no build, even when `slot take` succeeds and its host allows cargo.",
+   "why": "It blocks work the operator directs that the host would allow, in order to protect the accuracy of a count the sources themselves call advisory, with under-counting 'not a safety failure' (135/23#80). In code only `claude` has a passing row, so Copilot, agy and Codex sessions are told never to build.",
+   "boundary_considered": "None of the kept boundaries. The resource at stake is CPU, and the band still governs uncounted load.",
+   "recommendation": "Let such a host build under its slot, with a note that its cargo may be uncounted.",
+   "sources": [
+    "135/23.2.4#14",
+    "135/23.5#26",
+    "135/23#80"
+   ]
+  },
+  {
+   "rule": "MACH-92",
+   "gate": "`no session root` refuses the slot, and the skill then forbids building at all.",
+   "why": "The same block for a host whose process name is not on a fixed list. The operator's host allows the command.",
+   "boundary_considered": "None. Failing closed keeps ownership of the record honest, but forbidding the build does not follow from it.",
+   "recommendation": "Keep refusing the record; let the agent build when the band is `build`, saying the build is unrecorded.",
+   "sources": [
+    "135/23.2.4#15",
+    "135/23.2.7#16",
+    "135/23.7#23"
+   ]
+  },
+  {
+   "rule": "MACH-86",
+   "gate": "An agent may never use `--force` or `--no-slot`, or start cargo outside the `build` band or without a slot, with no exception for the operator's own instruction.",
+   "why": "When the operator says 'run the tests now', the host would run them without asking. As written, the skill tells the agent to wait or switch queues.",
+   "boundary_considered": "Not Delphi's approvals, taint or spend; only shared CPU. The limit itself is a reasonable default between sessions.",
+   "recommendation": "Keep the default and add: the operator's word in the session overrides it, using `--force`.",
+   "sources": [
+    "135/23.2.7#18",
+    "135/23.2.7#23",
+    "135/23.2.3#16"
+   ]
+  },
+  {
+   "rule": "MACH-102",
+   "gate": "`--no-slot` is refused inside a Delphi seat.",
+   "why": "It cannot stop what it claims to stop: the sources say a host session's shell is not a seat, and `slot take --force` is not refused in a seat.",
+   "boundary_considered": "Unattended work: a seat may run with no operator present. But the harm is load, not reach.",
+   "recommendation": "Low priority. Keep it as hygiene or drop it.",
+   "sources": [
+    "135/23.2.5#17",
+    "135/23.2.5#18"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "When should an agent use `heavy start` rather than `slot take`? Since every cargo build uses a slot, the sources do not say what heavy work is left for `heavy start`, or what recipe to teach for it now that start-then-register is forbidden for cargo.",
+   "sources": [
+    "135/19.4#2",
+    "135/23.2.1#14",
+    "135/23.2.7#22"
+   ]
+  },
+  {
+   "question": "May the operator override the band or the cap from chat, and with what command should the agent then act?",
+   "sources": [
+    "135/23.2.7#23",
+    "135/20.2#12"
+   ]
+  },
+  {
+   "question": "Which release removes `heavy_start_load`, `heavy_pause_load` and the verdict words? 'One release' has no named end.",
+   "sources": [
+    "135/23.2.1#17",
+    "135/23.2.2#11"
+   ]
+  },
+  {
+   "question": "Where does Delphi look for the legacy BUILD-SLOTS.md, and what exactly is a build line? The sources give no path. The code reads an absolute path from `[forge] legacy_slots_file`, which no clause names, and reads nothing when it is unset.",
+   "sources": [
+    "135/25.2#4",
+    "135/25.2#5",
+    "135/23.6#16"
+   ]
+  },
+  {
+   "question": "What is the band when the load cannot be read? The code treats it as `api`; no clause says.",
+   "sources": [
+    "135/23.2.2#2"
+   ]
+  },
+  {
+   "question": "What do `take` and the other register commands do when the process table cannot be read at all? The code changes nothing and exits 4; the sources cover only a single unreadable process.",
+   "sources": [
+    "135/23.2.3#38",
+    "135/23.2.3#68"
+   ]
+  },
+  {
+   "question": "What does the finisher do when it cannot record a child in `seen` after spawning it? The code fails that gate and starts no later one; no clause says.",
+   "sources": [
+    "135/23.2.5#7"
+   ]
+  },
+  {
+   "question": "What reason text does a cache show when it was modified too recently, or when a live slot names it?",
+   "sources": [
+    "135/24.10#10"
+   ]
+  },
+  {
+   "question": "Should the finisher cap test threads (`RUST_TEST_THREADS`, `NEXTEST_TEST_THREADS`) as well as build jobs? The build tracker records it as an open candidate.",
+   "sources": [
+    "135/23.2.5#11"
+   ]
+  },
+  {
+   "question": "When is `$DELPHI_HOME/merge/slice.lock` dropped, now that the lane exists?",
+   "sources": [
+    "135/19.3#11",
+    "135/19.9#3"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "135/17.1#3"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/17.2#3"
+   ],
+   "why": "superseded by 135/23.2.4#4"
+  },
+  {
+   "ids": [
+    "135/19.4#5"
+   ],
+   "why": "superseded by 135/23.2.7#22"
+  },
+  {
+   "ids": [
+    "135/19.4#7",
+    "135/19.4#8"
+   ],
+   "why": "superseded by 135/23.2.1#14"
+  },
+  {
+   "ids": [
+    "135/23.2.7#32"
+   ],
+   "why": "superseded by 135/25.2#18"
+  },
+  {
+   "ids": [
+    "135/23.7#37"
+   ],
+   "why": "superseded by 135/25.2#17"
+  },
+  {
+   "ids": [
+    "135/25.2#16",
+    "135/25.2#17",
+    "135/25.2#18",
+    "135/25.2#19"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/23.1#3",
+    "135/23.1#4",
+    "135/23.1#5"
+   ],
+   "why": "superseded by 135/23.2.2#4"
+  },
+  {
+   "ids": [
+    "135/23.7#13",
+    "135/23.7#14"
+   ],
+   "why": "belongs to approving-a-spec"
+  },
+  {
+   "ids": [
+    "135/23.5#22"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/23.2.7#31"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/17.1",
+    "135/17.2",
+    "135/17.3",
+    "135/17.4",
+    "135/17.5",
+    "135/17.6",
+    "135/17.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/19",
+    "135/19.1",
+    "135/19.2",
+    "135/19.3",
+    "135/19.4",
+    "135/19.5",
+    "135/19.6",
+    "135/19.7",
+    "135/19.8",
+    "135/19.9",
+    "135/19.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/20.2",
+    "135/20.5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/23",
+    "135/23.1",
+    "135/23.2"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/23.2.1",
+    "135/23.2.2",
+    "135/23.2.3",
+    "135/23.2.4",
+    "135/23.2.5",
+    "135/23.2.6",
+    "135/23.2.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/23.3",
+    "135/23.4",
+    "135/23.5",
+    "135/23.6",
+    "135/23.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/24",
+    "135/24.7"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "135/24.1",
+    "135/24.2",
+    "135/24.3",
+    "135/24.4",
+    "135/24.5",
+    "135/24.6",
+    "135/24.8",
+    "135/24.9",
+    "135/24.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/25",
+    "135/25.1",
+    "135/25.2",
+    "135/25.3",
+    "135/25.4",
+    "135/25.5",
+    "135/25.6",
+    "135/25.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "135/19.5#9"
+   ],
+   "why": "review: replaced by g5-d18"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

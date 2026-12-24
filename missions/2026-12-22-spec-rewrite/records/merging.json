@@ -1,0 +1,542 @@
+{
+ "contradictions": [
+  {
+   "what": "The gate list differs between the specs and the committed file",
+   "a": "094/20.4#3 lists the five plus deny.toml and the ratchet tests; the short notes 094/0#14 and 094/3.4#3 list only five",
+   "b": "merge-gates.toml in the worktree also holds app/src-tauri/capabilities/** and app/src-tauri/tauri.conf.json, credited there to spec 138a OD-2 (operator, 2026-12-11)",
+   "recommendation": "Add the two app paths to MERGE-43 if the operator confirms the 138a decision; the file is the live list",
+   "weight": "high"
+  },
+  {
+   "what": "Whether refresh settles conflicts in the append-only tracker",
+   "a": "094/11.3#9 and 094/13.11#4: spec-tracker.md is on the closed list and is settled as a union (MERGE-59)",
+   "b": "docs/guides/merging-core-changes.md: the tracker is not on the list since spec 135 E3, because every slice is its own file; a conflict there goes to merge fix (the code itself was not read)",
+   "recommendation": "Drop the tracker row from MERGE-59, the tracker sentence in MERGE-61 and the tracker mentions in MERGE-137 and the refresh check, after confirming in refresh.rs",
+   "weight": "medium"
+  },
+  {
+   "what": "The queue is advice, yet the queue label is required, and gate-changing pull requests can never have it",
+   "a": "094/3.1#2: the queue is advice and nothing the label implies is trusted; 094/3.4#4: a gate-changing pull request is never queueable but is merged by delphi merge <PR>",
+   "b": "094/3.2#3 and 094/20.2#3: a pull request merges only when it is queued",
+   "recommendation": "Say that a pull request the operator names at a terminal needs no label, or at least exempt gate-changing ones in words",
+   "weight": "medium"
+  },
+  {
+   "what": "Who can start --auto with a quote",
+   "a": "094/3.8#2: agents never run delphi merge --auto",
+   "b": "094/3.5#2 and 094/13.14#15: the session's approval may be a quote asking for automatic merging, a form that exists for agents",
+   "recommendation": "Make --auto terminal-only, or say who the quote form is for",
+   "weight": "medium"
+  },
+  {
+   "what": "repair-base asks for a confirmation that the spec does not name",
+   "a": "094/11.3#22: repair-base makes a branch and opens a pull request, and never merges it",
+   "b": "docs/guides/merging-core-changes.md: it asks first (type `repair`, or an agent passes the operator's words)",
+   "recommendation": "Drop the confirmation; it only opens a pull request, which agents may do freely (094/3.8#2)",
+   "weight": "low"
+  },
+  {
+   "what": "How a Cargo.lock conflict is settled",
+   "a": "094/3.7#5: regenerate the lockfile, never hand-merge",
+   "b": "094/7#9: take the lockfile from the base and build with --locked",
+   "recommendation": "Pick one; taking the base's file fails with --locked when the branch adds a dependency",
+   "weight": "low"
+  },
+  {
+   "what": "Two errors in a row: pause or stop",
+   "a": "094/3.5#2 and 094/9#3: pause after 2 consecutive errors",
+   "b": "094/3.5#3 and 094/7#5: the session stops on two errors in a row",
+   "recommendation": "Say stop; no resume is described",
+   "weight": "low"
+  },
+  {
+   "what": "A second merge is refused at once, or waits",
+   "a": "094/22.4#9: a second slice-quote merge is refused at once by slice.lock",
+   "b": "docs/guides/merging-core-changes.md: every merge holds the machine's merge lane, and a second one waits up to 3 minutes by default (spec 135 section 19.3)",
+   "recommendation": "Let the merge lane replace slice.lock if it covers the same span",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "MERGE-120",
+   "gate": "The red-team marker comment required for a slice-quote merge",
+   "why": "The check cannot show that a read happened: the merging agent can post the marker itself with the same credential. The source says so.",
+   "boundary_considered": "Delphi's own merges, and review evidence",
+   "recommendation": "Keep it as a visible record, and make it a real check by binding it to a seat receipt for the diff hash as already agreed",
+   "sources": [
+    "094/22.4#7",
+    "094/22.12#8"
+   ]
+  },
+  {
+   "rule": "MERGE-123",
+   "gate": "The same words are refused for ever after a slice quote expires or reaches its cap",
+   "why": "An operator who honestly says the same sentence again is refused until they change a word. The check does not stop a dishonest caller, who can alter the text because the quote is self-attested.",
+   "boundary_considered": "Merges, and replay of an old approval",
+   "recommendation": "Let a fresh operator turn open a new entry, for example keyed by a turn id or date the command records",
+   "sources": [
+    "094/22.5#7",
+    "094/22.8#7"
+   ]
+  },
+  {
+   "rule": "MERGE-34",
+   "gate": "--operator-said as an approval",
+   "why": "The command cannot tell the operator's words from an agent's invention, so it cannot stop an agent merging on its own.",
+   "boundary_considered": "Delphi's own merges: a kept boundary, and the source states the limit openly",
+   "recommendation": "Keep it as a labelled record; do not add further quote parsing in the belief that it is a control",
+   "sources": [
+    "094/3.2#6",
+    "094/5#3",
+    "094/5#5"
+   ]
+  },
+  {
+   "rule": "MERGE-3",
+   "gate": "The deny rule for gh pr merge",
+   "why": "It stops one command spelling in one host; the same credential merges through gh api or another tool",
+   "boundary_considered": "Delphi's own merges",
+   "recommendation": "Keep it only as the described convention",
+   "sources": [
+    "094/3.8#2",
+    "094/5#4"
+   ]
+  },
+  {
+   "rule": "MERGE-57",
+   "gate": "refresh refuses a gate-changing pull request",
+   "why": "Refresh only pushes a merge commit that is checked for widening, and never merges. The operator can do the same with gh pr update-branch, and the merge still needs the terminal and the whole diff.",
+   "boundary_considered": "Merges: the terminal approval guards them already",
+   "recommendation": "Consider allowing it when the operator runs it by hand, still refusing conflicts on gate paths",
+   "sources": [
+    "094/11.3#4",
+    "094/11.6#6"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "With strict mode off, what stops a hand-made rollup whose history contains a newer base tip but whose tree is the older manifest base plus the constituents? The rebuild compares only trees, and an ancestor manifest base is now accepted, so such a rollup could silently undo what landed in between. The earlier rule (manifest base must be the tip) named this danger.",
+   "sources": [
+    "094/13.14#2",
+    "094/20.2#5",
+    "094/13.3#7"
+   ]
+  },
+  {
+   "question": "What happens to a conflicting pull request under --by-slice: is it refused, or refreshed and waited for, and does the slice attestation carry over the refresh?",
+   "sources": [
+    "094/22.3#8",
+    "094/22.4#8",
+    "094/20.2#4"
+   ]
+  },
+  {
+   "question": "What exactly does the ordinary quote check (quote_ok) accept and refuse for one pull request number? The sources only name the function and give the rule for batches.",
+   "sources": [
+    "094/3.2#6",
+    "094/22.2#3",
+    "094/13.2#4"
+   ]
+  },
+  {
+   "question": "Does cleanup retarget an open pull request that is based on the merged branch, or does it only skip the branch?",
+   "sources": [
+    "094/3.3#6"
+   ]
+  },
+  {
+   "question": "Is 'dry-run first' in cleanup --merged enforced by the command, or advice?",
+   "sources": [
+    "094/3.3#6",
+    "094/9#4"
+   ]
+  },
+  {
+   "question": "Who removes the needs-human-review label, and when?",
+   "sources": [
+    "094/3.4#4",
+    "094/3.8#2"
+   ]
+  },
+  {
+   "question": "Is the size bound of a slice-quote merge exactly 1,200 lines, or approximate, and how are hand-written lines counted?",
+   "sources": [
+    "094/22.12#9",
+    "094/22.12#3"
+   ]
+  },
+  {
+   "question": "Which merge.method values are allowed, given that rollups and the cleanup proof need merge commits?",
+   "sources": [
+    "094/3.2#7",
+    "094/3.3#4",
+    "094/13.6#3"
+   ]
+  },
+  {
+   "question": "Was the probe of merge=union ever run? No .gitattributes file exists in the worktree root.",
+   "sources": [
+    "094/21.8#5",
+    "094/21.6#5"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "094/0"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/2"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/3.4#3"
+   ],
+   "why": "superseded by 094/20.4#3"
+  },
+  {
+   "ids": [
+    "094/3",
+    "094/3.1",
+    "094/3.2",
+    "094/3.3",
+    "094/3.4",
+    "094/3.5",
+    "094/3.6",
+    "094/3.7",
+    "094/3.8",
+    "094/3.9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/4"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/8"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/9#6"
+   ],
+   "why": "superseded by 094/20.4#3"
+  },
+  {
+   "ids": [
+    "094/9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/11"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/11.1",
+    "094/11.2",
+    "094/11.3"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/11.4#2",
+    "094/11.5#2",
+    "094/11.5#3"
+   ],
+   "why": "superseded by 094/20.2#2"
+  },
+  {
+   "ids": [
+    "094/11.5#5",
+    "094/11.9#6"
+   ],
+   "why": "belongs to spec-gate-and-current-set"
+  },
+  {
+   "ids": [
+    "094/11.4",
+    "094/11.5",
+    "094/11.6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/11.7#6"
+   ],
+   "why": "superseded by 094/16.3#7"
+  },
+  {
+   "ids": [
+    "094/11.7",
+    "094/11.8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/11.9#2"
+   ],
+   "why": "superseded by 094/20.2#3"
+  },
+  {
+   "ids": [
+    "094/11.9#5"
+   ],
+   "why": "superseded by 094/20.2#2"
+  },
+  {
+   "ids": [
+    "094/11.9"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/11.10#2"
+   ],
+   "why": "superseded by 094/20.10#2"
+  },
+  {
+   "ids": [
+    "094/11.10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/13",
+    "094/13.1"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/13.2#10"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/13.2",
+    "094/13.3",
+    "094/13.4",
+    "094/13.5",
+    "094/13.6"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/13.7",
+    "094/13.8",
+    "094/13.9",
+    "094/13.10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/13.11#3",
+    "094/13.11#5"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/13.11",
+    "094/13.12"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/13.13#7"
+   ],
+   "why": "superseded by 094/19.3#4"
+  },
+  {
+   "ids": [
+    "094/13.13"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/13.14#8"
+   ],
+   "why": "superseded by 094/13.14#9"
+  },
+  {
+   "ids": [
+    "094/13.14"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/16",
+    "094/16.1",
+    "094/16.2",
+    "094/16.3",
+    "094/16.4",
+    "094/16.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/17",
+    "094/17.1",
+    "094/17.2",
+    "094/17.3",
+    "094/17.4",
+    "094/17.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/18",
+    "094/18.1",
+    "094/18.2",
+    "094/18.3",
+    "094/18.4",
+    "094/18.5",
+    "094/18.6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/19",
+    "094/19.1",
+    "094/19.2",
+    "094/19.3",
+    "094/19.4",
+    "094/19.5",
+    "094/19.6"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/20",
+    "094/20.1",
+    "094/20.2",
+    "094/20.4",
+    "094/20.5"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/20.6"
+   ],
+   "why": "superseded by 094/21.3#2"
+  },
+  {
+   "ids": [
+    "094/20.7",
+    "094/20.8",
+    "094/20.9",
+    "094/20.10"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/21",
+    "094/21.1",
+    "094/21.2",
+    "094/21.3",
+    "094/21.4",
+    "094/21.5",
+    "094/21.6",
+    "094/21.7",
+    "094/21.8"
+   ],
+   "why": "history"
+  },
+  {
+   "ids": [
+    "094/22",
+    "094/22.1",
+    "094/22.2",
+    "094/22.3",
+    "094/22.4",
+    "094/22.5",
+    "094/22.6",
+    "094/22.7"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/22.8#4"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "094/22.8",
+    "094/22.9",
+    "094/22.10",
+    "094/22.11",
+    "094/22.12"
+   ],
+   "why": "history"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

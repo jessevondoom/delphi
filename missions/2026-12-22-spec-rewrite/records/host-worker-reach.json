@@ -1,0 +1,759 @@
+{
+ "contradictions": [
+  {
+   "what": "Whether spec_commit may write a governed path",
+   "a": "REACH-98: the daemon operation spec_commit, called by the builder, commits text under specs/** [107/12.2#31, 107/12.2#34]",
+   "b": "REACH-65 and REACH-66: every dispatched operation that can change a governed file, except propose_spec, is a generic write tool and is denied every governed path [126/16#8, 126/16#10]",
+   "recommendation": "If the bound commit is kept, name spec_commit as a fourth route class with its own validator; otherwise the guard denies it. If it is dropped (see theater), the conflict goes away.",
+   "weight": "high"
+  },
+  {
+   "what": "What happens when a spec's base on main changed before the merge",
+   "a": "Changed base spec bytes detected before the call publish nothing [126/15#47, 126/15#50]",
+   "b": "When main gained an unrecorded edit to the file, the merge succeeds and nothing is recorded for it [126/18#5, 126/18.1#6]",
+   "recommendation": "Choose one. The later text (126/18, 2026-12-21) reads as merge, record nothing and say so. Then limit the pre-check refusal to merges that name a spec approval.",
+   "weight": "high"
+  },
+  {
+   "what": "Who may write an approval record",
+   "a": "delphi merge is the only writer of the record [126/18#5]",
+   "b": "delphi merge or the approve step writes it [126/15#35, 126/17#7]; and delphi update writes records in an installed home [126/18#6]",
+   "recommendation": "List all writers in one rule: delphi merge, the approve step if it is real, and delphi update or the installer for shipped files. REACH-107 currently leaves out the updater, following 126/17#7.",
+   "weight": "medium"
+  },
+  {
+   "what": "A merge made outside delphi merge",
+   "a": "It writes no record and its governed change is not treated as approved [126/18#5]",
+   "b": "GOVERNANCE.md section 1.1 (read in the charter excerpt): a native merge by the operator is always valid",
+   "recommendation": "Either amend the charter to say such a merge is valid but not recorded, or let the next delphi merge record it from the operator's own act.",
+   "weight": "medium"
+  },
+  {
+   "what": "Who commits the architect's text today",
+   "a": "The builder owns committing it, and the orchestrator writes only mission notes, handoff records and approval lines [107/12.1#4, 107/12.4#3, 107/12.6#2]",
+   "b": "While the bound commit is off, the builder never edits specs/** and the operator's own session commits [107/12.2#15]; any role may be the scribe [157/3#3, 157/3#4]; the status block of 157 names the orchestrator as scribe [157/0#2]",
+   "recommendation": "Say plainly that the session the operator is in commits, labelled as Scribe. Correct the orchestrator manifest, which sends the commit to a builder that must refuse it.",
+   "weight": "high"
+  },
+  {
+   "what": "Recovering an unfinished approval record",
+   "a": "An uncertain or contested publication is not approval, and a contested one needs fresh operator approval [126/15#49]",
+   "b": "A later run finishes the record write from the reservation with no new approval [126/18#5]",
+   "recommendation": "Merge the two state machines: replay when the landed commit verifies against the reservation, contested only when it does not.",
+   "weight": "medium"
+  },
+  {
+   "what": "Who is offered repo_*",
+   "a": "Every role on every host that loads Delphi's server gets read-only git [157/4#3]",
+   "b": "Offered only to roles whose worker reads the project natively; other callers get not_offered [157/4#36, 157/4#25, 157/4#38]",
+   "recommendation": "The narrower text is taken here. Drop the 'every role' sentence.",
+   "weight": "low"
+  },
+  {
+   "what": "What compile does with an unapproved edit to a governed file",
+   "a": "Compile emits the approved bytes [126/17.1#3, 126/17#13]",
+   "b": "Compile labels a file with no record, or mismatched bytes, as untrusted [126/15#53]",
+   "recommendation": "State both cases: with an approved copy, emit it; with none, compile the draft labelled untrusted.",
+   "weight": "low"
+  },
+  {
+   "what": "Whether the architect has a write path to specs",
+   "a": "A specs/** write grant is future work and no new write path is added [157/3#2, 157/13#3]",
+   "b": "propose_spec is approved as a write path for the architect's worker [126/15#6]",
+   "recommendation": "Not a real conflict if 157 is read as ruling out only a native grant. The chapter reads it that way; confirm.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "REACH-93",
+   "gate": "A second factor or a signed app card for each spec text before the builder may commit it",
+   "why": "The committed text is only a proposal. The operator's own host session can commit the same text without asking, and that is the default path. The pull request and delphi merge still stand between it and approval.",
+   "boundary_considered": "Spec status and ratification: not touched, because approval state is refused in the body and the merge ratifies.",
+   "recommendation": "Drop the bound commit (REACH-88 to REACH-104). Let the builder commit the architect's text on the operator's words, with the scribe labels and a check that the diff equals the text.",
+   "sources": [
+    "107/12.2#5",
+    "107/12.2#21",
+    "107/12.2#23",
+    "107/12.2#54"
+   ]
+  },
+  {
+   "rule": "REACH-77",
+   "gate": "A per-invocation capability before the architect's worker may save a draft, and denial of its native Write",
+   "why": "The host lets any ordinary subagent write the same file, and when the tool refuses, the session saves the text anyway. Hosts that share the parent's MCP connection always refuse, so the worker stays read-only there. Once Delphi obeys only approved bytes (REACH-122), a draft in the tree does no harm.",
+   "boundary_considered": "Spec status (held by the merge and the verified read) and taint (held by the provenance record).",
+   "recommendation": "Once the verified read is built, let the architect's worker write drafts with the host's own tools and drop the capability. Keep the rule that a file with no record is untrusted.",
+   "sources": [
+    "126/15#5",
+    "126/15#10",
+    "126/15#12",
+    "126/15#18"
+   ]
+  },
+  {
+   "rule": "REACH-86",
+   "gate": "A text scan that refuses added lines beginning approved_by: or Status: approved",
+   "why": "The source says it is a guard, not a proof. The same line can be written by any other tool, and it confers nothing once approval is the ledger record.",
+   "boundary_considered": "Spec status: held by the ledger and the merge, not by this scan.",
+   "recommendation": "Keep it as lint once the ledger exists, or drop it. Do not count it as protection.",
+   "sources": [
+    "126/15#29"
+   ]
+  },
+  {
+   "rule": "REACH-135",
+   "gate": "A card for read lines such as ls and cat, off 6a, in the modes where the operator chose to run without cards",
+   "why": "The operator picked shell-auto or mission-auto, and host tools commonly run ls and cat without asking. On Linux every such line now asks, including cargo test. A grant reduces the asks but does not remove them.",
+   "boundary_considered": "Delphi's own approvals: a shell line might write a governed or trust-root file. Once the verified read is built, a changed file is not obeyed; the approval store itself is still exposed.",
+   "recommendation": "Revisit when the verified read ships. Until then keep it, since the operator approved these cards explicitly on 2026-12-22.",
+   "sources": [
+    "126/21#5",
+    "126/21#6",
+    "126/21#20"
+   ]
+  },
+  {
+   "rule": "REACH-39",
+   "gate": "grant_unknown refuses repo_* and the selectors on any host whose readable roots Delphi cannot establish",
+   "why": "The source admits it can be stricter than the host. The session can run git itself, and native reads are untouched, so for repo_* it withholds only convenience.",
+   "boundary_considered": "What leaves the machine: real for ask_family and request_review, which send bytes to another family. Not for local repo_* and specs_show.",
+   "recommendation": "Keep it for the tools that send. For local reads on an unmapped host, fall back to the session's working directory and the project.",
+   "sources": [
+    "157/4#37",
+    "157/4#34",
+    "157/14#5"
+   ]
+  },
+  {
+   "rule": "REACH-36",
+   "gate": "No writer worker at all on a host that cannot restrict a worker's tools",
+   "why": "The aim is to keep the writer off propose_kb_entry, but the same role adopted in the main thread there can still call it.",
+   "boundary_considered": "Promotion of trust: held by the operator's keep-or-discard review and the taint, which apply to staged entries anyway.",
+   "recommendation": "Generate the writer's worker everywhere and tell it to use propose_kb_page.",
+   "sources": [
+    "107/12.3#11",
+    "107/12.3#15"
+   ]
+  },
+  {
+   "rule": "REACH-27",
+   "gate": "The orchestrator's worker is denied Agent",
+   "why": "The host would allow nested subagents, and any subagent it started would be bound by the host's own prompts.",
+   "boundary_considered": "Unattended work and the read-only design; neither is clearly crossed while the operator is present.",
+   "recommendation": "Low priority. Revisit when a host can restrict subagent types, as the source says.",
+   "sources": [
+    "126/14#12",
+    "126/14#18"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "Where are the base worker policies (126 section 3) for the scout and assistant, and the current tool lists of the administrator, messenger, builder, investigator and writer? The contents list puts worker tool policy in this chapter, but those clauses are not in its sources.",
+   "sources": [
+    "126/14#15"
+   ]
+  },
+  {
+   "question": "Which hosts, if any, send an authenticated subagent-start event with a per-invocation id on a connection of its own? If none do, propose_spec works only in Delphi-run spans.",
+   "sources": [
+    "126/15#12",
+    "126/15#15",
+    "126/15#107"
+   ]
+  },
+  {
+   "question": "What is 'the approve step that takes the same words'? No command is named.",
+   "sources": [
+    "126/15#35",
+    "126/17#7"
+   ]
+  },
+  {
+   "question": "Can the bound commit carry a whole new spec, or only an amendment? The binding names an amendment number, a base blob and an append point.",
+   "sources": [
+    "107/12.2#18",
+    "107/12.2#50"
+   ]
+  },
+  {
+   "question": "How do request_spec_text and propose_spec relate? Both carry the architect's text into specs, with separate records and rules.",
+   "sources": [
+    "107/12.2#17",
+    "126/15#6"
+   ]
+  },
+  {
+   "question": "How does a staged amendment become part of its spec: who applies it, with which command, and what clears the untrusted record?",
+   "sources": [
+    "126/15#24",
+    "126/15#53"
+   ]
+  },
+  {
+   "question": "The commit_spec app action is not approved or built. Does the bound commit wait for it, or start with the terminal act alone?",
+   "sources": [
+    "107/12.2#8",
+    "107/12.2#22"
+   ]
+  },
+  {
+   "question": "What is the full inventory of direct and derived consumers, and of protected paths? 6a cannot be checked without the second.",
+   "sources": [
+    "126/17#16",
+    "126/19#8",
+    "126/17.2#13"
+   ]
+  },
+  {
+   "question": "Can the ledger carry a project id and rule type, and can delphi specs compile attach a trust tier?",
+   "sources": [
+    "126/17.2#14",
+    "126/15#107"
+   ]
+  },
+  {
+   "question": "Does every sandbox backend report its glob-deny support truthfully, and how is that checked?",
+   "sources": [
+    "126/17.2#15"
+   ]
+  },
+  {
+   "question": "Which git release first honours GIT_NO_LAZY_FETCH, and does --no-replace-objects also disable info/grafts?",
+   "sources": [
+    "157/4#8",
+    "157/14#4",
+    "157/14#6"
+   ]
+  },
+  {
+   "question": "What must bubblewrap or another Linux backend do to qualify for 6a? No design is given.",
+   "sources": [
+    "126/19.4#2",
+    "126/21.2#10"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "107/12"
+   ],
+   "why": "record"
+  },
+  {
+   "ids": [
+    "107/12.1"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "107/12.2"
+   ],
+   "why": "record: headings and operator decision records whose outcome is stated in the rules"
+  },
+  {
+   "ids": [
+    "107/12.3"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "107/12.4"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "107/12.6"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "107/12.7"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "107/12.7a#23"
+   ],
+   "why": "belongs to roles-and-manifests: a pointer to the retired-role criterion, whose text is not in these sources"
+  },
+  {
+   "ids": [
+    "107/12.7a"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "107/12.8"
+   ],
+   "why": "history: slices and hours"
+  },
+  {
+   "ids": [
+    "107/12.9"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "126/14"
+   ],
+   "why": "record: status, headings and an unverified note"
+  },
+  {
+   "ids": [
+    "126/15#32"
+   ],
+   "why": "superseded by 126/16#4"
+  },
+  {
+   "ids": [
+    "126/15#38"
+   ],
+   "why": "superseded by 126/15#44"
+  },
+  {
+   "ids": [
+    "126/15#96"
+   ],
+   "why": "superseded by 126/15#50"
+  },
+  {
+   "ids": [
+    "126/15#40"
+   ],
+   "why": "history: instruction to verify while building"
+  },
+  {
+   "ids": [
+    "126/15"
+   ],
+   "why": "history: status, headings, slices and notes on what was not verified"
+  },
+  {
+   "ids": [
+    "126/16"
+   ],
+   "why": "history: status, headings and slices"
+  },
+  {
+   "ids": [
+    "126/17#24"
+   ],
+   "why": "superseded by 126/21#20: SafeShell lines no longer run unsandboxed without a card"
+  },
+  {
+   "ids": [
+    "126/17"
+   ],
+   "why": "record: status and headings"
+  },
+  {
+   "ids": [
+    "126/17.1"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "126/17.2"
+   ],
+   "why": "history: slices, review findings and notes on what was not verified"
+  },
+  {
+   "ids": [
+    "126/18"
+   ],
+   "why": "record: status and headings"
+  },
+  {
+   "ids": [
+    "126/18.1"
+   ],
+   "why": "history: heading and slice"
+  },
+  {
+   "ids": [
+    "126/18.2"
+   ],
+   "why": "history: rejected option already answered by 126/18#12"
+  },
+  {
+   "ids": [
+    "126/19#9",
+    "126/19#10",
+    "126/19#11",
+    "126/19#12",
+    "126/19#13",
+    "126/19#14"
+   ],
+   "why": "superseded by 126/21#5 and 126/21#11"
+  },
+  {
+   "ids": [
+    "126/19"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "126/19.1#3",
+    "126/19.1#4",
+    "126/19.1#5"
+   ],
+   "why": "superseded by 126/21#13"
+  },
+  {
+   "ids": [
+    "126/19.1"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "126/19.2"
+   ],
+   "why": "history: options considered; the outcome is in the rules"
+  },
+  {
+   "ids": [
+    "126/19.3"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "126/19.4"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "126/20"
+   ],
+   "why": "record: status"
+  },
+  {
+   "ids": [
+    "126/20.1"
+   ],
+   "why": "superseded by 126/21#12"
+  },
+  {
+   "ids": [
+    "126/20.2"
+   ],
+   "why": "superseded by 126/21#12"
+  },
+  {
+   "ids": [
+    "126/20.3"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "126/20.4"
+   ],
+   "why": "superseded by 126/21#12"
+  },
+  {
+   "ids": [
+    "126/20.5"
+   ],
+   "why": "superseded by 126/21#13"
+  },
+  {
+   "ids": [
+    "126/20.6"
+   ],
+   "why": "history: options considered, for a route that was withdrawn"
+  },
+  {
+   "ids": [
+    "126/20.7"
+   ],
+   "why": "superseded by 126/21#13, and a record of review"
+  },
+  {
+   "ids": [
+    "126/21#10",
+    "126/21#11",
+    "126/21#12",
+    "126/21#13"
+   ],
+   "why": "record: names what was withdrawn; the withdrawn rules are not stated"
+  },
+  {
+   "ids": [
+    "126/21"
+   ],
+   "why": "record: status and headings"
+  },
+  {
+   "ids": [
+    "126/21.1"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "126/21.2"
+   ],
+   "why": "history: options considered; the outcome is in REACH-135"
+  },
+  {
+   "ids": [
+    "126/21.3"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "157/0"
+   ],
+   "why": "history: status and revision log"
+  },
+  {
+   "ids": [
+    "157/1"
+   ],
+   "why": "history: the gaps that led to the rules"
+  },
+  {
+   "ids": [
+    "157/1.1"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "157/1.2"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "157/1.3"
+   ],
+   "why": "history: options considered; the live reasons are cited in the rules"
+  },
+  {
+   "ids": [
+    "157/1.4"
+   ],
+   "why": "history: rejected option; its reasoning belongs to packs-and-hooks"
+  },
+  {
+   "ids": [
+    "157/3"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "157/4"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "157/6"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "157/7"
+   ],
+   "why": "history: designs dropped; the reason is in REACH-2 and REACH-55"
+  },
+  {
+   "ids": [
+    "157/8#4"
+   ],
+   "why": "record: a summary of 157/4, whose clauses are cited"
+  },
+  {
+   "ids": [
+    "157/8"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "157/9"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "157/10"
+   ],
+   "why": "record: headings and the general gate rule, which belongs to claims-and-finishing"
+  },
+  {
+   "ids": [
+    "157/11"
+   ],
+   "why": "history: slices and hours"
+  },
+  {
+   "ids": [
+    "157/12"
+   ],
+   "why": "record: this spec's own reviews and approval; the general rule belongs to approving-a-spec"
+  },
+  {
+   "ids": [
+    "157/13"
+   ],
+   "why": "record: headings"
+  },
+  {
+   "ids": [
+    "157/14"
+   ],
+   "why": "history: notes on what was not verified; the open ones are in gaps"
+  },
+  {
+   "ids": [
+    "157/15"
+   ],
+   "why": "record: heading"
+  },
+  {
+   "ids": [
+    "107/12.2#4",
+    "107/12.2#5",
+    "107/12.2#7",
+    "107/12.2#10",
+    "107/12.2#11",
+    "107/12.2#12",
+    "107/12.2#13",
+    "107/12.2#14",
+    "107/12.2#15",
+    "107/12.2#16",
+    "107/12.2#17",
+    "107/12.2#18",
+    "107/12.2#19",
+    "107/12.2#20",
+    "107/12.2#21",
+    "107/12.2#22",
+    "107/12.2#23",
+    "107/12.2#24",
+    "107/12.2#25",
+    "107/12.2#26",
+    "107/12.2#27",
+    "107/12.2#28",
+    "107/12.2#29",
+    "107/12.2#30",
+    "107/12.2#31",
+    "107/12.2#32",
+    "107/12.2#33",
+    "107/12.2#34",
+    "107/12.2#35",
+    "107/12.2#36",
+    "107/12.2#37",
+    "107/12.2#38",
+    "107/12.2#39",
+    "107/12.2#40",
+    "107/12.2#41",
+    "107/12.2#42",
+    "107/12.2#43",
+    "107/12.2#44",
+    "107/12.2#45",
+    "107/12.2#47",
+    "107/12.2#48",
+    "107/12.2#49",
+    "107/12.2#50",
+    "107/12.2#51",
+    "107/12.2#52",
+    "107/12.2#53",
+    "107/12.6#4",
+    "107/12.6#5",
+    "107/12.6#6",
+    "107/12.6#9",
+    "107/12.6#13",
+    "107/12.6#32",
+    "107/12.6#33",
+    "107/12.6#34",
+    "107/12.7#18"
+   ],
+   "why": "review: replaced by g2-d18"
+  },
+  {
+   "ids": [
+    "126/15#3",
+    "126/15#6",
+    "126/15#10",
+    "126/15#11",
+    "126/15#12",
+    "126/15#13",
+    "126/15#14",
+    "126/15#15",
+    "126/15#16",
+    "126/15#17",
+    "126/15#18",
+    "126/15#19",
+    "126/15#20",
+    "126/15#21",
+    "126/15#22",
+    "126/15#24",
+    "126/15#25",
+    "126/15#26",
+    "126/15#27",
+    "126/15#28",
+    "126/15#56",
+    "126/15#57",
+    "126/15#58",
+    "126/15#59",
+    "126/15#60",
+    "126/15#62",
+    "126/15#65",
+    "126/15#66",
+    "126/15#71",
+    "126/15#72",
+    "126/15#73",
+    "126/15#74",
+    "126/15#75",
+    "126/15#76",
+    "126/15#77",
+    "126/15#78",
+    "126/15#79",
+    "126/15#80",
+    "126/15#81",
+    "126/15#82",
+    "126/15#83",
+    "126/15#84",
+    "126/15#85",
+    "126/15#86",
+    "126/15#87",
+    "126/15#88",
+    "126/15#89",
+    "126/15#90",
+    "126/15#91",
+    "126/15#92",
+    "126/15#99"
+   ],
+   "why": "review: replaced by g2-d19"
+  },
+  {
+   "ids": [
+    "126/15#23"
+   ],
+   "why": "review: replaced by g2-d19, g2-c29"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}

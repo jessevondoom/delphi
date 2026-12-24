@@ -1,0 +1,346 @@
+{
+ "contradictions": [
+  {
+   "what": "What bare delphi opens",
+   "a": "059 says bare delphi opens the console throughout (059/2#4, 059/2#8, 059/4.3#3, 059/7#3, 059/11#2)",
+   "b": "154/6#6 says it opens the desktop app when installed, with a display and a terminal, otherwise delphi chat",
+   "recommendation": "154 is later and matches start.rs. The chapter states FIRST-3 and says 'the interface' elsewhere. Confirm, and confirm that the installer should still report whether the full-screen console is present (059/3.3#2) while the console is due for removal.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether an install without gh is verified provenance",
+   "a": "059/3.2#4 and 059/11#7: if provenance cannot be verified, installation stops; a weaker escape is opt-in, labelled and never selected automatically",
+   "b": "154/2.1#10, 154/2.3#3 and 154/2.3#5: without gh the installer automatically accepts a record whose signature it does not check, and calls it a lookup, not verified provenance",
+   "recommendation": "Let 154 win and define the requirement as 'a build record was verified or looked up'. State openly that the lookup is an automatic weaker check, labelled in its message.",
+   "weight": "medium"
+  },
+  {
+   "what": "What the doctor names when Copilot is the only subscription tool",
+   "a": "154/4.3#4: when the Claude case does not hold, line 2 names delphi setup",
+   "b": "154/10#15: the doctor's line names delphi bridge setup copilot when Copilot is the only subscription tool",
+   "recommendation": "Keep both as exception and default. subscription_only.rs does this: the Copilot cure names delphi bridge setup copilot and also delphi setup.",
+   "weight": "low"
+  },
+  {
+   "what": "The exact first line of daemon_not_running",
+   "a": "154/1.1#7 and 154/3.2#2: the sentence with 'for this workspace' and 'Start delphi in a terminal, or keep working in pack mode', kept byte for byte",
+   "b": "mcp_daemon.rs not_running_sentence: names the workspace, says 'from the project folder', and adds advice about starting the host session again (a specs/006 erratum)",
+   "recommendation": "The code's sentence is the current one. The chapter does not quote it. Quote it once, in the chapter that owns the 006 erratum, and point there.",
+   "weight": "medium"
+  },
+  {
+   "what": "What survives in the keychain on a failure or crash",
+   "a": "154/15#19, 154/9#35 (second half), 154/15#28 and 154/15#47: the token may overwrite an account already in use, and an error restores the earlier entry",
+   "b": "154/4.2#24, 154/4.2#31 and 154/15#59: the token always goes to a fresh account, the old account is never touched, and undo only deletes the fresh one",
+   "recommendation": "The fresh-account design is the later answer and is stated. Drop the older wording and the 'restores the earlier entry' half of 154/9#35.",
+   "weight": "low"
+  },
+  {
+   "what": "The health cache and changed protected files",
+   "a": "059/8#6: no health cache can suppress a changed protected file or a revoked credential",
+   "b": "start.rs health_stamp binds the cached health only to the release and config.toml, and says nothing else is read, so a changed protected file does not make the next start run the doctor",
+   "recommendation": "Check whether another start path reports pending proposals. If not, add the ratify state to the stamp or narrow the rule.",
+   "weight": "medium"
+  },
+  {
+   "what": "The first-launch project choice",
+   "a": "059/4.2#2 to 059/4.2#5: an interactive first launch in an unregistered directory offers the default project or registering the directory",
+   "b": "The preflight in start.rs that I read (lines 1 to 480) offers no such choice; it uses the default workspace and prints a note",
+   "recommendation": "Confirm whether it is built elsewhere. If not, mark FIRST-37 and FIRST-38 as approved, not built.",
+   "weight": "medium"
+  },
+  {
+   "what": "Which CLIs the capabilities map covers",
+   "a": "038/1#2 and 038/3#4 to 038/3#7: claude, agy, gemini and ollama",
+   "b": "The header of host_caps.rs lists claude, agy, codex, copilot, gemini and ollama",
+   "recommendation": "Add the codex and copilot rows, with their commands and files, from the code.",
+   "weight": "medium"
+  },
+  {
+   "what": "Whether an unreadable config file is noted in the map",
+   "a": "038/5#3: notes holds what could not be read and why",
+   "b": "038/7#7: an unreadable or unparseable config file is skipped silently, for the reason that a missing file is normal",
+   "recommendation": "Skip only a missing file silently. Note one that exists but cannot be read or parsed, so the person learns why a server is missing.",
+   "weight": "low"
+  },
+  {
+   "what": "Wording of the Council acceptance check",
+   "a": "154/9#6: 'its first line contains exactly one JSON object in the whole result'",
+   "b": "154/3.2#10 and 154/1.1#8: the old first line is kept and one JSON line follows; the host never sees two",
+   "recommendation": "Read it as: the whole result holds exactly one JSON object. The chapter's check says that.",
+   "weight": "low"
+  }
+ ],
+ "theater": [
+  {
+   "rule": "FIRST-114",
+   "gate": "external_available refuses every role except the orchestrator",
+   "why": "The tool is read-only, Green, shows only names and writes nothing. An agent in the operator's host can read the same lists by running the CLI's own list command.",
+   "boundary_considered": "What leaves the machine, taint and credentials: the answer carries none of them and does not lower the trust ceiling (038/11#8).",
+   "recommendation": "Offer it only to the orchestrator by default, to save prompt space, but do not refuse another role.",
+   "sources": [
+    "038/11#4"
+   ]
+  },
+  {
+   "rule": "FIRST-76",
+   "gate": "doctor --fix asks before each fix",
+   "why": "The operator typed --fix, so a second yes per item re-asks for work already directed.",
+   "boundary_considered": "Ratification, sign-in, spending on test calls and storing credentials are kept boundaries and should still ask. A fix that touches none of them guards nothing.",
+   "recommendation": "Keep the question for ratification, credentials, sign-in and spend; let any other fix run and be reported.",
+   "sources": [
+    "059/5#4"
+   ]
+  },
+  {
+   "rule": "FIRST-62",
+   "gate": "A command: reference typed at the terminal is shown and needs a second yes, default no, before it runs",
+   "why": "The operator has just named the program at the interactive prompt. A shell would run it without asking.",
+   "boundary_considered": "Spread of credentials: the command yields a token, but the operator chose it. The question's stated purpose is to keep the promise that a decline leaves no state (154/15#57).",
+   "recommendation": "State that promise's limit instead, or default to yes. Keep consent for a reference that came from a file rather than from the prompt.",
+   "sources": [
+    "154/4.2#25",
+    "154/15#57"
+   ]
+  },
+  {
+   "rule": "FIRST-89",
+   "gate": "Every next must be directed at the operator in a terminal, never at the host, even when the operator is asking the host to do it",
+   "why": "The host's own shell can run delphi daemon start under the host's permissions when the operator says so. The wording only makes the operator type it.",
+   "boundary_considered": "The rule that the MCP server process itself never starts the daemon guards credentials and a clean environment, and is kept. Only the instruction to the host is in question. If the host's shell starts the daemon, its environment must be cleaned by the starter.",
+   "recommendation": "Keep 'the MCP server starts nothing'. Consider wording such as 'run this if the operator asks, or ask them to', once the single starter is confirmed to clean the environment.",
+   "sources": [
+    "154/3.3#2",
+    "154/9#4",
+    "154/10#10"
+   ]
+  }
+ ],
+ "gaps": [
+  {
+   "question": "If the process dies between the keychain store (step 6) and the config write (step 7), the fresh account holds a token that no reference names. Who finds it, tells the operator and deletes it?",
+   "sources": [
+    "154/4.2#24",
+    "154/15#19"
+   ]
+  },
+  {
+   "question": "Guided setup is offered 'once'. Is that once per launch or once ever? start.rs offers it on every interactive start while no endpoint exists.",
+   "sources": [
+    "059/4.3#3",
+    "059/5#6"
+   ]
+  },
+  {
+   "question": "What exactly is the 'directory identity/session state' that a declined project choice is remembered against, and where is it stored?",
+   "sources": [
+    "059/4.2#5"
+   ]
+  },
+  {
+   "question": "The first-question suggestion was designed for the console, which is frozen. Which surface gets it (the app, delphi chat or both), what is the question, and who does the timing it waits for?",
+   "sources": [
+    "054/2#3",
+    "054/5#3"
+   ]
+  },
+  {
+   "question": "Does delphi update do its own download check with a release-signature tier? If so it should follow FIRST-30.",
+   "sources": [
+    "154/13#9"
+   ]
+  },
+  {
+   "question": "Does Homebrew verify a build record, or only the formula's checksum? 059 says both paths verify under the release trust policy.",
+   "sources": [
+    "059/3.1#2"
+   ]
+  },
+  {
+   "question": "Does delphi status show a running ask? The no-answer text sends the operator there to look for one.",
+   "sources": [
+    "154/13#17",
+    "154/5.2#5"
+   ]
+  },
+  {
+   "question": "Does Claude Code need a restart or a /plugin reload after a plugin update? The help text was left unchanged because this was not verified.",
+   "sources": [
+    "154/6#7",
+    "154/13#19"
+   ]
+  },
+  {
+   "question": "Is GitHub's record store writable only by callers with attestation write access, and is a signature checked on storage? The value of the anonymous lookup rests on it.",
+   "sources": [
+    "154/2.3#4",
+    "154/13#5"
+   ]
+  },
+  {
+   "question": "Which changes count as a 'relevant change' that invalidates cached health?",
+   "sources": [
+    "059/5#4"
+   ]
+  }
+ ],
+ "dropped": [
+  {
+   "ids": [
+    "038/038",
+    "038/1",
+    "038/2",
+    "038/3",
+    "038/4",
+    "038/5",
+    "038/6",
+    "038/7",
+    "038/8",
+    "038/9",
+    "038/10",
+    "038/11",
+    "038/12"
+   ],
+   "why": "record (headings, code pointers and table headers; every rule is cited)"
+  },
+  {
+   "ids": [
+    "054/0",
+    "054/1",
+    "054/1.1",
+    "054/1.2",
+    "054/2",
+    "054/3",
+    "054/4",
+    "054/5"
+   ],
+   "why": "record (headings, the measured walk-through and slice tables)"
+  },
+  {
+   "ids": [
+    "059/0",
+    "059/1",
+    "059/2",
+    "059/3",
+    "059/3.1",
+    "059/3.2",
+    "059/3.3",
+    "059/4",
+    "059/4.1",
+    "059/4.2",
+    "059/4.3",
+    "059/4.4",
+    "059/5",
+    "059/6",
+    "059/7",
+    "059/8",
+    "059/10",
+    "059/11"
+   ],
+   "why": "record (headings)"
+  },
+  {
+   "ids": [
+    "059/9"
+   ],
+   "why": "record (slice plan; the deferral of rollback and recovery is cited)"
+  },
+  {
+   "ids": [
+    "154/0",
+    "154/1",
+    "154/1.1",
+    "154/1.2"
+   ],
+   "why": "history (the problem, the state of the code before the spec, scope; live rules among them are cited)"
+  },
+  {
+   "ids": [
+    "154/2",
+    "154/2.1",
+    "154/2.2",
+    "154/2.3",
+    "154/3",
+    "154/3.1",
+    "154/3.2",
+    "154/3.3",
+    "154/4",
+    "154/4.1",
+    "154/4.2",
+    "154/4.3",
+    "154/4.4",
+    "154/5",
+    "154/5.1",
+    "154/5.2",
+    "154/5.3"
+   ],
+   "why": "record (headings)"
+  },
+  {
+   "ids": [
+    "154/6"
+   ],
+   "why": "record (heading, count of items, and 154/6#7, which changes nothing and is logged as a gap)"
+  },
+  {
+   "ids": [
+    "154/7"
+   ],
+   "why": "record (which old specs were amended; the tier change is cited)"
+  },
+  {
+   "ids": [
+    "154/8"
+   ],
+   "why": "history (slices, estimates and pull request order)"
+  },
+  {
+   "ids": [
+    "154/9"
+   ],
+   "why": "record (heading; every check is cited)"
+  },
+  {
+   "ids": [
+    "154/10"
+   ],
+   "why": "record (headings and rejected options; each decision taken is cited)"
+  },
+  {
+   "ids": [
+    "154/11",
+    "154/12"
+   ],
+   "why": "history (rejected options and failure modes; those whose reason still matters are cited)"
+  },
+  {
+   "ids": [
+    "154/13"
+   ],
+   "why": "record (not-verified notes; the ones still open are logged as gaps)"
+  },
+  {
+   "ids": [
+    "154/14",
+    "154/14.0",
+    "154/14.1"
+   ],
+   "why": "record (review findings and dispositions; the results are in 154/2 to 154/5 and 154/9)"
+  },
+  {
+   "ids": [
+    "154/15#19"
+   ],
+   "why": "superseded by 154/4.2#24"
+  },
+  {
+   "ids": [
+    "154/15"
+   ],
+   "why": "record (erratum status, options, changes and review answers; the resulting rules are in 154/4.2 and 154/9)"
+  }
+ ],
+ "unaccounted": [],
+ "unknown_citations": [],
+ "cited_from_other_chapters": []
+}
