@@ -6646,6 +6646,49 @@ mod tests {
         assert_eq!(models.iter().filter(|m| *m == "haiku-x").count(), 1, "the messenger's one request named the fast model: {models:?}");
     }
 
+    // `specs/158` §3.1 item 3 (precedence 2) and §6 (S1): a workspace `model-classes.toml` replaces the shipped rules as a whole on the
+    // dispatch path itself (`Engine::assign_for`, which loads `<workspace>/model-classes.toml` through `ClassRules::load`). The file's
+    // `[roles.default]` sets a deep floor where the shipped one is steady. One fake model per class: haiku-x quick, sonnet-x steady,
+    // opus-x deep.
+    #[tokio::test]
+    async fn model_classes_dispatch_reads_the_workspace_file_its_default_and_its_floor() {
+        let rules = crate::models::SHIPPED_RULES.split("\n[roles.default]").next().unwrap().to_string();
+        assert!(rules.contains("[[rule]]"), "the file keeps the shipped class rules");
+        let file = format!("{rules}[roles.default]\nfloor = \"deep\"\npreferred = \"deep\"\n\n[roles.messenger]\nfloor = \"quick\"\npreferred = \"quick\"\nplan_following = true\n");
+        let shipped = crate::models::ClassRules::shipped();
+        assert!(shipped.roles.contains_key("scout") && shipped.roles["default"].floor == "steady", "the shipped file has a scout row and a steady default");
+        let discovered = |pool: Option<&[&str]>| {
+            let mut c = delphi_adapter::config::Config::parse(&crate::testkit::CONFIG.replace("[access]", "[routing]\nassignment = \"discovered\"\n[access]")).unwrap();
+            c.routing.pool = pool.map(|p| p.iter().map(|m| m.to_string()).collect());
+            c
+        };
+        let run = |role: &'static str, pool: Option<&'static [&'static str]>| {
+            let file = file.clone();
+            async move {
+                let f = setup(vec![Step::text("Done.")], 5.0, |_| {});
+                f.engine.cfg.set(discovered(pool));
+                fs::write(f.engine.ws.dir.join(crate::models::RULES_OVERRIDE), &file).unwrap();
+                let out = f.engine.run_task(&f.m, role, "Do the task").await.unwrap();
+                let assigned = events_of(&f, "model.assigned");
+                assert!(assigned.iter().all(|e| e.payload["class"] != "unclassified"), "every candidate is classified by the file's rules: {:?}", assigned.iter().map(|e| e.payload.to_string()).collect::<Vec<_>>());
+                (out.status, f.model.requests().iter().map(|r| r.model_id.clone()).collect::<Vec<_>>())
+            }
+        };
+        // The workspace's own row decides: the messenger at quick, where the shipped row prefers steady.
+        let (status, models) = run("messenger", None).await;
+        assert_eq!((status, models), (Status::Done, vec!["haiku-x".to_string()]));
+        // A role the file does not list falls back to the file's `[roles.default]` (deep), not to the shipped scout row (quick).
+        let (status, models) = run("scout", None).await;
+        assert_eq!((status, models), (Status::Done, vec!["opus-x".to_string()]));
+        // With no deep model in the pool, selection never goes below the workspace's deep floor: nothing is asked, the task escalates.
+        let (status, models) = run("scout", Some(&["haiku-x", "sonnet-x"])).await;
+        assert!(matches!(status, Status::Escalated(_)), "{status:?}");
+        assert!(models.is_empty(), "no model below the floor was asked: {models:?}");
+        // The same pool serves the messenger, whose workspace floor is quick.
+        let (status, models) = run("messenger", Some(&["haiku-x", "sonnet-x"])).await;
+        assert_eq!((status, models), (Status::Done, vec!["haiku-x".to_string()]));
+    }
+
     /// E3-1 (review): the card and the launch are one plan. `settle_plan` is the start's check: an equal hash passes and the plan is kept
     /// for the launcher; a changed manifest, a different tier or a hash for another plan is refused with the changed-plan error.
     #[tokio::test]

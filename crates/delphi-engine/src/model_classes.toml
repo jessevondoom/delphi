@@ -16,7 +16,9 @@
 #   1. Host-first (specs/098). A role adopted in a host session runs on the host's model; this file selects nothing there. It governs
 #      only work Delphi dispatches itself (seats and daemon workers).
 #   2. Operator overrides. A workspace <workspace>/model-classes.toml replaces this file as a whole (and so sees none of its later
-#      changes). A per-role model pin in config.toml wins over class rules, where specs/056 defines one.
+#      changes). A per-role model pin in config.toml wins over class rules, where specs/056 defines one. The per-role model setting
+#      this build has is [routing.targets] (specs/002): under assignment = "static" it is a preference these rules never see (no
+#      floor applies there); under "discovered" it is not read, so a pin below a role's floor is never served.
 #   3. Floor. Never crossed. The emergency class is not dispatch (specs/056 §3.5).
 #   4. Plan flags. A plan_following role may ratchet below preferred, down to its floor ([ratchet]). A plan_making role does not ratchet.
 #   5. Ranking within the chosen class: the existing order, with cost as an input only (specs/056 §10.3). There is no wide preference.
