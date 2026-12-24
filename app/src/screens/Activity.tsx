@@ -88,7 +88,7 @@ export function EngageBubble({ item, info, light, still }: { item: EngageItem; i
   return (
     <article className="msg engage" data-engage={item.kind}>
       <div className="msg-head">
-        <Plate info={info} role={item.role} light={light} activity="working" />
+        <Plate info={info} role={item.role} light={light} activity="working" size={10.5} />
         <span className="msg-who" style={{ color: colorOf(info, item.role, light) }}>{name}</span>
       </div>
       <div className="msg-bubble">
@@ -215,7 +215,7 @@ export function Activity({ bridge, info, state, events, light, openCard, conn, c
                 <div className="msg-head">
                   {isMe ? <span className="msg-role">You</span> : (
                     <>
-                      <Plate info={info} role={e.role} light={light} face={one?.face} activity={e.kind === 'waiting' ? 'waiting_approval' : 'idle'} />
+                      <Plate info={info} role={e.role} light={light} face={one?.face} activity={e.kind === 'waiting' ? 'waiting_approval' : 'idle'} size={10.5} />
                       <span className="msg-who" style={{ color: colorOf(info, e.role, light) }}>{one?.name ?? nameOf(info, e.role)}</span>
                       <span className="msg-role">{sub}</span>
                       {e.kind === 'waiting' && (e.card && state.approvals?.[e.card] ? <span className="tag amber">waiting on you</span> : <span className="tag">answered</span>)}

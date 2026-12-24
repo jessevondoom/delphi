@@ -9,8 +9,9 @@ export type Summary = {
   running: number;
   waiting: number;
   escalated: number;
-  approvals: number;
-  /** When the oldest waiting approval was raised, in ms since the epoch. */
+  /** The cards of every kind waiting in the whole daemon, in every project (spec 138b §21.2 item 5); null from a daemon that does not say. */
+  approvals: number | null;
+  /** When the oldest waiting card was raised, in ms since the epoch; null when a card waits outside the open mission. */
   oldest_approval_ms: number | null;
   mission: string | null;
   session: string | null;
@@ -62,6 +63,7 @@ export function cardState(d: Daemon): CardState {
   if (d.state === 'unchecked') return 'not checked';
   const s = d.summary;
   if (!s) return 'running';
+  if (s.approvals === null) return 'not checked';
   if (s.approvals > 0 || s.waiting > 0 || s.escalated > 0) return 'needs you';
   return s.running > 0 ? 'working' : 'idle';
 }
@@ -114,11 +116,15 @@ export function agoWords(ms: number, now: number): string {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** Said of a daemon from before the count of every project (spec 138b §21.2 item 5): never 0 in its place. */
+export const NOT_SAID_WORDS = 'not checked: this Delphi is older than the app and does not say what waits in all its projects';
+
 /** The counts a running daemon's card shows, one short line each. */
 export function summaryLines(s: Summary | null, now: number): string[] {
   if (!s) return [];
   const out: string[] = [];
-  if (s.approvals > 0) out.push(`${plural(s.approvals, 'approval')} waiting${s.oldest_approval_ms ? `, the oldest for ${agoWords(s.oldest_approval_ms, now)}` : ''}`);
+  if (s.approvals === null) out.push(NOT_SAID_WORDS);
+  else if (s.approvals > 0) out.push(`${plural(s.approvals, 'card')} waiting${s.oldest_approval_ms ? `, the oldest for ${agoWords(s.oldest_approval_ms, now)}` : ''}`);
   if (s.waiting > 0) out.push(`${plural(s.waiting, 'agent')} waiting on you`);
   if (s.escalated > 0) out.push(`${plural(s.escalated, 'agent')} escalated`);
   out.push(s.running > 0 ? `${plural(s.running, 'agent')} running` : 'no agent running');

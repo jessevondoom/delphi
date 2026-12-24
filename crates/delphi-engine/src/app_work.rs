@@ -338,7 +338,7 @@ impl EngineService {
             }
             running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
+        self.keep_abort(run_key, h.abort_handle());
         task_id
     }
 

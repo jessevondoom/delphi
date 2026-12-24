@@ -7,7 +7,7 @@
 // for a denial what the operator typed; never a pattern, never any text of the card.
 import { escaped, escapeHidden, hostShown, isHidden } from './inert.ts';
 import { typedLine } from './requests.ts';
-import type { Conn, Envelope, OState } from './types.ts';
+import type { CardProject, Conn, Envelope, OState, Placed } from './types.ts';
 
 /** One card as `approval.list` gives it (`Request::event_payload` in the engine). */
 export type Card = {
@@ -18,12 +18,38 @@ export type Card = {
   /** The arguments as the app's bridge wrote them from the daemon's JSON, one field each in the hash's order (`payload_fields`): a
    * number is the daemon's own digits, not what JavaScript makes of them. Absent from the sample bridge. */
   fields?: Field[];
-};
+  /** When it was raised, by the daemon's clock; 0 from a daemon that does not say. */
+  since_ms: number;
+} & Placed;
 
 /** One argument the hash covers. `approx`: a number JavaScript may have changed, drawn with a mark (no bridge text to draw it from). */
 export type Field = { name: string; value: string; approx?: boolean };
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** The most of a project's name or folder that is drawn (spec 151 §14.6 item 1). */
+const PROJECT_MAX = 80;
+/** The project a daemon's card names, or that it has none; nothing from a daemon that does not say, or of another form. */
+export function placedOf(card: unknown): Placed {
+  const p = (card as { project?: unknown } | null)?.project;
+  if ((card as { project_unread?: unknown } | null)?.project_unread === true) return { project: { name: null, under: null, unread: true } };
+  if (p === null) return { project: null };
+  if (typeof p !== 'object') return {};
+  const o = p as Record<string, unknown>;
+  const short = (v: unknown): string | null => { const s = Array.from(str(v)); return s.length === 0 ? null : s.length > PROJECT_MAX ? `${s.slice(0, PROJECT_MAX - 1).join('')}…` : s.join(''); };
+  return { project: { name: short(o.name), under: short(o.under) } };
+}
+
+/** What a card says of its project: its name with what tells it from another of the same name, or that there is none. Drawn inert. */
+export const projectWords = (p: CardProject | null): string => (p === null ? 'No project' : p.unread ? 'Its project cannot be read' : p.name === null ? 'A project Delphi has no record of now' : p.under ? `${p.name} (${p.under})` : p.name);
+
+/** A raised card or decision by its id and its mission: they are numbered in each mission, so two missions each have an `rd_001`. The
+ * mission is absent only where the reply names none. */
+export type CardAt = { id: string; mission?: string };
+export const cardKey = (c: CardAt): string => (c.mission ? `${c.mission}/${c.id}` : c.id);
+export const sameCard = (a: CardAt, b: CardAt): boolean => a.id === b.id && (!a.mission || !b.mission || a.mission === b.mission);
+/** The mission a card of a reply is of, in the daemon's form, else nothing. */
+export const missionOf = (card: unknown): { mission?: string } => { const m = str((card as { mission_id?: unknown } | null)?.mission_id); return MISSION_ID.test(m) ? { mission: m } : {}; };
 
 /** The cards of an `approval.list` reply; anything not shaped as a card is left out. */
 export function cardsOf(list: unknown): Card[] {
@@ -36,6 +62,7 @@ export function cardsOf(list: unknown): Card[] {
       summary: str(c.summary), payload: c.payload ?? null, payload_blake3: str(c.payload_blake3), workspace: str(c.workspace),
       timeout_secs: typeof c.timeout_secs === 'number' && Number.isFinite(c.timeout_secs) ? c.timeout_secs : 0,
       similar_allowed: c.similar_allowed === true, session_allowed: c.session_allowed === true, plan_hash: str(c.plan_hash), instance: str(c.instance),
+      since_ms: typeof c.since_ms === 'number' && c.since_ms > 0 ? c.since_ms : 0, ...placedOf(c),
       ...(Array.isArray(c.payload_fields) && c.payload_fields.every((f) => Array.isArray(f) && f.length === 2 && typeof f[0] === 'string' && typeof f[1] === 'string')
         ? { fields: (c.payload_fields as [string, string][]).map(([name, value]) => ({ name, value })) } : {}),
     }];
@@ -378,7 +405,7 @@ export type SourceCount = (typeof SOURCE_COUNTS)[number][0];
 /** One open `source` card as `sources.cards` gives it, checked for shape. `inexact`: counts JavaScript may not hold to the last digit. */
 export type SourceCard = {
   id: string; mission_id: string; host: string; host_unicode: string | null; payload_blake3: string;
-  counts: Record<SourceCount, number>; inexact: SourceCount[];
+  counts: Record<SourceCount, number>; inexact: SourceCount[]; project?: CardProject | null;
   /** The kinds offered: the closed list, less any the daemon does not list. Never one the daemon names and this app does not know. */
   kinds: SourceKind[];
 };
@@ -419,7 +446,7 @@ export function sourceCardsOf(reply: unknown): SourceCard[] {
       if (!Number.isSafeInteger(n)) inexact.push(k);
     }
     const listed = Array.isArray(c.kinds) ? c.kinds.filter((k): k is string => typeof k === 'string') : [];
-    return [{ id: str(c.id), mission_id: str(c.mission_id), host, host_unicode: uni, payload_blake3: str(c.payload_blake3), counts, inexact, kinds: SOURCE_KINDS.filter((k) => listed.includes(k)) }];
+    return [{ id: str(c.id), mission_id: str(c.mission_id), host, host_unicode: uni, payload_blake3: str(c.payload_blake3), counts, inexact, kinds: SOURCE_KINDS.filter((k) => listed.includes(k)), ...placedOf(c) }];
   });
 }
 
@@ -434,7 +461,7 @@ export function sourceAnswerArg(card: SourceCard, choice: SourceChoice, kind: So
   return base;
 }
 
-export const sourceNonceItem = (card: SourceCard): NonceItem => ({ id: card.id, hash: card.payload_blake3 });
+export const sourceNonceItem = (card: SourceCard): NonceItem => ({ id: card.id, hash: card.payload_blake3, mission: card.mission_id });
 
 /** The operator's answer as the card confirms it: the app's own words, the kind picked and the card's ASCII host. */
 export function sourceConfirm(card: SourceCard, choice: SourceChoice, kind: SourceKind | null): string {
@@ -798,7 +825,7 @@ export type FetchItem =
   | { index: number; type: 'url'; url: string; host: string; host_unicode: string | null; registrable: string; marks: FetchMark[] }
   | { index: number; type: 'query'; query: string; provider: string };
 /** One open `fetch_request` card as `sources.cards` gives it, checked for shape. */
-export type FetchCard = { id: string; mission_id: string; payload_blake3: string; items: FetchItem[] };
+export type FetchCard = { id: string; mission_id: string; payload_blake3: string; items: FetchItem[] } & Placed;
 
 /** The marks this app finds in an address itself: a `?`, a `#`, a path over [`LONG_PATH`] characters. */
 function marksOf(u: URL, url: string): FetchMark[] {
@@ -850,7 +877,7 @@ function fetchCardOf(x: unknown): FetchCard | null {
     if (!item) return null;
     items.push(item);
   }
-  return { id: str(c.id), mission_id: str(c.mission_id), payload_blake3: str(c.payload_blake3), items };
+  return { id: str(c.id), mission_id: str(c.mission_id), payload_blake3: str(c.payload_blake3), items, ...placedOf(c) };
 }
 
 /** The `fetch_request` cards of a `sources.cards` reply; a card not of the daemon's shape is left out, so it cannot be answered. */
@@ -861,9 +888,9 @@ export function fetchRequestsOf(reply: unknown): FetchCard[] {
 
 /** Whether the reply lists `id` as a `fetch_request` card at all, drawable or not: one that is not drawable says so (it is declined
  * in the console) rather than being drawn as gone. */
-export function fetchRequestListed(reply: unknown, id: string): boolean {
+export function fetchRequestListed(reply: unknown, at: CardAt): boolean {
   const list = (reply as { fetch_requests?: unknown } | null)?.fetch_requests;
-  return Array.isArray(list) && list.some((x) => (x as { id?: unknown } | null)?.id === id);
+  return Array.isArray(list) && list.some((x) => sameCard({ id: str((x as { id?: unknown } | null)?.id), ...missionOf(x) }, at));
 }
 
 export type FetchChoice = 'approve' | 'decline';
@@ -892,7 +919,7 @@ export function fetchAnswerArg(card: FetchCard, choice: FetchChoice, ticked: rea
 
 /** The fetch card's nonce item: its id, the daemon's hash and the ticks as they stand (red-team read of #1076, P1 1). Each tick asks
  * for a nonce bound to the new ticks, and the bridge refuses an approve whose `selected` is not the set its nonce was issued for. */
-export const fetchNonceItem = (card: FetchCard, ticked: readonly number[]): NonceItem => ({ id: card.id, hash: card.payload_blake3, selected: tickedOf(card, ticked) });
+export const fetchNonceItem = (card: FetchCard, ticked: readonly number[]): NonceItem => ({ id: card.id, hash: card.payload_blake3, mission: card.mission_id, selected: tickedOf(card, ticked) });
 
 const itemWords = (n: number): string => `${n} ${n === 1 ? 'item' : 'items'}`;
 

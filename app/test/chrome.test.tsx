@@ -178,7 +178,7 @@ test('specs/151 AC-A6-3 (§15.1): each part of the bar has the prototype\'s size
 test('specs/151 AC-1: the page head, narrow column and breadcrumbs follow the prototype', () => {
   const head = renderToStaticMarkup(<PageHead title="Chat" sub="mission m" right={<button type="button">x</button>} />);
   assert.equal(head, '<div class="view-head"><div class="view-head-text"><h1 class="view-title">Chat</h1><div class="view-sub">mission m</div></div><div class="view-head-right"><button type="button">x</button></div></div>');
-  assert.match(rule('.view-title'), /font-size: 16px; font-weight: 600/);
+  assert.match(rule('.view-title'), /font-family: var\(--display\); font-size: 17px; font-weight: 700; letter-spacing: -\.03em/);
   assert.match(rule('.view-sub'), /12.5px\/1.4 var\(--sans\)/);
   assert.match(rule('.view-head'), /border-bottom: 1px solid var\(--line\)/);
   assert.match(renderToStaticMarkup(<Narrow width={920}>x</Narrow>), /max-width:920px/);
@@ -200,7 +200,7 @@ test('specs/151 AC-2: theme.css defines recessed input tokens for dark and light
 
 test('specs/151 AC-2: outlined pills and buttons, tinted tags', () => {
   // The shades themselves are `colours.test.ts`'s, which reads them from the prototype and the spec.
-  assert.match(css, /--sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter/);
+  assert.match(css, /--sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text"/);
   assert.match(rule('.pill'), /border-radius: 7px; border: 1px solid var\(--line\); background: transparent/);
   assert.match(rule(".pill[aria-pressed='true'], .pill[aria-selected='true']"), /background: var\(--panel\).*border-color: var\(--muted\)/);
   assert.match(rule('.btn'), /border-radius: 7px.*font: 500 12.5px/);

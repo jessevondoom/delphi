@@ -69,9 +69,11 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   // §9.2 item 2), the same request from its own handler; it never stops the daemon.
   const work = all.find((f) => f.name === 'screens/Work.tsx')!.text;
   assert.equal([...work.matchAll(/['"`]task\.cancel['"`]/g)].length, 3);
-  assert.match(work, /export function RunStrip[\s\S]*?const stopAll = \(\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg: \{ all: true \} \}\)/);
+  assert.match(work, /export function RunStrip[\s\S]*?const stopAll = \(\) => \{[\s\S]{0,300}send\(\{ what: 'task\.cancel', arg: all\.arg \}\)/);
   assert.match(work, /const stop = \(id: string\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg \}\)/);
-  assert.match(work, /const stopAll = \(\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg: \{ all: true \} \}\)/);
+  assert.match(work, /const stopAll = \(\) => \{[\s\S]{0,300}send\(\{ what: 'task\.cancel', arg: all\.arg \}\)/);
+  // What Stop all sends is `stopAllOf`'s (spec 138b §22.1 item 4): `all`, with the project's id in a project, and nothing else.
+  assert.equal([...work.matchAll(/const all = stopAllOf\(state, running\);/g)].length, 2);
   assert.ok(!/['"`]daemon\.stop['"`]/.test(work), 'the Work view never stops the daemon');
   // The composer (D4): a turn is sent once, from its send, through the frame's `send`; there is no seat to claim or release.
   assert.equal([...work.matchAll(/['"`]task\.submit['"`]/g)].length, 1);
@@ -146,7 +148,7 @@ test('spec 138b K1b a source card\'s claims are read from the claims view alone,
   assert.equal([...view.matchAll(/if \(gen\.current !== g\) return;/g)].length, 4, 'every reply checks it is still for this view');
   assert.match(card, /useEffect\(\(\) => \{ setClaims\(false\); \}, \[where\]\);/);
   const app = all.find((f) => f.name === 'App.tsx')!.text;
-  assert.match(app, /<SourceCardView key=\{`\$\{card\}:\$\{list\?\.current \?\? ''\}`\}[^>]*where=\{list\?\.current \?\? ''\}/);
+  assert.match(app, /<SourceCardView key=\{`\$\{openIn \?\? ''\}:\$\{card\}:\$\{list\?\.current \?\? ''\}`\}[^>]*where=\{list\?\.current \?\? ''\}/);
 });
 
 test('spec 138b AC-7 a decision is answered from the decision card alone, and a Council started and followed from the Council view alone', () => {

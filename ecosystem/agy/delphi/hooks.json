@@ -5,6 +5,11 @@
         "command": "\"$HOME/.local/bin/delphi\" mcp --hook prompt --host agy",
         "timeout": 3,
         "type": "command"
+      },
+      {
+        "command": "\"$HOME/.local/bin/delphi\" mcp --hook messages --host agy",
+        "timeout": 3,
+        "type": "command"
       }
     ],
     "SessionStart": [

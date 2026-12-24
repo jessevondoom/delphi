@@ -389,6 +389,32 @@ pub fn project_entries(ws_dir: &Path) -> Vec<ProjectEntry> {
     out
 }
 
+/// What tells each registered project of one name from the others (`specs/151` §14.6 item 1), by its id: its parent folder's name, with the
+/// folders above it as far as they are needed to differ (`work/clients`). Projects in one parent folder show their own folder's name too.
+/// `None` for a name no other project has.
+pub fn told_apart(entries: &[ProjectEntry]) -> std::collections::BTreeMap<String, Option<String>> {
+    let folders = |p: &Path| p.components().filter_map(|c| match c { std::path::Component::Normal(n) => Some(n.to_string_lossy().into_owned()), _ => None }).collect::<Vec<_>>();
+    let distinct = |v: &[String]| v.iter().collect::<std::collections::BTreeSet<_>>().len() == v.len();
+    entries
+        .iter()
+        .map(|e| {
+            let same: Vec<&ProjectEntry> = entries.iter().filter(|o| o.name == e.name).collect();
+            if same.len() == 1 {
+                return (e.id.as_str().to_string(), None);
+            }
+            let mut paths: Vec<Vec<String>> = same.iter().map(|o| folders(o.root.parent().unwrap_or(&o.root))).collect();
+            if !distinct(&paths.iter().map(|p| p.join("/")).collect::<Vec<_>>()) {
+                paths = same.iter().map(|o| folders(&o.root)).collect();
+            }
+            let last = |n: usize| paths.iter().map(|p| p[p.len().saturating_sub(n)..].join("/")).collect::<Vec<_>>();
+            let most = paths.iter().map(Vec::len).max().unwrap_or(0).max(1);
+            let shown = (1..=most).map(last).find(|v| distinct(v)).unwrap_or_else(|| last(most));
+            let at = same.iter().position(|o| o.id == e.id).expect("it is one of its own name");
+            (e.id.as_str().to_string(), Some(shown[at].clone()))
+        })
+        .collect()
+}
+
 /// `[projects] research_sharing` (`specs/115` §2 item 1): whether a session may read the research of the workspace's other projects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResearchSharing {
@@ -607,6 +633,15 @@ pub fn stamp_project(stamp: &str) -> Option<ProjectId> {
 /// a mission of a removed project is never taken for one that has none.
 pub fn stamped_project(mission_dir: &Path) -> Option<ProjectId> {
     stamp_project(&std::fs::read_to_string(mission_dir.join("scope")).ok()?)
+}
+
+/// Whether the mission at `mission_dir` has a stamp that names no project: a damaged one, one that cannot be read, or a held folder with
+/// no id. Its project is not known, which is not the same as having none.
+pub fn stamp_unread(mission_dir: &Path) -> bool {
+    match std::fs::read_to_string(mission_dir.join("scope")) {
+        Ok(s) => !["", DEFAULT_PROJECT].contains(&s.trim()) && stamp_project(&s).is_none(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 /// Why the app may not start work in a project (`specs/138b` §21.2 items 2 and 3).

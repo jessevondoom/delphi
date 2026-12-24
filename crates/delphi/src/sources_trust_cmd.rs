@@ -87,7 +87,7 @@ pub fn cli(word: &str, args: &[String], home: &Path) -> i32 {
         eprintln!("delphi sources {word}: not confirmed; nothing was written");
         return 1;
     }
-    match apply_to_home(home, &change, &Via { by: "terminal", card: None }) {
+    match apply_to_home(home, &change, &Via { by: "terminal", card: None, mission: None }) {
         Ok(a) if a.changed => {
             println!("{word}: {host} (recorded in operator/trusted-sources.log.jsonl{})", if a.claims > 0 { format!("; {} claims looked at again", a.claims) } else { String::new() });
             0

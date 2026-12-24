@@ -149,7 +149,7 @@ export function AgentPage({ bridge, info, light, a, home, fresh, conn, send, int
   };
   return (
     <main className="main page">
-      <PageHead title={<span className="row">{a.role in spec(info).roles && <Plate info={info} role={a.role} light={light} activity={a.activity} size={13} />}<span style={{ color: colorOf(info, a.role, light) }}>{name}</span></span>}
+      <PageHead title={<span className="row">{a.role in spec(info).roles && <Plate info={info} role={a.role} light={light} activity={a.activity} size={13} />}<span className="agent-name" style={{ color: colorOf(info, a.role, light) }}>{name}</span></span>}
         sub={<>{name !== a.role ? `${a.role} · ` : ''}{fresh}</>}
         right={<button type="button" className="btn primary" aria-expanded={teach} onClick={() => setTeach((t) => !t)}>Teach Lesson</button>} />
       <Narrow width={920}>
@@ -245,7 +245,7 @@ export function TeamBody({ info, light, agents, skills: skillList, problem, filt
   const system = shownSkills.filter((s) => s.layer === 'system');
   const skillCard = (s: SkillRow) => (
     <button key={s.path} type="button" className="skill-card" onClick={() => setOpen(s.path)}>
-      <span className="row" style={{ width: '100%' }}><span className="mono" style={{ fontWeight: 600 }}>{s.name}</span><span className="tag push">{LAYER[s.layer]}</span></span>
+      <span className="row" style={{ width: '100%' }}><span className="skill-name">{s.name}</span><span className="tag push">{LAYER[s.layer]}</span></span>
       <span className="rel-time">{s.source}</span>
     </button>
   );

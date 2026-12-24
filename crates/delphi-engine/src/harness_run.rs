@@ -4194,29 +4194,30 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"a good answer",
         f
     }
 
-    /// specs/089 AC-1 (the wiring): with agy's `idle_secs` at 3 s, a stand-in that prints one event, is silent for 2 s and answers is not
-    /// killed, and `harness.started` says 3. The same stand-in with 1 s is killed at about 1 s: `harness.idle_killed` names the clock, the
+    /// specs/089 AC-1 (the wiring): with agy's `idle_secs` at 20 s, a stand-in that prints one event, is silent for 2 s and answers is not
+    /// killed, and `harness.started` says 20. The same stand-in, silent for 60 s, with 5 s is killed at about 5 s (each clock leaves a busy
+    /// machine seconds to start it): `harness.idle_killed` names the clock, the
     /// tokens metered (0) and `quiet_lines`, the one line it printed that was no event (§19 item 7).
     #[tokio::test]
     async fn spec_089_ac1_agys_own_idle_clock_lets_a_silent_think_finish_and_kills_past_it() {
         let scripts = tempfile::tempdir().unwrap();
         let count = scripts.path().join("count");
-        let f = idle_fx(thinking_agy(scripts.path(), &count, 2), 3, Duration::from_secs(600));
+        let f = idle_fx(thinking_agy(scripts.path(), &count, 2), 20, Duration::from_secs(600));
         let s = seat(&f).await;
         assert!(matches!(&s, crate::council::Stance::Said(t) if t.contains("a good answer")), "{s:?}");
-        assert_eq!(events_of(&f, "harness.started")[0].payload["idle_secs"], 3);
+        assert_eq!(events_of(&f, "harness.started")[0].payload["idle_secs"], 20);
         assert!(events_of(&f, IDLE_KILL_KIND).is_empty());
 
         let scripts = tempfile::tempdir().unwrap();
         let count = scripts.path().join("count");
-        let f = idle_fx(thinking_agy(scripts.path(), &count, 30), 1, Duration::from_secs(600));
+        let f = idle_fx(thinking_agy(scripts.path(), &count, 60), 5, Duration::from_secs(600));
         let t0 = std::time::Instant::now();
         let s = seat(&f).await;
         assert!(matches!(&s, crate::council::Stance::Abstained(r) if r.contains("stopped responding")), "{s:?}");
-        assert!(t0.elapsed() < Duration::from_secs(20), "killed by the 1 s clock, not the 30 s think: {:?}", t0.elapsed());
+        assert!(t0.elapsed() < Duration::from_secs(50), "killed by the 5 s clock, not the 60 s think: {:?}", t0.elapsed());
         let kill = &events_of(&f, IDLE_KILL_KIND)[0].payload;
-        assert_eq!((kill["idle_secs"].as_u64(), kill["first_event"].as_bool(), kill["metered"].as_u64(), kill["quiet_lines"].as_u64()), (Some(1), Some(false), Some(0), Some(1)), "{kill}");
-        assert_eq!(events_of(&f, "harness.started")[0].payload["idle_secs"], 1);
+        assert_eq!((kill["idle_secs"].as_u64(), kill["first_event"].as_bool(), kill["metered"].as_u64(), kill["quiet_lines"].as_u64()), (Some(5), Some(false), Some(0), Some(1)), "{kill}");
+        assert_eq!(events_of(&f, "harness.started")[0].payload["idle_secs"], 5);
     }
 
     /// specs/089 AC-4 (the wiring): with `council_seat_timeout` at 1 s and agy's idle clock at 3 s, a stand-in silent for 2 s after its

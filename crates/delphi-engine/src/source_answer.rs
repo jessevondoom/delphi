@@ -101,7 +101,7 @@ impl EngineService {
         };
         // A card answered once and interrupted before it was closed (the list written, `decision.resolved` not): only that answer
         // may finish it (`specs/098` §20.9 P1 3).
-        if let Some((was, was_kind)) = crate::operator_sources::recorded_for_card(&self.engine.ws.home, &format!("raised:{id}")) {
+        if let Some((was, was_kind)) = crate::operator_sources::recorded_for_card(&self.engine.ws.home, &m.id, &format!("raised:{id}"), &host) {
             if was != choice || was_kind.as_deref() != kind {
                 return bad(&answered_already(&was, was_kind.as_deref()));
             }
@@ -113,8 +113,8 @@ impl EngineService {
         };
         let mut changed = false;
         if let Some(change) = change {
-            let (home, by_s, card) = (self.engine.ws.home.clone(), by.to_string(), format!("raised:{id}"));
-            let applied = tokio::task::spawn_blocking(move || crate::operator_sources::apply_to_home(&home, &change, &crate::operator_sources::Via { by: &by_s, card: Some(&card) }))
+            let (home, by_s, card, of) = (self.engine.ws.home.clone(), by.to_string(), format!("raised:{id}"), m.id.clone());
+            let applied = tokio::task::spawn_blocking(move || crate::operator_sources::apply_to_home(&home, &change, &crate::operator_sources::Via { by: &by_s, card: Some(&card), mission: Some(&of) }))
                 .await
                 .map_err(|e| err(-32000, e.to_string()))?
                 .map_err(|e| err(code::INVALID_PARAMS, e))?;
@@ -140,15 +140,14 @@ impl EngineService {
     /// an answer must name: its id, mission and payload hash, its choices and the closed list of kinds.
     pub(crate) async fn sources_cards(&self) -> RpcOutcome {
         let state = crate::source_triage::State::load(&self.engine.ws.dir);
+        let open = self.raised_open().await;
         let mut out = Vec::new();
         for (host, seen) in &state.hosts {
             let Some((id, mission, _)) = &seen.card else { continue };
-            let Ok(m) = self.mission(Some(mission)).await else { continue };
-            let Ok(events) = m.replay() else { continue };
-            let Some(rec) = crate::decision_raised::fold(&events).into_iter().find(|r| &r.id == id && r.resolved.is_none() && r.raise.kind == "source") else { continue };
+            let Some(rec) = open.iter().find(|(m, _)| m == mission).and_then(|(_, o)| o.recs.iter().find(|r| &r.id == id && r.raise.kind == "source")) else { continue };
             out.push(json!({
                 "id": format!("raised:{}", rec.id),
-                "mission_id": m.id,
+                "mission_id": mission,
                 "host": host,
                 "host_unicode": crate::source_triage::unicode_of(host),
                 "evidence": rec.evidence,
@@ -160,7 +159,8 @@ impl EngineService {
             }));
         }
         // `specs/098` §20.10 D1b: the open `fetch_request` cards, beside the source cards, for the same read.
-        Ok(json!({"cards": out, "fetch_requests": self.fetch_request_cards().await}))
+        let place = |list: Vec<Value>| self.cards_placed(Value::Array(list));
+        Ok(json!({"cards": place(out), "fetch_requests": place(self.fetch_request_cards().await)}))
     }
 
     /// `sources.claims {host, cursor?}` (`specs/098` §20.11 F1): the claims of an open source card's exact host, newest first, at

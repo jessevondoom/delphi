@@ -595,8 +595,27 @@ fn print_hook_line() {
     println!("{}", crate::handling_cmd::hook_line(&dir));
 }
 
+/// `specs/001` §6H.19 item 1: a plain `delphi connect copilot` with the plugin present (installed, enabled and current: the
+/// `configured` state, checked here, not merely "not addable") reports the plugin and still runs the hooks step instead of stopping at
+/// "already present". A stale, incompatible or partial plugin keeps the refusal, which points at `--update`.
+pub fn copilot_plugin_present(host: &str, state: mcp_check::State, remove: bool, update: bool) -> bool {
+    host == "copilot" && state == mcp_check::State::Configured && !remove && !update
+}
+
+/// The report for a plugin that is already present: its state, and the command that updates it when one would.
+fn present_lines(t: &Template, pre: &mcp_check::Check, source: &Source) -> Vec<String> {
+    let mut lines = vec![format!("{}: plugin: already present, left as it is: {}: {}", t.host, pre.state.name(), sanitize(&pre.detail))];
+    if let Some(f) = pre.fix.as_deref() {
+        lines.push(format!("next: {}", sanitize(&localize(f, source))));
+    }
+    if let Some(p) = update_pointer(t.host, pre.state) {
+        lines.push(format!("or:   {p}"));
+    }
+    lines
+}
+
 fn usage() -> i32 {
-    eprintln!("usage: delphi connect claude-code|copilot|codex|agy|gemini [--dry-run | --status | --remove]\n       delphi connect agy --statusline\n       delphi connect claude-code|copilot --update [--dry-run]\n       delphi connect claude-code|copilot [--dry-run | --update | --status] --source owner/repo[#branch]\n       delphi connect claude-code --theme [--dry-run | --remove] [--light | --dark]");
+    eprintln!("usage: delphi connect claude-code|copilot|codex|agy|gemini [--dry-run | --status | --remove]\n       delphi connect agy --statusline\n       delphi connect claude-code|copilot --update [--dry-run]\n       delphi connect claude-code|copilot --remove [--dry-run]\n       delphi connect claude-code|copilot [--dry-run | --update | --status] --source owner/repo[#branch]\n       delphi connect claude-code --theme [--dry-run | --remove] [--light | --dark]");
     2
 }
 
@@ -682,7 +701,7 @@ pub fn cmd(args: &[String]) -> i32 {
         return 2;
     };
     // One mode at a time; `--update --dry-run` previews an update.
-    if [status, dry, remove, update].iter().filter(|x| **x).count() > 1 && !(update && dry && !status && !remove) || rest.iter().any(|a| a.starts_with("--") && !matches!(*a, "--status" | "--dry-run" | "--remove" | "--update")) {
+    if [status, dry, remove, update].iter().filter(|x| **x).count() > 1 && !(update && dry && !status && !remove) && !(remove && dry && !status && !update) || rest.iter().any(|a| a.starts_with("--") && !matches!(*a, "--status" | "--dry-run" | "--remove" | "--update")) {
         return usage();
     }
     let Some(home) = std::env::var("HOME").ok().filter(|h| Path::new(h).is_absolute()) else {
@@ -709,6 +728,9 @@ pub fn cmd(args: &[String]) -> i32 {
         if let Some(c) = connect_run::channel_line(t, home) {
             println!("{}: channel: {}", t.host, sanitize(&c));
         }
+        if t.host == "copilot" {
+            println!("copilot: hooks file: {}", sanitize(&crate::connect_copilot_hooks::status_line(&crate::connect_copilot_hooks::Ctx::now(home))));
+        }
         println!("next: {}", pre.fix.as_deref().map(|f| sanitize(&localize(f, &source))).unwrap_or_else(|| "nothing to do".into()));
         if let Some(p) = update_pointer(t.host, pre.state) {
             println!("or:   {p} (the same update, run for you after you confirm its plan)");
@@ -722,6 +744,10 @@ pub fn cmd(args: &[String]) -> i32 {
             return 2;
         }
     }
+    // `specs/001` §6H.19 item 1: Copilot's own hooks file is part of the same setup. Its plan is prepared after the Copilot executable
+    // is found and the plugin's plan is made (below), so both plans exist before either change, and a dry run prints what a real run
+    // would show.
+    let hooks_op = if remove { crate::connect_copilot_hooks::Op::Remove } else if update { crate::connect_copilot_hooks::Op::Update } else { crate::connect_copilot_hooks::Op::Install };
     let addable = connect_run::addable(t, &pre, home);
     let link = connect_run::link_now(home);
     let exe = match find_host(&search_dirs(t, home), t.exe) {
@@ -737,25 +763,25 @@ pub fn cmd(args: &[String]) -> i32 {
             return 2;
         }
     }
-    if dry && update {
-        let plan = connect_run::update_plan_from(t, &exe, &pre, &link, home, &source);
-        print!("{plan}");
-        println!("confirmation that `delphi connect {} --update` will require for exactly this plan: {}", t.host, connect_run::update_confirmation(t.host, &plan));
-        print_hook_line();
-        return 0;
-    }
-    if dry {
-        let plan = render_plan_from(t, &exe, &pre, addable, &link, home, &source);
-        print!("{plan}");
-        println!("confirmation that `delphi connect {}` will require for exactly this plan: {}", t.host, confirmation(t.host, &plan));
-        print_hook_line();
-        return 0;
-    }
-    let (plan, expect) = if remove {
+    // `specs/001` §6H.19 item 1: on a machine where the Copilot plugin is present (installed, enabled and current), a plain
+    // `delphi connect copilot` still runs the hooks step and reports the plugin as present, so every Copilot user gets the file by
+    // default. Any other state that is not addable (stale, incompatible, partial) keeps the refusal below.
+    let present = copilot_plugin_present(t.host, pre.state, remove, update).then(|| present_lines(t, &pre, &source));
+    // The same read-only preflight for a dry run and a real one (review t_0240), so both report the same blocker.
+    if remove {
         if let Err(e) = connect_run::removable(t, home, &delphi_home) {
             eprintln!("delphi connect: {e}");
             return 2;
         }
+    } else if !update && present.is_none() && !addable {
+        eprintln!("delphi connect: something of Delphi's is already present, and connect only adds what is absent: {}: {}", pre.state.name(), sanitize(&pre.detail));
+        eprintln!("next: {}", pre.fix.as_deref().map(|f| sanitize(&localize(f, &source))).unwrap_or_else(|| format!("see `delphi connect {} --status`", t.host)));
+        if let Some(p) = update_pointer(t.host, pre.state) {
+            eprintln!("or:   {p}");
+        }
+        return 2;
+    }
+    let (plan, expect) = if remove {
         let plan = connect_run::remove_plan(t, &exe);
         let expect = connect_run::remove_confirmation(t.host, &plan);
         (plan, expect)
@@ -763,61 +789,91 @@ pub fn cmd(args: &[String]) -> i32 {
         let plan = connect_run::update_plan_from(t, &exe, &pre, &link, home, &source);
         let expect = connect_run::update_confirmation(t.host, &plan);
         (plan, expect)
+    } else if present.is_some() {
+        (String::new(), String::new())
     } else {
-        if !addable {
-            eprintln!("delphi connect: something of Delphi's is already present, and connect only adds what is absent: {}: {}", pre.state.name(), sanitize(&pre.detail));
-            eprintln!("next: {}", pre.fix.as_deref().map(|f| sanitize(&localize(f, &source))).unwrap_or_else(|| format!("see `delphi connect {} --status`", t.host)));
-            if let Some(p) = update_pointer(t.host, pre.state) {
-                eprintln!("or:   {p}");
-            }
-            return 2;
-        }
         let plan = render_plan_from(t, &exe, &pre, true, &link, home, &source);
         let expect = confirmation(t.host, &plan);
         (plan, expect)
     };
-    let proof = match connect_run::consent::ask(&plan, &expect) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("delphi connect: {e}");
-            return 2;
+    if dry {
+        // The hooks file's plan first, as a real run asks it first; then the plugin's.
+        if t.host == "copilot" {
+            let code = crate::connect_copilot_hooks::connect_dry(hooks_op, home);
+            if code != 0 {
+                return code;
+            }
         }
-    };
+        if let Some(lines) = &present {
+            for l in lines {
+                println!("{l}");
+            }
+        } else {
+            let flag = if remove { " --remove" } else if update { " --update" } else { "" };
+            print!("{plan}");
+            println!("confirmation that `delphi connect {}{flag}` will require for exactly this plan: {expect}", t.host);
+        }
+        print_hook_line();
+        return 0;
+    }
     let mut ack = None;
-    let result = if remove {
-        connect_run::remove(t, &proof, &exe, home, &delphi_home)
-    } else if update {
-        // Spec 074-A1 (b): the list of saved changes is cleared only after the result naming every copy has been printed.
-        let (r, a) = connect_run::update_from_acked(t, &proof, &exe, home, &delphi_home, release, &link, &source);
-        ack = a;
-        r
-    } else {
-        connect_run::connect_from(t, &proof, &exe, home, &delphi_home, release, &link, &source)
+    let mut plugin_step = || -> i32 {
+        if let Some(lines) = &present {
+            for l in lines {
+                println!("{l}");
+            }
+            return 0;
+        }
+        let proof = match connect_run::consent::ask(&plan, &expect) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("delphi connect: {e}");
+                return 2;
+            }
+        };
+        let result = if remove {
+            connect_run::remove(t, &proof, &exe, home, &delphi_home)
+        } else if update {
+            // Spec 074-A1 (b): the list of saved changes is cleared only after the result naming every copy has been printed.
+            let (r, a) = connect_run::update_from_acked(t, &proof, &exe, home, &delphi_home, release, &link, &source);
+            ack = a;
+            r
+        } else {
+            connect_run::connect_from(t, &proof, &exe, home, &delphi_home, release, &link, &source)
+        };
+        match result {
+            Ok(m) => {
+                println!("{m}");
+                print_hook_line();
+                if !remove && t.host == "claude-code" {
+                    println!("{AUTO_UPDATE_TIP}");
+                }
+                if !remove && !update && t.host == "claude-code" {
+                    // Spec 106 §12 G6 item 3: a role's name is bold in the host's own text with `badge_style = "markdown"`, and in colour in a
+                    // status line Delphi never writes for you.
+                    println!("tip: `[mcp] badge_style = \"markdown\"` in config.toml makes a role's name bold where it signs; for a status line naming the adopted role in its colour, add \"statusLine\": {{\"type\": \"command\", \"command\": \"delphi mcp --statusline --host claude-code\"}} to Claude Code's settings.json yourself");
+                    // Spec 106 §12 G7: offer the role colours once, here, where the operator is already at a terminal.
+                    crate::connect_theme::offer(home, &delphi_home);
+                }
+                0
+            }
+            Err(e) => {
+                eprintln!("delphi connect: {}", e.message());
+                if matches!(e, connect_run::Refusal::NotAllowed(_)) {
+                    2
+                } else {
+                    1
+                }
+            }
+        }
     };
-    let code = match result {
-        Ok(m) => {
-            println!("{m}");
-            print_hook_line();
-            if !remove && t.host == "claude-code" {
-                println!("{AUTO_UPDATE_TIP}");
-            }
-            if !remove && !update && t.host == "claude-code" {
-                // Spec 106 §12 G6 item 3: a role's name is bold in the host's own text with `badge_style = "markdown"`, and in colour in a
-                // status line Delphi never writes for you.
-                println!("tip: `[mcp] badge_style = \"markdown\"` in config.toml makes a role's name bold where it signs; for a status line naming the adopted role in its colour, add \"statusLine\": {{\"type\": \"command\", \"command\": \"delphi mcp --statusline --host claude-code\"}} to Claude Code's settings.json yourself");
-                // Spec 106 §12 G7: offer the role colours once, here, where the operator is already at a terminal.
-                crate::connect_theme::offer(home, &delphi_home);
-            }
-            0
-        }
-        Err(e) => {
-            eprintln!("delphi connect: {}", e.message());
-            if matches!(e, connect_run::Refusal::NotAllowed(_)) {
-                2
-            } else {
-                1
-            }
-        }
+    // Review t_0237: the Copilot executable is resolved and the plugin's plan prepared above; the hooks file's own plan, confirmation
+    // and change come next, then the plugin's confirmation and change. A refused hooks step stops before the plugin; a plugin step that
+    // fails after the hooks file changed says so and names the command that finishes or undoes it.
+    let code = if t.host == "copilot" {
+        crate::connect_copilot_hooks::sequence(hooks_op, &mut || crate::connect_copilot_hooks::connect_change(hooks_op, home), &mut plugin_step, &mut |l: &str| println!("{l}"), &mut |l: &str| eprintln!("{l}"))
+    } else {
+        plugin_step()
     };
     if let Some(a) = ack {
         if let Err(e) = connect_run::clear_saved(&delphi_home, a) {

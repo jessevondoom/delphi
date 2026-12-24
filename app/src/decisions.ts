@@ -1,11 +1,11 @@
 // The Decisions inbox (spec 151 §2.2 item 2, §9.2 item 2): every card kind that waits on the operator, as one list of rows. Pure: what
 // the window already reads in (`observe.state`, `approval.list`, `sources.cards`, `app.owed_list`), rows and a count out. No read of its
 // own and no title it makes up: a row's words are the daemon's (a card's summary, a source's host, an owed row's label) or a count.
-import { noticeOf, type Notice } from './card.ts';
+import { cardKey, noticeOf, placedOf, sameCard, type CardAt, type Notice } from './card.ts';
 import type { OwedRow } from './owed.ts';
 import type { HeldEntry, StagedEntry } from './review.ts';
 import { isFetchRow, isSourceRow } from './owed.ts';
-import type { OState } from './types.ts';
+import type { OState, Placed } from './types.ts';
 import type { CardRef, FetchRef, SourceRef } from './work.ts';
 
 /** `approval`: a card of `approval.list` (or the state's own approvals); `source` / `fetch`: the cards of `sources.cards`; `owed`: a row of
@@ -15,6 +15,8 @@ import type { CardRef, FetchRef, SourceRef } from './work.ts';
 export type InboxKind = 'approval' | 'source' | 'fetch' | 'owed' | 'council' | 'held' | 'staged';
 export type InboxRow = {
   key: string; kind: InboxKind; id: string;
+  /** The mission of a raised card or decision, which its id alone does not name. */
+  mission?: string;
   /** What the row says: the daemon's own words, drawn as plain text. */
   title: string;
   /** The role the row is from, when the daemon names one. */
@@ -29,7 +31,7 @@ export type InboxRow = {
   owed?: OwedRow;
   held?: HeldEntry;
   staged?: StagedEntry;
-};
+} & Placed;
 
 /** v2's tabs after All, in v2's order. A source or fetch card is an approval (v2 has no Sources tab): it asks the operator to allow a
  * source or a fetch, and it stays in All and Approvals. */
@@ -52,8 +54,8 @@ export function owedGroup(r: OwedRow): InboxGroup {
 
 export type InboxInput = { state: OState | null; cards: CardRef[]; sources: SourceRef[]; fetches: FetchRef[]; owed: OwedRow[] | null; held?: HeldEntry[] | null; staged?: StagedEntry[] | null };
 
-/** Every waiting item, oldest first within each kind, approvals first. Nothing is listed twice: an owed row whose id is a source or fetch
- * card already listed is left out. */
+/** Every waiting item, oldest first within each kind, approvals first. Nothing is listed twice: an owed row that is a source or fetch card
+ * already listed (its id and mission) is left out. */
 export function inboxRows({ state, cards, sources, fetches, owed, held, staged }: InboxInput): InboxRow[] {
   const out: InboxRow[] = [];
   const approvals = state?.approvals ?? {};
@@ -65,30 +67,32 @@ export function inboxRows({ state, cards, sources, fetches, owed, held, staged }
     const red = c?.tier === 'red';
     // Until `approval.list` gives the tier, a card is neither Red nor Amber here: never shown as the milder of the two.
     const known = c?.tier === 'red' || c?.tier === 'amber';
-    const since = w?.since_ms ?? 0;
+    // The state times the shown mission's cards; a card of another says when it was raised itself.
+    const since = w?.since_ms ?? c?.since_ms ?? 0;
     out.push({
       key: `approval:${id}`, kind: 'approval', id, title: w?.summary || c?.summary || 'A card waiting on you', role: w?.role || c?.role || '',
       tag: red ? 'RED · CANNOT BE UNDONE' : known ? 'APPROVAL' : 'TIER UNKNOWN', tone: red ? 'red' : known ? 'amber' : '', red, since,
-      expires: red && since > 0 && c?.timeout_secs ? since + c.timeout_secs * 1000 : 0, group: 'approvals',
+      expires: red && since > 0 && c?.timeout_secs ? since + c.timeout_secs * 1000 : 0, group: 'approvals', ...placedOf(c),
     });
   }
   // Red cards above the other approvals; within each, in the order they came, a card whose time is not known last, so a new card never
   // lands at the top of its group.
   const at = (r: InboxRow) => (r.since > 0 ? r.since : Number.MAX_SAFE_INTEGER);
   out.sort((a, b) => Number(b.red) - Number(a.red) || at(a) - at(b));
-  const listed = new Set<string>();
-  for (const s of sources) { listed.add(s.id); out.push({ key: `source:${s.id}`, kind: 'source', id: s.id, title: s.host, role: '', tag: 'SOURCE · TRUST', tone: 'blue', red: false, since: 0, expires: 0, group: 'approvals' }); }
+  const listed: CardAt[] = [];
+  const at_ = (c: CardAt) => (c.mission ? { mission: c.mission } : {});
+  for (const s of sources) { listed.push(s); out.push({ key: `source:${cardKey(s)}`, kind: 'source', id: s.id, ...at_(s), title: s.host, role: '', tag: 'SOURCE · TRUST', tone: 'blue', red: false, since: 0, expires: 0, group: 'approvals', ...placedOf(s) }); }
   for (const f of fetches) {
-    listed.add(f.id);
-    out.push({ key: `fetch:${f.id}`, kind: 'fetch', id: f.id, title: f.items === null ? 'A fetch card this app cannot draw' : `${f.items} ${f.items === 1 ? 'item' : 'items'} to fetch`, role: '', tag: 'FETCH · APPROVE', tone: 'blue', red: false, since: 0, expires: 0, group: 'approvals' });
+    listed.push(f);
+    out.push({ key: `fetch:${cardKey(f)}`, kind: 'fetch', id: f.id, ...at_(f), title: f.items === null ? 'A fetch card this app cannot draw' : `${f.items} ${f.items === 1 ? 'item' : 'items'} to fetch`, role: '', tag: 'FETCH · APPROVE', tone: 'blue', red: false, since: 0, expires: 0, group: 'approvals', ...placedOf(f) });
   }
   // A staged change read whole (`staged`) is drawn as itself; its owed `proposal` row, which names it by the console's id, is not drawn twice.
-  for (const e of staged ?? []) listed.add(e.proposal);
+  for (const e of staged ?? []) listed.push({ id: e.proposal });
   for (const r of owed ?? []) {
-    if (listed.has(r.id)) continue;
+    if (listed.some((c) => sameCard(c, r))) continue;
     const group = owedGroup(r);
     const [tag, tone]: [string, InboxRow['tone']] = group === 'lessons' ? ['LESSON · REVERSIBLE', 'amber'] : group === 'ratify' ? ['RATIFY', 'green'] : group === 'digest' ? ['DIGEST', 'blue'] : [r.kind.toUpperCase(), ''];
-    out.push({ key: `owed:${r.kind}:${r.id}`, kind: 'owed', id: r.id, title: r.label, role: '', tag, tone, red: false, since: 0, expires: 0, group, owed: r });
+    out.push({ key: `owed:${r.kind}:${cardKey(r)}`, kind: 'owed', id: r.id, ...at_(r), title: r.label, role: '', tag, tone, red: false, since: 0, expires: 0, group, owed: r, ...(r.project === undefined ? {} : { project: r.project }) });
   }
   // Research held back from the knowledge base: its summary is a web page's words, drawn inert as every row's title is.
   for (const e of held ?? []) {

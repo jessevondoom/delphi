@@ -10,7 +10,7 @@
 // DELPHI_VISUAL_STRICT=1) fails the run on any pending result; `--dump` prints what was read from both pages. Needs Chrome
 // (`CHROME=<path>`); fails without.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -37,18 +37,20 @@ const proto = pathToFileURL(join(app, '../specs/assets/151-app-control-evolution
 
 // The built window, served as `vite preview` would serve it: files from the folder, `/` is the page.
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+// The app's own content security policy, so what it forbids is not drawn here either. The prototype, a file, may read the app's fonts.
+const csp = JSON.parse(readFileSync(join(app, 'src-tauri/tauri.conf.json'), 'utf8')).app.security.csp;
 const server = http.createServer((req, res) => {
   let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (path === '/') path = '/index.html';
   const file = normalize(join(dist, path));
   if (!file.startsWith(dist) || !existsSync(file)) { res.writeHead(404).end(); return; }
-  res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+  res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream', 'access-control-allow-origin': '*', 'content-security-policy': csp }).end(readFileSync(file));
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
 const profile = mkdtempSync(join(tmpdir(), 'delphi-visual-profile-'));
-const browser = spawn(chrome, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--disable-extensions', '--hide-scrollbars', `--user-data-dir=${profile}`, '--remote-debugging-port=0', `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore' });
+const browser = spawn(chrome, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--disable-extensions', '--hide-scrollbars', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', `--user-data-dir=${profile}`, '--remote-debugging-port=0', `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore' });
 const stop = (code) => { browser.kill(); server.close(); process.exit(code); };
 let portFile = null;
 for (let i = 0; i < 300 && !portFile; i++) {
@@ -61,18 +63,26 @@ const ws = new WebSocket(`ws://127.0.0.1:${portFile[0]}${portFile[1]}`);
 await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
 let id = 0;
 const waiting = new Map();
-ws.onmessage = (m) => { const msg = JSON.parse(m.data); if (msg.id && waiting.has(msg.id)) { const [ok, fail] = waiting.get(msg.id); waiting.delete(msg.id); if (msg.error) fail(new Error(JSON.stringify(msg.error))); else ok(msg.result); } };
+/** Every address a page asked for. */
+const asked = new Set();
+ws.onmessage = (m) => { const msg = JSON.parse(m.data); if (msg.method === 'Network.requestWillBeSent') asked.add(msg.params.request.url); if (msg.id && waiting.has(msg.id)) { const [ok, fail] = waiting.get(msg.id); waiting.delete(msg.id); if (msg.error) fail(new Error(JSON.stringify(msg.error))); else ok(msg.result); } };
 const send = (method, params = {}, sessionId) => new Promise((ok, fail) => { const n = ++id; waiting.set(n, [ok, fail]); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
 const { sessionId: s } = await send('Target.attachToTarget', { targetId, flatten: true });
 await send('Page.enable', {}, s);
+await send('Network.enable', {}, s);
 await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }, s);
 const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, s)).result.value;
 const scheme = (value) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }, { name: 'prefers-reduced-motion', value: 'reduce' }] }, s);
+// The prototype names the three families and carries no file of them, so it is given the app's own: a difference is then one of size,
+// weight or place, not of what this machine has installed. Some of its buttons name no family and would be drawn in the browser's Arial,
+// among them the sidebar button's count; its text is Inter (151 §15.2 item 2), so they take it, where no rule of its own says otherwise.
+const faces = readdirSync(join(dist, 'assets')).filter((f) => f.endsWith('.css')).flatMap((f) => readFileSync(join(dist, 'assets', f), 'utf8').match(/@font-face\s*\{[^}]*\}/g) ?? []);
+const GIVE_FONTS = `(async () => { document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(':where(button) { font-family: var(--font); }\n' + faces.join('\n').replaceAll('../fonts/', `${origin}/fonts/`))} })); await Promise.all([...document.fonts].map((f) => f.load())); })()`;
 // A fresh load each time: a change of the address's hash alone would not reload the page, and the app reads its screen at load.
 let loads = 0;
-const go = async (url) => { const u = url.startsWith('file:') ? url : url.replace('#', `&load=${++loads}#`); await send('Page.navigate', { url: u }, s); await sleep(1200); };
+const go = async (url) => { const u = url.startsWith('file:') ? url : url.replace('#', `&load=${++loads}#`); await send('Page.navigate', { url: u }, s); await sleep(1200); if (u === proto) await evaluate(GIVE_FONTS); };
 const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }, s); writeFileSync(join(out, `${name}.png`), Buffer.from(r.data, 'base64')); };
 
 // The prototype's panel and the app's screen for it.
@@ -229,6 +239,22 @@ const pixelDiff = (a, b) => evaluate(`(async () => {
   return { most, pixels, of: p.d.length / 4 };
 })()`);
 
+// The letters (spec 151 §15.2 item 2, AC-A6-12), with no network: the browser finds no host but this one. Each face of the style sheet is
+// loaded before the window draws anything, and what is drawn is drawn with it: a font of the same name on this machine is not a custom one.
+await send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, o) => { const t = document.querySelector('.view-title'); if (!t) return; o.disconnect(); const w = () => ['.view-title', '.menu-item .nav-left', '.brand', '.view-sub'].map((q) => Math.round((document.querySelector(q)?.getBoundingClientRect().width ?? 0) * 100) / 100); window.__letters = { first: [...document.fonts].map((f) => f.status), widths: w(), now: w }; }).observe(document, { childList: true, subtree: true })` }, s);
+await go(`${origin}/?daemons=one#activity`);
+const letters = await evaluate(`({ faces: [...document.fonts].map((f) => [f.family.replace(/"/g, ''), f.weight, f.style, f.status].join(' ')), first: window.__letters?.first, was: window.__letters?.widths, is: window.__letters?.now() })`);
+fail('letters: every font face the app names is loaded, with no network (151 AC-A6-12)', letters.faces.length === faces.length && faces.length > 0 && letters.faces.every((f) => f.endsWith(' loaded')), letters.faces.join(', '));
+fail('letters: they are loaded before the window draws, and nothing changes its width after (151 AC-A6-12)', !!letters.first?.length && letters.first.every((f) => f === 'loaded') && JSON.stringify(letters.was) === JSON.stringify(letters.is), JSON.stringify(letters));
+await send('DOM.enable', {}, s);
+await send('CSS.enable', {}, s);
+const { root: page } = await send('DOM.getDocument', { depth: 0 }, s);
+for (const [what, sel, family] of [["the page's name", '.view-title', 'Space Grotesk'], ['a menu item', '.menu-item .nav-left', 'Inter'], ["a reply's text", '.msg-bubble .said span', 'Inter'], ['the wordmark', '.brand svg text', 'JetBrains Mono'], ["a face's letter", '.msg-head .bdg i', 'JetBrains Mono']]) {
+  const { nodeId } = await send('DOM.querySelector', { nodeId: page.nodeId, selector: sel }, s);
+  const fonts = nodeId ? (await send('CSS.getPlatformFontsForNode', { nodeId }, s)).fonts : [];
+  fail(`letters: ${what} is drawn in the app's own ${family} (151 AC-A6-12)`, fonts.length > 0 && fonts.every((f) => f.isCustomFont && f.familyName.startsWith(family)), JSON.stringify(fonts));
+}
+
 // The whole bar (spec 151 §15.1, AC-A6-3 as extended). The app is drawn in the state the prototype shows, by its own code: `?window=paired`
 // answers its commands as a paired daemon would, with the prototype's names, and `waits` cards wait for an answer.
 const PAIRED_WINDOW = `(() => {
@@ -260,10 +286,8 @@ const POPOVER_PARTS = [
   ["the popover's title", '#conn-popover strong', '.conn-popover strong'], ['Refresh', '#conn-refresh-btn', '.conn-popover button'],
   ...[1, 2, 3, 4].flatMap((n) => [['label', 1], ['value', 2]].map(([what, c]) => [`row ${n}'s ${what}`, `#conn-popover .conn-kv:nth-of-type(${n + 1}) > span:nth-child(${c})`, `.conn-popover .conn-kv:nth-of-type(${n + 1}) > span:nth-child(${c})`])),
 ];
-/** Where each part is drawn, from the bar's top left corner, with its shape, its type and the names of the theme's colours it has. Both pages are read in one font: the families are a later row of the ledger. */
+/** Where each part is drawn, from the bar's top left corner, with its shape, its type and the names of the theme's colours it has. Both pages have the same font files (`GIVE_FONTS`). */
 const MEASURE = (which, parts) => `(() => {
-  const font = document.getElementById('one-font') ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: 'one-font' }));
-  font.textContent = '*:not(svg *) { font-family: Arial, Helvetica, sans-serif !important; }';
   const seen = (sel) => [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0) ?? null;
   const bar = document.querySelector('header'), from = bar.getBoundingClientRect(), root = getComputedStyle(document.documentElement);
   const paint = document.createElement('i'); document.body.append(paint);
@@ -482,7 +506,8 @@ for (const [p] of PANELS) { await evaluate(`document.querySelector('[data-view="
 const CARDS_WINDOW = `(() => {
   if (new URLSearchParams(location.search).get('window') !== 'cards') return;
   const hash = 'f9945d40c345e38e'.repeat(4), lines = (n, word) => Array.from({ length: n }, (_, i) => word + ' ' + (i + 1)).join('\\n');
-  const card = (id, tier, payload, summary) => ({ approval_id: id, task_id: 't_1', role: 'builder', tier, tool: 'shell', pattern: 'shell make *', summary, payload, payload_blake3: hash, workspace: 'ws_0000000000000000', timeout_secs: 600, similar_allowed: tier !== 'red', session_allowed: tier !== 'red' });
+  const project = { id: 'a'.repeat(32), name: 'Harbour tables for the whole of the northern coast', under: 'work' };
+  const card = (id, tier, payload, summary) => ({ approval_id: id, task_id: 't_1', role: 'builder', tier, tool: 'shell', pattern: 'shell make *', summary, payload, payload_blake3: hash, workspace: 'ws_0000000000000000', timeout_secs: 600, similar_allowed: tier !== 'red', session_allowed: tier !== 'red', since_ms: 1766600000000, project });
   const owed = (kind, id, label) => ({ kind, id, label, age_secs: 720, count: 1, payload_blake3: hash, if_accept: 'The change is kept.', if_decline: 'Nothing changes.' });
   const host = 'tides.example';
   const work = {
@@ -495,10 +520,12 @@ const CARDS_WINDOW = `(() => {
     state: () => ({ mission_id: 'm-tides', tasks: {}, agents: {}, nodes: {}, approvals: {}, councils: [], changes: [], lines: [] }),
     snapshot: () => ({ events: [] }), session: () => ({}), needs: () => ({ cards: 0, not_checked: 0 }), nonce: () => 'n1', guard_rearm: () => 'n2',
     approvals: () => [card('ap_1', 'red', { command: 'git push origin tides', cwd: '.', env: 'TIDES=1', note: lines(14, 'a line of the exact argument'), remote: 'origin' }, 'push the tides branch'), card('ap_2', 'amber', { command: 'make docs', cwd: '.' }, 'make docs')],
-    source_cards: () => ({ cards: [{ id: 'raised:rd_1', mission_id: 'm-tides', host, host_unicode: host, payload_blake3: hash, evidence: { host, host_unicode: host, runs: 2, pages: 2, claims: 4, quotes_found: 4, contested: 1, disproved: 0 }, kinds: ['standards', 'government', 'journal', 'encyclopedia', 'documentation', 'news'] }],
-      fetch_requests: [{ id: 'raised:rd_2', mission_id: 'm-tides', topic_id: 'tp_tides', payload_blake3: hash, raised_at: 1765000000, items: Array.from({ length: 6 }, (_, i) => ({ index: i, type: 'url', url: 'https://www.' + host + '/tables/' + i, host: 'www.' + host, host_unicode: 'www.' + host, registrable: host, marks: [] })) }] }),
-    owed: () => ({ items: [owed('decision', 'raised:rd_3', 'decision: question'), owed('digest', 'digest:pick-1', 'digest pick'), owed('rule', 'm-tides/r-1', 'proposed rule'), { ...owed('provisional', 'provisional:d-1', 'a decision made in a build'), task: 't_2' }] }),
-    decision: (a) => ({ mission_id: 'm-tides', decision: { id: a.id, kind: 'question', tier: 'amber', title: 'Which harbour first?', requester: 'scout', raised_at: '2026-12-24T10:00:00Z', summary: 'The tables disagree on the harbour.', changes: Array.from({ length: 6 }, (_, i) => lines(3, 'change ' + (i + 1) + ' line')), choices: [{ id: 'north', label: 'The north harbour', reversible: true }, { id: 'south', label: 'The south harbour', reversible: true }], payload_blake3: hash }, answer: { act: a.id.startsWith('digest:') ? 'answer' : 'resolve', grant: 'answer', choices: ['north', 'south'] } }),
+    source_cards: () => ({ cards: [{ id: 'raised:rd_1', mission_id: 'm-tides', host, host_unicode: host, payload_blake3: hash, evidence: { host, host_unicode: host, runs: 2, pages: 2, claims: 4, quotes_found: 4, contested: 1, disproved: 0 }, project, kinds: ['standards', 'government', 'journal', 'encyclopedia', 'documentation', 'news'] }],
+      fetch_requests: [{ id: 'raised:rd_2', mission_id: 'm-tides', topic_id: 'tp_tides', payload_blake3: hash, raised_at: 1765000000, project: null, items: Array.from({ length: 6 }, (_, i) => ({ index: i, type: 'url', url: 'https://www.' + host + '/tables/' + i, host: 'www.' + host, host_unicode: 'www.' + host, registrable: host, marks: [] })) }] }),
+    owed: () => ({ items: [owed('decision', 'raised:rd_3', 'decision: question'), owed('digest', 'digest:pick-1', 'digest pick'), owed('rule', 'm-tides/r-1', 'proposed rule'), { ...owed('provisional', 'provisional:d-1', 'a decision made in a build'), task: 't_2' }],
+      // Another conversation's question under the same id: the two are told apart by their mission alone.
+      mission_id: 'm-tides', elsewhere: [{ ...owed('decision', 'raised:rd_3', 'decision: question'), mission_id: 'm-lamps', project }] }),
+    decision: (a) => ({ mission_id: a.mission, decision: { id: a.id, kind: 'question', tier: 'amber', title: 'Which harbour first, in ' + a.mission + '?', requester: 'scout', raised_at: '2026-12-24T10:00:00Z', summary: 'The tables disagree on the harbour.', changes: Array.from({ length: 6 }, (_, i) => lines(3, 'change ' + (i + 1) + ' line')), choices: [{ id: 'north', label: 'The north harbour', reversible: true }, { id: 'south', label: 'The south harbour', reversible: true }], payload_blake3: hash }, answer: { act: a.id.startsWith('digest:') ? 'answer' : 'resolve', grant: 'answer', choices: ['north', 'south'] } }),
     work_read: (a) => work[a.what],
     daemons: () => ({ held: false, current: 'h1', app_version: '0.7.0', daemons: [{ hash: 'h1', state: 'running', answers: true, workspace_name: 'sample', workspace: '~/sample', home: '~/.delphi', version: '0.7.0', pid: 1, started: '', summary: null }] }),
     'plugin:event|listen': () => 1, 'plugin:event|unlisten': () => null,
@@ -550,7 +577,7 @@ for (const [w, h] of [[1024, 700], [1280, 800], [1440, 900]]) {
     await go(`${origin}/?window=cards#work`);
     await shot(`layout-card-top-${w}-${mode}`);
     const rows = await evaluate(`[...document.querySelectorAll('[data-row]')].map((r) => r.querySelector('.tag').textContent + ': ' + r.querySelector('.split-title').textContent)`);
-    if (mode === 'dark') fail(`Decisions ${size}: an item of each kind is listed`, rows.length === 11, rows.join(' | '));
+    if (mode === 'dark') fail(`Decisions ${size}: an item of each kind is listed`, rows.length === 12, rows.join(' | '));
     for (const [i, row] of rows.entries()) {
       await evaluate(`document.querySelector('[data-row="${i}"]').click()`); await sleep(200);
       const wrong = await evaluate(PANE);
@@ -558,13 +585,22 @@ for (const [w, h] of [[1024, 700], [1280, 800], [1440, 900]]) {
       if (i === 0) await shot(`layout-card-end-${w}-${mode}`);
       else if (w === 1280) { await evaluate(`document.querySelector('.split-detail').scrollTop = 0`); await shot(`layout-kind-${i}-${mode}`); }
     }
+    const tags = await evaluate(TAGS);
+    fail(`Decisions ${size}, an item of each kind: every tag is inside its box`, tags.length === 0, tags.join(' | '));
+    // Two questions with one id, each in its own mission: each row opens its own, from its top, and only its row is the open one.
+    const asked = [];
+    for (const i of rows.flatMap((row, n) => (row === 'DECISION: decision: question' ? [n] : []))) {
+      await evaluate(`document.querySelector('[data-row="${i}"]').click()`); await sleep(200);
+      asked.push(await evaluate(`(() => { const p = document.querySelector('.split-detail'), at = p.scrollTop, on = [...document.querySelectorAll('.split-row.active')].map((r) => r.dataset.row).join(); p.scrollTop = p.scrollHeight; return { row: '${i}', on, at, of: (p.textContent.match(/in (m-[a-z]+)\\?/) ?? [])[1] }; })()`));
+    }
+    fail(`Decisions ${size}: two questions with one id open each its own, from the top`, asked.length === 2 && asked.every((a) => a.on === a.row && a.at === 0) && asked.map((a) => a.of).sort().join() === 'm-lamps,m-tides', JSON.stringify(asked));
     // The pane's scroll is one for every item: the next one opens at its top, never at the place of the last one's buttons. Measured
     // from one staged change to another: both are long and drawn at once, with no "Reading" between them that would empty the pane.
-    await evaluate(`document.querySelector('[data-row="10"]').click()`); await sleep(200);
+    await evaluate(`document.querySelector('[data-row="${rows.length - 1}"]').click()`); await sleep(200);
     const left = await evaluate(`(() => { const p = document.querySelector('.split-detail'); p.scrollTop = p.scrollHeight; return p.scrollTop; })()`);
     await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k' }))`); await sleep(200);
     const next = await evaluate(`({ top: document.querySelector('.split-detail').scrollTop, title: document.querySelector('.split-detail .detail-title').textContent, row: document.querySelector('.split-row.active').dataset.row })`);
-    fail(`Decisions ${size}: an item opened by a key is shown from its top`, left > 0 && next.top === 0 && next.row === '9', `scrolled ${left}, then ${JSON.stringify(next)}`);
+    fail(`Decisions ${size}: an item opened by a key is shown from its top`, left > 0 && next.top === 0 && next.row === String(rows.length - 2), `scrolled ${left}, then ${JSON.stringify(next)}`);
     await evaluate(`[...document.querySelectorAll('.seg-btn')].find((b) => b.textContent.startsWith('Ratify')).click()`); await sleep(100);
     await evaluate(`document.querySelector('[data-row="setting"]').click()`); await sleep(200);
     const setting = await evaluate(PANE);
@@ -598,6 +634,8 @@ for (const [p, screen] of PANELS) {
   else { check('FAIL', name, false, diff.join('; ')); summary.push([p, 'FAILED', diff.join('; ')]); }
 }
 
+const outside = [...asked].filter((u) => !u.startsWith(`${origin}/`) && !/^(data|blob|file|about):/.test(u));
+fail('nothing is asked for from outside the app (151 AC-A6-12)', asked.size > 0 && outside.length === 0, outside.join(', '));
 const fails = results.filter((r) => r.level === 'FAIL');
 const pend = results.filter((r) => r.level.startsWith('pending'));
 for (const r of [...fails, ...pend]) say(`${r.level}: ${r.name}${r.detail ? ` (${r.detail})` : ''}`);

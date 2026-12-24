@@ -86,7 +86,9 @@ export function Encyclopedia({ bridge, info, light, searchKb, conn = null, send 
   const topics = lists.data?.topics ?? [];
   // Every level of the trail is a breadcrumb that goes back to it; there is no back button (specs/151 §2.3 item 1).
   const way = <Crumbs trail={trail.map((r, i) => ({ label: crumbWords(r, topics), go: () => setTrail((t) => t.slice(0, i + 1)) }))} />;
-  const shared = { bridge, go, way, topics, marksSaid };
+  // Known only once the list is read: before that no link is said to lead nowhere.
+  const noPage = (slug: string): boolean => lists.data !== null && !topics.find((t) => t.slug === slug)?.built;
+  const shared = { bridge, go, way, topics, noPage, marksSaid };
   // The place in the trail is the key: a page opened again from itself (a see-also back to where one was) starts afresh.
   const key = `${trail.length}:${JSON.stringify(at)}`;
 
@@ -103,7 +105,7 @@ export function Encyclopedia({ bridge, info, light, searchKb, conn = null, send 
   );
 }
 
-type Shared = { bridge: Bridge | null; go: Go; way: ReactNode; topics: Topic[]; /** Why the operator's marks could not be read or kept, when they could not. */ marksSaid: string };
+type Shared = { bridge: Bridge | null; go: Go; way: ReactNode; topics: Topic[]; /** Whether a topic is known to have no built page yet. */ noPage?: (slug: string) => boolean; /** Why the operator's marks could not be read or kept, when they could not. */ marksSaid: string };
 
 // ── Home (§4 item 1) ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -124,7 +126,7 @@ function TopicCard({ t, go, marks, note }: { t: Topic; go: Go; marks: Marks; not
   );
 }
 
-export function Home({ bridge, go, way, topics, marksSaid, problem, loaded, research, marks, mark, searchKb, conn = null, send }: Shared & { problem: string; loaded: boolean; research: Research[]; marks: Marks; mark: Mark; searchKb: (q: string) => void; conn?: Conn | null; send?: (r: Request) => Promise<unknown> }) {
+export function Home({ bridge, go, way, topics, noPage = () => false, marksSaid, problem, loaded, research, marks, mark, searchKb, conn = null, send }: Shared & { problem: string; loaded: boolean; research: Research[]; marks: Marks; mark: Mark; searchKb: (q: string) => void; conn?: Conn | null; send?: (r: Request) => Promise<unknown> }) {
   const [q, setQ] = useState('');
   // Spec 138b §18.2 P9: "Research this" beside the search (the typed words, a new question) and the running research.
   const run = useResearch(bridge, conn, send);
@@ -223,7 +225,7 @@ export function Home({ bridge, go, way, topics, marksSaid, problem, loaded, rese
                     <ul className="topic-list">
                       {list.map((t) => (
                         <li key={t.slug}>
-                          <button type="button" className="md-link" onClick={() => go({ v: 'topic', slug: t.slug })}>{t.title}</button>
+                          <button type="button" className={noPage(t.slug) ? 'md-link no-page' : 'md-link'} onClick={() => go({ v: 'topic', slug: t.slug })}>{t.title}</button>
                           {fresh(marks, t) && <span className="chip strong">{fresh(marks, t)}</span>}
                           {t.due && <span className="tag amber">due</span>}
                           {!t.built && <span className="chip line">not built yet</span>}
@@ -416,7 +418,7 @@ function Margin({ notes, passage, onAdd, onEdit }: { notes: Annotation[]; passag
   );
 }
 
-function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research, marks, mark }: Shared & { slug: string; version?: string; research: Research[]; marks: Marks; mark: Mark }) {
+function TopicView({ bridge, go, way, topics, noPage = () => false, marksSaid, slug, version, research, marks, mark }: Shared & { slug: string; version?: string; research: Research[]; marks: Marks; mark: Mark }) {
   const got = useRead<TopicPage>(bridge, 'pages.get', version ? { slug, version } : { slug });
   const versions = useRead<{ versions: Version[] }>(bridge, 'pages.versions', { slug });
   const links = useRead<Links>(bridge, 'pages.links', { slug });
@@ -465,7 +467,7 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
       </div>
     );
   };
-  const ctx = { bridge, cite: setCiting, citeMark, openPage: (s: string) => go({ v: 'topic', slug: s }), anchors: true, wrap };
+  const ctx = { bridge, cite: setCiting, citeMark, openPage: (s: string) => go({ v: 'topic', slug: s }), noPage, anchors: true, wrap };
   const plainCtx = { ...ctx, wrap: undefined };
   const shown = (e: unknown) => setSaid(e instanceof Error ? e.message : String(e));
   const ref = { slug, version: version ?? null };
@@ -508,7 +510,7 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
             {page.outcome === 'pass_contested' && <span className="chip warn">cites a contested claim</span>}
           </div>
         )}
-        <h1 className="question" style={{ fontSize: 26 }}>{page.title || p.title || slug}</h1>
+        <h1 className="question page-name">{page.title || p.title || slug}</h1>
         {!version && page.change && <p className="changed"><span className="caps">What changed</span> {page.change}</p>}
         {(said || marksSaid) && <div className="muted no-print" style={{ fontSize: 12 }} role="status">{[said, marksSaid].filter(Boolean).join(' ')}</div>}
         {confirming && (
@@ -575,7 +577,7 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
             {(page.see_also?.length ?? 0) > 0 && (
               <section className="stack under no-print" aria-label="See also">
                 <h2 className="md-h md-h2">See also</h2>
-                <ul className="plain-list">{page.see_also!.map((s) => <li key={s}><button type="button" className="md-link" onClick={() => go({ v: 'topic', slug: s })}>{titleOf(s)}</button></li>)}</ul>
+                <ul className="plain-list">{page.see_also!.map((s) => <li key={s}><button type="button" className={noPage(s) ? 'md-link no-page' : 'md-link'} title={noPage(s) ? 'no page yet' : undefined} onClick={() => go({ v: 'topic', slug: s })}>{titleOf(s)}</button></li>)}</ul>
               </section>
             )}
             <section className="stack under no-print" aria-label="What links here">
@@ -715,7 +717,7 @@ function SourcePage({ bridge, go, way, id, quote }: Shared & { id: string; quote
         {v.private && <span className="chip warn">private</span>}
         <span className="time">{v.label}</span>
       </div>
-      <h1 className="question" style={{ fontSize: 26 }}>{shownValue(v.meta.title) || v.id}</h1>
+      <h1 className="question page-name">{shownValue(v.meta.title) || v.id}</h1>
       <dl className="facts">
         {sourceFacts(v).map((f) => <div key={f.label}><dt>{f.label}</dt><dd style={{ overflowWrap: 'anywhere' }}>{f.value}</dd></div>)}
         {others.map(([k, x]) => <div key={k}><dt>{k.replace(/_/g, ' ')}</dt><dd style={{ overflowWrap: 'anywhere' }}>{shownValue(x)}</dd></div>)}
@@ -825,7 +827,7 @@ function ResearchPage({ bridge, go, way, id }: Shared & { id: string }) {
         {rec.private === true && <span className="chip warn">private</span>}
         <span className="time">{v.id}</span>
       </div>
-      <h1 className="question" style={{ fontSize: 26 }}>{shownValue(rec.question) || v.id}</h1>
+      <h1 className="question page-name">{shownValue(rec.question) || v.id}</h1>
       <p className="banner">{v.label}</p>
       <div className="row">
         {v.page && <button type="button" className="btn small" onClick={() => go({ v: 'topic', slug: v.page! })}>Open its topic page</button>}

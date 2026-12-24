@@ -148,7 +148,8 @@ test('spec 138a AC-5 buttons ignore input for 500 ms after draw and layout chang
     const s = readFileSync(new URL(file, import.meta.url), 'utf8');
     for (const m of s.matchAll(/\b(openCard|setCard)\(([^)]*)\)/g)) {
       const line = s.slice(s.lastIndexOf('\n', m.index) + 1, s.indexOf('\n', m.index));
-      assert.ok(m[2] === 'null' || /onClick=\{\(\) => openCard\(|openCard=\{\(id\) => setCard\(id\)\}/.test(line), `${file}: ${line.trim()}`);
+      // `App.tsx` names the opener once and hands it to the lists (`openCard={openCard}`), whose buttons are the clicks.
+      assert.ok(m[2] === 'null' || /onClick=\{\(\) => openCard\(|^  const openCard = \(id: string, mission\?: string\) => \{ setOpenIn\(mission\); setCard\(id\); \};$/.test(line), `${file}: ${line.trim()}`);
     }
   }
 });
@@ -391,7 +392,7 @@ test('spec 138b AC-14 only trust with a kind from the closed list, reject or not
   const narrow = source({ kinds: ['news', 'blog'] });
   assert.deepEqual(narrow.kinds, ['news']);
   assert.equal(sourceAnswerArg(narrow, 'trust', 'journal'), null);
-  assert.deepEqual(sourceNonceItem(c), { id: 'raised:rd_001', hash: SH });
+  assert.deepEqual(sourceNonceItem(c), { id: 'raised:rd_001', hash: SH, mission: 'm-research-1' });
   // A card not of the daemon's shape is not listed, so it cannot be answered.
   for (const over of [{ id: 'rd_001' }, { id: 'raised:../x' }, { mission_id: 'M-1' }, { mission_id: '-m' }, { payload_blake3: 'x' }, { host: 'pub.example.' }, { evidence: { ...sourceRaw().evidence, runs: -1 } }, { evidence: { ...sourceRaw().evidence, claims: 1.5 } }, { evidence: { ...sourceRaw().evidence, pages: '3' } }, { evidence: null }]) {
     assert.deepEqual(sourceCardsOf({ cards: [sourceRaw(over)] }), [], JSON.stringify(over));
@@ -399,7 +400,7 @@ test('spec 138b AC-14 only trust with a kind from the closed list, reject or not
   assert.deepEqual(sourceCardsOf(null), []);
   assert.deepEqual(sourceCardsOf({ cards: 'x' }), []);
   // The Work view lists the same cards, by id and ASCII host.
-  assert.deepEqual(sourceRefsOf({ cards: [sourceRaw(), sourceRaw({ id: 'bad' })] }), [{ id: 'raised:rd_001', host: 'pub.example' }]);
+  assert.deepEqual(sourceRefsOf({ cards: [sourceRaw(), sourceRaw({ id: 'bad' })] }), [{ id: 'raised:rd_001', mission: 'm-research-1', host: 'pub.example' }]);
 });
 
 test('spec 138b AC-14 the confirmation and the outcome are the app\'s words; an interrupted card shows its recorded answer as a result', () => {
@@ -453,7 +454,7 @@ test('spec 138b AC-14 the confirmation and the outcome are the app\'s words; an 
   // and the outcome, so a kind picked re-arms the nonce and the 500 ms wait; and (138b K1b) whether its claims view is open, so the
   // buttons wait again when the card comes back from it.
   const view = readFileSync(new URL('../src/screens/Card.tsx', import.meta.url), 'utf8');
-  assert.match(view, /bridge\.sourceCards\(\)\.then\([\s\S]{0,300}\}, \[bridge, id, reread\]\);/);
+  assert.match(view, /bridge\.sourceCards\(\)\.then\([\s\S]{0,300}\}, \[bridge, id, mission, reread\]\);/);
   // Back from the claims view, the card is read again (red-team read of #1069, P2).
   assert.match(view, /onClick=\{\(\) => \{ setClaims\(false\); setReread\(\(n\) => n \+ 1\); \}\}>Back to the card</);
   assert.match(view, /const layout = card && card !== 'gone' \? JSON\.stringify\(\[card\.id, card\.payload_blake3, can, kind, outcome\?\.kind \?\? '', claims\]\) : String\(card\);/);
@@ -514,7 +515,7 @@ test('spec 138b AC-15 every item starts unticked and urls and queries are marked
   assert.match(idnHtml, /data-code="U\+00FC"/);
   assert.ok(idnHtml.includes(FETCH_MARK_WORDS.long_path));
   // The Work view lists it by a count alone; a card it cannot draw is listed as unreadable, not hidden (red-team read of #1076, P2).
-  assert.deepEqual(fetchRefsOf({ fetch_requests: [fetchRaw(), fetchRaw({ id: 'bad' }), fetchRaw({ id: 'raised:rd_009', items: [] })] }), [{ id: 'raised:rd_002', items: 3 }, { id: 'raised:rd_009', items: null }]);
+  assert.deepEqual(fetchRefsOf({ fetch_requests: [fetchRaw(), fetchRaw({ id: 'bad' }), fetchRaw({ id: 'raised:rd_009', items: [] })] }), [{ id: 'raised:rd_002', mission: 'm-research-1', items: 3 }, { id: 'raised:rd_009', mission: 'm-research-1', items: null }]);
 });
 
 test('spec 138b AC-15 a query item shows its exact string and its provider inert', () => {
@@ -535,8 +536,8 @@ test('spec 138b AC-15 the answer is ascending indices or decline, built from the
   assert.equal(fetchAnswerArg(c, 'approve', [0, 7]), null, 'a tick that is not an item');
   assert.deepEqual(fetchAnswerArg(c, 'decline', [1, 2]), { approval_id: 'raised:rd_002', mission_id: 'm-research-1', payload_blake3: FH, choice: 'decline' }, 'a decline sends no ticks');
   // The nonce is bound to the ticks as they stand, ascending (red-team read of #1076, P1 1).
-  assert.deepEqual(fetchNonceItem(c, [2, 0]), { id: 'raised:rd_002', hash: FH, selected: [0, 2] });
-  assert.deepEqual(fetchNonceItem(c, []), { id: 'raised:rd_002', hash: FH, selected: [] });
+  assert.deepEqual(fetchNonceItem(c, [2, 0]), { id: 'raised:rd_002', hash: FH, mission: 'm-research-1', selected: [0, 2] });
+  assert.deepEqual(fetchNonceItem(c, []), { id: 'raised:rd_002', hash: FH, mission: 'm-research-1', selected: [] });
   assert.equal(fetchConfirm('approve', [0, 2]), 'Fetch once: 2 items (number 1, 3).');
   // The confirmation is drawn for a committed answer only.
   const done = drawFetch(c, { ticked: [0], sent: { choice: 'approve', selected: [0] }, outcome: fetchOutcomeOf('approve', [0]) });
@@ -562,7 +563,7 @@ test('spec 138b AC-15 the answer is ascending indices or decline, built from the
     { id: 'rd_002' }, { mission_id: 'M-1' }, { payload_blake3: 'x' },
   ];
   for (const over of bads) assert.deepEqual(fetchRequestsOf({ fetch_requests: [fetchRaw(over)] }), [], JSON.stringify(over).slice(0, 120));
-  assert.ok(fetchRequestListed({ fetch_requests: [fetchRaw(bads[0])] }, 'raised:rd_002'), 'listed, but not drawable: the view says so');
+  assert.ok(fetchRequestListed({ fetch_requests: [fetchRaw(bads[0])] }, { id: 'raised:rd_002' }), 'listed, but not drawable: the view says so');
   assert.deepEqual(fetchRequestsOf(null), []);
 });
 
@@ -585,7 +586,7 @@ test('spec 138b AC-15 refusals are matched whole: busy keeps the card open, a ra
   assert.ok(!drawFetch(c, { outcome: spent, sent: { choice: 'approve', selected: [0] } }).includes('Your answer, as this app sent it'));
   // A workspace switch drops the card, its ticks and its outcome: the view is keyed on the attached workspace and cleared by `choose`.
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /<FetchRequestView key=\{`\$\{fetchCard\}:\$\{list\?\.current \?\? ''\}`\}/);
+  assert.match(app, /<FetchRequestView key=\{`\$\{openIn \?\? ''\}:\$\{fetchCard\}:\$\{list\?\.current \?\? ''\}`\}/);
   assert.match(app, /if \(timer\.current\) \{ clearTimeout\(timer\.current\); timer\.current = null; \}\s*setCard\(null\); setDecision\(null\); setFetchCard\(null\); setSources\(\[\]\); setFetches\(\[\]\);/);
   // A read for a workspace the window has left is dropped, and a failed switch puts back what was listed (red-team read of #1076, P2).
   assert.match(app, /const at = chosen\.current;\s*void b\.sourceCards\?\.\(\)\.then\(\(r\) => \{ if \(!gone && chosen\.current === at\)/);
