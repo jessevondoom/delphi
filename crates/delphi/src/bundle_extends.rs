@@ -33,6 +33,12 @@ pub fn run(home: &Path, ws: &Path, args: &[String], positional: &[&String], conf
         [e] => *e,
         many => return fail(format!("`{}` is ambiguous ({}); use org/name", name, many.iter().map(|e| e.id()).collect::<Vec<_>>().join(", "))),
     };
+    if !delphi_bundle::ROLES.contains(&role.as_str()) {
+        return fail(format!("`{}` is not a canonical role", role));
+    }
+    if !on {
+        return turn_off(ws, e, &role);
+    }
     let cache = bundles::cache_dir(home, &e.org, &e.name, &e.hash);
     let ext = match delphi_bundle::extends::of_cache(&cache, &e.hash) {
         Ok(x) => x,
@@ -90,6 +96,33 @@ pub fn run(home: &Path, ws: &Path, args: &[String], positional: &[&String], conf
             0
         }
         Err(e) => fail(e),
+    }
+}
+
+/// Turning an extension off only narrows, so it needs neither the bundle's `[extends]` nor a prompt: the opt-out is recorded
+/// against the locked entry and the canonical role even when the manifest cannot be read (a bundle the operator cannot
+/// inspect can still be silenced). An opt-out for a role the bundle does not extend today is kept, so a later version that
+/// adds one starts off.
+fn turn_off(ws: &Path, e: &Entry, role: &str) -> i32 {
+    let id = e.id();
+    let done = bundles::update(ws, |lock| {
+        let entry = lock.bundle.iter_mut().find(|x| x.is_active() && x.id() == id).ok_or_else(|| format!("{} was removed meanwhile; nothing changed", id))?;
+        if !entry.extends_on(role) {
+            return Ok(false);
+        }
+        entry.extends_off = switched(&entry.extends_off, &[], role, false);
+        Ok(true)
+    });
+    match done {
+        Ok(true) => {
+            println!("{}'s extension of the {} role is off (from the next task)", id, role);
+            0
+        }
+        Ok(false) => {
+            println!("{}'s extension of the {} role is already off", id, role);
+            0
+        }
+        Err(w) => fail(w),
     }
 }
 

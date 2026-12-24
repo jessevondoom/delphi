@@ -155,31 +155,39 @@ pub fn skills(ws: &WorkspacePaths, role: &str, notes: &mut Vec<String>) -> Strin
     // The role caps count the active set with the same helper `add` uses (`specs/041` §5.2): an installed state over the cap
     // (a lock changed outside `add`) is reported and loads no extension skills for the role, rather than passing as valid. A
     // bundle whose contribution cannot be read loads none of its skills: its extension state is unknown.
-    let mut set = Vec::new();
-    let mut unknown: BTreeSet<String> = BTreeSet::new();
+    render_skills(ws, role, skill_snapshot(ws, notes), notes)
+}
+
+/// One read of the active entries, each paired with the contribution verified from that entry's own cache (`specs/041`
+/// §5.2). Counting and rendering both use these pairs; nothing joins a second read by bundle id, so a bundle replaced in
+/// between is never counted from one version and rendered from another. The pairing counts skills only: a corrupt guidance
+/// file is the guidance block's note, not a reason to drop skills. A bundle whose `[extends]` cannot be read is left out
+/// with a note: its extension state is unknown.
+pub(crate) fn skill_snapshot(ws: &WorkspacePaths, notes: &mut Vec<String>) -> Vec<(Entry, delphi_bundle::extends::Contribution)> {
+    let mut out = Vec::new();
     for e in bundles::active_entries(&ws.dir) {
-        match delphi_bundle::extends::contribution(&ws.home, &e) {
-            Ok(c) => set.push(c),
-            Err(why) => {
-                notes.push(format!("bundle {}: skills not loaded: {}", e.id(), why));
-                unknown.insert(e.id());
-            }
+        match delphi_bundle::extends::skill_contribution(&ws.home, &e) {
+            Ok(c) => out.push((e, c)),
+            Err(why) => notes.push(format!("bundle {}: skills not loaded: {}", e.id(), why)),
         }
     }
+    out
+}
+
+/// The skills block for `role` from one snapshot of the active entries.
+pub(crate) fn render_skills(ws: &WorkspacePaths, role: &str, snapshot: Vec<(Entry, delphi_bundle::extends::Contribution)>, notes: &mut Vec<String>) -> String {
+    let set: Vec<delphi_bundle::extends::Contribution> = snapshot.iter().map(|(_, c)| c.clone()).collect();
     let over = delphi_bundle::extends::over_caps(&set).into_iter().find(|o| o.role() == role && matches!(o, delphi_bundle::extends::Over::Skills { .. }));
     if let Some(o) = &over {
         notes.push(format!("{}: no extension skills are loaded for the {} role until it is back under the cap", o.describe(), role));
     }
     let mut winners: BTreeMap<String, (Entry, load::SkillDoc, BTreeSet<String>)> = BTreeMap::new();
-    for e in bundles::active_entries(&ws.dir) {
-        if unknown.contains(&e.id()) {
-            continue;
-        }
-        let Some(ext) = set.iter().find(|c| c.bundle == e.id()).map(|c| &c.extends) else { continue };
-        for dir in load::skill_dirs(&cache_of(ws, &e)) {
-            let Some(text) = read(ws, &e, &format!("skills/{}/SKILL.md", dir), "skill", notes) else { continue };
+    for (e, c) in &snapshot {
+        let ext = &c.extends;
+        for dir in load::skill_dirs(&cache_of(ws, e)) {
+            let Some(text) = read(ws, e, &format!("skills/{}/SKILL.md", dir), "skill", notes) else { continue };
             let listed_for: Vec<&String> = ext.iter().filter(|(_, x)| x.skills.contains(&dir)).map(|(r, _)| r).collect();
-            let mut off: BTreeSet<String> = listed_for.iter().filter(|r| !e.extends_on(r)).map(|r| r.to_string()).collect();
+            let mut off: BTreeSet<String> = listed_for.iter().filter(|r| !delphi_bundle::extends::on(&c.off, r)).map(|r| r.to_string()).collect();
             if over.is_some() && listed_for.iter().any(|r| r.as_str() == role) {
                 off.insert(role.to_string());
             }

@@ -261,3 +261,48 @@ fn a_bundle_whose_extends_cannot_be_read_loads_nothing_of_its_extension_and_says
     let (views, errors) = extension_views(&ws);
     assert!(views.is_empty() && errors.len() == 1 && errors[0].contains("acme/acme"), "{:?}", errors);
 }
+
+// Coordinator round 3 item 1: the loader reads the active entries once and keeps each entry with the contribution verified
+// from its own cache, through counting and rendering. A bundle replaced under the same id after the read (a new hash whose
+// [extends] no longer lists the skill) never mixes into the render of the earlier read.
+#[test]
+fn a_same_id_hash_replacement_after_the_read_never_mixes_two_versions() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = make_workspace(t.path());
+    extending_bundle(&ws, "acme", 10);
+    let mut notes = Vec::new();
+    let snap = skill_snapshot(&ws, &mut notes);
+    assert!(notes.is_empty(), "{:?}", notes);
+    let old_hash = snap[0].0.hash.clone();
+    // Replace acme/acme with a version whose [extends] lists nothing and whose skill text differs.
+    let mut lock = bundles::read(&ws.dir).unwrap();
+    lock.bundle.clear();
+    bundles::write(&ws.dir, &lock).unwrap();
+    let skill = skill_md("cpp-conventions", r#"["builder"]"#, "1. Version two.");
+    let new = add_bundle(&ws, "acme", "acme", 10, "2026-10-02", &[("bundle.toml", "[bundle]\nschema = 1\n"), ("skills/cpp-conventions/SKILL.md", &skill)]);
+    assert_ne!(new.hash, old_hash);
+    let from_snapshot = render_skills(&ws, "builder", snap, &mut notes);
+    assert!(from_snapshot.contains("### acme/acme:cpp-conventions (acme/acme)") && from_snapshot.contains("Follow acme's C++ rules") && !from_snapshot.contains("Version two"), "{}", from_snapshot);
+    let fresh = skills(&ws, "builder", &mut notes);
+    assert!(fresh.contains("### cpp-conventions (acme/acme)") && fresh.contains("Version two") && !fresh.contains("Follow acme's"), "{}", fresh);
+}
+
+// Coordinator round 3 item 2: a corrupt guidance file drops only that guidance, with a note; the bundle's ordinary and
+// extension skills still load. The skill count uses the verified [extends] metadata alone.
+#[test]
+fn a_corrupt_guidance_file_drops_only_the_guidance_not_the_skills() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = make_workspace(t.path());
+    extending_bundle(&ws, "acme", 10);
+    let plain = skill_md("plain", r#"["builder"]"#, "1. Plain.");
+    add_bundle(&ws, "other", "other", 20, "2026-10-01", &[("skills/plain/SKILL.md", &plain)]);
+    let e = bundles::active_entries(&ws.dir).into_iter().find(|e| e.id() == "acme/acme").unwrap();
+    let g = bundles::cache_dir(&ws.home, "acme", "acme", &e.hash).join("behavior/roles/builder.md");
+    std::fs::write(&g, "tampered").unwrap();
+    let s = ws.load_snapshot("builder").unwrap();
+    assert!(s.bundle_skills.contains("acme/acme:cpp-conventions") && s.bundle_skills.contains("### plain (other/other)"), "{}", s.bundle_skills);
+    assert!(!s.guidance.contains("acme builder guidance"), "{}", s.guidance);
+    assert!(s.trims.iter().any(|n| n.contains("acme/acme") && n.contains("role guidance not loaded")), "{:?}", s.trims);
+    // The architect's guidance from the same bundle is untouched.
+    assert!(ws.load_snapshot("architect").unwrap().guidance.contains("acme architect guidance"));
+}

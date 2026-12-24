@@ -55,6 +55,23 @@ fn hashes(files_json: &[u8]) -> BTreeMap<String, String> {
     v["files"].as_object().into_iter().flatten().filter_map(|(p, e)| Some((p.clone(), e["blake3"].as_str()?.to_string()))).collect()
 }
 
+/// A `files.json`, read once and strictly: `{"files": {"<path>": {"blake3": "blake3:<hex>", ...}, ...}}`. Valid JSON of any
+/// other shape, or an entry without a usable hash, is an error.
+fn index(files_json: &[u8]) -> Result<BTreeMap<String, String>, String> {
+    let v: serde_json::Value = serde_json::from_slice(files_json).map_err(|e| format!("files.json cannot be read: {}", e))?;
+    let files = v.get("files").and_then(|f| f.as_object()).ok_or("files.json has no `files` table")?;
+    let mut out = BTreeMap::new();
+    for (p, f) in files {
+        match f.as_object().and_then(|o| o.get("blake3")).and_then(|h| h.as_str()) {
+            Some(h) if h.strip_prefix("blake3:").is_some_and(|x| !x.is_empty()) => {
+                out.insert(p.clone(), h.to_string());
+            }
+            _ => return Err(format!("files.json has no usable hash for {}", p)),
+        }
+    }
+    Ok(out)
+}
+
 fn section(path: &str) -> &'static str {
     let top = path.split('/').next().unwrap_or("");
     SECTIONS.iter().copied().find(|s| *s == top).unwrap_or("metadata")
@@ -99,10 +116,19 @@ pub fn render_sections(changes: &BTreeMap<&'static str, Counts>) -> Vec<String> 
 pub fn extends_changes(old_toml: &str, new_toml: &str, old_files_json: &[u8], new_files_json: &[u8]) -> Result<Vec<String>, String> {
     let old = crate::extends::parse(old_toml).map_err(|e| format!("the added version's {}", e))?;
     let new = crate::extends::parse(new_toml).map_err(|e| format!("the new version's {}", e))?;
-    if serde_json::from_slice::<serde_json::Value>(old_files_json).is_err() || serde_json::from_slice::<serde_json::Value>(new_files_json).is_err() {
-        return Err("a files.json to compare the guidance by does not parse".into());
+    let old_h = index(old_files_json).map_err(|e| format!("the added version's {}", e))?;
+    let new_h = index(new_files_json).map_err(|e| format!("the new version's {}", e))?;
+    // Every guidance path a side names must have a usable hash in that side's index, or the comparison cannot say whether
+    // the guidance changed: an error, never "unchanged".
+    for (side, ext, h) in [("added version's", &old, &old_h), ("new version's", &new, &new_h)] {
+        for (role, x) in ext {
+            if let Some(g) = &x.guidance {
+                if !h.contains_key(g) {
+                    return Err(format!("the {} files.json has no hash for {} ([extends.{}] guidance)", side, g, role));
+                }
+            }
+        }
     }
-    let (old_h, new_h) = (hashes(old_files_json), hashes(new_files_json));
     let roles: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
     let mut out = Vec::new();
     for role in roles {
@@ -170,6 +196,26 @@ mod tests {
         assert!(extends_changes(ok, "[extends]\nbuilder = 3\n", &f, &f).unwrap_err().contains("new version"));
         assert!(extends_changes(ok, ok, b"garbage", &f).is_err());
         assert!(extends_changes(ok, ok, &f, &f).unwrap().is_empty());
+    }
+
+    // Coordinator round 3 item 3: the index is read with a typed reader; valid JSON of the wrong shape, an entry without a
+    // usable hash, and a guidance path the index does not list are errors, never "guidance unchanged".
+    #[test]
+    fn a_files_json_of_the_wrong_shape_or_missing_the_guidance_is_an_error() {
+        let g = "[extends.builder]\nguidance = \"behavior/roles/builder.md\"\n";
+        let good = fj(&[("behavior/roles/builder.md", "1")]);
+        assert!(extends_changes(g, g, &good, &good).unwrap().is_empty());
+        for wrong in [&b"[]"[..], b"{\"files\": []}", b"{\"files\": {\"behavior/roles/builder.md\": \"blake3:1\"}}", b"{}", b"{\"files\": {\"behavior/roles/builder.md\": {\"blake3\": 7}}}"] {
+            assert!(extends_changes(g, g, wrong, &good).unwrap_err().contains("added version"), "{}", String::from_utf8_lossy(wrong));
+            assert!(extends_changes(g, g, &good, wrong).unwrap_err().contains("new version"), "{}", String::from_utf8_lossy(wrong));
+        }
+        let unusable = fj(&[("behavior/roles/builder.md", "")]);
+        assert!(extends_changes(g, g, &good, &unusable).unwrap_err().contains("no usable hash"));
+        // the guidance is named but its entry is missing from one side's index
+        let missing = fj(&[("bundle.toml", "1")]);
+        let e = extends_changes(g, g, &good, &missing).unwrap_err();
+        assert!(e.contains("no hash for behavior/roles/builder.md"), "{e}");
+        assert!(extends_changes(g, g, &missing, &good).unwrap_err().contains("added version"));
     }
 
     fn fj(files: &[(&str, &str)]) -> Vec<u8> {

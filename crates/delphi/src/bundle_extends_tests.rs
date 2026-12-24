@@ -169,8 +169,11 @@ fn ac_12_the_disable_switches() {
     assert_eq!(extends(h.path(), &ws, &["extends", "acme/plat", "off", "--role", "builder"], &never), 0);
     let e = entry(&ws, "acme/plat").unwrap();
     assert!(!e.extends_on("builder") && e.extends_on("architect"));
-    // a role the bundle does not extend, a missing bundle, a bad state
-    assert_eq!(extends(h.path(), &ws, &["extends", "plat", "off", "--role", "writer"], &never), 1);
+    // a role the bundle does not extend is still recorded off (it only narrows); a role that is not canonical, a missing
+    // bundle and a bad state are refused
+    assert_eq!(extends(h.path(), &ws, &["extends", "plat", "off", "--role", "writer"], &never), 0);
+    assert!(!entry(&ws, "acme/plat").unwrap().extends_on("writer"));
+    assert_eq!(extends(h.path(), &ws, &["extends", "plat", "off", "--role", "nobody"], &never), 1);
     assert_eq!(extends(h.path(), &ws, &["extends", "nope", "off", "--role", "builder"], &never), 1);
     assert_eq!(extends(h.path(), &ws, &["extends", "plat", "maybe", "--role", "builder"], &never), 2);
     // a new version keeps the operator's switch
@@ -284,4 +287,23 @@ fn an_unreadable_extends_stops_the_comparison_and_the_cap_check() {
     let other = bundle("studio", "other", "[extends.builder]\nskills = [\"cpp\"]\n", &files);
     assert_eq!(bundle_add::add(h.path(), &ws, other.path(), &opts(), &Real), 1, "the active set is unknown, so the add is refused");
     assert!(entry(&ws, "studio/other").is_none());
+}
+
+// Coordinator round 3 item 4: `off` only narrows, so it works on a bundle whose [extends] cannot be read; it is recorded
+// against the locked entry and the canonical role, without a prompt. `on` stays strict.
+#[test]
+fn off_works_when_the_extends_cannot_be_read_and_on_stays_strict() {
+    let (h, ws) = home();
+    let files = vec![("skills/cpp/SKILL.md".to_string(), skill("cpp", "[\"builder\"]"))];
+    let src = bundle("acme", "plat", "[extends.builder]\nskills = [\"cpp\"]\n", &files);
+    assert_eq!(bundle_add::add(h.path(), &ws, src.path(), &opts(), &Real), 0);
+    let e = entry(&ws, "acme/plat").unwrap();
+    let cached = bundles::cache_dir(h.path(), "acme", "plat", &e.hash).join("bundle.toml");
+    fs::write(&cached, "not = [toml").unwrap();
+    assert_eq!(extends(h.path(), &ws, &["extends", "plat", "off", "--role", "builder"], &never), 0);
+    let e = entry(&ws, "acme/plat").unwrap();
+    assert_eq!(e.extends_off, vec!["builder"]);
+    assert_eq!(extends(h.path(), &ws, &["extends", "plat", "off", "--role", "builder"], &never), 0, "already off");
+    assert_eq!(extends(h.path(), &ws, &["extends", "plat", "on", "--role", "builder"], &yes), 1, "on needs a readable [extends]");
+    assert_eq!(entry(&ws, "acme/plat").unwrap().extends_off, vec!["builder"]);
 }

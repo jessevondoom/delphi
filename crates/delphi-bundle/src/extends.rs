@@ -114,6 +114,15 @@ pub fn contribution(home: &Path, e: &Entry) -> Result<Contribution, String> {
     Ok(Contribution { bundle: e.id(), off: e.extends_off.clone(), extends, guidance })
 }
 
+/// What one added bundle contributes to the skill caps only: its verified `[extends]` metadata, with no guidance read. The
+/// loader's skill path counts with this, so a corrupt guidance file costs that guidance alone, never the bundle's skills.
+/// Unreadable `[extends]` metadata is still an error.
+pub fn skill_contribution(home: &Path, e: &Entry) -> Result<Contribution, String> {
+    let cache = bundles::cache_dir(home, &e.org, &e.name, &e.hash);
+    let extends = of_cache(&cache, &e.hash).map_err(|w| format!("{}: its [extends] cannot be read ({})", e.id(), w))?;
+    Ok(Contribution { bundle: e.id(), off: e.extends_off.clone(), extends, guidance: BTreeMap::new() })
+}
+
 /// A role over a cap in an active set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Over {
