@@ -105,7 +105,7 @@ const HEADS_PENDING = {
   library: 'spec 097-A (not yet specced)',
   output: '138b-A8 V4',
   team: '138b-A8 V6',
-  settings: 'a connectors read (not yet specced)',
+  settings: 'SE-1 (the fifth tab) and §17.2 item 5 (the title line in the sample says why the ◆ buttons are off)',
 };
 // v2's text that is sample data, not structure (138b-A8 §19.2: "v2's fixture data (names, counts, themed names) is illustration").
 // Chat's subtitle is the session's name: only its presence is compared.
@@ -263,14 +263,23 @@ const PAIRED_WINDOW = `(() => {
   const callbacks = new Map();
   const reply = {
     info: () => ({ workspace_name: 'delphi', version: '0.7.0', roles: {}, projects: [{ name: 'delphi', root: '~/delphi', home: true }] }),
-    conn: () => ({ connected: true, detail: '', paired: 'pair-7f3a…9c12', grants: ['read', 'control'], methods: ['owed.list'] }),
+    conn: () => ({ connected: true, detail: '', paired: q.get('key') ?? 'pair-7f3a…9c12', grants: (q.get('grants') ?? 'read,control').split(','), methods: ['owed.list', 'ratify.preview', 'ratify.apply'] }),
     state: () => ({ mission_id: 'm-shown', tasks: {}, agents: {}, nodes: {}, approvals: {}, councils: [], changes: [], lines: [] }),
     snapshot: () => ({ events: [] }), session: () => ({}), needs: () => ({ cards: 0, not_checked: 0 }), owed: () => ({ rows: [] }),
     approvals: () => Array.from({ length: Number(q.get('waits') ?? 0) }, (_, i) => ({ approval_id: 'ap_' + i, task_id: 't_' + i, tier: 'red', role: 'builder', summary: 'a card' })),
     daemons: () => ({ held: false, current: 'h1', app_version: '0.7.0', daemons: [{ hash: 'h1', state: 'running', answers: true, workspace_name: 'delphi', workspace: '~/delphi', home: '~/.delphi', version: '0.7.0', pid: 1, started: '', summary: null }] }),
+    // Settings' first page (spec 151 §17.2): a preview, and a plan for each tool but agy, whose plan fails. Every value is made up.
+    nonce: () => 'n'.repeat(32), guard_rearm: () => 'm'.repeat(32),
+    ratify_preview: ({ arg }) => ({ preview_id: 'rp_0123456789abcdef01234567', hash: 'c'.repeat(64), kind: 'setting', target: arg.target, red: true, apply: true, diff: '  [search]\\n- providers = ["parallel"]\\n+ providers = ' + arg.proposed + '\\n', what_changes: ['Widens what agents can reach.', arg.target + ' changes.'], expires_in: 600 }),
+    work_read: ({ what, arg }) => {
+      if (what !== 'connect_plan') throw new Error('not served here');
+      if (arg.host === 'agy') throw new Error('the daemon refused (-32000): delphi connect: agy was not found on this computer');
+      const command = 'delphi connect ' + arg.host + (arg.action === 'update' ? ' --update' : '');
+      return { host: arg.host, action: arg.action, command, plan: 'would write  ~/.example/' + arg.host + '/config\\nwould add    the delphi MCP server\\nwould keep   everything else in the file', plan_blake3: 'c'.repeat(64), phrase: arg.action + ' ' + arg.host };
+    },
     'plugin:event|listen': () => 1, 'plugin:event|unlisten': () => null,
   };
-  window.__TAURI_INTERNALS__ = { transformCallback: (cb) => { callbacks.set(callbacks.size + 1, cb); return callbacks.size; }, invoke: async (cmd) => { if (!reply[cmd]) throw new Error('not served here'); return reply[cmd](); } };
+  window.__TAURI_INTERNALS__ = { transformCallback: (cb) => { callbacks.set(callbacks.size + 1, cb); return callbacks.size; }, invoke: async (cmd, args) => { (window.__sent ??= []).push([cmd, args]); if (!reply[cmd]) throw new Error('not served here'); return reply[cmd](args ?? {}); } };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
 })()`;
 await send('Page.addScriptToEvaluateOnNewDocument', { source: PAIRED_WINDOW }, s);
@@ -389,11 +398,120 @@ for (const [mode, light] of [['dark', false], ['light', true]]) {
       fail('Chat has no right rail', !v.aside);
       fail('operator chat bubbles are right-aligned', v.meRight !== false, v.meRight === null ? 'no operator turn in the sample' : '');
     }
-    if (screen === 'settings') pending('Settings opens on Connectors & CLIs', /Connectors/.test(v.tab ?? ''), v.tab ?? '');
+    if (screen === 'settings') fail('Settings opens on Connectors & CLIs', /Connectors/.test(v.tab ?? ''), v.tab ?? '');
     if (screen === 'council') fail('Councils opens on its front page', v.councilFront);
     if (screen === 'output') fail('Work Output under KNOWLEDGE, beside Library (138b-A8 §19.3 item 1)', v.groups.find((g) => g.title === 'KNOWLEDGE')?.items.map((i) => i.label).join(',') === 'Library,Work Output');
   }
 }
+
+/** Text cut off by its box or the window, in the title bar, the sidebar, a page's head and the popovers (the checks at 1,024 px below). */
+const CUT = `(() => {
+  const cut = [];
+  const sel = 'header.titlebar *, nav.menu *, .view-head *, .conn-popover *, .switcher .daemon-head *, .segmented *';
+  for (const el of document.querySelectorAll(sel)) {
+    if (el.closest('.sr-only')) continue;
+    if (!el.childNodes.length || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) continue;
+    // Text overflowing a box that clips (hidden, an ellipsis) is cut; a box that lets it show (a button's hit area) is not.
+    const clips = getComputedStyle(el).overflowX !== 'visible';
+    if ((clips && el.scrollWidth > el.clientWidth + 1) || r.right > window.innerWidth + 0.5 || r.left < -0.5) cut.push(el.textContent.trim().slice(0, 40));
+  }
+  return cut;
+})()`;
+
+// Settings' first page (spec 151 §17.2, S12e) beside the prototype's, at three widths, in both themes. Each part is measured from the
+// column's left edge and the table's top; what §17.2 item 2 leaves empty and exceptions 10 and 11 are not compared,
+// nor is the shade of the letters: the app's are the ones that meet its contrast (§15, §17.3).
+const FIRST = (root) => `(() => {
+  const col = ${root}, seen = (e) => !!e && e.getBoundingClientRect().height > 0;
+  const table = col.querySelector('.cap-table'), from = { x: col.getBoundingClientRect().x, y: table.getBoundingClientRect().y };
+  const at = (n) => Math.round(n * 10) / 10;
+  const read = (e, more = []) => { if (!seen(e)) return null; const r = e.getBoundingClientRect(), c = getComputedStyle(e); return Object.fromEntries([['x', at(r.x - from.x)], ['w', at(r.width)], ['h', at(r.height)], ['size', c.fontSize], ['weight', c.fontWeight], ...more.map((k) => [k, c[k]])]); };
+  const box = ['paddingLeft', 'paddingTop', 'borderTopLeftRadius', 'backgroundColor'];
+  const cards = [...col.querySelectorAll('.card')].filter((c) => seen(c) && !/Preview \\(Red\\)$|^Connect /.test(c.querySelector('button')?.textContent ?? '') && /MCP Connectors|Web Search/.test(c.textContent));
+  const [mcp, web] = cards, leaf = (r, words) => [...r.querySelectorAll('div, h2')].find((e) => e.textContent.startsWith(words) && !e.querySelector('div, h2, button'));
+  const text = (e) => e.textContent.replace(/\\s+/g, '');
+  const rows = [...table.querySelectorAll('tbody tr')], row = (n) => rows.find((r) => text(r.cells[0]) === n);
+  return {
+    column: at(col.getBoundingClientRect().width), rowHeights: rows.map((r) => at(r.getBoundingClientRect().height)),
+    heads: [...table.querySelectorAll('th')].map(text), order: rows.map((r) => text(r.cells[0])), signs: Object.fromEntries(rows.map((r) => [text(r.cells[0]), [1, 2, 3].map((i) => (r.cells[i].querySelector('[aria-hidden]') ?? r.cells[i]).textContent.trim()).join('')])),
+    options: [...mcp.querySelectorAll('option')].map((o) => o.value),
+    words: [text(mcp.firstElementChild), text(mcp.children[1]), ...[...mcp.querySelectorAll('input')].map((i) => i.placeholder), text(mcp.querySelector('button')), text(web.firstElementChild), ...[...web.children[1].children].map(text)],
+    parts: {
+      'the table': read(table, box), 'a head cell': read(table.querySelector('th'), ['paddingLeft', 'backgroundColor', 'letterSpacing']), "a row's name": read(row('claude').cells[0].querySelector('strong')), 'a sign': read(row('claude').cells[1], ['paddingLeft']), 'Edit quota_source': read(row('claude').querySelector('button'), box),
+      'the connector card': read(mcp, box), "the connector card's title": read(leaf(mcp, 'MCP Connectors')), "the connector card's hint": read(mcp.children[1]),
+      'the name': read(mcp.querySelector('input'), box.concat('borderTopColor')), 'the field': read(mcp.querySelector('select'), box), 'the value': read(mcp.querySelectorAll('input')[1], box), 'Preview (Red)': read(mcp.querySelector('button'), box),
+      'the search card': read(web, box), "the search card's title": read(leaf(web, 'Web Search')), "the search card's tag": read(web.querySelector('.tag'), box), 'Edit providers': read(web.querySelectorAll('button')[0], box), 'Edit credential': read(web.querySelectorAll('button')[1], box),
+    },
+  };
+})()`;
+const firstDifferences = (want, got) => {
+  const out = [];
+  // Below its full width the column is what the window leaves beside the sidebar, which is the shell's row of the ledger, not this page's.
+  const wider = got.column - want.column;
+  if (wider && got.column >= 940) out.push(`column ${got.column}, prototype ${want.column}`);
+  if (want.heads.slice(0, 5).join() !== got.heads.slice(0, 5).join() || got.heads[5] !== 'Connect') out.push(`columns ${got.heads}`);
+  if (want.order.join() !== got.order.filter((n) => want.order.includes(n)).join()) out.push(`rows ${got.order}`);
+  for (const n of want.order) if (want.signs[n] !== got.signs[n]) out.push(`${n}: ${got.signs[n]}, prototype ${want.signs[n]}`);
+  if (want.options.join() !== got.options.join()) out.push(`fields ${got.options}`);
+  want.words.forEach((w, i) => { if (w !== got.words[i]) out.push(`"${got.words[i]}", prototype "${w}"`); });
+  for (const [part, w] of Object.entries(want.parts)) for (const k of Object.keys(w ?? {})) {
+    const g = got.parts[part]?.[k];
+    // The columns share the table's width by what they hold, and the last one holds another word (exception 10): a cell's place and width are not compared.
+    if (/cell|sign|quota|name$/.test(part) && part !== 'the name' && (k === 'x' || (k === 'w' && !/quota/.test(part)))) continue;
+    // Its rows are more (§17.2 item 1); a card's own letters are its children's; a tag's ground is mixed from §17.3's colours.
+    if ((part === 'the table' && k === 'h') || (/ card$/.test(part) && k === 'size') || (/tag$/.test(part) && k === 'backgroundColor')) continue;
+    if (/^[xw]$/.test(k) && Math.abs(w[k] + wider - (g ?? 1e9)) <= 1) continue;
+    if (typeof w[k] === 'number' ? Math.abs(w[k] - (g ?? 1e9)) > 1 : w[k] !== g) out.push(`${part}: ${k} ${g}, prototype ${w[k]}`);
+  }
+  return out;
+};
+const clickText = (words, root = 'main') => evaluate(`(() => { const b = [...document.querySelectorAll('${root} button')].find((e) => (e.getAttribute('aria-label') ?? e.textContent) === ${JSON.stringify(words)}); b?.click(); return !!b; })()`);
+const typeInto = (label, value) => evaluate(`(() => { const i = document.querySelector('main input[aria-label=${JSON.stringify(label)}]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(value)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+const MADE_UP = 'sk-live-MADEUP1';
+for (const [mode, light] of [['dark', false], ['light', true]]) for (const width of [1024, 1280, 1440]) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height: H, deviceScaleFactor: 1, mobile: false }, s);
+  await scheme(mode);
+  const at = `Settings, first page (${mode}, ${width} px)`, name = (what) => `settings-${mode}-${width}-${what}`;
+  await go(proto);
+  if (light) await evaluate(`document.getElementById('toggle-theme').click()`);
+  await evaluate(`document.querySelector('[data-view="settings"]').click()`); await sleep(250);
+  const want = await evaluate(FIRST(`document.getElementById('stab-connectors')`));
+  await shot(name('prototype'));
+  await evaluate(`document.querySelector('#stab-connectors [data-ratify-open="search.providers"]').click()`); await sleep(100);
+  await evaluate(`document.getElementById('ratify-run-preview-btn').click()`); await sleep(900);
+  await shot(name('preview-prototype'));
+  const open = async (grants) => { await go(`${origin}/?window=paired&key=app-0a1b2c&grants=${grants}#settings`); };
+  const calm = async (what) => {
+    const cut = await evaluate(CUT), over = await evaluate(`[...document.querySelectorAll('.settings-first *')].filter((e) => e.getBoundingClientRect().right > document.querySelector('.settings-first').getBoundingClientRect().right + 1).map((e) => e.textContent.slice(0, 40))`);
+    fail(`${at}, ${what}: no text cut off, nothing outside the column`, cut.length + over.length === 0, [...cut, ...over].join(' | '));
+    await shot(name(what));
+  };
+  await open('read,control,ratify');
+  const got = await evaluate(FIRST(`document.querySelector('.settings-first')`));
+  const d = firstDifferences(want, got);
+  fail(`${at}: the table and the two cards are the prototype's (151 AC-A6-17)`, d.length === 0, d.join('; '));
+  fail(`${at}: every row is one line`, got.rowHeights.every((h) => h <= Math.max(...want.rowHeights) + 1), got.rowHeights.join());
+  await calm('app');
+  await clickText('Edit search.providers ◆'); await typeInto('Proposed value', '["parallel", "brave"]'); await clickText('Preview (Red)'); await sleep(900);
+  fail(`${at}: a preview is drawn at the top with its Apply`, await evaluate(`document.querySelector('.settings-open')?.textContent.includes('+ providers') && [...document.querySelectorAll('.settings-open button')].some((b) => b.textContent === 'Apply' && !b.disabled)`));
+  await calm('preview');
+  await clickText('Close'); await clickText('Edit search.brave.credential ◆'); await typeInto('Proposed value', MADE_UP);
+  await evaluate(`window.__sent = []`); await clickText('Preview (Red)'); await sleep(300);
+  fail(`${at}: a pasted key is in no request, not on the page, and its field is empty`, await evaluate(`!JSON.stringify(window.__sent).includes('MADEUP') && !window.__sent.some(([c]) => c === 'ratify_preview') && !document.documentElement.outerHTML.includes('MADEUP') && document.querySelector('input[aria-label="Proposed value"]').value === '' && document.querySelector('.settings-open').textContent.includes('Nothing was sent')`));
+  await calm('refused');
+  await clickText('Connect codex…'); await sleep(300);
+  fail(`${at}: a plan is drawn, and Run waits for the phrase`, await evaluate(`document.querySelector('.settings-open').textContent.includes('would add') && [...document.querySelectorAll('.settings-open button')].some((b) => b.textContent === 'Run' && b.disabled)`));
+  await calm('plan');
+  await clickText('Connect agy…'); await sleep(300);
+  fail(`${at}: a failed plan says why`, await evaluate(`document.querySelector('.settings-open').textContent.includes('agy was not found on this computer')`));
+  await calm('plan-failed');
+  await open('read');
+  fail(`${at}: without the permission every ◆ button is off, and the command is said once`, await evaluate(`[...document.querySelectorAll('main button')].filter((b) => b.textContent.includes('◆')).every((b) => b.disabled) && document.querySelector('main').textContent.split('delphi app grant').length === 2`));
+  await calm('no-permission');
+}
+await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }, s);
 
 // The app in the fixture's states (the draft amendment to spec 151 on PR #1116, §9.3): dark, the Decisions and Chat screens.
 for (const state of ['default', 'zero', 'offline', 'readonly', 'many', 'long']) {
@@ -443,20 +561,6 @@ await evaluate(`document.querySelector('header.titlebar .icon-btn').click()`);
 // Spec 138b-A8 AC-33: no text is cut off at a window 1,024 px wide. Every element that holds text in the title bar, the sidebar, a
 // page's head and the popovers is measured: its text must fit its box (scrollWidth) and the box the window. The connection's popover
 // and the switcher are opened for it.
-const CUT = `(() => {
-  const cut = [];
-  const sel = 'header.titlebar *, nav.menu *, .view-head *, .conn-popover *, .switcher .daemon-head *, .segmented *';
-  for (const el of document.querySelectorAll(sel)) {
-    if (el.closest('.sr-only')) continue;
-    if (!el.childNodes.length || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
-    const r = el.getBoundingClientRect();
-    if (r.width === 0 && r.height === 0) continue;
-    // Text overflowing a box that clips (hidden, an ellipsis) is cut; a box that lets it show (a button's hit area) is not.
-    const clips = getComputedStyle(el).overflowX !== 'visible';
-    if ((clips && el.scrollWidth > el.clientWidth + 1) || r.right > window.innerWidth + 0.5 || r.left < -0.5) cut.push(el.textContent.trim().slice(0, 40));
-  }
-  return cut;
-})()`;
 await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false }, s);
 await scheme('dark');
 for (const [p, screen] of PANELS) {

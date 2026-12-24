@@ -15,23 +15,6 @@ import type { Conn } from '../src/types.ts';
 import { all, click, dispatch, find, installDom, type Element } from './mount-dom.ts';
 
 const doc = installDom();
-// The small DOM has no <select>: give each select its `options` and `value`, and each option its `value`, as a browser does (test-only).
-const make = doc.createElement.bind(doc);
-doc.createElement = (tag: string) => {
-  const el = make(tag) as Element & Record<string, unknown>;
-  if (tag === 'option') {
-    Object.defineProperty(el, 'value', { get: () => el.getAttribute('value') ?? el.textContent, configurable: true });
-    // One option of a single select is selected: selecting one clears the others.
-    let on = false;
-    Object.defineProperty(el, 'selected', { get: () => on, set: (v: boolean) => { if (v) for (const o of el.parentNode?.childNodes ?? []) if (o !== el) (o as unknown as { selected: boolean }).selected = false; on = v; }, configurable: true });
-  }
-  if (tag === 'select') {
-    const opts = () => el.childNodes.filter((n) => (n as Element).tagName === 'option') as (Element & { selected?: boolean; value: string })[];
-    Object.defineProperty(el, 'options', { get: opts, configurable: true });
-    Object.defineProperty(el, 'value', { get: () => (opts().find((o) => o.selected) ?? opts()[0])?.value ?? '', set: (v: string) => { for (const o of opts()) o.selected = o.value === v; }, configurable: true });
-  }
-  return el;
-};
 // React reads `oninput` on the document to choose real input events over its old polyfill; the small DOM has none.
 (doc as unknown as Record<string, unknown>).oninput = null;
 const { createRoot } = await import('react-dom/client');

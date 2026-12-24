@@ -126,24 +126,28 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 
 | # | What differs | Since | State | Compared by, date, app version; or the operator's words |
 | :-- | :-- | :-- | :-- | :-- |
-| SE-1 | "Workspace & Theme" is "Workspace & Appearance" in the prototype, whose fifth tab "Terminal-Only & Charter" the app does not have; the subtitle differs (F10) | v2 12-16 | owed | |
-| SE-2 | Connectors & CLIs has parts that say "Not wired" (F10) | v1 | owed | |
+| SE-1 | The prototype's fifth tab, "Terminal-Only & Charter", is not in the app, nor are the subtitle's words on charter edits (F10). The third tab's name and the rest of the subtitle are the prototype's since S12e | v2 12-16 | owed | |
+| SE-2 | Connectors & CLIs has parts that say "Not wired" (F10): nothing reports the list of connectors, a current value or a status, so none is drawn | v1 | owed | |
 | SE-3 | A row shows a setting's name and not its value; the old value shows only in the preview (138b R2) | v2 12-13 | owed | |
 | SE-4 | Pace is under Routing & Quotas; the prototype has it under Workspace & Appearance (138b P8, whose §18.2 says so) | v2 12-16 | owed | |
-| SE-5 | Workspace & Theme has the list "What this app may do" (§14.7, §16.1), which the prototype does not draw. S13a | not drawn | built | |
+| SE-5 | Workspace & Appearance has the list "What this app may do" (§14.7, §16.1), which the prototype does not draw. S13a | not drawn | built | |
+| SE-6 | Connectors & CLIs, the table: it had a heading, boxed signs and a notes column, and its rows wrapped. It is the prototype's, in a 940 px column, but for exceptions 10 and 11 of §14.3 and the rows of §2.5 it leaves out. S12e | v1 | built | |
+| SE-7 | Connectors & CLIs, the card "MCP Connectors" was not drawn. S12e | v2 12-16 | built | |
+| SE-8 | Connectors & CLIs, the card "Web Search Providers" was not drawn. S12e | v2 12-16 | built | |
+| SE-9 | Connectors & CLIs, the card at the top of the column where a setting is previewed and applied was not drawn. It also lists what changes in words, above the diff (138b §19.9). S12e | v2 12-16 | built | |
 
 ## Every screen
 
 | # | What differs | Since | State | Compared by, date, app version; or the operator's words |
 | :-- | :-- | :-- | :-- | :-- |
 | AL-1 | Colours of the surfaces, lines and text: they were warm brown and cream; the prototype's are cool near-black and white (F13). Seven shades stay apart from it so that small text reads (§15.2). S12b | v2 12-20 | done | The operator, 2026-12-24, of the colours as built in pull request #1463 (after 0.7.5), from pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "colors look great" |
-| AL-2 | Fonts: the app used the system's; the prototype names Space Grotesk, Inter and JetBrains Mono (F13). They are now files of the app. Exact text (cards, changed files, commands to copy, addresses) is drawn without joined signs, so `->` stays two characters. S12c | v2 12-20 | built | |
+| AL-2 | Fonts: the app used the system's; the prototype names Space Grotesk, Inter and JetBrains Mono (F13). They are now files of the app. Exact text (cards, changed files, commands to copy, addresses) is drawn without joined signs, so `->` stays two characters. S12c | v2 12-20 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "the fonts look good to me" |
 | AL-3 | Agent badge colours, such as the orchestrator's purple for blue and the builder's amber for red (F13). The colours are still the app's own; S12b made five of them lighter in dark, so that the names read at 4.5 to 1 | v2 12-20 | owed | Of the five shades only, the operator, 2026-12-24: "change the five colors to the closest perceived match that meets needed contrast specs" |
 | AL-4 | Cards: outlined in the app; flat tinted blocks in the prototype (F13) | v2 12-20 | owed | |
 | AL-5 | The accent blue was sky; the prototype's is the brand's blue (F13). S12b | v2 12-20 | done | The operator, 2026-12-24, of the colours as built in pull request #1463 (after 0.7.5), from pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "colors look great" |
 | AL-6 | Councils, History, Agents & Skills, Work Output and the Library still show some ids in their first lines (138b V7) | v2 12-13 | owed | |
-| AL-7 | In light, the tint and the border of a red, amber or green tag, button or notice were mixed from the light theme's red, amber and green; the prototype draws them from the dark theme's, which are brighter. A blue tag's were the brand's blue, and the older sky in the prototype, in both modes. The words keep §15.2's readable shades. Found by S12b. S12c | v2 12-13 | built | |
-| AL-8 | A link inside a text was underlined in the text's colour; the prototype's is blue with a dashed line, and red where its page does not exist yet. The words keep §15.2's readable shades. Found by S12b. S12c | v2 12-13 | built | |
+| AL-7 | In light, the tint and the border of a red, amber or green tag, button or notice were mixed from the light theme's red, amber and green; the prototype draws them from the dark theme's, which are brighter. A blue tag's were the brand's blue, and the older sky in the prototype, in both modes. The words keep §15.2's readable shades. Found by S12b. S12c | v2 12-13 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "the fonts look good to me" |
+| AL-8 | A link inside a text was underlined in the text's colour; the prototype's is blue with a dashed line, and red where its page does not exist yet. The words keep §15.2's readable shades. Found by S12b. S12c | v2 12-13 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "the fonts look good to me" |
 
 ## The 13 owed comparisons
 

@@ -82,7 +82,7 @@ h1, h2, h3, p, dl, dd, ol, ul { margin: 0; padding: 0; }
 /* A blink and a pan are frames of the face set by the window (each chip on a timer of its own); only the ring is CSS. */
 @keyframes bdg-ring { 0%, 100% { box-shadow: 0 0 0 .22em rgba(250, 204, 21, 0); } 50% { box-shadow: 0 0 0 .22em rgba(250, 204, 21, .45); } }
 @media (prefers-reduced-motion: reduce) { .bdg { animation: none !important; } }
-/* Agents & Skills and Settings (specs/151 §2.4 item 2, §2.5; prototype `.team-grid`, `.skill-grid`, `.cap-table`, `.cap-check`). */
+/* Agents & Skills and Settings (specs/151 §2.4 item 2, §2.5; prototype `.team-grid`, `.skill-grid`, `.cap-table`). */
 .head-search { width: 215px; padding: 6px 10px 6px 30px; font-size: 12.5px; border-radius: 8px; }
 .team-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .card.team-card { gap: 8px; text-align: left; }
@@ -103,11 +103,6 @@ span.skill-pill { cursor: default; }
 .cap-table th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .05em; color: var(--dim); padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--hover); }
 .cap-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .cap-table tr:last-child td { border-bottom: none; }
-.cap-table .c { text-align: center; }
-.cap-check { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; font-size: 11px; font-weight: 700; }
-.cap-check.yes { background: color-mix(in srgb, var(--live-tint) 14%, transparent); color: var(--live-ink); border: 1px solid color-mix(in srgb, var(--live-tint) 40%, transparent); }
-.cap-check.part { background: color-mix(in srgb, var(--amber-tint) 12%, transparent); color: var(--amber-ink); border: 1px solid color-mix(in srgb, var(--amber-tint) 38%, transparent); }
-.cap-check.no { color: var(--dim); border: 1px solid var(--line); }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .setting-row:first-child { border-top: none; }
 /* Spec 138b P8 (AC-18, red-team t_0016 (b)): Settings' role tiers move no row between `…`, `—`, values and the notice. The status
@@ -124,6 +119,40 @@ span.skill-pill { cursor: default; }
 .ratify-lines { margin: 0; padding-left: 18px; font-size: 13px; }
 .copy-line { display: block; user-select: all; overflow-wrap: anywhere; }
 .settings-values .setting-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Settings' first page (spec 151 §17.2, S12e; prototype `#stab-connectors`, `#ratify-preview-card`, `.field-text`, `.kv`). */
+.settings-first { display: flex; flex-direction: column; line-height: normal; }
+/* A name in code takes the height of the words around it. */
+.settings-first code { line-height: 1; }
+.settings-first .cap-table td, .settings-first .cap-table th { white-space: nowrap; }
+.settings-first .card { border-color: transparent; gap: 0; margin-bottom: 14px; }
+.settings-first > .card:last-child { margin-bottom: 0; }
+.settings-first .btn.small { align-self: auto; padding: 4px 9px; color: var(--text); white-space: nowrap; }
+.settings-first .btn.small.danger { color: var(--red-ink); }
+.settings-first .btn.small.primary { color: var(--bg); }
+.settings-first .btn:disabled { opacity: .45; cursor: not-allowed; }
+.settings-first .red-banner, .settings-first .diff-box { margin-bottom: 10px; }
+.settings-open { scroll-margin-top: 18px; }
+.settings-open:focus { outline: none; }
+.settings-note-line { margin: 8px 0 18px; }
+.settings-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.settings-card-title { font: 600 13.5px var(--sans); }
+.settings-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.settings-first .card > .rel-time + .settings-line { margin-top: 10px; }
+.settings-top .settings-line { margin-bottom: 8px; }
+.settings-field { flex: 1; min-width: 180px; padding: 6px 10px; border: 1px solid var(--field-border); border-radius: 7px; background: var(--field-bg); box-shadow: var(--field-shadow); color: var(--text); font: 400 12.5px/1.3 var(--mono); }
+.settings-field:focus { border-color: var(--blue-ink); outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.settings-field:disabled { opacity: .6; }
+.settings-field.name { flex: none; width: 130px; min-width: 0; }
+.settings-field.pick { flex: none; width: 170px; min-width: 0; }
+.settings-kv { display: grid; grid-template-columns: 180px 1fr; align-items: center; gap: 10px 16px; font-size: 13px; }
+.settings-kv > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.settings-first .ratify-lines { margin: 6px 0 10px; }
+.settings-first .caps { margin-top: 10px; }
+.settings-plan { max-height: 320px; overflow: auto; margin-top: 10px; }
+.settings-confirm { display: flex; align-items: center; gap: 10px; }
+.settings-card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.settings-card-foot > .rel-time:first-child { margin-right: auto; }
+.settings-command { user-select: all; white-space: nowrap; color: var(--text); font-variant-ligatures: none; }
 /* Spec 138b P9 (AC-18, H3): the Research front page's "Research this" slot is one size whether it holds the button or the update
    notice, and the running rows and their status line hold one line each, so a run, none, `…`, `—` or a notice moves nothing. */
 .research-this { display: inline-flex; align-items: center; width: 260px; height: 36px; flex: 0 0 260px; }

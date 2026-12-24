@@ -59,11 +59,11 @@ test('specs/151 AC-9 (S5-fix): every role of the theme with each of its seats, h
   assert.ok(page.includes('class="breadcrumbs"') && page.indexOf('view-head') < page.indexOf('breadcrumbs'));
 });
 
-test('specs/151 AC-10 (S5-fix): Settings opens on Connectors & CLIs, the matrix is reference, and no config.toml is invented', () => {
+test('specs/151 AC-10 (S5-fix): Settings opens on Connectors & CLIs, the table is what Delphi supports, and no config.toml is invented', () => {
   const draw = (tab?: 'toml' | 'routing') => renderToStaticMarkup(createElement(Settings, { bridge: null, info: null, conn: { connected: false, detail: 'offline' }, prefs: DEFAULTS, update: () => {}, tab }));
   const html = draw();
   assert.match(html, /aria-selected="true"[^>]*>Connectors &amp; CLIs/);
-  assert.ok(html.includes('>reference</span>') && html.includes('cap-check yes') && html.includes('>Dry-run connect…<'));
+  assert.ok(html.includes('This is what Delphi supports, not what is set up on this computer.') && html.includes('>Connect…<'));
   const toml = draw('toml');
   assert.ok(!/Source of truth|assignment = |enable_dynamic_scaling = /.test(toml), 'no fixed config.toml text');
   assert.match(toml, /<button[^>]*disabled=""[^>]*>Run delphi doctor<\/button>/);

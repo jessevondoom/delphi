@@ -15,8 +15,8 @@ export function PageHead({ title, sub, right }: { title: ReactNode; sub?: ReactN
   );
 }
 
-/** A centred column: 820px wide by default, 920 or 980 for the wider front pages. */
-export function Narrow({ width = 820, children }: { width?: 820 | 920 | 980; children: ReactNode }) {
+/** A centred column: 820px wide by default, 920 to 980 for the wider front pages. */
+export function Narrow({ width = 820, children }: { width?: 820 | 920 | 940 | 980; children: ReactNode }) {
   return <div className="narrow-col" style={{ maxWidth: width }}>{children}</div>;
 }
 
