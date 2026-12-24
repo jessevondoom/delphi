@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Asking, type Asker } from './EncyParts.tsx';
 import { PairCode, pairCodeOf } from './PairCode.tsx';
 import { MARK_ROLES, fillOf } from './avatar.ts';
-import { openBridge, type Bridge } from './bridge.ts';
+import { inMission, openBridge, type Bridge } from './bridge.ts';
+import { heldEvents, missionGone, showsEvent } from './mission.ts';
 import { forgetBlocked, isSourceEvent, readBlocked } from './blocked.ts';
 import { OpenAsk } from './BlockedMark.tsx';
 import { showStart, type DaemonList } from './daemons.ts';
@@ -48,6 +49,8 @@ import { defaultCouncil, isDecided, tilde, waiting } from './view.ts';
 import type { ReactNode } from 'react';
 
 const MAX_EVENTS = 4000;
+/** The approvals of other missions kept for an open card. */
+const MAX_CARD_EVENTS = 200;
 const REFETCH_MS = 300;
 /** macOS: the title bar leaves room for the traffic lights (spec 138a-A1 §12.2 item 5). */
 const MAC = typeof navigator !== 'undefined' && isMac(navigator.userAgent ?? '');
@@ -71,7 +74,7 @@ export function useLight(theme: Prefs['theme']): boolean {
 
 export function App() {
   const [prefs, setPrefs] = useState<Prefs>(load);
-  const [bridge, setBridge] = useState<Bridge | null>(null);
+  const [raw, setBridge] = useState<Bridge | null>(null);
   const [info, setInfo] = useState<Info | null>(null);
   const [state, setState] = useState<OState | null>(null);
   // Spec 138a §14.2 item 4: the drawn state is the app cache's and no read of the daemon has replaced it yet ("Updating…").
@@ -123,6 +126,13 @@ export function App() {
   const connRef = useRef<HTMLButtonElement>(null);
   // The workspaces of the home (spec 136 §3.4), read while the list under the title row is open.
   const [wsList, setWsList] = useState<WorkspaceList | null>(null);
+  // Spec 138b §21.2 item 1: the mission the window shows, from its last live read of the state (`null`: none drawn yet), named in the
+  // next read. `bridge` is the bridge in the mission on the screen, so a screen's reads and acts name what the operator saw.
+  const drawn = useRef<string | null>(null);
+  const bridge = useMemo(() => raw && inMission(raw, state?.mission_id ?? ''), [raw, state?.mission_id]);
+  // The approvals of other missions, for the card that is open: cards are the workspace's, the mission's events are not.
+  const [cardEvents, setCardEvents] = useState<Envelope[]>([]);
+  const reread = useRef<() => void>(() => {});
   // The daemon the window chose: a batch of events tagged with any other is dropped (spec 136 §3.4 item 7).
   const chosen = useRef<string | null>(null);
   const [chooseError, setChooseError] = useState('');
@@ -164,7 +174,24 @@ export function App() {
       if (gone) return;
       setBridge(b);
       // The daemon folds the state; the window asks for it again, at most every 300 ms, when something happened (spec 111 §3.3).
-      const refetch = () => { void b.state().then((s) => { if (!gone) { const kept = fromCache(s); readLive.current ||= !kept; setStale(kept); setState(s); setReadAt(Date.now()); } }).catch(() => {}); };
+      // It names the mission the window shows; a reply for a mission or a workspace the window has since left is dropped.
+      const refetch = (): Promise<void> => {
+        const [asked, at] = [drawn.current, chosen.current];
+        return b.state(asked ?? undefined).then((s) => {
+          if (gone || chosen.current !== at) return;
+          if (!fromCache(s) && s.mission_id) {
+            if (drawn.current && drawn.current !== s.mission_id) return;
+            drawn.current = s.mission_id;
+            setEvents((old) => heldEvents([], old, drawn.current));
+          }
+          const kept = fromCache(s); readLive.current ||= !kept; setStale(kept); setState(s); setReadAt(Date.now());
+        }).catch((e: unknown) => {
+          // The mission is gone from the daemon (another home, a folder removed): draw what the daemon has open instead.
+          if (gone || !asked || drawn.current !== asked || chosen.current !== at || !missionGone(e)) return;
+          drawn.current = null;
+          return refetch();
+        });
+      };
       // Spec 138a §14.2 item 4 (slice K2): each screen draws from the app cache at once, unless a read of the daemon came first.
       void b.cached?.().then((v) => {
         const d = firstDrawOf(v);
@@ -186,24 +213,38 @@ export function App() {
       // The workspace's `/reduce-motion` (a window started from the Dock never sees the shell's environment): read on each attach, on
       // focus and resync, and when the daemon says it changed (spec 138a AC-9). Only the newest read's reply counts.
       let motionRead = 0;
-      const motionNow = () => { const n = ++motionRead; void b.session().then((s) => { if (!gone && n === motionRead) setWorkspaceStill(sessionStill(s)); }).catch(() => {}); };
+      const motionNow = () => { const n = ++motionRead; void b.session(drawn.current ?? undefined).then((s) => { if (!gone && n === motionRead) setWorkspaceStill(sessionStill(s)); }).catch(() => {}); };
       const needsNow = () => { void b.needs().then((n) => { if (!gone) setNeeds(n); }).catch(() => {}); };
       // A reconnect, a resync and focus rebuild the view from `observe.state` and `approval.list`, never from the old fold alone
       // (spec 138a §2.4 item 2).
       const all = () => {
         void b.info().then((i) => { if (!gone) setInfo(i); }).catch(() => {});
-        void b.snapshot().then((ev) => { if (!gone) setEvents(ev.slice(-MAX_EVENTS)); }).catch(() => {});
-        refetch();
+        // The state first: it says which mission the events are read for.
+        void refetch().then(() => {
+          const [asked, at] = [drawn.current, chosen.current];
+          return b.snapshot(asked ?? undefined).then((ev) => { if (!gone && drawn.current === asked && chosen.current === at) setEvents((old) => heldEvents(old, ev, asked).slice(-MAX_EVENTS)); });
+        }).catch(() => {});
         motionNow();
         cardsNow();
         // Spec 138b K3: the rejected hosts too, on an attach, a resync and focus (red-team read of #1073, P1).
         blockedRead();
       };
+      reread.current = all;
       // A card raised or answered reads `approval.list` again too, so a task is never left waiting on a card that is gone.
       let cardsToo = false;
-      const soon = () => { if (!timer.current) timer.current = setTimeout(() => { timer.current = null; refetch(); if (cardsToo) { cardsToo = false; cardsNow(); } }, REFETCH_MS); };
+      const soon = () => { if (!timer.current) timer.current = setTimeout(() => { timer.current = null; void refetch(); if (cardsToo) { cardsToo = false; cardsNow(); } }, REFETCH_MS); };
       off = b.subscribe({
-        event: (e, from) => { if (!accepts(chosen.current, from)) return; if (liveText.current.event(e)) gate.current.request(); if (e.type.startsWith('approval.') || e.type.startsWith('decision.')) cardsToo = true; if (isSourceEvent(e)) blockedRead(); if (e.type === 'setting.changed' && e.payload?.key === 'reduce_motion') motionNow(); setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
+        event: (e, from) => { if (!accepts(chosen.current, from)) return;
+          // Cards, rejected hosts and settings are the workspace's, whatever mission's log they are in; everything else drawn is the shown mission's.
+          const card = e.type.startsWith('approval.') || e.type.startsWith('decision.');
+          if (card) cardsToo = true;
+          if (isSourceEvent(e)) blockedRead();
+          if (e.type === 'setting.changed' && e.payload?.key === 'reduce_motion') motionNow();
+          if (!showsEvent(e, drawn.current)) { if (card) { setCardEvents((old) => [...old.slice(-MAX_CARD_EVENTS + 1), e]); soon(); } return; }
+          if (liveText.current.event(e)) gate.current.request();
+          setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e]));
+          soon();
+        },
         conn: (c) => { setConn(c); if (c.connected) all(); else { setCards([]); setSources([]); setFetches([]); forgetBlocked(); } },
         resync: all,
         // Spec 138b P7: a frame of another workspace than the one chosen is dropped, as its events are.
@@ -254,7 +295,9 @@ export function App() {
   const choose = (hash: string) => {
     if (!bridge) return;
     const kept = { state, events, info, chosen: chosen.current, sources, fetches };
+    const shown = drawn.current;
     chosen.current = hash;
+    drawn.current = null;
     setChooseError('');
     // A read queued for the last workspace does not run for the new one.
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
@@ -262,10 +305,10 @@ export function App() {
     forgetBlocked();
     // Spec 138b P7: nothing of the last workspace's live text is kept or drawn again.
     liveText.current.clear(); gate.current.stop(); setLiveShown(new Map());
-    setState(null); setEvents([]); setInfo(null); setStale(false); readLive.current = false;
+    setState(null); setEvents([]); setCardEvents([]); setInfo(null); setStale(false); readLive.current = false;
     bridge.attach(hash).then(
       () => { setSwitcher(false); setList((l) => (l ? { ...l, held: false, current: hash } : l)); },
-      (e: unknown) => { chosen.current = kept.chosen; setState(kept.state); setEvents(kept.events); setInfo(kept.info); setSources(kept.sources); setFetches(kept.fetches); setChooseError(refusalWords(e)); },
+      (e: unknown) => { chosen.current = kept.chosen; drawn.current = shown; setState(kept.state); setEvents(kept.events); setInfo(kept.info); setSources(kept.sources); setFetches(kept.fetches); setChooseError(refusalWords(e)); },
     );
   };
 
@@ -352,10 +395,12 @@ export function App() {
   ) : card?.startsWith('raised:') ? (
     <SourceCardView key={`${card}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={card} where={list?.current ?? ''} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setCard(null); refreshCards.current(); }} />
   ) : card ? (
-    <CardView key={card} bridge={bridge} info={info} conn={conn} state={state} events={events} light={light} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
+    <CardView key={card} bridge={bridge} info={info} conn={conn} state={state} events={cardEvents.length ? [...events, ...cardEvents] : events} light={light} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
   ) : null;
   const send = bridge?.kind === 'app' ? asker.send : undefined;
-  const onStopped = () => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); };
+  const onStopped = () => { void bridge?.state().then((s) => { if (drawn.current && s.mission_id && s.mission_id !== drawn.current) return; setState(s); setReadAt(Date.now()); }).catch(() => {}); };
+  // A mission was reopened here: the window shows it from now on, and reads everything of it again.
+  const onOpened = (mission: string) => { drawn.current = mission; reread.current(); };
 
   return (
     // `still` on the root (every source `stillMotion` reads: the bridge's word, the workspace's `/reduce-motion`, the system's) stops
@@ -473,7 +518,7 @@ export function App() {
                 <button type="button" className="crumb-btn" onClick={() => openScreen('history')}>‹ History</button>
               </div>
               {prefs.screen === 'missions' ? (
-                <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} state={state} where={list?.current ?? ''} events={events} onOpened={onStopped} onChat={() => openScreen('activity')} />
+                <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} state={state} where={list?.current ?? ''} events={events} onOpened={onOpened} onChat={() => openScreen('activity')} />
               ) : (
                 <Handoffs key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} initial={handoffOpen} />
               )}

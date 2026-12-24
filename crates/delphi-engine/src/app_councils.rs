@@ -58,9 +58,10 @@ pub fn councils_of(mission: &str, current: bool, events: &[delphi_core::event::E
 }
 
 impl EngineService {
-    /// `app.councils_list {}` (`read`): every Council across the workspace's missions that are not held, newest first.
-    pub(super) async fn councils_for_app(&self) -> RpcOutcome {
-        let current = self.app_existing_mission(&json!({})).await?;
+    /// `app.councils_list {mission_id?}` (`read`): every Council across the workspace's missions that are not held, newest first; `current`
+    /// marks those of the mission named (the app's when none is).
+    pub(super) async fn councils_for_app(&self, p: &Value) -> RpcOutcome {
+        let current = self.app_existing_mission(p).await?;
         let (ws, app) = (self.engine.ws.dir.clone(), current.id.clone());
         let rows = tokio::task::spawn_blocking(move || {
             let mut dirs: Vec<(String, Option<std::time::SystemTime>, std::path::PathBuf)> = delphi_core::sessions::dirs(&ws)

@@ -139,7 +139,7 @@ export function answerArg(card: Card, decision: Decision, typed: string, nonce?:
 /** What a nonce is bound to (spec 138b §2.5 H2 item 1): a drawn item's id and the daemon's content hash, or an opened form. */
 export type NonceItem =
   | {
-      id: string; hash: string; /** A `raised:` id drawn on the generic decision card (138b P2), read again there in `mission`. */ of?: 'decision'; mission?: string;
+      id: string; hash: string; /** A `raised:` id drawn on the generic decision card (138b P2), read again there in `mission`. */ of?: 'decision'; /** Also the mission a Council, a handoff or a provisional decision was drawn in (§21.2 item 1). */ mission?: string;
       /** A fetch card's ticks (138b K2), ascending: its nonce is bound to them, and an approve must send exactly these. */ selected?: number[];
     }
   /** A reply or a document to pin (138b P4a): the bridge builds the item's id from the mission and the task or the pointer. */

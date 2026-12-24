@@ -149,7 +149,7 @@ pub fn timeline(ws: &Path, zoom: &str, before: Option<i64>, limit: u64, current:
 }
 
 impl EngineService {
-    /// `app.history_timeline {zoom, before?, limit?}` (`read`): the workspace's milestones, newest first, with no body and no operator
+    /// `app.history_timeline {zoom, before?, limit?, mission_id?}` (`read`): the workspace's milestones, newest first, with no body and no operator
     /// text. The app scope's alone; it writes nothing.
     pub(super) async fn history_timeline_for_app(&self, p: &Value) -> RpcOutcome {
         let Some(zoom) = p["zoom"].as_str().filter(|z| default_limit(z).is_some()).map(String::from) else {
@@ -164,7 +164,7 @@ impl EngineService {
             Value::Null => default_limit(&zoom).unwrap_or(100),
             v => v.as_u64().filter(|n| (1..=LIMIT_MAX).contains(n)).ok_or_else(|| err(code::INVALID_PARAMS, "`limit` is a whole number from 1 to 500"))?,
         };
-        let current = self.app_existing_mission(&json!({})).await?.id.clone();
+        let current = self.app_existing_mission(p).await?.id.clone();
         let open: Vec<String> = self.missions.lock().unwrap().keys().cloned().collect();
         let ws = self.engine.ws.dir.clone();
         tokio::task::spawn_blocking(move || timeline(&ws, &zoom, before, limit, &current, &open)).await.map_err(|e| err(-32000, e.to_string()))

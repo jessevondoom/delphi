@@ -179,7 +179,7 @@ test('spec 138b §19.6 (V3): the sample bridge and the app bridge both read the 
   assert.ok(councilsOf(await b.councils()) !== null);
   assert.ok(estimateOf(await b.councilEstimate(null)) !== null);
   const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
-  assert.match(src('bridge-app.ts'), /councils: \(\) => invoke<unknown>\('work_read', \{ what: 'councils', arg: \{\} \}\)/);
+  assert.match(src('bridge-app.ts'), /councils: \(mission\) => invoke<unknown>\('work_read', \{ what: 'councils', arg: mission \? \{ mission \} : \{\} \}\)/);
   assert.match(src('App.tsx'), /onCouncil=\{\(\) => \{ setCouncilSheet\(true\); setCouncilView\('front'\); setCouncilOpened\(null\); update\(\{ screen: 'council' \}\); \}\}/);
   assert.match(src('screens/Work.tsx'), /\{onCouncil && <button type="button" className="btn small" onClick=\{onCouncil\}>New Council<\/button>\}/);
 });

@@ -39,9 +39,24 @@ fn hash(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
+/// The reads that answer for one mission: each is sent with the mission the window shows (spec 138b §21.2 item 1), as `mission_id`, the
+/// name these reads take it by. The bridge fills none in: without one the daemon answers for the mission it holds for the app, and says
+/// which.
+const OF_MISSION: [&str; 8] = ["handoffs", "handoff", "missions", "context", "settings", "research_running", "councils", "timeline"];
+
+/// The parameters of a read, with the window's `mission` when it names one. `None` for a read the bridge does not make, or a mission
+/// that is not of its form.
+pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
+    let (method, mut params) = read_named(what, arg)?;
+    if OF_MISSION.contains(&what) && !arg["mission"].is_null() {
+        params["mission_id"] = json!(mission_id(&arg["mission"])?);
+    }
+    Some((method, params))
+}
+
 /// The method and parameters of a read the window names by `what`: the handoffs waiting and the missions (`read`); one handoff's body
 /// by its id, and the session's context, the text only with `full` (`private`). `None` for any other word or an id not of its form.
-pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
+fn read_named(what: &str, arg: &Value) -> Option<(Method, Value)> {
     match what {
         "handoffs" => Some((Method::HandoffList, json!({}))),
         "missions" => Some((Method::MissionsList, json!({}))),
@@ -127,10 +142,9 @@ pub fn bound(arg: &Value) -> Option<Bound> {
     Some(Bound::Item { id, hash: s("payload_blake3"), sel: None })
 }
 
-/// The method and parameters of an act (spec 138b §2.2 P3), from the window's `{act, handoff_id | mission_id, payload_blake3}`:
+/// The method and parameters of an act (spec 138b §2.2 P3), from the window's `{act, handoff_id?, mission_id, payload_blake3}`:
 /// `resume` a handoff by its id and the daemon's hash (never a folder: the daemon uses the mission's own project); `new_session` with the
-/// hash of the session drawn (the mission id only names the nonce's item and is not sent: the daemon holds the app's mission);
-/// `open_mission` by its id and the hash of its row. `None` when a field is missing or not of its shape, or one is sent that the act does
+/// hash of the session drawn; both in the mission they were drawn in, sent as `mission` (§21.2 item 1); `open_mission` by its id and the hash of its row. `None` when a field is missing or not of its shape, or one is sent that the act does
 /// not take.
 pub fn act_params(arg: &Value) -> Option<(Method, Value)> {
     let o = arg.as_object()?;
@@ -142,11 +156,8 @@ pub fn act_params(arg: &Value) -> Option<(Method, Value)> {
     }
     let h = hash(&arg["payload_blake3"])?;
     let (takes, params): (&[&str], Value) = match method {
-        Method::HandoffResume => (&["act", "handoff_id", "payload_blake3"], json!({"handoff_id": handoff_id(&arg["handoff_id"])?, "payload_blake3": h})),
-        Method::SessionNew => {
-            mission_id(&arg["mission_id"])?;
-            (&["act", "mission_id", "payload_blake3"], json!({"payload_blake3": h}))
-        }
+        Method::HandoffResume => (&["act", "handoff_id", "mission_id", "payload_blake3"], json!({"handoff_id": handoff_id(&arg["handoff_id"])?, "payload_blake3": h, "mission": mission_id(&arg["mission_id"])?})),
+        Method::SessionNew => (&["act", "mission_id", "payload_blake3"], json!({"payload_blake3": h, "mission": mission_id(&arg["mission_id"])?})),
         _ => (&["act", "mission_id", "payload_blake3"], json!({"mission_id": mission_id(&arg["mission_id"])?, "payload_blake3": h})),
     };
     if o.keys().any(|k| !takes.contains(&k.as_str())) {
@@ -174,9 +185,9 @@ pub fn act(nonces: &crate::nonce::Nonces, mut arg: Value, now: std::time::Instan
 }
 
 /// Spec 138b §2.2 P6's acts: `Some(None)` when the act is P6's and a field is missing or not of its shape; `None` for any other act.
-/// - `recovery_resume {mission_id, payload_blake3, task_ids}`: the banner's hash and the task ids it drew, at least one (the mission id
-///   only names the nonce's item and is not sent: the daemon holds the app's mission);
-/// - `recovery_pause {mission_id}`: the mission the banner was drawn for; the daemon refuses it when the app's mission changed since.
+/// - `recovery_resume {mission_id, payload_blake3, task_ids}`: the banner's hash, the task ids it drew, at least one, and the mission it was
+///   drawn in, which also names the nonce's item (sent as `mission`, §21.2 item 1);
+/// - `recovery_pause {mission_id}`: the mission the banner was drawn for.
 ///
 /// Resume names every task the banner drew (the daemon refuses a subset), so the nonce's hash, which covers every row drawn, binds the
 /// exact selection.
@@ -184,12 +195,12 @@ pub fn act(nonces: &crate::nonce::Nonces, mut arg: Value, now: std::time::Instan
 fn p6_params(method: Method, arg: &Value) -> Option<Option<(&'static [&'static str], Value)>> {
     let p: Option<(&'static [&'static str], Value)> = match method {
         Method::RecoveryResume => (|| {
-            mission_id(&arg["mission_id"])?;
+            let mission = mission_id(&arg["mission_id"])?;
             let tasks = ids(&arg["task_ids"], task_id)?;
             if tasks.is_empty() {
                 return None;
             }
-            Some((&["act", "mission_id", "payload_blake3", "task_ids"][..], json!({"payload_blake3": hash(&arg["payload_blake3"])?, "task_ids": tasks})))
+            Some((&["act", "mission_id", "payload_blake3", "task_ids"][..], json!({"payload_blake3": hash(&arg["payload_blake3"])?, "task_ids": tasks, "mission": mission})))
         })(),
         Method::RecoveryPause => mission_id(&arg["mission_id"]).map(|m| (&["act", "mission_id"][..], json!({"mission_id": m}))),
         _ => return None,
@@ -207,22 +218,24 @@ mod tests {
     /// the drawn handoff, session or mission.
     #[test]
     fn spec_138b_ac_8_an_act_is_an_id_and_a_hash() {
-        let resume = json!({"act": "resume", "handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H});
-        assert_eq!(act_params(&resume), Some((Method::HandoffResume, json!({"handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H}))));
+        let resume = json!({"act": "resume", "handoff_id": "ho_host_abcdef0123456789", "mission_id": "m-tides", "payload_blake3": H});
+        assert_eq!(act_params(&resume), Some((Method::HandoffResume, json!({"handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H, "mission": "m-tides"}))));
         assert!(bound(&resume) == Some(Bound::Item { id: "handoff:ho_host_abcdef0123456789".into(), hash: H.into(), sel: None }));
         let new = json!({"act": "new_session", "mission_id": "m-tides", "payload_blake3": H});
-        assert_eq!(act_params(&new), Some((Method::SessionNew, json!({"payload_blake3": H}))));
+        assert_eq!(act_params(&new), Some((Method::SessionNew, json!({"payload_blake3": H, "mission": "m-tides"}))));
         assert!(bound(&new) == Some(Bound::Item { id: "session:m-tides".into(), hash: H.into(), sel: None }));
         let open = json!({"act": "open_mission", "mission_id": "m-earlier", "payload_blake3": H});
         assert_eq!(act_params(&open), Some((Method::MissionOpen, json!({"mission_id": "m-earlier", "payload_blake3": H}))));
         assert!(bound(&open) == Some(Bound::Item { id: "mission:m-earlier".into(), hash: H.into(), sel: None }));
         for bad in [
-            json!({"act": "resume", "payload_blake3": H}),
-            json!({"act": "resume", "handoff_id": "latest", "payload_blake3": H}),
-            json!({"act": "resume", "handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H, "cwd": "/tmp"}),
-            json!({"act": "resume", "handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H, "body": "Objective: x"}),
-            json!({"act": "resume", "handoff_id": "ho_host_ABCDEF0123456789", "payload_blake3": H}),
-            json!({"act": "resume", "handoff_id": "ho_host_abcdef0123456789", "payload_blake3": "00"}),
+            json!({"act": "resume", "mission_id": "m-tides", "payload_blake3": H}),
+            // §21.2 item 1: no act of a mission goes out without the one it was drawn in.
+            json!({"act": "resume", "handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H}),
+            json!({"act": "resume", "mission_id": "m-tides", "handoff_id": "latest", "payload_blake3": H}),
+            json!({"act": "resume", "mission_id": "m-tides", "handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H, "cwd": "/tmp"}),
+            json!({"act": "resume", "mission_id": "m-tides", "handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H, "body": "Objective: x"}),
+            json!({"act": "resume", "mission_id": "m-tides", "handoff_id": "ho_host_ABCDEF0123456789", "payload_blake3": H}),
+            json!({"act": "resume", "mission_id": "m-tides", "handoff_id": "ho_host_abcdef0123456789", "payload_blake3": "00"}),
             json!({"act": "open_mission", "mission_id": "host-abcdef0123456789", "payload_blake3": H}),
             json!({"act": "open_mission", "mission_id": "../x", "payload_blake3": H}),
             json!({"act": "open_mission", "mission_id": "m-1", "payload_blake3": H, "title": "x"}),
@@ -246,7 +259,7 @@ mod tests {
         assert_eq!(read_params("research_running", &json!({"topic": "x", "run_id": "r-c1-0"})), Some((Method::ResearchRunning, json!({}))));
         assert!(!Method::ResearchRunning.asks() && Method::ResearchRunning.paired_only() && Method::ResearchCancel.asks());
         // Spec 138b §19.6 (V3): the Councils and the estimate are paired-only reads; the estimate takes role ids and nothing else.
-        assert_eq!(read_params("councils", &json!({"mission": "m"})), Some((Method::CouncilsList, json!({}))));
+        assert_eq!(read_params("councils", &json!({"mission": "m"})), Some((Method::CouncilsList, json!({"mission_id": "m"}))));
         assert_eq!(read_params("council_estimate", &json!({})), Some((Method::CouncilEstimate, json!({}))));
         assert_eq!(read_params("council_estimate", &json!({"seats": ["architect", "red-team", "strategist"], "proposition": "x"})), Some((Method::CouncilEstimate, json!({"seats": ["architect", "red-team", "strategist"]}))));
         for bad in [json!(["architect"]), json!(["a", "a", "b"]), json!(["Architect", "b", "c"]), json!("architect"), json!(["a", "b", "c", "d", "e", "f"])] {
@@ -256,7 +269,7 @@ mod tests {
             assert!(!m.asks() && m.paired_only() && !Method::PRIVATE.contains(&m));
         }
         // Spec 138b §19.7 (V5): the timeline by its zoom word, a time and a page size, each of its form; anything else is not passed on.
-        assert_eq!(read_params("timeline", &json!({"zoom": "week", "mission": "m1", "text": "x"})), Some((Method::HistoryTimeline, json!({"zoom": "week"}))));
+        assert_eq!(read_params("timeline", &json!({"zoom": "week", "mission": "m1", "text": "x"})), Some((Method::HistoryTimeline, json!({"zoom": "week", "mission_id": "m1"}))));
         assert_eq!(read_params("timeline", &json!({"zoom": "day", "before": "2026-12-14T10:00:00.000Z", "limit": 50})), Some((Method::HistoryTimeline, json!({"zoom": "day", "before": "2026-12-14T10:00:00.000Z", "limit": 50}))));
         for bad in [json!({}), json!({"zoom": "year"}), json!({"zoom": "day", "before": "yesterday"}), json!({"zoom": "day", "before": 5}), json!({"zoom": "day", "limit": 0}), json!({"zoom": "day", "limit": 501}), json!({"zoom": "day", "limit": "9"})] {
             assert_eq!(read_params("timeline", &bad), None, "{bad}");
@@ -267,12 +280,30 @@ mod tests {
         }
     }
 
+    /// Spec 138b §21.2 item 1: each read of a mission carries the mission the window shows; one not of its form asks nothing; the bridge
+    /// names none itself.
+    #[test]
+    fn spec_138b_a10_a_read_names_the_mission_the_window_shows_and_the_bridge_adds_none() {
+        for (what, extra) in [("handoffs", json!({})), ("handoff", json!({"id": "ho_host_abcdef0123456789"})), ("missions", json!({})), ("context", json!({"full": true})), ("settings", json!({})), ("research_running", json!({})), ("councils", json!({})), ("timeline", json!({"zoom": "day"}))] {
+            let mut arg = extra.clone();
+            assert!(read_params(what, &arg).unwrap().1.get("mission_id").is_none(), "{what}: none is filled in");
+            arg["mission"] = json!("m-tides");
+            assert_eq!(read_params(what, &arg).unwrap().1["mission_id"], "m-tides", "{what}");
+            for bad in [json!("../m"), json!("host-abcdef01"), json!(7), json!("")] {
+                arg["mission"] = bad.clone();
+                assert!(read_params(what, &arg).is_none(), "{what} {bad}");
+            }
+        }
+        // A read of the whole workspace takes none.
+        assert_eq!(read_params("org", &json!({"mission": "m-tides"})).unwrap().1, json!({}));
+    }
+
     /// Spec 138b AC-10, AC-17 and AC-2 (the bridge's half of P6): Resume is the banner's hash and the task ids it drew, bound to the
     /// banner's nonce; "Leave paused" spends no nonce. No timer act, mission, path or label is ever passed on.
     #[test]
     fn spec_138b_p6_acts_are_ids_and_a_hash() {
         let resume = json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"]});
-        assert_eq!(act_params(&resume), Some((Method::RecoveryResume, json!({"payload_blake3": H, "task_ids": ["t_0001"]}))));
+        assert_eq!(act_params(&resume), Some((Method::RecoveryResume, json!({"payload_blake3": H, "task_ids": ["t_0001"], "mission": "m-tides"}))));
         assert!(bound(&resume) == Some(Bound::Item { id: "recovery:m-tides".into(), hash: H.into(), sel: None }));
         let pause = json!({"act": "recovery_pause", "mission_id": "m-tides"});
         assert_eq!(act_params(&pause), Some((Method::RecoveryPause, json!({"mission_id": "m-tides"}))));

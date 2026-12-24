@@ -148,9 +148,9 @@ impl EngineService {
         tokio::time::timeout(budget, job).await.ok()?.ok()?
     }
 
-    /// The mission an app turn names: an open mission of this workspace, never a new one (the daemon makes missions), never a host
+    /// The mission an app act names (`mission`, `specs/138b` §21.2 item 1), a turn's first of all: a mission of this workspace, never a new one (the daemon makes missions), never a host
     /// session's and never a held one.
-    async fn turn_mission(&self, id: &Value) -> Result<Arc<crate::mission::MissionState>, RpcError> {
+    pub(super) async fn named_mission(&self, id: &Value) -> Result<Arc<crate::mission::MissionState>, RpcError> {
         let Some(id) = id.as_str().filter(|i| super::valid_mission_id(i)) else {
             return Err(err(code::INVALID_PARAMS, "`mission` is a mission's id: lowercase letters, digits and `-`"));
         };
@@ -183,7 +183,7 @@ impl EngineService {
             Value::String(t) => Some(t.clone()),
             _ => return Err(err(code::INVALID_PARAMS, "`target` is a role's name")),
         };
-        let m = self.turn_mission(&p["mission"]).await?;
+        let m = self.named_mission(&p["mission"]).await?;
         // Who it goes to is settled before the lock: inference reads the log and may take its budget, and must hold no lock (AC-19).
         let (role, how) = match target {
             Some(t) => (t, "mention"),

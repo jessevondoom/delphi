@@ -380,6 +380,17 @@ pub fn list_of(bound: &Bound) -> Option<ListOf> {
     }
 }
 
+/// The mission an item's own id names: `session:<m>`, `recovery:<m>`, `reply:<m>:<task>`, `save:<m>:<task>`. `None` for any other item,
+/// a `mission:<m>` row included: that names the row, not the mission the window shows.
+pub fn mission_of(item: &Value) -> Option<&str> {
+    let (kind, rest) = item["id"].as_str()?.split_once(':')?;
+    match kind {
+        "session" | "recovery" => Some(rest),
+        "reply" | "save" => rest.split_once(':').map(|(m, _)| m),
+        _ => None,
+    }
+}
+
 /// The list for the item the window sent: [`list_of`], except that a `raised:` item drawn on the generic decision card (`"of":
 /// "decision"`) is read again with `app.decision_get`. Nothing else the window sends picks the read.
 pub fn list_for(item: &Value, bound: &Bound) -> Option<ListOf> {
@@ -1228,7 +1239,7 @@ mod tests {
         assert!(crate::work::act(&n, bad, t0 + GUARD, send).is_err(), "a malformed act");
         assert!(crate::work::act(&n, resume(Some(&malformed)), t0 + GUARD, send).is_err(), "its nonce was spent all the same");
         assert_eq!(sent.borrow().len(), 1, "one RPC only: {:?}", sent.borrow());
-        assert_eq!(sent.borrow()[0], (crate::client::Method::RecoveryResume, serde_json::json!({"payload_blake3": H, "task_ids": ["t_0001", "t_0002"]})));
+        assert_eq!(sent.borrow()[0], (crate::client::Method::RecoveryResume, serde_json::json!({"mission": "m-tides", "payload_blake3": H, "task_ids": ["t_0001", "t_0002"]})));
         let pause = serde_json::json!({"act": "recovery_pause", "mission_id": "m-tides", "nonce": "ab".repeat(16)});
         assert!(crate::work::act(&n, pause, t0, send).is_ok());
         assert_eq!(sent.borrow()[1], (crate::client::Method::RecoveryPause, serde_json::json!({"mission_id": "m-tides"})), "no nonce sent");

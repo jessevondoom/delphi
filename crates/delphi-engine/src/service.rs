@@ -4943,6 +4943,19 @@ impl EngineService {
         self.cancel_keys(wanted, Some(by)).await
     }
 
+    /// `app.task_cancel {task_id, mission}` (`specs/138b` §21.2 items 1 and 5): that task of that mission, and no task of the same id in
+    /// another.
+    pub(crate) async fn mission_task_cancel_by(&self, mission: &str, task: &str, by: &str) -> RpcOutcome {
+        if !valid_mission_id(mission) {
+            return Err(err(code::INVALID_PARAMS, "`mission` is a mission's id: lowercase letters, digits and `-`"));
+        }
+        let key: RunKey = (mission.to_string(), task.to_string());
+        if !self.running.lock().unwrap().contains_key(&key) {
+            return Err(err(code::NOT_FOUND, "no task of that id is running in that mission"));
+        }
+        self.cancel_keys(vec![key], Some(by)).await
+    }
+
     /// Cancel the running tasks `wanted`, each in its own mission, so its `task.cancelled` goes to that mission's log.
     async fn cancel_keys(&self, wanted: Vec<RunKey>, by: Option<&str>) -> RpcOutcome {
         let mut missions: Vec<String> = wanted.iter().map(|(m, _)| m.clone()).collect();
@@ -6832,11 +6845,11 @@ impl EngineService {
 
     /// `app.research_running {}` (`specs/138b` §18.2 P9 item 2, `read`): the app mission's running research, never its topic. The
     /// desktop app's alone; the list is [`app_research`]'s.
-    async fn app_research_running(&self, ctx: &CallContext) -> RpcOutcome {
+    async fn app_research_running(&self, p: &Value, ctx: &CallContext) -> RpcOutcome {
         if ctx.scope != Scope::App {
             return Err(err(code::FORBIDDEN, "`app.research_running` is the desktop app's"));
         }
-        self.research_running_for_app().await
+        self.research_running_for_app(p).await
     }
 
     /// `app.history_timeline {zoom, before?, limit?}` (`specs/138b` §19.7 item 2, `read`): the workspace's milestones with no body and no
@@ -6850,11 +6863,11 @@ impl EngineService {
 
     /// `app.settings_get {}` (`specs/138b` §18.2 P8, `read`): what `/settings` shows, proposals as a count only. The desktop app's alone;
     /// the read is [`app_settings`]'s.
-    async fn app_settings_get(&self, ctx: &CallContext) -> RpcOutcome {
+    async fn app_settings_get(&self, p: &Value, ctx: &CallContext) -> RpcOutcome {
         if ctx.scope != Scope::App {
             return Err(err(code::FORBIDDEN, "`app.settings_get` is the desktop app's"));
         }
-        self.settings_for_app().await
+        self.settings_for_app(p).await
     }
 
     /// `app.notes_get {mission_id?}` (`specs/138b` §2.2 P1 item 5, `private`): the mission notebook's entries. The desktop app's alone
@@ -6887,7 +6900,7 @@ impl EngineService {
         } else if method == "app.handoff_get" {
             self.handoff_get_for_app(p).await
         } else if method == "app.missions_list" {
-            self.missions_list_for_app().await
+            self.missions_list_for_app(&p).await
         } else {
             self.session_context_for_app(p).await
         }
@@ -7086,6 +7099,13 @@ impl EngineService {
     /// the role of the agent that asked). Unless `fresh` (the request said `new: true`), a topic Delphi has that overlaps the
     /// question strongly is continued instead of a new one being started; the run's question is then that topic's own.
     pub(crate) async fn launch_research(&self, topic: String, project: Option<std::path::PathBuf>, report_to: Option<(String, String)>, again: Option<(crate::research_record::Topic, Option<String>)>, fresh: bool, grant: Option<fetch_request::Grant>) -> RpcOutcome {
+        self.launch_research_in(None, topic, project, report_to, again, fresh, grant).await
+    }
+
+    /// [`Self::launch_research`] in `mission`, the one the app's request was drawn in (`specs/138b` §21.2 item 1), whose log marks the
+    /// run's end and whose running list shows it; `None` is the asking agent's mission, or the daemon's open one.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn launch_research_in(&self, mission: Option<Arc<MissionState>>, topic: String, project: Option<std::path::PathBuf>, report_to: Option<(String, String)>, again: Option<(crate::research_record::Topic, Option<String>)>, fresh: bool, grant: Option<fetch_request::Grant>) -> RpcOutcome {
         use crate::research_console as rc;
         use crate::research_record as rr;
         if self.console_run_going() {
@@ -7118,9 +7138,10 @@ impl EngineService {
         let question = self.engine.secrets.redact(&topic);
         let web = self.load_run_web().await.map_err(|m| err(-32000, m))?;
         let by = report_to.as_ref().map(|(_, by)| by.clone());
-        let mission = match &report_to {
-            Some((id, _)) => self.mission_at(Some(id), None).await.ok(),
-            None => self.mission(None).await.ok(),
+        let mission = match (mission, &report_to) {
+            (Some(m), _) => Some(m),
+            (None, Some((id, _))) => self.mission_at(Some(id), None).await.ok(),
+            (None, None) => self.mission(None).await.ok(),
         };
         // An id of the daemon's own: the time and a count, so two runs of one topic are two entries of its record.
         static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -8261,7 +8282,10 @@ impl Extension for ServiceExt {
                 }
             }
             // `specs/138b` §2.2 P3 item 4: an app session's state reads show the mission the app reopened.
-            let params = svc.app_scoped(&method, params, ctx.scope);
+            let params = match svc.app_scoped(&method, params, ctx.scope) {
+                Ok(p) => p,
+                Err(e) => return Some(Err(e)),
+            };
             let out = match method.as_str() {
                 "mission.open" => match need_console(&ctx) {
                     Err(e) => Err(e),
@@ -8344,14 +8368,14 @@ impl Extension for ServiceExt {
                 "app.handoff_get" => svc.app_work_read("app.handoff_get", params, ctx).await,
                 "app.missions_list" => svc.app_work_read("app.missions_list", params, ctx).await,
                 // `specs/138b` §18.2 P8: what `/settings` shows (`read`), proposals as a count; a read that writes nothing.
-                "app.settings_get" => svc.app_settings_get(&ctx).await,
-                "app.research_running" => svc.app_research_running(&ctx).await,
+                "app.settings_get" => svc.app_settings_get(&params, &ctx).await,
+                "app.research_running" => svc.app_research_running(&params, &ctx).await,
                 // `specs/138b` §19.6 (V3): every Council across missions, and the start sheet's estimate (`read`); reads that write nothing.
                 "app.councils_list" | "app.council_estimate" => {
                     if ctx.scope != Scope::App {
                         Err(err(code::FORBIDDEN, "the Council reads are the desktop app's"))
                     } else if method == "app.councils_list" {
-                        svc.councils_for_app().await
+                        svc.councils_for_app(&params).await
                     } else {
                         svc.council_estimate_for_app(&params).await
                     }

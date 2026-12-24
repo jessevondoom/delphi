@@ -36,6 +36,12 @@ fn word(v: &Value, most: usize) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty() && s.len() <= most && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !s.starts_with('-') && !s.ends_with('-') && !s.contains("--"))
 }
 
+/// The mission the window drew the act in (spec 138b §21.2 item 1), under the daemon's name for it. An act that concerns a mission is not
+/// sent without one: the bridge fills none in, so a click never lands in a mission other than the one on screen.
+fn drawn_in(arg: &Value) -> Option<&str> {
+    crate::work::mission_id(&arg["mission"])
+}
+
 /// A claim's id: letters, digits, `-`, `_` and `.`, never a path.
 fn id(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty() && s.len() <= 120 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) && !s.contains("..") && !s.starts_with('.'))
@@ -61,7 +67,8 @@ fn typed(v: &Value) -> Option<String> {
     (line.chars().count() <= TEXT_MAX).then_some(line)
 }
 
-/// The method and parameters for the request the window named, or `None` when it is not one of the four or a field is
+/// The method and parameters for the request the window named. A turn, a Council, a research question and the stop of one task or one
+/// run carry the mission they were drawn in ([`drawn_in`]). `None` when it is not one of the four or a field is
 /// missing or not of the shape that request takes. A field that is absent (`null`) is left out; one that is present and
 /// of another shape refuses the request, it is never dropped silently.
 pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
@@ -90,11 +97,11 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
             if arg.get("question").is_some() || arg.get("follows").is_some() {
                 return None;
             }
-            (Method::ResearchAsk, json!({ "topic": typed(&arg["topic"]).filter(|q| !q.is_empty())? }))
+            (Method::ResearchAsk, json!({ "topic": typed(&arg["topic"]).filter(|q| !q.is_empty())?, "mission": drawn_in(arg)? }))
         }
         "research.ask" => {
             let question = typed(&arg["question"]).filter(|q| !q.is_empty())?;
-            let mut p = json!({ "question": question });
+            let mut p = json!({ "question": question, "mission": drawn_in(arg)? });
             if let Some(f) = optional("follows", &|v| word(v, 60).map(String::from))? {
                 p["follows"] = json!(f);
             }
@@ -102,7 +109,7 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
         }
         "page.rebuild" => (Method::PageRebuild, json!({ "slug": word(&arg["slug"], 60)? })),
         // Spec 138b §18.2 P9 item 2: stop one running research by the daemon's id for it, and nothing else.
-        "research.cancel" => (Method::ResearchCancel, json!({ "run_id": run_id(&arg["run_id"])? })),
+        "research.cancel" => (Method::ResearchCancel, json!({ "run_id": run_id(&arg["run_id"])?, "mission": drawn_in(arg)? })),
         // The update takes no parameter at all: whatever the window hands over is dropped, and the daemon names the release.
         "update.apply" => (Method::UpdateApply, json!({})),
         "page.dispute" => (Method::PageDispute, json!({ "claim": id(&arg["claim"])?, "note": typed(&arg["note"]).filter(|n| !n.is_empty())? })),
@@ -120,21 +127,21 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
                 _ => (Method::ValidationPending, json!({ "confirmed": confirmed, "limit": JOB_VALIDATION_LIMIT })),
             }
         }
-        // Spec 138a §2.3 (the `control` grant): stop one task by its id, or every running task with `all: true`; or stop the daemon,
+        // Spec 138a §2.3 (the `control` grant): stop one task by its id and its mission, or every running task with `all: true`; or stop the daemon,
         // which takes no parameter. The buttons that send them are L1's and W1's.
         "task.cancel" => match (&arg["task_id"], &arg["all"]) {
             (Value::Null, Value::Bool(true)) => (Method::TaskCancel, json!({ "all": true })),
-            (t, Value::Null) => (Method::TaskCancel, json!({ "task_id": task_id(t)? })),
+            (t, Value::Null) => (Method::TaskCancel, json!({ "task_id": task_id(t)?, "mission": drawn_in(arg)? })),
             _ => return None,
         },
         "daemon.stop" => (Method::DaemonStop, json!({})),
         // Spec 138a §13.2 item 2, §13.5 (the composer, D4): a turn with the prompt exactly as the operator typed it (it is the
         // operator's own text, as a console prompt is: never cut, joined or re-spaced; too long or empty is refused). A role only when a
         // view names one (the teach request); the composer names none, and the daemon routes by the mention in the text, the
-        // orchestrator by default (§13.3). The mission, the order and the turn's id are the bridge's to add (`Bridge::turn`), never the
-        // window's. There is no seat to give back (§13.2 item 1): `seat.release` is not a request.
+        // orchestrator by default (§13.3). The mission is the one the window drew (spec 138b §21.2 item 1); the order and the turn's id are
+        // the bridge's to add (`Bridge::turn`), never the window's. There is no seat to give back (§13.2 item 1): `seat.release` is not a request.
         "task.submit" => {
-            let mut p = json!({ "prompt": prompt(&arg["prompt"])? });
+            let mut p = json!({ "prompt": prompt(&arg["prompt"])?, "mission": drawn_in(arg)? });
             if let Some(t) = optional("target", &|v| word(v, ROLE_MAX).map(String::from))? {
                 p["target"] = json!(t);
             }
@@ -143,7 +150,7 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
         // Spec 138b §2.2 P2 items 3-4 (the `control` grant, the seat): a Council on the proposition the operator typed (passed on as
         // typed, 1 to 4,000 characters) with one of the console's tiers; and following the last verdict, an option by its number only.
         "council.start" => {
-            let mut p = json!({ "proposition": proposition(&arg["proposition"])? });
+            let mut p = json!({ "proposition": proposition(&arg["proposition"])?, "mission": drawn_in(arg)? });
             if let Some(t) = optional("tier", &|v| v.as_str().filter(|t| TIERS.contains(t)).map(String::from))? {
                 p["tier"] = json!(t);
             }
@@ -156,7 +163,7 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
         "council.follow" => {
             let council = arg["council_id"].as_str().filter(|t| t.len() > 2 && t.len() <= 24 && t.starts_with("t_") && t[2..].bytes().all(|b| b.is_ascii_digit()))?;
             let hash = arg["verdict_blake3"].as_str().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))?;
-            let mut p = json!({ "council_id": council, "verdict_blake3": hash });
+            let mut p = json!({ "council_id": council, "verdict_blake3": hash, "mission": drawn_in(arg)? });
             match &arg["option"] {
                 Value::Null => {}
                 Value::Number(n) if n.as_u64().is_some_and(|k| (1..=5).contains(&k)) => p["option"] = arg["option"].clone(),
@@ -222,14 +229,14 @@ mod tests {
     #[test]
     fn the_window_can_name_the_four_requests_and_each_is_given_its_own_fields_only() {
         let full = json!({"topic_id": "tides-0123abcd", "section": "why-twice-a-day", "note": "in winter", "question": "why twice?", "follows": "tides-0123abcd", "slug": "tides", "claim": "c-0123abcd",
-            "query": "free text", "text": "a page's words", "markdown": "# x", "depth": "deep", "new": true, "cwd": "/", "project": "p", "status": "refuted", "force": true});
+            "query": "free text", "text": "a page's words", "markdown": "# x", "depth": "deep", "new": true, "cwd": "/", "project": "p", "mission": "m1", "status": "refuted", "force": true});
         let (m, p) = request("research.continue", &full).unwrap();
         assert_eq!((m, p), (Method::ResearchContinue, json!({"topic_id": "tides-0123abcd", "section": "why-twice-a-day", "note": "in winter"})));
         let (m, p) = request("research.ask", &full).unwrap();
-        assert_eq!((m, p), (Method::ResearchAsk, json!({"question": "why twice?", "follows": "tides-0123abcd"})));
+        assert_eq!((m, p), (Method::ResearchAsk, json!({"question": "why twice?", "follows": "tides-0123abcd", "mission": "m1"})));
         // Spec 138b §18.2 P9: "Research this" sends the typed question alone; a cancel the run's id alone.
-        assert_eq!(request("research.ask", &json!({"question": "why  do\ntides lag?", "query": "x"})), Some((Method::ResearchAsk, json!({"question": "why do tides lag?"}))));
-        assert_eq!(request("research.cancel", &json!({"run_id": "r-c19a2b-3", "topic": "x", "mission_id": "m1"})), Some((Method::ResearchCancel, json!({"run_id": "r-c19a2b-3"}))));
+        assert_eq!(request("research.ask", &json!({"question": "why  do\ntides lag?", "query": "x", "mission": "m1"})), Some((Method::ResearchAsk, json!({"question": "why do tides lag?", "mission": "m1"}))));
+        assert_eq!(request("research.cancel", &json!({"run_id": "r-c19a2b-3", "topic": "x", "mission": "m1"})), Some((Method::ResearchCancel, json!({"run_id": "r-c19a2b-3", "mission": "m1"}))));
         for bad in [json!({}), json!({"run_id": "r-cXY-1"}), json!({"run_id": "../r-c1-1"}), json!({"run_id": 7}), json!({"run_id": "r-c1-"})] {
             assert_eq!(request("research.cancel", &bad), None, "{bad}");
         }
@@ -240,15 +247,15 @@ mod tests {
         // The optional fields are left out when absent, and an empty note is no note.
         assert_eq!(request("research.continue", &json!({"topic_id": "tides-0123abcd"})).unwrap().1, json!({"topic_id": "tides-0123abcd"}));
         assert_eq!(request("research.continue", &json!({"topic_id": "tides-0123abcd", "note": "  "})).unwrap().1, json!({"topic_id": "tides-0123abcd"}));
-        assert_eq!(request("research.ask", &json!({"question": "why"})).unwrap().1, json!({"question": "why"}));
+        assert_eq!(request("research.ask", &json!({"question": "why", "mission": "m1"})).unwrap().1, json!({"question": "why", "mission": "m1"}));
         // Spec 138b P9: a new question is `{topic}` alone; a mix with `question` or `follows` is refused, never trimmed to one form.
-        assert_eq!(request("research.ask", &json!({"topic": " why  do\ntides lag? "})), Some((Method::ResearchAsk, json!({"topic": "why do tides lag?"}))));
+        assert_eq!(request("research.ask", &json!({"topic": " why  do\ntides lag? ", "mission": "m1"})), Some((Method::ResearchAsk, json!({"topic": "why do tides lag?", "mission": "m1"}))));
         assert!(request("research.ask", &json!({"topic": " "})).is_none());
         for mixed in [json!({"topic": "why", "follows": "tides-0123abcd"}), json!({"topic": "why", "question": "why"})] {
             assert!(request("research.ask", &mixed).is_none(), "{mixed}");
         }
         // Every request the window can name is one of the daemon's four, and the four are all it can name.
-        let full = json!({"run_id": "r-c1a2b-0", "topic_id": "tides-0123abcd", "slug": "tides", "claim": "c-1", "note": "n", "question": "q"});
+        let full = json!({"run_id": "r-c1a2b-0", "mission": "m1", "topic_id": "tides-0123abcd", "slug": "tides", "claim": "c-1", "note": "n", "question": "q"});
         let named: Vec<Method> = ["research.continue", "research.ask", "page.rebuild", "page.dispute", "research.cancel"].iter().map(|w| request(w, &full).unwrap().0).collect();
         assert_eq!(named, Method::REQUESTS);
         assert!(named.iter().all(|m| m.asks() && !m.paired_only()));
@@ -323,7 +330,7 @@ mod tests {
     /// else it hands over is passed on; a task id of another shape, or both an id and `all`, refuses the request.
     #[test]
     fn spec_138a_a_stop_names_a_task_id_or_all_and_the_daemon_stop_carries_nothing() {
-        assert_eq!(request("task.cancel", &json!({"task_id": "t_0004", "mission_id": "m9", "by": "console"})).unwrap(), (Method::TaskCancel, json!({"task_id": "t_0004"})));
+        assert_eq!(request("task.cancel", &json!({"task_id": "t_0004", "mission": "m9", "by": "console"})).unwrap(), (Method::TaskCancel, json!({"task_id": "t_0004", "mission": "m9"})));
         assert_eq!(request("task.cancel", &json!({"all": true, "note": "x"})).unwrap(), (Method::TaskCancel, json!({"all": true})));
         assert_eq!(request("daemon.stop", &json!({"now": true, "workspace": "w"})).unwrap(), (Method::DaemonStop, json!({})));
         for bad in [json!({}), json!({"all": false}), json!({"task_id": "t_0004", "all": true}), json!({"task_id": "../x"}), json!({"task_id": "t_"}), json!({"task_id": 4}), json!({"task_id": "t_1; rm"})] {
@@ -341,11 +348,11 @@ mod tests {
     #[test]
     fn spec_138a_ac_11_a_turn_carries_the_role_and_the_typed_prompt_unchanged() {
         let typed = "  Look at the tides.\n\n\tThen   write it up \u{202e} as is.  ";
-        let (m, p) = request("task.submit", &json!({"target": "scout", "prompt": typed, "driver": {"take": true}, "take": true, "by": "app:x", "mission_id": "m"})).unwrap();
-        assert_eq!((m, p), (Method::TaskSubmit, json!({"target": "scout", "prompt": typed})));
-        assert_eq!(request("task.submit", &json!({"target": "red-team", "prompt": "x".repeat(PROMPT_MAX)})).unwrap().1["prompt"].as_str().map(str::len), Some(PROMPT_MAX));
+        let (m, p) = request("task.submit", &json!({"target": "scout", "prompt": typed, "driver": {"take": true}, "take": true, "by": "app:x", "mission": "m"})).unwrap();
+        assert_eq!((m, p), (Method::TaskSubmit, json!({"target": "scout", "prompt": typed, "mission": "m"})));
+        assert_eq!(request("task.submit", &json!({"target": "red-team", "prompt": "x".repeat(PROMPT_MAX), "mission": "m"})).unwrap().1["prompt"].as_str().map(str::len), Some(PROMPT_MAX));
         // The composer's turn: the text alone, mention and all, with no target.
-        assert_eq!(request("task.submit", &json!({"prompt": "@Hermes look", "role": "scout"})).unwrap(), (Method::TaskSubmit, json!({"prompt": "@Hermes look"})));
+        assert_eq!(request("task.submit", &json!({"prompt": "@Hermes look", "role": "scout", "mission": "m"})).unwrap(), (Method::TaskSubmit, json!({"prompt": "@Hermes look", "mission": "m"})));
         for bad in [json!({"target": "scout"}), json!({"target": "scout", "prompt": " \n\t "}), json!({"target": "scout", "prompt": "é".repeat(PROMPT_MAX + 1)}), json!({"target": "Scout", "prompt": "x"}), json!({"target": "../scout", "prompt": "x"}), json!({"target": "a".repeat(65), "prompt": "x"}), json!({"target": 7, "prompt": "x"}), json!({"target": "scout", "prompt": 7})] {
             assert!(request("task.submit", &bad).is_none(), "{bad}");
         }
@@ -353,6 +360,34 @@ mod tests {
         assert_eq!(Method::TaskSubmit.name(), "app.task_submit");
         for not in ["app.task_submit", "app.seat_release", "seat.release", "driver", "take", "app.hello"] {
             assert!(request(not, &json!({"target": "scout", "prompt": "x"})).is_none(), "{not}");
+        }
+    }
+
+    /// Spec 138b §21.2 item 1: an act that concerns a mission goes out with the one the window drew and with no other; without one, or with
+    /// one not of its form, it is not sent (the bridge names none itself). An act that concerns none carries none.
+    #[test]
+    fn spec_138b_a10_an_act_names_the_mission_it_was_drawn_in_or_is_not_sent() {
+        let h = "ab".repeat(32);
+        for (what, arg) in [
+            ("task.submit", json!({"prompt": "look"})),
+            ("council.start", json!({"proposition": "Ship it?"})),
+            ("council.follow", json!({"council_id": "t_0001", "verdict_blake3": h})),
+            ("research.ask", json!({"topic": "why"})),
+            ("research.ask", json!({"question": "why", "follows": "tides-0123abcd"})),
+            ("research.cancel", json!({"run_id": "r-c1a2b-0"})),
+            ("task.cancel", json!({"task_id": "t_0004"})),
+        ] {
+            assert!(request(what, &arg).is_none(), "{what}: sent with no mission");
+            let mut arg = arg.clone();
+            for bad in [json!("../m"), json!("host-abcdef01"), json!(7), json!("")] {
+                arg["mission"] = bad.clone();
+                assert!(request(what, &arg).is_none(), "{what} {bad}");
+            }
+            arg["mission"] = json!("m-tides");
+            assert_eq!(request(what, &arg).unwrap().1["mission"], "m-tides", "{what}");
+        }
+        for (what, arg) in [("page.rebuild", json!({"slug": "tides", "mission": "m"})), ("task.cancel", json!({"all": true, "mission": "m"})), ("daemon.stop", json!({"mission": "m"}))] {
+            assert!(request(what, &arg).unwrap().1.get("mission").is_none(), "{what}");
         }
     }
 
@@ -370,25 +405,25 @@ mod tests {
     /// list refuses the whole start (§19.6, V3: the seats are 3-5 role ids, tested below).
     #[test]
     fn spec_138b_a_council_is_a_typed_proposition_and_a_tier_and_a_follow_an_option_number() {
-        let extra = json!({"author_family": "x", "lenses": true, "mission_id": "m"});
+        let extra = json!({"author_family": "x", "lenses": true, "mission": "m"});
         let with = |k: &str, v: Value| { let mut a = extra.clone(); a[k] = v; a };
-        assert_eq!(request("council.start", &with("proposition", json!("Ship it?\nWhy not?"))).unwrap(), (Method::CouncilStart, json!({"proposition": "Ship it?\nWhy not?"})));
+        assert_eq!(request("council.start", &with("proposition", json!("Ship it?\nWhy not?"))).unwrap(), (Method::CouncilStart, json!({"proposition": "Ship it?\nWhy not?", "mission": "m"})));
         let mut t = with("proposition", json!("q"));
         t["tier"] = json!("frontier");
-        assert_eq!(request("council.start", &t).unwrap().1, json!({"proposition": "q", "tier": "frontier"}));
+        assert_eq!(request("council.start", &t).unwrap().1, json!({"proposition": "q", "tier": "frontier", "mission": "m"}));
         for bad in [json!({"proposition": ""}), json!({"proposition": "  "}), json!({"proposition": "x".repeat(PROPOSITION_MAX + 1)}), json!({"proposition": "q", "tier": "huge"}), json!({"proposition": 1})] {
             assert!(request("council.start", &bad).is_none(), "{bad}");
         }
-        assert!(request("council.start", &json!({"proposition": "x".repeat(PROPOSITION_MAX)})).is_some());
+        assert!(request("council.start", &json!({"proposition": "x".repeat(PROPOSITION_MAX), "mission": "m"})).is_some());
         // Spec 138b §19.6 item 2 (V3): the sheet's seats pass as role ids; any other shape refuses the whole request.
-        assert_eq!(request("council.start", &json!({"proposition": "q", "seats": ["architect", "builder", "red-team"]})).unwrap().1, json!({"proposition": "q", "seats": ["architect", "builder", "red-team"]}));
+        assert_eq!(request("council.start", &json!({"proposition": "q", "seats": ["architect", "builder", "red-team"], "mission": "m"})).unwrap().1, json!({"proposition": "q", "seats": ["architect", "builder", "red-team"], "mission": "m"}));
         for bad in [json!(["architect", "builder"]), json!(["a", "a", "b"]), json!(["a", "b", "<c>"]), json!("architect"), json!([1, 2, 3])] {
             assert!(request("council.start", &json!({"proposition": "q", "seats": bad})).is_none(), "{bad}");
         }
         let h = "ab".repeat(32);
-        let at = |extra: Value| { let mut a = json!({"council_id": "t_0001", "verdict_blake3": h}); for (k, v) in extra.as_object().unwrap() { a[k] = v.clone(); } a };
-        assert_eq!(request("council.follow", &at(json!({}))).unwrap(), (Method::CouncilFollow, json!({"council_id": "t_0001", "verdict_blake3": h})));
-        assert_eq!(request("council.follow", &at(json!({"option": 2, "again": true, "label": "Ship"}))).unwrap().1, json!({"council_id": "t_0001", "verdict_blake3": h, "option": 2, "again": true}));
+        let at = |extra: Value| { let mut a = json!({"council_id": "t_0001", "verdict_blake3": h, "mission": "m"}); for (k, v) in extra.as_object().unwrap() { a[k] = v.clone(); } a };
+        assert_eq!(request("council.follow", &at(json!({}))).unwrap(), (Method::CouncilFollow, json!({"council_id": "t_0001", "verdict_blake3": h, "mission": "m"})));
+        assert_eq!(request("council.follow", &at(json!({"option": 2, "again": true, "label": "Ship"}))).unwrap().1, json!({"council_id": "t_0001", "verdict_blake3": h, "option": 2, "again": true, "mission": "m"}));
         for bad in [json!({"option": "Ship"}), json!({"option": 0}), json!({"option": 6}), json!({"option": 1.5}), json!({"again": "yes"})] {
             assert!(request("council.follow", &at(bad.clone())).is_none(), "{bad}");
         }
