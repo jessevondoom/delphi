@@ -438,19 +438,19 @@
       "level": 2,
       "line": 895,
       "number": "16",
-      "title": "Erratum 151-A6-E2 (draft, 2026-12-24): where the permissions show, and the system's window buttons"
+      "title": "Erratum 151-A6-E2 (approved 2026-12-24): where the permissions show, and the system's window buttons"
     },
     {
       "level": 3,
       "line": 901,
       "number": "16.1",
-      "title": "The permissions leave the popover (proposal, OD-14)"
+      "title": "The permissions leave the popover (OD-14)"
     },
     {
       "level": 3,
       "line": 917,
       "number": "16.2",
-      "title": "The system's window buttons on macOS (proposal, OD-15)"
+      "title": "The system's window buttons on macOS (OD-15)"
     },
     {
       "level": 3,
@@ -468,7 +468,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "336e0c990c48ca5e90dff8ccba3dc81e0967e6d360a4da6dc10e8ba49b2bca1c"
+    "sha256": "dc819da164cb51858d5e99978d09b1ccce8be80634e71d129884fdc09d5c059c"
   },
   "source_status_at_hash": {
     "line": {
@@ -481,7 +481,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "336e0c990c48ca5e90dff8ccba3dc81e0967e6d360a4da6dc10e8ba49b2bca1c",
+    "sha256": "dc819da164cb51858d5e99978d09b1ccce8be80634e71d129884fdc09d5c059c",
     "word": "approved"
   },
   "spec": {
@@ -496,10 +496,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1714,
+      "end": 1865,
       "end_line": 19,
       "line": 19,
-      "start": 1428
+      "start": 1579
     },
     "text": "Define the target information architecture, window chrome, and 10-panel operator experience for the Tauri + React desktop application (`app/`), advancing the transition begun in `specs/146` where `delphi` opens the desktop app and the legacy `ui/` console is retired once parity closes."
   }
