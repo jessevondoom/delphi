@@ -267,6 +267,8 @@ const PAIRED_WINDOW = `(() => {
     state: () => ({ mission_id: 'm-shown', tasks: {}, agents: {}, nodes: {}, approvals: {}, councils: [], changes: [], lines: [] }),
     snapshot: () => ({ events: [] }), session: () => ({}), needs: () => ({ cards: 0, not_checked: 0 }), owed: () => ({ rows: [] }),
     approvals: () => Array.from({ length: Number(q.get('waits') ?? 0) }, (_, i) => ({ approval_id: 'ap_' + i, task_id: 't_' + i, tier: 'red', role: 'builder', summary: 'a card' })),
+    projects: () => ({ lines: [{ key: 'h1/p1', hash: 'h1', project: 'p1', kind: 'project', name: 'delphi', under: null, waiting: 0, status: null, reason: null, running: true }], more: 0, last: { key: 'h1/p1', name: 'delphi' }, held: true, current: null }),
+    open_project: () => ({ hash: 'h1', project: 'p1', mission: 'm-shown', cards_only: false, unpaired: false }), show_project: () => true,
     daemons: () => ({ held: false, current: 'h1', app_version: '0.7.0', daemons: [{ hash: 'h1', state: 'running', answers: true, workspace_name: 'delphi', workspace: '~/delphi', home: '~/.delphi', version: '0.7.0', pid: 1, started: '', summary: null }] }),
     'plugin:event|listen': () => 1, 'plugin:event|unlisten': () => null,
   };
@@ -284,7 +286,7 @@ const PARTS = [
 const HIDDEN_PARTS = [['the count beside the sidebar button', '#collapsed-decisions-badge', '.toggle-badge'], ...PARTS.slice(0, 3)];
 const POPOVER_PARTS = [
   ["the popover's title", '#conn-popover strong', '.conn-popover strong'], ['Refresh', '#conn-refresh-btn', '.conn-popover button'],
-  ...[1, 2, 3, 4].flatMap((n) => [['label', 1], ['value', 2]].map(([what, c]) => [`row ${n}'s ${what}`, `#conn-popover .conn-kv:nth-of-type(${n + 1}) > span:nth-child(${c})`, `.conn-popover .conn-kv:nth-of-type(${n + 1}) > span:nth-child(${c})`])),
+  ...[1, 2, 3].flatMap((n) => [['label', 1], ['value', 2]].map(([what, c]) => [`row ${n}'s ${what}`, `#conn-popover .conn-kv:nth-of-type(${n + 1}) > span:nth-child(${c})`, `.conn-popover .conn-kv:nth-of-type(${n + 1}) > span:nth-child(${c})`])),
 ];
 /** Where each part is drawn, from the bar's top left corner, with its shape, its type and the names of the theme's colours it has. Both pages have the same font files (`GIVE_FONTS`). */
 const MEASURE = (which, parts) => `(() => {
@@ -338,7 +340,9 @@ for (const [mode, light] of [['dark', false], ['light', true]]) {
   got.hidden = await evaluate(MEASURE(2, HIDDEN_PARTS));
   // The app remembers its sidebar: shown again for the checks that follow.
   await evaluate(`document.querySelector('header .icon-btn').click()`); await sleep(100);
-  // The app's popover is longer: it has the row of the window's grants (spec 120 §6 item 2), which the prototype has not.
+  // Its rows are the status, Delphi's version and the project (spec 151 §14.3 exception 6), and Details: each row's place and type are the
+  // prototype's, its words and so the words' widths are not, and the box is as high as what it holds.
+  for (const m of [want.popover, got.popover]) for (const [k, v] of Object.entries(m)) if (v && /^row|title$/.test(k)) { v.text = ''; v.w = 0; if (/value/.test(k)) v.x = 0; }
   if (got.box['the popover'] && want.box['the popover']) want.box['the popover'].h = got.box['the popover'].h;
   for (const [key, when] of [['shown', 'the sidebar shown'], ['hidden', 'the sidebar hidden'], ['popover', 'the connection popover open'], ['box', "the popover's place, width and shape"]]) {
     const d = barDifferences(want[key], got[key]);
@@ -445,13 +449,15 @@ await evaluate(`document.querySelector('header.titlebar .icon-btn').click()`);
 // and the switcher are opened for it.
 const CUT = `(() => {
   const cut = [];
-  const sel = 'header.titlebar *, nav.menu *, .view-head *, .conn-popover *, .switcher .daemon-head *, .segmented *';
+  const sel = 'header.titlebar *, nav.menu *, .view-head *, .conn-popover *, .switcher .ws-opt *, .open-strip *, .segmented *';
   for (const el of document.querySelectorAll(sel)) {
     if (el.closest('.sr-only')) continue;
     if (!el.childNodes.length || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) continue;
     // Text overflowing a box that clips (hidden, an ellipsis) is cut; a box that lets it show (a button's hit area) is not.
+    // A project's name in the switcher is the one text that is shortened (spec 151 §17.1 item 2).
+    if (el.matches('.switcher .ws-name')) continue;
     const clips = getComputedStyle(el).overflowX !== 'visible';
     if ((clips && el.scrollWidth > el.clientWidth + 1) || r.right > window.innerWidth + 0.5 || r.left < -0.5) cut.push(el.textContent.trim().slice(0, 40));
   }
@@ -527,6 +533,8 @@ const CARDS_WINDOW = `(() => {
       mission_id: 'm-tides', elsewhere: [{ ...owed('decision', 'raised:rd_3', 'decision: question'), mission_id: 'm-lamps', project }] }),
     decision: (a) => ({ mission_id: a.mission, decision: { id: a.id, kind: 'question', tier: 'amber', title: 'Which harbour first, in ' + a.mission + '?', requester: 'scout', raised_at: '2026-12-24T10:00:00Z', summary: 'The tables disagree on the harbour.', changes: Array.from({ length: 6 }, (_, i) => lines(3, 'change ' + (i + 1) + ' line')), choices: [{ id: 'north', label: 'The north harbour', reversible: true }, { id: 'south', label: 'The south harbour', reversible: true }], payload_blake3: hash }, answer: { act: a.id.startsWith('digest:') ? 'answer' : 'resolve', grant: 'answer', choices: ['north', 'south'] } }),
     work_read: (a) => work[a.what],
+    projects: () => ({ lines: [{ key: 'h1/p1', hash: 'h1', project: 'p1', kind: 'project', name: 'sample', under: null, waiting: 0, status: null, reason: null, running: true }], more: 0, last: { key: 'h1/p1', name: 'sample' }, held: true, current: null }),
+    open_project: () => ({ hash: 'h1', project: 'p1', mission: 'm-tides', cards_only: false, unpaired: false }), show_project: () => true,
     daemons: () => ({ held: false, current: 'h1', app_version: '0.7.0', daemons: [{ hash: 'h1', state: 'running', answers: true, workspace_name: 'sample', workspace: '~/sample', home: '~/.delphi', version: '0.7.0', pid: 1, started: '', summary: null }] }),
     'plugin:event|listen': () => 1, 'plugin:event|unlisten': () => null,
   };
@@ -620,6 +628,114 @@ for (const [w, h] of [[1024, 700], [1280, 800], [1440, 900]]) {
     fail(`Library page ${size}: a long word in a tag stays inside its box`, long.length === 0, long.join(' | '));
   }
 }
+await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }, s);
+
+// The switcher (spec 151 §14.6 and §17.1; AC-A6-4, AC-A6-7, AC-A6-16): the menu's size and lines beside the prototype's, over each sample
+// list, at each window size, light and dark; then each way of closing it, with the real pointer and keys; then the strip that says what opens.
+const SIZES = [[1024, 700], [1280, 800], [1440, 900]];
+const MENU = `(() => {
+  const m = document.querySelector('.switcher'); if (!m) return null;
+  const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; };
+  const c = getComputedStyle(m), menu = box(m), wrong = [];
+  const lines = [...m.querySelectorAll('.ws-opt')].map((l) => {
+    const r = box(l), s = getComputedStyle(l), name = l.querySelector('.ws-name');
+    for (const e of l.querySelectorAll('.ws-under, .ws-status, .badge, .kbd-hint')) { const b = box(e); if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible' || b.right > r.right - 9 || b.x < r.x) wrong.push(name.textContent + ': "' + e.textContent + '" is not whole'); }
+    return { name: name.textContent, short: name.scrollWidth > name.clientWidth + 1, h: r.h, w: r.w, current: l.getAttribute('aria-current') === 'true', seen: r.y >= menu.y - 1 && r.bottom <= menu.bottom + 1, type: [s.fontSize, s.paddingTop, s.paddingLeft, s.borderTopLeftRadius].join(' ') };
+  });
+  return { w: menu.w, h: menu.h, right: menu.right, x: menu.x, scrolls: m.scrollHeight > m.clientHeight + 1, sideways: m.scrollWidth > m.clientWidth + 1, box: [c.paddingTop, c.borderTopLeftRadius].join(' '), lines, wrong, controls: m.querySelectorAll('button, a, input, summary').length, last: m.querySelector('.ws-last')?.textContent ?? '', focus: document.activeElement?.querySelector?.('.ws-name')?.textContent ?? '' };
+})()`;
+const press = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, s); await sleep(60); };
+const key = async (k, code, vk, modifiers = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, modifiers }, s); await sleep(60); };
+const middle = (sel) => evaluate(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+const openMenu = async () => { await press(...await middle('header .where-btn')); await sleep(120); };
+await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)' }, s);
+await go(proto);
+await evaluate(`document.getElementById('ws-btn').click()`);
+const protoMenu = await evaluate(`(() => { const m = [...document.querySelectorAll('.ws-menu')].find((e) => e.getBoundingClientRect().width > 0), l = m.querySelector('.ws-opt'), c = getComputedStyle(m), s = getComputedStyle(l); return { box: [c.paddingTop, c.borderTopLeftRadius].join(' '), type: [s.fontSize, s.paddingTop, s.paddingLeft, s.borderTopLeftRadius].join(' '), h: l.getBoundingClientRect().height, w: m.getBoundingClientRect().width }; })()`);
+await shot('switcher-prototype-dark');
+await evaluate(`document.getElementById('toggle-theme').click(); if (![...document.querySelectorAll('.ws-menu')].some((e) => e.getBoundingClientRect().width > 0)) document.getElementById('ws-btn').click()`);
+await shot('switcher-prototype-light');
+for (const [w, h] of SIZES) {
+  await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }, s);
+  for (const mode of ['dark', 'light']) {
+    await scheme(mode);
+    for (const which of ['1', '3', '40', 'odd', '300']) {
+      await go(`${origin}/?projects=${which}#activity`);
+      await openMenu();
+      const m = await evaluate(MENU), at = `switcher, ${which === 'odd' ? 'the odd list' : `${which} project${which === '1' ? '' : 's'}`}, ${w}x${h}, ${mode}`;
+      await shot(`switcher-${which}-${w}-${mode}`);
+      if (!m) { fail(`${at}: the menu opens`, false); continue; }
+      const bad = [];
+      if (m.w < 249.5 || m.w > 360.5) bad.push(`${m.w} px wide`);
+      if (m.sideways) bad.push('it scrolls sideways');
+      if (m.x < 0 || m.right > w) bad.push('it is outside the window');
+      if (m.h > h * 0.7 + 1) bad.push(`${m.h} px high`);
+      if (m.scrolls !== (Number(which) >= 40)) bad.push(m.scrolls ? 'it scrolls' : 'it does not scroll');
+      if (m.lines.some((l) => Math.abs(l.h - m.lines[0].h) > 0.6 || l.h > 34)) bad.push(`lines ${[...new Set(m.lines.map((l) => l.h))].join(', ')} px high`);
+      if (m.lines.some((l) => l.type !== protoMenu.type) || m.box !== protoMenu.box) bad.push(`${m.box} | ${m.lines[0].type}, prototype ${protoMenu.box} | ${protoMenu.type}`);
+      if (m.lines.some((l) => l.short && m.w < 359.5)) bad.push('a name is shortened with room left');
+      if (m.controls !== m.lines.length) bad.push(`${m.controls} controls for ${m.lines.length} lines`);
+      const now = m.lines.filter((l) => l.current);
+      if (now.length !== 1 || !now[0].seen || m.focus !== now[0].name) bad.push(`the current project: ${JSON.stringify(now)}, focus ${m.focus}`);
+      if (m.last !== (which === '300' ? '100 more not shown' : '')) bad.push(`the last line says "${m.last}"`);
+      bad.push(...m.wrong);
+      fail(`${at}: 250 to 360 px, one line each, all but the name whole, only lines, the current one in view (151 AC-A6-16)`, bad.length === 0, bad.join('; '));
+    }
+  }
+}
+await scheme('dark');
+await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 700, deviceScaleFactor: 1, mobile: false }, s);
+// The current project far down the list: it opens in view.
+await go(`${origin}/?projects=40#activity`);
+await openMenu();
+await evaluate(`document.querySelectorAll('.switcher .ws-opt')[30].click()`); await sleep(300); await openMenu();
+{ const now = (await evaluate(MENU))?.lines.find((l) => l.current); fail('switcher: opened again it shows the current project, the 31st of 40 (151 §17.1 item 3)', now?.seen === true && now.name === 'project-031', JSON.stringify(now)); }
+await key('Escape', 'Escape', 27);
+// Each way of closing it, and where the focus is after.
+const open = () => evaluate(`!!document.querySelector('.switcher')`);
+const onButton = () => evaluate(`document.activeElement === document.querySelector('header .where-btn')`);
+await go(`${origin}/?projects=odd&slow=900#activity`);
+for (const [how, act, focus] of [
+  ['Escape', () => key('Escape', 'Escape', 27), true], ['a press outside', () => press(400, 500), false], ['the title button', async () => press(...await middle('header .where-btn')), false],
+]) { await openMenu(); const was = await open(); await act(); fail(`switcher: ${how} closes it (151 §17.1 item 4)`, was && !(await open()) && (!focus || await onButton())); }
+await openMenu(); await key('ArrowDown', 'ArrowDown', 40); await key('ArrowDown', 'ArrowDown', 40);
+fail('switcher: the arrows move between its lines (151 AC-A6-7)', (await evaluate(MENU))?.focus === 'held-project');
+await key('Escape', 'Escape', 27);
+/** The strip: its words, where it is, and whether anything is drawn over it, sampled along its middle. */
+const STRIP = `(() => { const e = document.querySelector('.open-strip'); if (!e) return null; const r = e.getBoundingClientRect(), bar = document.querySelector('header').getBoundingClientRect(); const pts = [0.02, 0.25, 0.5, 0.75, 0.98].map((f) => document.elementFromPoint(r.x + r.width * f, r.y + r.height / 2)); return { text: e.textContent, under: Math.abs(r.y - bar.bottom) < 1.5, clear: pts.every((p) => e.contains(p)), inPage: !!e.closest('main') }; })()`;
+for (const [how, act, name] of [
+  ['a pick', async () => { await openMenu(); await evaluate(`[...document.querySelectorAll('.switcher .ws-opt')].find((b) => b.querySelector('.ws-name').textContent === 'site').click()`); }, 'site (clients)'],
+  ['its shortcut', () => key('5', 'Digit5', 53, 4), 'notes'],
+]) {
+  await act(); await sleep(120);
+  const strip = await evaluate(STRIP);
+  fail(`switcher: ${how} closes it at once, and the strip under the bar names the project (151 AC-A6-16)`, !(await open()) && strip?.text === `Opening ${name}…` && strip.under && strip.clear && await evaluate(`document.querySelector('.where-name').textContent`) === name, JSON.stringify(strip));
+  if (how === 'a pick') {
+    fail('while a project opens nothing of the last one is drawn: its page, its counts, its dots (151 §14.6 item 2)', await evaluate(`document.querySelector('.where-btn .live-dot').className === 'live-dot wait' && [...document.querySelectorAll('.body main, .menu .menu-badge, .menu .nav-live')].every((e) => getComputedStyle(e).visibility === 'hidden')`));
+    await shot('switcher-opening');
+    await openMenu(); fail('switcher: the open menu does not cover the strip', (await evaluate(STRIP))?.clear === true); await shot('switcher-opening-menu');
+    await key('Escape', 'Escape', 27); await press(...await middle('header .conn-btn')); fail('switcher: the open connection popover does not cover the strip', (await evaluate(STRIP))?.clear === true); await key('Escape', 'Escape', 27);
+  }
+  await sleep(1200);
+}
+// One that cannot be opened: why, in the strip, with the focus on Try again; and the start screen, with the strip in the page.
+for (const [w, h] of SIZES) for (const mode of ['dark', 'light']) {
+  await scheme(mode); await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }, s);
+  await go(`${origin}/?projects=odd#activity`);
+  await openMenu(); await evaluate(`[...document.querySelectorAll('.switcher .ws-opt')].find((b) => b.querySelector('.ws-name').textContent === 'moved-away').click()`); await sleep(200);
+  await shot(`strip-failed-${w}-${mode}`);
+  const strip = await evaluate(STRIP);
+  fail(`strip, ${w}x${h}, ${mode}: why it could not open, the focus on Try again, the window back at its project (151 §14.6 item 2)`, /^moved-away couldn't be opened\. Its folder was not found/.test(strip?.text ?? '') && strip.clear && await evaluate(`document.activeElement.textContent === 'Try again' && document.querySelector('.where-name').textContent === 'atlas' && !document.querySelector('.body[inert]')`), JSON.stringify(strip));
+  await go(`${origin}/?projects=odd&start=1#activity`);
+  await shot(`start-${w}-${mode}`);
+  await evaluate(`[...document.querySelectorAll('main .ws-opt')].find((b) => b.querySelector('.ws-name').textContent === 'held-project').click()`); await sleep(200);
+  await shot(`start-failed-${w}-${mode}`);
+  const st = await evaluate(STRIP);
+  fail(`start screen, ${w}x${h}, ${mode}: the same lines in the page, and the strip in it (151 §14.6 item 7, §17.1 item 5)`, st?.inPage === true && await evaluate(`document.querySelectorAll('main .ws-opt').length === 10 && document.documentElement.scrollWidth <= innerWidth`), JSON.stringify(st));
+}
+await go(`${origin}/?projects=none#activity`); await shot('start-none');
+await scheme('dark');
+await send('Emulation.setUserAgentOverride', { userAgent: '' }, s);
 await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }, s);
 
 // Each screen's headings against v2, one result per screen.

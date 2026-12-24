@@ -39,16 +39,16 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | TB-8 | The sidebar button's icon sat half a pixel higher. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
 | TB-9 | Connection popover: it was 300 px wide, on a lighter ground than the bar, its status in the monospaced font, its other values 12 px, with a row for the workspace's folder; the prototype's is 270 px, on the bar's own colour, its status in the text font, its values 12.5 px, with no such row. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
 | TB-10 | The space beside the lockup was 14 px and between the two buttons 12 px; the prototype has 12 px and 10 px. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
-| TB-11 | Connection popover: a fifth row, "Grants", which the prototype has not. `specs/120` §6 item 2 asks that the window shows them, and nothing else does. Found by S12; exception 6 (S13) leaves no such row | v2 12-13 | owed | |
+| TB-11 | Connection popover: a fifth row, "Grants", which the prototype has not. `specs/120` §6 item 2 asks that the window shows them, and nothing else does. Found by S12; exception 6 (S13) leaves no such row | v2 12-13 | built | |
 | TB-12 | On macOS the window's three buttons stand where the system puts them, higher than the middle of the bar and nearer its left edge; the prototype has them in the middle, 16 px from the edge. Seen in the installed 0.7.5; no page can draw or measure them. Found by S12 | v1 | owed | |
 
 ## Switcher
 
 | # | What differs | Since | State | Compared by, date, app version; or the operator's words |
 | :-- | :-- | :-- | :-- | :-- |
-| SW-1 | Menu: the app draws cards in two columns with state, Start, Stop, a command, Copy command, a pairing line and Close; the prototype draws one line for each entry with a dot, a name and a shortcut (F1). S13 | v2 12-13 | owed | |
+| SW-1 | Menu: the app draws cards in two columns with state, Start, Stop, a command, Copy command, a pairing line and Close; the prototype draws one line for each entry with a dot, a name and a shortcut (F1). S13 | v2 12-13 | built | |
 | SW-2 | A running workspace was shown as "stopped" (F2); changed in pull request #1241 | any | built | |
-| SW-3 | Shortcuts: ⌘1 to ⌘9 number the running workspaces by name, not by their place in the menu (138b V7). S13 | v2 12-13 | owed | |
+| SW-3 | Shortcuts: ⌘1 to ⌘9 number the running workspaces by name, not by their place in the menu (138b V7). S13 | v2 12-13 | built | |
 
 ## Chat
 

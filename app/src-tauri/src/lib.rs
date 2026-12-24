@@ -5,8 +5,9 @@
 //! A paired window whose key holds `request` may also ask for four things to be started (spec 120 §4.2; `ask`), and one whose key
 //! holds `answer` may answer a card from the card view (spec 138a §2.2; `answer`).
 //! The operator's own marks on the encyclopedia (spec 117 §5; `marks`) are kept in the app's folder and never sent anywhere.
-//! In a home it holds a paired key for, a workspace with no running daemon has Start (spec 138a §2.6; `start`): the one place the
-//! app starts a daemon, through `delphi daemon start`.
+//! The window shows one project at a time, picked from a list of all of them (spec 151 §14.6; `projects`, `opening`). In a home it holds a
+//! paired key for, picking a project whose daemon does not run starts it (spec 138a §2.6; `start`): the one place the app starts a
+//! daemon, through `delphi daemon start`.
 
 pub mod answer;
 pub mod ask;
@@ -22,11 +23,25 @@ pub mod marks;
 pub mod nap;
 pub mod nonce;
 pub mod open_gate;
+pub mod opening;
+pub mod projects;
 pub mod ratify;
 pub mod review;
 pub mod sink;
 pub mod start;
 pub mod work;
+
+// The daemon's own reading of the registered projects, compiled into this app so that both judge a project alike (spec 151 §14.6 item 1).
+// Standard library, serde, serde_json and libc only; the app reads with it and never calls what writes.
+#[allow(dead_code)]
+#[path = "../../../crates/delphi-core/src/project_marker.rs"]
+mod project_marker;
+#[allow(dead_code)]
+#[path = "../../../crates/delphi-core/src/project_scope.rs"]
+mod project_scope;
+#[allow(dead_code)]
+#[path = "../../../crates/delphi-core/src/tempname.rs"]
+mod tempname;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -415,7 +430,10 @@ fn kept_of(bridge: &Bridge, key: String, mission: Option<&str>, live: Result<Val
 /// daemon's `observe.state` with its forget epoch checked against the cache's first (a moved or `null` epoch wipes the workspace's cache
 /// before anything is drawn, AC-23), or, with no daemon to ask, the cache as it is (AC-22). `null`: nothing to draw, or the start
 /// screen is showing.
-pub fn first_draw(bridge: &Bridge, wait: Duration) -> Value {
+///
+/// `mission`: the one `app.project_open` named for the project that was picked; only that one is drawn. Without one (a workspace with no
+/// project) it is the daemon's own.
+pub fn first_draw(bridge: &Bridge, wait: Duration, mission: Option<&str>) -> Value {
     let Some(cache) = bridge.cache() else { return Value::Null };
     let until = std::time::Instant::now() + wait;
     while bridge.conn().detail == bridge::LOOKING && std::time::Instant::now() < until {
@@ -426,10 +444,11 @@ pub fn first_draw(bridge: &Bridge, wait: Duration) -> Value {
     }
     bridge.select_cache();
     if !bridge.conn().connected {
-        return cache.first_draw(None);
+        let kept = cache.first_draw(None);
+        return if mission.is_none_or(|m| kept["state"]["mission_id"] == m) { kept } else { Value::Null };
     }
     // Connected: nothing is drawn from the cache before its epoch is checked; a failed read draws nothing here (the window reads again).
-    match bridge.state(None) {
+    match bridge.state(mission) {
         Ok(v) => cache.first_draw(Some(v)),
         Err(_) => Value::Null,
     }
@@ -437,8 +456,8 @@ pub fn first_draw(bridge: &Bridge, wait: Duration) -> Value {
 
 /// The app cache's first draw (`first_draw`): `{state, snapshot, approvals, cached}` or `null`.
 #[tauri::command(async)]
-fn cached(bridge: State<'_, Arc<Bridge>>) -> Value {
-    first_draw(&bridge, Duration::from_secs(3))
+fn cached(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Value {
+    first_draw(&bridge, Duration::from_secs(3), mission.as_deref())
 }
 
 /// `observe.state`: the daemon's folded picture of the mission the window shows (`mission`; none before it has drawn one); its `app_seq` seeds the bridge's turn order (spec 138a §13.5).
@@ -547,61 +566,93 @@ fn daemons(app: tauri::AppHandle, bridge: State<'_, Arc<Bridge>>, summaries: Opt
     Ok(Daemons { held: bridge.held(), current: bridge.current(), app_version: app.package_info().version.to_string(), daemons, program: locate::program() })
 }
 
-/// Every workspace of the home, running or not (spec 136 §3.4): the daemons `daemons` finds, merged with the folders of
-/// `<home>/workspaces/` (at most 64, names and file types only). The same list `delphi workspaces` prints. A running daemon past the
-/// summary limit, or one that did not answer in time, is `not checked`; a list a limit cut says so in `overflow`. It reads files and
-/// sockets of the Delphi home and starts nothing.
-#[tauri::command(async)]
-fn workspaces(bridge: State<'_, Arc<Bridge>>, summaries: Option<bool>) -> Result<Workspaces, String> {
-    let home = home()?;
-    Ok(Workspaces { list: bridge.workspaces(&home, summaries.unwrap_or(false)), paired_key: start::paired(&home) })
-}
-
-/// The list, and whether this app holds a paired key for the home: what shows Start on a row with no daemon (spec 138a §2.6 item 5).
+/// The list of projects (spec 151 §14.6) and what the start screen needs with it.
 #[derive(serde::Serialize)]
-struct Workspaces {
+struct Projects {
     #[serde(flatten)]
-    list: locate::WorkspaceList,
-    paired_key: bool,
+    list: projects::Lines,
+    /// The last pick, which the app opens again when its Delphi runs (item 7).
+    last: Option<projects::Last>,
+    /// Whether the bridge shows nothing: no project is open.
+    held: bool,
+    /// The workspace whose daemon the window is attached to, by its hash.
+    current: Option<String>,
+    program: locate::Program,
 }
 
-/// Start, on a row of the list with no running daemon (spec 138a §2.6): the window names the row by its hash; the name, the home
-/// and the program are looked up here, and `start` runs `delphi daemon start --workspace=<name> [--home=<home>]`, which returns
-/// once the daemon is ready or the attempt was rolled back. The list is read again afterwards, so the window can attach to the new
-/// daemon as a pick in the list does. Refused for a home this app holds no paired key for.
+/// Every registered project of the home (spec 151 §14.6 items 1, 3 and 4). `summaries`: with what waits in each, read as `daemons` reads it.
+/// `open`: the line the window shows, kept in the list whatever its limit. It reads the home's files and starts nothing.
 #[tauri::command(async)]
-fn start_workspace(bridge: State<'_, Arc<Bridge>>, hash: String) -> Result<String, String> {
+fn projects(bridge: State<'_, Arc<Bridge>>, summaries: Option<bool>, open: Option<String>) -> Result<Projects, String> {
     let home = home()?;
-    if !start::paired(&home) {
-        return Err("this app holds no paired key for this home; start the workspace in a terminal".into());
-    }
-    let list = bridge.workspaces(&home, false);
-    let w = start::startable(&list, &hash)?;
-    let exe = start::program().ok_or("no installed delphi was found; install it, or start the workspace in a terminal")?;
-    let said = start::run(start::command(&exe, &start::argv(&w.name, &home, locate::default_home().as_deref())), start::WAIT);
-    // The daemon just started is in the list `attach` is held to only once the list is read again.
-    bridge.workspaces(&home, false);
-    said
+    let current = bridge.current().filter(|_| !bridge.held());
+    let last = projects::last(&home);
+    let keep: Vec<String> = open.into_iter().chain(last.iter().map(|l| l.key.clone())).collect();
+    let found = bridge.daemons(&home, summaries.unwrap_or(false));
+    let only = only_workspace();
+    let with = projects::With { found: &found, paired: bridge.has_key(), only: only.as_deref(), keep: &keep, max: projects::LINES_MAX };
+    let list = locate::operator_uid(&home).map(|uid| projects::lines(&home, uid, &with)).unwrap_or_default();
+    Ok(Projects { list, last, held: bridge.held(), current, program: locate::program() })
 }
 
-/// Stop on a running workspace this window is not attached to (spec 138b §2.5 H4, AC-19): the window names the row by its hash;
-/// the bridge opens a short-lived connection to that daemon with the home's key, sends `app.daemon_stop {}` only, claims no seat and
-/// closes it (`Bridge::stop_elsewhere`). The `main` window only, as every control is. The one confirmation, naming the running
-/// tasks when the row's summary shows any (OD-5), is the window's, before this.
+/// `DELPHI_WORKSPACE`, which only narrows the list (spec 151 §14.6 item 7).
+fn only_workspace() -> Option<String> {
+    std::env::var("DELPHI_WORKSPACE").ok().filter(|w| !w.is_empty())
+}
+
+/// Start the workspace `name` (spec 138a §2.6): `delphi daemon start --workspace=<name> [--home=<home>]`, which returns once the daemon is
+/// ready or the attempt was rolled back. `name` is a folder of the home's workspaces ([`projects::target`]), never the window's word.
+fn start_named(home: &std::path::Path, name: &str) -> Result<String, String> {
+    let exe = start::program().ok_or("no installed delphi was found; install it, then try again")?;
+    start::run(start::command(&exe, &start::argv(name, home, locate::default_home().as_deref())), start::WAIT)
+}
+
+/// Open the project a line of the list names, up to showing it (`opening::open`): `{hash, project, mission, …}`, or `{refused, detail}`. With
+/// `start`, which only a pick, Try again and Open send, its Delphi is started when it does not run. The window still shows the project it
+/// was on; `show_project` moves it. The main window only: `app.project_open` is a control.
 #[tauri::command(async)]
-fn stop_elsewhere(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, hash: String) -> Result<Value, String> {
+fn open_project(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, key: String, start: bool) -> Result<Value, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("a project is opened from the main window only".into());
+    }
+    let (home, only) = (home()?, only_workspace());
+    let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
+    let at = opening::Place { home: &home, uid, only: only.as_deref() };
+    let done = match opening::open(&bridge, &at, &key, start, &|name| start_named(&home, name)) {
+        Ok(o) => serde_json::to_value(o),
+        Err(r) => serde_json::to_value(r),
+    };
+    done.map_err(|e| e.to_string())
+}
+
+/// Show the project that was just opened: attach to its workspace's daemon when that is another one, and keep the pick (spec 151 §14.6 items
+/// 2 and 7). `pick`: the window's number for it; an earlier one that comes late changes nothing and answers `false`. `name`: what the line
+/// said, kept for the sentence said when the project is gone.
+#[tauri::command(async)]
+fn show_project(bridge: State<'_, Arc<Bridge>>, gate: State<'_, Arc<open_gate::Gate>>, key: String, name: String, pick: u64) -> Result<bool, String> {
+    let (home, only) = (home()?, only_workspace());
+    let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
+    let target = projects::target(&home, uid, only.as_deref(), &key).map_err(String::from)?;
+    let found = locate::look(&home, uid, &target.hash).filter(|f| f.answers || f.state == locate::State::Unchecked).ok_or("not_running")?;
+    if !bridge.adopt(pick, &found, locate::info_for) {
+        return Ok(false);
+    }
+    gate.forget();
+    // A pick that cannot be kept is still shown; the start screen then has no line to come back to.
+    let _ = projects::remember(&home, &target, &name);
+    Ok(true)
+}
+
+/// Stop everything a Delphi older than this app is running (spec 138b §22.1 item 4), after the window said so and was told yes. The main
+/// window only.
+#[tauri::command(async)]
+fn stop_everything(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, key: String) -> Result<Value, String> {
     if !answer::from_main_window(window.label()) {
         return Err("work is stopped from the main window only".into());
     }
-    bridge.stop_elsewhere(&hash)
-}
-
-/// Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2): the bridge attaches to it again. Any other
-/// hash is refused and nothing changes.
-#[tauri::command(async)]
-fn attach(bridge: State<'_, Arc<Bridge>>, gate: State<'_, Arc<open_gate::Gate>>, hash: String) -> Result<(), String> {
-    gate.forget();
-    bridge.attach_to(&hash, locate::info_for)
+    let (home, only) = (home()?, only_workspace());
+    let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
+    opening::stop_everything(&bridge, &opening::Place { home: &home, uid, only: only.as_deref() }, &key)
 }
 
 /// How often the bridge reads the needs-you total of every workspace, and, while the window is not visible, the attached daemon's
@@ -631,7 +682,7 @@ fn needs_now(bridge: &Bridge) -> Result<NeedsYou, String> {
     let home = home()?;
     let found = bridge.daemons(&home, true);
     let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
-    let list = locate::workspaces_from(&home, locate::default_home().as_deref(), uid, &found);
+    let list = bridge.workspaces_of(&home, uid, &found);
     Ok(locate::needs_you_total(&found, &list))
 }
 
@@ -676,7 +727,7 @@ fn needs(app: tauri::AppHandle, bridge: State<'_, Arc<Bridge>>) -> Result<NeedsY
 }
 
 fn home() -> Result<std::path::PathBuf, String> {
-    locate::delphi_home().ok_or_else(|| "no Delphi home was found on this machine".to_string())
+    locate::delphi_home().ok_or_else(|| "Delphi is not set up on this computer".to_string())
 }
 
 /// The operator's own marks (spec 117 §5): read pages, notes on passages, pins. Kept in `<home>/app/marks.json` and never
@@ -868,22 +919,18 @@ pub fn run() {
             let (handle, refreshed) = (app.handle().clone(), bridge.clone());
             std::thread::spawn(move || refresh_loop(handle, refreshed));
             std::thread::spawn(move || {
-                // Which daemon to show (spec 130 §3.2): the one that runs, or the one `DELPHI_WORKSPACE` names, as before; with
-                // several and no name, none until the start screen's choice.
-                if let Some(home) = locate::delphi_home() {
-                    let found = bridge.daemons(&home, false);
-                    let named = std::env::var("DELPHI_WORKSPACE").ok();
-                    match locate::start_choice(&found, named.as_deref()) {
-                        locate::Start::Ask => bridge.hold(),
-                        locate::Start::Attach(hash) => {
-                            let _ = bridge.attach_to(&hash, locate::info_for);
-                        }
-                        locate::Start::Locate => {}
+                // Nothing is shown until a project is opened (spec 151 §14.6 items 2 and 7): the window reads the list and opens the last
+                // pick when its Delphi runs, or shows the start screen.
+                bridge.hold();
+                // A terminal that started the app with `delphi app` left a pairing ticket on the standard input (a pipe); a window
+                // started any other way has none. It is used at once, at the daemon that terminal named, since a ticket does not wait
+                // for a pick; that opens no project.
+                bridge.offer_ticket(key::ticket_from_stdin());
+                if bridge.has_ticket() {
+                    if let Some(app) = locate::locate().and_then(|l| locate::app_socket_in(&l.info)) {
+                        bridge.pair_while_held(&app);
                     }
                 }
-                // A terminal that started the app with `delphi app` left a pairing ticket on the standard input (a pipe); a
-                // window started any other way has none.
-                bridge.offer_ticket(key::ticket_from_stdin());
                 bridge.run(sink)
             });
             Ok(())
@@ -900,7 +947,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![info, conn, cached, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, notify, export_mission, pin, kb_save, work_read, work_act, ratify_preview, ratify_apply, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, cached, state, snapshot, session, usage, daemons, projects, open_project, show_project, stop_everything, kb, encyclopedia, request, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, notify, export_mission, pin, kb_save, work_read, work_act, ratify_preview, ratify_apply, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }
@@ -1007,3 +1054,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod projects_tests;

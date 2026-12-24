@@ -277,6 +277,12 @@ pub struct Summary {
     pub escalated: u32,
     /// The cards of every kind waiting in the whole daemon, whatever mission it has open ([`cards_waiting`]); `None` when it does not say.
     pub approvals: Option<u32>,
+    /// The same cards by project id, and those of no project (spec 151 §14.6 item 1): what a line of the list of projects shows. For this
+    /// side only; the window is given lines, not this map.
+    #[serde(skip)]
+    pub by_project: BTreeMap<String, u32>,
+    #[serde(skip)]
+    pub no_project: u32,
     /// The oldest waiting approval's `since_ms` (when it was raised), if any.
     pub oldest_approval_ms: Option<u64>,
     pub mission: Option<String>,
@@ -295,13 +301,26 @@ pub fn cards_waiting(s: &Value) -> Option<u32> {
     Some(sum.min(u64::from(u32::MAX)) as u32)
 }
 
+/// [`cards_waiting`] by project id, and the number of no project. Empty from a daemon that does not say.
+fn waiting_by_project(s: &Value) -> (BTreeMap<String, u32>, u32) {
+    if cards_waiting(s).is_none() {
+        return (BTreeMap::new(), 0);
+    }
+    let small = |n: &Value| n.as_u64().unwrap_or(0).min(u64::from(u32::MAX)) as u32;
+    let by = s["waiting"]["projects"].as_object().into_iter().flatten().filter(|(_, n)| small(n) > 0).take(4096).map(|(id, n)| (id.clone(), small(n))).collect();
+    (by, small(&s["waiting"]["no_project"]))
+}
+
 /// The summary out of an `observe.state` reply.
 pub fn summarize_state(s: &Value) -> Summary {
     let count = |state: &str| s["agents"].as_object().map(|a| a.values().filter(|r| r["state"].as_str() == Some(state)).count() as u32).unwrap_or(0);
     let (approvals, total) = (s["approvals"].as_object(), cards_waiting(s));
     let tokens = ["input", "cache_read", "cache_write", "output", "thinking"].iter().map(|k| s["tokens"][*k].as_u64().unwrap_or(0)).sum();
     let short = |v: &Value| v.as_str().filter(|t| !t.is_empty()).map(|t| t.chars().filter(|c| !c.is_control()).take(80).collect::<String>());
+    let (by_project, no_project) = waiting_by_project(s);
     Summary {
+        by_project,
+        no_project,
         running: count("running"),
         waiting: count("waiting on you"),
         escalated: count("escalated"),
@@ -411,6 +430,39 @@ pub fn scan(home: &Path, uid: u32) -> (BTreeMap<String, Presence>, Vec<String>) 
     (files, sockets)
 }
 
+/// The daemon `hash` names, from its presence file (when it has one) and what its socket answers now.
+fn found_at(home: &Path, hash: String, p: Option<Presence>) -> Option<Found> {
+    let (narrator_socket, app_socket) = socket_pair(home, &hash);
+    let probed = probe(&narrator_socket);
+    let state = state_of(p.as_ref(), &probed)?;
+    let hello = match probed {
+        Probe::Answered(h) => Some(h),
+        _ => None,
+    };
+    let answers = hello.is_some();
+    Some(match p {
+        Some(p) => {
+            let live = state == State::Running;
+            Found { hash, state, answers: live, workspace_name: p.workspace_name, workspace: p.workspace, home: p.home, version: p.binary_version, pid: p.pid, started: p.started, narrator_socket, app_socket, summary: None, update_available: p.update_available, restart_pending: p.restart_pending, started_from: p.started_from }
+        }
+        None => {
+            let version = hello.as_ref().and_then(|h| h["binary_version"].as_str()).unwrap_or("").chars().filter(|c| !c.is_control()).take(64).collect();
+            let pid = hello.as_ref().and_then(|h| h["pid"].as_u64()).unwrap_or(0);
+            Found { hash, state, answers, workspace_name: String::new(), workspace: String::new(), home: String::new(), version, pid, started: String::new(), narrator_socket, app_socket, summary: None, update_available: None, restart_pending: false, started_from: "unknown".into() }
+        }
+    })
+}
+
+/// One workspace's daemon as it is now, asked directly, so it is found however many files the run folder holds: what opening a project
+/// looks at just before it starts anything. `None`: no presence file, and nothing that takes a connection.
+pub fn look(home: &Path, uid: u32, hash: &str) -> Option<Found> {
+    if !is_hash(hash) {
+        return None;
+    }
+    let p = read_presence_file(&home.join("run").join(format!("{hash}.json")), uid).and_then(|b| parse_presence(&b, hash));
+    found_at(home, hash.to_string(), p)
+}
+
 /// Every daemon of `home`, without summaries (spec 130 §3.1), for the operator whose user id is `uid`. The order is only
 /// stable (name, then hash); the order the window shows is its own (`daemons.ts`).
 pub fn discover_as(home: &Path, uid: u32) -> Vec<Found> {
@@ -422,27 +474,7 @@ pub fn discover_as(home: &Path, uid: u32) -> Vec<Found> {
         let jobs: Vec<_> = wanted
             .into_iter()
             .map(|(hash, p)| {
-                s.spawn(move || {
-                    let (narrator_socket, app_socket) = socket_pair(home, &hash);
-                    let probed = probe(&narrator_socket);
-                    let state = state_of(p.as_ref(), &probed)?;
-                    let hello = match probed {
-                        Probe::Answered(h) => Some(h),
-                        _ => None,
-                    };
-                    let answers = hello.is_some();
-                    Some(match p {
-                        Some(p) => {
-                            let live = state == State::Running;
-                            Found { hash, state, answers: live, workspace_name: p.workspace_name, workspace: p.workspace, home: p.home, version: p.binary_version, pid: p.pid, started: p.started, narrator_socket, app_socket, summary: None, update_available: p.update_available, restart_pending: p.restart_pending, started_from: p.started_from }
-                        }
-                        None => {
-                            let version = hello.as_ref().and_then(|h| h["binary_version"].as_str()).unwrap_or("").chars().filter(|c| !c.is_control()).take(64).collect();
-                            let pid = hello.as_ref().and_then(|h| h["pid"].as_u64()).unwrap_or(0);
-                            Found { hash, state, answers, workspace_name: String::new(), workspace: String::new(), home: String::new(), version, pid, started: String::new(), narrator_socket, app_socket, summary: None, update_available: None, restart_pending: false, started_from: "unknown".into() }
-                        }
-                    })
-                })
+                s.spawn(move || found_at(home, hash, p))
             })
             .collect();
         jobs.into_iter().filter_map(|j| j.join().ok().flatten()).collect()
@@ -469,11 +501,14 @@ pub fn read_summary(narrator: &Path) -> Option<Summary> {
 /// What was last read for each daemon, and when: no daemon is asked again within [`SUMMARY_EVERY`].
 pub type SummaryCache = BTreeMap<String, (Instant, Option<Summary>)>;
 
-/// Fill in the summary of the first [`SUMMARIES_MAX`] running daemons, from `cache` when it is fresh, otherwise by a read.
-pub fn add_summaries(found: &mut [Found], cache: &mut SummaryCache) {
+/// Fill in the summary of [`SUMMARIES_MAX`] running daemons, `first` (the one the window shows) before the others, from `cache` when it is
+/// fresh, otherwise by a read.
+pub fn add_summaries(found: &mut [Found], cache: &mut SummaryCache, first: Option<&str>) {
     cache.retain(|h, _| found.iter().any(|f| &f.hash == h));
     let now = Instant::now();
-    let running: Vec<usize> = found.iter().enumerate().filter(|(_, f)| f.state == State::Running).map(|(i, _)| i).take(SUMMARIES_MAX).collect();
+    let mut running: Vec<usize> = found.iter().enumerate().filter(|(_, f)| f.state == State::Running).map(|(i, _)| i).collect();
+    running.sort_by_key(|&i| Some(found[i].hash.as_str()) != first);
+    running.truncate(SUMMARIES_MAX);
     let mut stale: Vec<usize> = Vec::new();
     for &i in &running {
         match cache.get(&found[i].hash) {
@@ -494,29 +529,6 @@ pub fn add_summaries(found: &mut [Found], cache: &mut SummaryCache) {
     for (i, summary) in read {
         cache.insert(found[i].hash.clone(), (now, summary.clone()));
         found[i].summary = summary;
-    }
-}
-
-/// What the app does at start (spec 130 §3.2), given what it found and `DELPHI_WORKSPACE`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Start {
-    /// The workspace `DELPHI_WORKSPACE` names, or `default`, asked of `delphi daemon where`, as before this spec.
-    Locate,
-    /// Exactly one daemon answers: attach to it.
-    Attach(String),
-    /// Several answer and none was named: the window shows the start screen and nothing is attached.
-    Ask,
-}
-
-pub fn start_choice(found: &[Found], named: Option<&str>) -> Start {
-    if named.is_some_and(|n| !n.is_empty()) {
-        return Start::Locate;
-    }
-    let live: Vec<&Found> = found.iter().filter(|f| f.answers).collect();
-    match live.as_slice() {
-        [one] => Start::Attach(one.hash.clone()),
-        [] => Start::Locate,
-        _ => Start::Ask,
     }
 }
 
@@ -640,7 +652,7 @@ fn run_cut(home: &Path) -> std::collections::BTreeSet<String> {
 }
 
 /// The hash `delphi_core::spawn::workspace_hash` names a workspace's files with.
-fn workspace_hash(path: &Path) -> Option<String> {
+pub fn workspace_hash(path: &Path) -> Option<String> {
     let canon = std::fs::canonicalize(path).ok()?;
     Some(blake3::hash(canon.as_os_str().as_encoded_bytes()).to_hex()[..12].to_string())
 }
@@ -1106,12 +1118,10 @@ mod discovery_tests {
         assert!(started.elapsed() >= PROBE_TIMEOUT, "the probe waited its whole time");
         let seen: Vec<(&str, State, bool)> = found.iter().map(|f| (f.hash.as_str(), f.state, f.answers)).collect();
         assert_eq!(seen, vec![(hash.as_str(), State::Unchecked, false), (B, State::Stopped, false)], "{seen:?}");
-        assert_eq!(start_choice(&found, None), Start::Locate, "an unchecked daemon is not attached to on its own");
 
         let list = workspaces_from(&home, None, uid, &found);
         let row = list.workspaces.iter().find(|w| w.hash == hash).unwrap();
         assert_eq!((row.state, row.pid, row.needs_you), ("not checked", Some(21), None), "{row:?}");
-        assert!(crate::start::startable(&list, &hash).is_err(), "Start is never offered on a daemon that is there");
         assert_eq!(list.workspaces.iter().find(|w| w.hash == B).unwrap().state, "stopped");
         assert_eq!(needs_you_total(&found, &list).not_checked, 1);
         // The three outcomes, as `delphi_core::workspaces::seen` decides them.
@@ -1154,8 +1164,6 @@ mod discovery_tests {
         let list = workspaces_from(&home, None, uid, &found);
         let states: Vec<(&str, &str)> = list.workspaces.iter().map(|w| (w.name.as_str(), w.state)).collect();
         assert_eq!(states, vec![("", "older daemon"), ("default", "not running")], "{states:?}");
-        assert!(crate::start::startable(&list, &hash).is_ok(), "a workspace with nothing running may be started");
-        assert!(crate::start::startable(&list, F).is_err());
         assert!(home.join("run").join(format!("{hash}.narrator.sock")).exists(), "the reader deletes nothing");
     }
 
@@ -1211,42 +1219,14 @@ mod discovery_tests {
         write_presence(home, B, INSTANCE, 12, "stale");
         let mut cache = SummaryCache::new();
         let mut found = discover_as(home, operator_uid(home).unwrap());
-        add_summaries(&mut found, &mut cache);
+        add_summaries(&mut found, &mut cache, None);
         assert_eq!(found[0].summary.as_ref().map(|s| s.running), Some(2));
         assert!(found[1].summary.is_none(), "a stopped daemon is not asked");
         assert_eq!(reads.load(Ordering::SeqCst), 1);
         let mut again = discover_as(home, operator_uid(home).unwrap());
-        add_summaries(&mut again, &mut cache);
+        add_summaries(&mut again, &mut cache, None);
         assert_eq!(again[0].summary, found[0].summary);
         assert_eq!(reads.load(Ordering::SeqCst), 1, "within five seconds the last read is shown");
-    }
-
-    #[test]
-    fn at_start_one_live_daemon_is_attached_several_ask_and_a_named_workspace_is_looked_up_as_before() {
-        let f = |hash: &str, answers: bool| Found {
-            hash: hash.into(),
-            state: if answers { State::Running } else { State::Stopped },
-            answers,
-            workspace_name: String::new(),
-            workspace: String::new(),
-            home: String::new(),
-            version: String::new(),
-            pid: 0,
-            started: String::new(),
-            narrator_socket: PathBuf::new(),
-            app_socket: PathBuf::new(),
-            summary: None,
-            update_available: None,
-            restart_pending: false,
-            started_from: "unknown".into(),
-        };
-        assert_eq!(start_choice(&[], None), Start::Locate);
-        assert_eq!(start_choice(&[f(A, false)], None), Start::Locate);
-        assert_eq!(start_choice(&[f(A, true), f(B, false)], None), Start::Attach(A.into()));
-        assert_eq!(start_choice(&[f(A, true), f(B, true)], None), Start::Ask);
-        assert_eq!(start_choice(&[f(A, true), f(B, true)], Some("beta")), Start::Locate);
-        assert_eq!(start_choice(&[f(A, true), f(B, true)], Some("")), Start::Ask);
-        assert!(plain_name("default") && plain_name("my.ws_1-b") && !plain_name("-rf") && !plain_name("..") && !plain_name("a b") && !plain_name("a/b") && !plain_name(""));
     }
 }
 
@@ -1389,7 +1369,7 @@ mod workspaces_tests {
     /// What the window is given: discovery, the summaries of the first eight, the merge.
     fn read(home: &Path) -> WorkspaceList {
         let mut found = discover_as(home, uid());
-        add_summaries(&mut found, &mut SummaryCache::new());
+        add_summaries(&mut found, &mut SummaryCache::new(), None);
         workspaces_from(home, None, uid(), &found)
     }
 
@@ -1499,7 +1479,7 @@ mod workspaces_tests {
             daemon(&home, d, 44_100 + i as u64, None, None);
         }
         let mut found = discover_as(&home, uid());
-        add_summaries(&mut found, &mut SummaryCache::new());
+        add_summaries(&mut found, &mut SummaryCache::new(), None);
         let list = workspaces_from(&home, None, uid(), &found);
         let total = needs_you_total(&found, &list);
         assert_eq!(total, NeedsYou { cards: 2 * SUMMARIES_MAX as u32, not_checked: 10 - SUMMARIES_MAX as u32 });
@@ -1525,7 +1505,7 @@ mod workspaces_tests {
             daemon(&home, &workspace(&root, name), 45_000 + i as u64, Some(state.clone()), None);
         }
         let mut found = discover_as(&home, uid());
-        add_summaries(&mut found, &mut SummaryCache::new());
+        add_summaries(&mut found, &mut SummaryCache::new(), None);
         let list = workspaces_from(&home, None, uid(), &found);
         let mut got: Vec<_> = list.workspaces.iter().map(|w| (w.name.as_str(), w.state, w.needs_you)).collect();
         got.sort();

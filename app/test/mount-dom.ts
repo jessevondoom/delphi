@@ -86,6 +86,12 @@ export class Element extends Node {
   get className(): string { return this.getAttribute('class') ?? ''; }
   focus(): void { if (this.ownerDocument) this.ownerDocument.activeElement = this; }
   blur(): void { if (this.ownerDocument) this.ownerDocument.activeElement = this.ownerDocument.body; }
+  /** `tag.class` only: what the list's arrow keys ask for. */
+  querySelectorAll(sel: string): Element[] {
+    const [tag, cls = ''] = sel.split('.');
+    const under = (n: Node): Element[] => n.childNodes.flatMap((c) => [...(c instanceof Element && c.tagName === tag && c.className.split(' ').includes(cls) ? [c] : []), ...under(c)]);
+    return under(this);
+  }
   get innerHTML(): string { return ''; }
   set innerHTML(_s: string) { this.textContent = ''; }
 }

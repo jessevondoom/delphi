@@ -94,4 +94,4 @@ export type Envelope = {
  * absent from a daemon that predates the list; `epoch`: which attachment this is, a new number each time the bridge attaches (so a
  * reconnect is seen even when `connected` is drawn true both before and after it).
  */
-export type Conn = { connected: boolean; detail: string; paired?: string | null; grants?: string[]; methods?: string[]; unpaired_because?: string; pair_code?: string; epoch?: number };
+export type Conn = { connected: boolean; detail: string; paired?: string | null; grants?: string[]; methods?: string[]; unpaired_because?: string; pair_code?: string; epoch?: number; /** The Delphi this window was attached to is not there any more, and the bridge no longer looks for it (spec 151 §14.6 item 6). */ gone?: 'stopped' | 'crashed'; /** What went wrong, in the program's own words: for Details only. */ technical?: string };
