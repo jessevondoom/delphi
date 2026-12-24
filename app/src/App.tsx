@@ -33,6 +33,7 @@ import { ConnButton, ConnPopover } from './components/Conn.tsx';
 import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
 import { Composer, Work } from './screens/Work.tsx';
 import { useCites } from './cites.ts';
+import { StillProvider } from './still.ts';
 import { dropsOf, withDrop, type DropItem } from './drop.ts';
 import { Decisions } from './screens/Decisions.tsx';
 import { councilAt, inboxCount, inboxRows, noticesFor } from './decisions.ts';
@@ -182,6 +183,10 @@ export function App() {
       // Spec 138b K3: the hosts the operator rejected, read once per attach and again on a source event; a failed read marks nothing
       // and is said in the views' footers (`blocked.ts`).
       const blockedRead = () => { void readBlocked(b.sourcesBlocked ? () => b.sourcesBlocked!() : undefined); };
+      // The workspace's `/reduce-motion` (a window started from the Dock never sees the shell's environment): read on each attach, on
+      // focus and resync, and when the daemon says it changed (spec 138a AC-9). Only the newest read's reply counts.
+      let motionRead = 0;
+      const motionNow = () => { const n = ++motionRead; void b.session().then((s) => { if (!gone && n === motionRead) setWorkspaceStill(sessionStill(s)); }).catch(() => {}); };
       const needsNow = () => { void b.needs().then((n) => { if (!gone) setNeeds(n); }).catch(() => {}); };
       // A reconnect, a resync and focus rebuild the view from `observe.state` and `approval.list`, never from the old fold alone
       // (spec 138a §2.4 item 2).
@@ -189,6 +194,7 @@ export function App() {
         void b.info().then((i) => { if (!gone) setInfo(i); }).catch(() => {});
         void b.snapshot().then((ev) => { if (!gone) setEvents(ev.slice(-MAX_EVENTS)); }).catch(() => {});
         refetch();
+        motionNow();
         cardsNow();
         // Spec 138b K3: the rejected hosts too, on an attach, a resync and focus (red-team read of #1073, P1).
         blockedRead();
@@ -197,7 +203,7 @@ export function App() {
       let cardsToo = false;
       const soon = () => { if (!timer.current) timer.current = setTimeout(() => { timer.current = null; refetch(); if (cardsToo) { cardsToo = false; cardsNow(); } }, REFETCH_MS); };
       off = b.subscribe({
-        event: (e, from) => { if (!accepts(chosen.current, from)) return; if (liveText.current.event(e)) gate.current.request(); if (e.type.startsWith('approval.') || e.type.startsWith('decision.')) cardsToo = true; if (isSourceEvent(e)) blockedRead(); setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
+        event: (e, from) => { if (!accepts(chosen.current, from)) return; if (liveText.current.event(e)) gate.current.request(); if (e.type.startsWith('approval.') || e.type.startsWith('decision.')) cardsToo = true; if (isSourceEvent(e)) blockedRead(); if (e.type === 'setting.changed' && e.payload?.key === 'reduce_motion') motionNow(); setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
         conn: (c) => { setConn(c); if (c.connected) all(); else { setCards([]); setSources([]); setFetches([]); forgetBlocked(); } },
         resync: all,
         // Spec 138b P7: a frame of another workspace than the one chosen is dropped, as its events are.
@@ -219,13 +225,6 @@ export function App() {
   // Spec 138b P7: a read of the state ends the live text of a task that ended (the finished reply replaces it) and clears it all when the
   // state names another mission.
   useEffect(() => { if (liveText.current.sync(state)) gate.current.request(); }, [state]);
-  // The workspace's `/reduce-motion` (a window started from the Dock never sees the shell's environment), read on each attach.
-  useEffect(() => {
-    if (!bridge || !conn.connected) return;
-    let gone = false;
-    void bridge.session().then((s) => { if (!gone) setWorkspaceStill(sessionStill(s)); }).catch(() => {});
-    return () => { gone = true; };
-  }, [bridge, conn.connected]);
 
   // The list is read when the connection changes, and, with summaries, every five seconds while the start screen or the
   // switcher is showing (spec 130 §3.3). A state word that changes is not animated.
@@ -360,7 +359,9 @@ export function App() {
 
   return (
     // `still` on the root (every source `stillMotion` reads: the bridge's word, the workspace's `/reduce-motion`, the system's) stops
-    // every transition and animation in the window; the media query alone would miss the first two.
+    // every transition and animation in the window; the media query alone would miss the first two. `StillProvider` hands the same value
+    // to whatever keeps a clock of its own (the badges, a card's countdown, a diagram).
+    <StillProvider value={still.current}>
     <div className={still.current ? 'app still' : 'app'}>
       {/* Option B 52px bar (specs/151 §2.1, prototype `.topbar`). On macOS it is the window's only bar (spec 138a-A1): the system's
           is hidden under it, the bar drags the window (its buttons still click) and leaves room on the left for the traffic lights.
@@ -487,6 +488,7 @@ export function App() {
         )}
       </div>
     </div>
+    </StillProvider>
   );
 }
 
