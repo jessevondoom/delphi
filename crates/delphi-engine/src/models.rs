@@ -660,3 +660,94 @@ mod class_tests {
         assert!(ClassRules::load(dir.path()).is_err());
     }
 }
+
+/// `specs/158` §3.1 (W1-S1): routing data agrees with each shipped role's manifest `default_tier`.
+#[cfg(test)]
+pub(crate) mod model_classes_tests {
+    use super::*;
+    use crate::assign::level;
+
+    /// Every role the repository ships, read from `agents/*/AGENT.md` (never a fixed list): `(id, manifest tier)`.
+    pub(crate) fn shipped_roles() -> Vec<(String, String)> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agents");
+        let mut out: Vec<(String, String)> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().join("AGENT.md").is_file())
+            .map(|e| {
+                let id = e.file_name().to_string_lossy().into_owned();
+                let m = crate::workspace::AgentManifest::parse(&std::fs::read_to_string(e.path().join("AGENT.md")).unwrap()).unwrap_or_else(|e| panic!("agents/{id}/AGENT.md: {e:?}"));
+                assert_eq!(m.id, id, "agents/{id}/AGENT.md names itself `{}`", m.id);
+                (id, m.tier().to_string())
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// The class a manifest tier maps to (`specs/158` §3.1 item 1).
+    pub(crate) fn mapped(tier: &str) -> Class {
+        match tier {
+            "fast" => Class::Quick,
+            "frontier" => Class::Deep,
+            _ => Class::Steady,
+        }
+    }
+
+    /// The role's resolved policy: its own row, else `[roles.default]`.
+    fn resolved<'a>(rules: &'a ClassRules, role: &str) -> &'a RoleRule {
+        rules.roles.get(role).or_else(|| rules.roles.get("default")).expect("the rules have a [roles.default]")
+    }
+
+    /// The §3.1 rule: one sentence per role in drift, naming it.
+    pub(crate) fn drift(rules: &ClassRules, roles: &[(String, String)]) -> Vec<String> {
+        let mut out = Vec::new();
+        for (role, tier) in roles {
+            let p = resolved(rules, role);
+            let (want, got) = (mapped(tier), Class::parse(&p.preferred).unwrap_or_default());
+            let (w, g) = (level(want).unwrap_or(1), level(got).unwrap_or(1));
+            if g < w {
+                out.push(format!("`{role}`: manifest default_tier `{tier}` maps to `{}`, but routing prefers `{}`, below it", want.as_str(), got.as_str()));
+            } else if g > w && !p.plan_making {
+                out.push(format!("`{role}`: manifest default_tier `{tier}` maps to `{}`, but routing prefers `{}`, above it, and the role has no plan_making", want.as_str(), got.as_str()));
+            }
+        }
+        out
+    }
+
+    /// AC (S1): every registry role satisfies the §3.1 rule, the messenger included (erratum E3, §10: no exception).
+    #[test]
+    fn model_classes_every_shipped_role_routes_at_its_manifest_tier() {
+        let roles = shipped_roles();
+        assert!(roles.iter().any(|(r, _)| r == "messenger") && roles.iter().any(|(r, _)| r == "assistant"), "{roles:?}");
+        let found = drift(&ClassRules::shipped(), &roles);
+        assert!(found.is_empty(), "routing drifts from the manifests:\n{}", found.join("\n"));
+    }
+
+    /// The rule catches both kinds of drift and names the role: below the mapped class, and above it without plan_making.
+    #[test]
+    fn model_classes_the_drift_rule_names_a_role_below_or_above_its_mapped_class() {
+        let roles = vec![("investigator".to_string(), "workhorse".to_string()), ("messenger".to_string(), "fast".to_string()), ("architect".to_string(), "workhorse".to_string())];
+        let before = ClassRules::parse("[roles.default]\nfloor = \"steady\"\npreferred = \"steady\"\n[roles.investigator]\nfloor = \"quick\"\npreferred = \"quick\"\n[roles.messenger]\nfloor = \"quick\"\npreferred = \"steady\"\n[roles.architect]\nfloor = \"steady\"\npreferred = \"deep\"\nplan_making = true\n").unwrap();
+        let found = drift(&before, &roles);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found[0].starts_with("`investigator`") && found[0].contains("below it"), "{found:?}");
+        assert!(found[1].starts_with("`messenger`") && found[1].contains("no plan_making"), "{found:?}");
+    }
+
+    /// `specs/158` §3.1 item 2: the four rows, as written.
+    #[test]
+    fn model_classes_the_four_rows_of_spec_158_are_as_written() {
+        let r = ClassRules::shipped();
+        let row = |id: &str| r.roles.get(id).cloned().unwrap_or_else(|| panic!("no [roles.{id}]"));
+        let want = |floor: &str, preferred: &str, plan_following: bool| RoleRule { floor: floor.into(), preferred: preferred.into(), plan_making: false, plan_following };
+        assert_eq!(row("administrator"), want("steady", "steady", false));
+        assert_eq!(row("advocate"), want("steady", "steady", false));
+        assert_eq!(row("assistant"), want("quick", "quick", true));
+        assert_eq!(row("investigator"), want("quick", "steady", true));
+        assert_eq!(row("messenger"), want("quick", "steady", true), "erratum E3 leaves the messenger's routing row as it was");
+        let header: String = SHIPPED_RULES.lines().take_while(|l| l.starts_with('#')).collect::<Vec<_>>().join("\n");
+        let at = |s: &str| header.find(s).unwrap_or_else(|| panic!("the header names `{s}`:\n{header}"));
+        assert!(at("Host-first") < at("Operator overrides") && at("Operator overrides") < at("Floor.") && at("Floor.") < at("Plan flags") && at("Plan flags") < at("Ranking"), "{header}");
+    }
+}
