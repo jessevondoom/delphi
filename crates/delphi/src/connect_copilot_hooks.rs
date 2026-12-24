@@ -265,10 +265,29 @@ pub fn plan(ctx: &Ctx, op: Op, found: &Found) -> String {
     )
 }
 
-/// The phrase the operator types back, bound to the whole plan text.
-pub fn phrase(op: Op, plan: &str) -> String {
-    let h: String = Sha256::digest(plan.as_bytes()).iter().take(6).map(|b| format!("{b:02x}")).collect();
-    format!("COPILOT HOOKS {} {h}", op.name().to_uppercase())
+/// The question shown right under the full plan. Only `y` or `yes` (any case) goes ahead; anything else, an empty line, end of
+/// input or no answer changes nothing.
+pub const QUESTION: &str = "Go ahead with exactly this change? [y/N] ";
+
+/// Whether a line read after [`QUESTION`] is a yes; `None` is end of input or a failed read.
+pub fn answer_is_yes(line: Option<&str>) -> bool {
+    line.map(|l| l.trim().to_ascii_lowercase()).is_some_and(|l| l == "y" || l == "yes")
+}
+
+/// Show `plan` and [`QUESTION`] on the controlling terminal and read one answer from it.
+fn ask_tty(plan: &str) -> bool {
+    use std::io::BufRead;
+    let Ok(tty) = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty") else { return false };
+    let Ok(mut out) = tty.try_clone() else { return false };
+    if write!(out, "{plan}{QUESTION}").and_then(|_| out.flush()).is_err() {
+        return false;
+    }
+    let mut line = String::new();
+    let read = std::io::BufReader::new(tty).read_line(&mut line);
+    answer_is_yes(match read {
+        Ok(0) | Err(_) => None,
+        Ok(_) => Some(&line),
+    })
 }
 
 /// Whether setup may change the file here: a person at an interactive terminal, not an agent seat.
@@ -285,7 +304,8 @@ pub fn may_change(terminal: bool, agent_seat: bool) -> Result<(), String> {
 /// What a run talks to: whether it may change anything, the question, and a point just before the rename or unlink (tests race it).
 pub struct Io<'a> {
     pub may_change: Result<(), String>,
-    pub ask: &'a mut dyn FnMut(&str, &str) -> bool,
+    /// Shows the plan and asks [`QUESTION`]: true only on a yes.
+    pub ask: &'a mut dyn FnMut(&str) -> bool,
     pub before_commit: &'a mut dyn FnMut(),
 }
 
@@ -297,12 +317,12 @@ pub fn run(ctx: &Ctx, op: Op, dry: bool, io: &mut Io) -> Result<String, String> 
     }
     let mut text = plan(ctx, op, &found);
     if dry {
-        return Ok(format!("{text}confirmation that `{}` will require for exactly this change: {}", op.command(), phrase(op, &text)));
+        return Ok(format!("{text}`{}` will show this plan and ask `{}` for exactly this change", op.command(), QUESTION.trim_end()));
     }
     io.may_change.clone()?;
     let mut confirmed = false;
     for _ in 0..3 {
-        if !(io.ask)(&text, &phrase(op, &text)) {
+        if !(io.ask)(&text) {
             return Err("not confirmed; Copilot's hooks file was not changed".into());
         }
         // The answer holds for that change only: if anything shown differs now, ask again.
@@ -374,7 +394,7 @@ pub fn connect_step(op: Op, dry: bool, home: &Path) -> i32 {
     let ctx = Ctx::now(home);
     // SAFETY: isatty has no preconditions.
     let terminal = unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 };
-    let mut ask = |plan: &str, expect: &str| crate::connect_run::consent::ask(plan, expect).is_ok();
+    let mut ask = |plan: &str| ask_tty(plan);
     let mut nothing = || {};
     let mut io = Io { may_change: may_change(terminal, crate::xenia_terminal::inside_an_agent_seat()), ask: &mut ask, before_commit: &mut nothing };
     match run(&ctx, op, dry, &mut io) {
@@ -408,12 +428,12 @@ mod tests {
         Scratch { _t: t, ctx }
     }
 
-    /// Run `op` answering yes with the exact phrase, and count the questions.
+    /// Run `op` answering yes, and count the questions.
     fn yes(ctx: &Ctx, op: Op) -> (Result<String, String>, usize) {
         let mut asked = 0;
-        let mut ask = |plan: &str, expect: &str| {
+        let mut ask = |_: &str| {
             asked += 1;
-            expect == phrase(op, plan)
+            true
         };
         let mut nothing = || {};
         let r = run(ctx, op, false, &mut Io { may_change: Ok(()), ask: &mut ask, before_commit: &mut nothing });
@@ -452,17 +472,17 @@ mod tests {
         let before = files(s._t.path());
         for refusal in [may_change(false, false), may_change(true, true), may_change(false, true)] {
             assert!(refusal.is_err());
-            let mut ask = |_: &str, _: &str| -> bool { panic!("no question when refused") };
+            let mut ask = |_: &str| -> bool { panic!("no question when refused") };
             let mut nothing = || {};
             assert!(run(&s.ctx, Op::Install, false, &mut Io { may_change: refusal, ask: &mut ask, before_commit: &mut nothing }).is_err());
         }
         assert!(crate::xenia_terminal::seat_env(|k| k == "DELPHI_BRIDGE_SOCKET"), "an agent-seat variable is a seat");
-        let mut ask = |_: &str, _: &str| -> bool { panic!("a dry run asks nothing") };
+        let mut ask = |_: &str| -> bool { panic!("a dry run asks nothing") };
         let mut nothing = || {};
         let dry = run(&s.ctx, Op::Install, true, &mut Io { may_change: Err("no terminal".into()), ask: &mut ask, before_commit: &mut nothing }).unwrap();
         assert_eq!(files(s._t.path()), before, "refusals and the dry run wrote nothing");
-        // The plan shows the operation, the path, what is there now, the command and the reach; the phrase is bound to it.
-        for part in ["operation: install", &format!("path: {}", s.ctx.target().display()), "there now: absent", "mcp --hook messages --host copilot", "every repository, including folders it has not trusted"] {
+        // The plan shows the operation, the path, what is there now, the command and the reach, and says what it will ask.
+        for part in ["operation: install", &format!("path: {}", s.ctx.target().display()), "there now: absent", "mcp --hook messages --host copilot", "every repository, including folders it has not trusted", "[y/N]"] {
             assert!(dry.contains(part), "{part:?} in {dry}");
         }
         let (r, asked) = yes(&s.ctx, Op::Install);
@@ -486,46 +506,82 @@ mod tests {
         assert!(!gctx.copilot_home.exists());
     }
 
-    /// AC-H21: if the file changes between the answer and the write, setup asks again instead of acting; declining changes nothing.
+    /// AC-H21: the question is a plain `[y/N]` under the full plan; declining, end of input or no answer changes nothing; if the
+    /// file changes between the answer and the write, setup shows the new plan and asks again (at most three times) instead of acting.
     #[test]
     fn ac_h21_a_change_after_the_answer_asks_again_and_declining_changes_nothing() {
+        for (line, yes) in [(Some("y\n"), true), (Some("YES\n"), true), (Some(" Yes "), true), (Some("\n"), false), (Some("n\n"), false), (Some("yep\n"), false), (Some("COPILOT HOOKS INSTALL ab12\n"), false), (None, false)] {
+            assert_eq!(answer_is_yes(line), yes, "{line:?}");
+        }
+        assert!(QUESTION.contains("[y/N]"));
         let s = scratch(host_hooks::HOOK_PROGRAM);
         let mut nothing = || {};
-        let mut no = |_: &str, _: &str| false;
+        let mut shown = Vec::new();
+        let mut no = |plan: &str| {
+            shown.push(plan.to_string());
+            answer_is_yes(None)
+        };
         assert!(run(&s.ctx, Op::Install, false, &mut Io { may_change: Ok(()), ask: &mut no, before_commit: &mut nothing }).is_err());
-        assert!(!s.ctx.target().exists() && !record_path(&s.ctx.delphi_home).exists(), "declining wrote nothing");
-        // An older rendering is there; while the operator answers the update, it becomes another older rendering.
+        assert!(shown.len() == 1 && shown[0].contains("operation: install") && shown[0].contains("there now: absent"), "the full plan is shown: {shown:?}");
+        assert!(!s.ctx.target().exists() && !record_path(&s.ctx.delphi_home).exists(), "end of input wrote nothing");
+        // An older rendering is there; while the operator answers the update, it is swapped for a file that is not Delphi's.
         std::fs::create_dir_all(s.ctx.dir()).unwrap();
         std::fs::write(s.ctx.target(), rendered_148(host_hooks::HOOK_PROGRAM)).unwrap();
         write_record(&s.ctx.delphi_home, &["/opt/old/delphi".into()]).unwrap();
-        let mut plans = Vec::new();
         let target = s.ctx.target();
-        let mut ask = |plan: &str, expect: &str| {
-            plans.push(plan.to_string());
-            if plans.len() == 1 {
-                // The file is swapped for a file that is not Delphi's: the next plan differs, so the answer no longer holds.
-                std::fs::write(&target, "{\"mine\": true}\n").unwrap();
-            }
-            expect == phrase(Op::Update, plan)
+        let mut n = 0;
+        let mut ask = |_: &str| {
+            n += 1;
+            std::fs::write(&target, "{\"mine\": true}\n").unwrap();
+            true
         };
         let r = run(&s.ctx, Op::Update, false, &mut Io { may_change: Ok(()), ask: &mut ask, before_commit: &mut nothing });
         assert!(r.unwrap().contains("left as it is"), "the changed file is left, not overwritten");
+        assert_eq!(n, 1);
         assert_eq!(bytes(&s.ctx.target()).unwrap(), b"{\"mine\": true}\n");
-        // A change that still needs the same kind of write is asked again, with the new state shown.
+        // A change that still needs a write: the new plan is shown and asked again; the yes to the old plan does not carry over.
         std::fs::write(s.ctx.target(), host_hooks::copilot_hooks_json_with("/opt/old/delphi")).unwrap();
-        let mut n = 0;
-        let mut ask2 = |plan: &str, expect: &str| {
-            n += 1;
-            if n == 1 {
+        let mut plans: Vec<String> = Vec::new();
+        let mut ask2 = |plan: &str| {
+            plans.push(plan.to_string());
+            if plans.len() == 1 {
                 std::fs::remove_file(&target).unwrap();
-            } else {
-                assert!(plan.contains("there now: absent"), "{plan}");
             }
-            expect == phrase(Op::Update, plan)
+            true
         };
         let r = run(&s.ctx, Op::Update, false, &mut Io { may_change: Ok(()), ask: &mut ask2, before_commit: &mut nothing });
         assert!(r.unwrap().contains("written to"));
-        assert_eq!(n, 2, "asked again");
+        assert_eq!(plans.len(), 2, "asked again");
+        assert!(plans[0].contains("an older one") && plans[1].contains("there now: absent"), "{plans:?}");
+        // A declined second question changes nothing (the old path is recorded again, so its rendering is Delphi's).
+        write_record(&s.ctx.delphi_home, &["/opt/old/delphi".into()]).unwrap();
+        std::fs::write(s.ctx.target(), host_hooks::copilot_hooks_json_with("/opt/old/delphi")).unwrap();
+        let mut k = 0;
+        let mut ask3 = |_: &str| {
+            k += 1;
+            if k == 1 {
+                std::fs::remove_file(&target).unwrap();
+                true
+            } else {
+                false
+            }
+        };
+        assert!(run(&s.ctx, Op::Update, false, &mut Io { may_change: Ok(()), ask: &mut ask3, before_commit: &mut nothing }).is_err());
+        assert!(!target.exists(), "nothing written after the declined second question");
+        // A file that keeps changing is asked at most three times, then nothing is changed.
+        std::fs::write(&target, host_hooks::copilot_hooks_json_with("/opt/old/delphi")).unwrap();
+        let mut asked = 0;
+        let mut flip = |_: &str| {
+            asked += 1;
+            if target.exists() {
+                std::fs::remove_file(&target).unwrap();
+            } else {
+                std::fs::write(&target, host_hooks::copilot_hooks_json_with("/opt/old/delphi")).unwrap();
+            }
+            true
+        };
+        let e = run(&s.ctx, Op::Update, false, &mut Io { may_change: Ok(()), ask: &mut flip, before_commit: &mut nothing }).unwrap_err();
+        assert!(e.contains("kept changing") && asked == 3, "{e} after {asked}");
     }
 
     /// AC-H21: a file rendered with a non-default executable path is recognized on `--update` and `--remove`, also after an update
@@ -613,7 +669,7 @@ mod tests {
         std::fs::create_dir_all(s.ctx.dir()).unwrap();
         std::fs::write(&target, rendered_148(host_hooks::HOOK_PROGRAM)).unwrap();
         for op in [Op::Update, Op::Remove] {
-            let mut ask = |plan: &str, expect: &str| expect == phrase(op, plan);
+            let mut ask = |_: &str| true;
             let t = target.clone();
             let mut swap = move || std::fs::write(&t, "{\"theirs\": 1}\n").unwrap();
             let e = run(&s.ctx, op, false, &mut Io { may_change: Ok(()), ask: &mut ask, before_commit: &mut swap }).unwrap_err();
