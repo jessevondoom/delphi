@@ -1075,6 +1075,36 @@ mod tests {
         }
     }
 
+    /// Co-equal hosts: with the plugin already present and the hooks file missing, a plain `delphi connect copilot` still plans and
+    /// installs the file (the hooks step first), reports the plugin as present, and exits 0.
+    #[test]
+    fn ac_h21_plugin_present_and_hooks_missing_a_plain_connect_installs_the_file() {
+        assert!(crate::connect_cmd::copilot_plugin_present("copilot", false, false, false));
+        assert!(!crate::connect_cmd::copilot_plugin_present("copilot", true, false, false), "absent plugin: the normal install");
+        assert!(!crate::connect_cmd::copilot_plugin_present("copilot", false, false, true) && !crate::connect_cmd::copilot_plugin_present("copilot", false, true, false));
+        assert!(!crate::connect_cmd::copilot_plugin_present("claude-code", false, false, false), "other hosts keep their refusal");
+        let s = scratch(host_hooks::HOOK_PROGRAM);
+        let (mut out, mut plans) = (Vec::<String>::new(), Vec::<String>::new());
+        let order = std::cell::RefCell::new(Vec::new());
+        let mut ask = |plan: &str| {
+            plans.push(plan.to_string());
+            true
+        };
+        let mut nothing = || {};
+        let code = sequence(Op::Install, &mut || {
+            order.borrow_mut().push("hooks");
+            run_with(&s.ctx, Op::Install, &mut ask, &mut nothing)
+        }, &mut || {
+            order.borrow_mut().push("plugin");
+            0
+        }, &mut |l: &str| out.push(l.into()), &mut |_: &str| {});
+        assert_eq!(code, 0);
+        assert_eq!(*order.borrow(), ["hooks", "plugin"]);
+        assert!(plans.len() == 1 && plans[0].contains("operation: install") && plans[0].contains("there now: absent"), "{plans:?}");
+        assert_eq!(bytes(&s.ctx.target()).unwrap(), host_hooks::copilot_hooks_json().as_bytes());
+        assert!(out.iter().any(|l| l.contains("written to")), "{out:?}");
+    }
+
     /// Review t_0237: the order of `delphi connect copilot`. A refused hooks step stops before the plugin; a plugin step that fails
     /// after the hooks file changed says so plainly and names the commands that finish or undo it; nothing extra when nothing changed.
     #[test]

@@ -595,6 +595,24 @@ fn print_hook_line() {
     println!("{}", crate::handling_cmd::hook_line(&dir));
 }
 
+/// `specs/001` §6H.19 item 1: a plain `delphi connect copilot` with the plugin already present reports the plugin and still runs the
+/// hooks step, instead of stopping at "already present" (every existing Copilot user is in that state).
+pub fn copilot_plugin_present(host: &str, addable: bool, remove: bool, update: bool) -> bool {
+    host == "copilot" && !addable && !remove && !update
+}
+
+/// The report for a plugin that is already present: its state, and the command that updates it when one would.
+fn present_lines(t: &Template, pre: &mcp_check::Check, source: &Source) -> Vec<String> {
+    let mut lines = vec![format!("{}: plugin: already present, left as it is: {}: {}", t.host, pre.state.name(), sanitize(&pre.detail))];
+    if let Some(f) = pre.fix.as_deref() {
+        lines.push(format!("next: {}", sanitize(&localize(f, source))));
+    }
+    if let Some(p) = update_pointer(t.host, pre.state) {
+        lines.push(format!("or:   {p}"));
+    }
+    lines
+}
+
 fn usage() -> i32 {
     eprintln!("usage: delphi connect claude-code|copilot|codex|agy|gemini [--dry-run | --status | --remove]\n       delphi connect agy --statusline\n       delphi connect claude-code|copilot --update [--dry-run]\n       delphi connect claude-code|copilot [--dry-run | --update | --status] --source owner/repo[#branch]\n       delphi connect claude-code --theme [--dry-run | --remove] [--light | --dark]");
     2
@@ -725,15 +743,10 @@ pub fn cmd(args: &[String]) -> i32 {
             return 2;
         }
     }
-    // `specs/001` §6H.19 item 1: Copilot's own hooks file is part of the same setup. A dry run shows its plan here; a real run
-    // prepares it after the plugin's plan (below), so both plans exist before either change.
+    // `specs/001` §6H.19 item 1: Copilot's own hooks file is part of the same setup. Its plan is prepared after the Copilot executable
+    // is found and the plugin's plan is made (below), so both plans exist before either change, and a dry run prints what a real run
+    // would show.
     let hooks_op = if remove { crate::connect_copilot_hooks::Op::Remove } else if update { crate::connect_copilot_hooks::Op::Update } else { crate::connect_copilot_hooks::Op::Install };
-    if t.host == "copilot" && dry {
-        let code = crate::connect_copilot_hooks::connect_dry(hooks_op, home);
-        if code != 0 {
-            return code;
-        }
-    }
     let addable = connect_run::addable(t, &pre, home);
     let link = connect_run::link_now(home);
     let exe = match find_host(&search_dirs(t, home), t.exe) {
@@ -747,6 +760,12 @@ pub fn cmd(args: &[String]) -> i32 {
         if let Err(e) = connect_run::updatable_from(t, home, &source) {
             eprintln!("delphi connect: {e}");
             return 2;
+        }
+    }
+    if t.host == "copilot" && dry {
+        let code = crate::connect_copilot_hooks::connect_dry(hooks_op, home);
+        if code != 0 {
+            return code;
         }
     }
     if dry && update {
@@ -763,6 +782,9 @@ pub fn cmd(args: &[String]) -> i32 {
         print_hook_line();
         return 0;
     }
+    // `specs/001` §6H.19 item 1: on a machine that already has the Copilot plugin, a plain `delphi connect copilot` still runs the hooks
+    // step and reports the plugin as present, so every Copilot user gets the file by default.
+    let present = copilot_plugin_present(t.host, addable, remove, update).then(|| present_lines(t, &pre, &source));
     let (plan, expect) = if remove {
         if let Err(e) = connect_run::removable(t, home, &delphi_home) {
             eprintln!("delphi connect: {e}");
@@ -775,6 +797,8 @@ pub fn cmd(args: &[String]) -> i32 {
         let plan = connect_run::update_plan_from(t, &exe, &pre, &link, home, &source);
         let expect = connect_run::update_confirmation(t.host, &plan);
         (plan, expect)
+    } else if present.is_some() {
+        (String::new(), String::new())
     } else {
         if !addable {
             eprintln!("delphi connect: something of Delphi's is already present, and connect only adds what is absent: {}: {}", pre.state.name(), sanitize(&pre.detail));
@@ -790,6 +814,12 @@ pub fn cmd(args: &[String]) -> i32 {
     };
     let mut ack = None;
     let mut plugin_step = || -> i32 {
+        if let Some(lines) = &present {
+            for l in lines {
+                println!("{l}");
+            }
+            return 0;
+        }
         let proof = match connect_run::consent::ask(&plan, &expect) {
             Ok(p) => p,
             Err(e) => {
