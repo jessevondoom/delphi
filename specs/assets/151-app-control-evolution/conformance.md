@@ -80,6 +80,8 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | DE-7 | A notice asks for attention without its text in the system's notification list (138b V2) | not drawn | owed | |
 | DE-8 | A source card has no "Show claims" (138b K1) | not drawn | owed | |
 | DE-9 | A lesson proposed for the shared roles is only counted, with its terminal command (138b C2) | not drawn | owed | |
+| DE-10 | An open card was cut off in a box of its own, 480 px high, with empty space under it; the prototype's detail has one scroll, the answer buttons at the end of the card. S14-layout-fixes | v2 12-13 | built | |
+| DE-11 | An approval's answers are stacked, Allow first, with a line for a reason; the prototype has Deny at the left and Allow at the right of one line. Found by S14-layout-fixes | v2 12-13 | owed | |
 
 ## Councils
 
@@ -97,6 +99,7 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | :-- | :-- | :-- | :-- | :-- |
 | LI-1 | The page is the older Research page: title, subtitle, both tab sets, and the sections "Featured page", "Did you know", "Recently answered" and "New sources" (F7) | v2 12-13 | owed | |
 | LI-2 | A passage or a page cannot be pinned (138b P4a) | not drawn | owed | |
+| LI-3 | A long status tag ran out of the page's side box and of the window; the prototype's rows stay inside it. S14-layout-fixes | v2 12-13 | built | |
 
 ## Work Output
 

@@ -294,7 +294,7 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
   };
 
   return (
-    <main className="main">
+    <div className="card-view">
       <div className="head-row">
         <h1 className="title">A card waiting on you</h1>
         <button type="button" className="btn back" onClick={onClose}>Back</button>
@@ -307,7 +307,7 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
             outcome={outcome} elsewhere={elsewhere} open={open} reason={reason} armed={armed}
             onShowAll={(f) => setOpen((o) => ({ ...o, [f]: true }))} onReason={setReason} onAnswer={send} />
         )}
-    </main>
+    </div>
   );
 }
 
@@ -500,17 +500,17 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
 
   if (claims && card && card !== 'gone') {
     return (
-      <main className="main">
+      <div className="card-view">
         <div className="head-row">
           <h1 className="title">Claims citing <span className="mono">{card.host}</span></h1>
           <button type="button" className="btn back" onClick={() => { setClaims(false); setReread((n) => n + 1); }}>Back to the card</button>
         </div>
         <SourceClaims key={`${card.host}:${where}`} bridge={bridge} host={card.host} where={where} connected={conn.connected} paired={conn.paired ?? null} />
-      </main>
+      </div>
     );
   }
   return (
-    <main className="main">
+    <div className="card-view">
       <div className="head-row">
         <h1 className="title">Trust this source?</h1>
         <button type="button" className="btn back" onClick={onClose}>Back</button>
@@ -519,7 +519,7 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
         : card === null ? <div className="empty" role="status">Reading the card.</div>
         : card === 'gone' ? <div className="empty" role="status">This card is no longer waiting: it was answered.</div>
         : <SourceCardBody card={card} can={can} keyName={conn.paired} outcome={outcome} sent={sent} kind={kind} armed={armed} stale={stale} onKind={setKind} onAnswer={sendSource} onShowClaims={bridge?.sourceClaims ? () => setClaims(true) : undefined} />}
-    </main>
+    </div>
   );
 }
 
@@ -714,7 +714,7 @@ export function FetchRequestView({ bridge, conn, id, oldDaemon, onOldDaemon, onC
   };
 
   return (
-    <main className="main">
+    <div className="card-view">
       <div className="head-row">
         <h1 className="title">Fetch or search what research proposed?</h1>
         <button type="button" className="btn back" onClick={onClose}>Back</button>
@@ -724,7 +724,7 @@ export function FetchRequestView({ bridge, conn, id, oldDaemon, onOldDaemon, onC
         : card === 'gone' ? <div className="empty" role="status">This card is no longer waiting: it was answered, or a later research run replaced it.</div>
         : card === 'unreadable' ? <div className="empty" role="note">This card holds an item this app cannot draw whole, so nothing on it can be ticked here. Decline it in the console (`delphi chat`, the decisions pane); nothing is fetched.</div>
         : <FetchRequestBody blocked={blocked} card={card} can={can} keyName={conn.paired} outcome={outcome} sent={sent} ticked={ticked} armed={armed} stale={stale} onTick={toggle} onAnswer={sendFetch} />}
-    </main>
+    </div>
   );
 }
 

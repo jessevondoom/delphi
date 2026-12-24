@@ -225,7 +225,7 @@ export function Decisions(p: Props) {
           {PILLS.map(([k, label]) => <button key={k} type="button" className="seg-btn" aria-pressed={pill === k} onClick={() => { setPill(k); if (k !== 'ratify' && pick === CHANGE_SETTING) setPick(null); }}>{label} ({n(k)})</button>)}
         </div>
       )} />
-      <Split label="Waiting on you" list={list} detail={detail} />
+      <Split label="Waiting on you" list={list} detail={detail} of={JSON.stringify([opened, pick])} />
     </main>
   );
 }
