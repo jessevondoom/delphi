@@ -18,7 +18,6 @@
 //! scoring go on is decided by the operator after reading the report, never by the harness.
 
 use crate::agent_registry::{self as ar, Query, RegEntry};
-use crate::embed::Embedder;
 use crate::role_cards::Card;
 use crate::route_any::RoleRow;
 use crate::route_examples::Examples;
@@ -457,7 +456,7 @@ pub struct Fixture<'a> {
     pub cards: &'a BTreeMap<String, Card>,
     pub roles: &'a [RoleRow],
     pub examples: &'a Examples,
-    pub emb: Option<&'a dyn Embedder>,
+    pub emb: Option<&'a ar::Model>,
     pub prefix: String,
 }
 

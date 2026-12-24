@@ -3731,7 +3731,7 @@ impl Engine {
                 }
                 let key = format!("{}/{}", sc.m.id, sc.task_id);
                 let emb = crate::embed::open_default(Some(&self.ws.home)).ok().flatten();
-                match crate::agent_registry::run_search(&self.ws, &key, args, emb.as_deref()) {
+                match crate::agent_registry::run_search(&self.ws, &key, args, emb.as_ref()) {
                     Ok((out, logged)) => {
                         sc.m.append(sc.ev("registry.search", logged)).await?;
                         Ok(Some(tools::ToolResult { content: out.to_string(), is_error: false }))
