@@ -2446,3 +2446,47 @@ A10-S1b merges before A10-S3 and is part of 0.7.6; it may be built beside A10-S2
 **Simpler Alternative Considered:** make span ids unique across missions. Frames would need no new field, but the ids are written in every mission's log and read back from it, and a window still could not tell whose text it holds. Rejected.
 
 **Review.** One outside red-team read of an earlier text of this erratum (`t_0013`, `7a71456dd`), on 2026-12-23: verdict "changes". The reader saw no code and no other part of the spec. Each finding was then checked in the code, and the text was revised. A second read (`t_0014`, `f2c8d8c62`) found nothing at P0 and two points at P1 here: a topic of a project in a mission with none, and Stop all where no project exists. Both are answered above; those last changes were not read again.
+
+## 23. Erratum 138b-A10-E2 (draft, 2026-12-24): what building A10-S2 found
+
+**Status: draft.** A proposal for the operator; it binds nothing until approved. It corrects §21 and §22. It adds no slice, grant or method.
+
+**Amends:** §21.2 items 2 to 4, §21.3, §21.5, §22.1 item 5, AC-A10-8 and AC-A10-11; and `specs/017` §4, for timers in the app's missions only.
+
+### 23.1 Corrections
+
+1. **The pick decides where work runs and where it is filed. It does not hide research.** §21.3 says that findings "are readable from that project only", and AC-A10-8 says the same. That is true only with `[projects] research_sharing = "project"`. The default is `"workspace"`, which the operator chose on 2026-11-14 (`specs/115` §8), and this erratum does not change it. The second bullet of §21.3 now reads:
+   - Findings stay in the mission's folder. Who else can read them follows `specs/115` and `specs/116`. With `research_sharing = "workspace"`, other projects of the workspace can read them, labelled with the project they came from. With `"project"`, or from a project marked private (`delphi project private <name> on`), they cannot.
+   - Specs, plans, memory and staged notes stay in their project under either setting, as today.
+2. **A follow-up question keeps the same rule as going on with a topic.** §22.1 item 5 also covers `app.research_ask` with `follows`. A topic that has a project is refused unless the mission named has that project. A topic with none is researched in the picked project, and is not given one.
+3. **Work that starts later than its act is checked again when it starts.** This completes §21.2 item 3. It covers an approved card, a turn, build or handoff that waited, and each next step of a followed Council. The daemon runs `scope::admit` again before anything starts, and never uses another project or the workspace in place of the mission's own.
+   - An approval refused for this reason is not used up. The card stays open with the reason, and can still be denied.
+   - A Council step that may not start is a failed task with the reason, and ends the chain.
+   - Pages approved on a card are fetched in the card's own mission.
+   - **Two cases A10-S2 left go into A10-S4,** and so into 0.7.6:
+     - **A research run waiting in the queue** is checked when it leaves the queue. If it may not start, it ends as `failed` with the reason, and its record says so.
+     - **A timer in a mission with the app's mark** is checked when it is due. If its project is no longer registered, the timer is abandoned as `specs/017` §4 does for a role that is not enabled: `timer.failed` with the reason. If the project is on hold, or its folder or the list cannot be read now, the timer stays pending. It fires once when the project can be worked in again, and says how late it is, as after a time when the daemon was stopped.
+   - **Research approved in a mission made outside the app keeps today's order.** This follows from §21.2 item 4, "A mission without the mark keeps today's order". No slice changes it.
+4. **Two projects whose folders have one name.** In a mission with the app's mark, `@project/<name>/` is the mission's own project when the name fits it, for its builds and for what its agents read. The other project of that name cannot be reached by a pointer from there. In every other mission the first in the list has the name, as today.
+5. **Only the daemon writes `scope` and `app`.** No role may write `missions/<id>/scope` or `missions/<id>/app`, in any spelling of the path. They decide where a build runs, so an agent that could write them could move its own work.
+6. **The file lists of §21.5 and §22.2 are a guide, not a limit.** The slice's record names the files it changed. A gate file that a list does not name is still a reason to stop and ask.
+
+### 23.2 Choices of A10-S2 that are now rules
+
+- **A project on hold, or no longer registered, can still be read.** Only new work in it is refused. A read that names a `project_id` which is not the mission's is refused.
+- **A mission of a project that was taken out of the registry** lists that project's handoffs, never the home's.
+- **`app.project_open` passes over a mission it cannot open.** It takes the next newest one with the stamp and the mark, or makes a new one. The one passed over is not changed, and the failure is in the error log.
+- **The refusal of a project has a fixed word** in `data.reason`: `unregistered`, `on_hold`, `folder_missing`, `not_usable` or `list_unreadable`. The window chooses its sentence from the word, not from the message.
+- **A run by a coding tool takes the project list once, at its start.** It compares the projects before and after by their place in the list. A project joined during the run is seen by the next one.
+
+### 23.3 Acceptance criteria
+
+- **AC-A10-8's second sentence now reads:** A note staged from the app is in the picked project's layer. A finding made there is not readable from the other project with `research_sharing = "project"`, nor when its project is private. With `"workspace"` it is readable there, and labelled with its project. A test holds each of the three; A10-S4 adds those that A10-S2 does not have.
+- **AC-A10-11 also holds for `app.research_ask` with `follows`,** for a topic of the picked project, of another project, and of none.
+- **AC-A10-12 (A10-S4):** a queued research run whose project is put on hold before its turn ends as `failed` with the reason, and fetches and files nothing. A due timer in the app's mission starts no task while its project is on hold, fires once and says it is late after the hold ends, and is abandoned with `timer.failed` when the project is no longer registered. A timer in a mission without the mark fires as today.
+
+**Simpler Alternative Considered:** leave the queue and the timer as they are, because a build is checked again at its start anyway. Rejected: a turn or a research run would still start in a project the app says is on hold, and A10-S4 already changes the daemon's refusals.
+
+**Not verified:** nothing here was run. The two cases of item 3 are taken from A10-S2's record.
+
+**Review.** No red-team read of this erratum has been made.

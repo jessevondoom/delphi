@@ -643,12 +643,36 @@
       "line": 2434,
       "number": "22.2",
       "title": "Acceptance criteria and the slice"
+    },
+    {
+      "level": 2,
+      "line": 2450,
+      "number": "23",
+      "title": "Erratum 138b-A10-E2 (draft, 2026-12-24): what building A10-S2 found"
+    },
+    {
+      "level": 3,
+      "line": 2456,
+      "number": "23.1",
+      "title": "Corrections"
+    },
+    {
+      "level": 3,
+      "line": 2474,
+      "number": "23.2",
+      "title": "Choices of A10-S2 that are now rules"
+    },
+    {
+      "level": 3,
+      "line": 2482,
+      "number": "23.3",
+      "title": "Acceptance criteria"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "abac3eb9d7e2fc8f708651b343fa2232cd8742f1a146ea62eb616ac2df068da4"
+    "sha256": "887ac7b6da186a9c1d8bcb9472e99de35c9d0bea82084dae9b2fcaa4cb3d190e"
   },
   "source_status_at_hash": {
     "line": {
@@ -661,7 +685,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "abac3eb9d7e2fc8f708651b343fa2232cd8742f1a146ea62eb616ac2df068da4",
+    "sha256": "887ac7b6da186a9c1d8bcb9472e99de35c9d0bea82084dae9b2fcaa4cb3d190e",
     "word": "approved"
   },
   "spec": {
