@@ -40,7 +40,7 @@ const TABLE = [...SPEC.matchAll(/^\s*\| `(--[\w-]+)`(?: \(new\))? \| (dark|light
   .map(([, token, mode, theirs, , used, ratio]) => ({ token: token!, mode: mode as Mode, theirs: plain(theirs!), used: plain(used!), ratio: Number(ratio) }));
 const row = (token: string, mode: Mode) => TABLE.find((r) => r.token === token && r.mode === mode);
 
-const FONTS = ['--mono', '--sans']; // The families are the ledger's AL-2.
+const FONTS = ['--mono', '--sans', '--display']; // The families: `fonts.test.ts`.
 /** The tokens only the app has, and the token each takes (§15.2). */
 const TAKES: Tokens = { '--text2': '--text', '--note-fg': '--text', '--line2': '--field-border', '--sel': '--hover', '--note-bg': '--badge-bg', '--primary-bg': '--text', '--primary-fg': '--bg' };
 /** The ones §15.2 leaves as they were. */
@@ -48,6 +48,9 @@ const KEPT: Record<Mode, Tokens> = {
   dark: { '--eye': '#ffffff', '--ink': '#141210', '--gold': '#facc15', '--ok-bg': '#14532d', '--ok-fg': '#dcfce7', '--warn-bg': '#7c2d12', '--warn-fg': '#ffedd5' },
   light: { '--eye': '#0f172a', '--ink': '#1c1917', '--gold': '#a16207', '--ok-bg': '#dcfce7', '--ok-fg': '#14532d', '--warn-bg': '#ffedd5', '--warn-fg': '#7c2d12' },
 };
+/** A tag's, a button's and a notice's tint and border, and the line under a link: one shade in both modes (ledger AL-7, AL-8). That each
+ * is the prototype's is read from its rules below. */
+const TINTS = ['--red-tint', '--amber-tint', '--live-tint', '--blue-tint'];
 const GLOW: Record<Mode, number> = { dark: 0.18, light: 0.16 };
 
 test('specs/151 AC-A6-11: every token has the prototype\'s value, or the one the spec gives it', () => {
@@ -71,8 +74,9 @@ test('specs/151 AC-A6-11: every token has the prototype\'s value, or the one the
     assert.equal(ours(mode, '--focus-ring'), plain(`rgba(${blue}, ${GLOW[mode]})`), `the glow is the prototype's blue in ${mode}`);
   }
   // No token beside these, so a new one has to say where its colour comes from.
-  const known = new Set([...shared, ...FONTS, ...Object.keys(TAKES), ...Object.keys(KEPT.dark), '--red-ink', '--amber-ink', '--live-ink', '--blue-ink', '--focus-ring']);
+  const known = new Set([...shared, ...FONTS, ...Object.keys(TAKES), ...Object.keys(KEPT.dark), ...TINTS, '--red-ink', '--amber-ink', '--live-ink', '--blue-ink', '--focus-ring']);
   assert.deepEqual([...Object.keys(APP.dark), ...Object.keys(APP.light)].filter((t) => !known.has(t)), []);
+  assert.deepEqual(TINTS.filter((t) => t in APP.light), [], 'a tint is the same in light');
 });
 
 // ---- Colours written outside the tokens ----
@@ -143,6 +147,44 @@ test('specs/151 AC-A6-11: a red, amber, green or blue word takes the -ink token'
   for (const t of ['.tag.red, .chip.warn', '.tag.amber', '.tag.green, .chip.ok', '.tag.blue']) assert.match(RULES.find((r) => r.sel === t)!.set.background!, /8%, var\(--tag-ground, transparent\)\)$/, t);
   assert.equal(RULES.find((r) => r.sel === '.card.tint .time')?.set.color, 'var(--muted)');
   assert.equal(RULES.find((r) => r.sel === '.cap-check.no')?.set.opacity, undefined, 'the "no" mark is not half transparent');
+});
+
+/** `rgba(r, g, b, a)` as the prototype writes it, or a token of `theme.css` mixed with nothing: its shade and its strength. */
+const strength = (v: string): string => {
+  const rgba = /rgba\((\d+), ?(\d+), ?(\d+), ?([\d.]+)\)/.exec(v);
+  if (rgba) return `${rgba.slice(1, 4).join(' ')} at ${Number(rgba[4])}`;
+  const mix = /color-mix\(in srgb, var\((--[\w-]+)\) ([\d.]+)%, (?:transparent|var\(--tag-ground, transparent\))\)/.exec(v);
+  assert.ok(mix, `not a tint: ${v}`);
+  return `${[1, 3, 5].map((i) => parseInt(ours('light', mix[1]!).slice(i, i + 2), 16)).join(' ')} at ${Number(mix[2]) / 100}`;
+};
+
+test('specs/151 AL-7, AL-8: the tint and border of a tag, a button and a notice, and the line under a link, are the prototype\'s', () => {
+  const theirs = rulesOf(/<style>([\s\S]*?)<\/style>/.exec(PROTOTYPE)![1]!);
+  const rule = (rules: Rule[], sel: string) => { const r = rules.find((x) => x.sel === sel); assert.ok(r, sel); return r.set; };
+  // Ours, theirs, and what of the rule is compared.
+  for (const [mine, proto, ...props] of [
+    ['.tag.red, .chip.warn', '.tag.red', 'background', 'border'], ['.tag.amber', '.tag.amber', 'background', 'border'],
+    ['.tag.green, .chip.ok', '.tag.green', 'background', 'border'], ['.tag.blue', '.tag.blue', 'background', 'border'],
+    ['.btn.danger', '.btn.danger', 'border'], ['.btn.good', '.btn.good', 'border'], ['.red-banner', '.red-banner', 'background', 'border'],
+    ['.answer-card.tier-red', '.daemon-card-inline', 'border'],
+    ['.md-link', '.inapp-link', 'text-decoration-color'], ['.md-link.no-page', '.red-link', 'text-decoration-color'],
+  ] as const) {
+    for (const p of props) {
+      const of = (set: Tokens) => set[p] ?? set[`${p}-color`]!;
+      assert.equal(strength(of(rule(RULES, mine))), strength(of(rule(theirs, proto))), `${mine}: ${p}`);
+    }
+  }
+  // A link: its words in the readable shade, the prototype's dashed line, weight and offset, solid under the pointer.
+  const link = rule(RULES, '.md-link'), missing = rule(RULES, '.md-link.no-page'), inapp = rule(theirs, '.inapp-link');
+  assert.equal(link.color, 'var(--blue-ink)');
+  assert.equal(missing.color, 'var(--red-ink)');
+  // Apart, as in the prototype: an older WebKit drops the whole of `underline dashed`.
+  assert.deepEqual([link['text-decoration'], link['text-decoration-style']], [inapp['text-decoration'], inapp['text-decoration-style']]);
+  assert.deepEqual([missing['text-decoration'], missing['text-decoration-style']], [undefined, undefined], 'red keeps the line');
+  assert.equal(link['font-weight'], inapp['font-weight']);
+  assert.equal(link['text-underline-offset'], inapp['text-underline-offset']);
+  assert.deepEqual(rule(RULES, '.md-link:hover'), rule(theirs, '.inapp-link:hover'));
+  assert.equal(RULES.find((r) => r.at.startsWith('@media print') && r.sel === '.md-link, .md-link.no-page')?.set.color, 'inherit', 'on paper both are the text\'s colour');
 });
 
 // ---- Contrast ----

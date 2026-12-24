@@ -61,7 +61,7 @@ export function Output({ bridge, info, state, light }: Props) {
     return (
       <main className="main page">
         <div className="row">{crumbs(sel)}<span className="chip line">{GROUP_LABEL[sel.group]}</span><span className="chip">{sel.status}</span></div>
-        <h1 className="question" style={{ fontSize: 26 }}>{sel.title}</h1>
+        <h1 className="question page-name">{sel.title}</h1>
         <dl className="facts">
           {sel.role && <div><dt>By</dt><dd>{by(sel)}</dd></div>}
           {when(sel.at_ms) && <div><dt>When</dt><dd>{when(sel.at_ms)}</dd></div>}
@@ -154,7 +154,7 @@ export function Tile({ x, style, by, now, canBrowse, pick, act }: { x: Item; sty
     <article className={big ? 'card out-tile' : 'card out-tile compact'} style={style}>
       {big && <button type="button" className="out-thumb" aria-label={`Open ${x.title}`} onClick={pick}><KindIcon icon={icon} size={34} /></button>}
       <span className="row">{!big && <KindIcon icon={icon} size={18} />}<span className={TAG[icon] ?? (x.group === 'change' ? 'tag kind amber' : 'tag kind')}>{GROUP_LABEL[x.group]}</span>{x.status === 'draft' && <span className="tag amber">draft</span>}<span className="rel-time push" title={when(x.at_ms)}>{ago(x.at_ms, now)}</span></span>
-      <span style={{ fontWeight: 600, fontSize: 15, lineHeight: 1.35 }}>{x.title}</span>
+      <span className="out-title">{x.title}</span>
       {x.detail && <span className="rel-time">{x.detail}</span>}
       <span className="row" style={{ marginTop: 'auto' }}>{by}<button type="button" className="btn push" onClick={act}>{a.how === 'browser' && !canBrowse ? 'Details' : a.label}</button></span>
     </article>

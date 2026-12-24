@@ -72,7 +72,7 @@ export function DocBody({ bridge, info, light, hit: shownHit, lead, over, act, d
         {doc.stale && <span className="chip warn">changed since it was indexed</span>}
         <span className="time" style={{ overflowWrap: 'anywhere' }}>{shownHit?.pointer ?? doc.path}</span>
       </div>
-      {lead ? <div className="lead">{lead}<div className="stack">{over}<h1 className="question" style={{ fontSize: 26 }}>{titleOf(doc.path, doc.text)}</h1></div></div> : !noTitle && <h1 className="question" style={{ fontSize: 26 }}>{titleOf(doc.path, doc.text)}</h1>}
+      {lead ? <div className="lead">{lead}<div className="stack">{over}<h1 className="question page-name">{titleOf(doc.path, doc.text)}</h1></div></div> : !noTitle && <h1 className="question page-name">{titleOf(doc.path, doc.text)}</h1>}
       <dl className="facts">
         {(author || meta.author) && <div><dt>Author</dt><dd>{author ? <Agent info={info} role={author} light={light} /> : meta.author}</dd></div>}
         {meta.source_type && <div><dt>Source</dt><dd>{sourceWords(meta.source_type)}</dd></div>}
