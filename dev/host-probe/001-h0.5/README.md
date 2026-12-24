@@ -100,16 +100,18 @@ Common ids: 5.1 the nearest non-shell ancestor of a hook is the MCP server's par
 
 ## `--hook messages` and hook latency (p95)
 
-`delphi mcp --hook messages` does not exist at `bb8e01059`: spec 001 §6H.8 item 4 adds it in H3. Its p95 cannot be measured before then, so AC-H20's number is unverified for now. The rows with `n/a` carry that, and the existing hooks give the only baseline. Wall time including process start, `delphi` 0.7.4, macOS, synthetic input, no message store. The run was done on 2026-12-18 for Claude Code (report section K7). It measures the `delphi` process, so it does not depend on the host, but no Copilot or agy hook run was timed.
+The `pre-tool` and `prompt` rows are H0.5's baseline. Wall time including process start, `delphi` 0.7.4, macOS, synthetic input, no message store. The run was done on 2026-12-18 for Claude Code (report section K7). It measures the `delphi` process, so it does not depend on the host, but no Copilot or agy hook run was timed.
+
+**H3 (2026-12-24), the `messages` rows.** Slice H3 added `delphi mcp --hook messages` and measured it with `crates/delphi/tests/hook_messages_p95.rs` (`cargo test --release -p delphi --test hook_messages_p95 -- --ignored --nocapture`). Wall time from spawn to exit, process start included, a release build of the H3 branch, macOS on Apple silicon, the machine shared with other builds (load average 9 to 19 during the run), 200 timed runs per case after 5 warm-up runs. The hook binds through a real process tree: the test process is the hook's nearest non-shell ancestor and owns the receiving session's presence row. "Empty" is a store holding the session's presence and no row; "200 rows" is 199 messages to the session and the `announced` row that covers them, so each run reads 200 rows and finds nothing new (the steady state of a mid-turn hook). A third case, not a table row: with a new message before each run, so every run reads 200 rows and up and writes one `announced` row, p95 11.2 ms (median 10.2, max 13.8). A debug build measured 10.0 ms (empty), 12.4 ms (200 rows) and 22.4 ms (announcing). No host was involved, so the number is the `delphi` process's, not a host's end-to-end hook time.
 
 | hook | host | store | runs | p95_ms | status |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | `pre-tool` | claude-code | empty | 50 | 36.0 | measured (median 12.9, max 45.5) |
 | `prompt` | claude-code | empty | 50 | 80.8 | measured (median 49.6, max 106.5) |
-| `messages` | any | empty | 0 | n/a | unverified (event does not exist before H3) |
-| `messages` | any | 200 rows | 0 | n/a | unverified (needs H1's store and H3's event) |
+| `messages` | any | empty | 200 | 7.9 | measured in H3 (median 7.5, max 9.4) |
+| `messages` | any | 200 rows | 200 | 9.0 | measured in H3 (median 8.3, max 9.4) |
 
-Against the 50 ms bar (OD-8), `pre-tool` is under it and `prompt` is not, as the Claude report says.
+Against the 50 ms bar (OD-8), `pre-tool` is under it and `prompt` is not, as the Claude report says. `messages` is under it in both cases, so H3 wires the mid-turn entries where H0.5 showed the surface works: Copilot's `postToolUse` (2.3) and agy's second `PreInvocation` handler (3.1, 3.2). Claude Code's is not wired: whether `PreToolUse` context reaches the model mid-turn is unverified (8.3).
 
 ## Findings for H2 and H3
 
@@ -138,4 +140,4 @@ These follow from the rows above and are not new measurements. Each is a constra
 | M4 parallel subagents | copilot | partial | Two explore subagents ran in parallel in the live run, each with its own `sessionId` equal to `agentId`; the committed fixtures hold only one subagent's id, so the distinct-id pair is not shown by a fixture. Fixture coverage is partial | `fixtures/userPromptSubmitted-subagent.json`, `fixtures/agentStop-subagent.json`, `fixtures/subagentStop.json` |
 | M4 parallel subagents | agy | partial | One subagent, with hooks and its own `conversationId`. Two in parallel were not run | `fixtures/SessionStart-subagent.json`, `fixtures/PreToolUse-subagent.json`, `fixtures/Stop-subagent.json` |
 
-AC-H10 to AC-H12 run on these fixtures. AC-H20 is met in form here (every answer filled, every named fixture present), not in substance: the `messages` p95 and the unverified rows above must be answered by a later run before a slice relies on them.
+AC-H10 to AC-H12 run on these fixtures. AC-H20 is met in form here (every answer filled, every named fixture present), not in substance: the unverified rows above must be answered by a later run before a slice relies on them. H3 answered the `messages` p95; it did not capture M1, M2 or a correlated M4, which need live host sessions and the operator's time.

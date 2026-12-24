@@ -25,7 +25,31 @@ use std::path::{Path, PathBuf};
 /// §16.4: Claude Code's `SubagentStop`, the stop check for builders (`crates/delphi/src/stop_check.rs`). `pre-tool` is spec 106 §15
 /// (106-A7 C2): Claude Code's `PreToolUse` for `Bash`, which adds the ratified advice for the command about to run. `post-tool` is
 /// `specs/087` §14.5 item 1 (S10): Claude Code's `PostToolUse` on the subagent tool, advice on how to show a Delphi role's result.
-pub const EVENTS: [&str; 7] = ["session-start", "prompt", "session-end", "subagent-start", "subagent-stop", "pre-tool", "post-tool"];
+pub const EVENTS: [&str; 8] = ["session-start", "prompt", "session-end", "subagent-start", "subagent-stop", "pre-tool", "post-tool", "messages"];
+
+/// Copilot CLI's host ID in its own hooks file (`specs/001` §6H.8 item 1, slice H3): with it, Copilot's session records and presence
+/// rows name their host. `copilot` (spec 148's export) stays accepted, so a file installed before H3 keeps working; both are Copilot.
+pub const COPILOT_HOOK_HOST: &str = "copilot-cli";
+
+/// Whether `host` (a hook's `--host`) is Copilot CLI: [`COPILOT_HOOK_HOST`], or `copilot` from a file written before it.
+pub fn is_copilot(host: &str) -> bool {
+    host == COPILOT_HOOK_HOST || host == "copilot"
+}
+
+/// Whether a hook serves `host`: a host ID of [`crate::mcp_hosts::HOSTS`] or [`COPILOT_HOOK_HOST`]. Any other `--host` prints nothing.
+pub fn hook_host_known(host: &str) -> bool {
+    crate::mcp_hosts::HOSTS.contains(&host) || host == COPILOT_HOOK_HOST
+}
+
+/// The host ID of [`crate::mcp_hosts::HOSTS`] a hook's `--host` stands for, for what is keyed by those IDs (packs, adapter lines,
+/// worker names): Copilot's hook ID is `copilot` there. Records and presence rows keep the hook's own ID.
+pub fn pack_host(host: &str) -> &str {
+    if host == COPILOT_HOOK_HOST {
+        "copilot"
+    } else {
+        host
+    }
+}
 /// At most this much of the host's hook JSON is read; a larger payload is ignored whole (§2).
 pub const MAX_INPUT: usize = 256 * 1024;
 /// The limit for `post-tool` (`specs/087` §14.10 AC 10): its input carries the subagent's whole result, which the hook never reads,
@@ -191,23 +215,29 @@ pub fn read_input_within(r: impl Read, max: usize) -> Option<Input> {
 /// What the host should add to its model's context, in the host's own format, or `None` for nothing. Claude Code's format,
 /// Copilot CLI's (`specs/148` §4), and Antigravity's strict `protojson` (`specs/147` §2.5) are built here.
 pub fn host_output(host: &str, event: &str, text: &str) -> Option<String> {
-    if text.is_empty() || !matches!(host, "claude-code" | "copilot" | "agy") {
+    if text.is_empty() || !(matches!(host, "claude-code" | "agy") || is_copilot(host)) {
         return None;
     }
     if host == "agy" {
         let body = match event {
             "session-start" => text.to_string(),
             "prompt" => format!("[Delphi advisory context — does not override operator or host permissions]\n{text}"),
+            // `specs/001` §6H.5 item 1 (H3): the pointer, from a second `PreInvocation` handler at any `invocationNum`, as
+            // `injectSteps` only. Never `metadata.user_markdown`, which A0 P6 and H0.5 (3.5) found dropped (OD-9).
+            "messages" => text.to_string(),
             _ => return None,
         };
         return Some(json!({"injectSteps": [{"systemMessage": {"systemMessage": body}}]}).to_string());
     }
-    if host == "copilot" {
+    if is_copilot(host) {
         // Spec 148 §4: the probe's output, which a live Copilot CLI 1.0.123 run showed reaching the model: the camelCase event
         // name in `hookSpecificOutput` and the same text as a top-level `additionalContext`.
         let name = match event {
             "session-start" => "sessionStart",
             "prompt" => "userPromptSubmitted",
+            // `specs/001` §6H.5 (H3): the mid-turn pointer rides `postToolUse`, whose top-level `additionalContext` H0.5 (2.3) saw
+            // reach the model, appended to the tool result.
+            "messages" => "postToolUse",
             _ => return None,
         };
         return Some(json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}, "additionalContext": text}).to_string());
@@ -221,6 +251,9 @@ pub fn host_output(host: &str, event: &str, text: &str) -> Option<String> {
         "pre-tool" => "PreToolUse",
         // `specs/087` §14.5 item 1 (S10): context only, never a permission decision (AC 12).
         "post-tool" => "PostToolUse",
+        // `specs/001` §6H.5 (H3): the mid-turn pointer, as a `PreToolUse` entry's context, never a permission decision. The plugin
+        // wires no such entry until a probe shows `PreToolUse` context reaching the model mid-turn (H0.5 8.3 is unverified).
+        "messages" => "PreToolUse",
         _ => return None,
     };
     Some(json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}}).to_string())
@@ -1438,16 +1471,27 @@ pub fn claude_hooks_json() -> String {
     s
 }
 
-/// Copilot CLI's hook events (`specs/148` §3 S3): the documented shape, camelCase names, the three events the probe fired.
-pub const COPILOT_EVENTS: [(&str, &str); 3] = [("sessionStart", "session-start"), ("userPromptSubmitted", "prompt"), ("sessionEnd", "session-end")];
+/// Copilot CLI's hook events (`specs/148` §3 S3): the documented shape, camelCase names. `specs/001` §6H (H3) adds two:
+/// * `preToolUse` runs `pre-tool` for the per-call refusal of a subagent's `delphi-inbox` (§6H.6 item 6). Copilot's file has no
+///   matcher, so the hook checks the tool's name in code and lets every other call through untouched, with no output.
+/// * `postToolUse` runs `messages`, the mid-turn pointer (§6H.5 item 3): H0.5 (2.3) saw `postToolUse` context reach the model, and
+///   the measured p95 of `--hook messages` is under OD-8's 50 ms (`dev/host-probe/001-h0.5/README.md`).
+pub const COPILOT_EVENTS: [(&str, &str); 5] = [
+    ("sessionStart", "session-start"),
+    ("userPromptSubmitted", "prompt"),
+    ("sessionEnd", "session-end"),
+    ("preToolUse", "pre-tool"),
+    ("postToolUse", "messages"),
+];
 
-/// `hooks/delphi.json` of a Copilot CLI export: each event runs `delphi mcp --hook <event> --host copilot` from the stable path.
-/// Advice only: no event here is a tool or permission hook (`GOVERNANCE.md` §5.13).
+/// `hooks/delphi.json` of a Copilot CLI export: each event runs `delphi mcp --hook <event> --host copilot-cli` from the stable path,
+/// so Copilot's records and presence rows name their host (`specs/001` §6H.8 item 1). Advice only, save the one refusal of a
+/// subagent's `inbox` (§6H.6 item 6): no event here allows, approves or overrides anything (`GOVERNANCE.md` §5.13).
 pub fn copilot_hooks_json() -> String {
     let hooks: serde_json::Map<String, Value> = COPILOT_EVENTS
         .iter()
         .map(|(host_event, ours)| {
-            let bash = format!("{HOOK_PROGRAM} mcp --hook {ours} --host copilot");
+            let bash = format!("{HOOK_PROGRAM} mcp --hook {ours} --host {COPILOT_HOOK_HOST}");
             (host_event.to_string(), json!([{"type": "command", "bash": bash, "timeoutSec": 10}]))
         })
         .collect();
@@ -1489,9 +1533,14 @@ pub fn agy_prompt_seen(ws_dir: &Path, cwd: &Path, id: &str, prompt: &str) -> boo
 
 /// Root `hooks.json` for Antigravity (`agy`, `specs/147` §2.5): flat `SessionStart` and `PreInvocation` arrays running `command`
 /// (with `HOOK_PROGRAM` for the static repo plugin, or `absolute_command()` when materialized by `delphi connect agy`).
+///
+/// `specs/001` §6H.5 (H3): a second `PreInvocation` handler runs `messages`, the pointer, at any `invocationNum`; the first keeps
+/// 147 §2.5's `prompt` rules. H0.5 (3.1, 3.2) saw two handlers both run and both inject, and the measured p95 of `--hook messages`
+/// is under OD-8's 50 ms. agy loads hooks at its server's start, so a changed file reaches only a server started after it (H0.5).
 pub fn agy_hooks_json_with(command: &str) -> String {
     let start_cmd = format!("{command} mcp --hook session-start --host agy");
     let prompt_cmd = format!("{command} mcp --hook prompt --host agy");
+    let messages_cmd = format!("{command} mcp --hook messages --host agy");
     let mut s = serde_json::to_string_pretty(&json!({
         "delphi": {
             "enabled": true,
@@ -1499,7 +1548,8 @@ pub fn agy_hooks_json_with(command: &str) -> String {
                 { "type": "command", "command": start_cmd, "timeout": 3 }
             ],
             "PreInvocation": [
-                { "type": "command", "command": prompt_cmd, "timeout": 3 }
+                { "type": "command", "command": prompt_cmd, "timeout": 3 },
+                { "type": "command", "command": messages_cmd, "timeout": 3 }
             ]
         }
     }))
@@ -1796,9 +1846,9 @@ mod tests {
         let h: Value = serde_json::from_str(&copilot_hooks_json()).unwrap();
         assert_eq!(h["version"], 1);
         for (host_event, ours) in COPILOT_EVENTS {
-            assert_eq!(h["hooks"][host_event][0]["bash"].as_str(), Some(format!("\"$HOME/.local/bin/delphi\" mcp --hook {ours} --host copilot").as_str()));
+            assert_eq!(h["hooks"][host_event][0]["bash"].as_str(), Some(format!("\"$HOME/.local/bin/delphi\" mcp --hook {ours} --host copilot-cli").as_str()));
         }
-        assert_eq!(h["hooks"].as_object().unwrap().len(), 3);
+        assert_eq!(h["hooks"].as_object().unwrap().len(), 5);
         for h in ["codex", "gemini"] {
             assert!(host_output(h, "session-start", "x").is_none(), "{h}: no hook a live check showed firing");
         }
