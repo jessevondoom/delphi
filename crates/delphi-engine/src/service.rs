@@ -7144,6 +7144,7 @@ impl EngineService {
     pub(crate) async fn launch_research_in(&self, mission: Option<Arc<MissionState>>, topic: String, project: Option<std::path::PathBuf>, report_to: Option<(String, String)>, again: Option<(crate::research_record::Topic, Option<String>)>, fresh: bool, grant: Option<fetch_request::Grant>) -> RpcOutcome {
         use crate::research_console as rc;
         use crate::research_record as rr;
+        let in_mission = mission.is_some();
         if self.console_run_going() {
             return Err(err(-32000, "a research job is already running"));
         }
@@ -7179,6 +7180,14 @@ impl EngineService {
             (None, Some((id, _))) => self.mission_at(Some(id), None).await.ok(),
             (None, None) => self.mission(None).await.ok(),
         };
+        // Reading the lists and keys above can wait: the project is admitted again before the run's record is begun (`specs/138b` §21.2
+        // item 3), for the app's request that named its mission and for an agent's. A call that names none goes on as it did.
+        if let Some(m) = mission.as_ref().filter(|_| in_mission || report_to.is_some()) {
+            self.may_begin(&m.dir, in_mission)?;
+        }
+        if let Some(root) = project.as_deref().filter(|_| in_mission) {
+            self.folder_may_begin(root)?;
+        }
         // An id of the daemon's own: the time and a count, so two runs of one topic are two entries of its record.
         static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let run_id = format!("r-c{:x}-{}", crate::host_rpc::now_ms(), RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));

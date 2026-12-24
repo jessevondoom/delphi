@@ -302,6 +302,10 @@ impl EngineService {
         // One resume of a handoff, by the app or the console: checked and recorded under the host gate, which `handoff_put` and the
         // console's `handoff.resume` hold too (red-team read of #1072).
         let _gate = self.host_gate.lock().await;
+        // The gate can be held for a while: the project is admitted again before the handoff is used up (`specs/138b` §21.2 item 3).
+        if !p["mission"].is_null() {
+            self.work_place(p)?;
+        }
         let (session, env, shown) = self.handoff_shown(&m, id)?;
         if shown["payload_blake3"].as_str() != Some(hash) {
             return Err(err(code::INVALID_PARAMS, HANDOFF_CHANGED));

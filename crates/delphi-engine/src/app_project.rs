@@ -76,6 +76,13 @@ impl EngineService {
         }
     }
 
+    /// Whether work may start in the registered project whose folder is `root`, now.
+    pub(super) fn folder_may_begin(&self, root: &Path) -> Result<(), RpcError> {
+        let ws = &self.engine.ws.dir;
+        let entry = crate::scope::project_entries(ws).into_iter().find(|e| e.root == root).ok_or_else(|| refused(ProjectRefusal::Unregistered))?;
+        admit_project(ws, &entry.id).map(|_| ()).map_err(refused)
+    }
+
     /// A research topic to go on with after an answer: its question, its project's folder when it has one, and itself. The project is
     /// admitted now, or the refusal says why. A topic that no registered folder holds any more is refused too.
     pub(super) async fn topic_to_begin(&self, id: &str) -> Result<(String, Option<PathBuf>, crate::research_record::Topic), RpcError> {
@@ -84,7 +91,8 @@ impl EngineService {
             let found = crate::research_record::find(&ws, &id).and_then(|topic| Some((topic.read().ok()?["question"].as_str()?.to_string(), topic)));
             let Some((question, topic)) = found else { return Err(err(code::NOT_FOUND, TOPIC_GONE)) };
             let root = match topic_project(&ws, &topic) {
-                Some((project, _)) => Some(admit_project(&ws, &project).map_err(refused)?),
+                // The folder as the registry writes it, which is how a run finds the project's name.
+                Some((project, root)) => admit_project(&ws, &project).map(|_| Some(root)).map_err(refused)?,
                 None => None,
             };
             Ok((question, root, topic))

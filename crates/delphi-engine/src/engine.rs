@@ -3735,7 +3735,8 @@ impl Engine {
             let (exec, key, legacy) = (self.exec.clone(), key.clone(), legacy.clone());
             tokio::task::spawn_blocking(move || exec.adopt_or_legacy(&key, legacy.as_deref()).ok()).await.map_err(|e| e.to_string())?
         };
-        let (name, path) = match begun {
+        let fresh = begun.is_none();
+        let (mut name, mut path) = match begun {
             Some(w) => (w.project.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default(), w.project),
             None => self.project_for(&sc.m, handoff)?,
         };
@@ -3749,6 +3750,12 @@ impl Engine {
                 let summary = "build without a ratified spec under the bounded exemption (at most 2 files, 100 lines, nothing sensitive)";
                 if self.ask(sc, ApprovalTier::Amber, "build_without_spec", "build_without_spec", summary, &payload).await.map_err(|e| e.to_string())?.is_some() {
                     return Err("the operator did not approve building without a ratified spec".into());
+                }
+                // The card can wait long: in the app's mission the project is admitted again, with its folder as it is now.
+                if fresh {
+                    if let Some(own) = self.app_project(&sc.m) {
+                        (name, path) = own?;
+                    }
                 }
                 sc.m.append(sc.ev("exemption.approved", json!({"task_id": sc.task_id}))).await.map_err(|e| e.to_string())?;
             }
@@ -4164,11 +4171,19 @@ impl Engine {
         if let Some(g) = &sc.investigation {
             return Ok(Ok(Place::Investigate(g.inv.clone())));
         }
-        let Some((name, project)) = sc.investigate_in.clone() else {
+        let Some((mut name, mut project)) = sc.investigate_in.clone() else {
             return Ok(Err("this task names no project to investigate: mention one with an @project/<name>/… pointer".into()));
         };
         if self.exec.sandbox.is_none() {
             return Ok(Err("an investigation's commands run only in the OS sandbox, and this machine has none (see `delphi doctor`)".into()));
+        }
+        // The project was settled when the span began. The copy is made only now, so in the app's mission it is admitted again (`specs/138b`
+        // §21.2 items 3 and 4).
+        if let Some(own) = self.app_project(&sc.m) {
+            match own {
+                Ok(now) => (name, project) = now,
+                Err(why) => return Ok(Err(why)),
+            }
         }
         let key = format!("i{}", &blake3::hash(format!("{}/{}/{}", sc.m.id, sc.task_id, sc.span_id).as_bytes()).to_hex()[..24]);
         let exec = self.exec.clone();

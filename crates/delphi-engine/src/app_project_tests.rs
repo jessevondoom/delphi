@@ -57,7 +57,10 @@ fn texts(text: &str, n: usize) -> Vec<Step> {
 
 /// A workspace with no project yet, and two repositories beside it.
 fn unjoined(steps: Vec<Step>) -> Two {
-    let f = setup(steps, 5.0, |_| {});
+    beside(setup(steps, 5.0, |_| {}))
+}
+
+fn beside(f: Fx) -> Two {
     ratify_spec(&f);
     let dir = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
@@ -891,4 +894,127 @@ async fn spec_138b_ac_a10_1_a_project_s_own_name_reads_its_own_folder_when_anoth
             assert!(said(from).contains(own) && !said(from).contains(other), "{id}, on hold, restarted: {restarted}: {}", said(from));
         }
     }
+}
+
+/// AC-A10-11, a build that waited on its card (no ratified spec): the project is looked at again once the operator has answered. On hold,
+/// gone or moved, nothing is cut and the exemption is not recorded; a build already begun goes on in its folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_11_a_build_that_waited_on_its_card_looks_at_the_project_again() {
+    let t = two(texts("Built.", 30));
+    let marker = std::fs::read(t.a.join(".delphi-project")).unwrap();
+    let m = t.svc.mission(Some(&open(&t.svc, A).await)).await.unwrap();
+    let count = |kind: &str| m.replay().unwrap().iter().filter(|e| e.kind == kind).count();
+    // Run `task` with no spec; do `meanwhile` while its card is open; approve it.
+    let run = |task: &'static str, how: Option<&'static str>| {
+        let (e, m2, t) = (t.f.engine.clone(), m.clone(), &t);
+        async move {
+            let h = crate::handoff::HandoffEnvelope::root(&m2.id, task, "builder", "Build it", vec![]);
+            let going = tokio::spawn(async move { e.run_span(&m2, task, h, None, 0).await.unwrap() });
+            let card = crate::testkit::pending_card_where(&t.f, |c| c.tool == "build_without_spec").await.expect("the card");
+            if let Some(how) = how {
+                unusable(t, how);
+            }
+            t.f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, crate::approval::Answer::Allow, "console-1").unwrap();
+            going.await.unwrap()
+        }
+    };
+    for (task, how) in [("t_0201", "held"), ("t_0202", "gone"), ("t_0203", "moved")] {
+        let out = run(task, Some(how)).await;
+        assert!(t.f.engine.exec.known_worktree(&m.id, task).is_none(), "{how}: a build started");
+        assert_ne!(out.status, crate::engine::Status::Done, "{how}: {}", out.text);
+        assert!(format!("{:?} {}", out.status, out.text).contains("project"), "{how}, the reason: {:?} {}", out.status, out.text);
+        assert_eq!((count("worktree.created"), count("exemption.approved")), (0, 0), "{how}");
+        put_right(&t, &marker);
+    }
+    assert_eq!(run("t_0204", None).await.status, crate::engine::Status::Done);
+    let out = run("t_0204", Some("held")).await;
+    assert_eq!(out.status, crate::engine::Status::Done, "a build begun goes on: {}", out.text);
+    assert_eq!(t.f.engine.exec.known_worktree(&m.id, "t_0204").unwrap().project, t.a);
+}
+
+/// AC-A10-11, an investigator's first command: it copies the project then, so the project is looked at then, not only when the span began.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_11_an_investigation_copies_nothing_of_a_project_put_on_hold() {
+    if delphi_sandbox::Sandbox::detect().is_err() {
+        return;
+    }
+    let t = beside(crate::testkit::setup_with_exec(vec![], 5.0, |_| {}, |c| c.sandbox = crate::exec::SandboxMode::Prefer));
+    join(&t.f, &[(A, &t.a), (B, &t.b)]);
+    let m = t.svc.mission(Some(&open(&t.svc, A).await)).await.unwrap();
+    let made = || m.replay().unwrap().iter().filter(|e| e.kind == "investigation.worktree_created").count();
+    for (task, held) in [("t_0301", false), ("t_0302", true)] {
+        let (root, turn_no) = (t.a.clone(), std::sync::atomic::AtomicUsize::new(0));
+        t.f.model.respond_with(move |_| {
+            if turn_no.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+                return Step::text("Done.");
+            }
+            if held {
+                damage(&root);
+            }
+            Step::tool("c1", "run_command", json!({"argv": ["ls"]}))
+        });
+        let h = crate::handoff::HandoffEnvelope::root(&m.id, task, "investigator", "Look", vec![]);
+        t.f.engine.run_span(&m, task, h, None, 0).await.unwrap();
+        assert_eq!(made(), 1, "held: {held}");
+    }
+    let last = event(&t.svc, &m.id, "tool.result").await;
+    assert!(last.payload["content"].as_str().unwrap().contains("on hold"), "{}", last.payload);
+}
+
+/// AC-A10-11, a research request whose setup takes time (it reads keys and lists): the project is looked at again before the run's record is
+/// begun, for a new question, a follow-up and a topic gone on with.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_11_research_looks_at_the_project_again_after_its_setup() {
+    let t = two(vec![]);
+    let marker = std::fs::read(t.a.join(".delphi-project")).unwrap();
+    let own = topic(&t.a, "How does alpha retry?", "r-s-1");
+    let m = open(&t.svc, A).await;
+    for (method, p) in [("app.research_ask", json!({"question": "why wait?"})), ("app.research_ask", json!({"question": "and then?", "follows": own})), ("app.research_continue", json!({"topic_id": own}))] {
+        for (how, _) in UNUSABLE {
+            // The setup waits here.
+            let (locked, is_locked) = std::sync::mpsc::channel();
+            let (release, released) = std::sync::mpsc::channel::<()>();
+            let svc = t.svc.clone();
+            let holder = std::thread::spawn(move || {
+                let _held = svc.research_web.lock().unwrap();
+                locked.send(()).unwrap();
+                let _ = released.recv();
+            });
+            is_locked.recv().unwrap();
+            let (svc, p2) = (t.svc.clone(), with(p.clone(), "mission", &m));
+            let waiting = tokio::spawn(async move { ask(&svc, method, p2).await });
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            unusable(&t, how);
+            release.send(()).unwrap();
+            holder.join().unwrap();
+            let e = waiting.await.unwrap().expect_err(how);
+            assert!(e.message.contains("project"), "{method} {how}: {}", e.message);
+            assert!(t.svc.research.lock().unwrap().is_none(), "{method} {how}: a run started");
+            put_right(&t, &marker);
+        }
+    }
+}
+
+/// AC-A10-11, a handoff that waited for the host's own calls: the project is looked at again, and the handoff is still there to resume.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_11_a_handoff_that_waited_looks_at_the_project_again() {
+    let t = two(texts("Done.", 4));
+    let marker = std::fs::read(t.a.join(".delphi-project")).unwrap();
+    let put = json!({"session": SESSION, "tool": "codex", "cwd": t.a.to_string_lossy(), "objective": "Say hello", "target_agent": "architect"});
+    t.svc.extension().call("host.handoff_put", put, CallContext { scope: Scope::Host, client_id: 0 }).await.expect("handled").unwrap();
+    let m = open(&t.svc, A).await;
+    let id = format!("ho_host_{SESSION}");
+    let hash = read(&t.svc, "app.handoff_get", json!({"mission_id": m, "handoff_id": id})).await.unwrap()["handoff"]["payload_blake3"].clone();
+    let p = json!({"handoff_id": id, "payload_blake3": hash, "mission": m});
+    let gate = t.svc.host_gate.lock().await;
+    let (svc, p2) = (t.svc.clone(), p.clone());
+    let waiting = tokio::spawn(async move { act(&svc, "app.handoff_resume", p2).await });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    damage(&t.a);
+    drop(gate);
+    let e = waiting.await.unwrap().expect_err("the project is on hold now");
+    assert_eq!(reason(&e), "on_hold", "{}", e.message);
+    put_right(&t, &marker);
+    act(&t.svc, "app.handoff_resume", p).await.unwrap_or_else(|e| panic!("it can still be resumed: {}", e.message));
+    idle(&t.svc).await;
 }
