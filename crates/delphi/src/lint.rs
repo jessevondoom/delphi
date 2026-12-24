@@ -112,6 +112,7 @@ pub fn run(tree: &Tree) -> Report {
     check_changelog_fragments(tree, &mut r);
     check_parity_ledger(tree, &mut r);
     check_slice_tables(tree, &mut r);
+    check_prototype_hash(tree, &mut r);
     r
 }
 
@@ -559,6 +560,63 @@ fn check_tracker_slices(tree: &Tree, r: &mut Report) {
             Err(errs) => errs.into_iter().for_each(|e| r.fail("tracker-slice", path.clone(), e)),
             Ok(f) if !numbers.contains(&f.spec) => r.fail("tracker-slice", path.clone(), format!("no spec is numbered {}", f.spec)),
             Ok(_) => {}
+        }
+    }
+}
+
+// ── the prototype of spec 151 (§14.2 rule 3, §14.4, §15.4; AC-A6-13) ─────────
+
+/// Spec 151, its conformance ledger and the prototype both name by its SHA-256.
+const PROTOTYPE_SPEC: &str = "specs/151-app-control-evolution.md";
+const PROTOTYPE_LEDGER: &str = "specs/assets/151-app-control-evolution/conformance.md";
+const PROTOTYPE_FILE: &str = "specs/assets/151-app-control-evolution/app-evolution-prototype-v2.html";
+
+/// The one match of `re`'s first group in `text`; an error that says how many there are otherwise.
+fn one_hash(text: &str, re: &str) -> Result<String, String> {
+    let found: Vec<String> = Regex::new(re).unwrap().captures_iter(text).map(|c| c[1].to_string()).collect();
+    match found.as_slice() {
+        [one] => Ok(one.clone()),
+        _ => Err(format!("expected one prototype hash, found {}", found.len())),
+    }
+}
+
+/// The hash in rule 3 of §14.2, the line that adopts a version of the prototype. Only §14.2 is read.
+fn hash_of_rule_3(spec: &str) -> Result<String, String> {
+    let rules: Vec<&str> = spec.lines().skip_while(|l| !l.starts_with("### 14.2 ")).skip(1).take_while(|l| !l.starts_with("## ") && !l.starts_with("### ")).collect();
+    one_hash(&rules.join("\n"), r"The version this section adopts is the file with SHA-256 `([0-9a-f]{64})`")
+}
+
+/// The prototype's own hash, the ledger's and rule 3's are one. The app has the same test (`app/test/conformance.test.ts`), but a pull
+/// request of Markdown alone skips the app's tests, and this runs on every one. Silent only where none of the three files exists.
+/// Source repo only: a workspace has no design records.
+fn check_prototype_hash(tree: &Tree, r: &mut Report) {
+    const CHECK: &str = "prototype-hash";
+    let files = [PROTOTYPE_FILE, PROTOTYPE_LEDGER, PROTOTYPE_SPEC];
+    if tree.mode != Mode::Repo || !files.iter().any(|f| tree.files.contains_key(*f)) {
+        return;
+    }
+    let mut hashes = Vec::new();
+    for f in files {
+        let read = match tree.files.get(f) {
+            None => Err("is missing, and the prototype, the ledger and the spec name one version together".to_string()),
+            // The bytes of the file: a prototype that is not UTF-8 has a hash too.
+            Some(p) => fs::read(p).map_err(|e| format!("cannot be read: {e}")).and_then(|bytes| match f {
+                PROTOTYPE_FILE => Ok(delphi_engine::note_record::sha256(&bytes)),
+                PROTOTYPE_LEDGER => one_hash(&String::from_utf8_lossy(&bytes), r"(?m)^- SHA-256: `([0-9a-f]{64})`\r?$"),
+                _ => hash_of_rule_3(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("§14.2 rule 3: {e}")),
+            }),
+        };
+        match read {
+            Ok(h) => hashes.push(h),
+            Err(e) => r.fail(CHECK, f, format!("{e} (specs/151 §14.4, §15.4)")),
+        }
+    }
+    if let [file, ledger, spec] = hashes.as_slice() {
+        if file != ledger || file != spec {
+            r.fail(CHECK, PROTOTYPE_LEDGER, format!(
+                "the prototype, the ledger and the spec do not name one version: the file {file}, {PROTOTYPE_LEDGER} {ledger}, {PROTOTYPE_SPEC} §14.2 rule 3 {spec}. \
+                 First add a row to the ledger for each visible change of the prototype. Then put the file's hash in both places. The operator approves the change, as an amendment of the spec."
+            ));
         }
     }
 }
@@ -1815,6 +1873,69 @@ mod tests {
             assert!(write_glob_error("builder", g).is_some(), "{}", g);
         }
         assert!(write_glob_error("scout", "context/domains/*heuristics*").is_some());
+    }
+
+    /// A repository with the three files of `check_prototype_hash`, each as given; `None` leaves one out.
+    fn prototype_findings(file: Option<&[u8]>, ledger: Option<&str>, spec: Option<&str>) -> Vec<(String, String)> {
+        let d = tempfile::tempdir().unwrap();
+        for (path, body) in [(PROTOTYPE_FILE, file), (PROTOTYPE_LEDGER, ledger.map(str::as_bytes)), (PROTOTYPE_SPEC, spec.map(str::as_bytes))] {
+            if let Some(b) = body {
+                let p = d.path().join(path);
+                fs::create_dir_all(p.parent().unwrap()).unwrap();
+                fs::write(p, b).unwrap();
+            }
+        }
+        // Through `run`, so the check is one of those `delphi lint` makes.
+        let r = run(&Tree::from_repo(d.path()).unwrap());
+        r.findings.iter().filter(|f| f.check == "prototype-hash").inspect(|f| assert_eq!(f.level, Level::Fail)).map(|f| (f.location.clone(), f.message.clone())).collect()
+    }
+
+    // specs/151 AC-A6-13
+    #[test]
+    fn the_prototype_its_ledger_and_the_spec_name_one_version() {
+        let file: &[u8] = b"<!doctype html>\xff<p>the prototype</p>\n";
+        let hash = delphi_engine::note_record::sha256(file);
+        let other = "0".repeat(64);
+        let ledger = |h: &str| format!("# Ledger\n\n- Prototype: `x.html`\n- SHA-256: `{h}`\n");
+        let spec = |h: &str| format!("### 14.2 The rules\n\n3. **A change.** The version this section adopts is the file with SHA-256 `{h}`.\n\n### 14.3 The exceptions\n\nNothing.\n");
+        let (l, s) = (ledger(&hash), spec(&hash));
+        assert!(prototype_findings(Some(file), Some(&l), Some(&s)).is_empty());
+        assert!(prototype_findings(None, None, None).is_empty(), "a repository with none of them");
+        // Any one of the three changed.
+        for (f, l, s) in [(&b"another"[..], l.clone(), s.clone()), (file, ledger(&other), s.clone()), (file, l.clone(), spec(&other)), (file, ledger(&other), spec(&other))] {
+            let found = prototype_findings(Some(f), Some(&l), Some(&s));
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(found[0].1.contains(PROTOTYPE_LEDGER) && found[0].1.contains(PROTOTYPE_SPEC) && found[0].1.contains("add a row to the ledger"), "{found:?}");
+        }
+        // Any one of the three missing, or two.
+        for (f, l, s, named) in [
+            (None, Some(&l), Some(&s), vec![PROTOTYPE_FILE]),
+            (Some(file), None, Some(&s), vec![PROTOTYPE_LEDGER]),
+            (Some(file), Some(&l), None, vec![PROTOTYPE_SPEC]),
+            (Some(file), None, None, vec![PROTOTYPE_LEDGER, PROTOTYPE_SPEC]),
+        ] {
+            let found = prototype_findings(f, l.map(String::as_str), s.map(String::as_str));
+            assert_eq!(found.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), named, "{found:?}");
+        }
+        // No hash line, two of them, one that is no SHA-256, and one outside rule 3's section.
+        for bad in ["# Ledger\n".to_string(), format!("{l}{l}"), ledger("abc")] {
+            let found = prototype_findings(Some(file), Some(&bad), Some(&s));
+            assert_eq!(found.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), [PROTOTYPE_LEDGER], "{found:?}");
+        }
+        for bad in ["### 14.2 The rules\n\n### 14.3 The exceptions\n".to_string(), s.replace("### 14.2 ", "### 14.1 ")] {
+            let found = prototype_findings(Some(file), Some(&l), Some(&bad));
+            assert_eq!(found.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), [PROTOTYPE_SPEC], "{found:?}");
+            assert!(found[0].1.contains("rule 3"), "{found:?}");
+        }
+    }
+
+    // specs/151 AC-A6-13: this repository's own three, so a rename of one is not read as "none of them exists".
+    #[test]
+    fn this_repository_has_the_prototype_its_ledger_and_the_spec() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for f in [PROTOTYPE_FILE, PROTOTYPE_LEDGER, PROTOTYPE_SPEC] {
+            assert!(root.join(f).is_file(), "{f}");
+        }
     }
 
     // specs/001 §7 test 15 (manifest part)
