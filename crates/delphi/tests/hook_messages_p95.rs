@@ -171,4 +171,26 @@ fn measure_messages_hook_p95() {
     }
     let (median, p, max) = p95(times);
     println!("messages hook, 200 rows and up, announcing one new message each run: {runs} runs: p95 {p:.1} ms (median {median:.1}, max {max:.1})");
+    // With a concurrent writer (review t_0241): another session writes a message every 5 ms while each timed run reads, and writes
+    // its `announced` row when something is new. The read and the write share one wait budget.
+    let busy = fixture(199);
+    for _ in 0..5 {
+        run_once(&busy);
+    }
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let times: Vec<Duration> = std::thread::scope(|sc| {
+        sc.spawn(|| {
+            let mut i = 199;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) && i < 199 + 300 {
+                send(&busy.store, busy.base, i);
+                i += 1;
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let t = (0..runs).map(|_| run_once(&busy).0).collect();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        t
+    });
+    let (median, p, max) = p95(times);
+    println!("messages hook, 200 rows and up, a concurrent writer every 5 ms: {runs} runs: p95 {p:.1} ms (median {median:.1}, max {max:.1})");
 }

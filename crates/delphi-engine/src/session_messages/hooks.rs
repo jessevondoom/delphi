@@ -9,6 +9,11 @@
 //! `source: compact`) lists every unread message, announced or not. There is no retry machinery. The watermark is monotonic: it is
 //! the highest `last_announced_seq` of the session's rows, and no row lower than it is ever appended.
 //!
+//! **Copilot subagents without a mark** (§6H.9 item 5, OD-19). Copilot is a host without subagent isolation: a subagent's
+//! `postToolUse` that carries no `parentAgentId` cannot be told apart from the root session's, so its `messages` hook may print the
+//! pointer into the subagent's context. That exposes only the count and the senders' short session ids, hosts and roles, never a
+//! subject or a body, and it marks nothing read: the message stays unread for the root session's `inbox`.
+//!
 //! The hook's own process is the host's child, so [`binding::this_host`] gives the process every row is keyed by. The session id comes
 //! from the hook's input, never from the environment. Every function here is silent on failure: a hook never fails a session.
 
@@ -228,13 +233,19 @@ fn to_announce<'t>(tx: &'t super::store::Tx, host: &str, session: &str, proc: &H
 /// `announced` row under the write lock, so two hooks of one session that run at once print one pointer between them (OD-20).
 #[allow(clippy::too_many_arguments)]
 pub fn pointer_in(on: &Messaging, home: &Path, key: &ProjectKey, host: &str, session: &str, proc: &HostProc, surface: Surface, now: u64, running: &dyn Fn(i32, u64) -> bool) -> Option<String> {
+    // One wait budget for both transactions (review t_0241): the write gets only what the read left of [`HOOK_WAIT`].
+    let budget = std::time::Instant::now() + HOOK_WAIT;
     let store = Store::open(on, home, key, false).ok()?;
     let any = store.transact(Access::Read, HOOK_WAIT, now, |tx| Ok(!to_announce(tx, host, session, proc, surface, running).is_empty())).ok()?;
     if !any {
         return None;
     }
+    let left = budget.saturating_duration_since(std::time::Instant::now());
+    if left.is_zero() {
+        return None;
+    }
     store
-        .transact(Access::Write, HOOK_WAIT, now, |tx| {
+        .transact(Access::Write, left, now, |tx| {
             let rows = to_announce(tx, host, session, proc, surface, running);
             let Some(top) = rows.iter().map(|r| r.seq).max() else { return Ok(None) };
             let line = pointer_line(&rows, surface);
@@ -251,17 +262,21 @@ pub fn pointer_in(on: &Messaging, home: &Path, key: &ProjectKey, host: &str, ses
 /// The pointer's words (§6H.5): the count, then up to [`POINTER_SENDERS`] senders as `session <6 characters> (<host>, role <role>)`,
 /// each field checked against its charset and left out when it fails, then `+N`. Nothing else from a row is read.
 pub fn pointer_line(rows: &[&super::store::Row], surface: Surface) -> String {
+    // Distinct senders by their full validated identity (session, host, role), in first-seen order, in linear time; each is shortened
+    // for display only afterwards, so two sessions sharing their first six characters still count as two (and `+N` is right).
+    let mut seen: std::collections::HashSet<(Option<&str>, Option<&str>, Option<&str>)> = std::collections::HashSet::new();
     let mut senders: Vec<String> = Vec::new();
     for r in rows {
         let Body::Sent { envelope, from_host, .. } = &r.body else { continue };
-        let session = &envelope.from.session;
-        let who = if super::session_id_ok(session) { format!("session {}", short(session)) } else { "a session".to_string() };
-        let host = if super::host_id_ok(from_host) { from_host.as_str() } else { "host unknown" };
-        let role = Some(envelope.from.role.as_str()).filter(|x| super::role_id_ok(x)).map(|x| format!("role {x}")).unwrap_or_else(|| "role unknown".into());
-        let one = format!("{who} ({host}, {role})");
-        if !senders.contains(&one) {
-            senders.push(one);
+        let session = Some(envelope.from.session.as_str()).filter(|x| super::session_id_ok(x));
+        let host = Some(from_host.as_str()).filter(|x| super::host_id_ok(x));
+        let role = Some(envelope.from.role.as_str()).filter(|x| super::role_id_ok(x));
+        if !seen.insert((session, host, role)) {
+            continue;
         }
+        let who = session.map(|x| format!("session {}", short(x))).unwrap_or_else(|| "a session".to_string());
+        let role = role.map(|x| format!("role {x}")).unwrap_or_else(|| "role unknown".into());
+        senders.push(format!("{who} ({}, {role})", host.unwrap_or("host unknown")));
     }
     let n = rows.len();
     let what = match surface {
@@ -545,6 +560,24 @@ mod tests {
         assert_eq!(rows, [mark], "no lower announced row was appended");
         assert_eq!(p(Surface::New), None, "later hooks announce none of the 12 again");
         assert!(p(Surface::Reprint).unwrap().starts_with("Delphi: 10 unread messages"), "a second reprint still lists the 10");
+    }
+
+    /// Review t_0241: senders are counted by their full identity before shortening, so two sessions sharing their first six
+    /// characters are two senders, and `+N` counts every sender past the third.
+    #[test]
+    fn senders_are_counted_by_full_identity() {
+        let (_home, ws, cwd, _p) = fixture();
+        let (on, h, key) = context(&ws, &cwd).unwrap();
+        let store = Store::open(&on, &h, &key, true).unwrap();
+        let me = HostProc { pid: 101, started: 1101 };
+        reg(&store, "claude-code", "rx", me, None);
+        for (i, s) in ["abcdef1", "abcdef2", "abcdef3", "abcdef4", "abcdef5"].iter().enumerate() {
+            reg(&store, "claude-code", s, HostProc { pid: 300 + i as i32, started: 1 }, Some("scout"));
+            send(&store, "claude-code", s, "rx");
+            send(&store, "claude-code", s, "rx");
+        }
+        let line = pointer_in(&on, &h, &key, "claude-code", "rx", &me, Surface::New, now_ms(), &yes).unwrap();
+        assert!(line.starts_with("Delphi: 10 new messages for this session from session abcdef (claude-code, role scout), session abcdef (claude-code, role scout), session abcdef (claude-code, role scout) +2,"), "{line}");
     }
 
     /// AC-H9: the pointer's words take only validated fields from a row: a sender's host or role outside its charset is shown as

@@ -269,6 +269,7 @@ Connect Delphi to Claude Code, Copilot, Codex, Antigravity or Gemini CLI.
   delphi connect claude-code|copilot|codex|agy|gemini --status | --dry-run | --remove
   delphi connect agy --statusline
   delphi connect claude-code|copilot --update [--dry-run]
+  delphi connect claude-code|copilot --remove [--dry-run]
   delphi connect claude-code|copilot [--dry-run | --update | --status] --source owner/repo[#branch]
   delphi connect claude-code --theme [--dry-run | --remove] [--light | --dark]
 ```

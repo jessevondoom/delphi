@@ -157,29 +157,68 @@ fn record_path(delphi_home: &Path) -> PathBuf {
     delphi_home.join("operator").join(RECORD)
 }
 
-/// The executable paths setup has rendered into the file, oldest first. A missing record is empty; an unreadable or invalid one is
-/// an error, so setup never mistakes it for empty and overwrites it.
-fn recorded(delphi_home: &Path) -> Result<Vec<String>, String> {
+/// The ownership record: for each resolved hooks folder, the executable paths setup has rendered into its file, oldest first.
+/// Keyed by destination, so an update under one `COPILOT_HOME` never drops a path another home's file still carries.
+pub type Record = std::collections::BTreeMap<String, Vec<String>>;
+
+fn dest_key(dir: &Path) -> String {
+    dir.to_string_lossy().into_owned()
+}
+
+/// The whole record. Only an absent record is empty. It is opened without following a link and without blocking, and must be a
+/// regular file (a FIFO or a link gives a diagnostic, never a hang); one that cannot be read or is not valid is an error, so setup
+/// never mistakes it for empty and overwrites it.
+fn read_record_file(delphi_home: &Path) -> Result<Record, String> {
     let path = record_path(delphi_home);
-    let f = match std::fs::File::open(&path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(format!("the ownership record {} cannot be read ({e}); setup changes nothing until it is fixed or removed", shown(&path))),
-    };
+    let cant = |why: String| format!("the ownership record {} {why}; setup changes nothing until it is fixed or removed", shown(&path));
+    let c = cstr(path.as_os_str().as_bytes()).map_err(|e| cant(format!("cannot be read ({e})")))?;
+    // SAFETY: `c` is a valid NUL-terminated path; the descriptor is owned by the `File` below.
+    let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC) };
+    if fd < 0 {
+        let e = std::io::Error::last_os_error();
+        if e.kind() == std::io::ErrorKind::NotFound {
+            return Ok(Record::new());
+        }
+        return Err(cant(if e.raw_os_error() == Some(libc::ELOOP) { "is a symbolic link".into() } else { format!("cannot be read ({e})") }));
+    }
+    // SAFETY: `fd` is a fresh descriptor this function owns.
+    let f = unsafe { std::fs::File::from_raw_fd(fd) };
+    if !f.metadata().map(|m| m.file_type().is_file()).unwrap_or(false) {
+        return Err(cant("is not a regular file".into()));
+    }
     let mut text = String::new();
-    let invalid = || format!("the ownership record {} is not valid; setup changes nothing and does not overwrite it until it is fixed or removed", shown(&path));
+    let invalid = || cant("is not valid".into());
     if f.take(MAX_FILE + 1).read_to_string(&mut text).is_err() || text.len() as u64 > MAX_FILE {
         return Err(invalid());
     }
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid())?;
-    let paths = v.get("paths").and_then(|p| p.as_array()).filter(|_| v.get("schema") == Some(&serde_json::json!(1))).ok_or_else(invalid)?;
-    paths.iter().map(|p| p.as_str().map(String::from).ok_or_else(invalid)).collect()
+    if v.get("schema") != Some(&serde_json::json!(2)) {
+        return Err(invalid());
+    }
+    let dests = v.get("destinations").and_then(|d| d.as_object()).ok_or_else(invalid)?;
+    let mut out = Record::new();
+    for (k, paths) in dests {
+        let list = paths.as_array().ok_or_else(invalid)?.iter().map(|p| p.as_str().map(String::from).ok_or_else(invalid)).collect::<Result<Vec<_>, _>>()?;
+        out.insert(k.clone(), list);
+    }
+    Ok(out)
 }
 
-/// Write the record whole, through a temporary file and a rename; an empty list removes it.
-fn write_record(delphi_home: &Path, paths: &[String]) -> Result<(), String> {
-    let path = record_path(delphi_home);
+/// The paths recorded for the hooks folder `dest` (resolved).
+fn recorded(delphi_home: &Path, dest: &Path) -> Result<Vec<String>, String> {
+    Ok(read_record_file(delphi_home)?.remove(&dest_key(dest)).unwrap_or_default())
+}
+
+/// Set the paths of `dest`, keeping every other destination's; through a temporary file and a rename. An empty record is removed.
+fn write_record(delphi_home: &Path, dest: &Path, paths: &[String]) -> Result<(), String> {
+    let mut all = read_record_file(delphi_home)?;
     if paths.is_empty() {
+        all.remove(&dest_key(dest));
+    } else {
+        all.insert(dest_key(dest), paths.to_vec());
+    }
+    let path = record_path(delphi_home);
+    if all.is_empty() {
         return match std::fs::remove_file(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", shown(&path))),
             _ => Ok(()),
@@ -187,7 +226,7 @@ fn write_record(delphi_home: &Path, paths: &[String]) -> Result<(), String> {
     }
     let dir = path.parent().unwrap_or(delphi_home);
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", shown(dir)))?;
-    let body = serde_json::json!({"schema": 1, "paths": paths}).to_string();
+    let body = serde_json::json!({"schema": 2, "destinations": all}).to_string();
     let tmp = dir.join(format!(".{RECORD}.{}.{}.tmp", std::process::id(), nanos()));
     let written = (|| {
         use std::os::unix::fs::OpenOptionsExt;
@@ -326,15 +365,16 @@ fn found_in(ctx: &Ctx, record: &[String], dir: &OwnedFd) -> Found {
     }
 }
 
-/// The snapshot now: the resolved folder and what is in it.
-pub fn classify(ctx: &Ctx, record: &[String]) -> Snapshot {
+/// The snapshot now: the resolved folder and what is in it, judged against the paths `record` holds for that folder.
+pub fn classify(ctx: &Ctx, record: &Record) -> Snapshot {
     let given = ctx.dir();
     let dir = match resolve(&given) {
         Ok(d) => d,
         Err(why) => return Snapshot { dir: given, found: Found::BadParent(why) },
     };
+    let paths = record.get(&dest_key(&dir)).cloned().unwrap_or_default();
     let found = match open_dir(&dir) {
-        Ok(fd) => found_in(ctx, record, &fd),
+        Ok(fd) => found_in(ctx, &paths, &fd),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Found::Absent,
         Err(e) => Found::BadParent(format!("{}: {e}", shown(&dir))),
     };
@@ -343,7 +383,7 @@ pub fn classify(ctx: &Ctx, record: &[String]) -> Snapshot {
 
 /// What `--status` and `delphi mcp --check copilot` say about the file.
 pub fn status_line(ctx: &Ctx) -> String {
-    let record = match recorded(&ctx.delphi_home) {
+    let record = match read_record_file(&ctx.delphi_home) {
         Ok(r) => r,
         Err(e) => return format!("unknown: {e}"),
     };
@@ -478,7 +518,7 @@ fn report(m: &str) -> Done {
 
 /// One run of the step for `op`.
 pub fn run(ctx: &Ctx, op: Op, dry: bool, io: &mut Io) -> Result<Done, Fail> {
-    let record = recorded(&ctx.delphi_home).map_err(Fail::Refused)?;
+    let record = read_record_file(&ctx.delphi_home).map_err(Fail::Refused)?;
     let mut snap = classify(ctx, &record);
     if let Act::Report(m) = act(op, &snap.found) {
         return Ok(report(&m));
@@ -494,7 +534,7 @@ pub fn run(ctx: &Ctx, op: Op, dry: bool, io: &mut Io) -> Result<Done, Fail> {
             return Err(Fail::Refused("not confirmed; Copilot's hooks file was not changed".into()));
         }
         // The yes holds for the snapshot it was shown: if the resolved path or the bytes differ now, show the new plan and ask again.
-        let record = recorded(&ctx.delphi_home).map_err(Fail::Refused)?;
+        let record = read_record_file(&ctx.delphi_home).map_err(Fail::Refused)?;
         let now = classify(ctx, &record);
         if now == snap {
             confirmed = true;
@@ -517,29 +557,76 @@ fn last_error(what: &str) -> String {
     format!("{what}: {}", std::io::Error::last_os_error())
 }
 
+/// The folder's identity, (device, inode), by its descriptor or by its path without following a link.
+fn id_of_fd(fd: &OwnedFd) -> std::io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::File::from(fd.try_clone()?).metadata()?;
+    Ok((m.dev(), m.ino()))
+}
+
+fn id_of_path(p: &Path) -> std::io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::symlink_metadata(p)?;
+    if !m.is_dir() {
+        return Err(std::io::Error::from(std::io::ErrorKind::NotADirectory));
+    }
+    Ok((m.dev(), m.ino()))
+}
+
+/// The held folder is still the one a fresh resolution finds: the same resolved path, and the same (device, inode) as the descriptor.
+fn same_dir(ctx: &Ctx, snap: &Snapshot, fd: &OwnedFd) -> Result<(), String> {
+    let fresh = resolve(&ctx.dir())?;
+    let held = id_of_fd(fd).map_err(|e| format!("{}: {e}", shown(&snap.dir)))?;
+    if fresh != snap.dir || id_of_path(&fresh).ok() != Some(held) {
+        return Err(format!("the hooks folder {} is no longer the folder setup checked; setup left it as it is", shown(&snap.dir)));
+    }
+    Ok(())
+}
+
+/// Why an install's link step failed. A filesystem without hard links is refused plainly: setup never falls back to a rename that
+/// could overwrite a file that appeared after the check.
+fn link_refusal(target: &str, errno: Option<i32>) -> String {
+    match errno {
+        Some(libc::EEXIST) => format!("a file appeared at {target} after the check; setup did not overwrite it"),
+        Some(e) if e == libc::EPERM || e == libc::ENOTSUP || e == libc::EOPNOTSUPP || e == libc::EXDEV => format!(
+            "the folder of {target} does not allow the hard link setup installs with, and setup will not fall back to a rename that could overwrite a file; nothing was installed. Write the file yourself from `delphi plugin export --host copilot` (hooks/delphi.json)"
+        ),
+        _ => format!("{target}: {}", errno.map(std::io::Error::from_raw_os_error).map(|e| e.to_string()).unwrap_or_else(|| "link failed".into())),
+    }
+}
+
 fn apply(ctx: &Ctx, op: Op, snap: &Snapshot, before_commit: &mut dyn FnMut()) -> Result<Done, Fail> {
     let target = shown(&snap.target());
     let moved = |what: &str| Fail::Refused(format!("{target} changed between the check and the {what}; setup left it as it is"));
     let name = cstr(FILE.as_bytes()).map_err(|e| Fail::Refused(e.to_string()))?;
-    // The last check, relative to the open folder: the folder still resolves the same, and the entry is what the plan showed.
-    let still = |fd: &OwnedFd| -> bool {
-        let record = recorded(&ctx.delphi_home).unwrap_or_default();
-        resolve(&ctx.dir()).as_ref() == Ok(&snap.dir) && found_in(ctx, &record, fd) == snap.found
+    // The last check, relative to the open folder: the folder is still the one checked, the record still reads, and the entry is what
+    // the plan showed. A record that no longer reads is an error, never an empty record.
+    let still = |fd: &OwnedFd, what: &str| -> Result<(), Fail> {
+        same_dir(ctx, snap, fd).map_err(Fail::Refused)?;
+        let paths = recorded(&ctx.delphi_home, &snap.dir).map_err(Fail::Refused)?;
+        if found_in(ctx, &paths, fd) != snap.found {
+            return Err(moved(what));
+        }
+        Ok(())
     };
+    let open = |dir: &Path| open_dir(dir).map_err(|e| Fail::Refused(format!("{}: {e}", shown(dir))));
     match act(op, &snap.found) {
         Act::Report(m) => Ok(report(&m)),
         Act::Write => {
             let bytes = ctx.rendered().map_err(Fail::Refused)?;
-            // 1. The new path joins the record (the old ones stay), so an interruption from here on leaves the file recognizable.
-            let mut paths = recorded(&ctx.delphi_home).map_err(Fail::Refused)?;
+            // 1. The new path joins this destination's record (the old ones stay), so an interruption from here on leaves the file
+            //    recognizable.
+            let mut paths = recorded(&ctx.delphi_home, &snap.dir).map_err(Fail::Refused)?;
             if !paths.contains(&ctx.command) {
                 paths.push(ctx.command.clone());
-                write_record(&ctx.delphi_home, &paths).map_err(Fail::Refused)?;
+                write_record(&ctx.delphi_home, &snap.dir, &paths).map_err(Fail::Refused)?;
             }
+            // A missing folder is created, then checked: it must resolve to the folder the plan named.
             if snap.found == Found::Absent && std::fs::symlink_metadata(&snap.dir).is_err() {
                 std::fs::create_dir_all(&snap.dir).map_err(|e| Fail::Refused(format!("{}: {e}", shown(&snap.dir))))?;
             }
-            let fd = open_dir(&snap.dir).map_err(|e| Fail::Refused(format!("{}: {e}", shown(&snap.dir))))?;
+            let fd = open(&snap.dir)?;
+            same_dir(ctx, snap, &fd).map_err(Fail::Refused)?;
             // 2. A temporary file in the verified folder.
             let tmp_name = format!(".{FILE}.{}.{}.tmp", std::process::id(), nanos());
             let tmp = cstr(tmp_name.as_bytes()).map_err(|e| Fail::Refused(e.to_string()))?;
@@ -559,16 +646,16 @@ fn apply(ctx: &Ctx, op: Op, snap: &Snapshot, before_commit: &mut dyn FnMut()) ->
             }
             drop(f);
             before_commit();
-            if !still(&fd) {
+            if let Err(e) = still(&fd, "write") {
                 drop_tmp();
-                return Err(moved("write"));
+                return Err(e);
             }
             if snap.found == Found::Absent {
                 // 3a. An install links the file into place: this fails if a file appeared after the check, so it never overwrites.
                 if unsafe { libc::linkat(fd.as_raw_fd(), tmp.as_ptr(), fd.as_raw_fd(), name.as_ptr(), 0) } != 0 {
                     let e = std::io::Error::last_os_error();
                     drop_tmp();
-                    return Err(Fail::Refused(if e.raw_os_error() == Some(libc::EEXIST) { format!("a file appeared at {target} after the check; setup did not overwrite it") } else { format!("{target}: {e}") }));
+                    return Err(Fail::Refused(link_refusal(&target, e.raw_os_error())));
                 }
                 drop_tmp();
             } else if unsafe { libc::renameat(fd.as_raw_fd(), tmp.as_ptr(), fd.as_raw_fd(), name.as_ptr()) } != 0 {
@@ -578,24 +665,23 @@ fn apply(ctx: &Ctx, op: Op, snap: &Snapshot, before_commit: &mut dyn FnMut()) ->
                 drop_tmp();
                 return Err(Fail::Refused(e));
             }
-            // 4. Only now the old paths go. The file is live, so a failure here is a partial outcome.
-            write_record(&ctx.delphi_home, std::slice::from_ref(&ctx.command)).map_err(|e| {
+            // 4. Only now this destination's old paths go. The file is live, so a failure here is a partial outcome.
+            write_record(&ctx.delphi_home, &snap.dir, std::slice::from_ref(&ctx.command)).map_err(|e| {
                 Fail::Partial(format!("the hooks file at {target} is written and runs in new Copilot sessions, but the ownership record could not be updated ({e}); it still names the older paths too, so `delphi connect copilot --update` or `--remove` still recognizes the file"))
             })?;
             Ok(Done { changed: true, message: format!("copilot: hooks file: written to {target} ({}); it takes effect in new Copilot sessions only", op.name()) })
         }
         Act::Unlink => {
-            let fd = open_dir(&snap.dir).map_err(|e| Fail::Refused(format!("{}: {e}", shown(&snap.dir))))?;
+            let fd = open(&snap.dir)?;
+            same_dir(ctx, snap, &fd).map_err(Fail::Refused)?;
             before_commit();
-            if !still(&fd) {
-                return Err(moved("removal"));
-            }
+            still(&fd, "removal")?;
             // A same-user process racing between this check and the unlink is out of scope (§6H.19 item 1).
             // SAFETY: `fd` is an open folder descriptor and `name` a valid name.
             if unsafe { libc::unlinkat(fd.as_raw_fd(), name.as_ptr(), 0) } != 0 {
                 return Err(Fail::Refused(last_error(&target)));
             }
-            write_record(&ctx.delphi_home, &[]).map_err(|e| Fail::Partial(format!("the hooks file at {target} is removed, so new Copilot sessions no longer run it, but the ownership record could not be cleared ({e})")))?;
+            write_record(&ctx.delphi_home, &snap.dir, &[]).map_err(|e| Fail::Partial(format!("the hooks file at {target} is removed, so new Copilot sessions no longer run it, but the ownership record could not be cleared ({e})")))?;
             Ok(Done { changed: true, message: format!("copilot: hooks file: removed {target}; new Copilot sessions no longer run it") })
         }
     }
@@ -674,6 +760,19 @@ mod tests {
         let ctx = Ctx { copilot_home: root.join("copilot"), delphi_home: root.join("delphi"), command: command.into() };
         std::fs::create_dir_all(&ctx.copilot_home).unwrap();
         Scratch { _t: t, ctx }
+    }
+
+    /// This destination's recorded paths (the scratch roots are canonical, so the given folder is the resolved one).
+    fn rec(ctx: &Ctx) -> Result<Vec<String>, String> {
+        recorded(&ctx.delphi_home, &ctx.dir())
+    }
+
+    fn set_rec(ctx: &Ctx, paths: &[String]) -> Result<(), String> {
+        write_record(&ctx.delphi_home, &ctx.dir(), paths)
+    }
+
+    fn whole(ctx: &Ctx) -> Record {
+        read_record_file(&ctx.delphi_home).unwrap()
     }
 
     fn flat(r: Result<Done, Fail>) -> Result<String, String> {
@@ -757,7 +856,7 @@ mod tests {
         }
         let (again, asked) = yes(&s.ctx, Op::Install);
         assert!(again.unwrap().contains("nothing to do") && asked == 0, "a second run is a no-op");
-        assert_eq!(recorded(&s.ctx.delphi_home).unwrap(), [host_hooks::HOOK_PROGRAM]);
+        assert_eq!(rec(&s.ctx).unwrap(), [host_hooks::HOOK_PROGRAM]);
         assert!(!files(s._t.path()).iter().any(|(p, _)| under_github(p)), "nothing under .github");
         // A `$COPILOT_HOME` under a `.github` folder is refused, and nothing is written there.
         let g = scratch(host_hooks::HOOK_PROGRAM);
@@ -782,7 +881,7 @@ mod tests {
         let ctx = Ctx { copilot_home: root.join("link"), delphi_home: s.ctx.delphi_home.clone(), command: s.ctx.command.clone() };
         assert!(!under_github(&ctx.dir()), "the given path names no .github");
         for _ in 0..2 {
-            assert!(matches!(&classify(&ctx, &[]).found, Found::BadParent(w) if w.contains(".github")));
+            assert!(matches!(&classify(&ctx, &Record::new()).found, Found::BadParent(w) if w.contains(".github")));
             for op in [Op::Install, Op::Update, Op::Remove] {
                 assert!(yes(&ctx, op).0.unwrap().contains(".github"), "{op:?}");
             }
@@ -840,7 +939,7 @@ mod tests {
         // An older rendering is there; while the operator answers the update, it is swapped for a file that is not Delphi's.
         std::fs::create_dir_all(s.ctx.dir()).unwrap();
         std::fs::write(s.ctx.target(), rendered_148(host_hooks::HOOK_PROGRAM)).unwrap();
-        write_record(&s.ctx.delphi_home, &["/opt/old/delphi".into()]).unwrap();
+        set_rec(&s.ctx, &["/opt/old/delphi".into()]).unwrap();
         let target = s.ctx.target();
         let mut n = 0;
         let mut ask = |_: &str| {
@@ -865,7 +964,7 @@ mod tests {
         assert_eq!(plans.len(), 2, "asked again");
         assert!(plans[0].contains("an older one") && plans[1].contains("there now: absent"), "{plans:?}");
         // A declined second question changes nothing (the old path is recorded again, so its rendering is Delphi's).
-        write_record(&s.ctx.delphi_home, &["/opt/old/delphi".into()]).unwrap();
+        set_rec(&s.ctx, &["/opt/old/delphi".into()]).unwrap();
         std::fs::write(s.ctx.target(), host_hooks::copilot_hooks_json_with(&old)).unwrap();
         let mut k = 0;
         let mut ask3 = |_: &str| {
@@ -900,14 +999,14 @@ mod tests {
     #[test]
     fn ac_h21_two_different_older_renderings_look_different_and_a_swap_asks_again() {
         let s = scratch(host_hooks::HOOK_PROGRAM);
-        write_record(&s.ctx.delphi_home, &["/opt/a/delphi".into(), "/opt/b/delphi".into()]).unwrap();
+        set_rec(&s.ctx, &["/opt/a/delphi".into(), "/opt/b/delphi".into()]).unwrap();
         std::fs::create_dir_all(s.ctx.dir()).unwrap();
         let (a, b) = (host_hooks::copilot_hooks_json_with(&word("/opt/a/delphi")), host_hooks::copilot_hooks_json_with(&word("/opt/b/delphi")));
         let target = s.ctx.target();
         std::fs::write(&target, &a).unwrap();
-        let sa = classify(&s.ctx, &recorded(&s.ctx.delphi_home).unwrap());
+        let sa = classify(&s.ctx, &whole(&s.ctx));
         std::fs::write(&target, &b).unwrap();
-        let sb = classify(&s.ctx, &recorded(&s.ctx.delphi_home).unwrap());
+        let sb = classify(&s.ctx, &whole(&s.ctx));
         assert!(matches!((&sa.found, &sb.found), (Found::Stale(x), Found::Stale(y)) if x != y));
         let (pa, pb) = (plan(&s.ctx, Op::Update, &sa).unwrap(), plan(&s.ctx, Op::Update, &sb).unwrap());
         assert_ne!(pa, pb, "the plans differ by the hash of what is found");
@@ -934,15 +1033,15 @@ mod tests {
         assert!(bytes(&old.ctx.target()).unwrap().windows(25).any(|w| w == b"'/opt/custom/bin/delphi' "), "one quoted shell word");
         // The resolved path changes; the update is interrupted after the record gained the new path, before the file was written.
         let new = Ctx { copilot_home: old.ctx.copilot_home.clone(), delphi_home: old.ctx.delphi_home.clone(), command: host_hooks::HOOK_PROGRAM.into() };
-        let mut paths = recorded(&new.delphi_home).unwrap();
+        let mut paths = rec(&new).unwrap();
         paths.push(new.command.clone());
-        write_record(&new.delphi_home, &paths).unwrap();
-        assert!(matches!(classify(&new, &paths).found, Found::Stale(_)), "the old rendering is still Delphi's");
+        set_rec(&new, &paths).unwrap();
+        assert!(matches!(classify(&new, &whole(&new)).found, Found::Stale(_)), "the old rendering is still Delphi's");
         assert!(yes(&new, Op::Update).0.unwrap().contains("written to"));
-        assert!(matches!(classify(&new, &[]).found, Found::Current(_)));
-        assert_eq!(recorded(&new.delphi_home).unwrap(), [host_hooks::HOOK_PROGRAM], "the old path is dropped only after the write");
+        assert!(matches!(classify(&new, &Record::new()).found, Found::Current(_)));
+        assert_eq!(rec(&new).unwrap(), [host_hooks::HOOK_PROGRAM], "the old path is dropped only after the write");
         // Interrupted after the write, before the old path was dropped: the file is current, and `--remove` recognizes it.
-        write_record(&new.delphi_home, &["/opt/custom/bin/delphi".into(), host_hooks::HOOK_PROGRAM.into()]).unwrap();
+        set_rec(&new, &["/opt/custom/bin/delphi".into(), host_hooks::HOOK_PROGRAM.into()]).unwrap();
         assert!(yes(&new, Op::Remove).0.unwrap().contains("removed"));
         assert!(!new.target().exists() && !record_path(&new.delphi_home).exists());
         // A custom rendering from a record, removed under the default path: still Delphi's.
@@ -962,7 +1061,7 @@ mod tests {
     fn ac_h21_a_bad_record_is_refused_and_a_failed_cleanup_is_partial() {
         use std::os::unix::fs::PermissionsExt;
         let s = scratch(host_hooks::HOOK_PROGRAM);
-        assert_eq!(recorded(&s.ctx.delphi_home).unwrap(), Vec::<String>::new(), "missing is empty");
+        assert_eq!(rec(&s.ctx).unwrap(), Vec::<String>::new(), "missing is empty");
         std::fs::create_dir_all(s.ctx.dir()).unwrap();
         std::fs::write(s.ctx.target(), rendered_148(host_hooks::HOOK_PROGRAM)).unwrap();
         let rp = record_path(&s.ctx.delphi_home);
@@ -988,8 +1087,93 @@ mod tests {
         let f = r.unwrap_err();
         assert!(matches!(f, Fail::Partial(_)) && f.code() == 1, "{f:?}");
         assert!(f.message().contains("is written and runs in new Copilot sessions"), "{}", f.message());
-        assert!(matches!(classify(&s.ctx, &[]).found, Found::Current(_)), "the new file is live");
-        assert_eq!(recorded(&s.ctx.delphi_home).unwrap(), [host_hooks::HOOK_PROGRAM], "the record kept its entries");
+        assert!(matches!(classify(&s.ctx, &Record::new()).found, Found::Current(_)), "the new file is live");
+        assert_eq!(rec(&s.ctx).unwrap(), [host_hooks::HOOK_PROGRAM], "the record kept its entries");
+    }
+
+    /// Review t_0240 item 2: the record is opened without following a link and without blocking, and must be a regular file: a FIFO
+    /// or a symbolic link gives a diagnostic at once (no hang) and nothing is written. A record that breaks at the final check is an
+    /// error, not an empty record, and the staged temporary file is removed.
+    #[test]
+    fn ac_h21_the_record_is_never_read_through_a_fifo_or_a_link_and_a_broken_one_stops_the_commit() {
+        let s = scratch(host_hooks::HOOK_PROGRAM);
+        let rp = record_path(&s.ctx.delphi_home);
+        std::fs::create_dir_all(rp.parent().unwrap()).unwrap();
+        let c = cstr(rp.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a valid path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let t = std::time::Instant::now();
+        let e = yes(&s.ctx, Op::Install).0.unwrap_err();
+        assert!(e.contains("is not a regular file") && t.elapsed() < std::time::Duration::from_secs(5), "{e}");
+        std::fs::remove_file(&rp).unwrap();
+        let other = rp.with_extension("other");
+        std::fs::write(&other, "{\"schema\": 2, \"destinations\": {}}").unwrap();
+        std::os::unix::fs::symlink(&other, &rp).unwrap();
+        assert!(yes(&s.ctx, Op::Install).0.unwrap_err().contains("is a symbolic link"));
+        assert!(!s.ctx.target().exists());
+        std::fs::remove_file(&rp).unwrap();
+        // The record breaks between staging and the commit: refused, the temporary file gone, nothing installed.
+        let r = rp.clone();
+        let mut garble = move || std::fs::write(&r, "garbage").unwrap();
+        let mut ask = |_: &str| true;
+        let e = flat(run_with(&s.ctx, Op::Install, &mut ask, &mut garble)).unwrap_err();
+        assert!(e.contains("not valid"), "{e}");
+        assert!(!s.ctx.target().exists());
+        assert!(std::fs::read_dir(s.ctx.dir()).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")), "no temporary file left");
+        assert_eq!(std::fs::read_to_string(&rp).unwrap(), "garbage", "never overwritten");
+    }
+
+    /// Review t_0240 item 3: ownership is kept per destination. Two `COPILOT_HOME`s carry a custom path; an update in one to a new
+    /// path drops the old path for that home only, so the other home's file is still Delphi's and can still be updated or removed.
+    #[test]
+    fn ac_h21_ownership_is_per_destination_across_a_path_change() {
+        let s = scratch("/opt/one/delphi");
+        let root = s.ctx.copilot_home.parent().unwrap().to_path_buf();
+        let a = Ctx { copilot_home: root.join("home-a"), delphi_home: s.ctx.delphi_home.clone(), command: "/opt/one/delphi".into() };
+        let b = Ctx { copilot_home: root.join("home-b"), delphi_home: s.ctx.delphi_home.clone(), command: "/opt/one/delphi".into() };
+        for c in [&a, &b] {
+            std::fs::create_dir_all(&c.copilot_home).unwrap();
+            assert!(yes(c, Op::Install).0.unwrap().contains("written to"));
+        }
+        let a2 = Ctx { command: "/opt/two/delphi".into(), ..a };
+        let b2 = Ctx { command: "/opt/two/delphi".into(), ..b };
+        assert!(yes(&a2, Op::Update).0.unwrap().contains("written to"));
+        assert_eq!(rec(&a2).unwrap(), ["/opt/two/delphi"]);
+        assert_eq!(rec(&b2).unwrap(), ["/opt/one/delphi"], "the other home keeps its path");
+        assert!(matches!(classify(&b2, &whole(&b2)).found, Found::Stale(_)), "the other home's file is still Delphi's");
+        assert!(yes(&b2, Op::Update).0.unwrap().contains("written to"));
+        assert!(yes(&b2, Op::Remove).0.unwrap().contains("removed"));
+        assert!(rec(&b2).unwrap().is_empty() && rec(&a2).unwrap() == ["/opt/two/delphi"]);
+    }
+
+    /// Review t_0240 item 4: the held folder's (device, inode) is compared with a fresh resolution before staging and before the
+    /// commit; a folder swapped for another at the same path is refused and nothing is written into either.
+    #[test]
+    fn ac_h21_a_swapped_hooks_folder_is_refused() {
+        let s = scratch(host_hooks::HOOK_PROGRAM);
+        std::fs::create_dir_all(s.ctx.dir()).unwrap();
+        let (dir, aside) = (s.ctx.dir(), s.ctx.copilot_home.join("hooks-aside"));
+        let (d, x) = (dir.clone(), aside.clone());
+        let mut swap = move || {
+            std::fs::rename(&d, &x).unwrap();
+            std::fs::create_dir(&d).unwrap();
+        };
+        let mut ask = |_: &str| true;
+        let e = flat(run_with(&s.ctx, Op::Install, &mut ask, &mut swap)).unwrap_err();
+        assert!(e.contains("no longer the folder setup checked"), "{e}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nothing in the new folder");
+        assert_eq!(std::fs::read_dir(&aside).unwrap().count(), 0, "the staged file was removed from the held folder");
+    }
+
+    /// Review t_0240 item 5: a filesystem without hard links is refused plainly; setup never falls back to an overwriting rename.
+    #[test]
+    fn ac_h21_no_hard_links_is_refused_without_a_rename() {
+        for e in [libc::EPERM, libc::ENOTSUP, libc::EOPNOTSUPP, libc::EXDEV] {
+            let m = link_refusal("\"/x/delphi.json\"", Some(e));
+            assert!(m.contains("will not fall back to a rename") && m.contains("nothing was installed"), "{e}: {m}");
+        }
+        assert!(link_refusal("t", Some(libc::EEXIST)).contains("did not overwrite"));
+        assert!(link_refusal("t", Some(libc::EIO)).starts_with("t: "));
     }
 
     /// Review item 5: the plan escapes control characters and newlines in the path and delimits it; the snapshot keeps the real path.
@@ -1000,7 +1184,7 @@ mod tests {
         let odd = root.join("co\npilot\u{1b}[2J");
         std::fs::create_dir_all(&odd).unwrap();
         let ctx = Ctx { copilot_home: odd.clone(), delphi_home: s.ctx.delphi_home.clone(), command: s.ctx.command.clone() };
-        let snap = classify(&ctx, &[]);
+        let snap = classify(&ctx, &Record::new());
         assert_eq!(snap.dir, odd.join("hooks"), "the real path");
         let p = plan(&ctx, Op::Install, &snap).unwrap();
         let line = p.lines().find(|l| l.starts_with("  path: ")).unwrap();
@@ -1049,7 +1233,7 @@ mod tests {
         let elsewhere = r._t.path().join("elsewhere");
         std::fs::create_dir_all(&elsewhere).unwrap();
         std::os::unix::fs::symlink(&elsewhere, r.ctx.dir()).unwrap();
-        assert!(matches!(classify(&r.ctx, &[]).found, Found::BadParent(_)));
+        assert!(matches!(classify(&r.ctx, &Record::new()).found, Found::BadParent(_)));
         for op in [Op::Install, Op::Update, Op::Remove] {
             assert!(yes(&r.ctx, op).0.unwrap().contains("symbolic link"));
         }
@@ -1079,10 +1263,14 @@ mod tests {
     /// installs the file (the hooks step first), reports the plugin as present, and exits 0.
     #[test]
     fn ac_h21_plugin_present_and_hooks_missing_a_plain_connect_installs_the_file() {
-        assert!(crate::connect_cmd::copilot_plugin_present("copilot", false, false, false));
-        assert!(!crate::connect_cmd::copilot_plugin_present("copilot", true, false, false), "absent plugin: the normal install");
-        assert!(!crate::connect_cmd::copilot_plugin_present("copilot", false, false, true) && !crate::connect_cmd::copilot_plugin_present("copilot", false, true, false));
-        assert!(!crate::connect_cmd::copilot_plugin_present("claude-code", false, false, false), "other hosts keep their refusal");
+        use crate::connect_cmd::copilot_plugin_present as present;
+        use delphi_engine::mcp_check::State;
+        assert!(present("copilot", State::Configured, false, false), "installed, enabled and current: present");
+        for st in [State::Stale, State::Incompatible, State::Missing, State::Unknown, State::Unverified] {
+            assert!(!present("copilot", st, false, false), "{st:?}: not present, so the old refusal (or a normal install) stands");
+        }
+        assert!(!present("copilot", State::Configured, false, true) && !present("copilot", State::Configured, true, false));
+        assert!(!present("claude-code", State::Configured, false, false), "other hosts keep their refusal");
         let s = scratch(host_hooks::HOOK_PROGRAM);
         let (mut out, mut plans) = (Vec::<String>::new(), Vec::<String>::new());
         let order = std::cell::RefCell::new(Vec::new());
