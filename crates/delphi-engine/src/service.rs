@@ -21228,7 +21228,15 @@ mod tests {
         assert_eq!((r["served_check"][0]["status"].as_str(), r["served_check"][0]["served"].as_str()), (Some("verified"), Some("unreported")), "{r}");
         assert_eq!(got["cross_family"], json!(true), "the Claude CLI is bound by its endpoint: {got}");
         assert!(std::fs::read_to_string(&dump).unwrap().contains("--tools Read,Grep,Glob,LS"));
-        assert!(std::fs::read_dir(ws_dir.join("local/ask-copies")).map(|d| d.count()).unwrap_or(0) == 0, "the copy is removed when the ask ends");
+        // The seat's run removes the copy as it ends, which on a busy machine can be a moment after its answer is read.
+        let copies = || std::fs::read_dir(ws_dir.join("local/ask-copies")).map(|d| d.count()).unwrap_or(0);
+        for _ in 0..600 {
+            if copies() == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(copies(), 0, "the copy is removed when the ask ends");
         // A pointer with uncommitted changes: refused by name before anything starts.
         std::fs::write(proj.join("src/lib.rs"), "pub fn needle() { /* edited */ }\n").unwrap();
         let (c, h, t) = (cwd.clone(), hsock.clone(), htok.clone());
