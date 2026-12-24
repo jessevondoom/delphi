@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs"
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs" ; amendment 138b-A10 (§21): operator 2026-12-23, at 6c0ad0490, PR #1437, "Approve all three, merge 1429, 1437, 1436 and 1435"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -2279,9 +2279,9 @@ The fault cases below run through the recording shim (`durable::Fs`), as AC-45's
 - **`kept` audits as `failed`** (20.17.4 item 3).
 - **Reloads other than the follower** wait `LOCK_WAIT`, and may answer "not reloaded: an app change is settling" (20.17.5 item 2), the console's reload method included.
 
-## 21. Amendment 138b-A10 (draft, 2026-12-23): work in the app belongs to the project that was picked
+## 21. Amendment 138b-A10 (approved 2026-12-23): work in the app belongs to the project that was picked
 
-**Status: draft, awaiting the operator.** The approval of 2026-12-23 (PR #1437, at `f8078f6cf`) covered an earlier text, in which Chat asked for the project and Settings changed it. The operator then rejected that part, verbatim: "the switcher should let you switch between projects — and if those projects are under multiple workspaces who cares? the user should see a list of projects, pick one, and that's the context. no chat shenanigans needed".
+**Status: approved** by the operator on 2026-12-23, at `6c0ad0490`: "Approve all three, merge 1429, 1437, 1436 and 1435". An earlier approval the same day (PR #1437, at `f8078f6cf`) covered an earlier text, in which Chat asked for the project and Settings changed it. The operator then rejected that part, verbatim: "the switcher should let you switch between projects — and if those projects are under multiple workspaces who cares? the user should see a list of projects, pick one, and that's the context. no chat shenanigans needed".
 
 **Release: 0.7.6.** The operator, 2026-12-23, verbatim: "i think we should target 0.7.6 for the app fixes to get them into the app sooner, then 0.7.7 can potentially carry the /ui removal". And why it matters: "i wanted to make sure we got the switcher and project context right because it's been a confusing part of the app ever since it's existed". Getting it right comes before fast: a slice that is not right holds the switcher back, and is not left out of it.
 
@@ -2365,7 +2365,7 @@ The list itself is `specs/151` S13, which needs A10-S1 to A10-S3. **0.7.6 carrie
 
 **Simpler Alternative Considered:** list the projects and leave the missions as they are. Rejected: builds would still stop and ask for a pointer.
 
-### 21.7 Decisions for the operator
+### 21.7 Decisions for the operator (answered 2026-12-23: as recommended)
 
 - **OD-A10-1 (asked again, because `Continue in <project>` is gone): do conversations with no project become read-only in a workspace that has projects?** Recommendation: yes, as in item 7. Every conversation held in the app before this amendment is one of them. The other way is to put them into a project by a guess.
 - **OD-A10-2: is a workspace with no project one line in the list, under its own name?** **Answered by the operator, 2026-12-23: yes** ("yes please", to the question that named it). This answers the decision; it does not approve this amendment. The reason: otherwise a new install has an empty list, and work in such a workspace cannot be reached from the app. When its first project is registered, the project's line takes its place, and the earlier conversations are in that project's History.
