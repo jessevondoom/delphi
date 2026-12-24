@@ -10,7 +10,7 @@ import { fixtureInfo } from '../src/bridge.ts';
 import { PERMISSIONS } from '../src/permissions.ts';
 import { DEFAULTS } from '../src/prefs.ts';
 import type { Conn, Info } from '../src/types.ts';
-import { all, byText, click, find, installDom } from './mount-dom.ts';
+import { all, byText, click, find, html, installDom } from './mount-dom.ts';
 
 const doc = installDom();
 const { createRoot } = await import('react-dom/client');
@@ -126,4 +126,29 @@ test('specs/151 §14.7 item 1: the list is under Workspace & Theme, and a hidden
     assert.equal(lines(list).length, 9);
     assert.ok(!list.textContent.includes('\u202e'));
   } finally { await m.unmount(); }
+});
+
+test('specs/151 §16.1: on every tab, Settings says the window only reads exactly when it is connected and not paired', async () => {
+  const says = /read[- ]only|only reads?\b|narrator/i;
+  // Other uses of these words that may stay, each about something else than this window: none today. Name a new one here.
+  const elsewhere: string[] = [];
+  const answers = { kind: 'app', session: async () => ({ mode: 'default', running_tasks: [] }), usage: async () => ({ rows: [] }), settings: async () => ({}) } as unknown as Bridge;
+  const states: [string, Conn, boolean][] = [
+    ['paired, every grant', paired(ALL), false],
+    ['paired, read alone', paired(['read']), false],
+    ['paired, no grant', paired([]), false],
+    ['not paired', { connected: true, detail: '', paired: null, grants: [] }, true],
+    ['not connected', { connected: false, detail: 'No daemon is running' }, false],
+  ];
+  for (const [state, conn, reads] of states) {
+    const said: string[] = [];
+    for (const tab of ['connectors', 'routing', 'workspace', 'toml'] as const) {
+      const m = await mount(<Settings bridge={answers} info={fixtureInfo()} conn={conn} prefs={DEFAULTS} update={() => {}} tab={tab} />);
+      try {
+        const page = elsewhere.reduce((t, words) => t.replaceAll(words, ''), html(m.host));
+        if (says.test(page)) said.push(tab);
+      } finally { await m.unmount(); }
+    }
+    assert.deepEqual(said, reads ? ['workspace'] : [], `${state}: the tabs that say the window only reads`);
+  }
 });

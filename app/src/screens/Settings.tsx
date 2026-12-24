@@ -205,7 +205,6 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
             <h2 className="caps">Connection</h2>
             <dl className="facts">
               <div><dt>Daemon</dt><dd>{conn.connected ? 'connected' : 'not connected'}</dd></div>
-              <div><dt>Access</dt><dd>read-only (narrator scope)</dd></div>
               {info?.version && <div><dt>Delphi</dt><dd>{info.version}</dd></div>}
               {info?.workspace_name && <div><dt>Workspace</dt><dd>{info.workspace_name}</dd></div>}
             </dl>
