@@ -5,10 +5,11 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import React, { act } from 'react';
 import { fixtureInfo, inMission, type Bridge } from '../src/bridge.ts';
+import { LiveText, LIVE_MAX } from '../src/live.ts';
 import { heldEvents, missionGone, showsEvent } from '../src/mission.ts';
 import { DEFAULTS } from '../src/prefs.ts';
 import { reviewArg } from '../src/review.ts';
-import type { Envelope } from '../src/types.ts';
+import type { Envelope, OState } from '../src/types.ts';
 import { click, find, html, installDom } from './mount-dom.ts';
 
 const H = 'a'.repeat(64);
@@ -91,7 +92,7 @@ test('spec 138b A10 events of a mission the window is not showing are left out; 
 });
 
 /** The whole window over a daemon that answers for the mission named, or for `daemon.open` when none is, once it has drawn. */
-async function mounted() {
+async function mounted(opts: { hold?: Promise<void>; cached?: string } = {}) {
   const doc = installDom();
   const g = globalThis as unknown as { window: Record<string, unknown>; localStorage?: unknown };
   const calls: { cmd: string; args: Record<string, unknown> }[] = [];
@@ -99,6 +100,7 @@ async function mounted() {
   const callbacks = new Map<number, (e: { payload: unknown }) => void>();
   const daemon = { open: 'm-drawn', refuseNamed: false };
   const task = (id: string, prompt: string) => ({ id, flow: 'scout', prompt, status: 'running', started_ms: 1, ended_ms: null });
+  const stateOf = (mission: string) => ({ mission_id: mission, tasks: { t_0001: task('t_0001', `prompt of ${mission}`) }, agents: {}, nodes: {}, approvals: {}, councils: [], lines: [] });
   const reply = (cmd: string, args: Record<string, unknown>): unknown => {
     const mission = (args.mission as string | undefined) ?? daemon.open;
     if (cmd === 'plugin:event|listen') { handlers.set(args.event as string, callbacks.get(args.handler as number)!); return 1; }
@@ -106,8 +108,9 @@ async function mounted() {
     if (cmd === 'conn') return { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'request', 'control'], methods: ['missions.list', 'mission.open', 'session.new', 'owed.list', 'task.submit'] };
     if (cmd === 'state') {
       if (args.mission && daemon.refuseNamed) throw new Error('the daemon refused (-32004): no mission has that id');
-      return { mission_id: mission, tasks: { t_0001: task('t_0001', `prompt of ${mission}`) }, agents: {}, nodes: {}, approvals: {}, councils: [], lines: [] };
+      return stateOf(mission);
     }
+    if (cmd === 'cached' && opts.cached) return { state: stateOf(opts.cached), snapshot: { events: [] }, approvals: [], cached: true };
     if (cmd === 'snapshot') return { events: [ev('task.created', mission, { prompt: `prompt of ${mission}` }, 't_0001')] };
     if (cmd === 'work_read' && args.what === 'missions') {
       const at = (args.arg as { mission?: string }).mission ?? daemon.open;
@@ -124,7 +127,7 @@ async function mounted() {
   };
   g.window.__TAURI_INTERNALS__ = {
     transformCallback: (cb: (e: { payload: unknown }) => void) => { const id = callbacks.size + 1; callbacks.set(id, cb); return id; },
-    invoke: async (cmd: string, args: Record<string, unknown> = {}) => { calls.push({ cmd, args }); return reply(cmd, args); },
+    invoke: async (cmd: string, args: Record<string, unknown> = {}) => { calls.push({ cmd, args }); if (cmd === 'state') await opts.hold; return reply(cmd, args); },
   };
   g.window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   const { createRoot } = await import('react-dom/client');
@@ -203,4 +206,85 @@ test('spec 138b A10 a mission reopened here is the one the window shows from the
   } finally {
     if (before) Object.defineProperty(g, 'localStorage', before); else delete g.localStorage;
   }
+});
+
+// ---- Spec 138b §22.1 item 1 (A10-S1b, AC-A10-9): live reply text names its mission ----
+
+const frame = (mission_id: string | null, spans: Record<string, string>) => ({ frame_from: 1, frame_to: 1, ...(mission_id ? { mission_id } : {}), spans: Object.fromEntries(Object.entries(spans).map(([k, text]) => [k, { text, thinking: '' }])) });
+const node = (mission: string, id: string, task: string) => ev('dag.node.added', mission, { node_id: id, role: 'scout', depth: 0 }, task);
+const read = (mission_id: string, nodes: Record<string, string> = {}): OState => ({ mission_id, agents: {}, councils: [], tasks: {}, nodes: Object.fromEntries(Object.entries(nodes).map(([id, task_id]) => [id, { id, role: 'scout', parent: null, depth: 0, task_id, state: 'running', started_ms: 1, ended_ms: null, after: [] }])) });
+const texts = (l: LiveText) => Object.fromEntries([...l.shown()].map(([k, v]) => [k, v.text]));
+
+test('spec 138b AC-A10-9 the live text kept is the shown mission\'s, also from frames before the first read', () => {
+  // Two missions write under one span id, for tasks of one id; what each span is was heard before the read, or is in it.
+  for (const heard of [true, false]) {
+    const l = new LiveText();
+    if (heard) { l.event(node('m-x', 'sp_scout_1', 't_0001')); l.event(node('m-y', 'sp_scout_1', 't_0001')); }
+    for (const [m, t] of [['m-x', 'from '], ['m-y', 'from '], ['m-x', 'X.'], ['m-y', 'Y.']] as const) assert.equal(l.frame(frame(m, { sp_scout_1: t })), false, 'held: which mission is shown is not known yet');
+    assert.deepEqual(texts(l), {}, 'nothing is drawn of either');
+    assert.equal(l.sync(read('m-x', heard ? {} : { sp_scout_1: 't_0001' })), true);
+    assert.deepEqual(texts(l), { t_0001: 'from X.' });
+    assert.equal(l.frame(frame('m-y', { sp_scout_1: ' more of Y' })), false);
+    assert.equal(l.event(node('m-y', 'sp_scout_1', 't_0009')), false);
+    assert.equal(l.frame(frame('m-x', { sp_scout_1: ' And on.' })), true);
+    l.sync(read('m-x'));
+    assert.deepEqual(texts(l), { t_0001: 'from X. And on.' });
+    // Another mission is shown: nothing of the first stays, and the same span id is the new one's.
+    assert.equal(l.sync(read('m-y', { sp_scout_1: 't_0001' })), true);
+    l.frame(frame('m-x', { sp_scout_1: 'late X' }));
+    l.frame(frame('m-y', { sp_scout_1: 'now Y' }));
+    assert.deepEqual(texts(l), { t_0001: 'now Y' });
+  }
+  // A span of the shown mission whose task is not known yet is held after the read too; another mission's is not.
+  const l = new LiveText();
+  l.sync(read('m-x'));
+  l.frame(frame('m-y', { sp_scout_2: 'Y' }));
+  l.frame(frame('m-x', { sp_scout_2: 'X' }));
+  assert.equal(l.event(node('m-x', 'sp_scout_2', 't_0002')), true);
+  assert.deepEqual(texts(l), { t_0002: 'X' });
+});
+
+test('spec 138b AC-A10-9 text held before the first read is bounded, over all missions together', () => {
+  const l = new LiveText();
+  l.frame(frame('m-x', { sp_1: 'x'.repeat(LIVE_MAX) }));
+  l.frame(frame('m-x', { sp_1: 'tail' }));
+  for (let i = 0; i < 200; i += 1) l.frame(frame(i % 2 ? 'm-x' : 'm-y', { [`sp_b_${i}`]: 'b' }));
+  l.sync(read('m-x', Object.fromEntries([['sp_1', 't_1'], ...Array.from({ length: 200 }, (_, i) => [`sp_b_${i}`, `t_b_${i}`])])));
+  const first = l.shown().get('t_1')!;
+  assert.deepEqual([first.text.length, first.dropped, first.text.endsWith('tail')], [LIVE_MAX, 4, true]);
+  assert.equal(l.shown().size, 1 + 31, '64 spans are held in all: this one, and 63 of which 31 are of the mission shown');
+});
+
+test('spec 138b AC-A10-9 a frame with no mission, from an older daemon, is drawn as before', () => {
+  const l = new LiveText();
+  l.event(node('m-x', 'sp_scout_1', 't_0001'));
+  assert.equal(l.frame(frame(null, { sp_scout_1: 'at once, ', sp_scout_2: 'held, ' })), true, 'drawn before the first read');
+  assert.deepEqual(texts(l), { t_0001: 'at once, ' });
+  l.sync(read('m-x', { sp_scout_2: 't_0002' }));
+  l.frame(frame(null, { sp_scout_1: 'and after', sp_scout_2: 'then known' }));
+  assert.deepEqual(texts(l), { t_0001: 'at once, and after', t_0002: 'held, then known' });
+});
+
+test('spec 138b AC-A10-9 the window draws none of another mission\'s live text, also when it came before its first read', async () => {
+  let go = () => {};
+  // The first read waits, and what is drawn meanwhile is the app cache's view of another mission.
+  const { host, handlers, settle, stop } = await mounted({ hold: new Promise<void>((r) => { go = r; }), cached: 'm-other' });
+  await act(async () => { click(find(host, (e) => e.tagName === 'button' && e.textContent === 'Work view')!); });
+  assert.match(html(host), /prompt of m-other/, 'the cached view is on the screen');
+  const events = (...events: Envelope[]) => act(async () => { handlers.get('delphi://events')!({ payload: { daemon: 'h1', events } }); });
+  const frames = (...all: [string, string][]) => act(async () => { for (const [m, t] of all) handlers.get('delphi://frame')!({ payload: { daemon: 'h1', frame: frame(m, { sp_scout_1: t }) } }); });
+  await events(node('m-drawn', 'sp_scout_1', 't_0001'), node('m-other', 'sp_scout_1', 't_0001'));
+  await frames(['m-drawn', 'live from '], ['m-other', 'live from '], ['m-drawn', 'drawn.'], ['m-other', 'other.']);
+  await settle(200);
+  assert.doesNotMatch(html(host), /live from/, 'held until the first read says which mission is shown');
+  go();
+  await settle(500);
+  assert.match(html(host), /prompt of m-drawn/);
+  assert.match(html(host), /live from drawn\./);
+  assert.doesNotMatch(html(host), /m-other|live from other/);
+  await frames(['m-other', ' OTHER-LATE'], ['m-drawn', ' More.']);
+  await settle(200);
+  assert.match(html(host), /live from drawn\. More\./);
+  assert.doesNotMatch(html(host), /OTHER-LATE/);
+  await stop();
 });

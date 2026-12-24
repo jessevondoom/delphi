@@ -2743,7 +2743,7 @@ impl Engine {
                 };
 
                 let hub: Hub = self.hub.clone();
-                let span_id = sc.span_id.clone();
+                let (mission_id, span_id) = (sc.m.id.clone(), sc.span_id.clone());
                 let secrets = sc.m.secrets();
                 // Live deltas are redacted too. A secret split across chunks is caught by holding back the tail
                 // of each stream that could still be the start of one.
@@ -2755,18 +2755,18 @@ impl Engine {
                 let mut on_event = move |e: StreamEvent| match e {
                     StreamEvent::TextDelta { text, .. } => {
                         streamed += text.len();
-                        hub.push_estimate(&span_id, (streamed / 4) as u64);
-                        hub.push_delta(&span_id, DeltaKind::Text, &text_tail.push(&text))
+                        hub.push_estimate(&mission_id, &span_id, (streamed / 4) as u64);
+                        hub.push_delta(&mission_id, &span_id, DeltaKind::Text, &text_tail.push(&text))
                     }
                     StreamEvent::ThinkingDelta { text, .. } => {
                         streamed += text.len();
-                        hub.push_estimate(&span_id, (streamed / 4) as u64);
-                        hub.push_delta(&span_id, DeltaKind::Thinking, &think_tail.push(&text))
+                        hub.push_estimate(&mission_id, &span_id, (streamed / 4) as u64);
+                        hub.push_delta(&mission_id, &span_id, DeltaKind::Thinking, &think_tail.push(&text))
                     }
                     StreamEvent::BlockComplete { .. } => {
                         for (kind, tail) in [(DeltaKind::Text, text_tail.finish()), (DeltaKind::Thinking, think_tail.finish())] {
                             if !tail.is_empty() {
-                                hub.push_delta(&span_id, kind, &tail);
+                                hub.push_delta(&mission_id, &span_id, kind, &tail);
                             }
                         }
                     }
@@ -4902,7 +4902,10 @@ mod tests {
         f.engine.hub.flush_frames();
         let mut saw_delta = false;
         while let Some(n) = tokio::time::timeout(Duration::from_millis(50), q.pop()).await.ok().flatten() {
-            saw_delta |= n.method == "delta.frame";
+            if n.method == "delta.frame" {
+                saw_delta = true;
+                assert_eq!(n.params["mission_id"], json!(f.m.id), "a frame names its mission (spec 138b §22.1)");
+            }
         }
         assert!(saw_delta);
         assert!(!k.iter().any(|x| x.contains("delta")));

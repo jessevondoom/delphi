@@ -1471,7 +1471,7 @@ impl Engine {
                 k => k,
             }
         };
-        let (hub, span_id) = (self.hub.clone(), sc.span_id.clone());
+        let (hub, mission_id, span_id) = (self.hub.clone(), sc.m.id.clone(), sc.span_id.clone());
         let mut live = LiveRedactor::new(sc.m.secrets());
         loop {
             self.taint_if_read_outside(sc, &gate_policy).await?;
@@ -1710,7 +1710,7 @@ impl Engine {
                         sc.m.append(sc.ev("authorization.launch_note", json!({"seat": cli.program(), "slash_commands": slash_commands, "skills": skills, "agents": agents, "plugins": plugins, "note": "listed by the CLI at init; no tool of its own is reachable through them (--tools \"\", --disallowedTools, --disable-slash-commands)", "approved": false}))).await?;
                     }
                 }
-                Event::Delta(t) => hub.push_delta(&span_id, DeltaKind::Text, &live.push(&t)),
+                Event::Delta(t) => hub.push_delta(&mission_id, &span_id, DeltaKind::Text, &live.push(&t)),
                 Event::RateLimit { ref status, resets_at, ref window, .. } => {
                     if let Some(x) = delphi_adapter::exhaust::classify_rate_limit_event(status, resets_at, window) {
                         exhaustion.get_or_insert(x);
@@ -1720,7 +1720,7 @@ impl Engine {
                 Event::Text(t) => {
                     // With token streaming on, the deltas already showed this text.
                     if !streamed {
-                        hub.push_delta(&span_id, DeltaKind::Text, &live.push(&t));
+                        hub.push_delta(&mission_id, &span_id, DeltaKind::Text, &live.push(&t));
                     }
                     text_parts.push(t);
                 }
@@ -1828,7 +1828,7 @@ impl Engine {
                 Event::Usage(t) => {
                     metered += t.metered();
                     // The CLI's usage is logged once, when the span ends; the window's meter moves from this meanwhile.
-                    hub.push_usage(&span_id, metered);
+                    hub.push_usage(&mission_id, &span_id, metered);
                     // At 80 % and again at 95 % of the cap, once each: an operator hook on `monitor.*` can carry it out of the window.
                     let cap = span_cap.max(1);
                     for level in [80u64, 95] {
@@ -1950,7 +1950,7 @@ impl Engine {
         }
         let tail = live.finish();
         if !tail.is_empty() {
-            hub.push_delta(&span_id, DeltaKind::Text, &tail);
+            hub.push_delta(&mission_id, &span_id, DeltaKind::Text, &tail);
         }
         if let Some(g) = &guard {
             let touched = g.restore();
@@ -2281,6 +2281,7 @@ mod tests {
         assert!(all.iter().any(|a| a.contains("Plan: do X.")), "the seat's words reach the client: {all:?}");
         assert!(!all.iter().any(|a| a.contains("HIDDEN-REASONING")), "its reasoning never does: {all:?}");
         for n in &frames {
+            assert_eq!(n.params["mission_id"], json!(f.m.id), "a frame names the seat's mission (spec 138b §22.1)");
             for span in n.params["spans"].as_object().into_iter().flat_map(|s| s.values()) {
                 assert_eq!(span["thinking"].as_str().unwrap_or(""), "", "no reasoning delta is pushed for a harness seat");
             }

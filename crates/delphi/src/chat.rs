@@ -3965,6 +3965,18 @@ mod tests {
         assert!(help().contains("/stop") && help().contains("/reduce-motion"));
     }
 
+    /// `specs/138b` §22.1 item 1, AC-A10-9: two missions write under one span id, each in frames of its own. Chat shows all of both texts,
+    /// each once, under the one name it has for that id, in line mode and on the inline console's live row.
+    #[test]
+    fn spec_138b_ac_a10_9_two_missions_frames_are_all_shown_and_none_twice() {
+        let frame = |n: u64, m: &str, t: &str| json!({"frame_from": n, "frame_to": n, "mission_id": m, "spans": {"sp_orchestrator_1": {"text": t, "thinking": "", "tokens": 100 * n}}});
+        let frames = [frame(1, "m-x", "from X. "), frame(2, "m-y", "from Y. "), frame(3, "m-x", "more X.")];
+        let mut r = Renderer::new(names());
+        r.event(&json!({"type": "dag.node.added", "payload": {"node_id": "sp_orchestrator_1", "role": "orchestrator", "depth": 0}}));
+        assert_eq!(frames.iter().map(|f| r.frame(f)).collect::<String>(), format!("\n{}: from X. from Y. more X.", names()["orchestrator"]));
+        assert_eq!(frames.iter().map(|f| r.live_text(f)).collect::<String>(), "from X. from Y. more X.");
+    }
+
     #[test]
     fn a_stopped_task_is_said_to_be_stopped() {
         let mut r = Renderer::new(names());
