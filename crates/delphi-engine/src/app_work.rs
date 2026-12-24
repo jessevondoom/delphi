@@ -167,7 +167,7 @@ impl EngineService {
         if !matches!(scope, Scope::App | Scope::Narrator) || !(state || method == "usage.get") {
             return Ok(params);
         }
-        if !params["mission_id"].is_null() {
+        if !params["mission_id"].is_null() || !params["project_id"].is_null() {
             self.app_mission_id(&params)?;
         }
         Ok(if state && scope == Scope::App { self.with_app_mission(params) } else { params })
@@ -195,16 +195,20 @@ impl EngineService {
     }
 
     /// The mission an act works in (`specs/138b` §21.2 item 1): the one it names, which must exist and not be held, whatever mission the
-    /// daemon has open for the app. An app from before that amendment names none: its act works in the app's mission, as it did.
+    /// daemon has open for the app, and whose project is admitted ([`super::app_project`]). An app from before that amendment names none: its act works in the app's mission, as it did.
     pub(super) async fn act_mission(&self, p: &Value) -> Result<Arc<MissionState>, RpcError> {
         match &p["mission"] {
-            Value::Null => self.app_mission_unheld().await,
-            named => self.named_mission(named).await,
+            Value::Null if p["project_id"].is_null() => self.app_mission_unheld().await,
+            _ => self.work_mission(p).await,
         }
     }
 
-    /// The project a mission is stamped with, as the handoffs are scoped (none: the home).
+    /// The project a mission is stamped with, as the handoffs are scoped (none: the home). One taken out of the registry is still that
+    /// project, never the home, whose handoffs are not its own (§21.2 item 4).
     fn mission_project(&self, m: &MissionState) -> Option<String> {
+        if let Some(id) = crate::scope::stamped_project(&m.dir) {
+            return Some(id.as_str().to_string());
+        }
         match crate::scope::mission_scope_of(&self.engine.ws.dir, &m.dir) {
             crate::scope::MissionScope::Project(id) => Some(id.as_str().to_string()),
             _ => None,
@@ -353,38 +357,58 @@ impl EngineService {
         Ok(out)
     }
 
-    /// `app.missions_list {mission_id?}` (`read`): the workspace's missions, the most recently active first, each with its id, last activity, whether
-    /// this daemon has it open, whether it is held, whether it is the one asked for (the app's when none is named), and the daemon's hash of the row; and that mission's
-    /// current session with its hash. Host sessions are not listed. Reads only.
+    /// `app.missions_list {mission_id?, project_id?}` (`read`): the workspace's missions, the most recently active first, each with its id,
+    /// last activity, whether this daemon has it open, whether it is held, whether it is the one asked for (the app's when none is named),
+    /// and the daemon's hash of the row; and that mission's current session with its hash. Host sessions are not listed. Reads only.
+    ///
+    /// With `project_id` (`specs/138b` §21.2 item 6): that registered project's missions, then those with no project, each row naming its
+    /// `project_id` or null, and none of another project's. The project may be on hold, and needs no mission: named alone, no mission
+    /// is the one asked for, and there is no session.
     pub(super) async fn missions_list_for_app(&self, p: &Value) -> RpcOutcome {
-        let current = self.app_existing_mission(p).await?;
-        let events = current.replay().map_err(|e| err(-32000, e.to_string()))?;
-        let (session, _) = crate::session::current(&events);
+        let project = super::app_project::asked_project(p)?;
+        let current = if project.is_some() && p["mission_id"].is_null() { None } else { Some(self.app_existing_mission(p).await?) };
+        if let Some(id) = &project {
+            let known = crate::scope::registered_ids(&self.engine.ws.dir).map_err(|_| err(code::FORBIDDEN, crate::scope::ProjectRefusal::ListUnreadable.line()))?;
+            if !known.contains(id.as_str()) {
+                return Err(err(code::NOT_FOUND, crate::scope::ProjectRefusal::Unregistered.line()));
+            }
+        }
+        let session = match &current {
+            Some(m) => Some(crate::session::current(&m.replay().map_err(|e| err(-32000, e.to_string()))?).0),
+            None => None,
+        };
         let open: Vec<String> = self.missions.lock().unwrap().keys().cloned().collect();
-        let (ws, app) = (self.engine.ws.dir.clone(), current.id.clone());
+        let (ws, app) = (self.engine.ws.dir.clone(), current.as_ref().map(|m| m.id.clone()));
         let rows = tokio::task::spawn_blocking(move || {
-            let mut rows: Vec<(String, Option<SystemTime>, String)> = delphi_core::sessions::dirs(&ws)
+            let mut rows: Vec<(String, Option<SystemTime>, String, Option<crate::scope::ProjectId>)> = delphi_core::sessions::dirs(&ws)
                 .into_iter()
                 .filter(|(id, _)| super::valid_mission_id(id) && !id.starts_with("host-"))
                 .map(|(id, dir)| {
                     let stamp = std::fs::read_to_string(dir.join("scope")).map(|s| s.trim().to_string()).unwrap_or_default();
-                    (id, last_activity(&dir), stamp)
+                    let of = crate::scope::stamp_project(&stamp);
+                    (id, last_activity(&dir), stamp, of)
                 })
+                .filter(|(_, _, _, of)| project.is_none() || of.is_none() || *of == project)
                 .collect();
-            rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.cmp(&a.0)));
+            rows.sort_by(|a, b| (project.is_some() && a.3.is_none()).cmp(&(project.is_some() && b.3.is_none())).then_with(|| b.1.cmp(&a.1)).then_with(|| b.0.cmp(&a.0)));
             rows.truncate(MISSIONS_MAX);
             rows.into_iter()
-                .map(|(id, last, stamp)| {
-                    json!({
+                .map(|(id, last, stamp, of)| {
+                    let mut row = json!({
                         "mission_id": id, "last_active": last.map(rfc3339), "open": open.contains(&id), "held": stamp.starts_with(crate::scope::HELD_STAMP),
-                        "current": id == app, "mission_blake3": mission_hash(&id, &stamp),
-                    })
+                        "current": app.as_deref() == Some(id.as_str()), "mission_blake3": mission_hash(&id, &stamp),
+                    });
+                    if project.is_some() {
+                        row["project_id"] = json!(of.as_ref().map(crate::scope::ProjectId::as_str));
+                    }
+                    row
                 })
                 .collect::<Vec<Value>>()
         })
         .await
         .map_err(|e| err(-32000, e.to_string()))?;
-        Ok(json!({"mission_id": current.id, "session_id": session, "session_blake3": session_hash(&current.id, &session), "missions": rows}))
+        let id = current.as_ref().map(|m| m.id.as_str());
+        Ok(json!({"mission_id": id, "session_id": session, "session_blake3": id.zip(session.as_deref()).map(|(m, s)| session_hash(m, s)), "missions": rows}))
     }
 
     /// `app.session_new {payload_blake3, mission}` (`control`, the seat): a new session of the mission named, as `session.new` starts one, bound to

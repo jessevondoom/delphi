@@ -1,0 +1,645 @@
+//! `specs/138b` §21 and §22.1 (slice A10-S2): work from the app belongs to the project picked, or is refused before anything happens.
+//!
+//! Every test drives the daemon as the app does, by method name and parameters, over a workspace with two registered projects outside
+//! Delphi's home (inside it no folder is ever on hold).
+
+use super::EngineService;
+use crate::model::Step;
+use crate::testkit::{ratify_spec, setup, Fx, LIVENESS};
+use delphi_core::event::EventEnvelope;
+use delphi_core::proto::{code, Scope};
+use delphi_core::server::{CallContext, RpcOutcome};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const KEY: &str = "app-0a1b2c";
+const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const SESSION: &str = "abcdef0123456789";
+
+struct Two {
+    f: Fx,
+    svc: Arc<EngineService>,
+    a: PathBuf,
+    b: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+/// A git repository at `dir/name` whose marker names `id`, as a joined project's has.
+fn project(dir: &Path, name: &str, id: &str) -> PathBuf {
+    let p = dir.join(name);
+    std::fs::create_dir_all(p.join("src")).unwrap();
+    std::fs::write(p.join("src/lib.rs"), format!("pub fn {name}() {{}}\n")).unwrap();
+    delphi_core::project_marker::write(&p, id).unwrap();
+    crate::worktree::tests::init_repo(&p, &dir.join("git-home"));
+    p
+}
+
+/// The registry and `config.toml` as `delphi join` leaves them for these projects.
+fn join(f: &Fx, projects: &[(&str, &Path)]) {
+    let ws = &f.engine.ws.dir;
+    let map: serde_json::Map<String, Value> = projects.iter().map(|(id, root)| (id.to_string(), json!({"project_id": id, "root": root}))).collect();
+    std::fs::write(ws.join("local/projects.json"), json!({"schema": 1, "projects": map}).to_string()).unwrap();
+    let roots: Vec<String> = projects.iter().map(|(_, r)| format!("{:?}", r.display().to_string())).collect();
+    std::fs::write(ws.join("config.toml"), format!("[workspace]\nprojects = [{}]\n", roots.join(", "))).unwrap();
+}
+
+fn hold(f: &Fx, grants: &[&str]) {
+    let k = delphi_core::app_keys::AppKey { name: KEY.into(), public_key: "ab".repeat(32), paired_at: "2026-12-01T00:00:00.000Z".into(), last_used: "2026-12-01T00:00:00.000Z".into(), app_version: "0.7.6".into(), grants: grants.iter().map(|g| g.to_string()).collect(), update_auto: false };
+    delphi_core::app_keys::KeyStore::at(&f.engine.ws.home).save(&[k]).unwrap();
+}
+
+fn texts(text: &str, n: usize) -> Vec<Step> {
+    (0..n).map(|_| Step::text(text)).collect()
+}
+
+/// A workspace with no project yet, and two repositories beside it.
+fn unjoined(steps: Vec<Step>) -> Two {
+    let f = setup(steps, 5.0, |_| {});
+    ratify_spec(&f);
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let (a, b) = (project(&root, "alpha", A), project(&root, "beta", B));
+    let svc = EngineService::new(f.engine.clone(), &f.m.id);
+    svc.adopt(f.m.clone());
+    hold(&f, &["read", "request", "control", "private"]);
+    Two { f, svc, a, b, _dir: dir }
+}
+
+fn two(steps: Vec<Step>) -> Two {
+    let t = unjoined(steps);
+    join(&t.f, &[(A, &t.a), (B, &t.b)]);
+    t
+}
+
+async fn act(svc: &Arc<EngineService>, method: &str, p: Value) -> RpcOutcome {
+    svc.app_act(KEY, method, p).await.unwrap_or_else(|| panic!("{method} is an act of the app"))
+}
+
+async fn read(svc: &Arc<EngineService>, method: &str, p: Value) -> RpcOutcome {
+    svc.extension().call(method, p, CallContext { scope: Scope::App, client_id: 7 }).await.expect("handled")
+}
+
+async fn ask(svc: &Arc<EngineService>, method: &str, p: Value) -> RpcOutcome {
+    svc.extension().app_request(KEY, method, p).await.expect("a request of the app")
+}
+
+async fn open(svc: &Arc<EngineService>, id: &str) -> String {
+    let r = act(svc, "app.project_open", json!({"project_id": id})).await.unwrap_or_else(|e| panic!("open {id}: {}", e.message));
+    assert_eq!(r["project_id"], id, "{r}");
+    r["mission_id"].as_str().unwrap().to_string()
+}
+
+fn dir_of(t: &Two, mission: &str) -> PathBuf {
+    delphi_core::sessions::dir(&t.f.engine.ws.dir, mission)
+}
+
+/// The missions on disk that are no host session's.
+fn missions(t: &Two) -> Vec<String> {
+    delphi_core::sessions::dirs(&t.f.engine.ws.dir).into_iter().map(|(id, _)| id).filter(|id| !id.starts_with("host-")).collect()
+}
+
+/// A mission folder as something outside the app leaves it, with `stamp` when it has one.
+fn outside_mission(t: &Two, id: &str, stamp: Option<&str>) {
+    let d = dir_of(t, id);
+    std::fs::create_dir_all(d.join("events")).unwrap();
+    if let Some(s) = stamp {
+        std::fs::write(d.join("scope"), s).unwrap();
+    }
+}
+
+fn turn(mission: &str, prompt: &str, turn: char, seq: u64) -> Value {
+    json!({"mission": mission, "prompt": prompt, "expected_seq": seq, "turn_id": turn.to_string().repeat(32)})
+}
+
+fn with(mut p: Value, k: &str, v: &str) -> Value {
+    p[k] = json!(v);
+    p
+}
+
+async fn event(svc: &Arc<EngineService>, mission: &str, kind: &str) -> EventEnvelope {
+    let m = svc.mission(Some(mission)).await.unwrap();
+    let until = Instant::now() + LIVENESS;
+    loop {
+        let log = m.replay().unwrap();
+        if let Some(e) = log.iter().rev().find(|e| e.kind == kind) {
+            return e.clone();
+        }
+        assert!(Instant::now() < until, "no {kind} in {mission}: {:?}", log.iter().map(|e| (&e.kind, &e.payload)).collect::<Vec<_>>());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+async fn idle(svc: &Arc<EngineService>) {
+    let until = Instant::now() + LIVENESS;
+    while !svc.running.lock().unwrap().is_empty() {
+        assert!(Instant::now() < until, "still running");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// The folder the task's worktree was cut from.
+fn built_in(t: &Two, e: &EventEnvelope) -> PathBuf {
+    t.f.engine.exec.known_worktree(&e.mission_id, e.task_id.as_deref().unwrap()).expect("a worktree").project
+}
+
+fn reason(e: &delphi_core::proto::RpcError) -> &str {
+    e.data.as_ref().and_then(|d| d["reason"].as_str()).unwrap_or("")
+}
+
+/// Every file of a folder with its bytes.
+fn bytes(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        if e.path().is_dir() {
+            out.extend(bytes(&e.path()));
+        } else {
+            out.insert(e.path(), std::fs::read(e.path()).unwrap());
+        }
+    }
+    out
+}
+
+const BUILD: &str = "Implement @specs/011-retry.md: add a function as @project/beta/src/lib.rs does it";
+
+/// AC-A10-1: a build from the app runs in the picked project, also when the first pointer of its task names the other one, and the
+/// mission is the app's: stamped by the project and marked, the mark empty.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_1_a_build_runs_in_the_picked_project_whatever_its_first_pointer_names() {
+    let t = two(texts("Built.", 8));
+    let m = open(&t.svc, A).await;
+    assert_eq!(std::fs::read_to_string(dir_of(&t, &m).join("scope")).unwrap(), A);
+    assert_eq!(std::fs::read(dir_of(&t, &m).join("app")).unwrap(), b"", "the mark is an empty file");
+    act(&t.svc, "app.task_submit", with(with(turn(&m, BUILD, 'a', 0), "project_id", A), "target", "builder")).await.unwrap();
+    let e = event(&t.svc, &m, "worktree.created").await;
+    assert_eq!((built_in(&t, &e), e.payload["project"].as_str()), (t.a.clone(), Some("alpha")));
+}
+
+/// AC-A10-1 and AC-A10-5: a handoff a coding tool left in the picked project is listed and resumes there, and its build runs there though
+/// its text points at the other project. One left in the other project is neither listed nor resumed.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_5_a_handoff_of_the_picked_project_resumes_there_and_another_s_does_not() {
+    let t = two(texts("Built.", 8));
+    let host = CallContext { scope: Scope::Host, client_id: 0 };
+    let other = "fedcba9876543210";
+    for (session, cwd) in [(SESSION, &t.a), (other, &t.b)] {
+        let put = json!({"session": session, "tool": "codex", "cwd": cwd.to_string_lossy(), "objective": BUILD, "target_agent": "builder"});
+        t.svc.extension().call("host.handoff_put", put, host).await.expect("handled").unwrap();
+    }
+    let m = open(&t.svc, A).await;
+    let drawn = json!({"mission_id": m, "project_id": A});
+    let list = read(&t.svc, "app.handoff_list", drawn.clone()).await.unwrap();
+    let ids: Vec<&str> = list["handoffs"].as_array().unwrap().iter().filter_map(|h| h["handoff_id"].as_str()).collect();
+    assert_eq!(ids, [format!("ho_host_{SESSION}")]);
+    let theirs = open(&t.svc, B).await;
+    let get = |mission: &str, session: &str| read(&t.svc, "app.handoff_get", json!({"mission_id": mission, "handoff_id": format!("ho_host_{session}")}));
+    let hash = get(&theirs, other).await.unwrap()["handoff"]["payload_blake3"].clone();
+    let e = act(&t.svc, "app.handoff_resume", json!({"handoff_id": format!("ho_host_{other}"), "payload_blake3": hash, "mission": m, "project_id": A})).await.unwrap_err();
+    assert_eq!(e.code, code::NOT_FOUND, "{}", e.message);
+    assert!(t.svc.running.lock().unwrap().is_empty(), "nothing started");
+
+    let hash = get(&m, SESSION).await.unwrap()["handoff"]["payload_blake3"].clone();
+    let r = act(&t.svc, "app.handoff_resume", json!({"handoff_id": format!("ho_host_{SESSION}"), "payload_blake3": hash, "mission": m, "project_id": A})).await.unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(r["mission_id"], json!(m));
+    let e = event(&t.svc, &m, "worktree.created").await;
+    assert_eq!(built_in(&t, &e), t.a, "the build follows the mission, not the handoff's text");
+}
+
+/// AC-A10-4, §21.2 item 4: the handoffs of a project taken out of the registry are not shown as the home's, nor the home's as its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_a10_a_removed_project_s_mission_lists_no_handoff_of_the_home() {
+    let t = two(vec![]);
+    let m = open(&t.svc, A).await;
+    let home = delphi_core::sessions::dir(&t.f.engine.ws.dir, &format!("host-{SESSION}"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("handoff.json"), "{}").unwrap();
+    join(&t.f, &[(B, &t.b)]);
+    assert_eq!(read(&t.svc, "app.handoff_list", json!({"mission_id": m})).await.unwrap()["handoffs"], json!([]));
+}
+
+/// AC-A10-1: a console's build with a pointer runs where it did, in a mission of the other project too, and the app that opens that
+/// mission for reading leaves its folder byte-for-byte as it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_1_a_console_build_keeps_its_order_and_its_mission_is_not_touched() {
+    let t = two(texts("Built.", 8));
+    // The pick renews the daemon's list, as a restart would.
+    open(&t.svc, A).await;
+    outside_mission(&t, "m-console", Some(A));
+    let m = t.svc.mission(Some("m-console")).await.unwrap();
+    let before = bytes(&m.dir);
+    let list = read(&t.svc, "app.missions_list", json!({"project_id": A})).await.unwrap();
+    let row = list["missions"].as_array().unwrap().iter().find(|r| r["mission_id"] == "m-console").unwrap().clone();
+    act(&t.svc, "app.mission_open", json!({"mission_id": "m-console", "payload_blake3": row["mission_blake3"]})).await.unwrap();
+    for method in ["observe.state", "app.session_context", "app.handoff_list"] {
+        read(&t.svc, method, json!({"mission_id": "m-console", "project_id": A})).await.unwrap_or_else(|e| panic!("{method}: {}", e.message));
+    }
+    assert_eq!(bytes(&m.dir), before, "no stamp, no mark and no event is added");
+    assert_ne!(open(&t.svc, A).await, "m-console", "a mission made outside the app is never the project's app mission");
+    t.f.engine.run_task(&m, "builder", BUILD).await.unwrap();
+    let e = event(&t.svc, "m-console", "worktree.created").await;
+    assert_eq!(built_in(&t, &e), t.b, "the pointer decides, as before");
+}
+
+/// Each act that starts work, with parameters good enough to reach the checks of its mission.
+fn starts_work() -> Vec<(&'static str, Value)> {
+    vec![
+        ("app.task_submit", json!({"prompt": "hello", "expected_seq": 0, "turn_id": "e".repeat(32)})),
+        ("app.council_start", json!({"proposition": "Ship it?"})),
+        ("app.council_follow", json!({"council_id": "t_0001", "verdict_blake3": "0".repeat(64)})),
+        ("app.session_new", json!({"payload_blake3": "0".repeat(64)})),
+        ("app.handoff_resume", json!({"handoff_id": format!("ho_host_{SESSION}"), "payload_blake3": "0".repeat(64)})),
+        ("app.recovery_resume", json!({"payload_blake3": "0".repeat(64), "task_ids": ["t_0001"]})),
+        ("app.research_ask", json!({"topic": "why do tides lag"})),
+        ("app.research_continue", json!({"topic_id": "tides-0123abcd"})),
+    ]
+}
+
+async fn start(svc: &Arc<EngineService>, method: &str, p: Value) -> RpcOutcome {
+    if method.starts_with("app.research") {
+        ask(svc, method, p).await
+    } else {
+        act(svc, method, p).await
+    }
+}
+
+/// AC-A10-2, AC-A10-11: for each act that starts work, a mission that is not of its `project_id` is refused, and so is a `project_id`
+/// alone, a malformed one, and one named for a mission with no project; and nothing starts or is written in either mission.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_2_an_act_whose_mission_is_not_of_its_project_starts_nothing() {
+    let t = two(vec![]);
+    let (a, b) = (open(&t.svc, A).await, open(&t.svc, B).await);
+    let logs = || async { (t.svc.mission(Some(&a)).await.unwrap().replay().unwrap().len(), t.svc.mission(Some(&b)).await.unwrap().replay().unwrap().len()) };
+    let before = logs().await;
+    let made = missions(&t);
+    for (method, p) in starts_work() {
+        for (mission, project, want) in [
+            (Some(a.as_str()), json!(B), code::FORBIDDEN),
+            (Some(b.as_str()), json!(A), code::FORBIDDEN),
+            (Some("m1"), json!(A), code::FORBIDDEN),
+            (Some(a.as_str()), json!("c".repeat(32)), code::FORBIDDEN),
+            (Some(a.as_str()), json!("default"), code::INVALID_PARAMS),
+            (Some(a.as_str()), json!("../x"), code::INVALID_PARAMS),
+            (None, json!(A), code::INVALID_PARAMS),
+        ] {
+            let mut p = p.clone();
+            p["project_id"] = project.clone();
+            if let Some(m) = mission {
+                p["mission"] = json!(m);
+            }
+            let e = start(&t.svc, method, p).await.expect_err(method);
+            assert_eq!(e.code, want, "{method} {mission:?} {project}: {}", e.message);
+        }
+    }
+    assert!(t.svc.running.lock().unwrap().is_empty() && t.svc.research.lock().unwrap().is_none(), "nothing started");
+    assert_eq!((logs().await, missions(&t)), (before, made), "nothing was written or made");
+}
+
+/// AC-A10-2: turns drawn in two projects each run in their own, also when the other was opened in between; each record names both.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_2_a_turn_runs_in_the_project_it_was_drawn_in_after_another_pick() {
+    let t = two(texts("Done.", 4));
+    let a = open(&t.svc, A).await;
+    let b = open(&t.svc, B).await;
+    assert_ne!(a, b);
+    assert_eq!(t.svc.app_mission(), "m1", "a pick is the window's, not the daemon's");
+    for (m, id) in [(&a, A), (&b, B)] {
+        let r = act(&t.svc, "app.task_submit", with(turn(m, "hello", 'a', 0), "project_id", id)).await.unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(r["mission_id"], json!(m));
+        event(&t.svc, m, "task.completed").await;
+    }
+    let named: Vec<Value> = t.f.m.replay().unwrap().into_iter().filter(|e| e.kind == "app.request" && e.payload["method"] == "app.task_submit").map(|e| e.payload["ids"]["project_id"].clone()).collect();
+    assert_eq!(named, [json!(A), json!(B)]);
+}
+
+/// AC-A10-3: a project joined while the daemon runs opens, and a build in it runs, with no restart; a pointer to it can be read.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_3_a_project_joined_while_the_daemon_runs_opens_and_builds() {
+    let t = unjoined(texts("Built.", 8));
+    assert_eq!(act(&t.svc, "app.project_open", json!({"project_id": A})).await.unwrap_err().code, code::NOT_FOUND);
+    join(&t.f, &[(A, &t.a), (B, &t.b)]);
+    let m = open(&t.svc, A).await;
+    act(&t.svc, "app.task_submit", with(turn(&m, BUILD, 'a', 0), "target", "builder")).await.unwrap();
+    let e = event(&t.svc, &m, "worktree.created").await;
+    assert_eq!(built_in(&t, &e), t.a);
+    let g = t.f.engine.projects.get();
+    assert_eq!(g.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["alpha", "beta"], "the daemon's list of config.toml is renewed");
+    // One that cannot be read keeps the list there was, and the project still opens.
+    std::fs::write(t.f.engine.ws.dir.join("config.toml"), "[workspace\n").unwrap();
+    assert_eq!(open(&t.svc, A).await, m);
+    assert_eq!(*t.f.engine.projects.get(), *g);
+}
+
+/// Damage a project's marker: its folder is on hold from then on.
+fn damage(root: &Path) {
+    std::fs::write(root.join(".delphi-project"), "not a marker\n").unwrap();
+}
+
+/// AC-A10-4: an unknown, removed, held or missing project is refused with its reason and nothing is made; so is a list that cannot be
+/// read, a folder in place of an id, and no id in a workspace that has projects.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_4_a_project_that_cannot_be_worked_in_is_refused_and_nothing_is_made() {
+    let t = two(vec![]);
+    let made = missions(&t);
+    let refuse = |p: Value| {
+        let svc = t.svc.clone();
+        async move { act(&svc, "app.project_open", p).await.unwrap_err() }
+    };
+    let e = refuse(json!({"project_id": "c".repeat(32)})).await;
+    assert_eq!((e.code, reason(&e)), (code::NOT_FOUND, "unregistered"));
+    for bad in [json!({}), json!({"project_id": "default"}), json!({"project_id": t.a}), json!({"project_id": 7}), json!({"cwd": t.a}), json!({"project_id": A.to_uppercase()})] {
+        assert_eq!(refuse(bad.clone()).await.code, code::INVALID_PARAMS, "{bad}");
+    }
+    damage(&t.a);
+    let e = refuse(json!({"project_id": A})).await;
+    assert_eq!((e.code, reason(&e)), (code::FORBIDDEN, "on_hold"), "{}", e.message);
+    std::fs::rename(&t.b, t.b.with_extension("gone")).unwrap();
+    let e = refuse(json!({"project_id": B})).await;
+    assert_eq!((e.code, reason(&e)), (code::FORBIDDEN, "folder_missing"), "{}", e.message);
+    std::fs::write(t.f.engine.ws.dir.join("local/projects.json"), "{not json").unwrap();
+    for p in [json!({"project_id": A}), json!({})] {
+        let e = refuse(p.clone()).await;
+        assert_eq!((e.code, reason(&e)), (code::FORBIDDEN, "list_unreadable"), "{p}");
+    }
+    assert_eq!(missions(&t), made);
+}
+
+/// AC-A10-4: calls at once make one mission, and a later one finds it, after a restart of the daemon too (AC-A10-2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn spec_138b_ac_a10_4_two_opens_at_once_make_one_mission_and_a_restart_finds_it() {
+    let t = two(vec![]);
+    // Each on its own task and released together, so they really overlap.
+    let go = Arc::new(tokio::sync::Barrier::new(8));
+    let calls: Vec<_> = (0..8)
+        .map(|_| {
+            let (svc, go) = (t.svc.clone(), go.clone());
+            tokio::spawn(async move {
+                go.wait().await;
+                open(&svc, A).await
+            })
+        })
+        .collect();
+    let mut got = std::collections::BTreeSet::new();
+    for c in calls {
+        got.insert(c.await.unwrap());
+    }
+    assert_eq!(got.len(), 1, "{got:?}");
+    let x = got.pop_first().unwrap();
+    assert_eq!(missions(&t).len(), 2, "m1 and the project's");
+    let again = EngineService::new(t.f.engine.clone(), "m1");
+    t.svc.missions.lock().unwrap().remove(&x);
+    assert_eq!(open(&again, A).await, x);
+    assert_eq!(missions(&t).len(), 2);
+}
+
+/// AC-A10-4: the project's own mission is found by its stamp and its mark both; one of them alone, or a held stamp, is not it, and
+/// neither is ever added to a mission that exists.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_4_only_a_mission_with_the_stamp_and_the_mark_is_the_project_s() {
+    let t = two(vec![]);
+    outside_mission(&t, "m-stamp", Some(A));
+    outside_mission(&t, "m-mark", None);
+    std::fs::write(dir_of(&t, "m-mark").join("app"), "").unwrap();
+    outside_mission(&t, "m-held", Some(&format!("held:{A}")));
+    std::fs::write(dir_of(&t, "m-held").join("app"), "").unwrap();
+    let before: Vec<_> = ["m-stamp", "m-mark", "m-held"].iter().map(|m| bytes(&dir_of(&t, m))).collect();
+    let m = open(&t.svc, A).await;
+    assert!(!["m-stamp", "m-mark", "m-held", "m1"].contains(&m.as_str()), "{m}");
+    assert_eq!(["m-stamp", "m-mark", "m-held"].iter().map(|m| bytes(&dir_of(&t, m))).collect::<Vec<_>>(), before);
+}
+
+/// AC-A10-4: a key without `control` opens no project and still reads that project's History, a held project's too; no row is another
+/// project's, and those with no project come after.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_4_a_key_without_control_reads_the_project_s_history_and_opens_nothing() {
+    let t = two(vec![]);
+    let (a, b) = (open(&t.svc, A).await, open(&t.svc, B).await);
+    outside_mission(&t, "m-console-a", Some(A));
+    outside_mission(&t, "m-console-b", Some(B));
+    outside_mission(&t, "m-held-a", Some(&format!("held:{A}")));
+    outside_mission(&t, "m-default", Some("default"));
+    hold(&t.f, &["read"]);
+    let made = missions(&t);
+    assert_eq!(act(&t.svc, "app.project_open", json!({"project_id": A})).await.unwrap_err().code, code::FORBIDDEN);
+    damage(&t.a);
+    let list = read(&t.svc, "app.missions_list", json!({"project_id": A})).await.unwrap();
+    assert_eq!((&list["mission_id"], &list["session_id"], &list["session_blake3"]), (&Value::Null, &Value::Null, &Value::Null));
+    let rows: Vec<(&str, Option<&str>)> = list["missions"].as_array().unwrap().iter().map(|r| (r["mission_id"].as_str().unwrap(), r["project_id"].as_str())).collect();
+    let split = rows.iter().position(|(_, p)| p.is_none()).unwrap();
+    let names = |r: &[(&str, Option<&str>)]| r.iter().map(|(m, _)| m.to_string()).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(names(&rows[..split]), [a.as_str(), "m-console-a", "m-held-a"].map(String::from).into());
+    assert!(rows[..split].iter().all(|(_, p)| *p == Some(A)) && rows[split..].iter().all(|(_, p)| p.is_none()), "{rows:?}");
+    assert_eq!(names(&rows[split..]), ["m-default", "m1"].map(String::from).into());
+    // With a mission of the project it names, that one is `current`; one of another project's is refused, as is any read of it.
+    let drawn = read(&t.svc, "app.missions_list", json!({"project_id": A, "mission_id": a})).await.unwrap();
+    assert_eq!(drawn["mission_id"], json!(a));
+    for method in ["app.missions_list", "app.handoff_list", "observe.state", "usage.get"] {
+        assert_eq!(read(&t.svc, method, json!({"project_id": A, "mission_id": b})).await.expect_err(method).code, code::FORBIDDEN, "{method}");
+        assert!(read(&t.svc, method, json!({"project_id": A, "mission_id": a})).await.is_ok(), "{method}: on hold is still read");
+    }
+    assert_eq!(read(&t.svc, "observe.state", json!({"project_id": A})).await.unwrap_err().code, code::INVALID_PARAMS, "a project alone names no mission");
+    assert_eq!(read(&t.svc, "app.missions_list", json!({"project_id": "c".repeat(32)})).await.unwrap_err().code, code::NOT_FOUND);
+    assert_eq!(missions(&t), made);
+}
+
+/// AC-A10-4, AC-A10-11: with a project open, a damaged marker or a record taken out of the registry refuses every act that starts work,
+/// also when only `mission` is named, and nothing starts; stopping still works; and a project put right is worked in again.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_11_work_in_a_project_held_or_gone_is_refused_when_only_the_mission_is_named() {
+    let t = two(vec![Step::Hang, Step::text("Done.")]);
+    let m = open(&t.svc, A).await;
+    let running = act(&t.svc, "app.task_submit", turn(&m, "wait", 'a', 0)).await.unwrap()["task_id"].clone();
+    let marker = std::fs::read(t.a.join(".delphi-project")).unwrap();
+    let before = t.svc.mission(Some(&m)).await.unwrap().replay().unwrap().iter().filter(|e| e.kind == "task.created").count();
+    for (what, want) in [("held", "on_hold"), ("gone", "unregistered"), ("moved", "folder_missing")] {
+        match what {
+            "held" => damage(&t.a),
+            "gone" => join(&t.f, &[(B, &t.b)]),
+            _ => {
+                join(&t.f, &[(A, &t.a.with_extension("elsewhere")), (B, &t.b)]);
+            }
+        }
+        for (method, p) in starts_work() {
+            for p in [with(p.clone(), "mission", &m), with(with(p, "mission", &m), "project_id", A)] {
+                let e = start(&t.svc, method, p).await.expect_err(method);
+                // A folder that is gone is caught by the check of the mission itself first, in its own words.
+                assert!(reason(&e) == want || (what == "moved" && e.message == crate::scope::MOVED_STAMP_LINE), "{what} {method}: {}", e.message);
+            }
+        }
+        std::fs::write(t.a.join(".delphi-project"), &marker).unwrap();
+    }
+    assert!(t.svc.research.lock().unwrap().is_none());
+    assert_eq!(t.svc.mission(Some(&m)).await.unwrap().replay().unwrap().iter().filter(|e| e.kind == "task.created").count(), before, "nothing started");
+    damage(&t.a);
+    join(&t.f, &[(B, &t.b)]);
+    act(&t.svc, "app.task_cancel", json!({"task_id": running, "mission": m})).await.unwrap();
+    idle(&t.svc).await;
+    std::fs::write(t.a.join(".delphi-project"), &marker).unwrap();
+    join(&t.f, &[(A, &t.a), (B, &t.b)]);
+    act(&t.svc, "app.task_submit", turn(&m, "hello", 'b', 1)).await.unwrap();
+}
+
+/// AC-A10-4: the start of a build looks at the registry too, so one whose turn was let in before the project was held is refused, never
+/// moved to another project; and a build already begun goes on in the folder it began in.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_4_a_build_in_a_held_project_is_refused_and_one_begun_keeps_its_folder() {
+    let t = two(texts("Built.", 12));
+    let m = t.svc.mission(Some(&open(&t.svc, A).await)).await.unwrap();
+    let envelope = |task: &str| {
+        let mut h = crate::handoff::HandoffEnvelope::root(&m.id, task, "builder", "Build it", vec![]);
+        h.implements_spec = Some("specs/011-retry.md".into());
+        h
+    };
+    t.f.engine.run_span(&m, "t_0101", envelope("t_0101"), None, 0).await.unwrap();
+    assert_eq!(t.f.engine.exec.known_worktree(&m.id, "t_0101").unwrap().project, t.a);
+    damage(&t.a);
+    join(&t.f, &[(B, &t.b)]);
+    let out = t.f.engine.run_span(&m, "t_0101", envelope("t_0101"), None, 0).await.unwrap();
+    assert_eq!(out.status, crate::engine::Status::Done, "{}", out.text);
+    assert_eq!(t.f.engine.exec.known_worktree(&m.id, "t_0101").unwrap().project, t.a);
+    let out = t.f.engine.run_span(&m, "t_0102", envelope("t_0102"), None, 0).await.unwrap();
+    assert_ne!(out.status, crate::engine::Status::Done, "{}", out.text);
+    assert!(t.f.engine.exec.known_worktree(&m.id, "t_0102").is_none(), "no other project takes its place");
+    let made = m.replay().unwrap().into_iter().filter(|e| e.kind == "worktree.created").count();
+    assert_eq!(made, 1);
+}
+
+/// AC-A10-10, first row: an app from before this slice names a mission with no project, or none, and work starts as before, in a
+/// workspace with projects too. And a workspace with no project works as it did, with no `project_id` (AC-A10-7).
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_10_an_older_app_starts_work_as_before_in_a_workspace_with_projects() {
+    let t = two(texts("Done.", 12));
+    act(&t.svc, "app.task_submit", turn("m1", "hello", 'a', 0)).await.unwrap();
+    idle(&t.svc).await;
+    let session = read(&t.svc, "app.missions_list", json!({})).await.unwrap();
+    assert!(session["missions"][0].get("project_id").is_none(), "the list as it was: {session}");
+    assert_eq!(act(&t.svc, "app.session_new", json!({"payload_blake3": session["session_blake3"]})).await.unwrap()["mission_id"], "m1");
+    assert_eq!(act(&t.svc, "app.council_start", json!({"proposition": "Ship it?"})).await.unwrap()["mission_id"], "m1");
+    ask(&t.svc, "app.research_ask", json!({"topic": "why do tides lag"})).await.unwrap();
+
+    let t = unjoined(vec![Step::text("Done.")]);
+    let r = act(&t.svc, "app.project_open", json!({})).await.unwrap();
+    assert_eq!((&r["project_id"], &r["mission_id"]), (&Value::Null, &json!("m1")));
+    assert!(!t.f.m.dir.join("app").exists() && !t.f.m.dir.join("scope").exists());
+    act(&t.svc, "app.task_submit", turn("m1", "hello", 'a', 0)).await.unwrap();
+}
+
+/// A finished research topic at `root`.
+fn topic(root: &Path, question: &str, run: &str) -> String {
+    use crate::research_record as rr;
+    rr::Topic::begin(root, &rr::Begin { question, asked_by: rr::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: run }).unwrap().id
+}
+
+async fn research_ended(svc: &Arc<EngineService>) {
+    let until = Instant::now() + LIVENESS;
+    while svc.console_run_going() {
+        assert!(Instant::now() < until, "the research run goes on");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// AC-A10-11: going on with research runs in the mission it names, after another pick too, and a topic with no project is not given one;
+/// a project's topic is refused in a mission of another project and in one with none, and a follow-up question likewise.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_11_research_continues_in_the_project_drawn_and_not_in_another() {
+    let t = two(vec![]);
+    let ws = t.f.engine.ws.dir.clone();
+    let (shared, own) = (topic(&ws, "Why do tides lag the moon?", "r-t-1"), topic(&t.a, "How does alpha retry?", "r-t-2"));
+    let (a, b) = (open(&t.svc, A).await, open(&t.svc, B).await);
+    let run = || t.svc.research.lock().unwrap().clone();
+    for p in [json!({"topic_id": own, "mission": b, "project_id": B}), json!({"topic_id": own, "mission": b}), json!({"topic_id": own, "mission": "m1"})] {
+        let e = ask(&t.svc, "app.research_continue", p.clone()).await.unwrap_err();
+        assert_eq!(e.code, code::FORBIDDEN, "{p}: {}", e.message);
+    }
+    let e = ask(&t.svc, "app.research_ask", json!({"question": "and beta?", "follows": own, "mission": b})).await.unwrap_err();
+    assert_eq!(e.code, code::FORBIDDEN, "{}", e.message);
+    assert!(run().is_none(), "nothing started");
+
+    ask(&t.svc, "app.research_continue", json!({"topic_id": own, "mission": a, "project_id": A})).await.unwrap_or_else(|e| panic!("{}", e.message));
+    let r = run().unwrap();
+    assert_eq!((r.mission.as_deref(), r.project, r.topic.unwrap().dir.starts_with(&t.a)), (Some(a.as_str()), true, true));
+    research_ended(&t.svc).await;
+    ask(&t.svc, "app.research_continue", json!({"topic_id": shared, "mission": a, "project_id": A})).await.unwrap_or_else(|e| panic!("{}", e.message));
+    let r = run().unwrap();
+    assert_eq!((r.mission.as_deref(), r.project, r.topic.unwrap().dir.starts_with(&ws)), (Some(a.as_str()), false, true), "the topic is given no project");
+    research_ended(&t.svc).await;
+    // An app that names neither goes on as it did.
+    ask(&t.svc, "app.research_continue", json!({"topic_id": own})).await.unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(run().unwrap().mission.as_deref(), Some("m1"));
+}
+
+/// §21.3: research an agent asks for in the app's mission of a project is filed in the workspace, not in the project's own folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_a10_research_from_the_app_s_mission_is_not_filed_in_the_project_s_folder() {
+    let t = two(vec![]);
+    let m = open(&t.svc, A).await;
+    t.svc.agent_research(&m, "why do tides lag", "architect").await;
+    let r = t.svc.research.lock().unwrap().clone().expect("started");
+    assert_eq!((r.mission.as_deref(), r.project), (Some(m.as_str()), false));
+    assert!(!t.a.join("research").exists());
+}
+
+/// §21.3, AC-A10-8: a note staged from the app is in the picked project's layer and in no other; memory is read from that layer; and a
+/// finding made there stays in the mission's folder, is filed for that project, and is found from that project only where the operator
+/// does not share research between projects. With `[projects] research_sharing = "workspace"`, the default, `specs/116` §5 item 3 shows a
+/// finding to the other projects on the rule of `specs/115`, labelled (`shared_research`'s tests); this slice leaves that as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_8_notes_memory_and_findings_of_the_app_are_the_picked_project_s() {
+    let finding = json!({"question": "Why does the quollstore stall?", "conclusion": "The quollstore waits for a lock.", "status": "confirmed", "evidence": [{"pointer": "@project/alpha/src/lib.rs#L1", "shows": "the lock"}], "how_verified": "Read it."});
+    let search = json!({"query": "why does the quollstore stall"});
+    let t = two(vec![
+        Step::tool("c1", "note", json!({"text": "the quollstore needs a warm cache"})),
+        Step::tool("c2", "record_finding", finding),
+        Step::text("Done."),
+        Step::tool("c3", "kb_search", search.clone()),
+        Step::text("Done."),
+        Step::tool("c4", "kb_search", search),
+        Step::text("Done."),
+    ]);
+    let ws = t.f.engine.ws.dir.clone();
+    let layer = |id: &str| ws.join("local/projects").join(id);
+    for (id, word) in [(A, "Wombat lesson."), (B, "Numbat lesson.")] {
+        std::fs::create_dir_all(layer(id).join("memory/agents/investigator")).unwrap();
+        std::fs::write(layer(id).join("memory/agents/investigator/lessons.md"), word).unwrap();
+    }
+    let (a, b) = (open(&t.svc, A).await, open(&t.svc, B).await);
+    let go = |m: String, id: &'static str| {
+        let svc = t.svc.clone();
+        async move {
+            act(&svc, "app.task_submit", with(with(turn(&m, "why does it stall", 'a', 0), "project_id", id), "target", "investigator")).await.unwrap_or_else(|e| panic!("{}", e.message));
+            event(&svc, &m, "task.completed").await;
+            idle(&svc).await;
+        }
+    };
+    go(a.clone(), A).await;
+    // Two kinds of note: one the agent wrote, which is kept in the layer's own tier, and one staged from a refused card.
+    let m = t.svc.mission(Some(&a)).await.unwrap();
+    m.append(EventEnvelope::new(&a, "learn.staged", json!({"id": "n90", "trigger": "denied_card", "summary": "the bilbycache is never cleared", "event_seqs": [1], "tier": "L5"}))).await.unwrap();
+    crate::learn::project_staged(&ws);
+    let holds = |dir: PathBuf, word: &str| dir.is_dir() && bytes(&dir).values().any(|b| String::from_utf8_lossy(b).contains(word));
+    for word in ["needs a warm cache", "bilbycache"] {
+        assert!(holds(layer(A), word), "in the picked project's layer: {word}: {:?}", bytes(&ws.join("local")).keys().collect::<Vec<_>>());
+        for elsewhere in [layer(B), ws.join("local/staged"), ws.join("local/memory"), ws.join("team")] {
+            assert!(!holds(elsewhere.clone(), word), "{word} is in {}", elsewhere.display());
+        }
+    }
+    let memory = |m: &str| crate::scope::prompt_layer(&ws, &dir_of(&t, m), "investigator").map(|l| format!("{l:?}")).unwrap_or_default();
+    assert!(memory(&a).contains("Wombat") && !memory(&a).contains("Numbat"), "{}", memory(&a));
+    assert!(memory(&b).contains("Numbat") && !memory(&b).contains("Wombat"), "{}", memory(&b));
+    assert!(holds(dir_of(&t, &a).join("findings"), "waits for a lock"), "a finding stays in the mission's folder");
+
+    assert_eq!(crate::finding_record::scope_of_dir(&dir_of(&t, &a)), A);
+    let config = std::fs::read_to_string(ws.join("config.toml")).unwrap();
+    std::fs::write(ws.join("config.toml"), format!("{config}[projects]\nresearch_sharing = \"project\"\n")).unwrap();
+    crate::kb::Kb::open(&ws.join("local/state.db")).unwrap().refresh(&ws, "t").unwrap();
+    let requests = t.f.model.requests().len();
+    go(b, B).await;
+    let seen = t.f.model.requests()[requests + 1..].iter().map(|r| r.body["messages"].to_string()).collect::<String>();
+    assert!(!seen.contains("waits for a lock"), "not readable from the other project: {seen}");
+    let requests = t.f.model.requests().len();
+    act(&t.svc, "app.task_submit", with(turn(&a, "why does it stall", 'b', 1), "target", "investigator")).await.unwrap();
+    idle(&t.svc).await;
+    let seen = t.f.model.requests()[requests + 1..].iter().map(|r| r.body["messages"].to_string()).collect::<String>();
+    assert!(seen.contains("waits for a lock"), "readable from its own: {seen}");
+}

@@ -74,8 +74,8 @@ const EXPECTED: [(&str, &[&str]); 9] = [
     // `specs/138b` §2.2 P4a: a pin to the mission notebook under `control`; the daemon-built export under `private`. `specs/138b` §2.2
     // P3: resuming a host handoff, a new session, reopening a mission; a host handoff's body and the session's context.
     // `specs/138b` §2.2 P6: after a restart, resume the tasks or leave them paused. P4b: save a reply or a dropped
-    // file to the knowledge base (no seat).
-    ("control", &["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"]),
+    // file to the knowledge base (no seat). §21.2 item 2 (138b-A10, S2): opening a registered project.
+    ("control", &["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save", "app.project_open"]),
     // `specs/138b` §3 (OD-4), slice P1: the operator's private records, the history and the mission notebook; P2: a decision's body.
     ("private", &["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context", "app.rules_list", "app.pending_list"]),
     // `specs/138b` §3 (OD-3), slice P2: the digest picks whose answer acts (an acquisition, consolidation, a provisional note, accept-all).
@@ -138,7 +138,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (83, 83), "138b C3's pending_list, pending_pass, pending_ratify, pending_discard and decisions_review; 138b C2's rules_list, retro_accept, retro_reject, lesson_unteach and lesson_teach; 138b-A8 V3's councils_list and council_estimate; 138b-A8 V5's history_timeline; 138b R1's ratify_preview and ratify_apply; 138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read; P9's running list and cancel; 138b-A8 V1's decision_snooze; less 138a §13.2 item 1's seat_release");
+    assert_eq!((all.len(), once.len()), (84, 84), "138b-A10 S2's project_open; 138b C3's pending_list, pending_pass, pending_ratify, pending_discard and decisions_review; 138b C2's rules_list, retro_accept, retro_reject, lesson_unteach and lesson_teach; 138b-A8 V3's councils_list and council_estimate; 138b-A8 V5's history_timeline; 138b R1's ratify_preview and ratify_apply; 138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read; P9's running list and cancel; 138b-A8 V1's decision_snooze; less 138a §13.2 item 1's seat_release");
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);

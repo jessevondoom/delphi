@@ -150,7 +150,16 @@ impl EngineService {
 
     /// The mission an app act names (`mission`, `specs/138b` §21.2 item 1), a turn's first of all: a mission of this workspace, never a new one (the daemon makes missions), never a host
     /// session's and never a held one.
+    ///
+    /// An act that starts work goes through [`EngineService::work_mission`], which also checks the mission's project. This one alone is for
+    /// the acts that stop or pause work, which a project on hold must never refuse.
     pub(super) async fn named_mission(&self, id: &Value) -> Result<Arc<crate::mission::MissionState>, RpcError> {
+        let (id, _) = self.named_mission_dir(id)?;
+        self.mission(Some(&id)).await
+    }
+
+    /// The checks of [`Self::named_mission`]: the mission's id and folder, nothing opened.
+    pub(super) fn named_mission_dir(&self, id: &Value) -> Result<(String, std::path::PathBuf), RpcError> {
         let Some(id) = id.as_str().filter(|i| super::valid_mission_id(i)) else {
             return Err(err(code::INVALID_PARAMS, "`mission` is a mission's id: lowercase letters, digits and `-`"));
         };
@@ -161,13 +170,13 @@ impl EngineService {
         if let Some(line) = crate::scope::held_call(&self.engine.ws.dir, &dir, Path::new("")) {
             return Err(err(code::FORBIDDEN, line));
         }
-        self.mission(Some(id)).await
+        Ok((id.to_string(), dir))
     }
 
-    /// `app.task_submit {mission, prompt, expected_seq, turn_id, target?}` (`control`, no seat): the ids it names, for the record, and the
+    /// `app.task_submit {mission, project_id?, prompt, expected_seq, turn_id, target?}` (`control`, no seat): the ids it names, for the record, and the
     /// answer. The caller has read the key's grants and checked the parameter names.
     pub(crate) async fn app_turn_submit(&self, p: &Value, by: &str) -> (Value, RpcOutcome) {
-        let ids = json!({"mission_id": p["mission"].as_str().map(|m| m.chars().take(64).collect::<String>()), "turn_id": p["turn_id"].as_str().filter(|t| turn_id_form(t))});
+        let ids = super::app_requests::named_project_id(p, json!({"mission_id": p["mission"].as_str().map(|m| m.chars().take(64).collect::<String>()), "turn_id": p["turn_id"].as_str().filter(|t| turn_id_form(t))}));
         (ids, self.turn_submit_checked(p, by).await)
     }
 
@@ -183,7 +192,7 @@ impl EngineService {
             Value::String(t) => Some(t.clone()),
             _ => return Err(err(code::INVALID_PARAMS, "`target` is a role's name")),
         };
-        let m = self.named_mission(&p["mission"]).await?;
+        let m = self.work_mission(p).await?;
         // Who it goes to is settled before the lock: inference reads the log and may take its budget, and must hold no lock (AC-19).
         let (role, how) = match target {
             Some(t) => (t, "mention"),
