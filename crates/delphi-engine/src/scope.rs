@@ -588,6 +588,79 @@ pub fn admit(ws_dir: &Path, launch_cwd: &Path, candidate: Candidate<'_>) -> Admi
     admit_checked(ws_dir, launch_cwd, candidate).0
 }
 
+/// The app's mark (`specs/138b` §21.2 item 2): an empty file beside `scope`, written only when `app.project_open` makes the mission and
+/// never added to one that exists. It says the mission's work, builds included, belongs to the project it is stamped with.
+pub const APP_MARK: &str = "app";
+
+/// Did `app.project_open` make the mission at `mission_dir`? Only a regular file counts, never a link.
+pub fn app_marked(mission_dir: &Path) -> bool {
+    std::fs::symlink_metadata(mission_dir.join(APP_MARK)).is_ok_and(|m| m.is_file())
+}
+
+/// The project a stamp's text names, a held one's included, registered or not; `None` for the default project, no stamp or anything else.
+pub fn stamp_project(stamp: &str) -> Option<ProjectId> {
+    let stamp = stamp.trim();
+    ProjectId::parse(stamp.strip_prefix(HELD_STAMP).unwrap_or(stamp)).ok().filter(|id| id.as_str() != DEFAULT_PROJECT)
+}
+
+/// [`stamp_project`] of the mission at `mission_dir`. Unlike [`mission_scope_of`] it still names a project taken out of the registry, so
+/// a mission of a removed project is never taken for one that has none.
+pub fn stamped_project(mission_dir: &Path) -> Option<ProjectId> {
+    stamp_project(&std::fs::read_to_string(mission_dir.join("scope")).ok()?)
+}
+
+/// Why the app may not start work in a project (`specs/138b` §21.2 items 2 and 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectRefusal {
+    ListUnreadable,
+    Unregistered,
+    FolderMissing,
+    OnHold,
+    NotUsable,
+}
+
+impl ProjectRefusal {
+    /// The refusal's `data.reason`.
+    pub fn code(self) -> &'static str {
+        match self {
+            ProjectRefusal::ListUnreadable => "list_unreadable",
+            ProjectRefusal::Unregistered => "unregistered",
+            ProjectRefusal::FolderMissing => "folder_missing",
+            ProjectRefusal::OnHold => "on_hold",
+            ProjectRefusal::NotUsable => "not_usable",
+        }
+    }
+
+    /// What the operator is told. It names no project and no path.
+    pub fn line(self) -> &'static str {
+        match self {
+            ProjectRefusal::ListUnreadable => "the list of projects cannot be read, so nothing was started: run `delphi doctor`",
+            ProjectRefusal::Unregistered => "this project is not registered in this workspace",
+            ProjectRefusal::FolderMissing => "this project's folder is not where it was registered",
+            ProjectRefusal::OnHold => "this project is on hold: Delphi cannot be sure that its folder is the one that was registered. Run `delphi doctor` to see why",
+            ProjectRefusal::NotUsable => "this project's registration has a problem: run `delphi doctor` to see it",
+        }
+    }
+}
+
+/// The root of the registered project `id` when [`admit`] admits it now, read from the registry on disk at each call; else why not.
+pub fn admit_project(ws_dir: &Path, id: &ProjectId) -> Result<PathBuf, ProjectRefusal> {
+    let known = registered_ids(ws_dir).map_err(|_| ProjectRefusal::ListUnreadable)?;
+    if !known.contains(id.as_str()) {
+        return Err(ProjectRefusal::Unregistered);
+    }
+    // The launch folder is the workspace's own, inside Delphi's home, where no marker is looked for: the app is started in no project.
+    match admit_checked(ws_dir, ws_dir, Candidate::Project(id)) {
+        (Admission::Project(got), Some(root)) if got == *id => Ok(root),
+        (Admission::Project(_), _) => Err(ProjectRefusal::NotUsable),
+        (Admission::Home(why), _) => Err(match why {
+            Refusal::Stale => ProjectRefusal::FolderMissing,
+            Refusal::Held | Refusal::LaunchHeld | Refusal::LaunchChanged => ProjectRefusal::OnHold,
+            Refusal::Unregistered | Refusal::NotAdmitted | Refusal::Ambiguous => ProjectRefusal::NotUsable,
+        }),
+    }
+}
+
 /// The host line for a held `cwd`, or `None` when it is not held (`specs/058` §23.2 R4).
 pub fn held_here(ws_dir: &Path, cwd: &Path) -> Option<String> {
     resolve(ws_dir, cwd).held.map(|h| held_line(ws_dir, &h))

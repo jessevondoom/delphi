@@ -78,7 +78,7 @@ impl Engine {
             Ok(a) => a,
             Err(e) => return JobReport { notes: vec![e], ..Default::default() },
         };
-        let projects: Vec<String> = self.projects.iter().map(|(n, _)| n.clone()).collect();
+        let projects: Vec<String> = self.projects.get().iter().map(|(n, _)| n.clone()).collect();
         let seed = lib.seed_topics(&self.cfg.get().library.acquire.interests, &projects);
         let scout = EngineScout { engine: self.clone() };
         lib.run_job(&self.acquire_policy(&cfg), &archives, &cfg, seed, Some(&scout), self.install_week_tokens(), (self.clock_unix)()).await

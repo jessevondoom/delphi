@@ -219,9 +219,16 @@ pub fn never_writable(key: &str) -> Option<String> {
     }
     // `missions/<id>/findings/**` (`specs/116` §5.2): only the daemon's `record_finding` writes a finding, after it has checked the
     // evidence, so a file there is never one an agent's file tools made.
+    // `missions/<id>/scope` and `missions/<id>/app` (`specs/138b` §21.2 items 2 and 4): the project's stamp and the app's mark decide whose
+    // work the mission is and where its builds run. Only the daemon writes them, when it makes the mission.
+    // Compared after folding both ways, as a disk that ignores case does: to it, `\u{17f}cope` is `scope` and `\u{fb01}ndings` is `findings`.
     let mut seg = key.split('/');
-    if (seg.next(), seg.nth(1)) == (Some("missions"), Some("findings")) {
-        return Some("findings are written by the daemon (use `record_finding`)".into());
+    if seg.next() == Some("missions") {
+        match seg.nth(1).map(|s| s.to_uppercase().to_lowercase()).as_deref() {
+            Some("findings") => return Some("findings are written by the daemon (use `record_finding`)".into()),
+            Some("scope" | "app") => return Some("a mission's project and the app's mark are written only by the daemon".into()),
+            _ => {}
+        }
     }
     if let Some(rest) = key.strip_prefix("scratch/") {
         if let Some(why) = scratch_refused(rest) {
@@ -801,6 +808,25 @@ mod tests {
         for k in ["missions/m1/research/findings/x.md", "missions/m1/research/x.md", "missions/findings/x.md", "context/findings/x.md"] {
             assert!(never_writable(k).is_none(), "{k}");
         }
+    }
+
+    /// `specs/138b` §21.2 items 2 and 4: a mission's stamp and the app's mark say whose work it is and where its builds run, so no role
+    /// writes them, in any form of the path that names them on a disk that folds case. Every role may read them.
+    #[test]
+    fn a_missions_stamp_and_app_mark_are_written_by_no_role() {
+        let (_t, g) = setup();
+        let g = Guard { write_globs: vec!["missions/**".into()], ..g };
+        for k in ["missions/m1/scope", "missions/m1/app", "missions/new/scope", "missions/m1/app/x.md", "Missions/M1/SCOPE", "./missions/m1/./App", "missions//m1//scope", "missions/m1/\u{17f}cope", "missions/m1/\u{fb01}ndings/x.md"] {
+            assert!(matches!(g.check_policy(k, Access::Write), Err(Denied::NeverWritable(_))), "{k}");
+            assert!(g.check(k, Access::Write).is_err(), "{k}");
+        }
+        for k in ["missions/x/../m1/scope", "missions/m1/notes/../app"] {
+            assert!(g.check_policy(k, Access::Write).is_err(), "{k}");
+        }
+        for k in ["missions/m1/scope.md", "missions/m1/notes/scope", "missions/m1/app.md", "missions/m1/artifacts/app/x.md"] {
+            assert!(g.check_policy(k, Access::Write).is_ok(), "{k}");
+        }
+        assert!(never_readable("missions/m1/scope", "builder").is_none());
     }
 
     /// `specs/098` §12 item 13: entries a host or the web left in the knowledge base live under `local/staged/`, which no role may read

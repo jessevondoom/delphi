@@ -888,7 +888,10 @@ impl Engine {
             }
         }
         // Projects must come out of an agy run exactly as they went in.
-        let project_state = |engine: &Engine| -> Vec<String> { engine.projects.iter().map(|(_, p)| engine.exec.worktrees.project_status(p)).collect() };
+        // One list for the whole run: the daemon's may be renewed while it runs (`specs/138b` §21.2 item 3), and the two states are compared
+        // place by place.
+        let run_projects = self.projects.get();
+        let project_state = |engine: &Engine| -> Vec<String> { run_projects.iter().map(|(_, p)| engine.exec.worktrees.project_status(p)).collect() };
         // The time the guard's first snapshot is taken: only a write by Delphi itself at or after it can be ignored (`specs/128` S3).
         let seat_started = std::time::SystemTime::now();
         let projects_before = (cli == Cli::Agy).then(|| project_state(self));
@@ -1462,7 +1465,7 @@ impl Engine {
         // `specs/089` §20 rule 2: every call Delphi allowed outside the read set, counted when the gate allows it, and the evidence that
         // each executed call the stream reports passed the gate.
         let mut evidence = crate::gate_evidence::Evidence::default();
-        let project_roots: Vec<PathBuf> = self.projects.iter().map(|(_, p)| p.clone()).collect();
+        let project_roots: Vec<PathBuf> = run_projects.iter().map(|(_, p)| p.clone()).collect();
         let wt_path: Option<PathBuf> = wt.as_ref().map(|w| w.path.clone());
         let kind_of = |tool: &str, input: &Value| -> Option<crate::gate_evidence::Kind> {
             use crate::gate_evidence::{destinations, exempt_write, native_kind, Kind};
@@ -2077,8 +2080,8 @@ impl Engine {
             if let Some(before) = projects_before {
                 let after = project_state(self);
                 if after != before {
-                    let names: Vec<&str> = self.projects.iter().map(|(n, _)| n.as_str()).collect();
-                    let roots: Vec<std::path::PathBuf> = self.projects.iter().map(|(_, p)| p.clone()).collect();
+                    let names: Vec<&str> = run_projects.iter().map(|(n, _)| n.as_str()).collect();
+                    let roots: Vec<std::path::PathBuf> = run_projects.iter().map(|(_, p)| p.clone()).collect();
                     let own = |i: usize, rel: &str| roots.get(i).is_some_and(|r| crate::own_writes::holds(&r.join(rel), seat_started));
                     let (paths, ignored, owned) = changed_path_list(&names, &before, &after, &own);
                     // Only paths under `.claude/worktrees/` (another session's worktree) or ones Delphi's own research writer wrote

@@ -1520,6 +1520,7 @@ fn once_seated() -> Vec<(&'static str, &'static str, Value)> {
         ("app.handoff_resume", "control", json!({"handoff_id": "ho_host_abcdef0123456789", "payload_blake3": "0".repeat(64)})),
         ("app.session_new", "control", json!({"payload_blake3": "0".repeat(64)})),
         ("app.mission_open", "control", json!({"mission_id": "m-earlier", "payload_blake3": "0".repeat(64)})),
+        ("app.project_open", "control", json!({"project_id": "a".repeat(32)})),
         ("app.recovery_resume", "control", json!({"payload_blake3": "0".repeat(64), "task_ids": ["t_0001"]})),
         ("app.research_ask", "request", json!({"question": "why do tides lag?"})),
         ("app.research_ask", "request", json!({"question": "and in winter?", "follows": "tides-0123abcd"})),
@@ -1703,17 +1704,17 @@ async fn spec_138b_ac_7_digest_review_needs_review_and_no_seat() {
     }
     f.console().call("app.grant", json!({"name": name, "grant": "review"})).unwrap();
     assert_eq!(s.call("app.digest_review", review.clone()).unwrap()["committed"], "app.digest_review");
-    for m in ["app.council_start", "app.council_follow", "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume", "app.digest_answer", "app.decision_resolve", "app.recovery_pause"] {
+    for m in ["app.council_start", "app.council_follow", "app.handoff_resume", "app.session_new", "app.mission_open", "app.project_open", "app.recovery_resume", "app.digest_answer", "app.decision_resolve", "app.recovery_pause"] {
         assert_eq!(s.call(m, json!({})).unwrap()["committed"], m, "{m}");
     }
     for (m, p) in [("app.research_ask", json!({"question": "why?"})), ("app.research_continue", json!({"topic_id": "tides-0123abcd"})), ("app.research_cancel", json!({"run_id": "r-c1a2b-0"}))] {
         assert_eq!(s.call(m, p).unwrap()["committed"], m, "{m}");
     }
-    assert_eq!(ext.acts.lock().unwrap().len(), 13);
+    assert_eq!(ext.acts.lock().unwrap().len(), 14);
     // Taken away between two calls: the session ends and the second is refused.
     f.console().call("app.grant", json!({"name": name, "grant": "review", "remove": true})).unwrap();
     assert!(s.call("app.digest_review", review).is_err());
-    assert_eq!(ext.acts.lock().unwrap().len(), 13);
+    assert_eq!(ext.acts.lock().unwrap().len(), 14);
 }
 
 /// specs/138b AC-25 and AC-R1-E1 (§19.9 item 1, §19.16 item 2): a paired key holds no `ratify` and is refused both `app.ratify_*` methods;
