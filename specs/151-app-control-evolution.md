@@ -952,65 +952,74 @@ The prototype draws the three round buttons 16 px from the left edge and centred
 
 **Review.** One outside red-team read of an earlier text of this erratum (`t_0015`, `8ae96dce3`), on 2026-12-24: verdict "changes". The reader saw only this erratum and `specs/138b` §23, and no code. Each finding was then checked in the code, and the text was revised. The revision has not been read again.
 
-## 17. Erratum 151-A6-E3 (draft, 2026-12-24): the switcher's size, the first Settings page, and what S12b and S12c found
+## 17. Erratum 151-A6-E3 (draft, 2026-12-24): the switcher's size and the first Settings page
 
-**Status: draft.** A proposal for the operator; it binds nothing until approved. It adds no method, grant or card.
+**Status: draft.** A proposal for the operator; it binds nothing until approved.
 
-**Amends:** §2.5 item 1, §14.3, §14.6 items 1 and 2, §14.9, §14.10 and §15.2 of this spec.
+**Amends:** §2.5 item 1 (the first Settings tab), §14.3 (exceptions 10 and 11), §14.6 items 1 and 2 (the switcher's size and closing), §14.9, §14.10, and §15.2 with AC-A6-11 and AC-A6-12 (17.3).
 
-**The operator, 2026-12-24, verbatim but for the role's name in brackets, on pictures of the app beside the prototype:** "most screens look as good as if not better than the prototype. the two i'd ask [the architect] to look at again are the switcher and the first settings page. specifically, the switcher is too wide, like it's still expecting the complex workspace layout, and the first settings page doesn't seem to have been changed even though the second one picked up the new styles." This picks the first page of Settings, as rule 4 of §14.2 asks.
+The operator, 2026-12-24, verbatim but for the role's name in brackets, on pictures of the app beside the prototype: "most screens look as good as if not better than the prototype. the two i'd ask [the architect] to look at again are the switcher and the first settings page. specifically, the switcher is too wide, like it's still expecting the complex workspace layout, and the first settings page doesn't seem to have been changed even though the second one picked up the new styles."
 
-### 17.1 The switcher's size (S13)
+### 17.1 The switcher (S13)
 
-1. The menu is as wide as its longest line, from 250 px to 360 px, and never wider than the window less 32 px. Its padding, corners, shadow and lines are the prototype's.
-2. A line never wraps. When it does not fit, the name is shortened first, with an ellipsis. The whole text is in the line's hint and its screen-reader name.
-3. A long list scrolls inside the menu, at most 70% of the window's height, and opens with the current project in view.
-4. The menu has no footer and no Close button. Escape, a press outside, or the button closes it.
-5. What §14.6 says after a pick ("couldn't be opened", why a line starts nothing, how to pair) is drawn in a strip under the title bar, not in the menu. On the start screen it is drawn in the page.
-6. When the app cannot list everything, one last dim line says how many are not shown. While the list is read, or when it is empty, one line says so. None of these can be picked.
+1. It is as wide as its longest line, from 250 to 360 px.
+2. A line never wraps. Only the project's name is shortened, with "…". The waiting number, the status word and the folder that tells two equal names apart are always shown whole.
+3. Over 70% of the window's height, the list scrolls. It opens with the current project in view.
+4. Its only controls are the project lines: no footer and no Close button. Escape, a press outside, the title button, or picking a project closes it. A pick closes it at once, before the project has opened.
+5. What happens after a pick is said in a strip under the title bar that names the project ("Opening delphi…", or why it could not open). On the start screen the strip is in the page. No open menu covers it.
+6. The list shows every project the app has read. If a reading limit leaves some out, the current project and every project known to be waiting are kept first. A last dim line, which cannot be picked, gives the app's own count of the rest. While the list is being read, or when it is empty, one such line says so.
 
-### 17.2 The first page of Settings (S12e)
+### 17.2 The first Settings page (S12e)
 
-1. The page is the prototype's: the table with no heading above it, then the card "MCP Connectors", then the card "Web Search Providers", in a column of 940 px. The table's signs are plain text, not boxes, and each row is one line.
-2. The table keeps all the entries of §2.5 item 1. Its notes column goes, because it showed fixed text as if it were this machine's settings.
-3. A ◆ value is changed by the preview and Apply that Settings already has (`specs/138b` §19.9), in one card at the top of the column. Fields start empty; an example is only a hint. A search credential is accepted only as a reference (`keychain:` or `env:`), never as the key itself.
-4. When this app may not ratify, the ◆ buttons are off, and one line says so with the command to copy.
-5. Connect opens today's plan, with its typed phrase, in the same place at the top. Connect or Update is chosen there. A plan that cannot be made says why.
-6. The third tab is named "Workspace & Appearance". The line under the title keeps only what is true of the app: "Ratified settings (◆) preview in red with a 500 ms guard". The fifth tab stays `owed` (SE-1).
+1. **Layout.** The prototype's: a 940 px column with the table (no heading above it), then the "MCP Connectors" card and the "Web Search Providers" card. Signs are plain, without boxes, and there is no notes column. Every table row is one line, at the smallest window checked (1,024 px) too. The entries of §2.5 stay.
+2. **Compared with the prototype:** headings, order, columns, fields, hints and buttons. **Left empty**, because nothing reports them: current values, the list of connectors, and any status. The prototype's sample data is not copied.
+3. **◆ settings** use the existing preview and Apply, in one card at the top of the column, as in the prototype.
+4. **A credential** is typed as a reference: `keychain:` and a name (letters, digits, `.`, `_`, `-`), or `env:` and a variable name (capitals, digits, `_`). The whole value must match. This holds for every setting named `credential`, on every tab, also when it sits inside a table given as the value of a setting above it.
+   - The window checks it, and the app's native side checks it again before anything is sent.
+   - A refused value is not sent, is not repeated in any message or log, and is cleared. Closing the card clears the field too.
+   - Other kinds of reference are set at a terminal.
+   - The check cannot recognise a key that looks like a name. The field therefore says: "the name of the key, never the key itself".
+5. **Without the permission to ratify,** the ◆ buttons are off, and the line under the page title gives the reason and the one command that changes it. With the permission, that line is "Ratified settings (◆) preview in red with a 500 ms guard".
+6. **Connect (only if OD-16 is (a)).** The button opens today's plan at the top of the column, with Connect or Update chosen there.
+   - Opening it, or changing the choice, clears the old plan and the typed phrase and asks for a new plan. If that fails, the card says why.
+   - Reading a plan needs only a paired app. Running it needs `control` and the typed phrase. Without `control`, the run button is off and the card gives the command.
+7. The third tab is named "Workspace & Appearance". The fifth tab stays owed (SE-1).
 
-**§14.3 gains:**
+**§14.3 gains two exceptions:**
 
-| # | The prototype shows | The app does | Why |
-| :-- | :-- | :-- | :-- |
-| 10 | a Status column: Connected, Detected, Healthy | no such column; "Set up" in its place, with one Connect button (OD-16) | nothing tells the app the status, and it draws no made-up data |
-| 11 | nothing under the table | one line: the table is what Delphi supports, not what is set up here, and what "~" means | §9.3 |
+- **10.** The table has no Status column, because nothing reports a status. Under OD-16 (a) its place is taken by a column headed "Connect" that holds only the button. Under (b) there is no last column.
+- **11.** One line under the table says that it shows what Delphi supports, not what is set up on this computer, and what "~" means: Gemini works as a host through MCP only, and a local model takes a seat only as a stop-gap when the others are out. Under OD-16 (b) it also names `delphi connect`. The line under the page title changes as item 5 says.
 
-- **OD-16: where does Connect go, which the prototype does not have?**
-  - (a) In the table's last column, in place of Status (recommended). It stays in reach, and each row stays one line.
-  - (b) Out of the app: `delphi connect` at a terminal only. Row 10 then has no column in its place, and item 5 is not built.
+**OD-16: where is a tool connected?** (a) A "Connect" column on this page (recommended: it works today). (b) At a terminal only: item 6 does not apply, today's connect controls leave the page, and spec 152 needs its own amendment first.
 
-### 17.3 Corrections to §15.2
+### 17.3 Corrections that record what S12b and S12c built
 
-1. **Tints.** The tint and border of a red, amber or green tag, button or notice are the prototype's in both modes: its light mode uses the dark mode's brighter colours there. A blue tag's are the prototype's older sky blue. The words keep the shades of the table.
-2. **Fonts.** There are ten files in three families, not three files. AC-A6-12 reads "every bundled file". Where exact text matters (cards, changed files, commands, addresses), signs are not joined: `->` stays two characters.
-3. **Agents' names.** Five have a new shade in dark, in the operator's words of 2026-12-24: "change the five colors to the closest perceived match that meets needed contrast specs". They are the orchestrator, red-team, administrator, assistant and advocate. The rest of AL-3 stays `owed`.
-4. **Contrast.** A control that is switched off is not measured.
+Merged as #1463 and #1464. These belong to no new slice.
 
-### 17.4 The new slice
+1. In the light theme, the backgrounds of tags are mixed from red `#ef4444`, amber `#f59e0b`, green `#22c55e` and blue `#38bdf8`. The text on them keeps the light theme's darker shades.
+2. The app ships ten font files (989,796 bytes): five Inter, four JetBrains Mono and one Space Grotesk. Signs such as `->` are drawn unjoined.
+3. The operator, 2026-12-24: "change the five colors to the closest perceived match that meets needed contrast specs". In the dark theme, these agent names have at least 4.5:1 on the page, a card and a hovered card: orchestrator `#b268ff`, red-team `#f9514e`, administrator `#7890a3`, assistant `#3e8bfd`, advocate `#fc4a67`.
+4. Only a disabled control, one that cannot be used at that moment, is exempt from the contrast check. A switch in its off state can be used and is not exempt.
+
+### 17.4 Slice
 
 | Slice | What | Files | Depends on |
 | :-- | :-- | :-- | :-- |
-| S12e | §17.2 | `app/src/screens/Settings.tsx`, `Ratify.tsx`, `app/src/components/Page.tsx`, `app/src/theme.css`, `app/dev/visual-check.mjs`, their tests, `conformance.md` | S12c, S13a |
+| S12e | 17.2 | `app/src/screens/Settings.tsx`, `Ratify.tsx`, `app/src/ratify.ts`, `app/src/components/Page.tsx`, `app/src/theme.css`, `app/src-tauri/src/ratify.rs`, `app/dev/visual-check.mjs`, tests, `conformance.md` | S12c, S13a |
 
-S12e may be built beside S13 and does not hold 0.7.6. §17.1 is S13's.
+17.1 is built in S13. S12e may run beside S13. Both go into 0.7.6, for which the operator asked for these two screens.
 
-### 17.5 Acceptance criteria
+### 17.5 Acceptance
 
-- **AC-A6-16 (switcher's size, S13):** the menu's padding, corners and lines are measured against the prototype's in the drawn page. With three short names it is 250 px wide. With an 80-character name, two equal names and "stopped unexpectedly" it is at most 360 px, and every line has one height. With 40 projects it scrolls and the current one is in view. A press outside closes it. It has no button but its lines, and a failed start changes nothing in it.
-- **AC-A6-17 (first page of Settings, S12e):** the table's columns, but for exception 10, and the two cards are the prototype's, read from its file. Every row is one line at 1,440 px. No value, status or connector is shown that nothing reported. Each ◆ button asks for a preview of exactly the key it names and writes nothing by itself; without the permission it asks for nothing. A search credential that is not a reference is refused in the window. A connect plan that fails shows its reason.
+- **AC-A6-16 (S13).** With a 60-character name, two equal names and a three-digit waiting number, the menu is 250 to 360 px wide, every line is one line, and the number, status word and folder are whole. Item 4's five ways each close it. After a pick, the strip names the project and nothing covers it. With more projects than the limit, the current and waiting ones are listed and the count is right.
+- **AC-A6-17 (S12e).**
+  - At 1,024 px and at the default size, in both themes, the page matches the prototype in what 17.2 item 2 compares, apart from exceptions 10 and 11. Every table row is one line. What item 2 leaves empty is empty.
+  - For a bare key, `env:sk-live-x`, a valid reference with text after it, an empty name, and a bare key inside a table given for `search.<engine>`: no request is sent, by the window or by the native side called directly. The value is in no message or log, and the field is empty afterwards. The same holds for the second tab's "another key" field.
+  - Without the permission to ratify, the ◆ buttons are off and the line gives the command.
+  - Under OD-16 (a): changing the choice clears the plan and the phrase, a failed plan says why, and without `control` nothing runs. Under (b): the page has no connect control and the line names the command.
 
-**Simpler Alternative Considered:** make today's switcher narrower and restyle today's table. Rejected: the cards do not fit, and two buttons and a notes column keep the rows tall.
+**Simpler Alternative Considered:** change only the switcher's width and the table's styles. Rejected: the page would keep its notes column and wrapped rows, and the credential field would still accept a pasted key.
 
-**Not verified:** nothing here was run. 360 px is a judgement, not a measurement.
+**Not verified:** 360 px is a judgement from the prototype, not a measurement with real project names.
 
-**Review.** No red-team read of this erratum has been made.
+**Review.** One outside red-team read of an earlier text (`t_0016`, at `ece5ceee1`), 2026-12-24, verdict "changes". The reader saw only this erratum, not the code. Its findings were then checked in the code. This revision has not been read again.

@@ -468,43 +468,43 @@
       "level": 2,
       "line": 955,
       "number": "17",
-      "title": "Erratum 151-A6-E3 (draft, 2026-12-24): the switcher's size, the first Settings page, and what S12b and S12c found"
+      "title": "Erratum 151-A6-E3 (draft, 2026-12-24): the switcher's size and the first Settings page"
     },
     {
       "level": 3,
       "line": 963,
       "number": "17.1",
-      "title": "The switcher's size (S13)"
+      "title": "The switcher (S13)"
     },
     {
       "level": 3,
       "line": 972,
       "number": "17.2",
-      "title": "The first page of Settings (S12e)"
+      "title": "The first Settings page (S12e)"
     },
     {
       "level": 3,
-      "line": 992,
+      "line": 995,
       "number": "17.3",
-      "title": "Corrections to §15.2"
+      "title": "Corrections that record what S12b and S12c built"
     },
     {
       "level": 3,
-      "line": 999,
+      "line": 1004,
       "number": "17.4",
-      "title": "The new slice"
+      "title": "Slice"
     },
     {
       "level": 3,
-      "line": 1007,
+      "line": 1012,
       "number": "17.5",
-      "title": "Acceptance criteria"
+      "title": "Acceptance"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "5b5ea0702070ff9756f3878fb2dfd3e7cb99b08b6e71c7029815d71fb6fac610"
+    "sha256": "12239d663257857caa2d40f23bfb84d89943ef4060decf7790d1dff40fdcfcdc"
   },
   "source_status_at_hash": {
     "line": {
@@ -517,7 +517,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "5b5ea0702070ff9756f3878fb2dfd3e7cb99b08b6e71c7029815d71fb6fac610",
+    "sha256": "12239d663257857caa2d40f23bfb84d89943ef4060decf7790d1dff40fdcfcdc",
     "word": "approved"
   },
   "spec": {
