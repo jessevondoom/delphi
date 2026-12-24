@@ -11,18 +11,18 @@ import { Agent } from '../Badge.tsx';
 import type { Bridge } from '../bridge.ts';
 import {
   ClickGuard, DECISION_LABEL, GUARD_MS, REASON_MAX, ability, abilityWords, answerArg, answeredElsewhere, cardFields, cardsOf, coversWords, deadlineOf, launchShown, sourceLabel,
-  deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, watchMoves, type Ability, type Card, type Decision, type Outcome,
+  deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, projectWords, raisedAt, raisedWords, refusedOf, watchMoves, type Ability, type Card, type Decision, type Outcome,
   SOURCE_CHOICES, SOURCE_COUNTS, SOURCE_LABEL, SOURCE_SCOPE, sourceAnswerArg, sourceCardsOf, sourceConfirm, sourceNonceItem, sourceOutcomeOf, sourceRefusedOf,
   type SourceCard, type SourceChoice, type SourceKind, type SourceOutcome,
   FETCH_CHOICES, FETCH_LABEL, FETCH_MARK_WORDS, FETCH_SUMMARY, FETCH_TYPE_WORDS, fetchAnswerArg, fetchConfirm, fetchNonceItem, fetchOutcomeOf, fetchRefusedOf,
-  fetchRequestListed, fetchRequestsOf, tickedOf, type FetchCard, type FetchChoice, type FetchOutcome,
+  fetchRequestListed, fetchRequestsOf, sameCard, tickedOf, type FetchCard, type FetchChoice, type FetchOutcome,
   CLAIM_TEXT_MAX, CLAIMS_SHOWN_MAX, claimStatusWords, claimsOf, claimsRefusedOf, type ClaimsPage,
 } from '../card.ts';
 import type { BlockedList } from '../blocked.ts';
 import { MarkFor, NoticeFor, useBlocked } from '../BlockedMark.tsx';
 import { SUMMARY_HEAD, SUMMARY_MAX, SUMMARY_TAIL, addressShown, cut, hiddenWords, hostShown, visible } from '../inert.ts';
 import { useStill } from '../still.ts';
-import type { Conn, Envelope, Info, OState } from '../types.ts';
+import type { Conn, Envelope, Info, OState, Placed } from '../types.ts';
 import { clock } from '../view.ts';
 
 /**
@@ -30,6 +30,11 @@ import { clock } from '../view.ts';
  * is drawn by the style sheet from `data-mark` while the real whitespace stays in the page unseen, so a copy holds the field as
  * it is. `letters`: mark every letter or digit outside ASCII with its code point (the tool, the pattern, the arguments).
  */
+/** The project a card is of, in every card's facts (spec 138b §21.2 item 5); nothing from a daemon that does not say. */
+function ProjectFact({ project }: Placed) {
+  return project === undefined ? null : <><dt>Project</dt><dd><Inert s={projectWords(project)} letters /></dd></>;
+}
+
 export function Inert({ s, letters, host }: { s: string; letters?: boolean; host?: boolean }) {
   return (
     <>
@@ -115,6 +120,7 @@ export function CardBody(p: BodyProps) {
           <dt>Tool</dt><dd className="mono"><Inert s={card.tool} letters /></dd>
           <dt>Task</dt><dd className="mono"><Inert s={card.task_id} letters /></dd>
           <dt>Card</dt><dd className="mono"><Inert s={card.approval_id} letters /></dd>
+          <ProjectFact project={card.project} />
         </dl>
         <div className="caps">The exact arguments the answer is bound to</div>
         <div className="args code">
@@ -303,7 +309,7 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
         : card === null ? <div className="empty" role="status">Reading the card.</div>
         : card === 'gone' ? <div className="empty" role="status">{elsewhere ? <>This card was answered elsewhere: <Inert s={elsewhere.resolution} />, by <Inert s={elsewhere.by} />.</> : 'This card is no longer waiting: it expired or was answered.'}</div>
         : (
-          <CardBody card={card} info={info} light={light} deadline={deadlineOf(raisedAt(id, state, events), card)} now={Date.now()} still={still} can={can} keyName={conn.paired}
+          <CardBody card={card} info={info} light={light} deadline={deadlineOf(raisedAt(id, state, events) || card.since_ms, card)} now={Date.now()} still={still} can={can} keyName={conn.paired}
             outcome={outcome} elsewhere={elsewhere} open={open} reason={reason} armed={armed}
             onShowAll={(f) => setOpen((o) => ({ ...o, [f]: true }))} onReason={setReason} onAnswer={send} />
         )}
@@ -355,6 +361,7 @@ export function SourceCardBody(p: SourceBodyProps) {
       <section className="stack" aria-label="What research found">
         <h2 className="caps">What research found, counted by the daemon</h2>
         <dl className="card-facts">
+          <ProjectFact project={card.project} />
           {SOURCE_COUNTS.map(([k, label]) => (
             <Fragment key={k}>
               <dt>{label}</dt>
@@ -412,6 +419,8 @@ export function SourceCardBody(p: SourceBodyProps) {
 
 type SourceProps = {
   bridge: Bridge | null; conn: Conn; id: string;
+  /** The card's mission: its id is one of that mission's. */
+  mission?: string;
   oldDaemon: boolean; onOldDaemon: () => void;
   onClose: () => void;
   /** The attached workspace (its daemon's hash): a switch closes the claims view and drops what it read (spec 138b K1b). */
@@ -420,7 +429,7 @@ type SourceProps = {
 
 /** The source card the operator opened, read from `sources.cards`, and its answer. "Show claims" swaps the card for its claims view
  * (spec 138b K1b); the card's buttons are not drawn meanwhile, and they wait again when it comes back. */
-export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClose, where = '' }: SourceProps) {
+export function SourceCardView({ bridge, conn, id, mission, oldDaemon, onOldDaemon, onClose, where = '' }: SourceProps) {
   const [card, setCard] = useState<SourceCard | null | 'gone'>(null);
   const [claims, setClaims] = useState(false);
   useEffect(() => { setClaims(false); }, [where]);
@@ -440,11 +449,11 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
     let gone = false;
     if (!bridge.sourceCards) { setReadError('This window cannot read source cards.'); return; }
     bridge.sourceCards().then(
-      (r) => { if (!gone) setCard(sourceCardsOf(r).find((c) => c.id === id) ?? 'gone'); },
+      (r) => { if (!gone) setCard(sourceCardsOf(r).find((c) => sameCard({ id: c.id, mission: c.mission_id }, { id, mission })) ?? 'gone'); },
       (e: unknown) => { if (!gone) setReadError(e instanceof Error ? e.message : String(e)); },
     );
     return () => { gone = true; };
-  }, [bridge, id, reread]);
+  }, [bridge, id, mission, reread]);
 
   const can = ability(conn, bridge?.kind, oldDaemon);
   // A kind picked, an outcome shown: the layout changed, so the buttons wait again and the nonce is re-armed.
@@ -556,6 +565,7 @@ export function FetchRequestBody(p: FetchBodyProps) {
     <article className="card answer-card fetch-card tier-amber" aria-label="Pages asking to be fetched">
       <section className="stack" aria-label="Where this list came from">
         <div>{FETCH_SUMMARY}</div>
+        {card.project !== undefined && <dl className="card-facts"><ProjectFact project={card.project} /></dl>}
         <div className="muted">Each item is shown in full, as it would be fetched or sent. Nothing here is a link.</div>
       </section>
       <ol className="fetch-items stack" aria-label="The items">
@@ -631,12 +641,12 @@ export function FetchRequestBody(p: FetchBodyProps) {
   );
 }
 
-type FetchProps = { bridge: Bridge | null; conn: Conn; id: string; oldDaemon: boolean; onOldDaemon: () => void; onClose: () => void };
+type FetchProps = { bridge: Bridge | null; conn: Conn; id: string; /** The card's mission, as a source card's. */ mission?: string; oldDaemon: boolean; onOldDaemon: () => void; onClose: () => void };
 
 /** The fetch card the operator opened, read from `sources.cards`, and its answer. Each tick changes the layout: the buttons wait their
  * 500 ms again and the bridge's `guard_rearm` voids the card's nonce and issues a new one (AC-15). The view is keyed on the attached
  * workspace (`App.tsx`), so a switch drops the card, its ticks and its outcome. */
-export function FetchRequestView({ bridge, conn, id, oldDaemon, onOldDaemon, onClose }: FetchProps) {
+export function FetchRequestView({ bridge, conn, id, mission, oldDaemon, onOldDaemon, onClose }: FetchProps) {
   const [card, setCard] = useState<FetchCard | null | 'gone' | 'unreadable'>(null);
   const [readError, setReadError] = useState('');
   const [ticked, setTicked] = useState<number[]>([]);
@@ -652,7 +662,7 @@ export function FetchRequestView({ bridge, conn, id, oldDaemon, onOldDaemon, onC
     let gone = false;
     if (!bridge.sourceCards) { setReadError('This window cannot read the cards that ask for pages to be fetched.'); return; }
     bridge.sourceCards().then(
-      (r) => { if (!gone) setCard(fetchRequestsOf(r).find((c) => c.id === id) ?? (fetchRequestListed(r, id) ? 'unreadable' : 'gone')); },
+      (r) => { if (!gone) setCard(fetchRequestsOf(r).find((c) => sameCard({ id: c.id, mission: c.mission_id }, { id, mission })) ?? (fetchRequestListed(r, { id, mission }) ? 'unreadable' : 'gone')); },
       (e: unknown) => { if (!gone) setReadError(e instanceof Error ? e.message : String(e)); },
     );
     return () => { gone = true; };

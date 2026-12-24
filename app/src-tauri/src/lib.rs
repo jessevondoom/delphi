@@ -920,6 +920,7 @@ mod tests {
             "agents": {marker: {"state": "waiting on you", "task_id": marker}},
             "tasks": {marker: {"id": marker, "flow": marker, "prompt": marker}},
             "approvals": {"ap_1": {"role": marker, "summary": marker, "since_ms": 1, "task_id": marker}, "ap_2": {"role": marker, "summary": "<b>x</b>", "since_ms": 2, "task_id": marker}},
+            "waiting": {"projects": {marker: 1}, "no_project": 1},
             "mission_id": marker,
         });
         let found = |hash: &str, summary: Option<locate::Summary>| Found {

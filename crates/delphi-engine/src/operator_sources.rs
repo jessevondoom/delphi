@@ -483,6 +483,8 @@ impl Change {
 pub struct Via<'a> {
     pub by: &'a str,
     pub card: Option<&'a str>,
+    /// The mission of `card`: a card's id is one of its mission's, and another mission has a card of the same id.
+    pub mission: Option<&'a str>,
 }
 
 /// What [`apply`] did: whether the file changed, and how many claims the corroboration recompute looked at.
@@ -620,7 +622,7 @@ fn apply_locked(home: &Path, path: &Path, host: &str, change: &Change, via: &Via
         let rejecting = matches!(change, Change::Reject { .. });
         // A card's answer is recorded before the file changes, so a crash between the two leaves the answer on record: answering the
         // card again finishes that choice ([`recorded_for_card`]) and no other.
-        append_log(home, &json!({"at": delphi_core::time::now_rfc3339(), "host": host, "choice": change.word(), "kind": match change { Change::Trust { kind, .. } => json!(kind), _ => json!(null) }, "by": via.by, "card": via.card, "changed": changed}))?;
+        append_log(home, &json!({"at": delphi_core::time::now_rfc3339(), "host": host, "choice": change.word(), "kind": match change { Change::Trust { kind, .. } => json!(kind), _ => json!(null) }, "by": via.by, "card": via.card, "mission": via.mission, "changed": changed}))?;
         // A reject or an unblock always recomputes, changed or not: a retry after a crash finishes what the first attempt began.
         if rejecting {
             recompute(std::slice::from_ref(&host), &host);
@@ -645,10 +647,10 @@ fn apply_locked(home: &Path, path: &Path, host: &str, change: &Change, via: &Via
 }
 
 /// The choice (and kind) the log records for a card, if one was applied: a card is answered once, so a later answer to the same card
-/// may only finish this one.
-pub fn recorded_for_card(home: &Path, card: &str) -> Option<(String, Option<String>)> {
+/// may only finish this one. A line from before the mission was recorded is this card's when it names its `host`.
+pub fn recorded_for_card(home: &Path, mission: &str, card: &str, host: &str) -> Option<(String, Option<String>)> {
     let text = std::fs::read_to_string(log_file(home)).ok()?;
-    text.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|v| v["card"] == card).map(|v| (v["choice"].as_str().unwrap_or("").to_string(), v["kind"].as_str().map(str::to_string))).next()
+    text.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|v| v["card"] == card && if v["mission"].is_null() { v["host"] == host } else { v["mission"] == mission }).map(|v| (v["choice"].as_str().unwrap_or("").to_string(), v["kind"].as_str().map(str::to_string))).next()
 }
 
 fn append_log(home: &Path, line: &serde_json::Value) -> Result<(), String> {
@@ -679,7 +681,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(home.path().join("operator")).unwrap();
         std::fs::write(file(home.path()), "# my own notes\n[[source]]\nhost = \"hand.example\" # kept\nreuse = \"full\"\n").unwrap();
-        let via = Via { by: "terminal", card: None };
+        let via = Via { by: "terminal", card: None, mission: None };
         let t = Change::Trust { host: "Journal.Example.".into(), kind: "journal".into() };
         assert_eq!(apply(home.path(), &t, &via, NONE).unwrap(), Applied { changed: true, claims: 0 });
         let text = std::fs::read_to_string(file(home.path())).unwrap();
@@ -697,7 +699,7 @@ mod tests {
     #[test]
     fn a_trust_needs_a_kind_from_the_closed_list_and_refuses_suffixes_tenants_and_a_rejected_host() {
         let home = tempfile::tempdir().unwrap();
-        let via = Via { by: "terminal", card: None };
+        let via = Via { by: "terminal", card: None, mission: None };
         for (h, k) in [("journal.example", ""), ("journal.example", "blog"), ("github.io", "journal"), ("medium.com", "news"), ("*.example.org", "news"), ("co.uk", "news")] {
             assert!(apply(home.path(), &Change::Trust { host: h.into(), kind: k.into() }, &via, NONE).is_err(), "{h} {k}");
         }
@@ -710,7 +712,7 @@ mod tests {
     #[test]
     fn a_reject_lowers_claims_before_it_publishes_the_block_and_recomputes_after() {
         let home = tempfile::tempdir().unwrap();
-        let via = Via { by: "app:k1", card: Some("raised:abc") };
+        let via = Via { by: "app:k1", card: Some("raised:abc"), mission: Some("m1") };
         apply(home.path(), &Change::Trust { host: "farm.example".into(), kind: "news".into() }, &via, NONE).unwrap();
         let seen = std::sync::Mutex::new(Vec::new());
         let h = home.path().to_path_buf();
@@ -728,6 +730,10 @@ mod tests {
         let l = TrustedList::parse("", Some(&std::fs::read_to_string(file(home.path())).unwrap())).unwrap();
         assert!(l.allows_url("https://farm.example/").is_none() && l.blocks("a.farm.example"), "the trust entry is gone and the block covers subdomains");
         assert_eq!(log_lines(home.path())[1]["card"].as_str(), Some("raised:abc"));
+        // The card is its mission's: another mission's of the same id was not answered by this. A line with no mission is told by its host.
+        assert!(recorded_for_card(home.path(), "m1", "raised:abc", "farm.example").is_some() && recorded_for_card(home.path(), "m2", "raised:abc", "farm.example").is_none());
+        apply(home.path(), &Change::Reject { host: "old.example".into() }, &Via { by: "app:k1", card: Some("raised:abc"), mission: None }, NONE).unwrap();
+        assert!(recorded_for_card(home.path(), "m2", "raised:abc", "old.example").is_some() && recorded_for_card(home.path(), "m2", "raised:abc", "new.example").is_none());
         // Unblock reverses it; a host under a rejected parent is not unblocked on its own.
         apply(home.path(), &Change::Reject { host: "parent.example".into() }, &via, NONE).unwrap();
         assert!(apply(home.path(), &Change::Unblock { host: "child.parent.example".into() }, &via, NONE).unwrap_err().contains("parent"));
@@ -770,7 +776,7 @@ mod tests {
         assert_eq!(fetch_refusal(home.path(), "other.example"), Some(UNREADABLE));
         assert!(rejects(home.path(), "a.example"), "corroboration keeps the last list that parsed");
         assert!(blocked_hosts(home.path()).is_err());
-        let e = apply(home.path(), &Change::Reject { host: "b.example".into() }, &Via { by: "terminal", card: None }, NONE).unwrap_err();
+        let e = apply(home.path(), &Change::Reject { host: "b.example".into() }, &Via { by: "terminal", card: None, mission: None }, NONE).unwrap_err();
         assert!(e.contains("fix the file"), "{e}");
     }
 
@@ -781,7 +787,7 @@ mod tests {
         let elsewhere = home.path().join("elsewhere.toml");
         std::fs::write(&elsewhere, "").unwrap();
         std::os::unix::fs::symlink(&elsewhere, file(home.path())).unwrap();
-        assert!(apply(home.path(), &Change::Reject { host: "b.example".into() }, &Via { by: "terminal", card: None }, NONE).is_err());
+        assert!(apply(home.path(), &Change::Reject { host: "b.example".into() }, &Via { by: "terminal", card: None, mission: None }, NONE).is_err());
         assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "");
     }
 
@@ -965,7 +971,7 @@ mod tests {
     fn interrupted_apply_leaves_the_snapshot_stricter_never_laxer() {
         let home = tempfile::tempdir().unwrap();
         let h = home.path();
-        let via = Via { by: "terminal", card: None };
+        let via = Via { by: "terminal", card: None, mission: None };
         let clean = "# mine\n".to_string();
         put(h, &clean);
         let _ = standing(h);
@@ -1006,7 +1012,7 @@ mod tests {
         std::fs::remove_file(file(h)).unwrap();
         assert!(matches!(standing(h), Standing::Missing));
         assert_eq!(hook(h, "x.example"), None, "nothing is denied while it is absent");
-        assert!(!apply(h, &Change::Unblock { host: "nothing.example".into() }, &Via { by: "terminal", card: None }, NONE).unwrap().changed);
+        assert!(!apply(h, &Change::Unblock { host: "nothing.example".into() }, &Via { by: "terminal", card: None, mission: None }, NONE).unwrap().changed);
         assert_eq!(snapshot(h), kept);
         assert!(!file(h).exists());
     }

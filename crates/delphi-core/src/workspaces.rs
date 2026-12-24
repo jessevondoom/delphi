@@ -87,27 +87,38 @@ pub struct Summary {
     pub running: u32,
     pub waiting: u32,
     pub escalated: u32,
-    pub approvals: u32,
+    /// The cards of every kind waiting in the whole daemon, whatever mission it has open; `None` when it does not say (`specs/138b` §21.2 item 5).
+    pub approvals: Option<u32>,
+}
+
+/// The cards waiting in a daemon, out of its `observe.state`'s `waiting`: each project's, and those of none. `None` for a daemon from
+/// before that field, or one of another form: its `approvals` are of the open mission alone, so a number made from them could be too low.
+fn cards_waiting(state: &Value) -> Option<u32> {
+    let mut sum = state["waiting"]["no_project"].as_u64()?;
+    for n in state["waiting"]["projects"].as_object()?.values() {
+        sum = sum.saturating_add(n.as_u64()?);
+    }
+    Some(sum.min(u64::from(u32::MAX)) as u32)
 }
 
 impl Summary {
     pub fn of(state: &Value) -> Summary {
         let count = |s: &str| state["agents"].as_object().map(|a| a.values().filter(|r| r["state"].as_str() == Some(s)).count() as u32).unwrap_or(0);
-        Summary { running: count("running"), waiting: count("waiting on you"), escalated: count("escalated"), approvals: state["approvals"].as_object().map(|a| a.len() as u32).unwrap_or(0) }
+        Summary { running: count("running"), waiting: count("waiting on you"), escalated: count("escalated"), approvals: cards_waiting(state) }
     }
 
-    pub fn needs_you(&self) -> u32 {
-        self.approvals + self.waiting + self.escalated
+    /// `None` when the daemon does not say what waits in all its projects: `not checked`, never 0.
+    pub fn needs_you(&self) -> Option<u32> {
+        Some(self.approvals?.saturating_add(self.waiting + self.escalated))
     }
 
     /// Spec 130's rule (`app/src/daemons.ts`, `cardState`): something waits on the operator, else agents run, else idle.
     pub fn state(&self) -> &'static str {
-        if self.needs_you() > 0 {
-            "needs you"
-        } else if self.running > 0 {
-            "working"
-        } else {
-            "idle"
+        match self.needs_you() {
+            None => "not checked",
+            Some(n) if n > 0 => "needs you",
+            Some(_) if self.running > 0 => "working",
+            Some(_) => "idle",
         }
     }
 }
@@ -352,7 +363,7 @@ pub fn merge(home: &Path, default_home: Option<&Path>, folders: Vec<Folder>, dae
             state,
             path,
             version: (!d.version.is_empty()).then_some(d.version),
-            needs_you: if d.seen == Seen::Running { summary.map(Summary::needs_you) } else { None },
+            needs_you: if d.seen == Seen::Running { summary.and_then(Summary::needs_you) } else { None },
             started_from: has_file.then_some(d.started_from),
             pid: (d.pid != 0).then_some(d.pid),
             command: command(&selector),

@@ -481,6 +481,13 @@ impl Broker {
         self.state.lock().unwrap().pending.get(approval_id).map(|p| p.req.clone())
     }
 
+    /// How long ago a pending card was raised.
+    pub fn age(&self, approval_id: &str) -> Option<Duration> {
+        let st = self.state.lock().unwrap();
+        let p = st.pending.get(approval_id)?;
+        Some(p.req.timeout.saturating_sub(p.deadline.saturating_duration_since(tokio::time::Instant::now())))
+    }
+
     /// Cards awaiting an answer, oldest first (shown on attach).
     pub fn pending(&self) -> Vec<Request> {
         self.state.lock().unwrap().pending.values().map(|p| p.req.clone()).collect()

@@ -474,8 +474,9 @@ impl EngineService {
             // A raised `source` card (`specs/098` §20.10) names its mission and, with `trust`, the kind; a broker card takes neither.
             // A `fetch_request` card (`specs/098` §20.10 D1b) takes `selected`, the ticked items' indices, with `approve`.
             "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason", "mission_id", "kind", "selected", "instance", "plan_hash", "trusted", "on_button", "past_guard", "action"],
-            // `specs/138a` §2.3: one task by its id, or every running task of the attached workspace; §13.2 item 5: a mission's tasks.
-            "app.task_cancel" => &["task_id", "all", "mission"],
+            // `specs/138a` §2.3: one task by its id, or every running task of the attached workspace; §13.2 item 5: a mission's tasks;
+            // `specs/138b` §22.1 item 4: every running task of a project.
+            "app.task_cancel" => &["task_id", "all", "mission", "project_id"],
             // `specs/138a` §13.2 item 2: the mission, the operator's typed text, the order and the turn's id, and a role; nothing else (AC-11).
             "app.task_submit" => &["mission", "project_id", "prompt", "expected_seq", "turn_id", "target"],
             // `specs/138b` §2.2 P2: ids, the daemon's hash, a choice id and what the operator typed; a Council's typed proposition and a
@@ -535,7 +536,7 @@ impl EngineService {
                 }
                 let ids = json!({"approval_id": params["approval_id"], "workspace": params["workspace"]});
                 if let Some(id) = params["approval_id"].as_str().and_then(|i| i.strip_prefix("raised:")) {
-                    if super::fetch_request::is_card(&self.engine.ws.dir, id) {
+                    if self.is_fetch_card(params["mission_id"].as_str().unwrap_or(""), id).await {
                         if obj.contains_key("kind") {
                             return bad("`kind` goes with a source card only");
                         }
@@ -554,13 +555,20 @@ impl EngineService {
                 }
                 (ids, self.resolve_card(params, by, crate::approval_input::ClientKind::App))
             }
+            // §22.1 item 4: `project_id` goes with `all` and is not needed there. One that is named must be a project's id: a `null` or a
+            // damaged one is refused, never read as "every project".
+            "app.task_cancel" if obj.contains_key("project_id") => match (params["all"] == json!(true) && obj.len() == 2, super::app_project::asked_project(params)) {
+                (true, Ok(Some(id))) => (json!({"all": true, "project_id": id.as_str()}), self.project_cancel_by(&id, by).await),
+                (true, _) => bad(super::app_project::PROJECT_FORM),
+                _ => bad("`app.task_cancel` takes a `project_id` with `all: true` and nothing else"),
+            },
             "app.task_cancel" => match (&params["task_id"], &params["all"], &params["mission"]) {
                 (Value::String(t), Value::Null, Value::Null) => (json!({"task_id": t}), self.task_cancel_by(Some(t), by).await),
                 // §21.2 item 5: task ids repeat across missions, so a stop of one names its mission.
                 (Value::String(t), Value::Null, Value::String(m)) => (json!({"task_id": t, "mission_id": m.chars().take(64).collect::<String>()}), self.mission_task_cancel_by(m, t, by).await),
                 (Value::Null, Value::Bool(true), Value::Null) => (json!({"all": true}), self.task_cancel_by(None, by).await),
                 (Value::Null, Value::Null, Value::String(m)) => (json!({"mission_id": m.chars().take(64).collect::<String>()}), self.mission_cancel_by(m, by).await),
-                _ => bad("`app.task_cancel` takes a `task_id` with its `mission`, `all: true`, or a `mission` alone"),
+                _ => bad("`app.task_cancel` takes a `task_id` with its `mission`, `all: true` with or without a `project_id`, or a `mission` alone"),
             },
             // The server shuts down after this answer (`Daemon::app_act`); here the grant is read and the record written, nothing more.
             "app.daemon_stop" => (json!({}), Ok(json!({"shutting_down": true}))),
@@ -1017,22 +1025,37 @@ impl EngineService {
         // `specs/138b` §19.5 (V1): an item a snooze hides is left out and counted; "Until I'm back" reads the operator's last turn.
         let (now_ms, turn_ms) = (crate::host_rpc::now_ms().max(0) as u64, super::app_decision_lines::last_operator_turn_ms(&self.engine.ws.dir));
         let mut snoozed = 0usize;
-        let mut hidden = |id: &str, hash: &str| {
-            let h = super::app_decision_lines::active(&events, id, hash, now_ms, turn_ms).is_some();
-            snoozed += usize::from(h);
-            h
-        };
-        for r in crate::decision_raised::fold(&events).into_iter().filter(|r| r.resolved.is_none()) {
+        // `specs/138b` §21.2 item 5: the decisions raised in every other mission as well, apart from `items`, whose rows an older window
+        // takes for the shown mission's and would answer there.
+        let mut elsewhere: Vec<Value> = Vec::new();
+        for w in self.raised_waiting().await {
+            let r = &w.rec;
             let id = format!("raised:{}", r.id);
-            if hidden(&id, &r.payload_blake3) {
+            if w.snoozed {
+                snoozed += 1;
                 continue;
             }
             let kind = crate::decision_raised::KINDS.iter().find(|k| **k == r.raise.kind).copied();
             let label = kind.map_or("decision".to_string(), |k| format!("decision: {k}"));
             // The raiser's own lines are a body (`private`, `app.decision_get`); this list carries only what code says.
             let notify = super::app_decision_lines::notice(kind.unwrap_or("decision"), crate::decision_raised::tier_of(&r.raise.kind), &r.requester, false);
-            items.push(with_lines(owed("decision", &id, label, Some(&r.at), 1, now), None, notify));
+            let mut row = with_lines(owed("decision", &id, label, Some(&r.at), 1, now), None, notify);
+            row["mission_id"] = json!(w.mission);
+            if w.mission == m.id {
+                items.push(row);
+            } else if !w.own_card() {
+                elsewhere.push(row);
+            }
         }
+        if let Value::Array(placed) = self.cards_placed(Value::Array(std::mem::take(&mut items))) {
+            items = placed;
+        }
+        let elsewhere = self.cards_placed(Value::Array(elsewhere));
+        let mut hidden = |id: &str, hash: &str| {
+            let h = super::app_decision_lines::active(&events, id, hash, now_ms, turn_ms).is_some();
+            snoozed += usize::from(h);
+            h
+        };
         let lib = crate::library::Library::in_home(&self.engine.ws.home);
         let (daily, notes) = self.digest_inputs(&m);
         let proposals = crate::consolidate::pending(&self.engine.ws.dir);
@@ -1076,7 +1099,7 @@ impl EngineService {
         if health.staged > 0 {
             items.push(with_lines(owed("notes", "learn", "staged learn notes".to_string(), None, health.staged, now), Some("staged_notes"), Value::Null));
         }
-        Ok(json!({"mission_id": m.id, "items": items, "snoozed": snoozed}))
+        Ok(json!({"mission_id": m.id, "items": items, "elsewhere": elsewhere, "snoozed": snoozed}))
     }
 
     /// `app.notes_get {mission_id?}` (`specs/138b` §2.2 P1 item 5, `private`): the mission notebook's entries, each with its attribution,

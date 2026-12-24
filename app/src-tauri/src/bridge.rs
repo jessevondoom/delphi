@@ -102,7 +102,7 @@ pub const CANNOT_NAME_MISSION: &str = "this Delphi is older than the app and can
 /// The refusals an older daemon gives an act that names its mission: the general one of its parameter check, and the two of the methods
 /// that check their own parameters. Any other error is passed on as it is.
 fn said_of_mission(e: String) -> String {
-    let older = ["`mission` is not one of them", "`app.research_cancel` takes `run_id` alone", "takes a `task_id`, `all: true`, or a `mission`"];
+    let older = ["`mission` is not one of them", "`project_id` is not one of them", "`app.research_cancel` takes `run_id` alone", "takes a `task_id`, `all: true`, or a `mission`"];
     if older.iter().any(|o| e.contains(o)) { CANNOT_NAME_MISSION.into() } else { e }
 }
 
@@ -2147,7 +2147,7 @@ mod tests {
     /// window is told to update it. Another refusal keeps its words.
     #[test]
     fn spec_138b_a10_an_older_daemon_s_refusal_of_a_mission_says_to_update_it() {
-        for older in ["`app.council_start` takes proposition, tier, seats and nothing else; `mission` is not one of them (code -32602)", "`app.research_cancel` takes `run_id` alone: a research run's id", "`app.task_cancel` takes a `task_id`, `all: true`, or a `mission`"] {
+        for older in ["`app.council_start` takes proposition, tier, seats and nothing else; `mission` is not one of them (code -32602)", "`app.research_cancel` takes `run_id` alone: a research run's id", "`app.task_cancel` takes a `task_id`, `all: true`, or a `mission`", "`app.task_cancel` takes task_id, all, mission and nothing else; `project_id` is not one of them"] {
             assert_eq!(said_of_mission(older.into()), CANNOT_NAME_MISSION, "{older}");
         }
         let other = "no open mission of this workspace has that id";

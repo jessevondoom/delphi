@@ -2,8 +2,8 @@
 // private reads' grant (P1 items 4-6). Pure: the daemon's reply in, rows and words out. A row is a kind, an id, a daemon-built label,
 // an age and a count; it carries no title, summary or body, so nothing here can quote the operator or an agent. An id goes into a
 // copyable command only when it passes its kind's form check, single-quoted; any other id is never put in a command.
-import { daemonLacks, isDecisionId, noticeOf, type Notice } from './card.ts';
-import type { Conn } from './types.ts';
+import { daemonLacks, isDecisionId, missionOf, noticeOf, placedOf, type Notice } from './card.ts';
+import type { Conn, Placed } from './types.ts';
 
 /** The kinds the daemon lists (`app.owed_list`). */
 export type OwedKind = 'decision' | 'digest' | 'provisional' | 'proposal' | 'rule' | 'notes';
@@ -15,7 +15,9 @@ export type OwedRow = {
   notify?: Notice | null;
   /** Spec 138b §2.3 C3: a provisional decision's payload hash and its build's task, ids only. */
   hash?: string; task?: string;
-};
+  /** A raised decision's mission: its id is one of that mission's, and it is answered there (spec 138b §21.2 item 5). */
+  mission?: string;
+} & Placed;
 
 const KINDS: OwedKind[] = ['decision', 'digest', 'provisional', 'proposal', 'rule', 'notes'];
 
@@ -28,18 +30,21 @@ export function ageWords(secs: unknown): string {
   return `${Math.floor(secs / 86_400)}d`;
 }
 
-/** The rows of an `app.owed_list` reply; anything not of the daemon's shape is left out. Only the listed fields are kept. */
+/** The rows of an `app.owed_list` reply: the shown mission's `items`, then the decisions raised in every other (`elsewhere`), which only
+ * decisions can be and which name their mission. Anything not of the daemon's shape is left out. Only the listed fields are kept. */
 export function owedRows(reply: unknown): OwedRow[] {
-  const items = (reply as { items?: unknown } | null)?.items;
+  const { items, elsewhere } = (reply ?? {}) as { items?: unknown; elsewhere?: unknown };
   if (!Array.isArray(items)) return [];
-  return items.flatMap((x) => {
+  const shown = missionOf(reply);
+  const far = (Array.isArray(elsewhere) ? elsewhere : []).filter((x) => (x as { kind?: unknown } | null)?.kind === 'decision' && missionOf(x).mission);
+  return [...items, ...far].flatMap((x) => {
     const o = (x ?? {}) as Record<string, unknown>;
     if (!KINDS.includes(o.kind as OwedKind) || typeof o.id !== 'string' || typeof o.label !== 'string') return [];
     const count = typeof o.count === 'number' && Number.isFinite(o.count) && o.count > 0 ? Math.floor(o.count) : 1;
     const line = (v: unknown): string => (typeof v === 'string' ? v : '');
     const hash = typeof o.payload_blake3 === 'string' && /^[0-9a-f]{64}$/.test(o.payload_blake3) ? o.payload_blake3 : '';
     const task = typeof o.task === 'string' && /^t_[0-9A-Za-z_]{1,24}$/.test(o.task) ? o.task : '';
-    return [{ kind: o.kind as OwedKind, id: o.id, label: o.label, age: ageWords(o.age_secs), count, ifAccept: line(o.if_accept), ifDecline: line(o.if_decline), notify: noticeOf(o.notify), ...(hash ? { hash } : {}), ...(task ? { task } : {}) }];
+    return [{ kind: o.kind as OwedKind, id: o.id, label: o.label, age: ageWords(o.age_secs), count, ifAccept: line(o.if_accept), ifDecline: line(o.if_decline), notify: noticeOf(o.notify), ...(hash ? { hash } : {}), ...(task ? { task } : {}), ...(o.kind === 'decision' ? { ...shown, ...missionOf(x), ...placedOf(x) } : {}) }];
   });
 }
 

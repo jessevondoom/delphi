@@ -129,8 +129,13 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
         }
         // Spec 138a §2.3 (the `control` grant): stop one task by its id and its mission, or every running task with `all: true`; or stop the daemon,
         // which takes no parameter. The buttons that send them are L1's and W1's.
+        // Spec 138b §22.1 item 4: Stop all in a project names it. One that is there and is not a project's id is refused, never dropped:
+        // without it the daemon would stop every project's tasks.
         "task.cancel" => match (&arg["task_id"], &arg["all"]) {
-            (Value::Null, Value::Bool(true)) => (Method::TaskCancel, json!({ "all": true })),
+            (Value::Null, Value::Bool(true)) => (Method::TaskCancel, match arg.get("project_id") {
+                None => json!({ "all": true }),
+                Some(p) => json!({ "all": true, "project_id": project_id(p)? }),
+            }),
             (t, Value::Null) => (Method::TaskCancel, json!({ "task_id": task_id(t)?, "mission": drawn_in(arg)? })),
             _ => return None,
         },
@@ -220,6 +225,11 @@ fn prompt(v: &Value) -> Option<&str> {
 /// A task's id as the daemon makes one: `t_` and digits.
 fn task_id(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| s.len() > 2 && s.len() <= 24 && s.starts_with("t_") && s[2..].bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// A registered project's id as the daemon makes one: 32 lowercase hex digits.
+fn project_id(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
 #[cfg(test)]
@@ -341,6 +351,12 @@ mod tests {
         assert_eq!(request("daemon.stop", &json!({"now": true, "workspace": "w"})).unwrap(), (Method::DaemonStop, json!({})));
         for bad in [json!({}), json!({"all": false}), json!({"task_id": "t_0004", "all": true}), json!({"task_id": "../x"}), json!({"task_id": "t_"}), json!({"task_id": 4}), json!({"task_id": "t_1; rm"})] {
             assert!(request("task.cancel", &drawn(bad.clone())).is_none(), "{bad}");
+        }
+        // Spec 138b AC-A10-6: a project beside `all` is passed on; one that is not an id is refused, so it never stops every project's.
+        let p = "a".repeat(32);
+        assert_eq!(request("task.cancel", &json!({"all": true, "project_id": p})).unwrap(), (Method::TaskCancel, json!({"all": true, "project_id": p})));
+        for bad in [json!(null), json!(""), json!("alpha"), json!("A".repeat(32)), json!("a".repeat(31)), json!(7)] {
+            assert!(request("task.cancel", &json!({"all": true, "project_id": bad})).is_none(), "{bad}");
         }
         assert_eq!((Method::TaskCancel.name(), Method::DaemonStop.name()), ("app.task_cancel", "app.daemon_stop"));
         assert!(Method::CONTROLS.iter().all(|m| m.asks() && m.grant() == "control" && !m.paired_only()));

@@ -37,11 +37,20 @@ pub const FORMS: [&str; 3] = ["lesson", "settings", "export"];
 /// What a nonce is bound to.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Bound {
-    /// An item the daemon sent with its content hash: its id and that hash. `sel`: for a `fetch_request` card (spec 138b K2), the
+    /// An item the daemon sent with its content hash: its id ([`of_mission`]) and that hash. `sel`: for a `fetch_request` card (spec 138b K2), the
     /// ticks the nonce was issued for, as [`selection_key`] writes them; `None` for every other item.
     Item { id: String, hash: String, sel: Option<String> },
     /// A form the operator types into, by its name in [`FORMS`].
     Form(&'static str),
+}
+
+/// The id a raised card's nonce is bound to: its own and its mission's. Raised ids are numbered in each mission, so two cards of two
+/// missions share one, and with the same content share the hash too. Any other item's id is its own; so is one no mission was named for.
+fn of_mission(id: &str, mission: Option<&str>) -> String {
+    match mission {
+        Some(m) if id.starts_with("raised:") => format!("{id}@{m}"),
+        _ => id.to_string(),
+    }
 }
 
 impl Bound {
@@ -66,7 +75,11 @@ impl Bound {
             Value::Null => None,
             v => Some(selection_key(v)?),
         };
-        Some(Bound::Item { id: id.into(), hash: hash.into(), sel })
+        let mission = match &arg["mission"] {
+            Value::String(m) if id.starts_with("raised:") => Some(m.as_str()).filter(|m| !m.is_empty() && m.len() <= 64 && m.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')).map(Some)?,
+            _ => None,
+        };
+        Some(Bound::Item { id: of_mission(id, mission), hash: hash.into(), sel })
     }
 
     /// Whether a nonce issued for `issued` allows an act on `self`: the same item and hash, and for a fetch card the same ticks; a
@@ -412,6 +425,10 @@ pub fn deadline_of(list: &Value, bound: &Bound, now: Instant) -> Result<Option<I
 /// id with that hash; it carries no timeout.
 pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Instant) -> Result<Option<Instant>, &'static str> {
     let Bound::Item { id, hash, sel } = bound else { return Ok(None) };
+    let (id, mission) = match id.split_once('@') {
+        Some((i, m)) if i.starts_with("raised:") => (i, Some(m)),
+        _ => (id.as_str(), None),
+    };
     let one = || list.get("decision").map(std::slice::from_ref);
     if which == Some(ListOf::Council) {
         let task = id.strip_prefix("council:").unwrap_or("");
@@ -497,9 +514,18 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
     // A fetch card's nonce is bound to its ticks and issued only for a card the app draws whole (red-team read of #1076, P1 1); every
     // other card's carries no ticks.
     let fetches = if which == Some(ListOf::SourceCards) { list["fetch_requests"].as_array().map(|a| a.as_slice()) } else { None };
-    let fetch = fetches.into_iter().flatten().find(|c| c[id_key].as_str() == Some(id));
-    let card = cards.into_iter().flatten().find(|c| c[id_key].as_str() == Some(id)).or(fetch);
+    if which == Some(ListOf::Decision) && mission.is_some() && list["mission_id"].as_str() != mission {
+        return Err("the daemon's reply is of another mission than the one the decision was drawn in");
+    }
+    let named = |c: &&Value| c[id_key].as_str() == Some(id) && (which == Some(ListOf::Decision) || mission.is_none() || c["mission_id"].as_str() == mission);
+    let mut found = fetches.into_iter().flatten().filter(named);
+    let fetch = found.next();
+    let mut others = cards.into_iter().flatten().filter(named);
+    let card = others.next().or(fetch);
     let Some(card) = card else { return Err("the daemon no longer holds that card") };
+    if mission.is_none() && which == Some(ListOf::SourceCards) && (found.next().is_some() || others.next().is_some()) {
+        return Err("cards of several missions have that id, and none was named");
+    }
     if card["payload_blake3"].as_str() != Some(hash) {
         return Err("the card changed since it was drawn");
     }
@@ -548,14 +574,14 @@ pub fn answer_bound(arg: &Value) -> Bound {
         (true, Some("decline")) => Some(ANY_TICKS.to_string()),
         _ => None,
     };
-    Bound::Item { id: s("approval_id"), hash: s("payload_blake3"), sel }
+    Bound::Item { id: of_mission(&s("approval_id"), arg["mission_id"].as_str()), hash: s("payload_blake3"), sel }
 }
 
 /// The decision a decision card's answer names (spec 138b §2.2 P2), as it came: its `id` and `payload_blake3`, what its nonce is spent
 /// against before the parameters are built.
 pub fn decision_bound(arg: &Value) -> Bound {
     let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
-    Bound::Item { id: s("id"), hash: s("payload_blake3"), sel: None }
+    Bound::Item { id: of_mission(&s("id"), arg["mission_id"].as_str()), hash: s("payload_blake3"), sel: None }
 }
 
 /// The Council a follow's arguments name (spec 138b P2), as they came: `council:<council_id>` and its `verdict_blake3`.
@@ -848,13 +874,41 @@ mod tests {
         assert_eq!(n.take(Some(&c), &card("raised:rd_001", H), t0 + GUARD), Err(Refused::Unknown), "used once");
         // The answer command spends the nonce against the card its arguments name, a source card's as any other's (red-team read of
         // #1047): the id and the hash, before the parameters are built.
-        assert!(answer_bound(&json!({"approval_id": "raised:rd_001", "mission_id": "m-1", "payload_blake3": H, "choice": "reject", "nonce": "x"})) == card("raised:rd_001", H));
+        assert!(answer_bound(&json!({"approval_id": "raised:rd_001", "mission_id": "m-1", "payload_blake3": H, "choice": "reject", "nonce": "x"})) == card("raised:rd_001@m-1", H));
         let lib = include_str!("lib.rs");
         let answer = lib.split("fn answer(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
         let (strip, take, build) = (answer.find("nonce::strip(&mut arg)").unwrap(), answer.find("nonces.take(presented.as_deref(), &nonce::answer_bound(&arg)").unwrap(), answer.find("answer::params(&arg)").unwrap());
         assert!(strip < take && take < build && !answer.contains("raised:"), "one path for every card: {answer}");
         // An item of no kind this app acts on is not read for at all.
         assert!(issue_for(&n, &json!({"id": "rd_001", "hash": H}), false, |_| panic!("no read for an unknown kind"), &clock).is_err());
+    }
+
+    /// Spec 138b AC-A10-6: raised ids are numbered in each mission. A nonce is of one mission's card: it is issued for the card that
+    /// mission holds, answers no other mission's of the same id and hash, and drawing one leaves the other's alone.
+    #[test]
+    fn spec_138b_ac_a10_6_a_nonce_of_one_missions_card_answers_no_other_missions() {
+        let (n, t0) = (Nonces::new(), Instant::now());
+        let clock = move || t0;
+        let later = t0 + GUARD;
+        let list = json!({"cards": [{"id": "raised:rd_001", "mission_id": "m-a", "payload_blake3": H}, {"id": "raised:rd_001", "mission_id": "m-b", "payload_blake3": H}, {"id": "raised:rd_001", "mission_id": "m-c", "payload_blake3": H2}], "fetch_requests": []});
+        let item = |m: &str| json!({"id": "raised:rd_001", "hash": H, "mission": m});
+        let issue = |m: &str| issue_for(&n, &item(m), false, |_| Ok(list.clone()), &clock);
+        let answer = |m: &str| answer_bound(&json!({"approval_id": "raised:rd_001", "mission_id": m, "payload_blake3": H, "decision": "reject"}));
+        let (a, b) = (issue("m-a").unwrap(), issue("m-b").unwrap());
+        assert_eq!(n.take(Some(&a), &answer("m-b"), later), Err(Refused::OtherItem));
+        assert_eq!(n.take(Some(&b), &answer("m-b"), later), Ok(()), "drawing two cards of one id leaves each its nonce");
+        assert!(issue("m-c").unwrap_err().contains("changed"), "its own mission's card, whose hash is another");
+        assert!(issue("m-z").is_err() && issue("../m").is_err() && issue("").is_err());
+        // With no mission named the id says one card only when one card has it.
+        let bare = json!({"id": "raised:rd_001", "hash": H});
+        assert!(issue_for(&n, &bare, false, |_| Ok(list.clone()), &clock).unwrap_err().contains("several missions"));
+        assert!(issue_for(&n, &bare, false, |_| Ok(json!({"cards": [list["cards"][0]]})), &clock).is_ok());
+        // A decision is read of its mission.
+        let decision = |m: &str| json!({"id": "raised:rd_001", "hash": H, "mission": m, "of": "decision"});
+        let of_b = json!({"mission_id": "m-b", "decision": {"id": "raised:rd_001", "payload_blake3": H}});
+        assert!(issue_for(&n, &decision("m-a"), false, |_| Ok(of_b.clone()), &clock).is_err());
+        let d = issue_for(&n, &decision("m-b"), false, |_| Ok(of_b.clone()), &clock).unwrap();
+        assert_eq!(n.take(Some(&d), &decision_bound(&json!({"id": "raised:rd_001", "mission_id": "m-b", "payload_blake3": H})), later), Ok(()));
     }
 
     /// Spec 138b K2 (AC-15): a `fetch_request` card's nonce is issued only when `sources.cards` lists it under `fetch_requests` with that
@@ -915,7 +969,7 @@ mod tests {
         let good = with(json!([url(0, json!({})), url(1, json!({}))]));
         let n = Nonces::new();
         let clock = move || t0;
-        let issue = |list: &Value, sel: Value| issue_for(&n, &json!({"id": "raised:rd_002", "hash": H, "selected": sel}), false, |_| Ok(list.clone()), &clock);
+        let issue = |list: &Value, sel: Value| issue_for(&n, &json!({"id": "raised:rd_002", "hash": H, "mission": "m-1", "selected": sel}), false, |_| Ok(list.clone()), &clock);
         let approve = |sel: Value| answer_bound(&json!({"approval_id": "raised:rd_002", "mission_id": "m-1", "payload_blake3": H, "choice": "approve", "selected": sel}));
         let decline = answer_bound(&json!({"approval_id": "raised:rd_002", "mission_id": "m-1", "payload_blake3": H, "choice": "decline"}));
         // An unticked nonce approves nothing; a nonce for [0] approves [0] only.

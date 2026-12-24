@@ -33,7 +33,7 @@ test('a card says needs you, working, idle, stopped or older daemon, and sorts i
 
 test('the counts are words, tokens and never dollars', () => {
   assert.deepEqual(summaryLines({ running: 2, waiting: 1, escalated: 1, approvals: 3, oldest_approval_ms: NOW - 240_000, mission: 'm-1', session: 's-2', tokens: 482_100 }, NOW), [
-    '3 approvals waiting, the oldest for 4 min', '1 agent waiting on you', '1 agent escalated', '2 agents running', 'session s-2 in mission m-1', '482k tokens',
+    '3 cards waiting, the oldest for 4 min', '1 agent waiting on you', '1 agent escalated', '2 agents running', 'session s-2 in mission m-1', '482k tokens',
   ]);
   assert.deepEqual(summaryLines(quiet, NOW), ['no agent running', '0 tokens']);
   assert.deepEqual(summaryLines(null, NOW), []);
@@ -87,7 +87,7 @@ test('a card that needs you sorts first, says where to answer, and has no button
   const l = list([daemon('2', 'calm', 'running', { ...quiet, running: 1 }), daemon('1', 'asks', 'running', { ...quiet, approvals: 2, oldest_approval_ms: NOW - 60_000 })]);
   const html = renderToStaticMarkup(<Cards list={l} now={NOW} current={null} conn={null} onChoose={() => {}} />);
   assert.ok(html.indexOf('asks') < html.indexOf('calm'), 'needs you first');
-  assert.ok(html.includes('Answer it in the console.') && html.includes('2 approvals waiting'));
+  assert.ok(html.includes('Answer it in the console.') && html.includes('2 cards waiting'));
   const buttons = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]*>/g, ' '));
   assert.equal(buttons.length, 2, 'one button per card, and it attaches');
   assert.ok(!buttons.some((b) => /approve|deny|answer|allow|yes|reject/i.test(b.replace('Answer it in the console.', ''))), buttons.join('|'));

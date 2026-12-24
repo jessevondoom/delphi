@@ -370,7 +370,7 @@ export async function fixtureBridge(): Promise<Bridge> {
     approvals: async () => Object.entries(sim.state.approvals ?? {}).map(([id, w], i) => ({
       approval_id: id, task_id: w.task_id ?? `t_${i + 1}`, span_id: `n${i + 1}`, role: w.role, tier: i % 2 ? 'red' : 'amber', tool: 'shell', pattern: 'shell cargo test *',
       summary: w.summary, payload: { command: w.summary, cwd: '.' }, payload_blake3: '0'.repeat(64), workspace: 'ws_0000000000000000', timeout_secs: 600,
-      similar_allowed: i % 2 === 0, session_allowed: i % 2 === 0,
+      similar_allowed: i % 2 === 0, session_allowed: i % 2 === 0, project: i % 2 ? null : { id: 'a'.repeat(32), name: 'Harbour', under: null },
     })),
     // One sample source card (spec 138b K1), an IDN with its two forms; there is no daemon to answer it.
     sourceCards: async () => ({ cards: [{
@@ -456,7 +456,7 @@ export async function fixtureBridge(): Promise<Bridge> {
     openUrl: async (url: string) => { if (/^https?:\/\//i.test(url)) globalThis.open?.(url, '_blank', 'noopener'); },
     workspaces: async () => ({
       home: '~/.delphi',
-      workspaces: listed.map((d) => ({ hash: d.hash, name: d.workspace_name || d.hash, state: d.state === 'older' ? 'older daemon' : d.state === 'stopped' ? 'not running' : !d.summary ? 'not checked' : d.summary.approvals + d.summary.waiting + d.summary.escalated > 0 ? 'needs you' : d.summary.running > 0 ? 'working' : 'idle', path: d.workspace, version: d.version, needs_you: d.summary ? d.summary.approvals + d.summary.waiting + d.summary.escalated : null, started_from: d.state === 'older' ? null : 'launchd', pid: d.state === 'stopped' ? null : d.pid, selector: d.workspace_name ? `--workspace ${d.workspace_name}` : null, command: d.workspace_name ? `delphi --workspace ${d.workspace_name}` : null })),
+      workspaces: listed.map((d) => ({ hash: d.hash, name: d.workspace_name || d.hash, state: d.state === 'older' ? 'older daemon' : d.state === 'stopped' ? 'not running' : !d.summary || d.summary.approvals === null ? 'not checked' : d.summary.approvals + d.summary.waiting + d.summary.escalated > 0 ? 'needs you' : d.summary.running > 0 ? 'working' : 'idle', path: d.workspace, version: d.version, needs_you: d.summary && d.summary.approvals !== null ? d.summary.approvals + d.summary.waiting + d.summary.escalated : null, started_from: d.state === 'older' ? null : 'launchd', pid: d.state === 'stopped' ? null : d.pid, selector: d.workspace_name ? `--workspace ${d.workspace_name}` : null, command: d.workspace_name ? `delphi --workspace ${d.workspace_name}` : null })),
       not_shown: 0,
       overflow: null,
     }),
