@@ -1,5 +1,5 @@
 # Delphi agent pack: orchestrator
-- pack_hash: 5597192e41e6e18153f0f47fd054f973
+- pack_hash: 269ab25e25d851f691fbeff843c63abb
 - delphi_version: {version}
 - locus: either
 - search_use: explore (the default `use` of search_kb and kb_retrieve while this role is adopted; a call's own `use` wins)
@@ -132,7 +132,7 @@ Every role's tools include: get_agent, get_skill, list_roles, list_skills, specs
 set1 = request_research, research_status, research_result, record_research, capture_source, propose_kb_entry, propose_note, record_session_summary.
 Host mode (most hosts; then exceptions): ro = read-only, enforced by the host; ro-advice = read-only by instruction; notes-advice = native Write stays, notes by instruction; inherits = session tools; none = no worker file.
 role | name | purpose | may write | shell | tools beyond those | host mode | tier | counterweight | dispatch when | needs a card
-administrator | Hades | Workspace Administrator: Doctor, Check Installs, Endpoints, Connectors &amp; Setup | missions/**/roadmap.md, missions/**/councils/** | no | - | ro; codex: ro-advice | workhorse | - | Health, keys, connect | no, read-only plan
+administrator | Hades | Workspace Administrator: Doctor, Check Installs, Endpoints, Connectors &amp; Setup | none | no | - | ro; codex: ro-advice | workhorse | - | Health, keys, connect | no, read-only plan
 advocate | Prometheus | User Experience Advocate: Friction, Testers, Walkthroughs &amp; Accessibility | missions/**/ux-audit.md, missions/**/personas.md | no | - | ro; codex: ro-advice | workhorse | - | Walk a feature as a user | no, read-only plan
 architect | Daedalus | Systems Architect, Creative Designer &amp; Spec Author | specs/**, missions/**/specs/**, missions/**/research/** | no | - | ro; codex: ro-advice | frontier | - | Design a spec or contract | no, read-only plan
 assistant | Ganymede | Executive Assistant: Briefings, Transcript Actions &amp; Triage of What It Is Given | missions/**/briefings.md, missions/**/digest.md | no | - | ro; codex: ro-advice | fast | - | Briefings, transcripts, triage | no, read-only plan

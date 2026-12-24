@@ -664,4 +664,104 @@ mod tests {
         assert_eq!(run(&home, Some("w"), true, false, false, false, false), 0);
         assert_eq!(fs::read_to_string(ws.dir.join("local/ratified/GOVERNANCE.md")).unwrap(), "older");
     }
+
+    // `specs/158` §3.2 item 2 and §6 (S2): the administrator's manifest as the previous release shipped it, before the narrowing.
+    const ADMIN: &str = "agents/administrator/AGENT.md";
+
+    fn admin_previous() -> String {
+        let shipped = include_str!("../../../agents/administrator/AGENT.md");
+        assert!(shipped.contains("\n  write: []\n"), "this release ships the narrowed manifest");
+        shipped.replace("\n  write: []\n", "\n  write: [\"missions/**/roadmap.md\", \"missions/**/councils/**\"]\n")
+    }
+
+    /// A workspace installed from the previous release: its release snapshot, ratified copy and both lock entries hold the
+    /// administrator manifest before the narrowing, ratified by that release.
+    fn previous_admin_workspace(t: &tempfile::TempDir) -> (PathBuf, crate::home::Workspace) {
+        let (home, proj) = (t.path().join("home"), t.path().join("proj"));
+        fs::create_dir_all(&proj).unwrap();
+        assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&proj).status().unwrap().success());
+        let ws = crate::home::init(&crate::home::InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![proj], theme: "greek".into() }).unwrap();
+        let old = admin_previous();
+        let lock_path = ws.dir.join("base/manifest.lock");
+        let mut lock = read_lock(&lock_path).unwrap();
+        lock.insert(ADMIN.into(), hash(old.as_bytes()));
+        fs::write(ws.dir.join("base").join(ADMIN), &old).unwrap();
+        write_lock(&lock_path, &lock, &[("release", "0.0.1".into()), ("signature", "unsigned-dev-build".into())]).unwrap();
+        fs::write(ws.dir.join("local/ratified").join(ADMIN), &old).unwrap();
+        let rl_path = ws.dir.join("local/ratified.lock");
+        let mut rl = read_lock(&rl_path).unwrap();
+        rl.insert(ADMIN.into(), hash(old.as_bytes()));
+        write_lock(&rl_path, &rl, &[("release", "0.0.1".into()), ("ratified_by", "release".into())]).unwrap();
+        (home, ws)
+    }
+
+    /// The administrator manifest the daemon serves, its ratified copy, and the workspace lock (entry and `ratified_by`).
+    fn admin_state(home: &Path, ws: &crate::home::Workspace) -> (Vec<String>, String, Option<String>, Option<String>) {
+        let served = delphi_engine::workspace::WorkspacePaths { home: home.to_path_buf(), dir: ws.dir.clone() }.load_manifest("administrator").unwrap().write;
+        let copy = fs::read_to_string(ws.dir.join("local/ratified").join(ADMIN)).unwrap();
+        let lock = delphi_core::lock::read(&ws.dir.join("local/ratified.lock")).unwrap();
+        (served, copy, lock.files.get(ADMIN).cloned(), lock.meta.get("ratified_by").and_then(|v| v.as_str()).map(String::from))
+    }
+
+    fn admin_pending(home: &Path, ws: &crate::home::Workspace) -> Option<delphi_engine::ratify::Proposal> {
+        delphi_engine::ratify::list(home, &ws.dir).into_iter().find(|p| p.logical == ADMIN)
+    }
+
+    #[test]
+    fn spec_158_an_update_serves_the_narrowed_administrator_as_approved_with_no_card_and_a_seats_edit_stays_a_draft() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, ws) = previous_admin_workspace(&t);
+        let old = admin_previous();
+        assert_eq!(admin_state(&home, &ws).0, ["missions/**/roadmap.md", "missions/**/councils/**"]);
+        assert_eq!(run(&home, Some("w"), false, false, false, false, false), 0);
+        let shipped = include_str!("../../../agents/administrator/AGENT.md");
+        let (served, copy, entry, by) = admin_state(&home, &ws);
+        assert!(served.is_empty(), "the narrowed manifest is served: {served:?}");
+        assert_eq!((copy.as_str(), entry.as_deref(), by.as_deref()), (shipped, Some(hash(shipped.as_bytes())).as_deref(), Some("release")));
+        assert!(admin_pending(&home, &ws).is_none(), "no card: the update is the approval");
+        // A seat's unmerged edit to the manifest is a draft: it is pending, and the approved copy is what is served.
+        fs::create_dir_all(ws.dir.join("core/agents/administrator")).unwrap();
+        fs::write(ws.dir.join("core").join(ADMIN), &old).unwrap();
+        assert!(admin_pending(&home, &ws).is_some());
+        assert!(admin_state(&home, &ws).0.is_empty());
+    }
+
+    #[test]
+    fn spec_158_an_update_leaves_a_customized_administrator_as_it_was_with_no_new_record() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, ws) = previous_admin_workspace(&t);
+        let old = admin_previous();
+        let mine = old.replace("max_turn_budget: 30", "max_turn_budget: 31");
+        fs::create_dir_all(ws.dir.join("core/agents/administrator")).unwrap();
+        fs::write(ws.dir.join("core").join(ADMIN), &mine).unwrap();
+        let before = admin_state(&home, &ws);
+        assert_eq!(run(&home, Some("w"), false, false, false, false, false), 0);
+        assert_eq!(fs::read_to_string(ws.dir.join("core").join(ADMIN)).unwrap(), mine, "the customization is kept");
+        assert_eq!(admin_state(&home, &ws), before, "the approved copy and its lock record are unchanged");
+        assert_eq!(before.2.as_deref(), Some(hash(old.as_bytes())).as_deref());
+    }
+
+    #[test]
+    fn spec_158_under_review_the_previous_administrator_is_served_until_an_approval_and_a_denial_changes_nothing() {
+        // Pending, then denied: the previous approved copy and its lock record are unchanged throughout. (A pending
+        // proposal has no expiry in this build: unanswered is the pending case.)
+        let t = tempfile::tempdir().unwrap();
+        let (home, ws) = previous_admin_workspace(&t);
+        let before = admin_state(&home, &ws);
+        assert_eq!(run(&home, Some("w"), false, false, false, true, false), 0);
+        assert_eq!(admin_state(&home, &ws), before, "pending under --review");
+        let p = admin_pending(&home, &ws).expect("the release's manifest waits for the operator");
+        delphi_engine::ratify::reject(&home, &ws.dir, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+        assert_eq!(admin_state(&home, &ws), before, "a denial leaves the approved manifest and its record");
+        // Approved through the review: the narrowed manifest is served, with a matching entry in a lock ratified by the release.
+        let t = tempfile::tempdir().unwrap();
+        let (home, ws) = previous_admin_workspace(&t);
+        assert_eq!(run(&home, Some("w"), false, false, false, true, false), 0);
+        let p = admin_pending(&home, &ws).unwrap();
+        delphi_engine::ratify::apply(&home, &ws.dir, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+        let shipped = include_str!("../../../agents/administrator/AGENT.md");
+        let (served, copy, entry, by) = admin_state(&home, &ws);
+        assert!(served.is_empty());
+        assert_eq!((copy.as_str(), entry.as_deref(), by.as_deref()), (shipped, Some(hash(shipped.as_bytes())).as_deref(), Some("release")));
+    }
 }

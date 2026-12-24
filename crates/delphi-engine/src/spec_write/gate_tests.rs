@@ -14,13 +14,11 @@ use std::fs;
 /// `ac_a3_2_…` in `artifacts.rs`). Adding a row is a reviewed change in a pull request. Grant sources: `manifest` (a manifest `write`
 /// glob) and `cardless` (a parity row `write:*` of spec 058 §24.16 item 6, read as the globs of [`cardless_globs`]). A worker file
 /// carries no glob: its write tools are checked by the drift test of rule 12, and a role's write globs reach it only from the manifest.
-const REVIEWED: [(&str, &str, &str, &str, &str); 33] = [
+const REVIEWED: [(&str, &str, &str, &str, &str); 30] = [
     ("architect", "manifest", "specs/**", "specs/**", "the architect's own governed glob: exercised only through propose_spec and the validator (§16 (d))"),
     ("architect", "manifest", "missions/**/specs/**", "missions/**/specs/**", "the architect's own governed glob: exercised only through propose_spec and the validator (§16 (d))"),
     ("architect", "manifest", "missions/**/research/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
     ("orchestrator", "manifest", "missions/**", "missions/**/specs/**", "the mission root reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
-    ("administrator", "manifest", "missions/**/roadmap.md", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
-    ("administrator", "manifest", "missions/**/councils/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
     ("advocate", "manifest", "missions/**/ux-audit.md", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
     ("advocate", "manifest", "missions/**/personas.md", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
     ("assistant", "manifest", "missions/**/briefings.md", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
@@ -34,7 +32,6 @@ const REVIEWED: [(&str, &str, &str, &str, &str); 33] = [
     ("strategist", "manifest", "missions/**/councils/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
     ("strategist", "manifest", "missions/**/strategy/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
     ("writer", "manifest", "missions/**/reports/**", "missions/**/specs/**", "`**` can stand for `m/specs` or a mission called `specs`, so the grant reaches a governed path; the guard denies the governed path whatever the grant (§16 (d))"),
-    ("administrator", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
     ("advocate", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
     ("architect", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
     ("assistant", "cardless", "missions/**", "missions/**/specs/**", "`write:note` (any role) reaches `missions/**`, which reaches `missions/<m>/specs/**`; the guard denies the governed part whatever the grant (§16 (d))"),
@@ -312,10 +309,11 @@ fn ac_a3_1_the_reviewed_rows_equal_the_computed_intersections() {
     let mut comp: Vec<Key> = computed(&ms, &mut bad).into_iter().map(|c| c.0).collect();
     comp.sort();
     comp.dedup();
-    assert_eq!((comp.len(), REVIEWED.len(), bad.len()), (33, 33, 0), "one row for each computed intersection");
+    assert_eq!((comp.len(), REVIEWED.len(), bad.len()), (30, 30, 0), "one row for each computed intersection");
     // Both sources are in play: cardless grants are included, and a role with no write grant has no row.
     assert!(comp.iter().any(|k| k.1 == "cardless") && comp.iter().any(|k| k.1 == "manifest"));
-    assert!(!comp.iter().any(|k| k.0 == "validator"));
+    // `specs/158` §3.2 item 1: the administrator writes nothing, so it has no row of either source.
+    assert!(!comp.iter().any(|k| k.0 == "validator" || k.0 == "administrator"));
 }
 
 #[test]
@@ -365,7 +363,7 @@ fn ac_a3_1_a_stale_duplicate_or_reasonless_row_fails() {
     assert!(problems(&dup, &ms).iter().any(|b| b.starts_with("duplicate:")));
     let mut mute = REVIEWED.to_vec();
     mute[5].4 = "";
-    assert!(problems(&mute, &ms).iter().any(|b| b.starts_with("reasonless: administrator")));
+    assert!(problems(&mute, &ms).iter().any(|b| b.starts_with("reasonless: advocate")));
     // A row that is missing.
     assert!(problems(&REVIEWED[1..], &ms).iter().any(|b| b.starts_with("missing: architect manifest `specs/**`")));
 }

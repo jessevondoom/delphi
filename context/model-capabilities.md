@@ -62,8 +62,6 @@ Rather than treating model size as static, **Orchestrator** adjusts **two orthog
 flowchart TD
     Task["Incoming Subtask in Orchestrator's Execution DAG"] --> Score["Orchestrator Evaluates 4 Task Signals:\n1. Blast Radius & Reversibility\n2. Context Volume (<50K vs >150K tokens)\n3. Ambiguity / Reasoning Depth\n4. Retry / Escalation Count"]
     
-    Score -->|Low Ambiguity, Scoped Tool Call| Downscale["⬇️ DOWNSCALE\n• Model: Gemini Flash or Claude Haiku/Sonnet\n• Thinking Budget: 0 or Low (1K)\n• Ex: Formatting PR, AST lookup, simple doc sync"]
-    
     Score -->|Standard Implementation or Scoped Audit| Baseline["⚖️ BASELINE WORKHORSE\n• Builder -> Claude Sonnet (Thinking: 2K-4K)\n• Scout -> Gemini Flash/Pro (High Context)\n• Investigator -> Gemini Flash (Thinking: 2K)"]
     
     Score -->|High Ambiguity, Council, P0 Security, or Failed Attempt #1| Upscale["⬆️ UPSCALE\n• Model: Claude Opus + Gemini Pro (Heterogeneous)\n• Thinking Budget: High/Max (16K-32K)\n• Ex: Council Debate, Complex Spec, Hard Bug Retry"]
@@ -82,7 +80,7 @@ flowchart TD
 ### 3.2 Concrete Downscaling Triggers (When Orchestrator Saves Cost & Latency)
 
 > **Superseded 2026-10-26 (`specs/035` D-14, D-15).** The Orchestrator no longer lowers a model to save cost or latency. Efficiency is in the defaults: each role starts on the right tier for its work (Sonnet-class, or lower for the scout, messenger and investigator), and the Orchestrator may only raise a role for a task that needs it. A model steps down only when the one it needs is unavailable. The cases below describe what the *defaults* are for.
-1. **Deterministic Script Execution:** When an agent is primarily invoking a deterministic script in `skills/*/scripts/` (e.g., `manage_worktree.sh`, `audit_kb_links.py`, `gh_sync.py`) and formatting its output, Orchestrator downscales to `Gemini Flash` or `Claude Haiku` with `thinking_budget: 0`.
+1. **Deterministic Script Execution:** When an agent is primarily invoking a deterministic script in `skills/*/scripts/` and formatting its output, the role's default tier with `thinking_budget: 0` is enough.
 2. **Boilerplate & Mechanical Refactors:** When **Architect**'s spec leaves zero architectural ambiguity (e.g., adding a typed field across 4 files with existing test patterns), Orchestrator keeps **Builder** on `Claude Sonnet` with `thinking_budget: 0` or `low` rather than burning `Opus` tokens.
 3. **Routine Compaction Passes:** Post-mission scratchpad compaction where provenance tags are already clean runs on `Gemini Flash` before **Orchestrator** performs her final high-reasoning coaching review.
 
@@ -112,7 +110,6 @@ Models are not static—Anthropic and Google update model weights, context prici
 
 **Orchestrator** maintains live model awareness via two mechanisms:
 1. **Mission Telemetry Calibration (`retrospective-facilitation`):**
-   - At the end of each mission, `collect_mission_telemetry.py` logs `(agent, provider, model_id, thinking_budget, task_type, first_pass_success, tokens_used, latency_ms)`.
-   - If **Orchestrator** observes that a downscaled model (`Gemini Flash` or `Sonnet` with `0` thinking) is consistently requiring retries on a specific task class (e.g., Rust lifetime errors or Mermaid state diagrams), she records a routing heuristic in `memory/agents/orchestrator/lessons.md` (*"Always upscale Architect/Builder thinking budget to >=4096 on Rust lifetime tasks"*).
+   - If **Orchestrator** observes that a lower-tier model (`Gemini Flash` or `Sonnet` with `0` thinking) is consistently requiring retries on a specific task class (e.g., Rust lifetime errors or Mermaid state diagrams), she records a routing heuristic in `memory/agents/orchestrator/lessons.md` (*"Always upscale Architect/Builder thinking budget to >=4096 on Rust lifetime tasks"*).
 2. **Model Registry Refresh (`model-capability-routing` skill):**
    - When a new Claude or Gemini model is announced or configured in `.delphi/config.toml`, **Orchestrator** dispatches **Investigator** (`primary-source-verification` + `benchmark-profiling`) to verify its API parameter schema (e.g., max output tokens, thinking budget syntax, context caching rules) and updates `context/model-capabilities.md`.
