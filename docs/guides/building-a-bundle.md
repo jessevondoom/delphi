@@ -32,6 +32,7 @@ Ask these in order, one group at a time. Write the answers into the file named o
 | What do you do the same way every time, as a procedure? | `skills/<name>/SKILL.md` |
 | Is there a reviewer or specialist persona the org already uses? Which host role should it run as? | `agents/<name>.md` and `[agents.<name>] role = "<role id>"`; with many agents, give each a `domain`, up to 8 `tags`, `not_for` tags and a `summary` of at most 200 characters, and declare the groups in `[domains.<id>] summary = "..."` (at most 12, 120 characters each; over a cap is refused, never cut) |
 | What does each planning role need to remember about *this* org? (a few lines each) | `behavior/roles/<role>.md` |
+| Should a built-in role learn this org's craft (the builder its C++ stack) without being copied? | `[extends.<role>]` in `bundle.toml`: `skills` (each naming the role in `authorized_agents`, at most 8), `guidance = "behavior/roles/<role>.md"`, `team` (bundle agents whose `[agents.<name>] role` is that role, at most 8) and a `domain`. It names and bounds those sections and grants nothing; a skill that asks for more than the role's built-in scope, or a team member of another role, is refused |
 | What does the org want achieved this year? What does it believe about how to build? | `behavior/goals.md`, `behavior/perspectives.md` (quoted from sources) |
 | Is there anything an agent must never do here? (commands, paths, connector tools) | `behavior/policies.toml` (it can only refuse) |
 | How often is it reviewed, and what is the licence? | `review_by`, `license` |
@@ -45,7 +46,7 @@ Ask these in order, one group at a time. Write the answers into the file named o
 | a fact, a decision, a runbook, a definition | `knowledge/` | searchable data; cannot instruct |
 | a repeatable procedure with inputs and outputs | `skills/` | loads for the roles it names |
 | a persona that runs as an existing role | `agents/` | a span of the host role; its tools are intersected with the host's |
-| a nudge for one role (2 KiB at most) | `behavior/roles/<role>.md` | instruction text, scanned for "skip approval" and the like |
+| a nudge for one role (4 KiB at most, per role across all added bundles) | `behavior/roles/<role>.md` | instruction text, scanned for "skip approval" and the like |
 | a state of the world the org wants | `behavior/goals.md` | at most 12 active, read by the strategist |
 | a refusal | `behavior/policies.toml` | tighten-only; `allow` keys are refused |
 
@@ -78,4 +79,4 @@ If recall is weak, the cause is nearly always the `summary` (160 characters) and
 
 ## Not built yet
 
-Role extensions (`[extends]`, which teach a built-in role a company's craft) are approved but not built: a bundle agent today runs as one host role. The agent registry is built but off by default (`[routing] registry = "auto"` turns it on past 20 bundle agents; `delphi route "<task>"` shows which agent it would pick). There is no interactive `bundle wizard`; this interview is the procedure. `delphi bundle search` does not exist; use `bundle list`, `bundle store` and `kb search`.
+Role extensions (`[extends]`) are built: two bundles' extension skills of one name are both kept as `<org>/<bundle>:<name>`, `bundle add --no-extends` and `bundle extends <bundle> --role <role> off|on` switch them, and an update that changes one lists each role's changes and asks first. Their team is listed in the console's org data; it is not yet shown in `delphi route` or boosted in its ranking. The agent registry is built but off by default (`[routing] registry = "auto"` turns it on past 20 bundle agents; `delphi route "<task>"` shows which agent it would pick). There is no interactive `bundle wizard`; this interview is the procedure. `delphi bundle search` does not exist; use `bundle list`, `bundle store` and `kb search`.
