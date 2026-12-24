@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\")"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\"); erratum 151-A6-E1 (§15), OD-13 (a): operator (2026-12-24, PR #1444, at 903cf0c4d, \"approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -655,7 +655,7 @@ Only these. A new one needs the operator's words and a row here.
 
 1. The logo and the wordmark are the prototype's lockup, drawn from the same shapes: three overlapping circles and a spaced "DELPHI", with the light and the dark variant. It is one inline image named "DELPHI", with nothing fetched. The wordmark uses the machine's monospaced font until the fonts row is built.
 2. The six branding dots and the lower-case wordmark go. `app/test/chrome.test.tsx`'s assertions on `.mark span` and `.wordmark` are replaced by assertions on the lockup.
-3. The bar's height, drag region, sidebar button, switcher button and connection button do not change.
+3. (Replaced by erratum 151-A6-E1, §15.1.) The whole bar matches the prototype, apart from §14.3's exceptions and what rule 2 lets win.
 
 ### 14.6 The switcher: projects, not processes
 
@@ -807,9 +807,9 @@ One cross-family read (`gemini-4-carbon-medium`, `red-team` seat, t_0002) of com
 | P1: a remembered workspace that gained a project; a refusal after a good start | §14.6 items 2 and 7, AC-A6-5 |
 | P1: a project with running tasks looks idle | Not taken: the prototype has no such mark, nothing there waits for the operator, and picking the project shows the tasks |
 
-## 15. Erratum 151-A6-E1 (draft, 2026-12-23): the whole title bar, and what S12 found
+## 15. Erratum 151-A6-E1 (approved 2026-12-24): the whole title bar, and what S12 found
 
-**Status: draft.** A proposal for the operator; it binds nothing until approved. §15.2 can be cut without changing the rest.
+**Status: approved** by the operator on 2026-12-24, at `903cf0c4d`: "approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts". OD-13 is answered (a): both the colours and the fonts are part of 0.7.6.
 
 ### 15.1 The whole bar matches the prototype
 
@@ -826,7 +826,7 @@ One cross-family read (`gemini-4-carbon-medium`, `red-team` seat, t_0002) of com
 
 ### 15.2 Colours and fonts across the app (a separate choice, OD-13)
 
-**OD-13: are the prototype's colours and fonts part of 0.7.6?** They are ledger rows AL-1 (with the accent blue, AL-5) and AL-2, on every screen.
+**OD-13 (answered 2026-12-24: (a), both): are the prototype's colours and fonts part of 0.7.6?** They are ledger rows AL-1 (with the accent blue, AL-5) and AL-2, on every screen.
 
 - (a) Both (recommended). Every later screen is compared with the prototype, and is easier to judge when the shades and letters are already right.
 - (b) Colours only.
