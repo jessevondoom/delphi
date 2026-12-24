@@ -1,0 +1,4 @@
+---
+section: Changed
+---
+- **Role routing reads each role's purpose better** (spec 041 §9, slice S4): the ranking now weighs a role's `role:` and `dispatch_when` lines, gives skill names less weight, matches role nouns to their verbs (strategist and strategy, validator and validate), drops more filler words, scales down long entries, applies a multi-word `not_for` only as a phrase, and honours `not_for` on canonical roles. Nine roles gained or changed their `role:` and `dispatch_when` lines; no instruction, scope or permission changed. On 80 tasks you labelled and that were not used for tuning, recall@1/@3/@5 is 0.388 / 0.713 / 0.863. That misses the §9 bar (0.90 at @3, 0.95 at @5), so routing is **not** turned on by default and the orchestrator keeps the flat role list. A fictional 80-agent bundle for scale tests ships under `dev/bundles/scale-research-org/` (0.90 / 0.94 / 0.96 on delegated labels, which overstate recall).

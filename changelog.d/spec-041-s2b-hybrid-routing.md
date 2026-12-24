@@ -1,0 +1,4 @@
+---
+section: Changed
+---
+- **Routing from a host uses the local embedding model too** (spec 041 §4.2, slice S2b): the MCP `route` tool and the `consult_orchestrator` briefing now rank roles and agents by words plus meaning, as `delphi route` already did, whenever a local embedding model is present (`DELPHI_EMBED_MODEL`, `$DELPHI_HOME/models/embed.dlphmdl`, or the one built into release builds). The meaning part weighs 0.25 (was 0.5), so words stay the main signal; with no model, or if the model fails, ranking falls back to words alone (silently inside the MCP server). No generative model runs. On the tuning set the change kept recall@3 and @5 and raised @1 a little, but a role is named with confidence less often (adopt coverage 0.160 to 0.067), because the thresholds were set on words alone. Not verified: the held-out set, the model's start-up cost inside the MCP server, and a live `route` call from a host.
