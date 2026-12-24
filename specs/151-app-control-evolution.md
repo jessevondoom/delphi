@@ -958,7 +958,7 @@ The prototype draws the three round buttons 16 px from the left edge and centred
 
 **Amends:** §2.5 item 1, §14.3, §14.6 items 1 and 2, §14.9, §14.10 and §15.2 of this spec.
 
-**The operator, 2026-12-24, verbatim, on pictures of the app beside the prototype:** "most screens look as good as if not better than the prototype. the two i'd ask @daedalus to look at again are the switcher and the first settings page. specifically, the switcher is too wide, like it's still expecting the complex workspace layout, and the first settings page doesn't seem to have been changed even though the second one picked up the new styles." This picks the first page of Settings, as rule 4 of §14.2 asks.
+**The operator, 2026-12-24, verbatim but for the role's name in brackets, on pictures of the app beside the prototype:** "most screens look as good as if not better than the prototype. the two i'd ask [the architect] to look at again are the switcher and the first settings page. specifically, the switcher is too wide, like it's still expecting the complex workspace layout, and the first settings page doesn't seem to have been changed even though the second one picked up the new styles." This picks the first page of Settings, as rule 4 of §14.2 asks.
 
 ### 17.1 The switcher's size (S13)
 
