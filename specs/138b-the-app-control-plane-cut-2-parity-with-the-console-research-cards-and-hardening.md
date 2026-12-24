@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs" ; amendment 138b-A10 (§21): operator 2026-12-23, at 6c0ad0490, PR #1437, "Approve all three, merge 1429, 1437, 1436 and 1435"; erratum 138b-A10-E1 (§22): operator 2026-12-24, at 5ff685781, PR #1443, "approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts"
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs" ; amendment 138b-A10 (§21): operator 2026-12-23, at 6c0ad0490, PR #1437, "Approve all three, merge 1429, 1437, 1436 and 1435"; erratum 138b-A10-E1 (§22): operator 2026-12-24, at 5ff685781, PR #1443, "approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts"; erratum 138b-A10-E2 (§23): operator 2026-12-24, at 7d90b088b, PR #1453, "approve both, merge 1453 and 1454 once checks pass"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -2447,9 +2447,9 @@ A10-S1b merges before A10-S3 and is part of 0.7.6; it may be built beside A10-S2
 
 **Review.** One outside red-team read of an earlier text of this erratum (`t_0013`, `7a71456dd`), on 2026-12-23: verdict "changes". The reader saw no code and no other part of the spec. Each finding was then checked in the code, and the text was revised. A second read (`t_0014`, `f2c8d8c62`) found nothing at P0 and two points at P1 here: a topic of a project in a mission with none, and Stop all where no project exists. Both are answered above; those last changes were not read again.
 
-## 23. Erratum 138b-A10-E2 (draft, 2026-12-24): what building A10-S2 found
+## 23. Erratum 138b-A10-E2 (approved 2026-12-24): what building A10-S2 found
 
-**Status: draft.** A proposal for the operator; it binds nothing until approved. It corrects §21 and §22. It adds no slice, grant or method.
+**Status: approved** by the operator on 2026-12-24, at `7d90b088b`: "approve both, merge 1453 and 1454 once checks pass". It corrects §21 and §22. It adds no slice, grant or method.
 
 **Amends:** §21.2 items 2 to 4, §21.3, §21.5, §22.1 item 5, AC-A10-8 and AC-A10-11; and `specs/017` §4, for timers in the app's missions only. That change is made here. A line in `specs/017` that points here follows in its own small pull request.
 
