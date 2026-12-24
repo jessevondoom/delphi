@@ -55,15 +55,17 @@ const TURN_RESULTS: usize = 10;
 /// shows a role only its own), and staged notes.
 pub const TURN_ZONES: [&str; 10] = [START_ZONES[0], START_ZONES[1], START_ZONES[2], START_ZONES[3], START_ZONES[4], START_ZONES[5], START_ZONES[6], START_ZONES[7], "memory", "staged"];
 
+#[cfg_attr(test, allow(dead_code))]
 static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 
 /// One of the [`TURN_PERMITS`]; released when dropped, so a search the caller stopped waiting for still holds it until it ends.
 pub struct Permit(&'static AtomicUsize);
 
 impl Permit {
-    /// A permit, or `None` at once when every one is taken.
-    pub fn try_take() -> Option<Permit> {
-        Permit::take_from(&IN_FLIGHT, TURN_PERMITS)
+    /// A permit for a turn on the index `db`, or `None` at once when every one is taken. The process has one limit of
+    /// [`TURN_PERMITS`], whatever the index ([`permits_for`]).
+    pub fn try_take(db: &Path) -> Option<Permit> {
+        Permit::take_from(permits_for(db), TURN_PERMITS)
     }
 
     fn take_from(counter: &'static AtomicUsize, most: usize) -> Option<Permit> {
@@ -74,6 +76,22 @@ impl Permit {
             None
         }
     }
+}
+
+/// The counter a turn on `db` takes its permit from: the process's one, [`IN_FLIGHT`].
+#[cfg(not(test))]
+fn permits_for(_db: &Path) -> &'static AtomicUsize {
+    &IN_FLIGHT
+}
+
+/// Under test, each index has a counter of its own, so the tests of one binary, each with its own workspace, never take each
+/// other's permits: a turn that finds them all taken gets a notice and no passages, and tests running in parallel would otherwise
+/// test the cap by accident. The cap itself is tested on a counter of its own (`ac_a12_3_a_late_or_crowded_turn_gets_a_notice_and_no_passages`).
+#[cfg(test)]
+fn permits_for(db: &Path) -> &'static AtomicUsize {
+    static BY_INDEX: OnceLock<Mutex<HashMap<PathBuf, &'static AtomicUsize>>> = OnceLock::new();
+    let mut by = BY_INDEX.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    by.entry(db.to_path_buf()).or_insert_with(|| Box::leak(Box::new(AtomicUsize::new(0))))
 }
 
 impl Drop for Permit {
@@ -212,7 +230,7 @@ pub fn turn(home: &Path, db: &Path, mission: &str, prompt: &str, role: &str, bud
     if budget.chars <= HEADING.chars().count() + MORE_ROOM || !db.is_file() {
         return None;
     }
-    let Some(_permit) = Permit::try_take() else { return Some(notice(BUSY)) };
+    let Some(_permit) = Permit::try_take(db) else { return Some(notice(BUSY)) };
     let left = || TURN_DEADLINE.saturating_sub(started.elapsed());
     let hybrid = || left().saturating_sub(FALLBACK_ROOM);
     let ws = db.parent().and_then(Path::parent);
@@ -439,6 +457,10 @@ mod tests {
         let (t, _ws, db) = fixture();
         assert!(TURN_DEADLINE == Duration::from_millis(800) && FALLBACK_ROOM < TURN_DEADLINE, "the 800 ms deadline is all a turn waits, its keyword fallback inside it");
         let late = Instant::now().checked_sub(TURN_DEADLINE.saturating_sub(FALLBACK_ROOM / 2)).unwrap();
+        // Another test's index with every permit taken does not crowd this one out (each test index has its own counter).
+        let elsewhere = Path::new("/elsewhere/local/state.db");
+        let _theirs: Vec<Permit> = (0..TURN_PERMITS).map(|_| Permit::try_take(elsewhere).expect("free")).collect();
+        assert!(Permit::try_take(elsewhere).is_none());
         let got = turn(t.path(), &db, "m-late", "Summarise the osprey nest survey for the estuary", "builder", budget(TURN_CHARS), late).expect("a notice");
         assert!(got.text.starts_with("Retrieval was skipped for this turn (the search ran past its deadline)") && !got.text.contains("osprey"), "{}", got.text);
         assert_eq!((got.stats["notice"].as_str(), got.tier), (Some(LATE), None), "a notice lowers nothing");

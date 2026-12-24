@@ -2515,7 +2515,6 @@ pub(crate) mod tests {
     /// terminal yes is refused while that group is alive and back once it has exited.
     #[tokio::test]
     async fn a_host_cli_is_recorded_before_it_spawns_and_refuses_the_terminal_yes_only_while_it_lives() {
-        let _one = RECORDED.lock().await;
         let home = tempfile::tempdir().unwrap();
         let taint = crate::taint::Taint::open(home.path());
         let _registered = crate::taint::register(&taint);
@@ -2539,13 +2538,9 @@ pub(crate) mod tests {
         assert!(ledger.contains("\"launch\"") && ledger.contains("\"group\""), "{ledger}");
     }
 
-    /// Launches are recorded in every registered home of the process, so the tests that read a home's record run one at a time.
-    static RECORDED: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
     // The executable drifted after the spawn: the whole group is stopped, and it is recorded (never abandoned) until it is gone.
     #[tokio::test]
     async fn drift_after_spawn_stops_the_whole_group_and_never_abandons_the_launch() {
-        let _one = RECORDED.lock().await;
         let home = tempfile::tempdir().unwrap();
         let taint = crate::taint::Taint::open(home.path());
         let _registered = crate::taint::register(&taint);
