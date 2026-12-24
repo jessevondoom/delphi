@@ -230,6 +230,29 @@ for (const state of ['default', 'zero', 'offline', 'readonly', 'many', 'long']) 
   }
 }
 
+// Chat as it is used, not only as it is labelled: it opens at its newest message, follows a new one, leaves someone who scrolled up
+// where they are, and a reply's open menu holds all of its text.
+const END = `(() => { const b = document.querySelector('.chat-stream'); return b ? { over: b.scrollHeight - b.clientHeight, left: Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) } : null; })()`;
+const GROW = `(() => { const d = document.createElement('div'); d.style.height = '300px'; d.style.flexShrink = '0'; document.querySelector('.chat-stream').firstElementChild.appendChild(d); })()`;
+await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 560, deviceScaleFactor: 1, mobile: false }, s);
+await go(`${origin}/?daemons=one#activity`);
+const opened = await evaluate(END);
+fail('Chat opens at its newest message', !!opened && opened.over > 100 && opened.left <= 1, JSON.stringify(opened));
+await shot('chat-opened');
+await evaluate(GROW); await sleep(200);
+const grown = await evaluate(END);
+fail('Chat follows a new message', !!grown && grown.over > opened.over && grown.left <= 1, JSON.stringify(grown));
+await evaluate(`document.querySelector('.chat-stream').scrollTop = 0`); await sleep(200);
+await evaluate(GROW); await sleep(200);
+fail('Chat leaves a reader who scrolled up where they are', (await evaluate(`document.querySelector('.chat-stream').scrollTop`)) === 0);
+await evaluate(`document.querySelector('.msg-more-btn')?.click()`); await sleep(100);
+await evaluate(`[...document.querySelectorAll('.msg-menu button')].find((b) => b.textContent === 'Details')?.click()`); await sleep(100);
+// The sample's ids are short, so a hash of the daemon's length stands in for one.
+const menu = await evaluate(`(() => { const m = document.querySelector('.msg-menu'), h = m?.querySelector('.hash'); if (!h) return null; const x = document.createElement('div'); x.innerHTML = 'bound by hash <span class="mono"></span>'; x.lastChild.textContent = 'f9945d40c345e38e'.repeat(4); h.appendChild(x); const r = x.lastChild.getBoundingClientRect(), b = m.getBoundingClientRect(); return { text: Math.round(r.right), box: Math.round(b.right) }; })()`);
+fail("a reply's menu holds all of its text", !!menu && menu.text <= menu.box, JSON.stringify(menu));
+await shot('chat-menu');
+await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }, s);
+
 // Spec 151 §9.2 item 2 / AC-11: with the sidebar collapsed the waiting count is in the title row (the toggle's badge); opened again after.
 await go(`${origin}/?daemons=one#work`);
 await evaluate(`document.querySelector('header.titlebar .icon-btn').click()`);

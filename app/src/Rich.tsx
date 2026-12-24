@@ -4,6 +4,7 @@ import { drawDiagram, isMermaid, type Drawn } from './diagram.ts';
 import { anchorOf, pieces } from './ency.ts';
 import { BlockedNotice, RejectedMark } from './BlockedMark.tsx';
 import { addressShown, escapeHidden, hostShown } from './inert.ts';
+import { useStill } from './still.ts';
 import { isWeb, parse, plain, resolvePath, type Block, type Inline } from './md.ts';
 
 /** Where a piece of Markdown came from, so its links and pictures can be followed. Without it they are shown, not followed. */
@@ -152,21 +153,21 @@ function Picture({ src, alt, ctx }: { src: string; alt: string; ctx: RichContext
 function Diagram({ text }: { text: string }) {
   const host = useRef<HTMLElement>(null);
   const [drawn, setDrawn] = useState<Drawn | null>(null);
+  const still = useStill();
   useEffect(() => {
     const el = host.current;
     setDrawn(null);
     if (!el || typeof window === 'undefined') return;
     let gone = false;
     const dark = getComputedStyle(document.documentElement).colorScheme === 'dark';
-    // Under the system's reduce-motion setting nothing in the drawing moves.
-    const still = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    // Under reduce motion nothing in the drawing moves; it is a picture, so a change of the setting draws it again.
     import('./mermaid-load.ts')
       .then(({ loadMermaid }) => loadMermaid())
       .then((m) => drawDiagram(m, text, { dark, still, host: el }))
       .catch((e: unknown): Drawn => ({ ok: false, why: e instanceof Error ? e.message : 'the renderer did not start' }))
       .then((d) => { if (!gone) setDrawn(d); });
     return () => { gone = true; };
-  }, [text]);
+  }, [text, still]);
   const code = <pre className="code"><span className="md-lang">mermaid</span>{text}</pre>;
   if (!drawn?.ok) {
     return (

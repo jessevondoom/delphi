@@ -487,8 +487,11 @@ Which role or agent fits a task (a dry run).
   delphi route --adopt-eval <labeled.json> [--threshold <0-1>] [--json] [--workspace <name>] [--home <dir>]
   delphi route --eval <labeled.json> [--json] [--workspace <name>] [--home <dir>]
   delphi route --corrections [--json] [--workspace <name>] [--home <dir>]
+  delphi route examples [add <target> | --remove <id>] [--workspace <name>] [--home <dir>]
 ```
 
+Each candidate is printed with its role card (purpose, when to dispatch, what it is not for, up to 3 skills; a bundle agent's names its bundle) and the lexical, vector and example parts of its score (the example part only outside an agent seat); `[routing] cards` decides whether the orchestrator's `search_agent_registry` gets cards (off by default).
+`examples` keeps task texts the operator types for a target so the ranking finds it for similar tasks (`[routing] examples`, off by default): `add <target>` warns that agents can see an example's effect on rankings, then asks for the text at a prompt (an argument is refused), `--remove <id>` deletes its text and vector, and the list shows each target's correction count. At most 20 per target, newest kept; stored in the workspace with the operator's file permissions, embedded only by the local model, never logged; refused inside an agent seat or without a terminal.
 --corrections counts, from the route records of every mission, how often the operator named a role other than the one the ranking chose (pairs, most frequent first); it prints no task and changes nothing.
 Ranks Delphi's canonical roles and the agents of the added bundles together for a task, by name, tags, domain and summary, plus the
 local embedding model when one is installed. Each candidate says which role it runs as, where that runs (`locus`: host, inside or either), what

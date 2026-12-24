@@ -2203,6 +2203,12 @@ impl Config {
                     None => errs.push("[routing] registry must be \"flat\" or \"auto\"".into()),
                 }
             }
+            // `specs/041` §14: role cards and example scoring, both off by default; `route_any::settings_in` reads them (a wrong type is off).
+            for key in ["cards", "examples"] {
+                if r.get(key).is_some_and(|v| v.as_bool().is_none()) {
+                    errs.push(format!("[routing] {key} must be true or false"));
+                }
+            }
             match (r.get("emergency_endpoint").and_then(|v| v.as_str()), r.get("emergency_model").and_then(|v| v.as_str())) {
                 (None, None) => {}
                 (Some(e), Some(m)) if !e.trim().is_empty() && !m.trim().is_empty() => cfg.routing.emergency = Some((e.trim().into(), m.trim().into())),
@@ -3128,6 +3134,10 @@ allowed_endpoints = ["corp-gateway", "bedrock-us"]
         assert_eq!(with_routing("").unwrap().routing.registry, RegistryMode::Flat);
         assert_eq!(with_routing("[routing]\nregistry = \"auto\"").unwrap().routing.registry, RegistryMode::Auto);
         assert!(with_routing("[routing]\nregistry = \"on\"").is_err());
+        // `specs/041` §14: cards and examples are booleans.
+        assert!(with_routing("[routing]\ncards = true\nexamples = false").is_ok());
+        assert!(with_routing("[routing]\ncards = \"yes\"").is_err());
+        assert!(with_routing("[routing]\nexamples = 1").is_err());
     }
 
     #[test]

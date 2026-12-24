@@ -12,6 +12,7 @@
     "check": "npm run check-deps && npm run typecheck && npm test && npm run build",
     "check-diagrams": "node --import tsx dev/diagram-check.mjs",
     "check-visual": "node dev/visual-check.mjs",
+    "check-chat": "node dev/chat-check.mjs",
     "app": "tauri build --bundles app",
     "app:dev": "tauri dev"
   },
