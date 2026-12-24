@@ -462,7 +462,7 @@
       "level": 3,
       "line": 1497,
       "number": null,
-      "title": "6H.20 Erratum 001-A9-E4 (draft, 2026-12-24): two rows E3 left stale"
+      "title": "6H.20 Erratum 001-A9-E4 (approved 2026-12-24): two rows E3 left stale"
     },
     {
       "level": 2,
@@ -474,7 +474,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "22742f5831813983ee35f6e21ed73f0bd055116b2ddb2ef965b0f5348189c553"
+    "sha256": "3488d683c5cd69e82a710a2258671bc36bbf1148fcd53af0c265e65c9e389c69"
   },
   "source_status_at_hash": {
     "line": {
@@ -487,7 +487,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "22742f5831813983ee35f6e21ed73f0bd055116b2ddb2ef965b0f5348189c553",
+    "sha256": "3488d683c5cd69e82a710a2258671bc36bbf1148fcd53af0c265e65c9e389c69",
     "word": "approved"
   },
   "spec": {
@@ -502,10 +502,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4385,
+      "end": 4567,
       "end_line": 44,
       "line": 39,
-      "start": 3894
+      "start": 4076
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }

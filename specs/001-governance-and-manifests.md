@@ -4,7 +4,7 @@ title: "001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas"
 author: architect
 timestamp: 2026-10-23T07:48:00Z
 status: approved   # by the operator, 2026-10-23, after Council 002
-approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158"; 001-A9 approved 2026-12-18, PR #1293, at b0bc5fb5cf1f, "1293 is approved"; 001-A10 approved 2026-12-18, PR #1303, at e0139f5ca91e, "approve 001-A10 (#1303), […]"; 001-A11 approved 2026-12-19, PR #1350, at 0fb22d998, "approve … 001-A11 at 0fb22d998 …" (an excerpt: one line approved several specs; the rest of it names the others); 001-A9-E2 approved 2026-12-21, PR #1398, at f1a4f8b88, with the Council waiver, "yes approve both with the council waiver, merge when green" (one line approved 062-A5 and this erratum)); 001-A9-E3 approved 2026-12-24, PR #1460, at 4072f0e58, with the Council waiver, "i approve erratum 001-A9-E3 at 4072f0e58 with the Council waiver. merge 1460 when ready"   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
+approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158"; 001-A9 approved 2026-12-18, PR #1293, at b0bc5fb5cf1f, "1293 is approved"; 001-A10 approved 2026-12-18, PR #1303, at e0139f5ca91e, "approve 001-A10 (#1303), […]"; 001-A11 approved 2026-12-19, PR #1350, at 0fb22d998, "approve … 001-A11 at 0fb22d998 …" (an excerpt: one line approved several specs; the rest of it names the others); 001-A9-E2 approved 2026-12-21, PR #1398, at f1a4f8b88, with the Council waiver, "yes approve both with the council waiver, merge when green" (one line approved 062-A5 and this erratum)); 001-A9-E3 approved 2026-12-24, PR #1460, at 4072f0e58, with the Council waiver, "i approve erratum 001-A9-E3 at 4072f0e58 with the Council waiver. merge 1460 when ready"; 001-A9-E4 approved 2026-12-24, PR #1467, at 0a3211a18, with the Council waiver, "i approve erratum 001-A9-E4 at 0a3211a18 with the Council waiver, and merge 1467 when it's ready"   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -31,7 +31,7 @@ tags: [spec]
 
 > **Erratum 001-A9-E2 (approved 2026-12-21):** OD-19's probe result, from H0.5 item 12.2; see §6H.18.
 >
-> **Erratum 001-A9-E4 (draft, 2026-12-24):** two rows E3 left stale (AC-H12 and H3's slice row); see §6H.20.
+> **Erratum 001-A9-E4 (approved 2026-12-24):** two rows E3 left stale (AC-H12 and H3's slice row); see §6H.20.
 >
 > **Erratum 001-A9-E3 (approved 2026-12-24):** Copilot's hooks file is installed by `delphi connect copilot`, `copilot` stays the one host name, and Copilot's file wires only the mid-turn notice, so no guard is needed; see §6H.19.
 
@@ -1494,9 +1494,9 @@ Items 1 and 2 are applied in place above (OD-19 in 6H.12, and 6H.9 item 5).
 
 **Not verified.** A Copilot-format hooks file inside a plugin installed through `copilot plugin install` was not tried (only `--plugin-dir`); this erratum does not use that location. Windows was not tried. The `hooks` key of Copilot's user `settings.json` was not tried and is not used.
 
-### 6H.20 Erratum 001-A9-E4 (draft, 2026-12-24): two rows E3 left stale
+### 6H.20 Erratum 001-A9-E4 (approved 2026-12-24): two rows E3 left stale
 
-**Status: draft.** Proposed 2026-12-24 by the orchestrator session, after H3 (PR #1458) was built to 001-A9-E3. The builder reported two rows that still describe the guard E3 removed. This text approves nothing; it is approved only by the operator's own words.
+**Status: approved** by the operator on 2026-12-24 at `0a3211a18`, PR #1467, with the Council waiver. Proposed the same day by the orchestrator session, after H3 (PR #1458) was built to 001-A9-E3, because two rows still described the guard E3 removed.
 
 1. **AC-H12 (6H.13)** named the `--host copilot-cli` file and the guard test `copilot_guard_writes_nothing`. It now keeps only its ecosystem-drift part and points at AC-H22 for Copilot's behaviour; corrected in place above.
 2. **H3's slice row (6H.14)** said "the Copilot hooks file and its guard" and listed only AC-H9 to AC-H12. It now names Copilot's file without a guard, its install by setup, and AC-H21 to AC-H24; corrected in place above.
@@ -1504,7 +1504,7 @@ Items 1 and 2 are applied in place above (OD-19 in 6H.12, and 6H.9 item 5).
 
 **Review (red-team, openai, ask t_0245, at `3596615ab`): verdict "changes".** Its two P0s read E3 as part of this change because the read diffed against a stale local `main`; E3 is on main (approved at `4072f0e58`, PR #1460) and this erratum does not touch it. Changed in answer to its P1: AC-H12's verification cell keeps only `docs.rs`, and points at AC-H22 without naming one of its tests.
 
-Changed in answer to the confirming read (t_0246, at `eba4d2fae`): AC-H12's acceptance cell now states only the drift check. What Copilot's file holds and what plugin hooks do in a Copilot process stay in §6H.19 and AC-H21 to AC-H24, which govern unchanged; this erratum restates none of it. Until it is approved, the rows above are a proposal and E3 governs. H3's row lists AC-H21 to AC-H24 as the criteria its tests cover; H2 and H5 keep listing AC-H23 and AC-H24, and no sign-off is added.
+Changed in answer to the confirming read (t_0246, at `eba4d2fae`): AC-H12's acceptance cell now states only the drift check. What Copilot's file holds and what plugin hooks do in a Copilot process stay in §6H.19 and AC-H21 to AC-H24, which govern unchanged; this erratum restates none of it. H3's row lists AC-H21 to AC-H24 as the criteria its tests cover; H2 and H5 keep listing AC-H23 and AC-H24, and no sign-off is added.
 
 Nothing else changes; no behaviour or criterion is added or removed.
 
