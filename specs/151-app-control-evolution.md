@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\")"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -591,9 +591,9 @@ Other text boxes in the app (notes, card answers, the Council question) keep the
 
 **Review.** Waived by the operator in the approval, verbatim: "yes approve 151-A5 and waive review" (2026-12-15). One slice of about 1 hour with no authority change.
 
-## 14. Amendment 151-A6 (draft, 2026-12-23): the app follows the prototype, and the title bar and switcher first
+## 14. Amendment 151-A6 (approved 2026-12-23): the app follows the prototype, and the title bar and switcher first
 
-**Status: draft, awaiting the operator.** The approval of 2026-12-23 (PR #1429, at `f75ab5b53`: "yes, approve 151-A6 and [the amendment of specs/137 in PR #1432] as written") covered an earlier text, in which the switcher had one line for each workspace. The operator then corrected it, verbatim: "the switcher should let you switch between projects — and if those projects are under multiple workspaces who cares? the user should see a list of projects, pick one, and that's the context. no chat shenanigans needed". What changed since: §14.6, exceptions 5, 8 and 9 of §14.3, one phrase of §14.2 rule 2, S13, AC-A6-4, AC-A6-5 and the release. `reviewed_by`: none; the reads are in §14.14.
+**Status: approved** by the operator on 2026-12-23, at `791febf80`: "Approve all three, merge 1429, 1437, 1436 and 1435". An earlier approval the same day (PR #1429, at `f75ab5b53`: "yes, approve 151-A6 and [the amendment of specs/137 in PR #1432] as written") covered an earlier text, in which the switcher had one line for each workspace. The operator then corrected it, verbatim: "the switcher should let you switch between projects — and if those projects are under multiple workspaces who cares? the user should see a list of projects, pick one, and that's the context. no chat shenanigans needed". What changed since: §14.6, exceptions 5, 8 and 9 of §14.3, one phrase of §14.2 rule 2, S13, AC-A6-4, AC-A6-5 and the release. `reviewed_by`: none; the reads are in §14.14.
 
 **Release: 0.7.6.** The operator, 2026-12-23, verbatim: "i think we should target 0.7.6 for the app fixes to get them into the app sooner, then 0.7.7 can potentially carry the /ui removal". And why it matters: "i wanted to make sure we got the switcher and project context right because it's been a confusing part of the app ever since it's existed". Getting it right comes before fast.
 
@@ -640,8 +640,8 @@ Only these. A new one needs the operator's words and a row here.
 | 5 | an amber dot alone for a project that needs you | the dot and the number waiting | a state is never told by a colour alone |
 | 6 | "Daemon connection", a daemon version and a pairing id in the connection's popover | "Connection": the status, Delphi's version and the project (§14.6) | the operator, 2026-12-23: daemons are invisible |
 | 7 | a role's sample tasks, costs and dates | the daemon's own values, or "not known" | sample data |
-| 8 | a project's name alone | the name, and the folder names that tell it apart when two lines share a name | proposed: two equal lines could not be told apart |
-| 9 | a dot alone on the closed switcher button | the number of approvals waiting in all projects, as the app has today (`specs/138a` §2.4) | proposed: an approval in another project ends as a denial when nobody notices it |
+| 8 | a project's name alone | the name, and the folder names that tell it apart when two lines share a name | accepted 2026-12-23: two equal lines could not be told apart |
+| 9 | a dot alone on the closed switcher button | the number of approvals waiting in all projects, as the app has today (`specs/138a` §2.4) | accepted 2026-12-23: an approval in another project ends as a denial when nobody notices it |
 
 ### 14.4 The conformance ledger
 
