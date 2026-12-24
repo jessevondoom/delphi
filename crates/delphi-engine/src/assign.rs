@@ -561,4 +561,101 @@ assignment = "discovered"
     fn resolve(c: &Config, st: &[Entry], r: &RouteRequest) -> Route {
         crate::route::resolve_route(c, st, NOW, r)
     }
+
+    /// As [`assign_for`], under the given rules.
+    fn assign_under(c: &Config, rules: &ClassRules, role: &str) -> Assign {
+        let mut list = crate::models::discover(c, None, NOW);
+        crate::models::classify(rules, &mut list);
+        Assign::build(rules, role, &list, 8)
+    }
+
+    /// The class of the fixture model a route lands on: one model per class, `m-small` quick, `m-mid` steady, `m-big` deep.
+    fn class_picked(r: &Route) -> Option<Class> {
+        let m = r.key()?.model_id.clone();
+        Some(if m.starts_with("m-small") { Class::Quick } else if m.starts_with("m-mid") { Class::Steady } else { Class::Deep })
+    }
+
+    /// `specs/158` §6 (S1): with one model per class, the real selection picks each shipped role's `preferred` class, every role read from
+    /// `agents/*/AGENT.md`.
+    #[test]
+    fn model_classes_selection_picks_each_shipped_roles_preferred_class() {
+        let c = cfg();
+        let rules = ClassRules::shipped();
+        let roles = crate::models::model_classes_tests::shipped_roles();
+        assert!(roles.len() > 1);
+        for (role, tier) in &roles {
+            let a = assign_for(&c, role);
+            let want = a.preferred;
+            assert_eq!(class_picked(&resolve(&c, &[], &req(role, a))), Some(want), "{role}");
+            let p = rules.roles.get(role.as_str()).or_else(|| rules.roles.get("default")).unwrap();
+            assert!(level(want) >= level(crate::models::model_classes_tests::mapped(tier)) || p.plan_making, "{role}");
+        }
+        let picked = |role: &str| class_picked(&resolve(&c, &[], &req(role, assign_for(&c, role))));
+        assert_eq!([picked("administrator"), picked("advocate"), picked("assistant"), picked("investigator"), picked("messenger")], [Some(Class::Steady), Some(Class::Steady), Some(Class::Quick), Some(Class::Steady), Some(Class::Steady)]);
+    }
+
+    /// `specs/158` §6 (S1): with the preferred class removed, selection follows `specs/056` (nearest class, the one above first) and never
+    /// crosses the floor.
+    #[test]
+    fn model_classes_without_the_preferred_class_selection_never_crosses_the_floor() {
+        let only = |models: &[&str]| {
+            let mut c = cfg();
+            c.routing.pool = Some(models.iter().map(|m| m.to_string()).collect());
+            c
+        };
+        let no_mid = only(&["m-small-a", "m-big-a"]);
+        let no_small = only(&["m-mid-a", "m-big-a"]);
+        let quick_only = only(&["m-small-a", "m-small-b"]);
+        let on = |c: &Config, role: &str| resolve(c, &[], &req(role, assign_for(c, role)));
+        assert_eq!(class_picked(&on(&no_mid, "administrator")), Some(Class::Deep), "steady gone: up to deep, never down past the steady floor");
+        assert_eq!(class_picked(&on(&no_mid, "investigator")), Some(Class::Deep), "steady gone: the class above ranks first");
+        assert_eq!(class_picked(&on(&no_small, "assistant")), Some(Class::Steady), "quick gone: the next class up");
+        for role in ["administrator", "advocate"] {
+            assert!(matches!(on(&quick_only, role), Route::NoModel { .. }), "{role}: only a class below its floor is left");
+        }
+        assert_eq!(class_picked(&on(&quick_only, "assistant")), Some(Class::Quick), "quick is the assistant's floor");
+        assert_eq!(class_picked(&on(&quick_only, "investigator")), Some(Class::Quick), "quick is the investigator's floor");
+    }
+
+    /// `specs/158` §3.1 item 3 (precedence 2) and §6: a workspace `model-classes.toml` replaces the shipped file as a whole, so none of
+    /// spec 158's rows applies there.
+    #[test]
+    fn model_classes_a_workspace_file_sees_none_of_the_built_in_changes() {
+        let c = cfg();
+        let shipped = crate::models::SHIPPED_RULES;
+        let before = shipped.split("# specs/158 §3.1 item 2").next().unwrap().replace("[roles.investigator]\nfloor = \"quick\"\npreferred = \"steady\"", "[roles.investigator]\nfloor = \"quick\"\npreferred = \"quick\"");
+        assert_ne!(before, shipped);
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join(crate::models::RULES_OVERRIDE), &before).unwrap();
+        let ws = ClassRules::load(d.path()).unwrap();
+        assert!(!ws.roles.contains_key("assistant") && !ws.roles.contains_key("administrator"));
+        let on = |rules: &ClassRules, role: &str| class_picked(&resolve(&c, &[], &req(role, assign_under(&c, rules, role))));
+        assert_eq!((on(&ws, "assistant"), on(&ws, "investigator")), (Some(Class::Steady), Some(Class::Quick)), "the workspace file's own rows decide");
+        assert_eq!((on(&ClassRules::shipped(), "assistant"), on(&ClassRules::shipped(), "investigator")), (Some(Class::Quick), Some(Class::Steady)));
+    }
+
+    /// `specs/158` §3.1 item 3 (precedence 4) and §6: a plan-following role ratchets only to its floor; the explicit steady rows do not
+    /// ratchet.
+    #[test]
+    fn model_classes_a_plan_following_role_ratchets_only_to_its_floor() {
+        let c = cfg();
+        let rules = ClassRules::shipped();
+        let stepped = |role: &str, step: i32| {
+            let mut a = assign_for(&c, role);
+            a.step = step;
+            class_picked(&resolve(&c, &[], &req(role, a)))
+        };
+        for (role, follows) in [("assistant", true), ("investigator", true), ("messenger", true), ("administrator", false), ("advocate", false)] {
+            assert_eq!(crate::ratchet::bounds(&rules, role).1, follows, "{role}");
+        }
+        assert_eq!((stepped("investigator", -1), stepped("investigator", -2)), (Some(Class::Quick), Some(Class::Quick)), "down to quick, its floor, and no further");
+        assert_eq!(stepped("assistant", -1), Some(Class::Quick), "already at its floor");
+        assert_eq!(stepped("administrator", -1), Some(Class::Steady), "a steady floor holds");
+        let (b, _) = crate::ratchet::bounds(&rules, "assistant");
+        let mut e = crate::ratchet::Entry::default();
+        for _ in 0..b.k * 2 {
+            e.apply(b.preferred, true, b);
+        }
+        assert_eq!(e.wanted(b), 0, "the ratchet has no class below the assistant's floor to try");
+    }
 }
