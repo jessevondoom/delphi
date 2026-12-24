@@ -13,7 +13,9 @@ tags: [model-routing, claude, gemini, openai, codex, gpt-oss, copilot, evidence,
 
 # Model Selection Evidence (`context/model-selection-evidence.md`)
 
-Companion to [`model-capabilities.md`](model-capabilities.md) (what Delphi has measured) and to [`specs/056`](../specs/056-discovered-model-assignment.md) (how a model is chosen). This note is the **outside world's** view, gathered 2026-10-28. It goes stale within weeks: **re-research after 2026-12-01, or when a seat lists a model this note does not know.**
+Companion to [`model-capabilities.md`](model-capabilities.md) (what Delphi has measured) and to [`specs/056`](../specs/056-discovered-model-assignment.md) (how a model is chosen). This note is the **outside world's** view, gathered 2026-10-28. It goes stale within weeks: **next review 2027-03-01, or sooner when a seat lists a model this note does not know.**
+
+> **Re-checked 2026-12-24 (`specs/158` §3.2 item 4).** Only §6 was re-checked, against the shipped `model_classes.toml` and the code that applies it: rules match tier, local, thinking and minimum context, and never a cost (a rule naming one fails to parse), so §6 is corrected. The outside sources of §1, §3 and §4 were not re-researched; they are still as gathered on 2026-10-28.
 
 > **Names are examples, never assignments.** Sources disagree on which models are current (one says Opus 4.8 and Sonnet 4.6; another, Opus 5; GitHub's own list, on the same day, has Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5, GPT-6.1, and Gemini 4 Argon). The model list a seat reports about itself is the authority. This note supplies *classes of behavior* and the reasons for them.
 
@@ -115,4 +117,4 @@ A Delphi benchmark (spec 048) or retrospective (spec 037) that contradicts a lin
 
 ## 6. Where the classes are applied
 
-The class table in §2 is implemented as a ratified data file, `crates/delphi-engine/src/model_classes.toml` (a workspace may replace it with `model-classes.toml`). It matches attributes only (tier, local, thinking, cost class, context), never a name, so this note stays the only place names appear. `delphi capabilities --models` shows each discovered model with its class; `delphi doctor` warns on one no rule places.
+The class table in §2 is implemented as a ratified data file, `crates/delphi-engine/src/model_classes.toml` (a workspace may replace it with `model-classes.toml`). It matches attributes only (tier, local, thinking, minimum context), never a name or a cost, so this note stays the only place names appear. `delphi capabilities --models` shows each discovered model with its class; `delphi doctor` warns on one no rule places.

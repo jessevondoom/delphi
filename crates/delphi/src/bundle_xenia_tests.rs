@@ -117,7 +117,7 @@ struct Site {
 }
 
 fn opts() -> AddOpts {
-    AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false }
+    AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false, no_extends: false, extends_confirm: crate::bundle_trust::tty_confirm }
 }
 
 /// Maps the record's https address onto a local repository and runs the real fetcher against it.

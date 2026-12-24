@@ -176,7 +176,7 @@ pub fn update_entry(home: &Path, ws: &Path, entry: &Entry, background: bool, hos
         Ok(s) => s,
         Err(e) => return fail(e),
     };
-    let o = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: background };
+    let o = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: background, no_extends: false, extends_confirm: crate::bundle_trust::tty_confirm };
     update_with(home, ws, &store, &cfg_now(), entry, &o, &crate::bundle_fetch::real_fetcher(home), host)
 }
 
@@ -289,7 +289,7 @@ pub fn sync_bundles_in(home: &Path, ws: &Path, set: &BundleSet, auto: bool, back
             report.skipped.push((eid, format!("revision {} is {} and the installed one is {}: waiting for an endorsement before updating on its own", b.rev, b.level.as_str(), e.provenance)));
             continue;
         }
-        let o = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: background };
+        let o = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: background, no_extends: false, extends_confirm: crate::bundle_trust::tty_confirm };
         let eid_mode = e.id();
         if fetch_and_apply(home, ws, set, b, &o, Mode::Update(&eid_mode), fetcher, host) == 0 {
             report.updated.push(eid);
@@ -490,7 +490,7 @@ pub fn cli_add(home: &Path, ws: &Path, id: &str, args: &[String]) -> i32 {
         Ok(s) => s,
         Err(e) => return fail(e),
     };
-    let o = AddOpts { skill_roles: Default::default(), order: crate::bundle_cmd::flag(args, "--order").and_then(|o| o.parse().ok()), dry_run: flag_set("--dry-run"), yes: flag_set("--yes"), replace_publisher: flag_set("--replace-publisher"), no_vectors: flag_set("--no-vectors"), embed_in_background: true };
+    let o = AddOpts { skill_roles: Default::default(), order: crate::bundle_cmd::flag(args, "--order").and_then(|o| o.parse().ok()), dry_run: flag_set("--dry-run"), yes: flag_set("--yes"), replace_publisher: flag_set("--replace-publisher"), no_vectors: flag_set("--no-vectors"), embed_in_background: true, no_extends: flag_set("--no-extends"), extends_confirm: crate::bundle_trust::tty_confirm };
     add(home, ws, &store, &cfg_now(), id, &o, &crate::bundle_fetch::real_fetcher(home), &crate::bundle_cmd::Real)
 }
 

@@ -266,8 +266,8 @@ export function App() {
   // Spec 138b P4b: another workspace starts with no dropped file and no cite of the last one.
   useEffect(() => { setDrops([]); cite.uncite(null); }, [list?.current]); // eslint-disable-line react-hooks/exhaustive-deps
   // Spec 138b P7: a read of the state ends the live text of a task that ended (the finished reply replaces it) and clears it all when the
-  // state names another mission.
-  useEffect(() => { if (liveText.current.sync(state)) gate.current.request(); }, [state]);
+  // state names another mission. The app cache's first draw is not a read: its mission may not be the one the window will show (§22.1 item 1).
+  useEffect(() => { if ((state?.mission_id || null) === drawn.current && liveText.current.sync(state)) gate.current.request(); }, [state]);
 
   // The list is read when the connection changes, and, with summaries, every five seconds while the start screen or the
   // switcher is showing (spec 130 §3.3). A state word that changes is not animated.

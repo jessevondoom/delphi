@@ -96,6 +96,21 @@
       },
       "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" }
     },
+    "extends": {
+      "type": "object",
+      "description": "What the bundle adds to a canonical role without copying it (specs/041 section 5): skills, the role's guidance file and a team of bundle agents. It grants nothing: scope, tools and approvals stay the role's.",
+      "propertyNames": { "$ref": "#/$defs/role" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "skills": { "type": "array", "maxItems": 8, "uniqueItems": true, "items": { "type": "string" }, "description": "skills/<name>/ of this bundle, each naming the role in authorized_agents; at most 8 per bundle per role, 24 per role across bundles." },
+          "guidance": { "type": "string", "pattern": "^behavior/roles/[a-z-]+\\.md$", "description": "The role's own guidance file, behavior/roles/<role>.md; 4 KiB per role across bundles." },
+          "team": { "type": "array", "maxItems": 8, "uniqueItems": true, "items": { "type": "string" }, "description": "Bundle agents whose [agents.<name>] role is this role; at most 8 per bundle per role." },
+          "domain": { "type": "string", "description": "The team's default domain: one of [domains], or general." }
+        },
+        "additionalProperties": false
+      }
+    },
     "touches": {
       "type": "object",
       "properties": {

@@ -2463,6 +2463,11 @@ mod tests {
                 let at = want.iter().position(|w| w == "@worktree/docs/**").unwrap() + 1;
                 want.insert(at, "@worktree/changelog.d/**".into());
             }
+            // `specs/158` §3.2 item 1: the administrator's two paths are removed (it changes nothing itself), a listed narrowing.
+            if role == "administrator" {
+                assert_eq!(want, ["missions/**/roadmap.md", "missions/**/councils/**"], "the snapshot from main");
+                want.clear();
+            }
             assert_eq!(list("write"), want, "{role}: write");
             assert_eq!(list("execute"), was("execute"), "{role}: execute");
             seen.push(role);

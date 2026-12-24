@@ -78,6 +78,8 @@ pub fn run(home: &Path, ws: &Workspace, opts: &Options) -> Report {
     // 3. Taint audit: protected files match ratified.lock (drift = pending proposal), ratified
     //    copies are intact, overrides are narrow-only, and the active theme is ratified.
     check_ratified(ws, home, &tree, &mut r);
+    // `specs/158` §3.3: role manifests whose ID a release retired, read-only.
+    crate::doctor_retired::check(ws, home, &mut r);
     // `specs/138b` §20.5: a commit journal of the app's one writer that only a person can settle, or a keep still finishing.
     if let Some((location, message)) = delphi_engine::ratify_commit::doctor_problem(&ws.dir) {
         r.fail("3 taint-audit", location, message);
@@ -2550,6 +2552,7 @@ mod tests {
             trust_hash: String::new(),
             trust_kid: String::new(),
             trust_log: Vec::new(),
+            extends_off: Vec::new(),
         };
         delphi_core::bundles::write(&ws.dir, &delphi_core::bundles::Lock { bundle: vec![entry.clone()], ..Default::default() }).unwrap();
         let r = run(&home, &ws, &Options::default());

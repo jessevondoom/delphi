@@ -787,7 +787,7 @@ mod tests {
     }
 
     /// §21.8: every event an app is sent names a mission, and it is the mission of the log the event was written to; that is what the
-    /// window leaves another mission's events out by. (A live text frame, `delta.frame`, is not an event and names none.)
+    /// window leaves another mission's events out by. (A live text frame, `delta.frame`, is not an event; the hub names its mission, §22.1 item 1.)
     #[tokio::test(flavor = "multi_thread")]
     async fn spec_138b_a10_every_event_an_app_is_sent_names_the_mission_of_its_log() {
         let f = setup(vec![Step::text("Done."), Step::text("Done.")], 5.0, |_| {});

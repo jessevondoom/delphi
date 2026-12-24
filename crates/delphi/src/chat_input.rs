@@ -213,11 +213,21 @@ mod tests {
         master.write_all(b"y\n").unwrap();
         let late = rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_eq!((late.text.as_str(), r.usable(1, late.armed)), ("y\n", Usable::Yes), "typed after the guard's discard");
-        // a replacement card: a line read before its second discard answers neither card
+        // A replacement card. Its first discard may run after this write and drop the line, which is right, so none is waited for.
         r.arm(2);
         master.write_all(b"y\n").unwrap();
-        let stale = rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!((r.usable(1, stale.armed), r.usable(2, stale.armed)), (Usable::TooSoon, Usable::TooSoon));
+        let end = Instant::now() + Duration::from_secs(10);
+        while r.state.lock().unwrap().armed != 2 {
+            assert!(Instant::now() < end, "the second discard never came");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // One thread reads, hands over and discards, so a line read before the second discard is here by now: it answers neither card.
+        for stale in rx.try_iter() {
+            assert_eq!((r.usable(1, stale.armed), r.usable(2, stale.armed)), (Usable::TooSoon, Usable::TooSoon));
+        }
+        master.write_all(b"n\n").unwrap();
+        let late = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!((late.text.as_str(), r.usable(1, late.armed), r.usable(2, late.armed)), ("n\n", Usable::TooSoon, Usable::Yes));
     }
 
     #[test]

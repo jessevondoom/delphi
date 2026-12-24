@@ -27,7 +27,7 @@ fn added() -> (tempfile::TempDir, PathBuf) {
     fs::create_dir_all(ws.join("local")).unwrap();
     let src = tempfile::tempdir().unwrap();
     copy(&golden(), src.path());
-    let o = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false };
+    let o = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false, no_extends: false, extends_confirm: crate::bundle_trust::tty_confirm };
     assert_eq!(bundle_add::add(home.path(), &ws, src.path(), &o, &Real), 0);
     (home, ws)
 }
@@ -106,7 +106,7 @@ fn import_on_the_command_line_writes_a_bundle_that_adds_and_exits_non_zero_when_
     let home = tempfile::tempdir().unwrap();
     let ws = home.path().join("workspaces/w");
     fs::create_dir_all(ws.join("local")).unwrap();
-    let opts = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false };
+    let opts = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false, no_extends: false, extends_confirm: crate::bundle_trust::tty_confirm };
     assert_eq!(bundle_add::add(home.path(), &ws, &o, &opts, &Real), 0);
     let lock = bundles::read(&ws).unwrap();
     assert_eq!(lock.bundle[0].id(), "zed/triage-kit");

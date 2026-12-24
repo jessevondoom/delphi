@@ -185,7 +185,7 @@ These four are the `ON_DEMAND_SKILLS` of `crates/delphi/src/lint.rs`: `delphi li
 | `work-breakdown-structures` | Decompose complex, ambiguous epics into Mutually Exclusive, Collectively Exhaustive (MECE) task hierarchies. Its frontmatter authorizes the orchestrator. | instructions |
 | `critical-path-sequencing` | Sequence task dependency DAGs, calculate float and critical path bottlenecks, and balance Little's Law WIP limits. Its frontmatter authorizes the strategist. | instructions |
 | `reading-labels` | How far to rely on a search result from its label (who wrote it, whether it was checked), by task; leads with the claim rule (`specs/109` §12). | instructions |
-| `load-aware-scheduling` | Runs cargo only under a build slot of the session (`delphi forge slot take`), works an API queue while no slot is free or the band is not `build`; the register is the only record, and a hand-kept `BUILD-SLOTS.md` is never written (`specs/135` §23, §25). Its frontmatter authorizes the orchestrator, builder and investigator; their manifests list it with A9-L3. | `delphi forge slot` |
+| `load-aware-scheduling` | Runs cargo only under a build slot of the session (`delphi forge slot take`), works an API queue while no slot is free or the band is not `build`; the register is the only record, and a hand-kept `BUILD-SLOTS.md` is never written (`specs/135` §23, §25). It is loaded on demand: no role's manifest lists it. | `delphi forge slot` |
 
 ---
 

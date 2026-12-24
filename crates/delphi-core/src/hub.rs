@@ -1,8 +1,9 @@
 //! Fan-out to attached clients: 60Hz delta coalescing and slow-client backpressure
 //! (`specs/005` §2.1 items 4–5).
 //!
-//! * Token deltas (`agent.text.delta`, `agent.thinking.delta`) are buffered per span and flushed to
-//!   each subscribed client as one frame every [`FRAME_INTERVAL`]. Frames carry the client's own
+//! * Token deltas (`agent.text.delta`, `agent.thinking.delta`) are buffered per mission and
+//!   span and flushed to each subscribed client every [`FRAME_INTERVAL`], one frame for each mission that wrote, which names it in
+//!   `mission_id` (span ids are counted per mission and repeat, `specs/138b` §22.1). Frames carry the client's own
 //!   `frame_seq` (`frame_from..frame_to`), never persisted and unrelated to the durable `seq`.
 //! * Each client has a bounded outbound queue. On overflow the queue is dropped and replaced by a
 //!   single `resync_required`, so a stalled client never grows daemon memory or slows the others.
@@ -163,12 +164,19 @@ pub type RelayFilter = Arc<dyn Fn(&Value) -> Option<Value> + Send + Sync>;
 struct HubInner {
     clients: BTreeMap<u64, Client>,
     next_id: u64,
-    /// Pending deltas by span, flushed at 60Hz.
-    deltas: BTreeMap<String, SpanBuf>,
+    /// Pending deltas by mission, then span, flushed at 60Hz.
+    deltas: BTreeMap<String, BTreeMap<String, SpanBuf>>,
     /// The relay filter, when the engine set one. A hub without one (a test, a bare daemon) sends a relay the event as written.
     relay_filter: Option<RelayFilter>,
     /// What the socket's credentials said of each client: its process id (when known) and user id (`specs/058` §27.3 item 4).
     peers: BTreeMap<u64, (Option<i32>, u32)>,
+}
+
+impl HubInner {
+    /// What is pending for `span_id` of `mission_id`.
+    fn buf(&mut self, mission_id: &str, span_id: &str) -> &mut SpanBuf {
+        self.deltas.entry(mission_id.to_string()).or_default().entry(span_id.to_string()).or_default()
+    }
 }
 
 #[derive(Clone, Default)]
@@ -217,9 +225,9 @@ impl Hub {
     }
 
     /// Buffer a live token delta; it reaches clients in the next frame and is never persisted.
-    pub fn push_delta(&self, span_id: &str, kind: DeltaKind, text: &str) {
+    pub fn push_delta(&self, mission_id: &str, span_id: &str, kind: DeltaKind, text: &str) {
         let mut h = self.inner.lock().unwrap();
-        let b = h.deltas.entry(span_id.to_string()).or_default();
+        let b = h.buf(mission_id, span_id);
         match kind {
             DeltaKind::Text => b.text.push_str(text),
             DeltaKind::Thinking => b.thinking.push_str(text),
@@ -228,16 +236,16 @@ impl Hub {
 
     /// Buffer a span's running token total; it reaches clients in the next frame and is never persisted. A subscription CLI
     /// logs its usage once, when the span ends, so this is how a window shows the meter move meanwhile. The last value wins.
-    pub fn push_usage(&self, span_id: &str, tokens: u64) {
+    pub fn push_usage(&self, mission_id: &str, span_id: &str, tokens: u64) {
         let mut h = self.inner.lock().unwrap();
-        h.deltas.entry(span_id.to_string()).or_default().tokens = Some(tokens);
+        h.buf(mission_id, span_id).tokens = Some(tokens);
     }
 
     /// Buffer an estimate of a call's tokens so far, apart from [`Hub::push_usage`]'s total: it carries no cap and is replaced by
     /// the turn's real usage when that is logged.
-    pub fn push_estimate(&self, span_id: &str, tokens: u64) {
+    pub fn push_estimate(&self, mission_id: &str, span_id: &str, tokens: u64) {
         let mut h = self.inner.lock().unwrap();
-        h.deltas.entry(span_id.to_string()).or_default().est = Some(tokens);
+        h.buf(mission_id, span_id).est = Some(tokens);
     }
 
     /// Send a durable event (already appended and fsync'd) to every subscribed client. A relay client gets
@@ -265,30 +273,29 @@ impl Hub {
         self.inner.lock().unwrap().relay_filter = Some(f);
     }
 
-    /// Flush pending deltas as one frame per subscribed client. Called every [`FRAME_INTERVAL`].
+    /// Flush pending deltas to each subscribed client, one frame for each mission that wrote. Called every [`FRAME_INTERVAL`].
     pub fn flush_frames(&self) {
         let mut h = self.inner.lock().unwrap();
-        if h.deltas.is_empty() {
-            return;
-        }
-        let spans: serde_json::Map<String, Value> = std::mem::take(&mut h.deltas)
-            .into_iter()
-            .map(|(span, b)| {
-                let mut v = json!({"text": b.text, "thinking": b.thinking});
-                if let Some(t) = b.tokens {
-                    v["tokens"] = json!(t);
-                }
-                if let Some(t) = b.est {
-                    v["est"] = json!(t);
-                }
-                (span, v)
-            })
-            .collect();
-        let spans = Value::Object(spans);
-        // Live text is model output; a relay never receives it.
-        for c in h.clients.values_mut().filter(|c| c.subscribed && c.scope != Scope::Relay) {
-            c.frame_seq += 1;
-            c.queue.push(Notification::new("delta.frame", json!({"frame_from": c.frame_seq, "frame_to": c.frame_seq, "spans": spans})));
+        for (mission_id, bufs) in std::mem::take(&mut h.deltas) {
+            let spans: serde_json::Map<String, Value> = bufs
+                .into_iter()
+                .map(|(span, b)| {
+                    let mut v = json!({"text": b.text, "thinking": b.thinking});
+                    if let Some(t) = b.tokens {
+                        v["tokens"] = json!(t);
+                    }
+                    if let Some(t) = b.est {
+                        v["est"] = json!(t);
+                    }
+                    (span, v)
+                })
+                .collect();
+            let spans = Value::Object(spans);
+            // Live text is model output; a relay never receives it.
+            for c in h.clients.values_mut().filter(|c| c.subscribed && c.scope != Scope::Relay) {
+                c.frame_seq += 1;
+                c.queue.push(Notification::new("delta.frame", json!({"frame_from": c.frame_seq, "frame_to": c.frame_seq, "mission_id": mission_id, "spans": spans})));
+            }
         }
     }
 
@@ -342,8 +349,8 @@ mod tests {
         let id = hub.attach(Scope::Narrator, q.clone());
         hub.subscribe(id);
         for _ in 0..500 {
-            hub.push_delta("sp1", DeltaKind::Text, "ab");
-            hub.push_delta("sp2", DeltaKind::Thinking, "z");
+            hub.push_delta("m1", "sp1", DeltaKind::Text, "ab");
+            hub.push_delta("m1", "sp2", DeltaKind::Thinking, "z");
         }
         hub.flush_frames();
         assert_eq!(q.len(), 1);
@@ -356,17 +363,56 @@ mod tests {
         assert!(q.is_empty());
     }
 
+    /// `specs/138b` §22.1 item 1, AC-A10-9: span ids are counted per mission and repeat. Two missions that write under one id at once are
+    /// sent as one frame each, naming its mission, each with its own text, total and estimate; a relay is still sent none.
+    #[tokio::test]
+    async fn spec_138b_ac_a10_9_two_missions_under_one_span_id_are_never_joined() {
+        let hub = Hub::new();
+        let (app, con, rel) = (ClientQueue::new(8), ClientQueue::new(8), ClientQueue::new(8));
+        for (scope, q) in [(Scope::App, &app), (Scope::Console, &con), (Scope::Relay, &rel)] {
+            let id = hub.attach(scope, q.clone());
+            hub.subscribe(id);
+        }
+        hub.push_delta("m-x", "sp_scout_1", DeltaKind::Text, "from ");
+        hub.push_delta("m-y", "sp_scout_1", DeltaKind::Text, "from ");
+        hub.push_delta("m-x", "sp_scout_1", DeltaKind::Text, "X. ");
+        hub.push_delta("m-y", "sp_scout_1", DeltaKind::Text, "Y.");
+        hub.push_usage("m-x", "sp_scout_1", 100);
+        hub.push_estimate("m-x", "sp_scout_1", 10);
+        hub.push_usage("m-y", "sp_scout_1", 200);
+        hub.push_estimate("m-y", "sp_scout_1", 20);
+        hub.flush_frames();
+        for q in [&app, &con] {
+            let mut got = vec![];
+            while !q.is_empty() {
+                got.push(q.pop().await.unwrap().params);
+            }
+            assert_eq!(
+                got,
+                vec![
+                    json!({"frame_from": 1, "frame_to": 1, "mission_id": "m-x", "spans": {"sp_scout_1": {"text": "from X. ", "thinking": "", "tokens": 100, "est": 10}}}),
+                    json!({"frame_from": 2, "frame_to": 2, "mission_id": "m-y", "spans": {"sp_scout_1": {"text": "from Y.", "thinking": "", "tokens": 200, "est": 20}}}),
+                ]
+            );
+        }
+        assert!(rel.is_empty(), "a relay is sent no live text");
+        // A tick in which one mission wrote sends one frame.
+        hub.push_delta("m-y", "sp_scout_1", DeltaKind::Text, "more");
+        hub.flush_frames();
+        assert_eq!((app.len(), app.pop().await.unwrap().params["mission_id"].clone()), (1, json!("m-y")));
+    }
+
     #[tokio::test]
     async fn a_span_running_total_rides_the_frame_as_a_value_and_the_last_one_wins() {
         let hub = Hub::new();
         let q = ClientQueue::new(DEFAULT_QUEUE_CAP);
         let id = hub.attach(Scope::Narrator, q.clone());
         hub.subscribe(id);
-        hub.push_usage("sp1", 1200);
-        hub.push_usage("sp1", 3400);
-        hub.push_estimate("sp2", 700);
-        hub.push_estimate("sp2", 900);
-        hub.push_delta("sp2", DeltaKind::Text, "x");
+        hub.push_usage("m1", "sp1", 1200);
+        hub.push_usage("m1", "sp1", 3400);
+        hub.push_estimate("m1", "sp2", 700);
+        hub.push_estimate("m1", "sp2", 900);
+        hub.push_delta("m1", "sp2", DeltaKind::Text, "x");
         hub.flush_frames();
         let n = q.pop().await.unwrap();
         assert_eq!(n.params["spans"]["sp1"]["tokens"], 3400);
@@ -376,7 +422,7 @@ mod tests {
         let r = ClientQueue::new(DEFAULT_QUEUE_CAP);
         let rid = hub.attach(Scope::Relay, r.clone());
         hub.subscribe(rid);
-        hub.push_usage("sp1", 5);
+        hub.push_usage("m1", "sp1", 5);
         hub.flush_frames();
         assert!(r.is_empty());
     }
@@ -430,7 +476,7 @@ mod tests {
         let hub = Hub::new();
         let q = ClientQueue::new(8);
         hub.attach(Scope::Narrator, q.clone());
-        hub.push_delta("sp1", DeltaKind::Text, "x");
+        hub.push_delta("m1", "sp1", DeltaKind::Text, "x");
         hub.flush_frames();
         hub.publish_event(&json!({"seq": 1}));
         assert!(q.is_empty());
@@ -465,11 +511,11 @@ mod tests {
         let b = ClientQueue::new(8);
         let ia = hub.attach(Scope::Narrator, a.clone());
         hub.subscribe(ia);
-        hub.push_delta("s", DeltaKind::Text, "1");
+        hub.push_delta("m1", "s", DeltaKind::Text, "1");
         hub.flush_frames();
         let ib = hub.attach(Scope::Narrator, b.clone());
         hub.subscribe(ib);
-        hub.push_delta("s", DeltaKind::Text, "2");
+        hub.push_delta("m1", "s", DeltaKind::Text, "2");
         hub.flush_frames();
         a.pop().await;
         assert_eq!(a.pop().await.unwrap().params["frame_from"], 2);
