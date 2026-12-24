@@ -66,10 +66,6 @@ test('specs/151 AC-1: the sidebar closes to width 0 and slides only when motion 
 test('specs/151 AC-1: one fixed 52px title bar with the panel toggle, the switcher and the connection words always shown', () => {
   assert.match(rule('.titlebar'), /height: 52px; flex: 0 0 52px/);
   assert.ok(!/flex-wrap/.test(rule('.titlebar')));
-  assert.match(rule('.icon-btn'), /width: 28px; height: 28px/);
-  // Spec 138b-A8 §19.3 item 2: the switcher is as wide as its name; the connection is a dot and one word, a button.
-  assert.match(rule('.where-btn'), /width: auto; max-width: 320px; height: 32px/);
-  assert.match(rule('.live-dot'), /width: 9px; height: 9px/);
   const html = renderToStaticMarkup(<App />);
   const bar = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
   // Spec 138a-A1 (AC-5 as reworded): the bar is the window's one drag region; the capability grants `start_dragging` and nothing more.
@@ -126,12 +122,57 @@ test('specs/151 AC-A6-3: the bar holds the lockup alone where the six dots and t
   assert.equal(bar.split('aria-label="DELPHI"').length - 1, 1);
   assert.ok(!/class="mark"|wordmark|>delphi</.test(bar), 'no dots, no lower-case word');
   assert.ok(!/\n\.(mark|wordmark)\b/.test(css), 'their rules are gone');
-  // The prototype's `.topbar-left` and `.topbar-right`: the space beside the lockup and between the two buttons.
-  assert.match(rule('.titlebar-left'), /gap: 12px/);
-  assert.match(rule('.titlebar-right'), /gap: 10px/);
   assert.match(rule('.brand'), /flex: none/);
   // The app draws the variant of the theme it shows, pinned or the system's.
   assert.match(readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8'), /<Lockup light=\{light\} \/>/);
+});
+
+// Spec 151 §15.1 (AC-A6-3 as extended): the sizes of the whole bar, each read from the prototype's own rule. Where the parts then stand
+// in the drawn page is `dev/visual-check.mjs`'s to compare.
+/** A rule's declarations, with `font: <weight> <size>…` as the two it sets. */
+const decls = (body: string): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const d of body.replace(/\/\*[\s\S]*?\*\//g, '').split(';')) {
+    const at = d.indexOf(':');
+    if (at < 0) continue;
+    const [k, v] = [d.slice(0, at).trim(), d.slice(at + 1).trim().replace(/\s+/g, ' ').replace(/(^|[ (,])0\./g, '$1.')];
+    const font = k === 'font' ? /^(\d+) ([\d.]+px)/.exec(v) : null;
+    if (font) { out['font-weight'] = font[1]!; out['font-size'] = font[2]!; } else out[k] = v;
+  }
+  return out;
+};
+const protoRule = (sel: string): Record<string, string> => {
+  const at = PROTOTYPE.indexOf(`\n    ${sel} {`);
+  assert.ok(at >= 0, `the prototype has no rule ${sel}`);
+  return decls(PROTOTYPE.slice(PROTOTYPE.indexOf('{', at) + 1, PROTOTYPE.indexOf('}', at)));
+};
+const px = (v: string | undefined): number => { const m = /^(-?[\d.]+)px$/.exec(v ?? ''); assert.ok(m, `not a length: ${v}`); return Number(m[1]); };
+
+test('specs/151 AC-A6-3 (§15.1): each part of the bar has the prototype\'s size, shape and type size', () => {
+  const PARTS: [string, string, string[]][] = [
+    ['.topbar', '.titlebar', ['height', 'flex', 'padding', 'gap', 'border-bottom', 'background']],
+    ['.topbar-left', '.titlebar-left', ['gap']],
+    ['.topbar-right', '.titlebar-right', ['gap']],
+    ['.icon-btn', '.icon-btn', ['height', 'min-width', 'padding', 'border-radius', 'gap', 'color']],
+    ['.collapsed-badge', '.toggle-badge', ['font-size', 'font-weight', 'color', 'background', 'border', 'padding', 'border-radius']],
+    ['.ws-btn', '.where-btn', ['width', 'max-width', 'height', 'padding', 'border', 'border-radius', 'color', 'font-size', 'font-weight', 'gap', 'white-space']],
+    ['.conn-btn', '.conn-btn', ['height', 'padding', 'background', 'border', 'border-radius', 'color', 'font-size', 'font-weight', 'gap', 'white-space']],
+    ['.live-dot', '.live-dot', ['width', 'height', 'border-radius', 'flex']],
+    ['.conn-popover', '.conn-popover', ['width', 'border', 'border-radius', 'padding', 'box-shadow', 'font-size']],
+    ['.conn-kv', '.conn-kv', ['gap', 'padding', 'border-bottom']],
+    ['.btn.sm', '.conn-popover .conn-refresh', ['padding', 'font-size']],
+  ];
+  for (const [theirs, ours, props] of PARTS) {
+    const want = protoRule(theirs), got = decls(rule(ours));
+    for (const p of props) {
+      assert.ok(want[p], `the prototype's ${theirs} says nothing of ${p}`);
+      assert.equal(got[p], want[p], `${ours} ${p}`);
+    }
+  }
+  // macOS draws its own window buttons: the room for them is the prototype's three drawn ones and the space around them.
+  const [traffic, light] = [protoRule('.traffic'), protoRule('.traffic span')];
+  const room = px(protoRule('.topbar').padding!.split(' ')[1]) + 3 * px(light.width) + 2 * px(traffic.gap) + px(traffic['margin-right']) + px(protoRule('.topbar-left').gap);
+  assert.equal(px(decls(rule('.titlebar.mac'))['padding-left']), room);
 });
 
 test('specs/151 AC-1: the page head, narrow column and breadcrumbs follow the prototype', () => {

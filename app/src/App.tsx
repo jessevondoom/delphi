@@ -29,7 +29,7 @@ import { Notes } from './screens/Notes.tsx';
 import { Org } from './screens/Org.tsx';
 import { LiveText, drawGate, type LiveEntry } from './live.ts';
 import { Chevron, FOOTER_ITEM, Lockup, NAV_GROUPS, NavButton, PanelIcon, navKeyOf } from './components/Chrome.tsx';
-import { ConnButton, ConnPopover } from './components/Conn.tsx';
+import { ConnButton, ConnPopover, type Refreshing } from './components/Conn.tsx';
 import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
 import { Composer, Work } from './screens/Work.tsx';
 import { useCites } from './cites.ts';
@@ -123,6 +123,8 @@ export function App() {
   // The connection's popover (spec 138b-A8 §19.3 item 2), opened by a click on the dot and its word, drawn outside the bar.
   const [connOpen, setConnOpen] = useState(false);
   const connRef = useRef<HTMLButtonElement>(null);
+  // The popover's Refresh (spec 151 §15.1); a refresh of a workspace the window has since left says nothing here.
+  const [refreshing, setRefreshing] = useState<Refreshing>('');
   // The workspaces of the home (spec 136 §3.4), read while the list under the title row is open.
   const [wsList, setWsList] = useState<WorkspaceList | null>(null);
   // Spec 138b §21.2 item 1: the mission the window shows, from its last live read of the state (`null`: none drawn yet), named in the
@@ -131,7 +133,7 @@ export function App() {
   const bridge = useMemo(() => raw && inMission(raw, state?.mission_id ?? ''), [raw, state?.mission_id]);
   // The approvals of other missions, for the card that is open: cards are the workspace's, the mission's events are not.
   const [cardEvents, setCardEvents] = useState<Envelope[]>([]);
-  const reread = useRef<() => void>(() => {});
+  const reread = useRef<() => Promise<boolean>>(() => Promise.resolve(false));
   // The daemon the window chose: a batch of events tagged with any other is dropped (spec 136 §3.4 item 7).
   const chosen = useRef<string | null>(null);
   const [chooseError, setChooseError] = useState('');
@@ -174,19 +176,19 @@ export function App() {
       setBridge(b);
       // The daemon folds the state; the window asks for it again, at most every 300 ms, when something happened (spec 111 §3.3).
       // It names the mission the window shows; a reply for a mission or a workspace the window has since left is dropped.
-      const refetch = (): Promise<void> => {
+      const refetch = (): Promise<boolean> => {
         const [asked, at] = [drawn.current, chosen.current];
         return b.state(asked ?? undefined).then((s) => {
-          if (gone || chosen.current !== at) return;
+          if (gone || chosen.current !== at) return false;
           if (!fromCache(s) && s.mission_id) {
-            if (drawn.current && drawn.current !== s.mission_id) return;
+            if (drawn.current && drawn.current !== s.mission_id) return false;
             drawn.current = s.mission_id;
             setEvents((old) => heldEvents([], old, drawn.current));
           }
-          const kept = fromCache(s); readLive.current ||= !kept; setStale(kept); setState(s); setReadAt(Date.now());
-        }).catch((e: unknown) => {
+          const kept = fromCache(s); readLive.current ||= !kept; setStale(kept); setState(s); setReadAt(Date.now()); return !kept;
+        }).catch((e: unknown): boolean | Promise<boolean> => {
           // The mission is gone from the daemon (another home, a folder removed): draw what the daemon has open instead.
-          if (gone || !asked || drawn.current !== asked || chosen.current !== at || !missionGone(e)) return;
+          if (gone || !asked || drawn.current !== asked || chosen.current !== at || !missionGone(e)) return false;
           drawn.current = null;
           return refetch();
         });
@@ -219,14 +221,15 @@ export function App() {
       const all = () => {
         void b.info().then((i) => { if (!gone) setInfo(i); }).catch(() => {});
         // The state first: it says which mission the events are read for.
-        void refetch().then(() => {
+        const read = refetch().then((ok) => {
           const [asked, at] = [drawn.current, chosen.current];
-          return b.snapshot(asked ?? undefined).then((ev) => { if (!gone && drawn.current === asked && chosen.current === at) setEvents((old) => heldEvents(old, ev, asked).slice(-MAX_EVENTS)); });
-        }).catch(() => {});
+          return b.snapshot(asked ?? undefined).then((ev) => { if (!gone && drawn.current === asked && chosen.current === at) setEvents((old) => heldEvents(old, ev, asked).slice(-MAX_EVENTS)); return ok; });
+        }).catch(() => false);
         motionNow();
         cardsNow();
         // Spec 138b K3: the rejected hosts too, on an attach, a resync and focus (red-team read of #1073, P1).
         blockedRead();
+        return read;
       };
       reread.current = all;
       // A card raised or answered reads `approval.list` again too, so a task is never left waiting on a card that is gone.
@@ -297,7 +300,7 @@ export function App() {
     const shown = drawn.current;
     chosen.current = hash;
     drawn.current = null;
-    setChooseError('');
+    setChooseError(''); setRefreshing('');
     // A read queued for the last workspace does not run for the new one.
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     setCard(null); setDecision(null); setFetchCard(null); setSources([]); setFetches([]); setOldDaemon(false);
@@ -399,7 +402,13 @@ export function App() {
   const send = bridge?.kind === 'app' ? asker.send : undefined;
   const onStopped = () => { void bridge?.state().then((s) => { if (drawn.current && s.mission_id && s.mission_id !== drawn.current) return; setState(s); setReadAt(Date.now()); }).catch(() => {}); };
   // A mission was reopened here: the window shows it from now on, and reads everything of it again.
-  const onOpened = (mission: string) => { drawn.current = mission; reread.current(); };
+  const onOpened = (mission: string) => { drawn.current = mission; void reread.current(); };
+  // The popover's Refresh: the reads of a reconnect, naming the mission on the screen. It asks for nothing else.
+  const refresh = () => {
+    const at = chosen.current;
+    setRefreshing('reading');
+    void reread.current().then((ok) => { if (chosen.current === at) setRefreshing(ok ? '' : 'failed'); });
+  };
 
   return (
     // `still` on the root (every source `stillMotion` reads: the bridge's word, the workspace's `/reduce-motion`, the system's) stops
@@ -439,7 +448,7 @@ export function App() {
           </button>
           </span>
           {/* A dot and "Connected"; the pairing id, the daemon's version and the workspace are one click away, in the popover. */}
-          <ConnButton conn={conn} fixture={fixture} stale={stale} open={connOpen} anchor={connRef} onToggle={() => { setSwitcher(false); setConnOpen((o) => !o); }} />
+          <ConnButton conn={conn} fixture={fixture} stale={stale || refreshing === 'reading'} open={connOpen} anchor={connRef} onToggle={() => { setSwitcher(false); setRefreshing((r) => (r === 'failed' ? '' : r)); setConnOpen((o) => !o); }} />
         </div>
       </header>
       {/* The switcher's menu is drawn outside the title bar (spec 138a-A1): inside it, a press on the menu's padding, scrollbar or
@@ -447,7 +456,7 @@ export function App() {
       {switcher && (
         <SwitcherPanel anchor={whereRef} list={wsList} current={chosen.current ?? list?.current ?? null} conn={conn} onChoose={choose} bridge={bridge} error={chooseError} onClose={() => setSwitcher(false)} />
       )}
-      {connOpen && <ConnPopover anchor={connRef} conn={conn} info={info} fixture={fixture} stale={stale} onClose={() => setConnOpen(false)} />}
+      {connOpen && <ConnPopover anchor={connRef} conn={conn} info={info} fixture={fixture} stale={stale} refreshing={refreshing} onRefresh={refresh} onClose={() => setConnOpen(false)} />}
       {bridge?.kind === 'fixture' && <div className="fixture-banner" role="note">FIXTURE DATA · sample data in a browser, no daemon</div>}
       {/* Spec 138b K3: the one question before a link to a rejected host opens. */}
       <OpenAsk />

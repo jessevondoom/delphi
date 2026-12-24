@@ -54,7 +54,7 @@ test('spec 138a-A1 the traffic lights get room on macOS only, read from the user
     assert.equal(isMac(ua), false, ua);
   }
   const css = readFileSync(new URL('theme.css', SRC), 'utf8');
-  assert.match(css, /\n\.titlebar\.mac \{ padding-left: 78px; \}/);
+  assert.match(css, /\n\.titlebar\.mac \{ padding-left: 84px; \}/);
 });
 
 test('spec 138a-A1 the vendored drag script is the framework\'s own', (t) => {

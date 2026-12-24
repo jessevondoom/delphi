@@ -58,7 +58,7 @@ test('specs/138a AC-22: the first draw comes from the bridge\'s cache, and stale
   assert.equal(fromCache({ tasks: {} }), false);
   assert.ok(readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8').includes('m.insert("from_cache".into(), Value::Bool(true));'));
   // Spec 138b-A8 §19.3 item 2: the bar's word and the connection popover carry it; the popover's Status row through `staleWords`.
-  assert.match(app, /<ConnButton conn=\{conn\} fixture=\{fixture\} stale=\{stale\}/);
+  assert.match(app, /<ConnButton conn=\{conn\} fixture=\{fixture\} stale=\{stale \|\| refreshing === 'reading'\}/);
   assert.match(app, /<ConnPopover anchor=\{connRef\} conn=\{conn\} info=\{info\} fixture=\{fixture\} stale=\{stale\}/);
   assert.match(src('components/Conn.tsx'), /staleWords\(conn\.connected \? 'Connected' : escapeHidden\(conn\.detail \|\| 'Not connected'\), stale\)/);
 });

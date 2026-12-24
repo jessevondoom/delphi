@@ -73,7 +73,7 @@ test('specs/138b AC-33 (title bar): the switcher numbers the running workspaces 
 });
 
 test('specs/138b AC-33 (title bar): the switcher is as wide as its name; the connection is a dot and one word, the rest in a popover', () => {
-  assert.match(rule('.where-btn'), /width: auto; max-width: 320px/);
+  assert.match(rule('.where-btn'), /width: auto; max-width: \d+px/);
   assert.match(rule('.conn-btn'), /white-space: nowrap/);
   const off: Conn = { connected: false, detail: 'looking for the daemon' };
   const paired: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'control', 'private'] };
@@ -91,9 +91,10 @@ test('specs/138b AC-33 (title bar): the switcher is as wide as its name; the con
   // What the daemon wrote (its version, the workspace's name, the key's name, why a key was refused) is drawn inert.
   const hostileConn: Conn = { connected: true, detail: '', paired: escapeHidden(`app-x${HOSTILE}`), grants: ['read'] };
   const hostileInfo: Info = { ...info, version: escapeHidden(HOSTILE), workspace_name: escapeHidden(HOSTILE), workspace: escapeHidden(`/w/${HOSTILE}`) };
-  const pop = renderToStaticMarkup(createElement(ConnPopover, { anchor: { current: null }, conn: hostileConn, info: hostileInfo, fixture: false, stale: false, onClose: () => {} }));
+  const pop = renderToStaticMarkup(createElement(ConnPopover, { anchor: { current: null }, conn: hostileConn, info: hostileInfo, fixture: false, stale: false, onRefresh: () => {}, onClose: () => {} }));
   assertInert(pop, 'the connection popover');
-  assert.ok(!/<button/.test(pop), 'the popover holds no control');
+  // Spec 151 §15.1: the prototype's Refresh is its one control.
+  assert.deepEqual([...pop.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]), ['Refresh']);
   const btn = renderToStaticMarkup(createElement(ConnButton, { conn: paired, fixture: false, stale: false, open: false, onToggle: () => {}, anchor: { current: null } }));
   assert.equal(btn, '<button type="button" class="conn-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Connected: show the connection"><span class="live-dot on" aria-hidden="true"></span><span class="conn-text" role="status">Connected</span></button>');
   // The popover is drawn outside the bar (its drag region), as the switcher's menu is.

@@ -229,6 +229,101 @@ const pixelDiff = (a, b) => evaluate(`(async () => {
   return { most, pixels, of: p.d.length / 4 };
 })()`);
 
+// The whole bar (spec 151 §15.1, AC-A6-3 as extended). The app is drawn in the state the prototype shows, by its own code: `?window=paired`
+// answers its commands as a paired daemon would, with the prototype's names, and `waits` cards wait for an answer.
+const PAIRED_WINDOW = `(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.get('window') !== 'paired') return;
+  const callbacks = new Map();
+  const reply = {
+    info: () => ({ workspace_name: 'delphi', version: '0.7.0', roles: {}, projects: [{ name: 'delphi', root: '~/delphi', home: true }] }),
+    conn: () => ({ connected: true, detail: '', paired: 'pair-7f3a…9c12', grants: ['read', 'control'], methods: ['owed.list'] }),
+    state: () => ({ mission_id: 'm-shown', tasks: {}, agents: {}, nodes: {}, approvals: {}, councils: [], changes: [], lines: [] }),
+    snapshot: () => ({ events: [] }), session: () => ({}), needs: () => ({ cards: 0, not_checked: 0 }), owed: () => ({ rows: [] }),
+    approvals: () => Array.from({ length: Number(q.get('waits') ?? 0) }, (_, i) => ({ approval_id: 'ap_' + i, task_id: 't_' + i, tier: 'red', role: 'builder', summary: 'a card' })),
+    daemons: () => ({ held: false, current: 'h1', app_version: '0.7.0', daemons: [{ hash: 'h1', state: 'running', answers: true, workspace_name: 'delphi', workspace: '~/delphi', home: '~/.delphi', version: '0.7.0', pid: 1, started: '', summary: null }] }),
+    'plugin:event|listen': () => 1, 'plugin:event|unlisten': () => null,
+  };
+  window.__TAURI_INTERNALS__ = { transformCallback: (cb) => { callbacks.set(callbacks.size + 1, cb); return callbacks.size; }, invoke: async (cmd) => { if (!reply[cmd]) throw new Error('not served here'); return reply[cmd](); } };
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+})()`;
+await send('Page.addScriptToEvaluateOnNewDocument', { source: PAIRED_WINDOW }, s);
+// Each part of the bar: its name, where it is in the prototype and in the app, and when it is drawn.
+const PARTS = [
+  ['the sidebar button', '#sidebar-btn', '.icon-btn'], ["the sidebar button's icon", '#sidebar-btn svg', '.icon-btn svg'],
+  ['the lockup', '.brand svg', '.brand svg'],
+  ['the switcher button', '#ws-btn', '.where-btn'], ["the switcher's dot", '#ws-active-dot', '.where-btn .live-dot'], ["the switcher's name", '#ws-name', '.where-name'], ["the switcher's chevron", '#ws-btn svg', '.where-btn svg'],
+  ['the connection button', '#conn-btn', '.conn-btn'], ["the connection's dot", '#conn-dot', '.conn-btn .live-dot'], ["the connection's word", '#conn-label', '.conn-text'],
+];
+const HIDDEN_PARTS = [['the count beside the sidebar button', '#collapsed-decisions-badge', '.toggle-badge'], ...PARTS.slice(0, 3)];
+const POPOVER_PARTS = [
+  ["the popover's title", '#conn-popover strong', '.conn-popover strong'], ['Refresh', '#conn-refresh-btn', '.conn-popover button'],
+  ...[1, 2, 3, 4].flatMap((n) => [['label', 1], ['value', 2]].map(([what, c]) => [`row ${n}'s ${what}`, `#conn-popover .conn-kv:nth-of-type(${n + 1}) > span:nth-child(${c})`, `.conn-popover .conn-kv:nth-of-type(${n + 1}) > span:nth-child(${c})`])),
+];
+/** Where each part is drawn, from the bar's top left corner, with its shape, its type and the names of the theme's colours it has. Both pages are read in one font: the families are a later row of the ledger. */
+const MEASURE = (which, parts) => `(() => {
+  const font = document.getElementById('one-font') ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: 'one-font' }));
+  font.textContent = '*:not(svg *) { font-family: Arial, Helvetica, sans-serif !important; }';
+  const seen = (sel) => [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0) ?? null;
+  const bar = document.querySelector('header'), from = bar.getBoundingClientRect(), root = getComputedStyle(document.documentElement);
+  const paint = document.createElement('i'); document.body.append(paint);
+  const named = Object.fromEntries(['side', 'panel', 'line', 'text', 'muted', 'dim', 'hover', 'live', 'amber', 'badge-bg'].map((t) => { paint.style.color = 'var(--' + t + ')'; return [t, getComputedStyle(paint).color]; }));
+  paint.remove();
+  const ground = getComputedStyle(bar).backgroundColor;
+  const names = (c) => (/, 0\\)$/.test(c) || c === ground ? ['the bar'] : Object.keys(named).filter((t) => named[t] === c));
+  const at = (n) => Math.round(n * 100) / 100;
+  const read = (e) => {
+    if (!e) return null;
+    const c = getComputedStyle(e), r = e.getBoundingClientRect(), svg = e.tagName === 'svg', borders = c.borderTopWidth !== '0px';
+    return { x: at(r.x - from.x), y: at(r.y - from.y), w: at(r.width), h: at(r.height), radius: c.borderTopLeftRadius, border: borders ? c.borderTopWidth + ' ' + c.borderTopStyle : 'none', text: e.children.length || svg ? '' : e.textContent, ...([...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) ? { size: c.fontSize, weight: c.fontWeight } : {}),
+      colours: { ground: names(c.backgroundColor), ink: names(svg ? c.stroke === 'none' ? c.fill : c.stroke : c.color), ...(borders ? { border: names(c.borderTopColor) } : {}) } };
+  };
+  return { bar: { ...read(bar), x: 0, y: 0, line: names(getComputedStyle(bar).borderBottomColor) }, ...Object.fromEntries(${JSON.stringify(parts)}.map((p) => [p[0], read(seen(p[${which}]))])) };
+})()`;
+/** What differs, as sentences; empty when each part is in the prototype's place, size, shape and type, on the same kind of ground. */
+const barDifferences = (want, got) => {
+  const out = [];
+  for (const [part, w] of Object.entries(want)) {
+    const g = got[part];
+    if (!w || !g) { out.push(`${part}: ${w ? 'not in the app' : 'not found in the prototype'}`); continue; }
+    for (const k of ['x', 'y', 'w', 'h']) if (Math.abs(w[k] - g[k]) > 0.1) out.push(`${part}: ${k} ${g[k]}, prototype ${w[k]}`);
+    for (const k of ['radius', 'border', 'text', 'size', 'weight']) if (w[k] !== g[k]) out.push(`${part}: ${k} ${g[k]}, prototype ${w[k]}`);
+    // A colour is compared by its name in the theme, not its shade; one the theme names twice is either.
+    for (const k of Object.keys(w.colours)) if (!w.colours[k].some((n) => (g.colours[k] ?? []).includes(n))) out.push(`${part}: ${k} ${g.colours[k] ?? 'none'}, prototype ${w.colours[k]}`);
+  }
+  return out;
+};
+await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)' }, s);
+for (const [mode, light] of [['dark', false], ['light', true]]) {
+  await scheme(mode);
+  await go(proto);
+  if (light) await evaluate(`document.getElementById('toggle-theme').click()`);
+  const want = { shown: await evaluate(MEASURE(1, PARTS)) };
+  await evaluate(`document.getElementById('conn-btn').click()`);
+  want.popover = await evaluate(MEASURE(1, POPOVER_PARTS));
+  want.box = await evaluate(MEASURE(1, [['the popover', '#conn-popover', '.conn-popover']]));
+  await evaluate(`document.getElementById('sidebar-btn').click()`); await sleep(400);
+  want.hidden = await evaluate(MEASURE(1, HIDDEN_PARTS));
+  await send('Emulation.setDeviceMetricsOverride', { width: Math.round(want.shown.bar.w), height: H, deviceScaleFactor: 1, mobile: false }, s);
+  await go(`${origin}/?window=paired&waits=${want.hidden['the count beside the sidebar button'].text}#activity`);
+  const got = { shown: await evaluate(MEASURE(2, PARTS)) };
+  await evaluate(`document.querySelector('header .conn-btn').click()`); await sleep(100);
+  got.popover = await evaluate(MEASURE(2, POPOVER_PARTS));
+  got.box = await evaluate(MEASURE(2, [['the popover', '#conn-popover', '.conn-popover']]));
+  await evaluate(`document.querySelector('header .icon-btn').click()`); await sleep(400);
+  got.hidden = await evaluate(MEASURE(2, HIDDEN_PARTS));
+  // The app remembers its sidebar: shown again for the checks that follow.
+  await evaluate(`document.querySelector('header .icon-btn').click()`); await sleep(100);
+  // The app's popover is longer: it has the row of the window's grants (spec 120 §6 item 2), which the prototype has not.
+  if (got.box['the popover'] && want.box['the popover']) want.box['the popover'].h = got.box['the popover'].h;
+  for (const [key, when] of [['shown', 'the sidebar shown'], ['hidden', 'the sidebar hidden'], ['popover', 'the connection popover open'], ['box', "the popover's place, width and shape"]]) {
+    const d = barDifferences(want[key], got[key]);
+    fail(`title bar (${mode}), ${when}: every part is where, and as large, as in the prototype (151 §15.1)`, d.length === 0, d.join('; '));
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }, s);
+}
+await send('Emulation.setUserAgentOverride', { userAgent: '' }, s);
+
 for (const [mode, light] of [['dark', false], ['light', true]]) {
   // The prototype: its own theme button, then each panel by its sidebar item.
   await scheme(mode);
