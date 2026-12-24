@@ -94,8 +94,9 @@ pub const CACHE_ENTRIES: usize = 4;
 /// - Only loaded models are kept. "None installed" is not cached (the next call looks again, so a model installed after the
 ///   daemon started is used without a restart), and neither is an error (the next call loads again).
 /// - At most [`CACHE_ENTRIES`] entries, the least recently used dropped first; dropping an entry drops only the cache's `Arc`.
-/// - The map's lock is held only to find or add an entry. A load runs under that entry's own lock, so one key has one load in
-///   flight and a warm hit on another key never waits for it.
+/// - The map's lock is held only to find or add an entry; disk checks run outside it. A load runs under that entry's own lock, so
+///   one key has one load in flight and a warm hit on another key never waits for it. An entry in use is never evicted or pruned.
+/// - Peak memory when several models load cold at once is not measured; at most [`CACHE_ENTRIES`] stay held.
 pub struct ModelCache<T: ?Sized> {
     state: Mutex<CacheState<T>>,
 }
@@ -115,7 +116,12 @@ struct CacheEntry<T: ?Sized> {
 pub type Loaded<T> = Result<Option<Arc<T>>, String>;
 
 /// Which model a cache entry holds: the one compiled into the binary, or one file as it was on disk (canonical path, device,
-/// inode, size and modification time in nanoseconds). A file replaced in place, even by one of the same length, has another key.
+/// inode, size and modification time in nanoseconds). A file replaced by a new file, even one of the same length, has another key,
+/// and so does one rewritten in place at a later modification time.
+///
+/// Known limit: a rewrite in place, of the same size, that also sets the modification time back to the old value to the
+/// nanosecond keeps the old key, so the old model is served until the file next changes. Delphi's own model installs and updates
+/// always write a new file, which gets a new inode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelKey {
     Embedded,
@@ -160,7 +166,8 @@ pub fn read_snapshot(key: &ModelKey) -> Result<Vec<u8>, LoadError> {
     use std::io::Read;
     let ModelKey::File { path, .. } = key else { return Err(LoadError::Failed("not a model file".into())) };
     let fail = |e: std::io::Error| LoadError::Failed(format!("{}: {}", path.display(), e));
-    let mut f = std::fs::File::open(path).map_err(fail)?;
+    // Gone between keying and opening: look the path up again (once, in `open_cached`).
+    let mut f = std::fs::File::open(path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { LoadError::Changed } else { fail(e) })?;
     let same = |m: std::io::Result<std::fs::Metadata>| m.map(|m| ModelKey::of_meta(path.clone(), &m) == *key).unwrap_or(false);
     if !same(f.metadata()) {
         return Err(LoadError::Changed);
@@ -171,6 +178,12 @@ pub fn read_snapshot(key: &ModelKey) -> Result<Vec<u8>, LoadError> {
         return Err(LoadError::Changed);
     }
     Ok(bytes)
+}
+
+/// Whether an entry is in use: someone besides the map holds its slot (a load in flight, a caller waiting for one, a warm hit
+/// being read), or its lock is taken. Such an entry is never evicted or pruned.
+fn busy<T: ?Sized>(e: &CacheEntry<T>) -> bool {
+    Arc::strong_count(&e.slot) > 1 || e.slot.try_lock().is_err()
 }
 
 impl<T: ?Sized> ModelCache<T> {
@@ -184,21 +197,18 @@ impl<T: ?Sized> ModelCache<T> {
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.tick += 1;
             let tick = st.tick;
-            // Entries for files that are gone, or for an older state of this key's file, are no use to anyone.
-            st.entries.retain(|e| match (&e.key, key) {
-                (ModelKey::File { path, .. }, ModelKey::File { path: want, .. }) => path.is_file() && (path != want || e.key == *key),
-                (ModelKey::File { path, .. }, _) => path.is_file(),
-                _ => true,
-            });
             match st.entries.iter_mut().find(|e| e.key == *key) {
                 Some(e) => {
                     e.used = tick;
                     e.slot.clone()
                 }
                 None => {
-                    if st.entries.len() >= CACHE_ENTRIES {
-                        if let Some(i) = st.entries.iter().enumerate().min_by_key(|(_, e)| e.used).map(|(i, _)| i) {
-                            st.entries.remove(i);
+                    // Make room by dropping the least recently used entry that nobody is using; when every entry is in use the
+                    // cache holds one more for a while, and the next insert brings it back to the bound.
+                    while st.entries.len() >= CACHE_ENTRIES {
+                        match st.entries.iter().enumerate().filter(|(_, e)| !busy(e)).min_by_key(|(_, e)| e.used).map(|(i, _)| i) {
+                            Some(i) => drop(st.entries.remove(i)),
+                            None => break,
                         }
                     }
                     let slot = Arc::new(Mutex::new(None));
@@ -217,25 +227,51 @@ impl<T: ?Sized> ModelCache<T> {
                 Ok(m)
             }
             Err(e) => {
+                // Nothing is stored for a failed load: its empty entry goes, unless someone else holds it (they will load it).
+                // While an entry is in the map its address is unique, so the pointer names it.
+                let ptr = Arc::as_ptr(&slot);
                 drop(held);
-                // Nothing is stored for a failed load: its empty entry goes, unless another call has filled it or is loading it
-                // (`try_lock`, so this never waits for a load while holding the map's lock).
+                drop(slot);
                 let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                st.entries.retain(|e| !Arc::ptr_eq(&e.slot, &slot) || e.slot.try_lock().map(|s| s.is_some()).unwrap_or(true));
+                st.entries.retain(|e| Arc::as_ptr(&e.slot) != ptr || busy(e) || e.slot.try_lock().map(|s| s.is_some()).unwrap_or(true));
                 Err(e)
             }
         }
     }
 
-    /// Drop the entries whose files are gone (a lookup of a deleted file never reaches [`ModelCache::get`]).
-    pub fn drop_missing(&self) {
+    /// Drop entries `stale` picks: their keys are read under the map's lock, `stale` runs without it (it may touch the disk), and
+    /// an entry is removed only if it is still the same entry and nobody is using it.
+    fn prune(&self, stale: impl Fn(&ModelKey) -> bool) {
+        let seen: Vec<(ModelKey, *const Mutex<Option<Arc<T>>>)> = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.entries.iter().map(|e| (e.key.clone(), Arc::as_ptr(&e.slot))).collect()
+        };
+        let drop_these: Vec<_> = seen.into_iter().filter(|(k, _)| stale(k)).collect();
+        if drop_these.is_empty() {
+            return;
+        }
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        st.entries.retain(|e| !matches!(&e.key, ModelKey::File { path, .. } if !path.is_file()));
+        st.entries.retain(|e| busy(e) || !drop_these.iter().any(|(k, p)| *p == Arc::as_ptr(&e.slot) && *k == e.key));
+    }
+
+    /// Drop the entries whose files are gone, and those for older states of `key`'s file (a lookup that holds an older key never
+    /// drops a newer one).
+    pub fn prune_for(&self, key: Option<&ModelKey>) {
+        self.prune(|k| match (k, key) {
+            (ModelKey::File { path, mtime_ns, .. }, Some(ModelKey::File { path: want, mtime_ns: now, .. })) if path == want => mtime_ns < now,
+            (ModelKey::File { path, .. }, _) => !path.is_file(),
+            _ => false,
+        });
     }
 
     #[cfg(test)]
     fn len(&self) -> usize {
         self.state.lock().unwrap().entries.len()
+    }
+
+    #[cfg(test)]
+    fn holds(&self, key: &ModelKey) -> bool {
+        self.state.lock().unwrap().entries.iter().any(|e| e.key == *key)
     }
 }
 
@@ -260,10 +296,11 @@ pub fn open_cached<T: ?Sized>(cache: &ModelCache<T>, source: ModelSource, embedd
                 let key = match ModelKey::of_file(&path) {
                     Ok(k) => k,
                     Err(e) => {
-                        cache.drop_missing();
+                        cache.prune_for(None);
                         return Err(e);
                     }
                 };
+                cache.prune_for(Some(&key));
                 match cache.get(&key, || parse(&read_snapshot(&key)?).map_err(LoadError::Failed)) {
                     Ok(m) => return Ok(Some(m)),
                     Err(LoadError::Failed(e)) => return Err(e),
@@ -285,7 +322,12 @@ pub fn open_default(home: Option<&Path>) -> Result<Option<Arc<dyn Embedder>>, St
     }
     #[cfg(not(feature = "local-embeddings"))]
     {
-        open_cached(&LOADED, locate(home), EMBEDDED, |_| Err("this build has no embedding runtime".to_string()))
+        // As before the cache was keyed: no runtime is an error before any file is read.
+        let _ = &LOADED;
+        match locate(home) {
+            ModelSource::Disabled | ModelSource::Absent => Ok(None),
+            _ => Err("this build has no embedding runtime".to_string()),
+        }
     }
 }
 
@@ -336,7 +378,12 @@ pub fn open_default_reranker(home: Option<&Path>) -> Result<Option<Arc<dyn Reran
     }
     #[cfg(not(feature = "local-embeddings"))]
     {
-        open_cached(&LOADED, locate_reranker(home), EMBEDDED_RERANK, |_| Err("this build has no embedding runtime".to_string()))
+        // As before the cache was keyed: no runtime is an error before any file is read.
+        let _ = &LOADED;
+        match locate_reranker(home) {
+            ModelSource::Disabled | ModelSource::Absent => Ok(None),
+            _ => Err("this build has no embedding runtime".to_string()),
+        }
     }
 }
 
@@ -555,6 +602,8 @@ mod tests {
     /// A replacement of the same length is a new key: written to a new file and renamed over the old one with the old mtime set
     /// on it, only the inode differs; rewritten in place, the nanosecond mtime differs (set explicitly here, since two writes in
     /// one nanosecond tick cannot be told apart by any file stamp). Either way the model is loaded again.
+    /// Unix only (Delphi ships on macOS and Linux): the rename case needs inode numbers.
+    #[cfg(unix)]
     #[test]
     fn a_same_length_replacement_is_loaded_again() {
         let d = tempfile::tempdir().unwrap();
@@ -578,7 +627,6 @@ mod tests {
         std::fs::File::options().write(true).open(&next).unwrap().set_modified(t0).unwrap();
         std::fs::rename(&next, &model).unwrap();
         let k1 = ModelKey::of_file(&model).unwrap();
-        #[cfg(unix)]
         assert!(matches!((&k0, &k1), (ModelKey::File { ino: a, len: 4, mtime_ns: m, .. }, ModelKey::File { ino: b, len: 4, mtime_ns: n, .. }) if a != b && m == n));
         assert_ne!(k0, k1);
         let renamed = open_cached(&cache, ModelSource::File(model.clone()), None, parse).unwrap().unwrap();
@@ -592,7 +640,7 @@ mod tests {
         let rewritten = open_cached(&cache, ModelSource::File(model.clone()), None, parse).unwrap().unwrap();
         assert!(!Arc::ptr_eq(&renamed, &rewritten));
         assert_eq!(loads.take(), vec![b"aaaa".to_vec(), b"bbbb".to_vec(), b"cccc".to_vec()], "each load read the file its key named");
-        assert_eq!(cache.len(), 1, "older states of the same file are dropped");
+        assert_eq!(cache.len(), 1, "older states of the same file (earlier mtimes) are dropped");
         // A key taken before a change never gets the changed bytes.
         write(&model, b"dddd");
         assert!(matches!(read_snapshot(&k1), Err(LoadError::Changed)));
@@ -610,7 +658,9 @@ mod tests {
         let warm = cache.get(&kb, || Ok(concept())).ok().unwrap();
         let (started_tx, started) = std::sync::mpsc::channel();
         let (release, release_rx) = std::sync::mpsc::channel::<()>();
+        // `release` moves into the scope, so a failed assertion drops it and the stalled thread wakes instead of hanging the run.
         std::thread::scope(|s| {
+            let release = release;
             let cache = &cache;
             let ka = &ka;
             let stalled = s.spawn(move || {
@@ -628,6 +678,58 @@ mod tests {
             assert!(stalled.join().unwrap().is_ok());
         });
         assert_eq!(cache.len(), 2);
+    }
+
+    /// An entry in use is never evicted: while A's load stalls, four other keys are loaded (A, least recently used, would be the
+    /// one evicted if it were idle), and a second request for A waits for the first load instead of starting its own.
+    #[test]
+    fn an_entry_whose_load_is_in_flight_is_never_evicted() {
+        let d = tempfile::tempdir().unwrap();
+        let keys: Vec<ModelKey> = (0..=CACHE_ENTRIES)
+            .map(|i| {
+                let f = d.path().join(format!("m{}.dlphmdl", i));
+                write(&f, format!("model {}", i).as_bytes());
+                ModelKey::of_file(&f).unwrap()
+            })
+            .collect();
+        let cache: ModelCache<dyn Embedder> = ModelCache::new();
+        let loads_of_a = std::sync::atomic::AtomicUsize::new(0);
+        let (started_tx, started) = std::sync::mpsc::channel();
+        let (release, release_rx) = std::sync::mpsc::channel::<()>();
+        // `release` moves into the scope, so a failed assertion drops it and the stalled thread wakes instead of hanging the run.
+        std::thread::scope(|s| {
+            let release = release;
+            let (cache, a, loads_of_a, keys) = (&cache, &keys[0], &loads_of_a, &keys);
+            let first = s.spawn(move || {
+                cache.get(a, || {
+                    loads_of_a.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    started_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                    Ok(concept())
+                })
+            });
+            started.recv().unwrap();
+            for k in &keys[1..] {
+                assert!(cache.get(k, || Ok(concept())).is_ok());
+            }
+            // A was the least recently used, so without the in-use rule the fourth insert would have evicted it.
+            assert!(cache.len() == CACHE_ENTRIES && cache.holds(a) && !cache.holds(&keys[1]), "an idle entry went instead of A");
+            let second = s.spawn(move || {
+                cache.get(a, || {
+                    loads_of_a.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    Ok(concept())
+                })
+            });
+            release.send(()).unwrap();
+            let (x, y) = (first.join().unwrap().ok().unwrap(), second.join().unwrap().ok().unwrap());
+            assert!(Arc::ptr_eq(&x, &y), "the second request got the first load's model");
+        });
+        assert_eq!(loads_of_a.load(std::sync::atomic::Ordering::SeqCst), 1, "only one load of A ran");
+        // Idle again, the next insert brings the cache back to its bound.
+        let extra = d.path().join("extra.dlphmdl");
+        write(&extra, b"extra");
+        assert!(cache.get(&ModelKey::of_file(&extra).unwrap(), || Ok(concept())).is_ok());
+        assert_eq!(cache.len(), CACHE_ENTRIES);
     }
 
     #[test]
