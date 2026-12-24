@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\"); erratum 151-A6-E1 (§15), OD-13 (a): operator (2026-12-24, PR #1444, at 903cf0c4d, \"approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts\"); erratum 151-A6-E2 (§16), OD-14 (a), OD-15 (a): operator (2026-12-24, PR #1454, at a994be002, \"approve both, merge 1453 and 1454 once checks pass\")"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\"); erratum 151-A6-E1 (§15), OD-13 (a): operator (2026-12-24, PR #1444, at 903cf0c4d, \"approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts\"); erratum 151-A6-E2 (§16), OD-14 (a), OD-15 (a): operator (2026-12-24, PR #1454, at a994be002, \"approve both, merge 1453 and 1454 once checks pass\"); erratum 151-A6-E3 (§17), OD-16 (a): operator (2026-12-24, PR #1468, at bcbd9cdac, \"yes it's approved, follow your recommendation on connect. merge 1468\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -951,3 +951,75 @@ The prototype draws the three round buttons 16 px from the left edge and centred
 **Not verified:** nothing here was run. The value of `y`, and the buttons' place after full screen, were not tried.
 
 **Review.** One outside red-team read of an earlier text of this erratum (`t_0015`, `8ae96dce3`), on 2026-12-24: verdict "changes". The reader saw only this erratum and `specs/138b` §23, and no code. Each finding was then checked in the code, and the text was revised. The revision has not been read again.
+
+## 17. Erratum 151-A6-E3 (approved 2026-12-24): the switcher's size and the first Settings page
+
+**Status: approved** by the operator on 2026-12-24, at `bcbd9cdac`: "yes it's approved, follow your recommendation on connect. merge 1468". The recommendation was OD-16 (a): Connect stays in the app, in the table's last column.
+
+**Amends:** §2.5 item 1 (the first Settings tab), §14.3 (exceptions 10 and 11), §14.6 items 1 and 2 (the switcher's size and closing), §14.9, §14.10, and §15.2 with AC-A6-11 and AC-A6-12 (17.3).
+
+The operator, 2026-12-24, verbatim but for the role's name in brackets, on pictures of the app beside the prototype: "most screens look as good as if not better than the prototype. the two i'd ask [the architect] to look at again are the switcher and the first settings page. specifically, the switcher is too wide, like it's still expecting the complex workspace layout, and the first settings page doesn't seem to have been changed even though the second one picked up the new styles."
+
+### 17.1 The switcher (S13)
+
+1. It is as wide as its longest line, from 250 to 360 px.
+2. A line never wraps. Only the project's name is shortened, with "…". The waiting number, the status word and the folder that tells two equal names apart are always shown whole.
+3. Over 70% of the window's height, the list scrolls. It opens with the current project in view.
+4. Its only controls are the project lines: no footer and no Close button. Escape, a press outside, the title button, or picking a project closes it. A pick closes it at once, before the project has opened.
+5. What happens after a pick is said in a strip under the title bar that names the project ("Opening delphi…", or why it could not open). On the start screen the strip is in the page. No open menu covers it.
+6. The list shows every project the app has read. If a reading limit leaves some out, the current project and every project known to be waiting are kept first. A last dim line, which cannot be picked, gives the app's own count of the rest. While the list is being read, or when it is empty, one such line says so.
+
+### 17.2 The first Settings page (S12e)
+
+1. **Layout.** The prototype's: a 940 px column with the table (no heading above it), then the "MCP Connectors" card and the "Web Search Providers" card. Signs are plain, without boxes, and there is no notes column. Every table row is one line, at the smallest window checked (1,024 px) too. The entries of §2.5 stay.
+2. **Compared with the prototype:** headings, order, columns, fields, hints and buttons. **Left empty**, because nothing reports them: current values, the list of connectors, and any status. The prototype's sample data is not copied.
+3. **◆ settings** use the existing preview and Apply, in one card at the top of the column, as in the prototype.
+4. **A credential** is typed as a reference: `keychain:` and a name (letters, digits, `.`, `_`, `-`), or `env:` and a variable name (capitals, digits, `_`). The whole value must match. This holds for every setting named `credential`, on every tab, also when it sits inside a table given as the value of a setting above it.
+   - The window checks it, and the app's native side checks it again before anything is sent.
+   - A refused value is not sent, is not repeated in any message or log, and is cleared. Closing the card clears the field too.
+   - Other kinds of reference are set at a terminal.
+   - The check cannot recognise a key that looks like a name. The field therefore says: "the name of the key, never the key itself".
+5. **Without the permission to ratify,** the ◆ buttons are off, and the line under the page title gives the reason and the one command that changes it. With the permission, that line is "Ratified settings (◆) preview in red with a 500 ms guard".
+6. **Connect (only if OD-16 is (a)).** The button opens today's plan at the top of the column, with Connect or Update chosen there.
+   - Opening it, or changing the choice, clears the old plan and the typed phrase and asks for a new plan. If that fails, the card says why.
+   - Reading a plan needs only a paired app. Running it needs `control` and the typed phrase. Without `control`, the run button is off and the card gives the command.
+7. The third tab is named "Workspace & Appearance". The fifth tab stays owed (SE-1).
+
+**§14.3 gains two exceptions:**
+
+- **10.** The table has no Status column, because nothing reports a status. Under OD-16 (a) its place is taken by a column headed "Connect" that holds only the button. Under (b) there is no last column.
+- **11.** One line under the table says that it shows what Delphi supports, not what is set up on this computer, and what "~" means: Gemini works as a host through MCP only, and a local model takes a seat only as a stop-gap when the others are out. Under OD-16 (b) it also names `delphi connect`. The line under the page title changes as item 5 says.
+
+**OD-16 (answered 2026-12-24: (a)): where is a tool connected?** (a) A "Connect" column on this page (recommended: it works today). (b) At a terminal only: item 6 does not apply, today's connect controls leave the page, and spec 152 needs its own amendment first.
+
+### 17.3 Corrections that record what S12b and S12c built
+
+Merged as #1463 and #1464. These belong to no new slice.
+
+1. In the light theme, the backgrounds of tags are mixed from red `#ef4444`, amber `#f59e0b`, green `#22c55e` and blue `#38bdf8`. The text on them keeps the light theme's darker shades.
+2. The app ships ten font files (989,796 bytes): five Inter, four JetBrains Mono and one Space Grotesk. Signs such as `->` are drawn unjoined.
+3. The operator, 2026-12-24: "change the five colors to the closest perceived match that meets needed contrast specs". In the dark theme, these agent names have at least 4.5:1 on the page, a card and a hovered card: orchestrator `#b268ff`, red-team `#f9514e`, administrator `#7890a3`, assistant `#3e8bfd`, advocate `#fc4a67`.
+4. Only a disabled control, one that cannot be used at that moment, is exempt from the contrast check. A switch in its off state can be used and is not exempt.
+
+### 17.4 Slice
+
+| Slice | What | Files | Depends on |
+| :-- | :-- | :-- | :-- |
+| S12e | 17.2 | `app/src/screens/Settings.tsx`, `Ratify.tsx`, `app/src/ratify.ts`, `app/src/components/Page.tsx`, `app/src/theme.css`, `app/src-tauri/src/ratify.rs`, `app/dev/visual-check.mjs`, tests, `conformance.md` | S12c, S13a |
+
+17.1 is built in S13. S12e may run beside S13. Both go into 0.7.6, for which the operator asked for these two screens.
+
+### 17.5 Acceptance
+
+- **AC-A6-16 (S13).** With a 60-character name, two equal names and a three-digit waiting number, the menu is 250 to 360 px wide, every line is one line, and the number, status word and folder are whole. Item 4's five ways each close it. After a pick, the strip names the project and nothing covers it. With more projects than the limit, the current and waiting ones are listed and the count is right.
+- **AC-A6-17 (S12e).**
+  - At 1,024 px and at the default size, in both themes, the page matches the prototype in what 17.2 item 2 compares, apart from exceptions 10 and 11. Every table row is one line. What item 2 leaves empty is empty.
+  - For a bare key, `env:sk-live-x`, a valid reference with text after it, an empty name, and a bare key inside a table given for `search.<engine>`: no request is sent, by the window or by the native side called directly. The value is in no message or log, and the field is empty afterwards. The same holds for the second tab's "another key" field.
+  - Without the permission to ratify, the ◆ buttons are off and the line gives the command.
+  - Under OD-16 (a): changing the choice clears the plan and the phrase, a failed plan says why, and without `control` nothing runs. Under (b): the page has no connect control and the line names the command.
+
+**Simpler Alternative Considered:** change only the switcher's width and the table's styles. Rejected: the page would keep its notes column and wrapped rows, and the credential field would still accept a pasted key.
+
+**Not verified:** 360 px is a judgement from the prototype, not a measurement with real project names.
+
+**Review.** One outside red-team read of an earlier text (`t_0016`, at `ece5ceee1`), 2026-12-24, verdict "changes". The reader saw only this erratum, not the code. Its findings were then checked in the code. This revision has not been read again.
