@@ -1039,6 +1039,27 @@ pub(crate) mod tests {
         }
     }
 
+    // `specs/158` §3.2 item 5: the compact and full packs served for the administrator are built from its ratified manifest, show an
+    // empty write scope, and their `pack_hash` differs from the packs of the manifest before the narrowing.
+    #[test]
+    fn the_administrators_packs_show_no_write_path_and_a_new_hash() {
+        let (_t, p) = fixture();
+        let shipped = include_str!("../../../agents/administrator/AGENT.md");
+        assert!(shipped.contains("\n  write: []\n"));
+        let scope_line = |pack: &str| pack.lines().find(|l| l.starts_with("- write:")).map(String::from);
+        let now: Vec<String> = [Detail::Compact, Detail::Full].into_iter().map(|d| p.pack_for("administrator", false, d, Some("claude-code")).unwrap()).collect();
+        for pack in &now {
+            assert_eq!(scope_line(pack).as_deref(), Some("- write: "), "no write path is shown");
+            assert!(!pack.contains("missions/**/roadmap.md") && !pack.contains("missions/**/councils/**"));
+        }
+        set_role(&p, "administrator", &shipped.replace("\n  write: []\n", "\n  write: [\"missions/**/roadmap.md\", \"missions/**/councils/**\"]\n"));
+        for (d, pack) in [Detail::Compact, Detail::Full].into_iter().zip(&now) {
+            let before = p.pack_for("administrator", false, d, Some("claude-code")).unwrap();
+            assert_eq!(scope_line(&before).as_deref(), Some("- write: missions/**/roadmap.md, missions/**/councils/**"));
+            assert_ne!(pack_hash_of(&before), pack_hash_of(pack), "the narrowing changes the pack_hash");
+        }
+    }
+
     // Spec 106 §3 item 4: the listed hash is the compact pack's, it is cached, and a changed source changes it.
     #[test]
     fn list_roles_carries_the_compact_hash_and_a_changed_source_changes_it() {
