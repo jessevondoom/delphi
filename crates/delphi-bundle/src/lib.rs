@@ -68,6 +68,20 @@ pub const ROLES: [&str; 14] = [
     "advocate",
 ];
 
+/// A role ID a past release shipped and a later one retired (`specs/158` §3.3 item 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Retired {
+    pub id: &'static str,
+    /// The role that took over its work.
+    pub replacement: &'static str,
+    /// The first release that shipped without it.
+    pub release: &'static str,
+}
+
+/// Retired role IDs. Each is reserved: no custom, team or bundle role may take it. Nothing here removes a file; `delphi doctor`
+/// reports a manifest that still holds one (`specs/158` §3.3).
+pub const RETIRED_ROLES: &[Retired] = &[Retired { id: "integrator", replacement: "messenger", release: "0.5.1" }];
+
 /// The bundle schema major this build reads (`specs/023` §9).
 pub const SCHEMA: u32 = 1;
 
