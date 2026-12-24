@@ -894,7 +894,7 @@ A pull request with only Markdown skips the app's tests, so a wrong hash in the 
 
 ## 16. Erratum 151-A6-E2 (draft, 2026-12-24): where the permissions show, and the system's window buttons
 
-**Status: draft.** A proposal for the operator; it binds nothing until approved. §16.1 and §16.2 were put to the operator, who has not answered either: each needs its own yes (OD-14, OD-15). It gives no grant and adds no method.
+**Status: draft.** A proposal for the operator; it binds nothing until approved. §16.1 and §16.2 each need their own yes (OD-14, OD-15). It gives no grant and adds no method.
 
 **Amends:** §14.7, §14.9 and §14.10 of this spec; and, if OD-14 is yes, `specs/120` §6 item 2.
 
@@ -902,13 +902,13 @@ A pull request with only Markdown skips the app's tests, so a wrong hash in the 
 
 `specs/120` §6 item 2 says that the title row shows the grants the window holds. Today they are a row, "Grants", in the connection's popover. The prototype has no such row, and exception 6 of §14.3 does not list one.
 
-1. **The bar keeps the state.** Whether the window can only read is said in the bar itself, in words, as today ("Connected · read-only"). Why it is not paired stays in the popover.
+1. **The bar keeps the state,** in words, as today: "Connected", or "Connected · read-only". Why the window is not paired stays in the popover.
 2. **The permissions are in Settings,** in the list "What this app may do" (§14.7 item 1), and not in the popover.
 3. **They are never without a place.** The list moves ahead of the rest of S13b, as slice S13a, which merges before S13. S13 then removes the Grants row. Until then the row stays.
    - S13a draws the list from the grants the window already receives. It asks the daemon for nothing new and changes no permission. The window is not given the date of pairing today, so S13a leaves the date out and S13b adds it.
-   - With no key, the list says that this window can only read.
+   - When the daemon says that the window is not paired, the list says that this window can only read. When the window is not connected, the list says that it can't tell until Delphi answers, and shows no permission as on or off.
    - S13b keeps the rest of §14.7: `delphi app grant` without a name, and the words where an act is off. It may still follow 0.7.6.
-4. **`specs/120` §6 item 2 then reads:** "The title row shows whether the window is read-only or paired. The grants it holds are listed in Settings (`specs/151` §14.7)." This section makes the change. A line in `specs/120` that points here follows in its own small pull request, because a pull request changes one spec.
+4. **`specs/120` §6 item 2 then reads:** "The title row says "Connected", and adds "read-only" when the window is not paired. The grants it holds are listed in Settings (`specs/151` §14.7)." This section makes the change. A line in `specs/120` that points here has its own small pull request, which merges before S13.
 
 - **OD-14: do the grants leave the popover for the list in Settings, as above?**
   - (a) Yes, with S13a in 0.7.6 (recommended).
@@ -916,12 +916,12 @@ A pull request with only Markdown skips the app's tests, so a wrong hash in the 
 
 ### 16.2 The system's window buttons on macOS (proposal, OD-15)
 
-The prototype draws the three round buttons 16 px from the left edge and centred in the 52 px bar. The app leaves them where macOS puts them for a window with no title bar of its own.
+The prototype draws the three round buttons 16 px from the left edge and centred in the 52 px bar. The app leaves them where macOS puts them.
 
-1. The window's entry in `app/src-tauri/tauri.conf.json` gains `trafficLightPosition`. The window is built from that entry, so no code changes. Size, colours and behaviour stay the system's.
+1. The window's entry in `app/src-tauri/tauri.conf.json` gains `trafficLightPosition`, which the pinned Tauri 2.12.5 has. Size, colours and behaviour stay the system's.
 2. **`x` is 16.** `y` is the value that centres the buttons in the bar. It is found by measuring the built app, because the setting's `y` may not be the distance from the top.
 3. **How it is checked.** The pictures of the page cannot show these buttons.
-   - A test reads `x` from the configuration and the left edge from the prototype, and fails when they differ. It also fails when `y` is missing.
+   - A test holds three things in the configuration: `titleBarStyle` is `Overlay`, `x` equals the prototype's left edge, and `y` equals the measured value written in the test.
    - The comparer of §14.2 rule 1 looks at the installed app on macOS, light and dark, beside the prototype. The first button is within 1 px of its place, and nothing of the bar lies under a button.
    - The same person checks that the buttons still close, minimise and enlarge, keep their place after a resize and after full screen, and that the bar still drags the window.
 4. The conformance ledger gains a row for this, `owed`. It does not reopen the rows of the title bar that the operator has accepted.
@@ -937,17 +937,17 @@ The prototype draws the three round buttons 16 px from the left edge and centred
 | S12d | §16.2, only if OD-15 is (a) | `app/src-tauri/tauri.conf.json` (a gate file: the operator merges at a terminal), its test, `conformance.md` | S12 |
 | S13a | §16.1 item 3, only if OD-14 is (a) | `app/src/screens/Settings.tsx`, its tests, `conformance.md` | S11 |
 
-**For 0.7.6:** S13a comes before S13. S12d may come at any time and does not hold the release. The rest of the order stands.
+**Order.** If OD-14 is (a), S13 also depends on S13a and on the line in `specs/120`. S12d may come at any time after S12 and does not hold 0.7.6. The rest of the order stands.
 
 **File lists.** The lists in §14.9, §15.5 and here are a guide, not a limit. The slice's record names the files it changed. A gate file that a list does not name is still a reason to stop and ask.
 
 ### 16.4 Acceptance criteria
 
-- **AC-A6-14 (permissions shown, S13a and S13):** for each set of grants a key can hold, Settings lists all nine lines of §14.7 with on or off, the same on two workspaces of one home. With no key it says that the window can only read. The test that §14.7 item 1 asks for, which compares the table with the code's list, is S13a's. After S13 the popover names no grant, and the bar still says when the window can only read. The part of AC-A6-8 about the list in Settings moves to S13a.
-- **AC-A6-15 (window buttons, S12d):** the checks of §16.2 item 3.
+- **AC-A6-14 (permissions shown, S13a and S13):** Settings lists all nine lines of §14.7, each on exactly when the key holds the grant that §14.7 names for it, and the same on two workspaces of one home. Not paired and not connected each show the words of §16.1 item 3. The test that §14.7 item 1 asks for, which compares the table with the code's list, is S13a's, and so is the part of AC-A6-8 about the list in Settings. After S13 the popover names no grant, and the bar still says when the window can only read.
+- **AC-A6-15 (window buttons, S12d):** the checks of §16.2 item 3, with the overlay style, `x` and the measured `y` each held by the test.
 
 **Simpler Alternative Considered:** remove the Grants row now and let S13b follow later. Rejected: for a release or more, nothing in the app would show what its key may do.
 
-**Not verified:** nothing here was run. The setting exists in the Tauri version the app pins (2.12.5) and needs the overlay title bar the app has; its library sets the bar's height to the button's height plus `y`. The value of `y`, and the behaviour after full screen, were not tried.
+**Not verified:** nothing here was run. The value of `y`, and the buttons' place after full screen, were not tried.
 
-**Review.** No red-team read of this erratum has been made.
+**Review.** One outside red-team read of an earlier text of this erratum (`t_0015`, `8ae96dce3`), on 2026-12-24: verdict "changes". The reader saw only this erratum and `specs/138b` §23, and no code. Each finding was then checked in the code, and the text was revised. The revision has not been read again.
