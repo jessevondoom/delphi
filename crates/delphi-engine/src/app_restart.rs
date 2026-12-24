@@ -147,14 +147,16 @@ impl EngineService {
     }
 
     /// `app.recovery_pause {mission_id}`: the operator leaves the work a restart left paused, for the mission the banner was drawn for
-    /// (refused when the app's mission changed since). Nothing starts or stops; the banner says so.
-    pub(super) fn recovery_pause_for_app(&self, p: &Value) -> (Value, RpcOutcome) {
-        let mission = self.app_mission();
+    /// whatever mission the daemon has open since (`specs/138b` §21.2 item 1; refused when that one is gone). Nothing starts or stops;
+    /// the banner says so.
+    pub(super) async fn recovery_pause_for_app(&self, p: &Value) -> (Value, RpcOutcome) {
         let asked = p["mission_id"].as_str().filter(|m| m.len() <= 64 && m.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
         let ids = json!({"mission_id": asked});
-        if asked != Some(mission.as_str()) {
-            return (ids, Err(err(code::INVALID_PARAMS, MISSION_CHANGED)));
-        }
+        let mission = match self.named_mission(&json!(asked)).await {
+            Ok(m) => m.id.clone(),
+            Err(e) if e.code == code::FORBIDDEN => return (ids, Err(e)),
+            Err(_) => return (ids, Err(err(code::INVALID_PARAMS, MISSION_CHANGED))),
+        };
         self.app_asked.lock().unwrap().recovery_paused.insert(mission.clone());
         (ids, Ok(json!({"paused": true, "mission_id": mission})))
     }
@@ -165,7 +167,7 @@ impl EngineService {
         let bad = |m: &str| err(code::INVALID_PARAMS, m);
         let raw: &[Value] = p["task_ids"].as_array().map(Vec::as_slice).unwrap_or(&[]);
         let valid: Vec<String> = raw.iter().filter_map(task_id).take(RESUME_MAX).map(String::from).collect();
-        let ids = json!({"task_ids": valid});
+        let ids = super::app_requests::named_ids(p, json!({"task_ids": valid}));
         let out = async {
             match &p["task_ids"] {
                 Value::Array(a) if a.len() > RESUME_MAX => return Err(bad(&format!("`task_ids` is a list of at most {RESUME_MAX} ids: resume more at a terminal with /resume"))),
@@ -177,7 +179,7 @@ impl EngineService {
             if valid.is_empty() {
                 return Err(bad(NOTHING_NAMED));
             }
-            let m = self.app_mission_unheld().await?;
+            let m = self.act_mission(p).await?;
             let resumed = self.resume_recovered(&m, Pick::Banner { hash: hash.to_string(), ids: valid.clone() }, Some(by)).await.map_err(|e| if e == NOT_RECORDED || e == IN_DOUBT { err(code::NOT_FOUND, e) } else { bad(e) })?;
             self.app_asked.lock().unwrap().recovery_paused.remove(&m.id);
             Ok::<Value, RpcError>(json!({"resumed": resumed, "mission_id": m.id}))
@@ -458,5 +460,43 @@ mod tests {
         // Drawn again: the one task left, resumed whole.
         let hash = call(&svc, Scope::App, "session.snapshot", json!({})).await.unwrap()["recovery"]["recovery_blake3"].as_str().unwrap().to_string();
         assert_eq!(act(&svc, "app.recovery_resume", json!({"payload_blake3": hash, "task_ids": ["t_0001"]})).await.unwrap()["resumed"], json!(["t_0001"]));
+    }
+
+    /// `specs/138b` §21.2 item 1, AC-A10-2: a banner drawn in one mission is resumed and left paused there, also when the daemon's app
+    /// mission changed before the answer was sent.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_a10_2_a_restart_banner_is_answered_in_the_mission_it_was_drawn_in() {
+        let f = setup(vec![Step::Hang], 5.0, |_| {});
+        let task = {
+            let (e, m) = (f.engine.clone(), f.m.clone());
+            tokio::spawn(async move { e.run_task(&m, "architect", "Wait.").await })
+        };
+        for _ in 0..300 {
+            if f.model.requests().len() == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        task.abort();
+        let _ = task.await;
+        let f2 = f.restart(vec![Step::text("Resumed answer.")]);
+        key_holds(&f2, &["read", "control"]);
+        let svc = EngineService::new(f2.engine.clone(), "m1");
+        let plan = f2.engine.recover_mission(&f2.m).await.unwrap().unwrap();
+        svc.adopt(f2.m.clone());
+        svc.recovery.lock().unwrap().insert("m1".into(), PlanState { plan: Arc::new(plan), resumed: Default::default() });
+        std::fs::create_dir_all(delphi_core::sessions::dir(&f2.engine.ws.dir, "m-other").join("events")).unwrap();
+        let hash = call(&svc, Scope::App, "session.snapshot", json!({"mission_id": "m1"})).await.unwrap()["recovery"]["recovery_blake3"].clone();
+        svc.set_app_mission(Some("m-other".into()));
+
+        let paused = act(&svc, "app.recovery_pause", json!({"mission_id": "m1"})).await.unwrap();
+        assert_eq!(paused["mission_id"], "m1");
+        assert_eq!(call(&svc, Scope::App, "session.snapshot", json!({"mission_id": "m1"})).await.unwrap()["recovery"]["paused"], true);
+        for bad in [json!({"mission_id": "m-nowhere"}), json!({"mission_id": "../m"}), json!({})] {
+            assert!(act(&svc, "app.recovery_pause", bad.clone()).await.is_err(), "{bad}");
+        }
+        assert!(act(&svc, "app.recovery_resume", json!({"payload_blake3": hash, "task_ids": ["t_0001"], "mission": "m-other"})).await.is_err(), "another mission has no such banner");
+        let r = act(&svc, "app.recovery_resume", json!({"payload_blake3": hash, "task_ids": ["t_0001"], "mission": "m1"})).await.unwrap();
+        assert_eq!((r["mission_id"].as_str(), &r["resumed"]), (Some("m1"), &json!(["t_0001"])), "{r}");
     }
 }

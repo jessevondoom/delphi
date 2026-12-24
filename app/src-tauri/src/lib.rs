@@ -93,8 +93,9 @@ fn approvals(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
 /// `app.owed_list` (spec 138b §2.2 P1 item 1): what the operator owes besides the cards, as kinds, ids, fixed labels, ages and counts,
 /// for the window's needs-you. A read of the `read` grant, sent only on a paired key; it carries no body.
 #[tauri::command(async)]
-fn owed(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    kept(&bridge, "read:owed".into(), bridge.call(Method::OwedList, json!({})))
+fn owed(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
+    let params = bridge::mission_param(mission.as_deref())?;
+    kept_of(&bridge, "read:owed".into(), mission.as_deref(), bridge.call(Method::OwedList, params))
 }
 
 /// One of the `private` grant's reads (spec 138b §2.2 P1 items 4-6): `history` (`history.view`) or `notes` (`app.notes_get`), of the
@@ -161,24 +162,25 @@ fn read_list(bridge: &Bridge, previews: &ratify::Previews, which: nonce::ListOf,
         nonce::ListOf::Approvals => bridge.call(Method::ApprovalList, json!({})),
         nonce::ListOf::SourceCards => bridge.call(Method::SourcesCards, json!({})),
         nonce::ListOf::Decision => bridge.decision_read(item["id"].as_str().unwrap_or(""), item["mission"].as_str()),
-        nonce::ListOf::Council => bridge.call(Method::ObserveState, json!({})),
+        // Spec 138b §21.2 item 1: each of these is read for the mission the item was drawn in, never the one the daemon has open.
+        nonce::ListOf::Council => bridge.call(Method::ObserveState, bridge::mission_param(item["mission"].as_str())?),
         // Spec 138b P4a: a reply to pin, by its task's `output_blake3`; a document, as `kb.get` serves it (its pointer checked for its form).
-        nonce::ListOf::Reply => bridge.call(Method::ObserveState, json!({})),
+        nonce::ListOf::Reply => bridge.call(Method::ObserveState, bridge::mission_param(nonce::mission_of(item))?),
         nonce::ListOf::Doc => {
             let pointer = export::pointer(&item["path"]).ok_or("that is not a document this app pins")?;
             bridge.call(Method::KbGet, json!({ "target": export::doc_target(pointer) }))
         }
         // Spec 138b P3: the handoff by its id (a private read), and the missions list for the session and a mission's row.
-        nonce::ListOf::Handoff => bridge.work_read("handoff", &json!({"id": item["id"].as_str().unwrap_or("").strip_prefix("handoff:").unwrap_or("")})),
-        nonce::ListOf::Missions => bridge.work_read("missions", &json!({})),
-        // Spec 138b P6: the restart banner, as `session.snapshot` lists it for the app's mission.
-        nonce::ListOf::Recovery => bridge.call(Method::SessionSnapshot, json!({})),
+        nonce::ListOf::Handoff => bridge.work_read("handoff", &json!({"id": item["id"].as_str().unwrap_or("").strip_prefix("handoff:").unwrap_or(""), "mission": item["mission"]})),
+        nonce::ListOf::Missions => bridge.work_read("missions", &json!({"mission": nonce::mission_of(item)})),
+        // Spec 138b P6: the restart banner, as `session.snapshot` lists it for the mission it was drawn in.
+        nonce::ListOf::Recovery => bridge.call(Method::SessionSnapshot, bridge::mission_param(nonce::mission_of(item))?),
         // Spec 138b R2: a ratification preview, from the bridge's own record of the previews it relayed with Apply offered.
         nonce::ListOf::Ratify => previews.read(item["id"].as_str().unwrap_or(""), std::time::Instant::now()),
         // Spec 138b C2: a proposed rule, as `app.rules_list` lists it (`private`).
         nonce::ListOf::Rule => bridge.work_read("rules", &json!({})),
         // C3: a provisional decision, as the owed list lists it (`read`); a held entry, as `app.pending_list` does (`private`).
-        nonce::ListOf::Provisional => bridge.call(Method::OwedList, json!({})),
+        nonce::ListOf::Provisional => bridge.call(Method::OwedList, bridge::mission_param(item["mission"].as_str())?),
         nonce::ListOf::Held => bridge.work_read("held", &json!({"project": item["project"]})),
     }
 }
@@ -398,6 +400,17 @@ fn kept(bridge: &Bridge, key: String, live: Result<Value, String>) -> Result<Val
     }
 }
 
+/// [`kept`] for a read of the mission the window names: with the daemon not connected, a view the cache holds of another mission is not
+/// drawn as this one's (spec 138b §21.2 item 1).
+fn kept_of(bridge: &Bridge, key: String, mission: Option<&str>, live: Result<Value, String>) -> Result<Value, String> {
+    let failed = live.as_ref().err().cloned();
+    let v = kept(bridge, key, live)?;
+    match (failed, mission, v["mission_id"].as_str()) {
+        (Some(e), Some(asked), Some(held)) if asked != held => Err(e),
+        _ => Ok(v),
+    }
+}
+
 /// What the window draws first (spec 138a §14.2 item 4): once the bridge's first try to attach has an outcome (at most `wait`), the
 /// daemon's `observe.state` with its forget epoch checked against the cache's first (a moved or `null` epoch wipes the workspace's cache
 /// before anything is drawn, AC-23), or, with no daemon to ask, the cache as it is (AC-22). `null`: nothing to draw, or the start
@@ -416,7 +429,7 @@ pub fn first_draw(bridge: &Bridge, wait: Duration) -> Value {
         return cache.first_draw(None);
     }
     // Connected: nothing is drawn from the cache before its epoch is checked; a failed read draws nothing here (the window reads again).
-    match bridge.state() {
+    match bridge.state(None) {
         Ok(v) => cache.first_draw(Some(v)),
         Err(_) => Value::Null,
     }
@@ -428,29 +441,33 @@ fn cached(bridge: State<'_, Arc<Bridge>>) -> Value {
     first_draw(&bridge, Duration::from_secs(3))
 }
 
-/// `observe.state`: the daemon's folded picture of the current mission; its `app_seq` seeds the bridge's turn order (spec 138a §13.5).
+/// `observe.state`: the daemon's folded picture of the mission the window shows (`mission`; none before it has drawn one); its `app_seq` seeds the bridge's turn order (spec 138a §13.5).
 #[tauri::command(async)]
-fn state(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    kept(&bridge, "read:state".into(), bridge.state())
+fn state(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
+    kept_of(&bridge, "read:state".into(), mission.as_deref(), bridge.state(mission.as_deref()))
 }
 
 /// `observe.snapshot`: the newest persisted events of the kinds the daemon folds.
 #[tauri::command(async)]
-fn snapshot(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    kept(&bridge, "read:snapshot".into(), bridge.call(Method::ObserveSnapshot, json!({})))
+fn snapshot(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
+    let params = bridge::mission_param(mission.as_deref())?;
+    kept_of(&bridge, "read:snapshot".into(), mission.as_deref(), bridge.call(Method::ObserveSnapshot, params))
 }
 
 /// `session.snapshot`: the daemon's mode, budget and which agents are on.
 #[tauri::command(async)]
-fn session(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    kept(&bridge, "read:session".into(), bridge.call(Method::SessionSnapshot, json!({})))
+fn session(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
+    let params = bridge::mission_param(mission.as_deref())?;
+    kept_of(&bridge, "read:session".into(), mission.as_deref(), bridge.call(Method::SessionSnapshot, params))
 }
 
 /// `usage.get` (a narrator read): the current mission's token use, grouped by mission. Settings draws its tokens and calls, never
 /// its money (specs/151 §11.7 OD-7).
 #[tauri::command(async)]
-fn usage(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    kept(&bridge, "read:usage".into(), bridge.call(Method::UsageGet, json!({ "group": "mission" })))
+fn usage(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
+    let mut params = bridge::mission_param(mission.as_deref())?;
+    params["group"] = json!("mission");
+    kept_of(&bridge, "read:usage".into(), mission.as_deref(), bridge.call(Method::UsageGet, params))
 }
 
 /// One knowledge base read (`kb.get`): search, a listing, a document or a picture beside one, and nothing else under

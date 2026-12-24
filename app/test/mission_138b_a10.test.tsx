@@ -1,0 +1,206 @@
+// Spec 138b §21.2 item 1 (A10-S1): the window holds the mission it drew, names it in every read and act that concerns a mission, and
+// leaves out the events of any other. The whole window is mounted here, over a daemon whose open mission changes under it.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import React, { act } from 'react';
+import { fixtureInfo, inMission, type Bridge } from '../src/bridge.ts';
+import { heldEvents, missionGone, showsEvent } from '../src/mission.ts';
+import { DEFAULTS } from '../src/prefs.ts';
+import { reviewArg } from '../src/review.ts';
+import type { Envelope } from '../src/types.ts';
+import { click, find, html, installDom } from './mount-dom.ts';
+
+const H = 'a'.repeat(64);
+const ev = (type: string, mission_id: string, payload: Record<string, unknown> = {}, task_id?: string): Envelope => ({ type, mission_id, task_id, timestamp: '2026-12-23T10:00:00Z', payload });
+
+test('spec 138b A10 a bridge in a mission names it in every read and act that concerns one, and in nothing else', async () => {
+  const calls: [string, unknown[]][] = [];
+  const raw = new Proxy({ kind: 'app' } as Record<string, unknown>, { get: (t, k) => t[k as string] });
+  for (const k of ['state', 'snapshot', 'session', 'usage', 'owed', 'settings', 'researchRunning', 'councils', 'workRead', 'workAct', 'privy', 'request', 'nonce', 'guardRearm', 'info', 'org']) raw[k] = async (...a: unknown[]) => { calls.push([k, a]); };
+  const b = inMission({ ...raw } as unknown as Bridge, 'm-drawn');
+  const sent = async (p: Promise<unknown>) => { await p; return calls.pop(); };
+  for (const k of ['state', 'snapshot', 'session', 'usage', 'owed', 'settings', 'researchRunning', 'councils'] as const) assert.deepEqual(await sent(b[k]!()), [k, ['m-drawn']]);
+  for (const w of ['handoffs', 'missions', 'timeline'] as const) assert.deepEqual(await sent(b.workRead(w)), ['workRead', [w, { mission: 'm-drawn' }]]);
+  assert.deepEqual(await sent(b.workRead('context', { full: true })), ['workRead', ['context', { mission: 'm-drawn', full: true }]]);
+  assert.deepEqual(await sent(b.workRead('handoff', { id: 'ho_host_abcdefgh' })), ['workRead', ['handoff', { mission: 'm-drawn', id: 'ho_host_abcdefgh' }]]);
+  for (const w of ['rules', 'held'] as const) assert.deepEqual(await sent(b.workRead(w)), ['workRead', [w, undefined]], 'lessons and held research are the workspace\'s');
+  for (const [what, arg] of [['task.submit', { prompt: 'go' }], ['council.start', { proposition: 'Ship?' }], ['council.follow', { council_id: 't_0001' }], ['research.ask', { topic: 'tides' }], ['research.cancel', { run_id: 'r-c1-0' }], ['task.cancel', { task_id: 't_0001' }]] as const) {
+    assert.deepEqual(await sent(b.request(what, arg)), ['request', [what, { mission: 'm-drawn', ...arg }]]);
+  }
+  for (const [what, arg] of [['task.cancel', { all: true }], ['daemon.stop', {}], ['page.rebuild', { slug: 'tides' }], ['research.continue', { topic_id: 'tides' }]] as const) {
+    assert.deepEqual(await sent(b.request(what, arg)), ['request', [what, arg]], `${what} names no mission`);
+  }
+  assert.deepEqual(await sent(b.workAct({ act: 'resume', handoff_id: 'ho_host_abcdefgh', payload_blake3: H, nonce: 'n' })), ['workAct', [{ mission_id: 'm-drawn', act: 'resume', handoff_id: 'ho_host_abcdefgh', payload_blake3: H, nonce: 'n' }]]);
+  // A provisional decision's Keep and Revert, as `reviewArg` builds them (Review.tsx), and the History's private read.
+  for (const r of ['ratified', 'rejected'] as const) {
+    const review = reviewArg('dec_a', H, r, 'a note', 'n')!;
+    assert.deepEqual(await sent(b.workAct(review)), ['workAct', [{ mission_id: 'm-drawn', ...review }]]);
+  }
+  assert.deepEqual(await sent(b.privy('history')), ['privy', ['history', 'm-drawn']]);
+  assert.deepEqual(await sent(b.privy('notes', 'm-card')), ['privy', ['notes', 'm-card']]);
+  // The answers about the workspace's rules, lessons and held research name no mission.
+  for (const arg of [{ act: 'retro_reject', ref: 'm-1/r1' }, { act: 'pending_discard', entry_id: 'he-0123456789abcdef01234567' }, { act: 'pending_pass' }] as const) assert.deepEqual(await sent(b.workAct(arg)), ['workAct', [arg]]);
+  const opened = { act: 'open_mission', mission_id: 'm-picked', payload_blake3: H, nonce: 'n' } as const;
+  assert.deepEqual(await sent(b.workAct(opened)), ['workAct', [opened]], 'an act that names its own mission keeps it');
+  for (const id of ['council:t_0001', 'handoff:ho_host_abcdefgh', 'provisional:dec_a']) {
+    assert.deepEqual(await sent(b.nonce({ id, hash: H })), ['nonce', [{ mission: 'm-drawn', id, hash: H }]]);
+    assert.deepEqual(await sent(b.guardRearm({ id, hash: H })), ['guardRearm', [{ mission: 'm-drawn', id, hash: H }]]);
+  }
+  for (const item of [{ id: 'ap_1', hash: H }, { id: 'raised:rd_1', hash: H, of: 'decision', mission: 'm-card' }, { form: 'settings' }] as const) assert.deepEqual(await sent(b.nonce(item)), ['nonce', [item]], 'a card goes to its own mission');
+  assert.deepEqual(await sent(b.info()), ['info', []]);
+  const none = { ...raw } as unknown as Bridge;
+  assert.equal(inMission(none, ''), none, 'with nothing drawn there is nothing to name');
+});
+
+/** Every call of the bridge and every act, and who names its mission. A call or act that is not here fails the test below: say which it is. */
+const NAMED = {
+  /** `inMission` names the mission drawn. */
+  drawn: ['state', 'snapshot', 'session', 'usage', 'owed', 'settings', 'researchRunning', 'councils', 'privy'],
+  /** `inMission` names it for some words, checked by the test above: the rest are the workspace's. */
+  byWord: ['request', 'workRead', 'workAct', 'nonce', 'guardRearm'],
+  /** The argument names it: the card's own mission, or the one the screen was drawn in. */
+  own: ['answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave'],
+  /** The workspace's, the home's or the window's: no mission. */
+  none: ['info', 'cached', 'needs', 'daemons', 'workspaces', 'startWorkspace', 'stopElsewhere', 'attach', 'subscribe', 'onMove', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'kb', 'ency', 'approvals', 'sourceCards', 'sourcesBlocked', 'sourceClaims', 'notify', 'connectStatus', 'connectPlan', 'connectRun', 'org', 'councilEstimate', 'ratifyPreview', 'ratifyApply', 'marks', 'saveMarks'],
+} as const;
+const ACTS = {
+  drawn: ['resume', 'decisions_review'],
+  own: ['new_session', 'open_mission', 'recovery_resume', 'recovery_pause'],
+  none: ['retro_accept', 'retro_reject', 'lesson_unteach', 'lesson_teach', 'pending_ratify', 'pending_discard', 'pending_pass'],
+} as const;
+
+test('spec 138b A10 every call of the bridge and every act says who names its mission', () => {
+  const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  const body = src('bridge.ts').split('export interface Bridge {')[1]!.split('\n}\n')[0]!;
+  const calls = [...body.matchAll(/^  (\w+)\??\(/gm)].map((m) => m[1]!);
+  assert.deepEqual([...calls].sort(), Object.values(NAMED).flat().sort());
+  const acts = new Set([...['sessions.ts', 'lessons.ts', 'review.ts', 'restart.ts'].map(src).join('\n').matchAll(/\bact: '(\w+)'/g)].map((m) => m[1]!));
+  assert.deepEqual([...acts].sort(), Object.values(ACTS).flat().sort());
+});
+
+test('spec 138b A10 events of a mission the window is not showing are left out; the app\'s own request records stay', () => {
+  assert.equal(showsEvent(ev('task.created', 'm-drawn'), 'm-drawn'), true);
+  assert.equal(showsEvent(ev('task.created', 'm-other'), 'm-drawn'), false);
+  assert.equal(showsEvent(ev('app.request', 'm-other'), 'm-drawn'), true, 'written to the daemon\'s own mission, whatever mission the act named');
+  assert.equal(showsEvent(ev('task.created', 'm-other'), null), true, 'before anything is drawn there is no mission to compare');
+  const held = [ev('task.created', 'm-other'), ev('app.request', 'm-other'), ev('app.request', 'm-drawn')];
+  assert.deepEqual(heldEvents(held, [ev('task.created', 'm-drawn')], 'm-drawn').map((e) => `${e.type} ${e.mission_id}`), ['app.request m-other', 'task.created m-drawn']);
+  assert.equal(missionGone(new Error('the daemon refused (-32004): no mission has that id')), true);
+  assert.equal(missionGone(new Error('not connected to the daemon')), false);
+});
+
+/** The whole window over a daemon that answers for the mission named, or for `daemon.open` when none is, once it has drawn. */
+async function mounted() {
+  const doc = installDom();
+  const g = globalThis as unknown as { window: Record<string, unknown>; localStorage?: unknown };
+  const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+  const handlers = new Map<string, (e: { payload: unknown }) => void>();
+  const callbacks = new Map<number, (e: { payload: unknown }) => void>();
+  const daemon = { open: 'm-drawn', refuseNamed: false };
+  const task = (id: string, prompt: string) => ({ id, flow: 'scout', prompt, status: 'running', started_ms: 1, ended_ms: null });
+  const reply = (cmd: string, args: Record<string, unknown>): unknown => {
+    const mission = (args.mission as string | undefined) ?? daemon.open;
+    if (cmd === 'plugin:event|listen') { handlers.set(args.event as string, callbacks.get(args.handler as number)!); return 1; }
+    if (cmd === 'info') return fixtureInfo();
+    if (cmd === 'conn') return { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'request', 'control'], methods: ['missions.list', 'mission.open', 'session.new', 'owed.list', 'task.submit'] };
+    if (cmd === 'state') {
+      if (args.mission && daemon.refuseNamed) throw new Error('the daemon refused (-32004): no mission has that id');
+      return { mission_id: mission, tasks: { t_0001: task('t_0001', `prompt of ${mission}`) }, agents: {}, nodes: {}, approvals: {}, councils: [], lines: [] };
+    }
+    if (cmd === 'snapshot') return { events: [ev('task.created', mission, { prompt: `prompt of ${mission}` }, 't_0001')] };
+    if (cmd === 'work_read' && args.what === 'missions') {
+      const at = (args.arg as { mission?: string }).mission ?? daemon.open;
+      return { mission_id: at, session_id: 's-1', session_blake3: H, missions: ['m-drawn', 'm-picked'].map((id) => ({ mission_id: id, last_active: '2026-12-23T10:00:00Z', open: true, held: false, current: id === at, mission_blake3: H })) };
+    }
+    if (cmd === 'nonce' || cmd === 'guard_rearm') return 'n1';
+    if (cmd === 'work_act') { daemon.open = (args.arg as { mission_id: string }).mission_id; return { mission_id: daemon.open }; }
+    if (cmd === 'request') return { request: 'rq_1', state: 'done' };
+    if (cmd === 'approvals') return [];
+    if (cmd === 'daemons') return { held: false, current: 'h1', app_version: '0.7.6', daemons: [{ hash: 'h1', state: 'running', answers: true, workspace_name: 'w', workspace: '/w', home: '/h', version: '0.7.6', pid: 1, started: '', summary: null }] };
+    if (cmd === 'plugin:event|unlisten') return null;
+    if (cmd === 'needs') return { cards: 0, not_checked: 0 };
+    throw new Error('not served here');
+  };
+  g.window.__TAURI_INTERNALS__ = {
+    transformCallback: (cb: (e: { payload: unknown }) => void) => { const id = callbacks.size + 1; callbacks.set(id, cb); return id; },
+    invoke: async (cmd: string, args: Record<string, unknown> = {}) => { calls.push({ cmd, args }); return reply(cmd, args); },
+  };
+  g.window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+  const { createRoot } = await import('react-dom/client');
+  const { App } = await import('../src/App.tsx');
+  const host = doc.createElement('div');
+  doc.body.appendChild(host);
+  const root = createRoot(host as unknown as HTMLElement);
+  const settle = (ms = 40) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+  await act(async () => { root.render(<App />); });
+  await settle(120);
+  const stop = async () => {
+    await act(async () => { root.unmount(); });
+    await settle(10);
+    delete g.window.__TAURI_INTERNALS__;
+  };
+  return { host, calls, handlers, daemon, settle, stop };
+}
+
+test('spec 138b AC-A10-2 a turn typed in one mission is sent to it after the daemon\'s open mission changed, and the other mission\'s events are not drawn', async () => {
+  const { host, calls, handlers, daemon, settle, stop } = await mounted();
+  assert.match(html(host), /prompt of m-drawn/);
+
+  // Another window, or the console, opens another mission; its events reach this window.
+  daemon.open = 'm-other';
+  calls.length = 0;
+  await act(async () => { handlers.get('delphi://events')!({ payload: { daemon: 'h1', events: [ev('task.created', 'm-other', { prompt: 'prompt of m-other' }, 't_0009'), ev('task.created', 'm-drawn', { prompt: 'a second one' }, 't_0002')] } }); });
+  await settle(400);
+  assert.ok(calls.some((c) => c.cmd === 'state'), 'the state was read again');
+  for (const c of calls.filter((x) => ['state', 'snapshot', 'session', 'usage', 'owed'].includes(x.cmd))) assert.equal(c.args.mission, 'm-drawn', `${c.cmd} names the mission drawn`);
+  assert.doesNotMatch(html(host), /m-other/);
+
+  const box = find(host, (e) => e.tagName === 'textarea')!;
+  assert.ok(box, html(host).slice(0, 2000));
+  const props = Object.entries(box).find(([k]) => k.startsWith('__reactProps'))![1] as { onChange: (e: unknown) => void; onKeyDown: (e: unknown) => void };
+  await act(async () => { props.onChange({ target: { value: 'carry on' }, currentTarget: { value: 'carry on' } }); });
+  calls.length = 0;
+  const now = Object.entries(box).find(([k]) => k.startsWith('__reactProps'))![1] as typeof props;
+  await act(async () => { now.onKeyDown({ key: 'Enter', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, nativeEvent: { isComposing: false }, preventDefault() {}, stopPropagation() {} }); });
+  await settle();
+  const turn = calls.find((c) => c.cmd === 'request');
+  assert.deepEqual([turn?.args.what, (turn?.args.arg as { mission?: string } | undefined)?.mission], ['task.submit', 'm-drawn']);
+
+  // The mission is gone from the daemon: the window reads what the daemon has open, draws that, and names it from then on.
+  daemon.refuseNamed = true;
+  await act(async () => { handlers.get('delphi://resync')!({ payload: null }); });
+  await settle(60);
+  daemon.refuseNamed = false;
+  assert.match(html(host), /prompt of m-other/);
+  calls.length = 0;
+  await act(async () => { handlers.get('delphi://focus')!({ payload: null }); });
+  await settle(60);
+  for (const c of calls.filter((x) => ['state', 'snapshot'].includes(x.cmd))) assert.equal(c.args.mission, 'm-other');
+  await stop();
+});
+
+test('spec 138b A10 a mission reopened here is the one the window shows from then on, and not before', async () => {
+  const store = new Map([['delphi.prefs.v1', JSON.stringify({ ...DEFAULTS, screen: 'missions' })]]);
+  const g = globalThis as unknown as { localStorage?: unknown };
+  const before = Object.getOwnPropertyDescriptor(g, 'localStorage');
+  Object.defineProperty(g, 'localStorage', { configurable: true, value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } } });
+  try {
+    const { host, calls, daemon, settle, stop } = await mounted();
+    const row = find(host, (e) => e.tagName === 'button' && e.textContent === 'Choose')!;
+    assert.ok(row, html(host).slice(0, 3000));
+    await act(async () => { click(row); });
+    await settle(700);
+    assert.ok(calls.filter((c) => c.cmd === 'state').every((c) => c.args.mission !== 'm-picked'), 'choosing a row picks nothing');
+    calls.length = 0;
+    await act(async () => { click(find(host, (e) => e.tagName === 'button' && e.textContent === 'Reopen this mission here')!); });
+    await settle(60);
+    assert.equal(daemon.open, 'm-picked');
+    const reads = calls.filter((c) => ['state', 'snapshot'].includes(c.cmd));
+    assert.deepEqual(reads.map((c) => c.args.mission), ['m-picked', 'm-picked']);
+    assert.equal((calls.filter((c) => c.cmd === 'work_read' && c.args.what === 'missions').pop()?.args.arg as { mission?: string }).mission, 'm-picked', 'the screens read again in it');
+    await stop();
+  } finally {
+    if (before) Object.defineProperty(g, 'localStorage', before); else delete g.localStorage;
+  }
+});

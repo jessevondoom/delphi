@@ -157,10 +157,23 @@ impl EngineService {
 
     /// The parameters of a state read an app session sends without a mission (`observe.state`, `observe.snapshot`, `session.snapshot`,
     /// `budget.get`): the app's mission is added, so the window shows the mission it reopened. Every other call is left as it came.
-    pub(crate) fn app_scoped(&self, method: &str, mut params: Value, scope: delphi_core::proto::Scope) -> Value {
-        if scope != delphi_core::proto::Scope::App || !matches!(method, "observe.state" | "observe.snapshot" | "session.snapshot" | "budget.get") {
-            return params;
+    ///
+    /// A mission the app does name here, and in `usage.get`, must exist: these reads open what they are given, and an app's read never
+    /// makes a mission (`specs/138b` §21.2 item 1). The same holds on the narrator socket, where an app with no paired key reads: that
+    /// socket is read-only. It is given no mission it does not name, so its reads stay the daemon's own mission's.
+    pub(crate) fn app_scoped(&self, method: &str, params: Value, scope: delphi_core::proto::Scope) -> Result<Value, RpcError> {
+        use delphi_core::proto::Scope;
+        let state = matches!(method, "observe.state" | "observe.snapshot" | "session.snapshot" | "budget.get");
+        if !matches!(scope, Scope::App | Scope::Narrator) || !(state || method == "usage.get") {
+            return Ok(params);
         }
+        if !params["mission_id"].is_null() {
+            self.app_mission_id(&params)?;
+        }
+        Ok(if state && scope == Scope::App { self.with_app_mission(params) } else { params })
+    }
+
+    fn with_app_mission(&self, mut params: Value) -> Value {
         let Some(m) = self.app_asked.lock().unwrap().mission.clone() else { return params };
         if params.is_null() {
             params = json!({});
@@ -179,6 +192,15 @@ impl EngineService {
             return Err(err(code::FORBIDDEN, line));
         }
         Ok(m)
+    }
+
+    /// The mission an act works in (`specs/138b` §21.2 item 1): the one it names, which must exist and not be held, whatever mission the
+    /// daemon has open for the app. An app from before that amendment names none: its act works in the app's mission, as it did.
+    pub(super) async fn act_mission(&self, p: &Value) -> Result<Arc<MissionState>, RpcError> {
+        match &p["mission"] {
+            Value::Null => self.app_mission_unheld().await,
+            named => self.named_mission(named).await,
+        }
     }
 
     /// The project a mission is stamped with, as the handoffs are scoped (none: the home).
@@ -265,14 +287,14 @@ impl EngineService {
         Ok(json!({"mission_id": m.id, "handoff": shown}))
     }
 
-    /// `app.handoff_resume {handoff_id, payload_blake3}` (`control`, the seat): the handoff the app opened, bound by the daemon's hash
-    /// (which covers the bound role), resumed in the app's mission through `handoff.resume`'s envelope check. No folder is taken: the
+    /// `app.handoff_resume {handoff_id, payload_blake3, mission}` (`control`, the seat): the handoff the app opened, bound by the daemon's hash
+    /// (which covers the bound role), resumed in the mission it was drawn in through `handoff.resume`'s envelope check. No folder is taken: the
     /// mission's own project is used. The task runs as the bound role (or the orchestrator, as the card said beforehand), at the
     /// handoff's taint, with the host as author and `by` the key.
     pub(super) async fn handoff_resume_for_app(&self, p: &Value, by: &str) -> RpcOutcome {
         let Some(id) = p["handoff_id"].as_str() else { return Err(err(code::INVALID_PARAMS, NO_HANDOFF_ID)) };
         let Some(hash) = hash_form(&p["payload_blake3"]) else { return Err(err(code::INVALID_PARAMS, "`payload_blake3` is the hash of the handoff drawn")) };
-        let m = self.app_mission_unheld().await?;
+        let m = self.act_mission(p).await?;
         // One resume of a handoff, by the app or the console: checked and recorded under the host gate, which `handoff_put` and the
         // console's `handoff.resume` hold too (red-team read of #1072).
         let _gate = self.host_gate.lock().await;
@@ -331,11 +353,11 @@ impl EngineService {
         Ok(out)
     }
 
-    /// `app.missions_list {}` (`read`): the workspace's missions, the most recently active first, each with its id, last activity, whether
-    /// this daemon has it open, whether it is held, whether it is the app's, and the daemon's hash of the row; and the app's mission's
+    /// `app.missions_list {mission_id?}` (`read`): the workspace's missions, the most recently active first, each with its id, last activity, whether
+    /// this daemon has it open, whether it is held, whether it is the one asked for (the app's when none is named), and the daemon's hash of the row; and that mission's
     /// current session with its hash. Host sessions are not listed. Reads only.
-    pub(super) async fn missions_list_for_app(&self) -> RpcOutcome {
-        let current = self.app_existing_mission(&json!({})).await?;
+    pub(super) async fn missions_list_for_app(&self, p: &Value) -> RpcOutcome {
+        let current = self.app_existing_mission(p).await?;
         let events = current.replay().map_err(|e| err(-32000, e.to_string()))?;
         let (session, _) = crate::session::current(&events);
         let open: Vec<String> = self.missions.lock().unwrap().keys().cloned().collect();
@@ -365,11 +387,11 @@ impl EngineService {
         Ok(json!({"mission_id": current.id, "session_id": session, "session_blake3": session_hash(&current.id, &session), "missions": rows}))
     }
 
-    /// `app.session_new {payload_blake3}` (`control`, the seat): a new session of the app's mission, as `session.new` starts one, bound to
+    /// `app.session_new {payload_blake3, mission}` (`control`, the seat): a new session of the mission named, as `session.new` starts one, bound to
     /// the session the app drew (so two presses do not start two), its `session.started` naming the key as `by`.
     pub(super) async fn session_new_for_app(&self, p: &Value, by: &str) -> RpcOutcome {
         let Some(hash) = hash_form(&p["payload_blake3"]) else { return Err(err(code::INVALID_PARAMS, "`payload_blake3` is the hash of the session drawn")) };
-        let m = self.app_mission_unheld().await?;
+        let m = self.act_mission(p).await?;
         let events = m.replay().map_err(|e| err(-32000, e.to_string()))?;
         let (session, _) = crate::session::current(&events);
         if session_hash(&m.id, &session) != hash {
@@ -708,5 +730,184 @@ mod tests {
         let session_new = act(&svc, "app.session_new", json!({"payload_blake3": now["session_blake3"]})).await.unwrap_err();
         assert_eq!((session_new.code, session_new.message.as_str()), (code::FORBIDDEN, crate::scope::HELD_MISSION_LINE));
         assert_eq!(act(&svc, "app.council_start", json!({"proposition": "Ship it?"})).await.unwrap_err().code, code::FORBIDDEN);
+    }
+
+    /// Two missions in one daemon, `m1` drawn and `m-other` beside it, and the hashes the app draws an act from.
+    async fn two_missions(f: &Fx, svc: &Arc<EngineService>) {
+        svc.adopt(f.m.clone());
+        std::fs::create_dir_all(delphi_core::sessions::dir(&f.engine.ws.dir, "m-other").join("events")).unwrap();
+    }
+
+    /// Another pick: the daemon's app mission is changed to `id`, as another window or a late reply does.
+    async fn pick(svc: &Arc<EngineService>, id: &str) {
+        let list = read(svc, "app.missions_list", json!({})).await.unwrap();
+        let hash = list["missions"].as_array().unwrap().iter().find(|r| r["mission_id"] == id).unwrap()["mission_blake3"].clone();
+        act(svc, "app.mission_open", json!({"mission_id": id, "payload_blake3": hash})).await.unwrap();
+        assert_eq!(read(svc, "app.missions_list", json!({})).await.unwrap()["mission_id"], json!(id));
+    }
+
+    /// `specs/138b` §21.2 item 1, AC-A10-2: a Council, a new session, a handoff's resume and a turn drawn in one mission run there, also
+    /// when the daemon's app mission changed before they were sent; and with none of them is anything started in the other mission.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_a10_2_an_act_drawn_before_another_pick_runs_in_the_mission_it_names() {
+        let (f, svc) = handoff_fixture("MARK-a10").await;
+        two_missions(&f, &svc).await;
+        key_holds(&f, &["read", "control", "private"]);
+        let drawn = f.m.id.clone();
+        let id = format!("{HANDOFF_PREFIX}{SESSION}");
+        let session = read(&svc, "app.missions_list", json!({})).await.unwrap()["session_blake3"].clone();
+        let handoff = read(&svc, "app.handoff_get", json!({"handoff_id": id})).await.unwrap()["handoff"]["payload_blake3"].clone();
+        pick(&svc, "m-other").await;
+        let other = svc.mission(Some("m-other")).await.unwrap();
+        let before = other.replay().unwrap().len();
+
+        for (method, p) in [
+            ("app.session_new", json!({"payload_blake3": session})),
+            ("app.handoff_resume", json!({"handoff_id": id, "payload_blake3": handoff})),
+            ("app.council_start", json!({"proposition": "Ship the table?"})),
+            ("app.task_submit", json!({"prompt": "hello", "expected_seq": 0, "turn_id": "e".repeat(32)})),
+        ] {
+            // A mission that does not exist, a host session's or a malformed id is refused, and nothing is made or started.
+            for (bad, code) in [(json!("m-nowhere"), code::NOT_FOUND), (json!(format!("host-{SESSION}")), code::NOT_FOUND), (json!("../x"), code::INVALID_PARAMS), (json!(7), code::INVALID_PARAMS)] {
+                let mut p = p.clone();
+                p["mission"] = bad.clone();
+                assert_eq!(act(&svc, method, p).await.unwrap_err().code, code, "{method} {bad}");
+            }
+            assert!(!delphi_core::sessions::dir(&f.engine.ws.dir, "m-nowhere").exists(), "{method}: no mission is made by naming one");
+            let mut p = p;
+            p["mission"] = json!(drawn);
+            let r = act(&svc, method, p).await.unwrap_or_else(|e| panic!("{method}: {}", e.message));
+            assert_eq!(r["mission_id"], json!(drawn), "{method}: {r}");
+        }
+        assert_eq!(other.replay().unwrap().len(), before, "the mission picked since holds nothing of them");
+        let recorded = |method: &str| events_of(&f, "app.request").into_iter().any(|e| e.payload["method"] == method && e.payload["state"] == "done" && e.payload["ids"]["mission_id"] == json!(drawn));
+        for m in ["app.session_new", "app.handoff_resume", "app.council_start", "app.task_submit"] {
+            assert!(recorded(m), "{m}: the record names the mission");
+        }
+    }
+
+    /// §21.8: every event an app is sent names a mission, and it is the mission of the log the event was written to; that is what the
+    /// window leaves another mission's events out by. (A live text frame, `delta.frame`, is not an event and names none.)
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_a10_every_event_an_app_is_sent_names_the_mission_of_its_log() {
+        let f = setup(vec![Step::text("Done."), Step::text("Done.")], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        two_missions(&f, &svc).await;
+        key_holds(&f, &["read", "control"]);
+        let q = delphi_core::hub::ClientQueue::new(4096);
+        let id = f.engine.hub.attach(Scope::App, q.clone());
+        f.engine.hub.subscribe(id);
+        for (i, mission) in [f.m.id.as_str(), "m-other"].into_iter().enumerate() {
+            let p = json!({"prompt": "hello", "expected_seq": 0, "turn_id": format!("{i}").repeat(32), "mission": mission});
+            act(&svc, "app.task_submit", p).await.unwrap_or_else(|e| panic!("{mission}: {}", e.message));
+        }
+        let mut sent = std::collections::BTreeMap::<String, usize>::new();
+        while let Ok(Some(n)) = tokio::time::timeout(std::time::Duration::from_secs(2), q.pop()).await {
+            if n.params["type"].is_string() {
+                *sent.entry(n.params["mission_id"].as_str().unwrap_or("").to_string()).or_default() += 1;
+            }
+        }
+        assert_eq!(sent.keys().map(String::as_str).collect::<std::collections::BTreeSet<_>>(), [f.m.id.as_str(), "m-other"].into(), "{sent:?}");
+        for mission in [f.m.id.as_str(), "m-other"] {
+            let log = svc.mission(Some(mission)).await.unwrap().replay().unwrap();
+            assert!(log.iter().any(|e| e.kind == "task.created"), "{mission}");
+            assert!(log.iter().all(|e| e.mission_id == mission), "{mission}");
+        }
+    }
+
+    /// §21.2 item 1: a named mission that is held is refused, though the app's own mission is not.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_a10_an_act_that_names_a_held_mission_is_refused() {
+        let f = setup(vec![Step::text("Done.")], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        two_missions(&f, &svc).await;
+        key_holds(&f, &["read", "control"]);
+        std::fs::write(delphi_core::sessions::dir(&f.engine.ws.dir, "m-other").join("scope"), "held:abcd").unwrap();
+        for (method, p) in [("app.council_start", json!({"proposition": "Ship it?", "mission": "m-other"})), ("app.session_new", json!({"payload_blake3": "0".repeat(64), "mission": "m-other"}))] {
+            assert_eq!(act(&svc, method, p).await.unwrap_err().code, code::FORBIDDEN, "{method}");
+        }
+    }
+
+    /// §21.2 item 1: a state read, the session, the missions and their marks answer for the mission the window names, whichever the
+    /// daemon has open; a mission that does not exist is refused and is not made, by the narrator's reads too when the app sends them.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_a10_reads_answer_for_the_mission_named_and_make_none() {
+        let f = setup(vec![Step::text("Done.")], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        two_missions(&f, &svc).await;
+        key_holds(&f, &["read", "control", "private"]);
+        pick(&svc, "m-other").await;
+        let drawn = json!({"mission_id": f.m.id});
+        for m in ["observe.state", "observe.snapshot", "session.snapshot", "usage.get", "app.missions_list", "app.handoff_list", "app.session_context", "app.owed_list", "app.settings_get", "app.research_running", "app.councils_list"] {
+            assert_eq!(read(&svc, m, drawn.clone()).await.unwrap_or_else(|e| panic!("{m}: {}", e.message))["mission_id"], drawn["mission_id"], "{m}");
+            assert_eq!(read(&svc, m, json!({"mission_id": "m-nowhere"})).await.expect_err(m).code, code::NOT_FOUND, "{m}");
+            assert!(read(&svc, m, json!({"mission_id": 7})).await.is_err(), "{m}: not a mission's id");
+        }
+        for m in ["budget.get", "app.history_timeline", "history.view", "app.notes_get"] {
+            let p = |id: &str| json!({"mission_id": id, "zoom": "week"});
+            assert!(read(&svc, m, p(&f.m.id)).await.is_ok(), "{m}");
+            assert_eq!(read(&svc, m, p("m-nowhere")).await.expect_err(m).code, code::NOT_FOUND, "{m}");
+        }
+        assert!(!delphi_core::sessions::dir(&f.engine.ws.dir, "m-nowhere").exists(), "no read makes a mission");
+        // The row marked as the app's is the one the window names.
+        let list = read(&svc, "app.missions_list", drawn.clone()).await.unwrap();
+        let current: Vec<&Value> = list["missions"].as_array().unwrap().iter().filter(|r| r["current"] == true).map(|r| &r["mission_id"]).collect();
+        assert_eq!(current, [&drawn["mission_id"]]);
+    }
+
+    /// §21.2 item 1, an app from before this amendment: an act and a read that name no mission go where they went, the app's mission.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_a10_an_older_app_that_names_no_mission_works_in_the_app_s_mission() {
+        let f = setup(vec![Step::text("Done.")], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        two_missions(&f, &svc).await;
+        key_holds(&f, &["read", "control"]);
+        pick(&svc, "m-other").await;
+        assert_eq!(act(&svc, "app.council_start", json!({"proposition": "Ship it?"})).await.unwrap()["mission_id"], "m-other");
+        assert_eq!(read(&svc, "observe.state", json!({})).await.unwrap()["mission_id"], "m-other");
+    }
+
+    /// §21.2 items 1 and 5: task ids repeat across missions, so a stop that names its mission stops that one and no other.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_a10_a_stop_of_one_task_names_its_mission() {
+        let f = setup(vec![Step::Hang, Step::Hang], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        two_missions(&f, &svc).await;
+        key_holds(&f, &["read", "control"]);
+        let start = |m: &'static str, id: char| json!({"mission": m, "prompt": "wait", "expected_seq": 0, "turn_id": id.to_string().repeat(32)});
+        let a = act(&svc, "app.task_submit", start("m1", 'a')).await.unwrap()["task_id"].clone();
+        let b = act(&svc, "app.task_submit", start("m-other", 'b')).await.unwrap()["task_id"].clone();
+        assert_eq!(a, b, "the same id in two missions");
+        assert_eq!(act(&svc, "app.task_cancel", json!({"task_id": a, "mission": "m-nowhere"})).await.unwrap_err().code, code::NOT_FOUND);
+        act(&svc, "app.task_cancel", json!({"task_id": a, "mission": "m1"})).await.unwrap();
+        let left: Vec<String> = svc.running.lock().unwrap().keys().map(|(m, _)| m.clone()).collect();
+        assert_eq!(left, ["m-other"], "the other mission's task goes on");
+    }
+
+    /// §21.2 item 1 for a window with no paired key, which reads on the narrator socket: a state read that names a mission answers for it
+    /// when it exists and is refused when it does not, and makes no folder. One that names none answers for the daemon's own mission, never
+    /// the one the paired app reopened; the console still opens a mission by naming it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_a10_an_unpaired_window_s_read_of_an_unknown_mission_is_refused_and_makes_no_folder() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        two_missions(&f, &svc).await;
+        key_holds(&f, &["read", "control"]);
+        pick(&svc, "m-other").await;
+        let ext = svc.extension();
+        let call = |scope: Scope, method: &'static str, p: Value| ext.call(method, p, CallContext { scope, client_id: 3 });
+        for method in ["observe.state", "observe.snapshot", "session.snapshot", "usage.get", "budget.get"] {
+            for (bad, want) in [(json!("m-nowhere"), code::NOT_FOUND), (json!("../x"), code::INVALID_PARAMS), (json!(7), code::INVALID_PARAMS)] {
+                assert_eq!(call(Scope::Narrator, method, json!({"mission_id": bad})).await.unwrap().expect_err(method).code, want, "{method} {bad}");
+            }
+            assert!(!delphi_core::sessions::dir(&f.engine.ws.dir, "m-nowhere").exists(), "{method} made a mission");
+            for m in ["m1", "m-other"] {
+                call(Scope::Narrator, method, json!({"mission_id": m})).await.unwrap().unwrap_or_else(|e| panic!("{method} {m}: {}", e.message));
+            }
+            assert!(call(Scope::Narrator, method, Value::Null).await.unwrap().is_ok(), "{method} with no parameters");
+        }
+        assert_eq!(call(Scope::Narrator, "observe.state", json!({})).await.unwrap().unwrap()["mission_id"], "m1");
+        assert_eq!(call(Scope::Narrator, "observe.state", json!({"mission_id": "m-other"})).await.unwrap().unwrap()["mission_id"], "m-other");
+        assert_eq!(call(Scope::Console, "observe.state", json!({"mission_id": "m-new"})).await.unwrap().unwrap()["mission_id"], "m-new");
     }
 }

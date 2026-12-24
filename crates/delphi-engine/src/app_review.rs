@@ -407,6 +407,8 @@ impl EngineService {
             return (json!({}), Err(err(code::INVALID_PARAMS, "`decision_id` is a provisional decision's id")));
         }
         let ids = json!({"decision_id": id, "resolution": p["resolution"].as_str().filter(|r| matches!(*r, "ratified" | "rejected"))});
+        // The mission named, when it has the form of one (§21.2 item 1): this act calls it `mission_id`.
+        let ids = super::app_requests::named_ids(&json!({"mission": p["mission_id"]}), ids);
         let m = match self.app_existing_mission(p).await {
             Ok(m) => m,
             Err(e) => return (ids, Err(e)),
@@ -718,5 +720,52 @@ pub(super) mod tests {
         assert_eq!((r[0].payload["by"].as_str(), r[0].payload["note"].as_str()), (Some("app:app-0c2c3c"), Some("keep t_016 paused")));
         let text = events_of(&f, "app.request").iter().map(|e| e.payload.to_string()).collect::<String>();
         assert!(!text.contains("t_016 paused"), "the record never carries the note: {text}");
+    }
+
+    /// `specs/138b` §21.2 item 1: a provisional decision is reviewed in the mission it was drawn in, whichever the daemon has open. A
+    /// review that reaches another mission finds no such decision there and records none; the act's record names the mission sent.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_a10_a_provisional_decision_drawn_before_another_pick_is_reviewed_where_it_was_drawn() {
+        let f = setup(vec![], 5.0, |_| {});
+        let c = crate::tools::Classified { tool: "write_file".into(), tier: crate::tools::ToolTier::Amber, kind: crate::tools::ActionKind::WorktreeEdit, summary: "write src/a.rs".into(), payload: json!({"tool": "write_file", "path": "@worktree/src/a.rs", "bytes": 3, "blake3": "ab"}), pattern: "write_file @worktree/src/*".into() };
+        let v = crate::provisional::Verdict::by_rule(true, "ok".into(), crate::provisional::Risk::Routine);
+        let raise = |mission: &str, id: &str| {
+            let ev = crate::provisional::decision_event(id, &c, crate::approval::Tier::Amber, &v, "builder");
+            let hash = ev["payload_blake3"].as_str().unwrap().to_string();
+            let mut e = EventEnvelope::new(mission, "decision.provisional", ev);
+            e.task_id = Some("t_0001".into());
+            (e, hash)
+        };
+        let (e, hash) = raise(&f.m.id, "dec_a");
+        f.m.append(e).await.unwrap();
+        let svc = service(&f);
+        key_holds(&f, &["read", "review"]);
+        std::fs::create_dir_all(delphi_core::sessions::dir(&f.engine.ws.dir, "m-other").join("events")).unwrap();
+        svc.set_app_mission(Some("m-other".into()));
+        // The same action was decided in the other mission too: its hash is the same, its id is not, and the id is what a review looks up.
+        let other = svc.mission(Some("m-other")).await.unwrap();
+        let (e, same) = raise("m-other", "dec_b");
+        other.append(e).await.unwrap();
+        assert_eq!(same, hash);
+        let reviewed = |m: &crate::mission::MissionState| m.replay().unwrap().iter().filter(|e| e.kind == "decision.reviewed").count();
+
+        let p = |mission: Option<&str>| {
+            let mut p = json!({"decision_id": "dec_a", "payload_blake3": hash, "resolution": "ratified"});
+            if let Some(m) = mission {
+                p["mission_id"] = json!(m);
+            }
+            p
+        };
+        // An app that names none asks the mission the daemon has open, as before: refused, nothing recorded in either.
+        assert_eq!(act(&svc, "app.decisions_review", p(None)).await.unwrap_err().code, code::NOT_FOUND);
+        assert_eq!(act(&svc, "app.decisions_review", p(Some("m-nowhere"))).await.unwrap_err().code, code::NOT_FOUND);
+        assert_eq!(act(&svc, "app.decisions_review", p(Some("../x"))).await.unwrap_err().code, code::INVALID_PARAMS);
+        assert_eq!((reviewed(&f.m), reviewed(&other)), (0, 0));
+        assert!(!delphi_core::sessions::dir(&f.engine.ws.dir, "m-nowhere").exists());
+        act(&svc, "app.decisions_review", p(Some(&f.m.id))).await.unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!((reviewed(&f.m), reviewed(&other)), (1, 0));
+        let records = events_of(&f, "app.request");
+        assert!(records.iter().any(|e| e.payload["method"] == "app.decisions_review" && e.payload["state"] == "done" && e.payload["ids"]["mission_id"] == json!(f.m.id)), "the record names the mission");
+        assert!(!records.iter().any(|e| e.payload["ids"]["mission_id"] == "../x"), "never the raw input");
     }
 }

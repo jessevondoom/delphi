@@ -82,7 +82,7 @@ export const sessionItem = (m: Missions): NonceItem => ({ id: `session:${m.missi
 export const missionItem = (r: MissionRow): NonceItem => ({ id: `mission:${r.id}`, hash: r.hash });
 
 export type WorkAct =
-  | { act: 'resume'; handoff_id: string; payload_blake3: string; nonce: string }
+  | { act: 'resume'; /** The mission the handoff was drawn in; `inMission` in `bridge.ts` adds it. */ mission_id?: string; handoff_id: string; payload_blake3: string; nonce: string }
   | { act: 'new_session'; mission_id: string; payload_blake3: string; nonce: string }
   | { act: 'open_mission'; mission_id: string; payload_blake3: string; nonce: string };
 

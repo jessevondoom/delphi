@@ -9,7 +9,7 @@ import type { AnswerArg, DecideArg, ExportArg, FetchAnswerArg, NonceItem, Notice
 import { openChecked } from './blocked.ts';
 import { escapeDeep } from './inert.ts';
 import { withPlaceholders } from './cached.ts';
-import type { Asked, AskArg, AskWhat } from './requests.ts';
+import { ofMission, type Asked, type AskArg, type AskWhat } from './requests.ts';
 import type { WorkAct } from './sessions.ts';
 import type { ReviewAct } from './lessons.ts';
 import type { C3Act } from './review.ts';
@@ -39,15 +39,15 @@ export interface Bridge {
   /** The app cache's first draw (spec 138a §14.2 item 4, slice K2): what the bridge kept for this workspace, its forget epoch checked
    * first when the daemon answers; null when there is nothing to draw. Absent: a bridge with no cache (a browser, a test). */
   cached?(): Promise<unknown>;
-  state(): Promise<OState>;
+  state(mission?: string): Promise<OState>;
   /** The newest persisted events of the kinds the daemon folds, oldest first. */
-  snapshot(): Promise<Envelope[]>;
+  snapshot(mission?: string): Promise<Envelope[]>;
   /** The needs-you total of every running workspace of the home (spec 138a §2.4 item 3); the app also puts it on the Dock badge and in the title. */
   needs(): Promise<Needs>;
   /** `session.snapshot`: the daemon's mode, budget and which agents are on. */
-  session(): Promise<Record<string, unknown>>;
+  session(mission?: string): Promise<Record<string, unknown>>;
   /** `usage.get` grouped by mission: the current mission's token use (specs/151 §11.7 OD-7). Optional: a bridge without it shows none. */
-  usage?(): Promise<unknown>;
+  usage?(mission?: string): Promise<unknown>;
   /** One knowledge base read: `/v1/search`, `/v1/documents`, `/v1/doc`, `/v1/image`, `/v1/kinds`, `/v1/collections` or `/v1/eval/history`, with its query. */
   kb(target: string): Promise<KbReply>;
   /**
@@ -77,7 +77,7 @@ export interface Bridge {
   sourceClaims?(host: string, cursor?: string | null): Promise<unknown>;
   /** `app.owed_list` (spec 138b §2.2 P1 item 1): what the operator owes besides the cards, as kinds, ids, fixed labels, ages and counts;
    * no body. A read of the `read` grant, on a paired key. */
-  owed(): Promise<unknown>;
+  owed(mission?: string): Promise<unknown>;
   /** One of the `private` grant's reads (P1 items 4-6): the project history (`history`) or the mission notebook (`notes`) of the open
    * mission. Rejected with the sentence to show when the key does not hold `private`. Nothing here exports, copies, pins or saves. */
   privy(read: 'history' | 'notes', mission?: string): Promise<unknown>;
@@ -132,7 +132,7 @@ export interface Bridge {
    * timeline's milestones (`app.history_timeline`, `read`: a kind, a time, a chapter and a fixed title; no body), by a zoom word, an
    * optional time to page back from and an optional page size; drawn inert by History.
    */
-  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context' | 'timeline' | 'rules' | 'held', arg?: { id?: string; full?: boolean; project?: string; zoom?: 'day' | 'week' | 'month'; before?: string; limit?: number }): Promise<unknown>;
+  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context' | 'timeline' | 'rules' | 'held', arg?: { /** The mission the window shows (§21.2 item 1); `inMission` adds it. */ mission?: string; id?: string; full?: boolean; project?: string; zoom?: 'day' | 'week' | 'month'; before?: string; limit?: number }): Promise<unknown>;
   /**
    * Spec 138b §2.2 P3: resume an opened handoff, start a new session, or reopen a mission: ids and the daemon's hash, with the item's
    * nonce; each needs `control` (no seat: spec 138a §13.2 item 3). Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
@@ -152,13 +152,13 @@ export interface Bridge {
   /** Spec 138b §18.2 P8: `app.settings_get` (`read`): what `/settings` shows, each role's tiers, the pace, token use and a count of the
    * setting proposals waiting (never their text). A read of a paired key, escaped as every read is; Settings draws it as text and
    * changes nothing. */
-  settings(): Promise<unknown>;
+  settings(mission?: string): Promise<unknown>;
   /** Spec 138b §18.2 P9: `app.research_running` (`read`): the mission's running research by id, age, state and a daemon-built label,
    * never its topic. A read of a paired key, escaped as every read is. */
-  researchRunning(): Promise<unknown>;
+  researchRunning(mission?: string): Promise<unknown>;
   /** Spec 138b §19.6 (V3): `app.councils_list` (`read`): every Council across the missions that are not held, newest first, with its
    * state, its ruling in one line and where it was first chosen. A read of a paired key, escaped as every read is. */
-  councils(): Promise<unknown>;
+  councils(mission?: string): Promise<unknown>;
   /** Spec 138b §19.6 item 2 (V3): `app.council_estimate` (`read`): the input-token range a Council on `seats` (3 to 5 role ids; the
    * console's default when absent) would take. A read of a paired key; nothing is started. */
   councilEstimate(seats?: readonly string[] | null): Promise<unknown>;
@@ -498,18 +498,18 @@ export function inertBridge(b: Bridge): Bridge {
     ...b,
     info: () => clean(b.info()),
     ...(b.cached ? { cached: () => clean(b.cached!()) } : {}),
-    state: () => clean(b.state()),
-    snapshot: () => clean(b.snapshot()),
-    session: () => clean(b.session()),
-    ...(b.usage ? { usage: () => clean(b.usage!()) } : {}),
+    state: (m) => clean(b.state(m)),
+    snapshot: (m) => clean(b.snapshot(m)),
+    session: (m) => clean(b.session(m)),
+    ...(b.usage ? { usage: (m?: string) => clean(b.usage!(m)) } : {}),
     kb: (t) => clean(b.kb(t)),
     ency: (r, a) => clean(b.ency(r, a)),
     request: (w, a) => clean(b.request(w, a)),
-    owed: () => clean(b.owed()),
+    owed: (m) => clean(b.owed(m)),
     org: () => clean(b.org()),
-    settings: () => clean(b.settings()),
-    researchRunning: () => clean(b.researchRunning()),
-    councils: () => clean(b.councils()),
+    settings: (m) => clean(b.settings(m)),
+    researchRunning: (m) => clean(b.researchRunning(m)),
+    councils: (m) => clean(b.councils(m)),
     councilEstimate: (seats) => clean(b.councilEstimate(seats)),
     // Spec 138b R2: a preview's diff and lines are config text, escaped as every read is; its id and hash are hex and pass unchanged.
     ...(b.ratifyPreview ? { ratifyPreview: (a: RatifyPreviewArg) => clean(b.ratifyPreview!(a)) } : {}),
@@ -533,6 +533,39 @@ export function inertBridge(b: Bridge): Bridge {
       // across two frames is still caught.
       frame: (f, from) => l.frame?.(f, from),
     }),
+  };
+}
+
+/** The reads of `workRead` that answer for a mission; `rules` and `held` are the workspace's. */
+const READS_OF_MISSION: ReadonlySet<string> = new Set(['handoffs', 'handoff', 'missions', 'context', 'timeline']);
+/** The drawn items whose ids name no mission, and that the bridge reads again in one before it issues their nonce. */
+const ITEM_OF_MISSION = /^(?:council|handoff|provisional):/;
+
+/**
+ * `b` in `mission`, the mission drawn on the screen that holds it (spec 138b §21.2 item 1): every read and act that concerns a mission
+ * names it. The name is fixed when the screen is drawn, so an act sent after another mission was opened still goes where it was drawn,
+ * or is refused; and another mission is another bridge, so what a screen read of the last one is read again. An argument that names its
+ * own mission (a card's, a mission's row) keeps it. With nothing drawn there is nothing to name.
+ */
+export function inMission(b: Bridge, mission: string): Bridge {
+  if (!mission) return b;
+  const item = (i: NonceItem): NonceItem => ('id' in i && ITEM_OF_MISSION.test(i.id) ? { mission, ...i } : i);
+  return {
+    ...b,
+    state: () => b.state(mission),
+    snapshot: () => b.snapshot(mission),
+    session: () => b.session(mission),
+    ...(b.usage ? { usage: () => b.usage!(mission) } : {}),
+    owed: () => b.owed(mission),
+    settings: () => b.settings(mission),
+    researchRunning: () => b.researchRunning(mission),
+    councils: () => b.councils(mission),
+    request: (what, arg) => b.request(what, ofMission(what, arg) ? { mission, ...arg } : arg),
+    workRead: (what, arg) => b.workRead(what, READS_OF_MISSION.has(what) ? { mission, ...arg } : arg),
+    workAct: (arg) => b.workAct(arg.act === 'resume' || arg.act === 'decisions_review' ? { mission_id: mission, ...arg } : arg),
+    privy: (read, m) => b.privy(read, m || mission),
+    nonce: (i) => b.nonce(item(i)),
+    guardRearm: (i) => b.guardRearm(item(i)),
   };
 }
 

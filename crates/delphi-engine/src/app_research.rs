@@ -1,11 +1,11 @@
 //! Research from the desktop app: the running list and a cancel (`specs/138b` §18.2 P9 item 2; spec 146 row 53, `/research`).
 //!
-//! `app.research_running {}` (`read`, no seat) lists the app mission's running research: each run's id, age and state, and a label the
+//! `app.research_running {mission_id?}` (`read`, no seat) lists the mission's running research: each run's id, age and state, and a label the
 //! daemon builds from fixed words. Never the topic, which is the operator's typed text (§2.1 rule 3). A read: it starts and writes nothing.
 //!
-//! `app.research_cancel {run_id}` (`request`, no seat, no nonce) is the twin of `research.cancel` (chat `/research cancel`). It stops the
+//! `app.research_cancel {run_id, mission}` (`request`, no seat, no nonce) is the twin of `research.cancel` (chat `/research cancel`). It stops the
 //! run named and no other: there is no "current run" fallback. It is checked, at the point of stopping and under the lock that holds the
-//! run, against the form of the id, the key's record (it must still hold `request`) and the app's mission. It is refused for a run that is
+//! run, against the form of the id, the key's record (it must still hold `request`) and the mission named. It is refused for a run that is
 //! not running, and for one of another mission. Like the console's cancel it may stop a run another key or a terminal started. It
 //! writes one `app.request` with the key's name, the method, `{run_id}` and the outcome; never a topic.
 //!
@@ -37,9 +37,9 @@ fn label(run: &crate::research_console::Run) -> &'static str {
 }
 
 impl EngineService {
-    /// `app.research_running {}`: the app mission's research that is queued or running, with no topic.
-    pub(super) async fn research_running_for_app(&self) -> RpcOutcome {
-        let mission = self.app_mission();
+    /// `app.research_running {mission_id?}`: the research of the mission named (the app's when none is) that is queued or running, with no topic.
+    pub(super) async fn research_running_for_app(&self, p: &Value) -> RpcOutcome {
+        let mission = self.app_mission_id(p)?;
         let now = crate::host_rpc::now_ms();
         let current = self.research.lock().unwrap().clone();
         let runs: Vec<Value> = current
@@ -54,11 +54,12 @@ impl EngineService {
         Ok(json!({"mission_id": mission, "runs": runs}))
     }
 
-    /// `app.research_cancel {run_id}` for the key `key`: stop that run, of the app's mission, if it is queued or running (the running
+    /// `app.research_cancel {run_id, mission?}` for the key `key`: stop that run, of the mission named (`specs/138b` §21.2 item 1), or of
+    /// the app's when an older app names none, if it is queued or running (the running
     /// list's two states; "not running" is a run that has ended).
     ///
     /// The record (`app.request`, under the mission the cancel checked): a call refused before any stop is tried (a malformed one, its
-    /// input not copied: `ids` `{}`; a key without `request`) writes one `refused`. A well-formed call writes its intent (`waiting`)
+    /// input not copied: `ids` `{}`; a mission that does not exist or is held; a key without `request`) writes one `refused`. A well-formed call writes its intent (`waiting`)
     /// before the stop, and nothing is stopped if that cannot be written; then its outcome (`cancelled` or `refused`). So a reply tells
     /// "stopped, record incomplete" (`state: cancelled` with `audit: incomplete`) apart from "not stopped" (an error). The app's mission
     /// that cannot be opened is said as such, before anything is written or stopped.
@@ -67,10 +68,19 @@ impl EngineService {
     /// mission again and stops the run under that same lock, so no reopen falls between the check and the stop. The lock order is
     /// `research`, then `app_asked`; nothing takes them the other way round.
     pub(super) async fn research_cancel_for_app(&self, key: &str, params: &Value) -> RpcOutcome {
-        let mission = self.app_mission();
+        // A mission that is named must exist and not be held. A refusal of it is recorded in the app's own mission, there being no log of the
+        // other to write to.
+        let (named, unnamed) = match &params["mission"] {
+            Value::Null => (None, None),
+            v => match self.named_mission(v).await {
+                Ok(m) => (Some(m.id.clone()), None),
+                Err(e) => (None, Some(e)),
+            },
+        };
+        let mission = named.clone().unwrap_or_else(|| self.app_mission());
         let m = self.mission(Some(&mission)).await.map_err(|e| err(code::INTERNAL, format!("the app's mission could not be opened, so nothing was recorded or stopped: {}", e.message)))?;
         let run_id = match params.as_object() {
-            Some(o) if o.len() == 1 => o.get("run_id").and_then(Value::as_str).filter(|r| valid_run_id(r)).map(str::to_string),
+            Some(o) if o.keys().all(|k| k == "run_id" || k == "mission") => o.get("run_id").and_then(Value::as_str).filter(|r| valid_run_id(r)).map(str::to_string),
             _ => None,
         };
         let request = self.app_asked.lock().unwrap().next_id(crate::host_rpc::now_ms());
@@ -84,9 +94,13 @@ impl EngineService {
         };
         let unrecorded = |e: String| err(code::INTERNAL, format!("nothing was stopped: the cancel's record could not be written: {e}"));
         let Some(run_id) = run_id.clone() else {
-            write("refused", Some("`run_id` alone: a research run's id")).await.map_err(unrecorded)?;
-            return Err(err(code::INVALID_PARAMS, "`app.research_cancel` takes `run_id` alone: a research run's id"));
+            write("refused", Some("`run_id`: a research run's id, and its `mission`")).await.map_err(unrecorded)?;
+            return Err(err(code::INVALID_PARAMS, "`app.research_cancel` takes `run_id`, a research run's id, and its `mission`, and nothing else"));
         };
+        if let Some(e) = unnamed {
+            write("refused", Some(&e.message)).await.map_err(unrecorded)?;
+            return Err(e);
+        }
         // The key's record, read again now: a revoke or a grant taken away since the server looked applies here.
         if let Err(why) = self.app_holds(key, "request") {
             write("refused", Some(&why)).await.map_err(unrecorded)?;
@@ -97,7 +111,8 @@ impl EngineService {
         write("waiting", Some(INTENT_WHY)).await.map_err(unrecorded)?;
         let stopped: Result<(), (i64, String)> = {
             let current = self.research.lock().unwrap();
-            let still = self.app_mission() == mission;
+            // A named mission is the one asked for, whatever the app's is by now; only the app's own can have changed meanwhile.
+            let still = named.is_some() || self.app_mission() == mission;
             // The key's record read a last time, under the lock and after the intent: a revoke or a grant taken away since the first
             // look stops nothing.
             let holds = self.app_holds(key, "request");
@@ -363,5 +378,58 @@ mod tests {
         assert_eq!(records.iter().map(|r| r.payload["state"].as_str().unwrap()).collect::<Vec<_>>(), ["waiting", "refused"]);
         assert_eq!(records[1].payload["request"], records[0].payload["request"], "the refusal is the same request's outcome");
         let _ = release.send(());
+    }
+
+    /// `specs/138b` §21.2 item 1, AC-A10-2: a research request runs in the mission it names, whichever the daemon has open, in both of
+    /// its forms; the running list and a cancel answer for the mission named; a mission that does not exist is refused with nothing
+    /// started, and the record names the mission.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_a10_2_research_drawn_before_another_pick_runs_in_the_mission_it_names() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = Arc::new(EngineService::new(f.engine.clone(), "m1"));
+        svc.adopt(f.m.clone());
+        hold(&f, &["read", "request"]);
+        for id in ["m-drawn", "m-other"] {
+            std::fs::create_dir_all(delphi_core::sessions::dir(&f.engine.ws.dir, id).join("events")).unwrap();
+        }
+        svc.set_app_mission(Some("m-other".into()));
+        let ext = svc.extension();
+        let ask = |p: Value| {
+            let ext = ext.clone();
+            async move { ext.app_request(KEY, "app.research_ask", p).await.expect("handled") }
+        };
+        for (bad, code) in [("m-nowhere", code::NOT_FOUND), ("host-abcdef01", code::NOT_FOUND), ("../x", code::INVALID_PARAMS)] {
+            assert_eq!(ask(json!({"topic": "why do tides lag", "mission": bad})).await.unwrap_err().code, code, "{bad}");
+        }
+        assert!(svc.research.lock().unwrap().is_none(), "nothing started");
+        assert!(!delphi_core::sessions::dir(&f.engine.ws.dir, "m-nowhere").exists());
+        for p in [json!({"topic": "why do tides lag", "mission": "m-drawn"}), json!({"question": "is it the moon", "mission": "m-drawn"})] {
+            ask(p.clone()).await.unwrap_or_else(|e| panic!("{p}: {}", e.message));
+            let run = svc.research.lock().unwrap().clone().unwrap();
+            assert_eq!(run.mission.as_deref(), Some("m-drawn"), "{p}");
+            // One run at a time: the next is asked once this one ended.
+            for _ in 0..3000 {
+                if !svc.console_run_going() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }
+        assert!(events_of(&f, "app.request").iter().any(|e| e.payload["method"] == "app.research_ask" && e.payload["ids"]["mission_id"] == "m-drawn"));
+
+        // The running list and the cancel, for the mission named.
+        let _keep = held_run(&svc, "r-c1a2b-7", Some("m-drawn"));
+        assert_eq!(state_of(&svc, "r-c1a2b-7").await, "running");
+        let listed = |m: &'static str| svc.extension().call("app.research_running", json!({"mission_id": m}), CallContext { scope: Scope::App, client_id: 7 });
+        assert_eq!(listed("m-drawn").await.unwrap().unwrap()["runs"][0]["run_id"], "r-c1a2b-7");
+        assert_eq!(listed("m-other").await.unwrap().unwrap()["runs"], json!([]));
+        let cancel = |m: &'static str| ext.app_request(KEY, "app.research_cancel", json!({"run_id": "r-c1a2b-7", "mission": m}));
+        assert_eq!(cancel("m-other").await.unwrap().unwrap_err().code, code::FORBIDDEN);
+        assert_eq!(cancel("m-nowhere").await.unwrap().unwrap_err().code, code::NOT_FOUND);
+        let app = svc.mission(Some("m-other")).await.unwrap().replay().unwrap();
+        let refused = app.iter().filter(|e| e.kind == "app.request" && e.payload["method"] == "app.research_cancel" && e.payload["state"] == "refused");
+        assert_eq!(refused.count(), 2, "each refused cancel is recorded, that of an unknown mission in the app's own");
+        assert_eq!(state_of(&svc, "r-c1a2b-7").await, "running", "a refused cancel stops nothing");
+        assert_eq!(cancel("m-drawn").await.unwrap().unwrap()["state"], "cancelled");
     }
 }

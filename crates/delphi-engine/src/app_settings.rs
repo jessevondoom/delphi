@@ -14,9 +14,9 @@ use delphi_core::server::RpcOutcome;
 use serde_json::{json, Value};
 
 impl EngineService {
-    /// `app.settings_get {}` (`read`): what `/settings` shows, for the app's mission, with proposals as a count. The app scope's alone.
-    pub(super) async fn settings_for_app(&self) -> RpcOutcome {
-        let m = self.app_existing_mission(&json!({})).await?;
+    /// `app.settings_get {mission_id?}` (`read`): what `/settings` shows, for the mission named (the app's when none is), with proposals as a count. The app scope's alone.
+    pub(super) async fn settings_for_app(&self, p: &Value) -> RpcOutcome {
+        let m = self.app_existing_mission(p).await?;
         let events = m.replay().map_err(|e| err(-32000, e.to_string()))?;
         let o = crate::settings_store::load(&self.engine.ws.dir);
         let roles: Vec<Value> = self

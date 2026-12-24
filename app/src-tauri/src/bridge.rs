@@ -95,7 +95,18 @@ pub const LOOKING: &str = "Looking for the daemon";
 
 /// What the window is told when it asks for something to be started without a paired key.
 pub const NOT_PAIRED_TO_ASK: &str = "asking from this window needs a paired key: run `delphi app` in a terminal once";
-/// The parameters of a private read for the mission the window names: `{mission_id}` when it is a mission id (lowercase letters, digits
+/// What the window is told when a daemon from before spec 138b §21 refuses an act for naming its mission: nothing ran, in that mission or
+/// in another.
+pub const CANNOT_NAME_MISSION: &str = "this Delphi is older than the app and cannot be told which conversation to work in, so nothing was started or stopped: update it with `delphi update`, then restart it";
+
+/// The refusals an older daemon gives an act that names its mission: the general one of its parameter check, and the two of the methods
+/// that check their own parameters. Any other error is passed on as it is.
+fn said_of_mission(e: String) -> String {
+    let older = ["`mission` is not one of them", "`app.research_cancel` takes `run_id` alone", "takes a `task_id`, `all: true`, or a `mission`"];
+    if older.iter().any(|o| e.contains(o)) { CANNOT_NAME_MISSION.into() } else { e }
+}
+
+/// The parameters of a read for the mission the window names: `{mission_id}` when it is a mission id (lowercase letters, digits
 /// and `-`, at most 64, not starting with `-`, as the daemon's `valid_mission_id` takes it), `{}` with none; anything else is refused and
 /// the daemon is not asked.
 pub fn mission_param(mission: Option<&str>) -> Result<Value, String> {
@@ -584,6 +595,7 @@ impl Bridge {
         }
         match method {
             Method::TaskSubmit => self.turn(params),
+            _ if !params["mission"].is_null() => self.call(method, params).map_err(said_of_mission),
             _ => self.call(method, params),
         }
     }
@@ -604,14 +616,12 @@ impl Bridge {
         self.call_err(method, params).map_err(|e| crate::ratify::said(&e))
     }
 
-    /// Send a turn (`app.task_submit`, spec 138a §13.2 item 2) with no seat: to the mission the daemon holds for this app (named by
-    /// `app.missions_list`), with the sequence this window last saw for it and a fresh `turn_id`. A `thread_seq_mismatch` is said, and
+    /// Send a turn (`app.task_submit`, spec 138a §13.2 item 2) with no seat: to the mission the window drew
+    /// (spec 138b §21.2 item 1; none is asked for or filled in here, and without one nothing is sent), with the sequence this window last saw for it and a fresh `turn_id`. A `thread_seq_mismatch` is said, and
     /// remembered as the sequence to send next; it is never retried here, so the operator sends again once the thread is redrawn.
     fn turn(&self, mut params: Value) -> Result<Value, String> {
-        let listed = self.call(Method::MissionsList, json!({}))?;
-        let mission = listed["mission_id"].as_str().filter(|m| !m.is_empty() && m.len() <= 64).ok_or("the daemon did not say which mission this app works in")?.to_string();
+        let mission = crate::work::mission_id(&params["mission"]).ok_or("this window has drawn no conversation to send to; nothing was sent")?.to_string();
         let seq = self.turn_seq.lock().unwrap().get(&mission).copied().unwrap_or(0);
-        params["mission"] = json!(mission);
         params["expected_seq"] = json!(seq);
         params["turn_id"] = json!(new_turn_id());
         match self.call_err(Method::TaskSubmit, params) {
@@ -633,9 +643,9 @@ impl Bridge {
 
     /// `observe.state`, the first read a window makes on attaching; its `app_seq` (spec 138a §13.5 item 2, D4) seeds this window's
     /// sequence for the mission it names, so the first turn after attaching is sent with the mission's current sequence. A seen sequence
-    /// never moves back.
-    pub fn state(&self) -> Result<Value, String> {
-        let v = self.call(Method::ObserveState, json!({}))?;
+    /// never moves back. `mission`: the one the window shows, or none before it has drawn one (the daemon then names its own).
+    pub fn state(&self, mission: Option<&str>) -> Result<Value, String> {
+        let v = self.call(Method::ObserveState, mission_param(mission)?)?;
         self.saw_state(&v);
         Ok(v)
     }
@@ -1875,7 +1885,7 @@ mod tests {
         let app = app_socket(&asock, None, vec![(PAIRED_NAME.to_string(), key::public_hex(&seed))]);
         let (bridge, rx) = start_with_keys(&home, nsock, &asock, None);
         wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
-        let window = json!({"topic_id": "tides-0123abcd", "section": "why-twice-a-day", "note": "in winter", "question": "why twice?", "follows": "tides-0123abcd", "slug": "tides", "claim": "c-1", "query": "free text", "text": "a page's words"});
+        let window = json!({"mission": "m1", "topic_id": "tides-0123abcd", "section": "why-twice-a-day", "note": "in winter", "question": "why twice?", "follows": "tides-0123abcd", "slug": "tides", "claim": "c-1", "query": "free text", "text": "a page's words"});
         let mut sent = Vec::new();
         // Spec 138a §13.2 item 3 (since D3): a research question and a continue need no seat; they go as the other requests do.
         for what in ["research.continue", "research.ask", "page.rebuild", "page.dispute"] {
@@ -1887,8 +1897,8 @@ mod tests {
         assert_eq!(on_wire, sent);
         assert_eq!(on_wire.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), ["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]);
         // Spec 138b §18.2 P9: the cancel goes as the run's id alone.
-        let (m, p) = crate::ask::request("research.cancel", &json!({"run_id": "r-c1a2b-0", "topic": "free text"})).unwrap();
-        assert_eq!((bridge.request(m, p).unwrap(), app.seen.lock().unwrap().last().unwrap()["params"].clone()), (json!({"echo": "app.research_cancel"}), json!({"run_id": "r-c1a2b-0"})));
+        let (m, p) = crate::ask::request("research.cancel", &json!({"run_id": "r-c1a2b-0", "topic": "free text", "mission": "m1"})).unwrap();
+        assert_eq!((bridge.request(m, p).unwrap(), app.seen.lock().unwrap().last().unwrap()["params"].clone()), (json!({"echo": "app.research_cancel"}), json!({"run_id": "r-c1a2b-0", "mission": "m1"})));
         assert!(on_wire.iter().all(|(_, p)| p.get("query").is_none() && p.get("text").is_none()), "{on_wire:?}");
         assert!(methods(&narrator_seen).is_empty());
         // A read is not a request, whatever it is called with.
@@ -2097,8 +2107,8 @@ mod tests {
         for _ in 0..3 {
             app.moved_on("m1");
         }
-        assert_eq!(bridge.state().unwrap()["app_seq"].as_u64(), Some(3));
-        let r = bridge.request(Method::TaskSubmit, json!({"prompt": "@Hermes look"})).unwrap();
+        assert_eq!(bridge.state(None).unwrap()["app_seq"].as_u64(), Some(3));
+        let r = bridge.request(Method::TaskSubmit, json!({"mission": "m1", "prompt": "@Hermes look"})).unwrap();
         assert_eq!(r["seq"].as_u64(), Some(4));
         let sent = app.submits();
         assert_eq!((sent.len(), sent[0]["expected_seq"].as_u64()), (1, Some(3)), "one send, with the mission's sequence");
@@ -2106,6 +2116,41 @@ mod tests {
         bridge.saw_state(&json!({"mission_id": "m1", "app_seq": 1}));
         assert_eq!(bridge.turn_seq.lock().unwrap().get("m1"), Some(&4));
         bridge.stop();
+    }
+
+    /// Spec 138b §21.2 item 1, AC-A10-2 (the bridge's half): a turn drawn in one mission goes to that mission although the daemon's own
+    /// (`m1`, as `app.missions_list` and `observe.state` name it) is another; the bridge never asks which is open, and sends nothing for a
+    /// window that names none. Each mission keeps its own order.
+    #[test]
+    fn spec_138b_ac_a10_2_a_turn_goes_to_the_mission_the_window_drew_and_the_bridge_asks_for_none() {
+        let t = tempfile::tempdir().unwrap();
+        let (bridge, _rx, app) = turn_bridge(t.path(), "a10");
+        bridge.state(None).unwrap();
+        bridge.request(Method::TaskSubmit, json!({"mission": "m-drawn", "prompt": "one"})).unwrap();
+        bridge.request(Method::TaskSubmit, json!({"mission": "m1", "prompt": "two"})).unwrap();
+        bridge.request(Method::TaskSubmit, json!({"mission": "m-drawn", "prompt": "three"})).unwrap();
+        let sent: Vec<_> = app.submits().iter().map(|p| (p["mission"].as_str().unwrap().to_string(), p["expected_seq"].as_u64().unwrap())).collect();
+        assert_eq!(sent, [("m-drawn".to_string(), 0), ("m1".to_string(), 0), ("m-drawn".to_string(), 1)]);
+        for none in [json!({"prompt": "x"}), json!({"mission": "", "prompt": "x"}), json!({"mission": "../m", "prompt": "x"})] {
+            assert!(bridge.request(Method::TaskSubmit, none.clone()).unwrap_err().contains("nothing was sent"), "{none}");
+        }
+        assert_eq!(app.submits().len(), 3);
+        assert!(!app.seen.lock().unwrap().iter().any(|r| r["method"] == "app.missions_list"), "the bridge asked the daemon which mission is open");
+        // A read names the window's mission to the daemon.
+        bridge.state(Some("m-drawn")).unwrap();
+        assert_eq!(app.seen.lock().unwrap().last().unwrap()["params"], json!({"mission_id": "m-drawn"}));
+        bridge.stop();
+    }
+
+    /// Spec 138b §21.2 item 1: a daemon from before it refuses the act by its parameter's name, so nothing runs in another mission; the
+    /// window is told to update it. Another refusal keeps its words.
+    #[test]
+    fn spec_138b_a10_an_older_daemon_s_refusal_of_a_mission_says_to_update_it() {
+        for older in ["`app.council_start` takes proposition, tier, seats and nothing else; `mission` is not one of them (code -32602)", "`app.research_cancel` takes `run_id` alone: a research run's id", "`app.task_cancel` takes a `task_id`, `all: true`, or a `mission`"] {
+            assert_eq!(said_of_mission(older.into()), CANNOT_NAME_MISSION, "{older}");
+        }
+        let other = "no open mission of this workspace has that id";
+        assert_eq!(said_of_mission(other.into()), other);
     }
 
     /// A paired bridge with `control`, attached to a [`turn_socket`].
@@ -2121,7 +2166,7 @@ mod tests {
 
     /// Spec 138b §18.2 P9 (red-team read of #1165), at the transport boundary: the window's request as `app/src/research.ts` builds it
     /// (`{what, arg}`, serialised as `invoke` hands it over) goes through `ask::request` and the bridge to the app socket, and the frame
-    /// the daemon reads is `app.research_ask` with `{topic}` alone, with no seat; a Cancel is `app.research_cancel` with `{run_id}` alone.
+    /// the daemon reads is `app.research_ask` with `{topic}` and its mission, with no seat; a Cancel is `app.research_cancel` with `{run_id}` and its mission.
     /// A mixed form reaches no socket.
     #[test]
     fn spec_138b_p9_ask_and_cancel_reach_the_socket_as_the_daemon_reads_them() {
@@ -2133,14 +2178,14 @@ mod tests {
             bridge.request(method, params)
         };
         let last = || app.seen.lock().unwrap().last().cloned().unwrap();
-        assert_eq!(send(r#"{"what":"research.ask","arg":{"topic":"why do  tides\nlag?"}}"#).unwrap(), json!({"echo": "app.research_ask"}));
+        assert_eq!(send(r#"{"what":"research.ask","arg":{"topic":"why do  tides\nlag?","mission":"m-tides"}}"#).unwrap(), json!({"echo": "app.research_ask"}));
         let frame = last();
-        assert_eq!((frame["jsonrpc"].as_str(), frame["method"].as_str(), frame["params"].clone()), (Some("2.0"), Some("app.research_ask"), json!({"topic": "why do tides lag?"})));
-        assert_eq!(send(r#"{"what":"research.cancel","arg":{"run_id":"r-c1a2b-0"}}"#).unwrap(), json!({"echo": "app.research_cancel"}));
+        assert_eq!((frame["jsonrpc"].as_str(), frame["method"].as_str(), frame["params"].clone()), (Some("2.0"), Some("app.research_ask"), json!({"topic": "why do tides lag?", "mission": "m-tides"})));
+        assert_eq!(send(r#"{"what":"research.cancel","arg":{"run_id":"r-c1a2b-0","mission":"m-tides"}}"#).unwrap(), json!({"echo": "app.research_cancel"}));
         let frame = last();
-        assert_eq!((frame["method"].as_str(), frame["params"].clone()), (Some("app.research_cancel"), json!({"run_id": "r-c1a2b-0"})));
+        assert_eq!((frame["method"].as_str(), frame["params"].clone()), (Some("app.research_cancel"), json!({"run_id": "r-c1a2b-0", "mission": "m-tides"})));
         let before = app.seen.lock().unwrap().len();
-        for mixed in [r#"{"what":"research.ask","arg":{"topic":"why","follows":"tides-0123abcd"}}"#, r#"{"what":"research.ask","arg":{"topic":"why","question":"why"}}"#] {
+        for mixed in [r#"{"what":"research.ask","arg":{"topic":"why","follows":"tides-0123abcd","mission":"m1"}}"#, r#"{"what":"research.ask","arg":{"topic":"why","question":"why","mission":"m1"}}"#] {
             assert!(send(mixed).is_err(), "{mixed}");
         }
         assert_eq!(app.seen.lock().unwrap().len(), before, "a mixed form reaches no socket");
@@ -2189,7 +2234,7 @@ mod tests {
     }
 
     /// Spec 138a AC-10 and AC-11 (the app's half; D3, D4): the bridge has no way to claim the driver seat and never sends `driver` or
-    /// `take`, on opening or on a reconnect; a turn goes out as `app.task_submit` with the mission the daemon names for this app, the
+    /// `take`, on opening or on a reconnect; a turn goes out as `app.task_submit` with the mission the window drew, the
     /// sequence last seen (0 before any: the first answer or mismatch teaches it), a fresh 32-hex `turn_id`, and the window's prompt
     /// unchanged, with a role only when the window named one; a `thread_seq_mismatch` is said and not retried, and the next send carries the daemon's `current_seq`; a `turn.accepted`
     /// event moves the sequence on.
@@ -2202,10 +2247,10 @@ mod tests {
         // The window's connection state names no seat (spec 138a §13.5 item 1, D4).
         assert!(serde_json::to_value(bridge.conn()).unwrap().get("seat").is_none());
 
-        let r = bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "  look\n"})).unwrap();
+        let r = bridge.request(Method::TaskSubmit, json!({"mission": "m1", "target": "scout", "prompt": "  look\n"})).unwrap();
         assert_eq!((r["task_id"].as_str(), r["seq"].as_u64()), (Some("t_0001"), Some(1)));
         // The composer's turn names no target: the daemon routes by the mention in the text (§13.3).
-        bridge.request(Method::TaskSubmit, json!({"prompt": "@Hermes again"})).unwrap();
+        bridge.request(Method::TaskSubmit, json!({"mission": "m1", "prompt": "@Hermes again"})).unwrap();
         let sent = app.submits();
         assert_eq!(sent.len(), 2);
         assert_eq!((sent[0]["mission"].as_str(), sent[0]["expected_seq"].as_u64(), sent[0]["target"].as_str(), sent[0]["prompt"].as_str()), (Some("m1"), Some(0), Some("scout"), Some("  look\n")));
@@ -2215,9 +2260,9 @@ mod tests {
 
         // Another sender moved the thread on: the turn is refused and said, never retried; the next send carries the current sequence.
         app.moved_on("m1");
-        assert_eq!(bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "late"})).unwrap_err(), TURN_MOVED_ON);
+        assert_eq!(bridge.request(Method::TaskSubmit, json!({"mission": "m1", "target": "scout", "prompt": "late"})).unwrap_err(), TURN_MOVED_ON);
         assert_eq!(app.submits().len(), 3, "not retried");
-        bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "late"})).unwrap();
+        bridge.request(Method::TaskSubmit, json!({"mission": "m1", "target": "scout", "prompt": "late"})).unwrap();
         assert_eq!(app.submits()[3]["expected_seq"].as_u64(), Some(3));
         // A `turn.accepted` from the daemon (any sender's) moves the sequence on; an older one does not move it back.
         bridge.saw_turn(&json!({"type": "turn.accepted", "payload": {"mission": "m1", "seq": 9}}));

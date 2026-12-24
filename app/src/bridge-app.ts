@@ -17,11 +17,12 @@ export function appBridge(): Bridge {
     info: () => invoke<Info>('info'),
     // Spec 138a §14.2 item 4: the app cache's first draw (`src-tauri/src/lib.rs`, `cached`).
     cached: () => invoke<unknown>('cached'),
-    state: () => invoke<OState>('state'),
-    snapshot: async () => (await invoke<{ events?: Envelope[] }>('snapshot')).events ?? [],
-    session: () => invoke<Record<string, unknown>>('session'),
+    // Spec 138b §21.2 item 1: `mission` is the one the window drew; the bridge checks its form, passes it on and fills in none.
+    state: (mission) => invoke<OState>('state', { mission: mission ?? null }),
+    snapshot: async (mission) => (await invoke<{ events?: Envelope[] }>('snapshot', { mission: mission ?? null })).events ?? [],
+    session: (mission) => invoke<Record<string, unknown>>('session', { mission: mission ?? null }),
     // Specs/151 §11.7 OD-7: the mission's token use (`src-tauri/src/lib.rs`, `usage`).
-    usage: () => invoke<unknown>('usage').catch(said),
+    usage: (mission) => invoke<unknown>('usage', { mission: mission ?? null }).catch(said),
     needs: async () => needsOf(await invoke<unknown>('needs')),
     kb: (target: string) => invoke<KbReply>('kb', { target }),
     // The bridge names the daemon's method from `read` and builds its parameters from `arg` (`src-tauri/src/ency.rs`).
@@ -36,7 +37,7 @@ export function appBridge(): Bridge {
     // Spec 138b K3: the hosts the operator rejected, a paired read (`src-tauri/src/lib.rs`, `sources_blocked`).
     sourcesBlocked: () => invoke<unknown>('sources_blocked').catch(said),
     // Spec 138b P1: the owed list (`read`) and the private reads (`private`); the bridge names the daemon's method (`src-tauri/src/lib.rs`).
-    owed: () => invoke<unknown>('owed').catch(said),
+    owed: (mission) => invoke<unknown>('owed', { mission: mission ?? null }).catch(said),
     // The mission is the one the window shows; the bridge checks its form and sends nothing else (`src-tauri/src/bridge.rs`, `mission_param`).
     privy: (read, mission) => invoke<unknown>('private_read', { read, mission: mission || null }).catch(said),
     // The card's ids, the answer and a typed reason; the bridge checks each field's shape (`src-tauri/src/answer.rs`).
@@ -61,12 +62,12 @@ export function appBridge(): Bridge {
     // Spec 138b P7: `org.view` (`read`), by the fixed word `org` (`src-tauri/src/work.rs`, `read_params`).
     org: () => invoke<unknown>('work_read', { what: 'org', arg: {} }).catch(said),
     // Spec 138b §18.2 P8: `app.settings_get` (`read`), by the fixed word `settings` (`src-tauri/src/work.rs`, `read_params`).
-    settings: () => invoke<unknown>('work_read', { what: 'settings', arg: {} }).catch(said),
+    settings: (mission) => invoke<unknown>('work_read', { what: 'settings', arg: mission ? { mission } : {} }).catch(said),
     // Spec 138b §18.2 P9: `app.research_running` (`read`), by the fixed word `research_running`; no topic.
-    researchRunning: () => invoke<unknown>('work_read', { what: 'research_running', arg: {} }).catch(said),
+    researchRunning: (mission) => invoke<unknown>('work_read', { what: 'research_running', arg: mission ? { mission } : {} }).catch(said),
     // Spec 138b §19.6 (V3): `app.councils_list` and `app.council_estimate` (`read`), by the fixed words `councils` and `council_estimate`;
     // the estimate sends role ids only (`src-tauri/src/work.rs`, `read_params`).
-    councils: () => invoke<unknown>('work_read', { what: 'councils', arg: {} }).catch(said),
+    councils: (mission) => invoke<unknown>('work_read', { what: 'councils', arg: mission ? { mission } : {} }).catch(said),
     councilEstimate: (seats) => invoke<unknown>('work_read', { what: 'council_estimate', arg: seats ? { seats: [...seats] } : {} }).catch(said),
     // Spec 138b §19.9 (R2): a setting's preview, and its apply with the drawn preview's nonce (`src-tauri/src/ratify.rs`).
     ratifyPreview: (arg) => invoke<unknown>('ratify_preview', { arg }).catch(said),

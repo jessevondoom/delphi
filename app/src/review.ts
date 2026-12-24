@@ -69,7 +69,7 @@ export const provisionalItem = (id: string, hash: string): NonceItem => ({ id: `
 export const heldItem = (e: HeldEntry): NonceItem => ({ id: `held:${e.id}`, hash: e.hash });
 
 export type C3Act =
-  | { act: 'decisions_review'; decision_id: string; payload_blake3: string; resolution: 'ratified' | 'rejected'; note?: string; nonce: string }
+  | { act: 'decisions_review'; /** The mission the decision was drawn in (§21.2 item 1); `inMission` in `bridge.ts` adds it. */ mission_id?: string; decision_id: string; payload_blake3: string; resolution: 'ratified' | 'rejected'; note?: string; nonce: string }
   | { act: 'pending_ratify'; entry_id: string; content_blake3: string; nonce: string }
   | { act: 'pending_discard'; entry_id: string }
   | { act: 'pending_pass' };

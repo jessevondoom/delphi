@@ -108,7 +108,7 @@ export function ContextBody({ c }: { c: Record<string, unknown> }) {
 
 /** `where`: the attached workspace (its daemon's hash), so a switch clears what was shown and reads again. `events`: the daemon's events,
  * for the `session.started` that ends a new session's wait. `onOpened`: a mission was reopened, so the window reads its state again. */
-export function Missions({ bridge, conn, where = '', events = [], onOpened, onChat, state = null }: { bridge: Bridge | null; conn: Conn; where?: string; events?: Envelope[]; onOpened?: () => void; /** Continue in Chat. */ onChat?: () => void; /** The daemon's state, for the current mission's waiting count. */ state?: OState | null }) {
+export function Missions({ bridge, conn, where = '', events = [], onOpened, onChat, state = null }: { bridge: Bridge | null; conn: Conn; where?: string; events?: Envelope[]; onOpened?: (mission: string) => void; /** Continue in Chat. */ onChat?: () => void; /** The daemon's state, for the current mission's waiting count. */ state?: OState | null }) {
   const [page, setPage] = useState<'list' | 'notebook'>('list');
   const [only, setOnly] = useState<'active' | 'closed'>('active');
   const [list, setList] = useState<MissionList | null>(null);
@@ -200,7 +200,7 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened, onCh
     if (!arg) return;
     setBusy(true);
     bridge.workAct(arg).then(
-      () => { setBusy(false); setOpenSaid('Reopened: this app works in that mission now.'); setChosen(null); setReads((n) => n + 1); onOpened?.(); },
+      () => { setBusy(false); setOpenSaid('Reopened: this app works in that mission now.'); setChosen(null); setReads((n) => n + 1); onOpened?.(row.id); },
       (e: unknown) => { setBusy(false); setOpenSaid(refusalOf(e)); },
     );
   };

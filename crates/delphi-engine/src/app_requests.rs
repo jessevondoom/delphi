@@ -44,7 +44,7 @@ use std::sync::Arc;
 /// The four methods, in the grant table's order ([`delphi_core::app_keys::REQUEST_METHODS`]; a test holds the two equal).
 pub const METHODS: [&str; 4] = ["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"];
 /// What each method takes, and nothing else (AC-7). Every value is a string.
-pub const PARAMS: [(&str, &[&str]); 4] = [("app.research_continue", &["topic_id", "section", "note"]), ("app.research_ask", &["topic", "question", "follows"]), ("app.page_rebuild", &["slug"]), ("app.page_dispute", &["claim", "note"])];
+pub const PARAMS: [(&str, &[&str]); 4] = [("app.research_continue", &["topic_id", "section", "note"]), ("app.research_ask", &["topic", "question", "follows", "mission"]), ("app.page_rebuild", &["slug"]), ("app.page_dispute", &["claim", "note"])];
 /// The parameters that hold what the operator typed. Every other parameter is an id.
 /// `specs/138b` §18.2 P9: `topic` is a new question's text as the app sends it (`app.research_ask {topic}`); `question` stays, for older apps.
 pub const TYPED: [&str; 3] = ["note", "topic", "question"];
@@ -207,10 +207,25 @@ pub fn check<'a>(method: &str, p: &'a Value) -> Result<Asked<'a>, String> {
     // `specs/138b` §18.2 P9 item 1: `app.research_ask` has two forms and only two. `{topic}` alone is a new question; `{question}`, with
     // or without `follows`, is the older form a follow-up keeps. Any mix (`{topic, question}`, `{topic, follows}`) is refused here, as
     // the bridge refuses it (`app/src-tauri/src/ask.rs`, `request`), never read as one of the two.
-    if method == "app.research_ask" && obj.contains_key("topic") && obj.len() != 1 {
-        return Err("`app.research_ask` takes `{topic}` alone, or `{question}` with an optional `follows`".to_string());
+    // Either form names the mission it was drawn in (`mission`, §21.2 item 1).
+    if method == "app.research_ask" && obj.contains_key("topic") && obj.keys().any(|k| k != "topic" && k != "mission") {
+        return Err("`app.research_ask` takes `{topic}` alone, or `{question}` with an optional `follows`; either may name its `mission`".to_string());
     }
     Ok(Asked(p))
+}
+
+/// An act's ids for its record, with the mission it names when it names one of the daemon's form (`specs/138b` §21.2 item 1): never the
+/// raw input.
+pub(super) fn named_ids(params: &Value, mut ids: Value) -> Value {
+    if let Some(m) = params["mission"].as_str().filter(|m| super::valid_mission_id(m)) {
+        ids["mission_id"] = json!(m);
+    }
+    ids
+}
+
+/// The `mission` a request names, as a value; null when it names none.
+fn params_mission(p: &Asked<'_>) -> Value {
+    p.0["mission"].clone()
 }
 
 /// A daemon message as an event may carry it: one line, no control character, at most 200 characters.
@@ -278,11 +293,19 @@ impl EngineService {
                     None => json!({"topic_id": id}),
                 }
             }
-            "app.research_ask" => match p.get("follows") {
-                Some(f) if !crate::research_record::valid_topic_id(f) => return Err(bad("`follows` is a research topic's id".into())),
-                Some(f) => json!({"follows": f}),
-                None => json!({}),
-            },
+            "app.research_ask" => {
+                let mut ids = match p.get("follows") {
+                    Some(f) if !crate::research_record::valid_topic_id(f) => return Err(bad("`follows` is a research topic's id".into())),
+                    Some(f) => json!({"follows": f}),
+                    None => json!({}),
+                };
+                match p.get("mission") {
+                    Some(m) if !super::valid_mission_id(m) => return Err(bad("`mission` is a mission's id: lowercase letters, digits and `-`".into())),
+                    Some(m) => ids["mission_id"] = json!(m),
+                    None => {}
+                }
+                ids
+            }
             "app.page_rebuild" => {
                 let slug = p.get("slug").unwrap_or("");
                 if !crate::library::topics::valid_slug(slug) {
@@ -453,9 +476,10 @@ impl EngineService {
             "app.digest_answer" | "app.digest_review" => &["mission_id", "id", "choice_id", "payload_blake3"],
             // `specs/138b` §19.5 item 4: an item by its id and the daemon's hash of what was drawn, and one of three snoozes.
             "app.decision_snooze" => &["mission_id", "id", "hash", "until"],
-            // `specs/138b` §19.6 item 2 (V3): the sheet's seats, as role ids.
-            "app.council_start" => &["proposition", "tier", "seats"],
-            "app.council_follow" => &["council_id", "verdict_blake3", "option", "again"],
+            // `specs/138b` §19.6 item 2 (V3): the sheet's seats, as role ids. §21.2 item 1: the acts below name the `mission` they were
+            // drawn in ([`super::app_work`], `act_mission`).
+            "app.council_start" => &["proposition", "tier", "seats", "mission"],
+            "app.council_follow" => &["council_id", "verdict_blake3", "option", "again", "mission"],
             // `specs/138b` §2.2 P4a item 2: the mission, what is pinned (a task id, a pointer and lines, or typed text) and the daemon's
             // hash of what was drawn.
             "app.notes_pin" => &["mission_id", "from", "content_blake3"],
@@ -464,12 +488,12 @@ impl EngineService {
             "app.kb_save" => &["mission_id", "task_id", "content_blake3", "drop_path", "drop_blake3"],
             // `specs/138b` §2.2 P3: a handoff's id and the daemon's hash of it (never a folder); the hash of the session drawn; a
             // mission's id and the hash of its row.
-            "app.handoff_resume" => &["handoff_id", "payload_blake3"],
-            "app.session_new" => &["payload_blake3"],
+            "app.handoff_resume" => &["handoff_id", "payload_blake3", "mission"],
+            "app.session_new" => &["payload_blake3", "mission"],
             "app.mission_open" => &["mission_id", "payload_blake3"],
             "app.connect_run" => &["host", "action", "plan_blake3", "phrase"],
             // `specs/138b` §2.2 P6: the banner's hash and the task ids it drew; the mission the banner was drawn for.
-            "app.recovery_resume" => &["payload_blake3", "task_ids"],
+            "app.recovery_resume" => &["payload_blake3", "task_ids", "mission"],
             "app.recovery_pause" => &["mission_id"],
             // `specs/138b` §19.9 item 1: a kind word, a target (a dotted key or a governed file's path) and the value typed in the app's
             // form; then the preview's id and the daemon's hash. Each checks its own shape.
@@ -522,9 +546,11 @@ impl EngineService {
             }
             "app.task_cancel" => match (&params["task_id"], &params["all"], &params["mission"]) {
                 (Value::String(t), Value::Null, Value::Null) => (json!({"task_id": t}), self.task_cancel_by(Some(t), by).await),
+                // §21.2 item 5: task ids repeat across missions, so a stop of one names its mission.
+                (Value::String(t), Value::Null, Value::String(m)) => (json!({"task_id": t, "mission_id": m.chars().take(64).collect::<String>()}), self.mission_task_cancel_by(m, t, by).await),
                 (Value::Null, Value::Bool(true), Value::Null) => (json!({"all": true}), self.task_cancel_by(None, by).await),
                 (Value::Null, Value::Null, Value::String(m)) => (json!({"mission_id": m.chars().take(64).collect::<String>()}), self.mission_cancel_by(m, by).await),
-                _ => bad("`app.task_cancel` takes a `task_id`, `all: true`, or a `mission`"),
+                _ => bad("`app.task_cancel` takes a `task_id` with its `mission`, `all: true`, or a `mission` alone"),
             },
             // The server shuts down after this answer (`Daemon::app_act`); here the grant is read and the record written, nothing more.
             "app.daemon_stop" => (json!({}), Ok(json!({"shutting_down": true}))),
@@ -555,8 +581,8 @@ impl EngineService {
             }
             // `specs/138b` §2.2 P2 items 3-4: the server has already checked the seat and holds its fence until this returns. The record
             // names the tier or the option, never the proposition.
-            "app.council_start" => (json!({"tier": params["tier"].as_str().filter(|t| super::app_decisions::TIERS.contains(t)), "seats": params["seats"].as_array().map(|a| a.iter().filter_map(|r| r.as_str().filter(|r| super::app_decisions::seat_role_form(r))).take(super::app_decisions::SEATS_MAX).collect::<Vec<_>>())}), self.council_start_for_app(params).await),
-            "app.council_follow" => (json!({"council_id": params["council_id"].as_str().map(|c| c.chars().take(24).collect::<String>()), "option": params["option"].as_u64(), "again": params["again"].as_bool()}), self.council_follow_for_app(params, by).await),
+            "app.council_start" => (named_ids(params, json!({"tier": params["tier"].as_str().filter(|t| super::app_decisions::TIERS.contains(t)), "seats": params["seats"].as_array().map(|a| a.iter().filter_map(|r| r.as_str().filter(|r| super::app_decisions::seat_role_form(r))).take(super::app_decisions::SEATS_MAX).collect::<Vec<_>>())})), self.council_start_for_app(params).await),
+            "app.council_follow" => (named_ids(params, json!({"council_id": params["council_id"].as_str().map(|c| c.chars().take(24).collect::<String>()), "option": params["option"].as_u64(), "again": params["again"].as_bool()})), self.council_follow_for_app(params, by).await),
             // `specs/138b` §2.2 P4a item 2: no seat (a record of the operator's selection). The record names what was pinned by its kind
             // and id or pointer, never the text.
             // `specs/146` §17.1 item 5: the pin's learning signal is recorded only when the key holds `control`, read again at the append.
@@ -575,15 +601,15 @@ impl EngineService {
                 }
                 let short = |k: &str, n: usize| params[k].as_str().map(|s| s.chars().take(n).collect::<String>());
                 match method {
-                    "app.handoff_resume" => (json!({"handoff_id": short("handoff_id", 48)}), self.handoff_resume_for_app(params, by).await),
-                    "app.session_new" => (json!({}), self.session_new_for_app(params, by).await),
+                    "app.handoff_resume" => (named_ids(params, json!({"handoff_id": short("handoff_id", 48)})), self.handoff_resume_for_app(params, by).await),
+                    "app.session_new" => (named_ids(params, json!({})), self.session_new_for_app(params, by).await),
                     _ => (json!({"mission_id": short("mission_id", 64)}), self.mission_open_for_app(params).await),
                 }
             }
             // `specs/138b` §2.2 P6: the server has checked the seat for a resume and holds its fence until it returns. The record names
             // the tasks by the ids that are of the daemon's form, refused or not, never the raw input.
             "app.recovery_resume" => self.recovery_resume_for_app(params, by).await,
-            "app.recovery_pause" => self.recovery_pause_for_app(params),
+            "app.recovery_pause" => self.recovery_pause_for_app(params).await,
             "app.ratify_preview" => self.ratify_preview_for_app(params, by),
             "app.ratify_apply" => self.ratify_apply_for_app(params, by, rid).await,
             // `specs/138b` §2.3 C2: no seat (`specs/138a` §13.2 items 1 and 3). The record names the rules, or the role and the lesson's id;
@@ -735,7 +761,15 @@ impl EngineService {
         if cancel.stopped() {
             return Err(err(code::FORBIDDEN, CANCELLED));
         }
-        let out = self.launch_research(question, project, None, None, false, None).await?;
+        // The mission the request was drawn in (§21.2 item 1), checked before anything starts. An app that names none asks as it did.
+        let mission = match &params_mission(p) {
+            Value::Null => None,
+            named => Some(self.named_mission(named).await?),
+        };
+        if cancel.stopped() {
+            return Err(err(code::FORBIDDEN, CANCELLED));
+        }
+        let out = self.launch_research_in(mission, question, project, None, None, false, None).await?;
         self.app_research_started(req, out, cancel).await
     }
 
@@ -1046,7 +1080,7 @@ impl EngineService {
 
     /// The mission an app read names: `mission_id` when given (checked for its form and refused when no such mission exists, so a read
     /// never makes one), else the daemon's own.
-    fn app_mission_id(&self, p: &Value) -> Result<String, RpcError> {
+    pub(super) fn app_mission_id(&self, p: &Value) -> Result<String, RpcError> {
         match &p["mission_id"] {
             // The app's mission: the one it reopened (`specs/138b` §2.2 P3 item 4), else the daemon's open one.
             Value::Null => Ok(self.app_mission()),

@@ -154,10 +154,10 @@ pub fn act_params(arg: &Value) -> Option<(Method, Value)> {
             json!({"role": plain(&arg["role"], 64)?, "text": text})
         }
         // Spec 138b §2.3 C3 item 1: a provisional decision by its id and payload hash, Keep (`ratified`) or Revert (`rejected`), and a
-        // note the operator typed (at most 500 characters).
-        Method::DecisionsReview if takes(&["decision_id", "payload_blake3", "resolution", "note"]) => {
+        // note the operator typed (at most 500 characters), in the mission it was drawn in (§21.2 item 1): the bridge fills none in.
+        Method::DecisionsReview if takes(&["mission_id", "decision_id", "payload_blake3", "resolution", "note"]) => {
             let resolution = arg["resolution"].as_str().filter(|r| matches!(*r, "ratified" | "rejected"))?;
-            let mut p = json!({"decision_id": plain(&arg["decision_id"], 64)?, "payload_blake3": hash(&arg["payload_blake3"])?, "resolution": resolution});
+            let mut p = json!({"mission_id": crate::work::mission_id(&arg["mission_id"])?, "decision_id": plain(&arg["decision_id"], 64)?, "payload_blake3": hash(&arg["payload_blake3"])?, "resolution": resolution});
             match &arg["note"] {
                 Value::Null => {}
                 Value::String(n) if n.chars().count() <= NOTE_MAX => p["note"] = json!(n),
@@ -283,14 +283,26 @@ mod tests {
     #[test]
     fn spec_138b_c3_ac_13_a_review_or_a_held_entry_is_named_by_its_id_and_hash() {
         let e = "he-0123456789abcdef01234567";
-        assert_eq!(act_params(&json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "rejected", "note": "keep t_016 paused"})), Some((Method::DecisionsReview, json!({"decision_id": "dec_a", "payload_blake3": H, "resolution": "rejected", "note": "keep t_016 paused"}))));
+        assert_eq!(act_params(&json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "rejected", "note": "keep t_016 paused", "mission_id": "m-drawn"})), Some((Method::DecisionsReview, json!({"decision_id": "dec_a", "payload_blake3": H, "resolution": "rejected", "note": "keep t_016 paused", "mission_id": "m-drawn"}))));
+        // Spec 138b §21.2 item 1: a review names the mission the decision was drawn in, of a mission's form, or is not sent.
+        let review = |m: Value| json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified", "mission_id": m});
+        assert!(act_params(&review(json!("m-drawn"))).is_some());
+        for bad in [Value::Null, json!(""), json!("../m"), json!("-m"), json!("M-1"), json!("host-abcdef01"), json!(7), json!("a".repeat(65))] {
+            assert_eq!(act_params(&review(bad.clone())), None, "{bad}");
+        }
+        let mut unnamed = review(Value::Null);
+        unnamed.as_object_mut().unwrap().remove("mission_id");
+        assert_eq!(act_params(&unnamed), None, "with no mission it is not sent: the bridge fills none in");
         assert_eq!(act_params(&json!({"act": "pending_ratify", "entry_id": e, "content_blake3": H})), Some((Method::PendingRatify, json!({"entry_id": e, "content_blake3": H}))));
         assert_eq!(act_params(&json!({"act": "pending_discard", "entry_id": e, "project": "acme"})), Some((Method::PendingDiscard, json!({"entry_id": e, "project": "acme"}))));
         assert_eq!(act_params(&json!({"act": "pending_pass"})), Some((Method::PendingPass, json!({}))));
         for bad in [
-            json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "allow"}),
-            json!({"act": "decisions_review", "decision_id": "../dec", "payload_blake3": H, "resolution": "ratified"}),
-            json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified", "note": "x".repeat(NOTE_MAX + 1)}),
+            json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "allow", "mission_id": "m1"}),
+            json!({"act": "decisions_review", "decision_id": "../dec", "payload_blake3": H, "resolution": "ratified", "mission_id": "m1"}),
+            json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": "00", "resolution": "ratified", "mission_id": "m1"}),
+            json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified", "note": 7, "mission_id": "m1"}),
+            json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified", "by": "x", "mission_id": "m1"}),
+            json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified", "note": "x".repeat(NOTE_MAX + 1), "mission_id": "m1"}),
             json!({"act": "pending_ratify", "entry_id": "example.com/a-page.md", "content_blake3": H}),
             json!({"act": "pending_ratify", "entry_id": "../../etc/passwd", "content_blake3": H}),
             json!({"act": "pending_ratify", "entry_id": "rp_0123456789abcdef01234567", "content_blake3": H}),
@@ -323,8 +335,8 @@ mod tests {
         let later = t0 + Duration::from_secs(1);
         let ok = |_: Method, _: Value| Ok(json!({}));
         let r = n.issue(Bound::Item { id: "provisional:dec_a".into(), hash: H.into(), sel: None }, None, t0).unwrap();
-        assert!(act(&n, json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified"}), later, ok).is_err(), "no nonce");
-        assert!(act(&n, json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified", "nonce": r}), later, ok).is_ok());
+        assert!(act(&n, json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified", "mission_id": "m1"}), later, ok).is_err(), "no nonce");
+        assert!(act(&n, json!({"act": "decisions_review", "decision_id": "dec_a", "payload_blake3": H, "resolution": "ratified", "mission_id": "m1", "nonce": r}), later, ok).is_ok());
         let h = n.issue(Bound::Item { id: format!("held:{e}"), hash: H.into(), sel: None }, None, t0).unwrap();
         assert!(act(&n, json!({"act": "pending_ratify", "entry_id": e, "content_blake3": H2, "nonce": h}), later, ok).is_err(), "another hash");
         assert!(act(&n, json!({"act": "pending_discard", "entry_id": e}), later, ok).is_ok() && act(&n, json!({"act": "pending_pass"}), later, ok).is_ok());

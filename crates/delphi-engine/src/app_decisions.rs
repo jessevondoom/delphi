@@ -318,8 +318,8 @@ impl EngineService {
             }
             _ => return Err(err(code::INVALID_PARAMS, "`tier` is fast, workhorse or frontier")),
         };
-        // The app's mission, never one opened in a held folder (red-team read of #1072).
-        let m = self.app_mission_unheld().await?;
+        // The mission the act was drawn in, never one opened in a held folder (red-team read of #1072).
+        let m = self.act_mission(p).await?;
         let opts = crate::council::CouncilOpts { tier, seats, ..Default::default() };
         self.council_start_in(m, proposition, opts)
     }
@@ -369,7 +369,7 @@ impl EngineService {
             Value::Bool(b) => *b,
             _ => return Err(err(code::INVALID_PARAMS, "`again` is true or false")),
         };
-        let m = self.app_mission_unheld().await?;
+        let m = self.act_mission(p).await?;
         self.council_follow_in(&m, &option, again, Some((council, hash)), by).await
     }
 }
