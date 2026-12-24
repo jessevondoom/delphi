@@ -418,19 +418,19 @@
     },
     {
       "level": 3,
-      "line": 850,
+      "line": 867,
       "number": "15.3",
       "title": "The ledger's \"since\" column"
     },
     {
       "level": 3,
-      "line": 854,
+      "line": 871,
       "number": "15.4",
       "title": "A change that only touches Markdown"
     },
     {
       "level": 3,
-      "line": 862,
+      "line": 879,
       "number": "15.5",
       "title": "The new slices"
     }
@@ -438,7 +438,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "e564d8e0167b186e52398fd486cae5ad90cce66b5a24e1b6edea3692bd67ca2e"
+    "sha256": "d1b8e0005a267325f9a58ea88ec7f530ff0ac4cce03898b0b3a32ef0dd18ffc3"
   },
   "source_status_at_hash": {
     "line": {
@@ -451,7 +451,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "e564d8e0167b186e52398fd486cae5ad90cce66b5a24e1b6edea3692bd67ca2e",
+    "sha256": "d1b8e0005a267325f9a58ea88ec7f530ff0ac4cce03898b0b3a32ef0dd18ffc3",
     "word": "approved"
   },
   "spec": {

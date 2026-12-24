@@ -817,12 +817,12 @@ One cross-family read (`gemini-4-carbon-medium`, `red-team` seat, t_0002) of com
 
 3. The whole bar matches the prototype, light and dark: the height, place, size, shape and type size of each part, and how each part stands against the bar.
    - This covers the sidebar button and its count, the lockup's place, the switcher button, the dots, the connection button and its popover. These are the ledger's rows TB-3 to TB-9. S12 closes them.
-   - The popover gains the prototype's Refresh. It reads the state again, and never starts or restarts anything.
+   - The popover gains the prototype's Refresh. It reads the mission on the screen again, not the one the daemon has open, and never starts or restarts anything.
    - §14.3's exceptions 5, 6, 8 and 9 stand, and so does everything rule 2 lets win: focus rings, screen-reader names, a state told by more than a colour.
    - The drag region, the keyboard behaviour and the room for the system's window buttons on macOS stay.
    - The shades (AL-1) and the font families (AL-2) are the app's own, not the bar's. They stay `owed` and do not hold S12 (rule 1).
 
-**AC-A6-3 gains:** the sizes and places above are read from the prototype by the test, not copied into it, and hold in the drawn page. Refresh reads again and starts nothing. Assertions in `app/test/chrome.test.tsx` that hold the old sizes are replaced. The files of S12 gain `app/src/components/Conn.tsx`.
+**AC-A6-3 gains:** the sizes and places above are read from the prototype by the test, not copied into it, and hold in the drawn page. Refresh reads the shown mission again and starts nothing. Assertions in `app/test/chrome.test.tsx` that hold the old sizes are replaced. The files of S12 gain `app/src/components/Conn.tsx`.
 
 ### 15.2 Colours and fonts across the app (a separate choice, OD-13)
 
@@ -832,20 +832,37 @@ One cross-family read (`gemini-4-carbon-medium`, `red-team` seat, t_0002) of com
 - (b) Colours only.
 - (c) Neither: both stay `owed` and are listed in the release's notes (OD-10).
 
-If chosen, S12b comes right after S12 is done and before S13, and S12c after S12b. They are not screens, so rule 4's order does not hold them back. Agent badge colours (AL-3) and flat cards (AL-4) stay `owed`.
+If chosen, S12b comes right after S12 is done and before S13, and S12c after S12b. They are not screens, so rule 4's order does not hold them back. Agent badge colours (AL-3) and flat cards (AL-4) stay `owed`. Choosing (a) or (b) replaces the warm greys of `specs/111` §4 and approves the table below.
 
-1. **Colours (S12b).** The tokens of `app/src/theme.css` take the prototype's values, light and dark.
-   - **Contrast wins.** By hand calculation, the prototype's faintest text on a dark panel is about 3.5 to 1, and its light blue on white about 3.6 to 1. Small text needs 4.5 to 1. Where a colour fails for what it carries, the app keeps the hue and uses the nearest shade that passes, as its `-ink` tokens do today. Each such shade is named in the ledger row, for the operator to accept.
-   - **The check.** A test reads the tokens and computes every pair of text and ground that the app uses, in both modes: at least 4.5 to 1 for text, and 3 to 1 for large text, focus rings, and the marks and edges a control needs to be recognised.
+1. **Colours (S12b).** Every token of `app/src/theme.css` that the prototype also names takes the prototype's value, light and dark, but for the shades below.
+
+   **Contrast wins.** Small text needs 4.5 to 1. These prototype colours fall short on the least favourable ground the app puts them on. The app keeps the hue and uses the shade given. Where the prototype's colour is also a dot, a border or a tint, that stays the prototype's, and only the words take the shade, through an `-ink` token as today.
+
+   | Token | Mode | Prototype | Its ratio | Used | Ratio | Least favourable ground |
+   | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+   | `--dim` | dark | `#6B7280` | 3.10 | `#868E9C` | 4.54 | `--hover` |
+   | `--dim` | light | `#6E7684` | 3.73 | `#616876` | 4.57 | `--badge-bg` |
+   | `--red-ink` | dark | `#EF4444` | 3.99 | `#F25C5C` | 4.62 | 12% red over `--panel` |
+   | `--red-ink` | light | `#DC2626` | 3.69 | `#B91C1C` (today's) | 4.95 | 12% red over `--panel` |
+   | `--amber-ink` | light | `#B45309` | 3.93 | `#92400E` (today's) | 5.55 | 12% amber over `--panel` |
+   | `--live-ink` | light | `#15803D` | 3.83 | `#166534` (today's) | 5.44 | 14% green over `--panel` |
+   | `--blue-ink` (new) | light | `#008FD5` | 2.99 | `#006FAA` | 4.56 | 8% blue over `--panel` |
+
+   In dark, `--amber-ink`, `--live-ink` and `--blue-ink` are the prototype's own colours. Red, amber, green and blue words that use the plain token today move to the `-ink` one, and so does the blue bar that marks the picked line of the `@` list. The "no" mark of the permissions table loses its half transparency, which would undo its contrast.
+
+   - **Tokens only the app has.** These take a token of the prototype: `--text2` and `--note-fg` take `--text`; `--line2` takes `--field-border`; `--sel` takes `--hover`; `--note-bg` takes `--badge-bg`; `--primary-bg` and `--primary-fg` take `--text` and `--bg`; `--focus-ring` is the prototype's blue at today's strength. `--eye`, `--ink`, `--gold` and the `--ok-*` and `--warn-*` pairs do not change.
+   - **Borders of fields and buttons** take the prototype's values. In dark they are a little fainter than today's (about 1.3 to 1 around a field, against about 1.5). A control is also known by its words and its place, so this is accepted with the table.
+   - **Colours written outside the tokens.** The blue border of a focused field (`#38bdf8` in `theme.css`) becomes `--blue`. The others that may stay are shadows, the waiting ring, print, the lockup and the agents' colours. The test lists every colour written outside the token blocks, in `theme.css` and in `app/src`, and fails on one that is not of these kinds.
+   - **Agents' names** keep today's colours on the new grounds. If one falls under 4.5 to 1, the builder stops and asks, because agent colours are AL-3.
    - **The comparison** (rule 1) looks at every sidebar screen in light and dark, for colour only. It does not make those screens `done`.
 2. **Fonts (S12c).** Space Grotesk for display, Inter for text and JetBrains Mono for code, as the prototype names them.
    - The files are in the app's bundle, and nothing is fetched. The content security policy does not change.
-   - Before a file is added, the slice checks its licence at the source, and ships the licence text beside it. A font whose licence does not allow this is not added, and the operator is asked.
+   - Before a file is added, the slice records its exact upstream release and hash, checks its licence at the source, and ships the licence text beside it. A font whose licence does not allow this is not added, and the operator is asked.
    - Characters a font lacks come from the system's fonts. Badges keep their width. Text does not jump when a font loads.
-   - The wordmark then uses JetBrains Mono (§14.5 item 1).
+   - The wordmark then uses JetBrains Mono (§14.5 item 1). Widths change with the letters, so S12c runs AC-A6-3 again.
 
-- **AC-A6-11 (colours):** the contrast test passes in both modes, and fails when one token is set to a shade that is too faint. Every token equals the prototype's, or is named in the ledger row.
-- **AC-A6-12 (fonts):** with no network, the drawn page uses the three bundled fonts, and it requests nothing from outside the app. Each font has its licence file in the bundle.
+- **AC-A6-11 (colours):** a test reads the prototype's tokens from its file. Each token both name is equal, light and dark, but for the table's rows, which hold exactly the shade given; so do the tokens only the app has. A second test computes the contrast of every pair of text and ground the app uses, tints and transparency included, in both modes: at least 4.5 to 1, and 3 to 1 for large text, focus rings and state marks. It fails when one token is set to a shade that is too faint.
+- **AC-A6-12 (fonts):** with no network, the drawn page has loaded the three bundled files. Each `@font-face` names a file of the bundle and no `local()`, and the test sees each font face reach `loaded`, so a system font of the same name does not pass. The page requests nothing from outside the app. Each font has its licence file in the bundle. AC-A6-3 still passes.
 
 ### 15.3 The ledger's "since" column
 
@@ -855,9 +872,9 @@ If chosen, S12b comes right after S12 is done and before S13, and S12c after S12
 
 A pull request with only Markdown skips the app's tests, so a wrong hash in the ledger or in §14.2 rule 3 shows up only on `main`. A change of the prototype itself is HTML and does run them.
 
-`delphi lint`, which runs on every pull request, compares the three hashes (the file's, the ledger's and rule 3's) and fails with the message of §14.4. The test in the app stays, and also checks the form of the rows. A ledger row with a wrong form still shows up only on `main`; that is accepted, as `specs/094` §20.1 accepts it for other tests. No CI file changes.
+`delphi lint`, which runs on every pull request, compares the three hashes (the file's, the ledger's and rule 3's) and fails with the message of §14.4. It also fails when one of the three files is missing, or its hash cannot be read, while another is there. Only where none of them exists does it say nothing. The test in the app stays, and also checks the form of the rows. A ledger row with a wrong form still shows up only on `main`; that is accepted, as `specs/094` §20.1 accepts it for other tests. No CI file changes.
 
-- **AC-A6-13:** changing any one of the three fails `delphi lint --repo .`; in a repository without the prototype the check says nothing.
+- **AC-A6-13:** changing any one of the three, removing any one of the three files, or removing the hash line from the ledger or the spec, each fails `delphi lint --repo .`. A repository with none of them passes with no finding.
 
 ### 15.5 The new slices
 
@@ -871,4 +888,6 @@ A pull request with only Markdown skips the app's tests, so a wrong hash in the 
 
 **Simpler Alternative Considered:** leave the bar's buttons as they are and accept rows TB-3 to TB-9. It is less work, but the title bar is the first screen under the four rules, and it would be closed by accepting the kind of difference the operator complained about. Rejected.
 
-**Not verified:** the two contrast figures were worked out by hand. The fonts' licences and sizes were not checked. No red-team read has been made of this erratum.
+**Not verified:** the fonts' licences and sizes, and the agents' name colours on the new grounds.
+
+**Review.** One outside red-team read of an earlier text of this erratum (`t_0013`, `7a71456dd`), on 2026-12-23: verdict "changes". The reader saw no code and no other part of the spec. Each finding was then checked in the code, and the text was revised. It has not been read again.
