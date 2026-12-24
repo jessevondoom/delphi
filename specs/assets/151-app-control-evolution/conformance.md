@@ -135,14 +135,14 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 
 | # | What differs | Since | State | Compared by, date, app version; or the operator's words |
 | :-- | :-- | :-- | :-- | :-- |
-| AL-1 | Colours of the surfaces, lines and text: they were warm brown and cream; the prototype's are cool near-black and white (F13). Seven shades stay apart from it so that small text reads (§15.2). S12b | v2 12-20 | built | |
-| AL-2 | Fonts: the system's in the app; Space Grotesk, Inter and JetBrains Mono in the prototype (F13) | v2 12-20 | owed | |
+| AL-1 | Colours of the surfaces, lines and text: they were warm brown and cream; the prototype's are cool near-black and white (F13). Seven shades stay apart from it so that small text reads (§15.2). S12b | v2 12-20 | done | The operator, 2026-12-24, of the colours as built in pull request #1463 (after 0.7.5), from pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "colors look great" |
+| AL-2 | Fonts: the app used the system's; the prototype names Space Grotesk, Inter and JetBrains Mono (F13). They are now files of the app. Exact text (cards, changed files, commands to copy, addresses) is drawn without joined signs, so `->` stays two characters. S12c | v2 12-20 | built | |
 | AL-3 | Agent badge colours, such as the orchestrator's purple for blue and the builder's amber for red (F13). The colours are still the app's own; S12b made five of them lighter in dark, so that the names read at 4.5 to 1 | v2 12-20 | owed | Of the five shades only, the operator, 2026-12-24: "change the five colors to the closest perceived match that meets needed contrast specs" |
 | AL-4 | Cards: outlined in the app; flat tinted blocks in the prototype (F13) | v2 12-20 | owed | |
-| AL-5 | The accent blue was sky; the prototype's is the brand's blue (F13). S12b | v2 12-20 | built | |
+| AL-5 | The accent blue was sky; the prototype's is the brand's blue (F13). S12b | v2 12-20 | done | The operator, 2026-12-24, of the colours as built in pull request #1463 (after 0.7.5), from pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "colors look great" |
 | AL-6 | Councils, History, Agents & Skills, Work Output and the Library still show some ids in their first lines (138b V7) | v2 12-13 | owed | |
-| AL-7 | In light, the tint and the border of a red, amber or green tag, button or notice are mixed from the light theme's red, amber and green, as §15.2's table measures them; the prototype draws them from the dark theme's, which are brighter (amber most of all). A blue tag's are the brand's blue in the app and the older sky in the prototype, in both modes. Found by S12b | v2 12-13 | owed | |
-| AL-8 | A link inside a text is underlined in the text's colour in the app; it is blue, with a dashed line, in the prototype, and red where its page does not exist yet. Found by S12b | v2 12-13 | owed | |
+| AL-7 | In light, the tint and the border of a red, amber or green tag, button or notice were mixed from the light theme's red, amber and green; the prototype draws them from the dark theme's, which are brighter. A blue tag's were the brand's blue, and the older sky in the prototype, in both modes. The words keep §15.2's readable shades. Found by S12b. S12c | v2 12-13 | built | |
+| AL-8 | A link inside a text was underlined in the text's colour; the prototype's is blue with a dashed line, and red where its page does not exist yet. The words keep §15.2's readable shades. Found by S12b. S12c | v2 12-13 | built | |
 
 ## The 13 owed comparisons
 

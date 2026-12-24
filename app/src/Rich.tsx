@@ -20,6 +20,8 @@ export type RichContext = {
   citeMark?: (labels: string[]) => string;
   /** A generated page: a `page:<slug>` link opens that topic. */
   openPage?: (slug: string) => void;
+  /** A generated page: whether a topic is known to have no page yet, so a link to it is drawn red and says so (spec 151 AL-8). */
+  noPage?: (slug: string) => boolean;
   /** A generated page: headings carry the anchors its `#section` links name, and such a link moves to its heading. */
   anchors?: boolean;
   /** Draw something around each block at the top level of the text (a page's margin notes): the block, its place, and how it is drawn. */
@@ -189,8 +191,9 @@ function Link({ href, ctx, children }: { href: string; ctx: RichContext; childre
   const path = resolvePath(ctx.docPath, href);
   let act: (() => void) | null = null;
   let hint = '';
+  let missing = false;
   const page = /^page:([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(href)?.[1];
-  if (page && ctx.openPage) { act = () => ctx.openPage!(page); hint = `the topic page ${page}`; }
+  if (page && ctx.openPage) { act = () => ctx.openPage!(page); missing = !!ctx.noPage?.(page); hint = `the topic page ${page}${missing ? ' (no page yet)' : ''}`; }
   else if (ctx.anchors && /^#[^\s#]+$/.test(href)) { act = () => toSection(href.slice(1)); hint = 'a section of this page'; }
   else if (isWeb(href) && ctx.bridge?.openUrl) { act = () => void ctx.bridge!.openUrl!(href).catch(() => {}); hint = `opens in your browser: ${addressShown(href)}`; }
   else if (path && isDocument(path) && ctx.openDoc) { act = () => ctx.openDoc!(path); hint = escapeHidden(path); }
@@ -203,7 +206,7 @@ function Link({ href, ctx, children }: { href: string; ctx: RichContext; childre
   // Spec 138b K3: a link whose host the operator rejected (or a subdomain of one) carries a "rejected source" mark, followed or not.
   const mark = isWeb(href) ? <RejectedMark url={href} /> : null;
   if (!act) return <><span className="md-ref" title={addressShown(href)}>{children}</span>{where}{mark}</>;
-  return <><button type="button" className="md-link" title={hint} onClick={act}>{children}</button>{where}{mark}</>;
+  return <><button type="button" className={missing ? 'md-link no-page' : 'md-link'} title={hint} onClick={act}>{children}</button>{where}{mark}</>;
 }
 
 function Spans({ c, ctx }: { c: Inline[]; ctx: RichContext }) {

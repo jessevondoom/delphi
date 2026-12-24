@@ -65,7 +65,7 @@ export const FOOTER_ITEM: NavItem = {
 /**
  * The logo and the wordmark (spec 151 §14.5): prototype v2's lockup, its two images copied shape for shape (`.brand-lockup-dark`,
  * `.brand-lockup-light`). The three circles are screened over each other on dark and multiplied on light, inside the image alone
- * (`isolation`). Nothing is fetched: the word is text in the machine's monospaced font until the fonts row is built. A change here is a
+ * (`isolation`). Nothing is fetched: the word is text in the app's own JetBrains Mono (`public/fonts`). A change here is a
  * change of the prototype first (§14.2 rule 3).
  */
 const LOCKUP = {
