@@ -1,14 +1,14 @@
 // The connection in the title bar (spec 138b-A8 §19.3 item 2): a dot and one short word, "Connected"; a click opens a popover with the
 // pairing id, the daemon's version, the workspace and "Updating…" while a refresh runs. Read-only stays in the word itself (spec 120 §6
 // item 2: whether this window is paired is never only in a tooltip); the grants and why a key was not accepted moved into the popover.
-// Every value here is drawn as a text node with its hidden characters shown as marks; nothing in it acts on the daemon.
+// Every value here is drawn as a text node with its hidden characters shown as marks. Its one control, the prototype's Refresh (spec 151
+// §15.1), reads the mission on the screen again and starts nothing.
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { staleWords } from '../cached.ts';
 import { escapeHidden } from '../inert.ts';
 import { connWords } from '../requests.ts';
 import { anchorUnder } from '../titlebar.ts';
 import type { Conn, Info } from '../types.ts';
-import { tilde } from '../view.ts';
 import { dotClass } from '../workspaces.ts';
 
 /** The word beside the dot: short, so nothing in the bar is cut off at 1,024 px. */
@@ -27,10 +27,10 @@ export function connFacts(conn: Conn, info: Info | null, fixture: boolean, stale
   const rows: [string, string][] = [['Status', staleWords(conn.connected ? 'Connected' : escapeHidden(conn.detail || 'Not connected'), stale)]];
   if (said.why) rows.push(['Not paired because', escapeHidden(said.why)]);
   rows.push(['Pairing ID', conn.paired ? escapeHidden(conn.paired) : 'none: this window only reads']);
-  if (conn.paired) rows.push(['Grants', grants.length ? grants.join(', ') : 'none']);
   rows.push(['Daemon', info?.version ? `delphi ${escapeHidden(info.version)}` : 'not known yet']);
   rows.push(['Workspace', info?.workspace_name ? escapeHidden(info.workspace_name) : 'not known yet']);
-  if (info?.workspace) rows.push(['Folder', escapeHidden(tilde(info.workspace))]);
+  // The prototype has no such row; spec 120 §6 item 2 asks that the window shows its grants, and nowhere else does.
+  if (conn.paired) rows.push(['Grants', grants.length ? grants.join(', ') : 'none']);
   return rows;
 }
 
@@ -45,8 +45,11 @@ export function ConnButton({ conn, fixture, stale, open, onToggle, anchor }: { c
   );
 }
 
+/** What the popover's Refresh is doing, or that its last read failed. */
+export type Refreshing = '' | 'reading' | 'failed';
+
 /** The popover, fixed under the button at its right edge, placed again when the window resizes; Escape or a press outside closes it. */
-export function ConnPopover({ anchor, conn, info, fixture, stale, onClose }: { anchor: { current: Element | null }; conn: Conn; info: Info | null; fixture: boolean; stale: boolean; onClose: () => void }) {
+export function ConnPopover({ anchor, conn, info, fixture, stale, refreshing = '', onRefresh, onClose }: { anchor: { current: Element | null }; conn: Conn; info: Info | null; fixture: boolean; stale: boolean; refreshing?: Refreshing; onRefresh: () => void; onClose: () => void }) {
   const [at, setAt] = useState(() => anchorUnder(anchor.current, typeof window === 'undefined' ? 0 : window.innerWidth));
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -56,7 +59,11 @@ export function ConnPopover({ anchor, conn, info, fixture, stale, onClose }: { a
       const t = e.target as Node | null;
       if (t && !box.current?.contains(t) && !anchor.current?.contains(t)) onClose();
     };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const esc = (e: KeyboardEvent) => { if (e.key !== 'Escape') return;
+      // The focus goes back to the button when it was in here, so the keyboard does not lose its place.
+      if (box.current?.contains(document.activeElement)) (anchor.current as HTMLElement | null)?.focus?.();
+      onClose();
+    };
     window.addEventListener('resize', place);
     document.addEventListener('mousedown', outside);
     window.addEventListener('keydown', esc);
@@ -64,9 +71,12 @@ export function ConnPopover({ anchor, conn, info, fixture, stale, onClose }: { a
   }, []);
   return (
     <div ref={box} className="conn-popover" role="dialog" aria-label="Daemon connection" style={at}>
-      <strong className="conn-pop-title">Daemon connection</strong>
-      {connFacts(conn, info, fixture, stale).map(([k, v]) => (
-        <div key={k} className="conn-kv"><span>{k}</span><span className="conn-v">{v}</span></div>
+      <div className="conn-pop-head">
+        <strong className="conn-pop-title">Daemon connection</strong>
+        <button type="button" className="btn conn-refresh" aria-disabled={refreshing === 'reading' || undefined} onClick={() => { if (refreshing !== 'reading') onRefresh(); }}>Refresh</button>
+      </div>
+      {connFacts(conn, info, fixture, stale || refreshing === 'reading').map(([k, v]) => (
+        <div key={k} className="conn-kv"><span>{k}</span><span className={k === 'Status' ? 'conn-v' : 'conn-v mono'} role={k === 'Status' ? 'status' : undefined}>{k === 'Status' && refreshing === 'failed' ? `${v} · couldn't refresh` : v}</span></div>
       ))}
     </div>
   );

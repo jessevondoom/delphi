@@ -55,6 +55,23 @@ fn hashes(files_json: &[u8]) -> BTreeMap<String, String> {
     v["files"].as_object().into_iter().flatten().filter_map(|(p, e)| Some((p.clone(), e["blake3"].as_str()?.to_string()))).collect()
 }
 
+/// A `files.json`, read once and strictly: `{"files": {"<path>": {"blake3": "blake3:<hex>", ...}, ...}}`. Valid JSON of any
+/// other shape, or an entry without a usable hash, is an error.
+fn index(files_json: &[u8]) -> Result<BTreeMap<String, String>, String> {
+    let v: serde_json::Value = serde_json::from_slice(files_json).map_err(|e| format!("files.json cannot be read: {}", e))?;
+    let files = v.get("files").and_then(|f| f.as_object()).ok_or("files.json has no `files` table")?;
+    let mut out = BTreeMap::new();
+    for (p, f) in files {
+        match f.as_object().and_then(|o| o.get("blake3")).and_then(|h| h.as_str()) {
+            Some(h) if h.strip_prefix("blake3:").is_some_and(|x| !x.is_empty()) => {
+                out.insert(p.clone(), h.to_string());
+            }
+            _ => return Err(format!("files.json has no usable hash for {}", p)),
+        }
+    }
+    Ok(out)
+}
+
 fn section(path: &str) -> &'static str {
     let top = path.split('/').next().unwrap_or("");
     SECTIONS.iter().copied().find(|s| *s == top).unwrap_or("metadata")
@@ -92,9 +109,114 @@ pub fn render_sections(changes: &BTreeMap<&'static str, Counts>) -> Vec<String> 
         .collect()
 }
 
+/// What an update changes in the `[extends]` tables (`specs/041` §8): one line per extended role that changes, naming every
+/// skill and team member added or removed and whether the guidance was added, removed or changed. Empty when no `[extends]`
+/// table changes. The `files.json` texts tell a guidance file whose bytes changed under the same name.
+/// Either manifest that cannot be read is an error: a failed comparison is never "nothing changed".
+pub fn extends_changes(old_toml: &str, new_toml: &str, old_files_json: &[u8], new_files_json: &[u8]) -> Result<Vec<String>, String> {
+    let old = crate::extends::parse(old_toml).map_err(|e| format!("the added version's {}", e))?;
+    let new = crate::extends::parse(new_toml).map_err(|e| format!("the new version's {}", e))?;
+    let old_h = index(old_files_json).map_err(|e| format!("the added version's {}", e))?;
+    let new_h = index(new_files_json).map_err(|e| format!("the new version's {}", e))?;
+    // Every guidance path a side names must have a usable hash in that side's index, or the comparison cannot say whether
+    // the guidance changed: an error, never "unchanged".
+    for (side, ext, h) in [("added version's", &old, &old_h), ("new version's", &new, &new_h)] {
+        for (role, x) in ext {
+            if let Some(g) = &x.guidance {
+                if !h.contains_key(g) {
+                    return Err(format!("the {} files.json has no hash for {} ([extends.{}] guidance)", side, g, role));
+                }
+            }
+        }
+    }
+    let roles: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    let mut out = Vec::new();
+    for role in roles {
+        let empty = crate::Extension::default();
+        let (a, b) = (old.get(role).unwrap_or(&empty), new.get(role).unwrap_or(&empty));
+        let mut parts: Vec<String> = Vec::new();
+        match (old.contains_key(role), new.contains_key(role)) {
+            (false, true) => parts.push("new extension".into()),
+            (true, false) => parts.push("extension removed".into()),
+            _ => {}
+        }
+        let diff = |x: &[String], y: &[String]| -> Vec<String> { y.iter().filter(|n| !x.contains(n)).cloned().collect() };
+        for (what, x, y) in [("skills", &a.skills, &b.skills), ("team", &a.team, &b.team)] {
+            let (added, removed) = (diff(x, y), diff(y, x));
+            if !added.is_empty() {
+                parts.push(format!("{} added: {}", what, added.join(", ")));
+            }
+            if !removed.is_empty() {
+                parts.push(format!("{} removed: {}", what, removed.join(", ")));
+            }
+        }
+        match (&a.guidance, &b.guidance) {
+            (None, Some(g)) => parts.push(format!("guidance added: {}", g)),
+            (Some(g), None) => parts.push(format!("guidance removed: {}", g)),
+            (Some(x), Some(y)) if x != y || old_h.get(x) != new_h.get(y) => parts.push(format!("guidance changed: {}", y)),
+            _ => {}
+        }
+        if a.domain != b.domain {
+            parts.push(format!("domain: {} -> {}", a.domain.as_deref().unwrap_or("general"), b.domain.as_deref().unwrap_or("general")));
+        }
+        if !parts.is_empty() {
+            out.push(format!("{}: {}", role, parts.join("; ")));
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // specs/041 AC-13 (the pure half): an [extends] change lists each role's skills, team and guidance; no change lists nothing.
+    #[test]
+    fn ac_13_extends_changes_list_skills_team_and_guidance_per_role() {
+        let old = "[extends.builder]\nskills = [\"cpp\", \"cmake\"]\nguidance = \"behavior/roles/builder.md\"\nteam = [\"triage\"]\n";
+        let new = "[extends.builder]\nskills = [\"cpp\", \"bazel\"]\nguidance = \"behavior/roles/builder.md\"\nteam = [\"triage\", \"sanitizer\"]\n\n[extends.architect]\nskills = [\"adr\"]\n";
+        let f1 = fj(&[("behavior/roles/builder.md", "1")]);
+        let f2 = fj(&[("behavior/roles/builder.md", "2")]);
+        assert_eq!(
+            extends_changes(old, new, &f1, &f2).unwrap(),
+            vec!["architect: new extension; skills added: adr", "builder: skills added: bazel; skills removed: cmake; team added: sanitizer; guidance changed: behavior/roles/builder.md"]
+        );
+        assert!(extends_changes(old, old, &f1, &f1).unwrap().is_empty(), "an update that changes no [extends] table shows no list");
+        assert_eq!(extends_changes(old, "", &f1, &f1).unwrap(), vec!["builder: extension removed; skills removed: cpp, cmake; team removed: triage; guidance removed: behavior/roles/builder.md"]);
+        // the same guidance bytes under the same name are no change
+        assert_eq!(extends_changes(old, &old.replace("cmake", "make"), &f1, &f1).unwrap(), vec!["builder: skills added: make; skills removed: cmake"]);
+    }
+
+    // Coordinator item 4: a comparison that cannot read either side fails; it never reads as "no change".
+    #[test]
+    fn a_comparison_that_cannot_read_a_side_is_an_error_not_no_change() {
+        let ok = "[extends.builder]\nskills = [\"cpp\"]\n";
+        let f = fj(&[]);
+        assert!(extends_changes("not = [toml", ok, &f, &f).unwrap_err().contains("added version"));
+        assert!(extends_changes(ok, "[extends]\nbuilder = 3\n", &f, &f).unwrap_err().contains("new version"));
+        assert!(extends_changes(ok, ok, b"garbage", &f).is_err());
+        assert!(extends_changes(ok, ok, &f, &f).unwrap().is_empty());
+    }
+
+    // Coordinator round 3 item 3: the index is read with a typed reader; valid JSON of the wrong shape, an entry without a
+    // usable hash, and a guidance path the index does not list are errors, never "guidance unchanged".
+    #[test]
+    fn a_files_json_of_the_wrong_shape_or_missing_the_guidance_is_an_error() {
+        let g = "[extends.builder]\nguidance = \"behavior/roles/builder.md\"\n";
+        let good = fj(&[("behavior/roles/builder.md", "1")]);
+        assert!(extends_changes(g, g, &good, &good).unwrap().is_empty());
+        for wrong in [&b"[]"[..], b"{\"files\": []}", b"{\"files\": {\"behavior/roles/builder.md\": \"blake3:1\"}}", b"{}", b"{\"files\": {\"behavior/roles/builder.md\": {\"blake3\": 7}}}"] {
+            assert!(extends_changes(g, g, wrong, &good).unwrap_err().contains("added version"), "{}", String::from_utf8_lossy(wrong));
+            assert!(extends_changes(g, g, &good, wrong).unwrap_err().contains("new version"), "{}", String::from_utf8_lossy(wrong));
+        }
+        let unusable = fj(&[("behavior/roles/builder.md", "")]);
+        assert!(extends_changes(g, g, &good, &unusable).unwrap_err().contains("no usable hash"));
+        // the guidance is named but its entry is missing from one side's index
+        let missing = fj(&[("bundle.toml", "1")]);
+        let e = extends_changes(g, g, &good, &missing).unwrap_err();
+        assert!(e.contains("no hash for behavior/roles/builder.md"), "{e}");
+        assert!(extends_changes(g, g, &missing, &good).unwrap_err().contains("added version"));
+    }
 
     fn fj(files: &[(&str, &str)]) -> Vec<u8> {
         let body: Vec<String> = files.iter().map(|(p, h)| format!("\"{p}\": {{\"blake3\": \"blake3:{h}\", \"bytes\": 1}}")).collect();

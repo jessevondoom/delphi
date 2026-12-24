@@ -33,7 +33,7 @@ pub const FETCH_CARD_DAYS: i64 = 7;
 /// The refusal while a console research run is going: the card stays open, to be answered again.
 pub const BUSY: &str = "a research run is going; answer this card again when it ends";
 /// The refusal for an answer to a snapshot that has since changed.
-/// The answer was recorded but the continuation could not start (a run began in between, or the topic is gone): nothing was fetched,
+/// The answer was recorded but the continuation could not start (a run began in between): nothing was fetched,
 /// and the card is spent, so a replay cannot fetch either. A fixed text the app can anchor on.
 pub const NOT_STARTED: &str = "the answer was recorded but nothing was fetched: the continuation could not start; ask for these sources again";
 pub const STALE: &str = "this card changed since it was shown; read it again";
@@ -328,34 +328,27 @@ impl EngineService {
             if self.console_run_going() {
                 return Err(err(-32000, BUSY));
             }
-            Some((sel, Grant { card: id.to_string(), urls, queries }))
+            // `specs/138b` §21.2 item 3: going on with the topic is new work, so the card's mission's project and the topic's are admitted
+            // before the answer is recorded. Refused, nothing is recorded: the card stays open and can still be declined.
+            self.may_begin(&m.dir, true)?;
+            let topic = self.topic_to_begin(rec.evidence["topic_id"].as_str().unwrap_or("")).await?;
+            Some((sel, Grant { card: id.to_string(), urls, queries }, topic))
         } else {
             None
         };
         let topic_id = rec.evidence["topic_id"].as_str().unwrap_or("").to_string();
         let mut resolved = json!({"id": id, "choice_id": choice, "note": "", "conditions": [], "by": by, "surface": "app", "payload_blake3": hash});
-        if let Some((sel, _)) = &picked {
+        if let Some((sel, ..)) = &picked {
             resolved["selected"] = json!(sel);
         }
         m.append(EventEnvelope::new(&m.id, "decision.resolved", resolved)).await.map_err(|e| err(-32000, e.to_string()))?;
         mark_answered(&self.engine.ws.dir, id, choice);
-        let Some((sel, grant)) = picked else {
+        let Some((sel, grant, (question, root, topic))) = picked else {
             return Ok(json!({"ok": true, "id": format!("raised:{id}"), "choice_id": choice}));
         };
         // The answer is recorded before the continuation starts, so a failure to start fetches nothing and cannot be replayed.
-        let (wsd, tid) = (self.engine.ws.dir.clone(), topic_id.clone());
-        let found = tokio::task::spawn_blocking(move || {
-            let topic = crate::research_record::find(&wsd, &tid)?;
-            let question = topic.read().ok()?["question"].as_str()?.to_string();
-            let root = crate::scope::project_list(&wsd).into_iter().map(|(_, root)| root).find(|root| crate::research_record::topics_dir(root).join(&topic.id) == topic.dir);
-            Some((question, root, topic))
-        })
-        .await
-        .map_err(|e| err(-32000, e.to_string()))?;
-        let Some((question, root, topic)) = found else {
-            return Err(err(-32000, NOT_STARTED));
-        };
-        let started = self.launch_research(question, root, None, Some((topic, Some(NOTE.to_string()))), false, Some(grant)).await.map_err(|_| err(-32000, NOT_STARTED))?;
+        // It runs in the card's own mission (`specs/138b` §21.2 item 1), whichever the daemon has open.
+        let started = self.launch_research_in(Some(m), question, root, None, Some((topic, Some(NOTE.to_string()))), false, Some(grant)).await.map_err(|_| err(-32000, NOT_STARTED))?;
         Ok(json!({"ok": true, "id": format!("raised:{id}"), "choice_id": choice, "selected": sel, "research_id": started["research_id"], "topic_id": topic_id}))
     }
 }

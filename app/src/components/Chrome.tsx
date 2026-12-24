@@ -62,6 +62,26 @@ export const FOOTER_ITEM: NavItem = {
   icon: <Icon><circle cx="8" cy="8" r="2.2" /><path d="M8 2.2v1.3M8 12.5v1.3M2.2 8h1.3M12.5 8h1.3M3.9 3.9l.9.9M11.2 11.2l.9.9M12.1 3.9l-.9.9M4.8 11.2l-.9.9" strokeLinecap="round" /></Icon>,
 };
 
+/**
+ * The logo and the wordmark (spec 151 §14.5): prototype v2's lockup, its two images copied shape for shape (`.brand-lockup-dark`,
+ * `.brand-lockup-light`). The three circles are screened over each other on dark and multiplied on light, inside the image alone
+ * (`isolation`). Nothing is fetched: the word is text in the machine's monospaced font until the fonts row is built. A change here is a
+ * change of the prototype first (§14.2 rule 3).
+ */
+const LOCKUP = {
+  dark: { fills: ['#0099FF', '#FF1A53', '#00E676'], blend: 'screen', word: '#9AA1AC' },
+  light: { fills: ['#00AEEF', '#EC008C', '#FFF200'], blend: 'multiply', word: '#5C6370' },
+} as const;
+export function Lockup({ light }: { light: boolean }) {
+  const { fills, blend, word } = LOCKUP[light ? 'light' : 'dark'];
+  return (
+    <svg role="img" aria-label="DELPHI" width="144" height="22" viewBox="0 0 160 24" style={{ isolation: 'isolate' }}>
+      <g>{fills.map((fill, i) => <circle key={fill} cx={12 + 14 * i} cy="12" r="10" fill={fill} style={{ mixBlendMode: blend }} />)}</g>
+      <text x="64" y="16.5" fill={word} fontFamily="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="13" fontWeight="500" letterSpacing="3.5">DELPHI</text>
+    </svg>
+  );
+}
+
 /** The titlebar's sidebar toggle: the prototype's "panel" icon. */
 export const PanelIcon = () => (
   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35"><rect x="1.75" y="2.5" width="12.5" height="11" rx="2" /><line x1="6" y1="2.5" x2="6" y2="13.5" /></svg>

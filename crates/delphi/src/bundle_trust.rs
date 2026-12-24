@@ -136,7 +136,7 @@ mod tests {
             org: "acme".into(), name: "plat".into(), version: "1.0.0".into(), hash: "blake3:ab".into(), publisher_kid: kid.into(), provenance: "signed".into(),
             source: Source { kind: "directory".into(), path: "/x".into() }, added_at: "2026-10-27T00:00:00Z".into(), order: 10, status: "active".into(),
             review_by: String::new(), title: "T".into(), skill_roles: BTreeMap::new(), history: vec![], inert_servers: vec![],
-            trust: String::new(), trust_hash: String::new(), trust_kid: String::new(), trust_log: vec![],
+            trust: String::new(), trust_hash: String::new(), trust_kid: String::new(), trust_log: vec![], extends_off: vec![],
         };
         bundles::write(t.path(), &Lock { bundle: vec![e], ..Default::default() }).unwrap();
         t

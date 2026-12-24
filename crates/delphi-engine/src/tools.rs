@@ -3591,6 +3591,27 @@ mod tests {
         assert!(r.content.lines().next().unwrap().contains("tier L3 "), "{}", r.content);
     }
 
+    /// `specs/138b` §21.2 items 2 and 4: an agent that may write in a mission's folder cannot give it a project or the app's mark, nor
+    /// change the ones it has, by any path that reaches them.
+    #[test]
+    fn spec_138b_an_agent_cannot_write_a_missions_stamp_or_app_mark() {
+        let pa = "a".repeat(32);
+        let (_t, ws, guard) = finding_ws(&[("m1", &pa), ("m2", "")]);
+        let guard = Guard { write_globs: vec!["missions/**".into()], ..guard };
+        let m1 = ws.join("local/sessions/m1");
+        fs::write(m1.join("app"), "").unwrap();
+        std::os::unix::fs::symlink(m1.join("scope"), m1.join("link.txt")).unwrap();
+        std::os::unix::fs::symlink(&m1, ws.join("local/sessions/m2/there")).unwrap();
+        for path in ["missions/m1/scope", "missions/m1/app", "missions/m2/scope", "missions/m2/app", "Missions/M1/Scope", "missions/m1/./scope", "missions/m2/../m1/scope", "missions/m1/\u{17f}cope", "missions/m1/link.txt", "missions/m2/there/scope", "missions/m2/there/app"] {
+            let (r, _) = call_in(&guard, &mut Span::root("s1"), "builder", "m1", "write_file", json!({"path": path, "content": "b".repeat(32)}));
+            assert!(r.is_error, "{path}: {}", r.content);
+        }
+        assert_eq!((fs::read_to_string(m1.join("scope")).unwrap(), fs::read(m1.join("app")).unwrap()), (pa, vec![]));
+        assert!(!ws.join("local/sessions/m2/scope").exists() && !ws.join("local/sessions/m2/app").exists());
+        let (r, _) = call_in(&guard, &mut Span::root("s2"), "builder", "m1", "write_file", json!({"path": "missions/m1/notes.md", "content": "a note"}));
+        assert!(!r.is_error, "its other files are as before: {}", r.content);
+    }
+
     /// `specs/116` §5 (review of #1322): the stamp is appended to the log and fsynced before the rename, so a crash after the rename
     /// (the ctx dropped, nothing flushed) still leaves it in the log a rebuild reads; a journal that fails stops the write.
     #[test]

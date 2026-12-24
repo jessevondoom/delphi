@@ -85,12 +85,18 @@
       "line": 182,
       "number": "9",
       "title": "Erratum 158-E2: the orchestrator's pack loses repeats, and empty scopes get no section (operator, 2026-12-23)"
+    },
+    {
+      "level": 2,
+      "line": 204,
+      "number": "10",
+      "title": "Erratum 158-E3: the messenger's manifest tier rises to match its routing (operator, 2026-12-24)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/158-agent-baseline-hygiene-and-routing-alignment.md",
-    "sha256": "d15bdc00716c69ee6dcb41d254306a4cd9e9bffd2c1286205ce49ced3de9c653"
+    "sha256": "f23eaf5ad02a3b91b15070f74608f93051eb77f27fe2b408e664395d0b6a8a0c"
   },
   "source_status_at_hash": {
     "line": {
@@ -103,7 +109,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "d15bdc00716c69ee6dcb41d254306a4cd9e9bffd2c1286205ce49ced3de9c653",
+    "sha256": "f23eaf5ad02a3b91b15070f74608f93051eb77f27fe2b408e664395d0b6a8a0c",
     "word": "approved"
   },
   "spec": {
@@ -118,10 +124,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1191,
+      "end": 1372,
       "end_line": 21,
       "line": 21,
-      "start": 1022
+      "start": 1203
     },
     "text": "This spec fixes drift between files that should agree. It adds no capability, grants no new path or skill, and changes no validator or check output. It has three slices:"
   }

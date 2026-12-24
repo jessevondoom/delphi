@@ -603,6 +603,29 @@ pub(crate) mod tests {
         }
     }
 
+    // `specs/158` §3.2 item 1 and §6 (S2, effective permissions): the administrator changes nothing itself, so its ratified
+    // manifest grants no write path, and the path guard built from it (`Engine::guard_for` copies `write` as it is) refuses a
+    // roadmap, a Council file and an admin folder alike.
+    #[test]
+    fn the_administrators_ratified_manifest_writes_nothing() {
+        use delphi_core::pathguard::{Access, Guard, Zones};
+        let t = tempfile::tempdir().unwrap();
+        let ws = make_workspace(t.path());
+        let admin = ws.load_manifest("administrator").unwrap();
+        assert!(admin.write.is_empty(), "{:?}", admin.write);
+        let g = Guard {
+            zones: Zones { local: ws.dir.join("local"), team: ws.dir.join("team"), base: ws.dir.join("base"), ratified: ws.dir.join("local/ratified"), worktree: None, projects: vec![], bundles: vec![], payload: None },
+            role: admin.id.clone(),
+            read_globs: admin.read.clone(),
+            write_globs: admin.write.clone(),
+            protected: Default::default(),
+        };
+        for no in ["missions/x/roadmap.md", "missions/x/councils/a.md", "missions/x/admin/a.md"] {
+            assert!(g.check_policy(no, Access::Write).is_err(), "the administrator may not write {no}");
+        }
+        assert!(g.check_policy("missions/x/roadmap.md", Access::Read).is_ok(), "reading is unchanged");
+    }
+
     #[test]
     fn manifests_load_from_ratified_copies_with_their_scopes() {
         let t = tempfile::tempdir().unwrap();

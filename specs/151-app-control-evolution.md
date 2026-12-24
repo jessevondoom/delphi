@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\"); erratum 151-A6-E1 (§15), OD-13 (a): operator (2026-12-24, PR #1444, at 903cf0c4d, \"approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts\")"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\"); erratum 151-A6-E1 (§15), OD-13 (a): operator (2026-12-24, PR #1444, at 903cf0c4d, \"approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts\"); erratum 151-A6-E2 (§16), OD-14 (a), OD-15 (a): operator (2026-12-24, PR #1454, at a994be002, \"approve both, merge 1453 and 1454 once checks pass\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -891,3 +891,63 @@ A pull request with only Markdown skips the app's tests, so a wrong hash in the 
 **Not verified:** the fonts' licences and sizes, and the agents' name colours on the new grounds.
 
 **Review.** One outside red-team read of an earlier text of this erratum (`t_0013`, `7a71456dd`), on 2026-12-23: verdict "changes". The reader saw no code and no other part of the spec. Each finding was then checked in the code, and the text was revised. A second read (`t_0014`, `f2c8d8c62`) found nothing at P0 and one point at P1 here, the contrast of the focus marks. It is answered above; that last change was not read again.
+
+## 16. Erratum 151-A6-E2 (approved 2026-12-24): where the permissions show, and the system's window buttons
+
+**Status: approved** by the operator on 2026-12-24, at `a994be002`: "approve both, merge 1453 and 1454 once checks pass". The question named both parts: OD-14 is answered (a), the permissions list moves to Settings; OD-15 is answered (a), the window buttons move. It gives no grant and adds no method.
+
+**Amends:** §14.7, §14.9 and §14.10 of this spec; and, if OD-14 is yes, `specs/120` §6 item 2.
+
+### 16.1 The permissions leave the popover (OD-14)
+
+`specs/120` §6 item 2 says that the title row shows the grants the window holds. Today they are a row, "Grants", in the connection's popover. The prototype has no such row, and exception 6 of §14.3 does not list one.
+
+1. **The bar keeps the state,** in words, as today: "Connected", or "Connected · read-only". Why the window is not paired stays in the popover.
+2. **The permissions are in Settings,** in the list "What this app may do" (§14.7 item 1), and not in the popover.
+3. **They are never without a place.** The list moves ahead of the rest of S13b, as slice S13a, which merges before S13. S13 then removes the Grants row. Until then the row stays.
+   - S13a draws the list from the grants the window already receives. It asks the daemon for nothing new and changes no permission. The window is not given the date of pairing today, so S13a leaves the date out and S13b adds it.
+   - When the daemon says that the window is not paired, the list says that this window can only read. When the window is not connected, the list says that it can't tell until Delphi answers, and shows no permission as on or off.
+   - S13b keeps the rest of §14.7: `delphi app grant` without a name, and the words where an act is off. It may still follow 0.7.6.
+4. **`specs/120` §6 item 2 then reads:** "The title row says "Connected", and adds "read-only" when the window is not paired. The grants it holds are listed in Settings (`specs/151` §14.7)." This section makes the change. A line in `specs/120` that points here has its own small pull request, which merges before S13.
+
+- **OD-14 (answered 2026-12-24: (a)): do the grants leave the popover for the list in Settings, as above?**
+  - (a) Yes, with S13a in 0.7.6 (recommended).
+  - (b) Keep the row in the popover. It becomes an exception in §14.3, and S13a is not built.
+
+### 16.2 The system's window buttons on macOS (OD-15)
+
+The prototype draws the three round buttons 16 px from the left edge and centred in the 52 px bar. The app leaves them where macOS puts them.
+
+1. The window's entry in `app/src-tauri/tauri.conf.json` gains `trafficLightPosition`, which the pinned Tauri 2.12.5 has. Size, colours and behaviour stay the system's.
+2. **`x` is 16.** `y` is the value that centres the buttons in the bar. It is found by measuring the built app, because the setting's `y` may not be the distance from the top.
+3. **How it is checked.** The pictures of the page cannot show these buttons.
+   - A test holds three things in the configuration: `titleBarStyle` is `Overlay`, `x` equals the prototype's left edge, and `y` equals the measured value written in the test.
+   - The comparer of §14.2 rule 1 looks at the installed app on macOS, light and dark, beside the prototype. The first button is within 1 px of its place, and nothing of the bar lies under a button.
+   - The same person checks that the buttons still close, minimise and enlarge, keep their place after a resize and after full screen, and that the bar still drags the window.
+4. The conformance ledger gains a row for this, `owed`. It does not reopen the rows of the title bar that the operator has accepted.
+
+- **OD-15 (answered 2026-12-24: (a)): do the system's buttons move to the prototype's place?**
+  - (a) Yes, as slice S12d (recommended).
+  - (b) No: the row becomes `accepted`, in the operator's words.
+
+### 16.3 The new slices
+
+| Slice | What | Files | Depends on |
+| :-- | :-- | :-- | :-- |
+| S12d | §16.2, only if OD-15 is (a) | `app/src-tauri/tauri.conf.json` (a gate file: the operator merges at a terminal), its test, `conformance.md` | S12 |
+| S13a | §16.1 item 3, only if OD-14 is (a) | `app/src/screens/Settings.tsx`, its tests, `conformance.md` | S11 |
+
+**Order.** If OD-14 is (a), S13 also depends on S13a and on the line in `specs/120`. S12d may come at any time after S12 and does not hold 0.7.6. The rest of the order stands.
+
+**File lists.** The lists in §14.9, §15.5 and here are a guide, not a limit. The slice's record names the files it changed. A gate file that a list does not name is still a reason to stop and ask.
+
+### 16.4 Acceptance criteria
+
+- **AC-A6-14 (permissions shown, S13a and S13):** Settings lists all nine lines of §14.7, each on exactly when the key holds the grant that §14.7 names for it, and the same on two workspaces of one home. Not paired and not connected each show the words of §16.1 item 3. The test that §14.7 item 1 asks for, which compares the table with the code's list, is S13a's, and so is the part of AC-A6-8 about the list in Settings. After S13 the popover names no grant, and the bar still says when the window can only read.
+- **AC-A6-15 (window buttons, S12d):** the checks of §16.2 item 3, with the overlay style, `x` and the measured `y` each held by the test.
+
+**Simpler Alternative Considered:** remove the Grants row now and let S13b follow later. Rejected: for a release or more, nothing in the app would show what its key may do.
+
+**Not verified:** nothing here was run. The value of `y`, and the buttons' place after full screen, were not tried.
+
+**Review.** One outside red-team read of an earlier text of this erratum (`t_0015`, `8ae96dce3`), on 2026-12-24: verdict "changes". The reader saw only this erratum and `specs/138b` §23, and no code. Each finding was then checked in the code, and the text was revised. The revision has not been read again.

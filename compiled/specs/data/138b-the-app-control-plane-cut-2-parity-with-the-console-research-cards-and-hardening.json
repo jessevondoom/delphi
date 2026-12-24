@@ -643,12 +643,36 @@
       "line": 2434,
       "number": "22.2",
       "title": "Acceptance criteria and the slice"
+    },
+    {
+      "level": 2,
+      "line": 2450,
+      "number": "23",
+      "title": "Erratum 138b-A10-E2 (approved 2026-12-24): what building A10-S2 found"
+    },
+    {
+      "level": 3,
+      "line": 2456,
+      "number": "23.1",
+      "title": "Corrections"
+    },
+    {
+      "level": 3,
+      "line": 2476,
+      "number": "23.2",
+      "title": "Choices of A10-S2 that are now rules"
+    },
+    {
+      "level": 3,
+      "line": 2486,
+      "number": "23.3",
+      "title": "Acceptance criteria"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "abac3eb9d7e2fc8f708651b343fa2232cd8742f1a146ea62eb616ac2df068da4"
+    "sha256": "bd63981e61d8171b618339d74f191524e38b6d2bf7addef2caf019746b8ecbce"
   },
   "source_status_at_hash": {
     "line": {
@@ -661,7 +685,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "abac3eb9d7e2fc8f708651b343fa2232cd8742f1a146ea62eb616ac2df068da4",
+    "sha256": "bd63981e61d8171b618339d74f191524e38b6d2bf7addef2caf019746b8ecbce",
     "word": "approved"
   },
   "spec": {
@@ -676,10 +700,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 6964,
+      "end": 7091,
       "end_line": 33,
       "line": 33,
-      "start": 6491
+      "start": 6618
     },
     "text": "The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to \"138b's listed items\" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4)."
   }

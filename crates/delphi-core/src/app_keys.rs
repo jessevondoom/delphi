@@ -203,8 +203,9 @@ pub const ANSWER_METHODS: [&str; 4] = ["app.approval_resolve", "app.decision_res
 /// and `app.seat_release` is gone with it. `specs/138b` §2.2 P2 adds starting a Council and following its verdict; P4a adds a pin to the
 /// mission notebook; P3 adds resuming a host handoff, starting a new session and reopening an earlier mission (each changes what the app
 /// works in, never what a console works in); P6 adds, after a daemon restart, resuming the tasks it left and leaving them paused. P4b adds
-/// a save to the knowledge base (a reply, or a file dropped on the window). Each keeps the checks its own section gives it.
-pub const CONTROL_METHODS: [&str; 13] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"];
+/// a save to the knowledge base (a reply, or a file dropped on the window). §21.2 item 2 (A10-S2) adds opening a registered project: it
+/// selects among the projects the operator registered, and grants and registers nothing. Each keeps the checks its own section gives it.
+pub const CONTROL_METHODS: [&str; 14] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save", "app.project_open"];
 
 /// Is `method` one of the `answer`, `control`, `review` or `ratify` grants' methods, answered by [`crate::server::Extension::app_act`]?
 pub fn is_act_method(method: &str) -> bool {
@@ -475,7 +476,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 83, "37 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`, V3 `app.councils_list` and `app.council_estimate`, 138b-A8 V5 `app.history_timeline`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 4 answers (138b-A8 V1 adds `app.decision_snooze`), 13 controls (138a §13.2 item 1 removes `app.seat_release`), 8 private reads (138b C2 adds `app.rules_list`, C3 `app.pending_list`), 9 reviews (C2 and C3 add four each) and 2 ratify (138b R1); another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 84, "37 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`, V3 `app.councils_list` and `app.council_estimate`, 138b-A8 V5 `app.history_timeline`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 4 answers (138b-A8 V1 adds `app.decision_snooze`), 14 controls (138a §13.2 item 1 removes `app.seat_release`, 138b-A10 S2 adds `app.project_open`), 8 private reads (138b C2 adds `app.rules_list`, C3 `app.pending_list`), 9 reviews (C2 and C3 add four each) and 2 ratify (138b R1); another method needs an approved spec and the gate file");
         // specs/138b AC-25: the ninth grant, `ratify`, is in no pairing list, whatever the carrier and the answer to the `private` offer.
         assert_eq!((GRANTS[8].name, GRANTS[8].methods), ("ratify", &RATIFY_METHODS[..]));
         for (carrier, private) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -542,8 +543,8 @@ mod tests {
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
             CONTROL_METHODS,
-            ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"],
-            "138b P2 adds the Councils, P4a the pin, P3 the handoff, the session and the mission, P6 resuming or pausing after a restart, P4b the save"
+            ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save", "app.project_open"],
+            "138b P2 adds the Councils, P4a the pin, P3 the handoff, the session and the mission, P6 resuming or pausing after a restart, P4b the save, A10-S2 opening a project"
         );
         for m in CONTROL_METHODS {
             assert!(is_act_method(m), "{m}");
@@ -596,6 +597,10 @@ mod tests {
             let others: Vec<&str> = ["read", "request", "update", "jobs", "answer", "private", "review"].into_iter().collect();
             assert_eq!(check_call(&GRANTS, &held(&others), m), Err(CallRefused::Lacks("control")), "{m}");
         }
+        // A10-S2 (§21.2 item 2): opening a project is `control`'s, an act, and no other grant reaches it (AC-A10-4).
+        assert_eq!(under("app.project_open"), ["control"], "spec 138b AC-1: app.project_open");
+        assert!(is_act_method("app.project_open"));
+        assert_eq!(check_call(&GRANTS, &held(&["read", "request", "update", "jobs", "answer", "private", "review"]), "app.project_open"), Err(CallRefused::Lacks("control")));
         // P8 (§18.2, 138b-A7): what `/settings` shows is `read`'s alone, a read, and no other grant reaches it.
         assert_eq!(under("app.settings_get"), ["read"], "spec 138b AC-1: app.settings_get");
         assert!(!is_act_method("app.settings_get"));
@@ -644,7 +649,7 @@ mod tests {
         // What it inherits under `answer` and `control` (§3): raised decisions, the digest's record-only answers, and the Councils.
         // P4a adds the pin; P3 the handoff, the session and the mission under `control`, and the two lists under `read`.
         // P6 adds resuming or pausing after a restart under `control`.
-        for m in ["app.decision_resolve", "app.digest_answer", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.handoff_list", "app.missions_list", "app.recovery_resume", "app.recovery_pause", "app.kb_save"] {
+        for m in ["app.decision_resolve", "app.digest_answer", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.handoff_list", "app.missions_list", "app.recovery_resume", "app.recovery_pause", "app.kb_save", "app.project_open"] {
             assert_eq!(check_call(&GRANTS, &keys[0].grants, m), Ok(()), "{m}");
         }
         // The export is `private`'s (`specs/138b` §2.2 P4a item 1): a key with `control` and no `private` is refused it.

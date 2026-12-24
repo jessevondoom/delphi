@@ -98,7 +98,7 @@ async function mounted(opts: { hold?: Promise<void>; cached?: string } = {}) {
   const calls: { cmd: string; args: Record<string, unknown> }[] = [];
   const handlers = new Map<string, (e: { payload: unknown }) => void>();
   const callbacks = new Map<number, (e: { payload: unknown }) => void>();
-  const daemon = { open: 'm-drawn', refuseNamed: false };
+  const daemon = { open: 'm-drawn', refuseNamed: false, down: false };
   const task = (id: string, prompt: string) => ({ id, flow: 'scout', prompt, status: 'running', started_ms: 1, ended_ms: null });
   const stateOf = (mission: string) => ({ mission_id: mission, tasks: { t_0001: task('t_0001', `prompt of ${mission}`) }, agents: {}, nodes: {}, approvals: {}, councils: [], lines: [] });
   const reply = (cmd: string, args: Record<string, unknown>): unknown => {
@@ -107,6 +107,7 @@ async function mounted(opts: { hold?: Promise<void>; cached?: string } = {}) {
     if (cmd === 'info') return fixtureInfo();
     if (cmd === 'conn') return { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'request', 'control'], methods: ['missions.list', 'mission.open', 'session.new', 'owed.list', 'task.submit'] };
     if (cmd === 'state') {
+      if (daemon.down) throw new Error('not connected to the daemon');
       if (args.mission && daemon.refuseNamed) throw new Error('the daemon refused (-32004): no mission has that id');
       return stateOf(mission);
     }
@@ -206,6 +207,38 @@ test('spec 138b A10 a mission reopened here is the one the window shows from the
   } finally {
     if (before) Object.defineProperty(g, 'localStorage', before); else delete g.localStorage;
   }
+});
+
+test('spec 151 AC-A6-3 (§15.1): Refresh reads the mission on the screen again, not the one the daemon has open, and starts nothing', async () => {
+  const { host, calls, daemon, settle, stop } = await mounted();
+  const button = (is: (t: string) => boolean) => find(host, (e) => e.tagName === 'button' && is(e.textContent))!;
+  // The small DOM lays nothing out; the popover asks where its button is.
+  Object.assign(button((t) => t === 'Connected'), { getBoundingClientRect: () => ({ bottom: 41, right: 1000 }) });
+  await act(async () => { click(button((t) => t === 'Connected')); });
+  // The daemon opens another mission meanwhile; the window has heard nothing of it.
+  daemon.open = 'm-other';
+  calls.length = 0;
+  await act(async () => { click(button((t) => t === 'Refresh')); });
+  await settle(120);
+  for (const cmd of ['state', 'snapshot']) {
+    const of = calls.filter((c) => c.cmd === cmd);
+    assert.deepEqual(of.map((c) => c.args.mission), ['m-drawn'], `${cmd} is read once, for the mission drawn`);
+  }
+  const READS = ['info', 'state', 'snapshot', 'session', 'approvals', 'source_cards', 'sources_blocked', 'usage', 'owed', 'work_read', 'needs'];
+  assert.deepEqual([...new Set(calls.map((c) => c.cmd))].filter((c) => !READS.includes(c)), [], 'it only reads: no request, no act, no attach, no start');
+  assert.match(html(host), /prompt of m-drawn/);
+  assert.doesNotMatch(html(host), /m-other|Updating…/);
+  // A read that fails is said, and what is drawn stays.
+  daemon.down = true;
+  await act(async () => { click(button((t) => t === 'Refresh')); });
+  await settle(120);
+  assert.match(html(host), /Connected · couldn't refresh|Connected · couldn&#x27;t refresh/);
+  assert.match(html(host), /prompt of m-drawn/);
+  daemon.down = false;
+  await act(async () => { click(button((t) => t === 'Refresh')); });
+  await settle(120);
+  assert.doesNotMatch(html(host), /refresh<|refresh,|t refresh/);
+  await stop();
 });
 
 // ---- Spec 138b §22.1 item 1 (A10-S1b, AC-A10-9): live reply text names its mission ----

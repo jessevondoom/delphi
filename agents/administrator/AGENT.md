@@ -8,7 +8,7 @@ cognitive_profile: deep-reasoning
 default_tier: workhorse
 default_access_scope:
   read: ["*"]
-  write: ["missions/**/roadmap.md", "missions/**/councils/**"]
+  write: []
   execute: ["org-context", "inspect-system", "propose-admin-action"]
 authorized_skills:
   - workspace-administration

@@ -105,14 +105,15 @@ impl crate::engine::Engine {
     /// The slice for the workspace now, built again only when something it depends on changed.
     pub(crate) fn org_context(&self) -> Built {
         let today = self.now()[..10].to_string();
-        let key = cache_key(&self.ws, &self.projects, &today);
+        let projects = self.projects.get();
+        let key = cache_key(&self.ws, &projects, &today);
         let mut cache = self.org_cache.lock().unwrap();
         if let Some((k, b)) = cache.as_ref() {
             if *k == key {
                 return b.clone();
             }
         }
-        let built = build(&self.ws, &self.projects, &today);
+        let built = build(&self.ws, &projects, &today);
         *cache = Some((key, built.clone()));
         built
     }
@@ -311,7 +312,10 @@ pub fn view(ws: &WorkspacePaths, projects: &[(String, PathBuf)], today: &str) ->
             open.push(n);
         }
     }
-    json!({"bundles": bundles, "goals": goals, "perspectives": persp, "open": open, "slice": {"bytes": built.text.len(), "cap": SLICE_BYTES, "bundles": built.bundles, "trimmed": built.trimmed}, "unavailable": ["map connector"]})
+    // `specs/041` §5.5: every extension on a role, with whether it is on, so the operator can see the stack.
+    let (extensions, unreadable) = crate::bundle_load::extension_views(ws);
+    open.extend(unreadable.iter().map(|u| clean(u)));
+    json!({"bundles": bundles, "extensions": extensions, "goals": goals, "perspectives": persp, "open": open, "slice": {"bytes": built.text.len(), "cap": SLICE_BYTES, "bundles": built.bundles, "trimmed": built.trimmed}, "unavailable": ["map connector"]})
 }
 
 /// Everything the slice depends on, as one string: when it changes the slice is built again, and when it does not the

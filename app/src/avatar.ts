@@ -4,7 +4,7 @@ import builtIn from './avatar-spec.json' with { type: 'json' };
 import type { AvatarSpec, Info } from './types.ts';
 
 export const BUILT_IN = builtIn as unknown as AvatarSpec;
-/** The six roles whose colours make the mark, in the order the operator chose (2026-11-14). */
+/** The six roles whose colours made the title bar's mark until spec 151 §14.5, in the order the operator chose (2026-11-14): lists of roles keep that order. */
 export const MARK_ROLES = ['orchestrator', 'strategist', 'architect', 'scout', 'red-team', 'builder'];
 const FALLBACK = { dark: '#94a3b8', light: '#475569' };
 

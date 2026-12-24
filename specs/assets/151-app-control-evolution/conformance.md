@@ -29,9 +29,18 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 
 | # | What differs | Since | State | Compared by, date, app version; or the operator's words |
 | :-- | :-- | :-- | :-- | :-- |
-| TB-1 | Logo: the app draws six coloured squares; the prototype draws three overlapping circles, in a light and a dark variant (F12). S12 | v2 12-20 | owed | |
-| TB-2 | Wordmark: the app writes "delphi" in bold sans; the prototype writes a spaced "DELPHI" in grey mono (F12). S12 | v2 12-20 | owed | |
-| TB-3 | Connection popover: the prototype has a Refresh button, the app has none (138b V7) | v2 12-13 | owed | |
+| TB-1 | Logo: the app drew six coloured squares; the prototype draws three overlapping circles, in a light and a dark variant (F12). S12 | v2 12-20 | built | |
+| TB-2 | Wordmark: the app wrote "delphi" in bold sans; the prototype writes a spaced "DELPHI" in grey mono (F12). S12 | v2 12-20 | built | |
+| TB-3 | Connection popover: the prototype has a Refresh button, the app had none (138b V7). It reads the mission on the screen again and starts nothing. S12 | v2 12-13 | built | |
+| TB-4 | On macOS the sidebar button and the lockup started 6 px further left (78 px from the window's edge; the prototype 84 px). S12 | v2 12-13 | built | |
+| TB-5 | With the sidebar hidden, the count sat small on the corner of the sidebar button; the prototype has it beside the icon, in the text's colour, and the lockup moves right for it. S12 | v2 12-13 | built | |
+| TB-6 | The switcher button was 32 px high, padded 11 px, at most 320 px wide, with a grey chevron, and stood out from the bar; the prototype's is 30 px, 10 px and 240 px, its chevron in the text's colour, on the bar's own colour. S12 | v2 12-13 | built | |
+| TB-7 | The dots of the switcher and connection buttons were 9 px; the prototype's are 8 px. S12 | v2 12-13 | built | |
+| TB-8 | The sidebar button's icon sat half a pixel higher. S12 | v2 12-13 | built | |
+| TB-9 | Connection popover: it was 300 px wide, on a lighter ground than the bar, its status in the monospaced font, its other values 12 px, with a row for the workspace's folder; the prototype's is 270 px, on the bar's own colour, its status in the text font, its values 12.5 px, with no such row. S12 | v2 12-13 | built | |
+| TB-10 | The space beside the lockup was 14 px and between the two buttons 12 px; the prototype has 12 px and 10 px. S12 | v2 12-13 | built | |
+| TB-11 | Connection popover: a fifth row, "Grants", which the prototype has not. `specs/120` §6 item 2 asks that the window shows them, and nothing else does. Found by S12; exception 6 (S13) leaves no such row | v2 12-13 | owed | |
+| TB-12 | On macOS the window's three buttons stand where the system puts them, higher than the middle of the bar and nearer its left edge; the prototype has them in the middle, 16 px from the edge. Seen in the installed 0.7.5; no page can draw or measure them. Found by S12 | v1 | owed | |
 
 ## Switcher
 

@@ -68,6 +68,9 @@ pub mod app_review;
 /// `specs/138a` §13.2 item 2 (slice D3): the app's turns, ordered per mission without the driver seat.
 #[path = "app_turns.rs"]
 pub mod app_turns;
+/// `specs/138b` §21 (slice A10-S2): the project the app's work belongs to, and `app.project_open`.
+#[path = "app_project.rs"]
+pub mod app_project;
 
 /// A running task's key: (mission id, task id). Task ids are per mission, so a task id alone is not unique in a daemon.
 type RunKey = (String, String);
@@ -96,6 +99,8 @@ pub struct EngineService {
     notices: Mutex<Vec<String>>,
     /// Serializes opening a mission (and planning its recovery).
     open_gate: tokio::sync::Mutex<()>,
+    /// Taken while `app.project_open` looks for a project's mission or makes one, before `open_gate`.
+    project_gate: tokio::sync::Mutex<()>,
     /// Serializes what a host stages, so its count and its write are one step (`host_rpc.rs`).
     host_gate: tokio::sync::Mutex<()>,
     /// A test's pause inside [`EngineService::reconcile_bindings`], between the log's read and the closing record's append.
@@ -847,7 +852,7 @@ impl EngineService {
         let _ = engine.research_ask.set(tx);
         // One queue for every research run, under the one limits table (`specs/112` §4 item 6).
         let research_queue = crate::research_jobs::Jobs::with_limits(&engine.settings.research_limits);
-        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), starters: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), #[cfg(test)]
+        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), starters: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), project_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), #[cfg(test)]
             reconcile_pause: Mutex::new(None),
             shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), retrieval_checked: Default::default(), eval_checked: Default::default(), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
             #[cfg(test)]
@@ -1229,7 +1234,7 @@ impl EngineService {
         let ws = &self.engine.ws;
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
-        c.projects = self.engine.projects.clone();
+        c.projects = self.engine.projects.get().to_vec();
         let h::HelpBrief { prompt, kind, excerpts, pointers } = h::help_brief(&c, ws, &p).map_err(host_err)?;
         // `specs/062` §6.5 item 3: the request's reading budget, half the default when it names no pointers (Q-10).
         let budget = crate::help_reading::budget_of(&p, pointers).map_err(|e| err(code::INVALID_PARAMS, e))?;
@@ -2009,7 +2014,7 @@ impl EngineService {
         let ws = &self.engine.ws;
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
-        c.projects = self.engine.projects.clone();
+        c.projects = self.engine.projects.get().to_vec();
         let proposition = h::council_proposition(&c, &p).map_err(host_err)?;
         // Spec 098 §5: a Council that cannot be seated is a typed `seats_unavailable` answer now, not a task that fails later. The
         // MCP process turns this message into the terminal `council_unavailable` answer.
@@ -2046,7 +2051,7 @@ impl EngineService {
         let ws = &self.engine.ws;
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
-        c.projects = self.engine.projects.clone();
+        c.projects = self.engine.projects.get().to_vec();
         let proposition = h::council_proposition(&c, &p).map_err(host_err)?;
         let options_source = h::options_source_of(&p).map_err(host_err)?;
         let operator_confirmed = match p.get("operator_confirmed") {
@@ -2187,7 +2192,7 @@ impl EngineService {
         let ws = &self.engine.ws;
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
-        c.projects = self.engine.projects.clone();
+        c.projects = self.engine.projects.get().to_vec();
         // Spec 104 §5 (§12 A4): without the operator's yes for this call, only the ratified standing consent can let the seat run.
         let confirmed = p["operator_confirmed"].as_bool() == Some(true);
         let standing = self.engine.settings.standing_foreign_tokens;
@@ -2201,7 +2206,7 @@ impl EngineService {
         let tools_requested = crate::ask_inputs::Tools::requested(&p["tools"], &self.engine.settings.ask_family_tools).map_err(|why| err(code::INVALID_PARAMS, why))?;
         crate::ask_inputs::listed_pointer(&p["context_pointers"]).map_err(|why| err(code::INVALID_PARAMS, why))?;
         // Recorded as run (§21 item 5): `run_harness` decides at each launch and writes it in that attempt's receipt (A8-S1b).
-        let plain_project = crate::review_job::project_of(&self.engine.projects, &c.cwd).map(|(n, _)| n);
+        let plain_project = crate::review_job::project_of(&self.engine.projects.get(), &c.cwd).map(|(n, _)| n);
         let proposition = h::council_proposition(&c, &p).map_err(host_err)?;
         let host_family = crate::council_panel::host_family(p["model"].as_str(), &c.tool);
         let named = p["family"].as_str().filter(|f| !f.is_empty()).map(String::from);
@@ -2222,7 +2227,7 @@ impl EngineService {
         // allowed endpoints): the only ones the seat may be served by, failover included (§21 item 4).
         let order: Vec<String> = self.engine.cfg.get().endpoints_for(&family).into_iter().map(|e| e.id.clone()).collect();
         let first_reads = tools_requested == crate::ask_inputs::Tools::Readonly && self.ask_first_reads(&family, &order).await;
-        let staged = match (first_reads, crate::review_job::project_of(&self.engine.projects, &c.cwd)) {
+        let staged = match (first_reads, crate::review_job::project_of(&self.engine.projects.get(), &c.cwd)) {
             (true, Some((name, root))) => Some(self.ask_stage(&p, &name, &root)?),
             _ => None,
         };
@@ -2512,7 +2517,7 @@ impl EngineService {
         let fail = |e: std::io::Error| err(code::INVALID_PARAMS, format!("the copy for the seat could not be made: {e}. Nothing was spent"));
         std::fs::create_dir_all(dir.join("copy")).map_err(fail)?;
         let root = std::fs::canonicalize(dir.join("copy")).map_err(fail)?;
-        let pointers = crate::ask_seat::pointer_targets(&p["context_pointers"], &self.engine.projects, project);
+        let pointers = crate::ask_seat::pointer_targets(&p["context_pointers"], &self.engine.projects.get(), project);
         Ok(AskStage { dir, root, project: project.to_string(), project_root: project_root.to_path_buf(), pointers, pinned: Default::default() })
     }
 
@@ -2545,11 +2550,11 @@ impl EngineService {
         use crate::review_job as rj;
         static COPIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let bad = |m: String| err(code::INVALID_PARAMS, format!("{m}. Nothing was spent"));
-        let (project_name, project) = rj::project_of(&self.engine.projects, &c.cwd).ok_or_else(|| bad("your working directory is not inside a project registered with Delphi: a diff is read from a registered project's git".into()))?;
+        let (project_name, project) = rj::project_of(&self.engine.projects.get(), &c.cwd).ok_or_else(|| bad("your working directory is not inside a project registered with Delphi: a diff is read from a registered project's git".into()))?;
         let n = COPIES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let key = format!("af{}", &blake3::hash(format!("{}/{}/{}/{}", c.session, d.branch, n, (self.engine.clock_unix)()).as_bytes()).to_hex()[..24]);
         // Spec 135 §21 E2 item 2: the ratified rubric belongs to the workspace's home project, the first of `[workspace] projects`.
-        let (home, rubric_note) = match crate::ask_inputs::is_home_project(&self.engine.projects, &project) {
+        let (home, rubric_note) = match crate::ask_inputs::is_home_project(&self.engine.projects.get(), &project) {
             Ok(home) => (home, None),
             Err(why) => (false, Some(why)),
         };
@@ -2608,7 +2613,7 @@ impl EngineService {
         let ws = &self.engine.ws;
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
-        c.projects = self.engine.projects.clone();
+        c.projects = self.engine.projects.get().to_vec();
         let confirmed = p["operator_confirmed"].as_bool() == Some(true);
         if !confirmed && self.engine.settings.standing_foreign_tokens == 0 {
             return Err(err(code::INVALID_PARAMS, ASK_YES));
@@ -2619,7 +2624,7 @@ impl EngineService {
         if !crate::worktree::valid_branch(&base) {
             return Err(bad(format!("`base` is not a branch name Delphi accepts: {}", base.chars().take(80).collect::<String>())));
         }
-        let (project_name, project) = rj::project_of(&self.engine.projects, &c.cwd).ok_or_else(|| bad("your working directory is not inside a project registered with Delphi: a review copies a registered project's branch".into()))?;
+        let (project_name, project) = rj::project_of(&self.engine.projects.get(), &c.cwd).ok_or_else(|| bad("your working directory is not inside a project registered with Delphi: a review copies a registered project's branch".into()))?;
         let branch = rj::branch_of(&c.cwd).map_err(bad)?;
         if branch == base {
             return Err(bad(format!("the branch checked out is `{base}`, the base itself: check out the branch to review, or name another `base`")));
@@ -6195,6 +6200,7 @@ impl EngineService {
     fn approval_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         self.refuse_edit_on_launch_card(&p)?;
+        self.refuse_research_of_a_closed_project(&p)?;
         let approving_decision = matches!(p["decision"].as_str(), Some("allow" | "allow_similar" | "allow_session"));
         match p["origin"]["kind"].as_str() {
             Some("tty_confirm") => return self.resolve_tty_confirm(&p, ctx),
@@ -6222,6 +6228,18 @@ impl EngineService {
         }
     }
 
+    /// `specs/138b` §21.2 item 3: a `request_research` card of the app's mission is not approved while the mission's project cannot be
+    /// worked in: the run would be refused when it starts, after the answer was spent. The card stays open, says why, and can be denied.
+    fn refuse_research_of_a_closed_project(&self, p: &Value) -> Result<(), RpcError> {
+        if !matches!(p["decision"].as_str(), Some("allow" | "allow_similar" | "allow_session")) {
+            return Ok(());
+        }
+        match p["approval_id"].as_str().and_then(|id| self.engine.broker.get(id)) {
+            Some(card) if card.tool == "request_research" => self.may_begin(&delphi_core::sessions::dir(&self.engine.ws.dir, &card.mission_id), false),
+            _ => Ok(()),
+        }
+    }
+
     /// A card answered by `by` (`console-<id>`, or `app:<key name>` for the app's `app.approval_resolve`, `specs/138a` §2.2): the same
     /// answers, the same refusals and the same bound check for either, so an app answer is exactly a console answer with another `by`.
     ///
@@ -6235,6 +6253,7 @@ impl EngineService {
     /// A denial is never gated.
     pub(crate) fn resolve_card(&self, p: &Value, by: &str, client: ClientKind) -> RpcOutcome {
         self.refuse_edit_on_launch_card(p)?;
+        self.refuse_research_of_a_closed_project(p)?;
         // Bound to the card, its workspace and the exact action shown (`specs/137` AC-20).
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
@@ -6293,6 +6312,7 @@ impl EngineService {
         }
         // An edit-bearing answer to a launch card is refused before anything is consumed (`specs/058` §24.20.2 items 4 and 5).
         self.refuse_edit_on_launch_card(&p)?;
+        self.refuse_research_of_a_closed_project(&p)?;
         // Bound like a console answer: card, workspace and exact action (`specs/137` section 2 item 4).
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
@@ -6695,7 +6715,7 @@ impl EngineService {
     /// The registered project a request names (`project`), or none for the default scope.
     fn named_project(&self, p: &Value) -> Result<Option<std::path::PathBuf>, RpcError> {
         let Some(n) = p["project"].as_str().map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty()) else { return Ok(None) };
-        match self.engine.projects.iter().find(|(name, _)| name.to_lowercase() == n) {
+        match self.engine.projects.get().iter().find(|(name, _)| name.to_lowercase() == n) {
             Some((_, root)) => Ok(Some(root.clone())),
             None => Err(err(code::INVALID_PARAMS, format!("`{}` is not a registered project", n))),
         }
@@ -7028,12 +7048,15 @@ impl EngineService {
     /// `research.start`: it sends queries to a search engine and spends tokens, so nothing calls it but the operator's own command.
     async fn research_continue(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
-        self.continue_as_operator(&p).await
+        self.continue_as_operator(&p, None).await
     }
 
     /// What `research.continue` does once the caller is known to be the operator: the console (above), or the app on a key that
     /// holds `request` (`specs/120` §4.2, [`app_requests`]). Nothing else calls it.
-    async fn continue_as_operator(&self, p: &Value) -> RpcOutcome {
+    ///
+    /// `within` is the mission the app drew it in (`specs/138b` §22.1 item 5), already checked: the run goes there, and a topic that has a
+    /// project only when that is the mission's too. A topic with no project runs there and is not given one.
+    async fn continue_as_operator(&self, p: &Value, within: Option<app_project::WorkPlace>) -> RpcOutcome {
         let id = p["topic_id"].as_str().unwrap_or("");
         if !crate::research_record::valid_topic_id(id) {
             return Err(err(code::INVALID_PARAMS, "`topic_id` is a research topic's id, as `delphi research topics` lists them"));
@@ -7048,13 +7071,18 @@ impl EngineService {
             let topic = crate::research_record::find(&wsd, &id)?;
             let rec = topic.read().ok()?;
             // The project is the folder the record is in, when that folder is a registered project's.
-            let root = crate::scope::project_list(&wsd).into_iter().map(|(_, root)| root).find(|root| crate::research_record::topics_dir(root).join(&topic.id) == topic.dir);
-            Some((rec["question"].as_str()?.to_string(), root, topic))
+            let project = app_project::topic_project(&wsd, &topic);
+            Some((rec["question"].as_str()?.to_string(), project, topic))
         })
         .await
         .map_err(|e| err(-32000, e.to_string()))?;
-        let Some((question, root, topic)) = found else { return Err(err(code::NOT_FOUND, "no research topic has that id: `delphi research topics` lists them")) };
-        self.launch_research(question, root, None, Some((topic, note)), false, None).await
+        let Some((question, project, topic)) = found else { return Err(err(code::NOT_FOUND, "no research topic has that id: `delphi research topics` lists them")) };
+        let mission = match within {
+            Some(at) if project.is_some() && at.project.as_ref() != project.as_ref().map(|(id, _)| id) => return Err(err(code::FORBIDDEN, app_project::TOPIC_OTHER)),
+            Some(at) => Some(self.mission(Some(&at.mission)).await?),
+            None => None,
+        };
+        self.launch_research_in(mission, question, project.map(|(_, root)| root), None, Some((topic, note)), false, None).await
     }
 
     /// An approved `request_research` (`specs/058` §20): the job runs in the scope the mission was stamped with, and the log says what happened.
@@ -7063,16 +7091,24 @@ impl EngineService {
         let ws = &self.engine.ws.dir;
         // The mission's folder in either root (`sessions::dir`; `local/missions/` alone missed a mission under `local/sessions/`).
         let mission_dir = delphi_core::sessions::dir(ws, mission);
-        // `specs/058` §23.2 R4 (red-team P0-1): routed by the typed stamp. A held mission's research is refused, and so is a project's
-        // whose recorded root is gone: it keeps its own scope and never falls to the shared workspace scope, but there is no folder to
-        // keep its record in. Only a home-only mission (or the default project) runs in the shared scope, as before.
-        let route = match crate::scope::mission_scope_of(ws, &mission_dir) {
-            crate::scope::MissionScope::Held(_) => Err(crate::scope::HELD_MISSION_LINE),
-            crate::scope::MissionScope::Project(id) if id.as_str() != crate::scope::DEFAULT_PROJECT => match crate::scope::project_root(ws, &id).filter(|r| r.is_dir()) {
-                Some(root) => Ok(Some(root)),
-                None => Err(crate::scope::MOVED_STAMP_LINE),
-            },
-            _ => Ok(None),
+        let own = if crate::scope::app_marked(&mission_dir) { crate::scope::stamped_project(&mission_dir) } else { None };
+        let route: Result<Option<std::path::PathBuf>, &'static str> = if let Some(id) = own {
+            // `specs/138b` §21.2 item 3: the app's mission. The card may have been answered long after the request, so the project is admitted
+            // now; one on hold, gone or moved starts nothing. §21.3: the run stays in the workspace's folder until raw topics are kept out
+            // of the project's git (A10-S5).
+            crate::scope::admit_project(ws, &id).map(|_| None).map_err(|why| why.line())
+        } else {
+            // `specs/058` §23.2 R4 (red-team P0-1): routed by the typed stamp. A held mission's research is refused, and so is a project's
+            // whose recorded root is gone: it keeps its own scope and never falls to the shared workspace scope, but there is no folder to
+            // keep its record in. Only a home-only mission (or the default project) runs in the shared scope, as before.
+            match crate::scope::mission_scope_of(ws, &mission_dir) {
+                crate::scope::MissionScope::Held(_) => Err(crate::scope::HELD_MISSION_LINE),
+                crate::scope::MissionScope::Project(id) if id.as_str() != crate::scope::DEFAULT_PROJECT => match crate::scope::project_root(ws, &id).filter(|r| r.is_dir()) {
+                    Some(root) => Ok(Some(root)),
+                    None => Err(crate::scope::MOVED_STAMP_LINE),
+                },
+                _ => Ok(None),
+            }
         };
         let outcome = match route {
             Err(line) => Err(err(code::FORBIDDEN, line)),
@@ -7108,6 +7144,7 @@ impl EngineService {
     pub(crate) async fn launch_research_in(&self, mission: Option<Arc<MissionState>>, topic: String, project: Option<std::path::PathBuf>, report_to: Option<(String, String)>, again: Option<(crate::research_record::Topic, Option<String>)>, fresh: bool, grant: Option<fetch_request::Grant>) -> RpcOutcome {
         use crate::research_console as rc;
         use crate::research_record as rr;
+        let in_mission = mission.is_some();
         if self.console_run_going() {
             return Err(err(-32000, "a research job is already running"));
         }
@@ -7143,6 +7180,14 @@ impl EngineService {
             (None, Some((id, _))) => self.mission_at(Some(id), None).await.ok(),
             (None, None) => self.mission(None).await.ok(),
         };
+        // Reading the lists and keys above can wait: the project is admitted again before the run's record is begun (`specs/138b` §21.2
+        // item 3), for the app's request that named its mission and for an agent's. A call that names none goes on as it did.
+        if let Some(m) = mission.as_ref().filter(|_| in_mission || report_to.is_some()) {
+            self.may_begin(&m.dir, in_mission)?;
+        }
+        if let Some(root) = project.as_deref().filter(|_| in_mission) {
+            self.folder_may_begin(root)?;
+        }
         // An id of the daemon's own: the time and a count, so two runs of one topic are two entries of its record.
         static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let run_id = format!("r-c{:x}-{}", crate::host_rpc::now_ms(), RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
@@ -7283,7 +7328,7 @@ impl EngineService {
     /// and (`specs/138b` §2.2 P7, row 26) the app's on a key whose `read` grant lists it; the narrator, a relay and a host are refused.
     fn org_view(&self, ctx: &CallContext) -> RpcOutcome {
         need_reader(ctx.scope)?;
-        Ok(crate::org_context::view(&self.engine.ws, &self.engine.projects, &self.engine.now()[..10]))
+        Ok(crate::org_context::view(&self.engine.ws, &self.engine.projects.get(), &self.engine.now()[..10]))
     }
 
     /// `org.action`: the operator's explicit `add <path>`, `update <name>`, `rollback <name> [to]` or `remove <name>` in the
@@ -7934,18 +7979,27 @@ impl EngineService {
         }
         let k = chosen.len();
         m.append(EventEnvelope::new(&m.id, "council.followed", json!({"path": path, "option": option, "steps": k, "by": by}))).await.map_err(engine_err)?;
-        self.spawn_chain(m, chosen, n, path.clone(), decision);
+        self.spawn_chain(m, chosen, n, path.clone(), decision, by.starts_with("app:"));
         Ok(json!({"started": k, "option": option, "path": path}))
     }
 
     /// Run `steps` as tasks, one after the other, in the background. Each is a task like any other: it is listed, it can be cancelled, and the
     /// chain ends when one is cancelled, fails or escalates, so a step that needs the operator is not followed by the next.
-    fn spawn_chain(self: &Arc<Self>, m: &Arc<MissionState>, steps: Vec<crate::council_next::Step>, n: u32, path: String, decision: Option<String>) {
+    ///
+    /// A step can start long after the choice, so each looks at the mission's project first (`specs/138b` §21.2 item 3), as a turn does
+    /// ([`app_project`], `from_app`: the app followed). One that may not start is a failed task with the reason, and ends the chain.
+    fn spawn_chain(self: &Arc<Self>, m: &Arc<MissionState>, steps: Vec<crate::council_next::Step>, n: u32, path: String, decision: Option<String>, from_app: bool) {
         let (svc, m) = (self.clone(), m.clone());
         tokio::spawn(async move {
             let k = steps.len();
             for (i, st) in steps.iter().enumerate() {
                 let tid = m.next_task_id();
+                if let Err(e) = svc.may_begin(&m.dir, from_app) {
+                    let mut ev = EventEnvelope::new(&m.id, "task.failed", json!({"error": e.message}));
+                    ev.task_id = Some(tid);
+                    let _ = m.append(ev).await;
+                    break;
+                }
                 let prompt = crate::council_next::step_prompt(n, &path, decision.as_deref(), i + 1, k, st);
                 svc.running.lock().unwrap().insert((m.id.clone(), tid.clone()), Running { target: st.role.clone(), prompt: prompt.chars().take(120).collect(), started: Instant::now() });
                 let (engine, m2, t2, role) = (svc.engine.clone(), m.clone(), tid.clone(), st.role.clone());
@@ -12822,10 +12876,17 @@ mod tests {
 
     /// A Council's verdict as the Council writes it, with `steps` as `(option, role, objective)`.
     async fn write_verdict(f: &Fx, steps: &[(Option<&str>, &str, &str)]) {
+        write_verdict_in(&f.m, steps).await;
+    }
+
+    /// [`write_verdict`] in the mission `m`; answers with the verdict's hash, as the app draws it.
+    pub(super) async fn write_verdict_in(m: &Arc<MissionState>, steps: &[(Option<&str>, &str, &str)]) -> String {
         let steps: Vec<Value> = steps.iter().map(|(o, r, obj)| json!({"option": o, "role": r, "objective": obj})).collect();
-        let mut v = EventEnvelope::new(&f.m.id, "council.verdict", json!({"n": 1, "path": "missions/m1/councils/001-queue.md", "decision": "build the table", "steps": steps}));
+        let mut v = EventEnvelope::new(&m.id, "council.verdict", json!({"n": 1, "path": "missions/m1/councils/001-queue.md", "decision": "build the table", "steps": steps}));
         v.task_id = Some("t_0001".into());
-        f.m.append(v).await.unwrap();
+        let hash = crate::council_next::verdict_hash(&v.payload);
+        m.append(v).await.unwrap();
+        hash
     }
 
     async fn wait_for_kinds(f: &Fx, kind: &str, n: usize) {

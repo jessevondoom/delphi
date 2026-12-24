@@ -555,7 +555,7 @@ impl Engine {
             return Err(CallError::Timeout.into());
         };
         let token = self.bridge_token(&cfg, &harness).ok_or(CallError::Launch)?;
-        let outside: Vec<std::path::PathBuf> = self.projects.iter().map(|(_, dir)| dir.clone()).chain([self.ws.dir.clone()]).collect();
+        let outside: Vec<std::path::PathBuf> = self.projects.get().iter().map(|(_, dir)| dir.clone()).chain([self.ws.dir.clone()]).collect();
         let home = match bridge::CallHome::make(&bridge::roots(&self.ws.home), &outside) {
             Ok(h) => h,
             Err(why) => {

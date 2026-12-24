@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs" ; amendment 138b-A10 (§21): operator 2026-12-23, at 6c0ad0490, PR #1437, "Approve all three, merge 1429, 1437, 1436 and 1435"; erratum 138b-A10-E1 (§22): operator 2026-12-24, at 5ff685781, PR #1443, "approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts"
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs" ; amendment 138b-A10 (§21): operator 2026-12-23, at 6c0ad0490, PR #1437, "Approve all three, merge 1429, 1437, 1436 and 1435"; erratum 138b-A10-E1 (§22): operator 2026-12-24, at 5ff685781, PR #1443, "approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts"; erratum 138b-A10-E2 (§23): operator 2026-12-24, at 7d90b088b, PR #1453, "approve both, merge 1453 and 1454 once checks pass"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -2446,3 +2446,57 @@ A10-S1b merges before A10-S3 and is part of 0.7.6; it may be built beside A10-S2
 **Simpler Alternative Considered:** make span ids unique across missions. Frames would need no new field, but the ids are written in every mission's log and read back from it, and a window still could not tell whose text it holds. Rejected.
 
 **Review.** One outside red-team read of an earlier text of this erratum (`t_0013`, `7a71456dd`), on 2026-12-23: verdict "changes". The reader saw no code and no other part of the spec. Each finding was then checked in the code, and the text was revised. A second read (`t_0014`, `f2c8d8c62`) found nothing at P0 and two points at P1 here: a topic of a project in a mission with none, and Stop all where no project exists. Both are answered above; those last changes were not read again.
+
+## 23. Erratum 138b-A10-E2 (approved 2026-12-24): what building A10-S2 found
+
+**Status: approved** by the operator on 2026-12-24, at `7d90b088b`: "approve both, merge 1453 and 1454 once checks pass". It corrects §21 and §22. It adds no slice, grant or method.
+
+**Amends:** §21.2 items 2 to 4, §21.3, §21.5, §22.1 item 5, AC-A10-8 and AC-A10-11; and `specs/017` §4, for timers in the app's missions only. That change is made here. A line in `specs/017` that points here follows in its own small pull request.
+
+### 23.1 Corrections
+
+1. **The pick decides where work runs. It does not hide research.** §21.3 and AC-A10-8 say that findings are readable from their project only. That is true only with `[projects] research_sharing = "project"`. The default is `"workspace"`, which the operator chose on 2026-11-14 (`specs/115` §8); this erratum does not change it. The second bullet of §21.3 now reads:
+   - Findings stay in the mission's folder. With `research_sharing = "workspace"`, the workspace's other projects can read them, labelled with the project they came from (`specs/115`, `specs/116`). With `"project"`, or from a project marked private, they cannot.
+   - A finding can summarise private material of its project. To keep a project's findings in, mark it private (`delphi project private <name> on`). A shared finding keeps the trust level of its sources.
+   - Specs, plans, memory and staged notes stay in their project under either setting, as today.
+2. **A follow-up question keeps the same rule as going on with a topic.** §22.1 item 5 also covers `app.research_ask` with `follows`. A topic that has a project is refused unless the mission named has that project. A topic with none is researched in the picked project's mission, and is not given a project.
+   - Until A10-S5, all research started in the app is filed in the workspace (§21.3), where every project can read it, also when the picked project is private. So a question that must stay in a project should not be asked there yet.
+3. **Work that starts later than its act is checked again when it starts.** This completes §21.2 item 3. It covers an approved card, a turn, build or handoff that waited, and each next step of a followed Council. The daemon runs `scope::admit` again, and never uses another project or the workspace in place of the mission's own.
+   - An approval is checked before the answer is recorded. If it is refused, nothing is recorded or started, the card stays open with the reason, and an answer is still taken only once.
+   - A Council step that may not start is a failed task with the reason, and ends the chain.
+   - Pages approved on a card are fetched in the card's own mission.
+   - **A10-S4 adds two cases,** so 0.7.6 has them:
+     - **A research run waiting in the queue** is checked when it leaves the queue. If it may not start, it ends as `failed` with the reason, and its record says so.
+     - **A timer in a mission with the app's mark** is checked when it is due. Only `unregistered` ends it, as `specs/017` §4 does for a role that is not enabled: `timer.failed` with the reason. After any other refusal it stays pending, fires once when the project can be worked in again, and says how late it is. While it waits, `delphi timers` shows the reason beside it, and a notice from the daemon says that a timer waits and why, without the timer's note. The app does not draw the daemon's notices today; A10-S4 adds that.
+   - **Research approved in a mission made outside the app keeps today's order,** as §21.2 item 4 has it for every mission without the mark.
+4. **Two projects whose folders have one name.** In a mission with the app's mark, `@project/<name>/` is the mission's own project when the name fits it, for its builds and for what its agents read. The other project of that name cannot be reached by a pointer from there. A pointer to a project with a different name is read, as today, and never written or built in. In every other mission the first in the list has the name, as today.
+5. **Only the daemon writes `scope` and `app`.** No role may write `missions/<id>/scope` or `missions/<id>/app`, in any spelling of the path. They decide where a build runs.
+6. **The file lists of §21.5 and §22.2 are a guide, not a limit.** The slice's record names the files it changed. A gate file that a list does not name is still a reason to stop and ask.
+
+### 23.2 Choices of A10-S2 that are now rules
+
+- **A project on hold, or no longer registered, can still be read.** Only new work in it is refused. Stopping a task, cancelling a timer or a queued run, and denying a card always work. A read that names a `project_id` which is not the mission's is refused.
+- **A mission of a project that was taken out of the registry** lists that project's handoffs, never the home's.
+- **`app.project_open` passes over a mission it cannot open.** It takes the next newest one with the stamp and the mark, or makes a new one. The one passed over is not changed, and the failure is in the error log.
+  - No pending approval card is lost by this. Those cards belong to the running daemon, and a mission the daemon already holds always opens.
+  - A question kept only in a log that cannot be read is neither counted nor shown. So from A10-S4 the answer says that a mission was passed over, and the window says: `An earlier conversation in this project could not be opened. A question waiting in it cannot be shown.`
+- **The refusal of a project has a fixed word** in `data.reason`: `unregistered`, `on_hold`, `folder_missing`, `not_usable` or `list_unreadable`. The window chooses its sentence from the word, not from the message.
+- **A run by a coding tool takes the project list once, at its start.** It uses that same list for its picture of the projects before the run and after it. A project joined during the run is seen by the next one.
+
+### 23.3 Acceptance criteria
+
+- **AC-A10-8's second sentence now reads:** A note staged from the app is in the picked project's layer. A finding made there is not readable from the other project with `research_sharing = "project"`, nor when its project is private. With `"workspace"` and a project that is not private, it is readable there and labelled with its project. A test holds each of the three; A10-S4 adds those that A10-S2 does not have.
+- **AC-A10-11 also holds for `app.research_ask` with `follows`,** for a topic of the picked project, of another project, and of none.
+- **AC-A10-12 (A10-S2):** each kind of late start in item 3's first paragraph is refused when its project may no longer be worked in, and starts nothing. A refused approval records no answer, and is taken once when the project is right again. With two folders of one name, the app's mission builds in and reads its own; a project of another name is only read. No role can write `scope` or `app`, in any spelling of the path.
+- **AC-A10-13 (A10-S4):**
+  - For each of the five refusal words, a queued research run ends as `failed` with the reason, and fetches and files nothing.
+  - For each of the five, a due timer in the app's mission starts no task. With `unregistered` it ends with `timer.failed`. With the other four it stays pending and its reason is shown, then it fires once and says it is late, also when the daemon looks at it many times before. It can be cancelled while it waits.
+  - A timer in a mission without the mark fires as today.
+  - One late start of A10-S2's is also refused with `not_usable` and with `list_unreadable`.
+  - When a mission of the project cannot be opened, the window says so.
+
+**Simpler Alternative Considered:** leave the queue and the timer as they are, because a build is checked again at its start anyway. Rejected: a turn or a research run would still start in a project the app says is on hold.
+
+**Not verified:** nothing here was run. The coding tool's use of one list, and the queue's missing check, are taken from A10-S2's record.
+
+**Review.** One outside red-team read of an earlier text of this erratum (`t_0015`, `8ae96dce3`), on 2026-12-24: verdict "changes". The reader saw only this erratum and `specs/151` §16, and no code. Each finding was then checked in the code, and the text was revised. The revision has not been read again.

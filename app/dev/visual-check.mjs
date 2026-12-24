@@ -186,15 +186,167 @@ const PROBE = `(() => {
   };
 })()`;
 
+// The title bar's lockup (spec 151 §14.5, AC-A6-2 and AC-A6-3), read the same way from the prototype and the app: the one image the
+// page shows, its size, and each shape as the browser draws it (place inside the image, colour, blend, type), never as the source says.
+const LOCKUP = (barExpr) => `(() => {
+  const bar = ${barExpr};
+  if (!bar) return null;
+  const shown = [...bar.querySelectorAll('svg')].filter((s) => s.querySelector('text') && s.getBoundingClientRect().width > 0);
+  const svg = shown[0];
+  if (!svg) return { shown: 0 };
+  const box = svg.getBoundingClientRect(), at = (n) => Math.round(n * 100) / 100;
+  const shapes = [...svg.querySelectorAll('circle, text')].map((e) => {
+    const c = getComputedStyle(e), r = e.getBoundingClientRect();
+    return { tag: e.tagName, x: at(r.x - box.x), y: at(r.y - box.y), w: at(r.width), h: at(r.height), fill: c.fill, blend: c.mixBlendMode, ...(e.tagName === 'text' ? { word: e.textContent, font: c.fontFamily, size: c.fontSize, weight: c.fontWeight, spacing: c.letterSpacing } : {}) };
+  });
+  return { shown: shown.length, width: at(box.width), height: at(box.height), middle: at(box.y + box.height / 2 - bar.getBoundingClientRect().y), isolation: getComputedStyle(svg).isolation, shapes };
+})()`;
+// What the app's bar says of its brand: the image's name, and whether anything else is drawn beside it (the six dots, a second word).
+const BRAND = `(() => {
+  const brand = document.querySelector('header.titlebar .brand');
+  const svg = brand?.querySelector('svg');
+  const fetched = svg ? [...svg.querySelectorAll('*')].filter((e) => /^(image|use|style|a)$/i.test(e.tagName) || [...e.attributes].some((a) => /href|src/i.test(a.name) || /url\\(/i.test(a.value))).length : null;
+  return { role: svg?.getAttribute('role'), name: svg?.getAttribute('aria-label'), children: brand?.children.length, dots: document.querySelectorAll('header.titlebar .mark, header.titlebar .mark span, header.titlebar .wordmark').length, fetched };
+})()`;
+/** The lockup's pixels, with both bars put on one colour (the surfaces are a later row of the ledger). */
+const lockupPixels = async (barExpr, bg) => {
+  const clip = await evaluate(`(() => { const bar = ${barExpr}; bar.style.background = '${bg}'; const s = [...bar.querySelectorAll('svg')].find((x) => x.querySelector('text') && x.getBoundingClientRect().width > 0); if (!s) return null; const r = s.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, scale: 2 }; })()`);
+  if (!clip) return null;
+  const r = await send('Page.captureScreenshot', { format: 'png', clip }, s);
+  await evaluate(`(${barExpr}).style.background = ''`);
+  return r.data;
+};
+// The largest difference of one colour channel (0 to 255) between two such pictures, and how many pixels differ at all. The edge of a
+// circle is blended a little differently at another place in the window, so a small one is not a difference to the eye; another colour,
+// a missing blend or a moved shape is far above it.
+const EDGE = 40;
+const pixelDiff = (a, b) => evaluate(`(async () => {
+  const read = async (d) => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0); return { w: i.width, h: i.height, d: x.getImageData(0, 0, i.width, i.height).data }; };
+  const p = await read('${a}'), q = await read('${b}');
+  if (p.w !== q.w || p.h !== q.h) return { size: [p.w, p.h, q.w, q.h], most: 255 };
+  let most = 0, pixels = 0;
+  for (let i = 0; i < p.d.length; i += 4) { const e = Math.max(...[0, 1, 2].map((k) => Math.abs(p.d[i + k] - q.d[i + k]))); if (e) pixels++; most = Math.max(most, e); }
+  return { most, pixels, of: p.d.length / 4 };
+})()`);
+
+// The whole bar (spec 151 §15.1, AC-A6-3 as extended). The app is drawn in the state the prototype shows, by its own code: `?window=paired`
+// answers its commands as a paired daemon would, with the prototype's names, and `waits` cards wait for an answer.
+const PAIRED_WINDOW = `(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.get('window') !== 'paired') return;
+  const callbacks = new Map();
+  const reply = {
+    info: () => ({ workspace_name: 'delphi', version: '0.7.0', roles: {}, projects: [{ name: 'delphi', root: '~/delphi', home: true }] }),
+    conn: () => ({ connected: true, detail: '', paired: 'pair-7f3a…9c12', grants: ['read', 'control'], methods: ['owed.list'] }),
+    state: () => ({ mission_id: 'm-shown', tasks: {}, agents: {}, nodes: {}, approvals: {}, councils: [], changes: [], lines: [] }),
+    snapshot: () => ({ events: [] }), session: () => ({}), needs: () => ({ cards: 0, not_checked: 0 }), owed: () => ({ rows: [] }),
+    approvals: () => Array.from({ length: Number(q.get('waits') ?? 0) }, (_, i) => ({ approval_id: 'ap_' + i, task_id: 't_' + i, tier: 'red', role: 'builder', summary: 'a card' })),
+    daemons: () => ({ held: false, current: 'h1', app_version: '0.7.0', daemons: [{ hash: 'h1', state: 'running', answers: true, workspace_name: 'delphi', workspace: '~/delphi', home: '~/.delphi', version: '0.7.0', pid: 1, started: '', summary: null }] }),
+    'plugin:event|listen': () => 1, 'plugin:event|unlisten': () => null,
+  };
+  window.__TAURI_INTERNALS__ = { transformCallback: (cb) => { callbacks.set(callbacks.size + 1, cb); return callbacks.size; }, invoke: async (cmd) => { if (!reply[cmd]) throw new Error('not served here'); return reply[cmd](); } };
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+})()`;
+await send('Page.addScriptToEvaluateOnNewDocument', { source: PAIRED_WINDOW }, s);
+// Each part of the bar: its name, where it is in the prototype and in the app, and when it is drawn.
+const PARTS = [
+  ['the sidebar button', '#sidebar-btn', '.icon-btn'], ["the sidebar button's icon", '#sidebar-btn svg', '.icon-btn svg'],
+  ['the lockup', '.brand svg', '.brand svg'],
+  ['the switcher button', '#ws-btn', '.where-btn'], ["the switcher's dot", '#ws-active-dot', '.where-btn .live-dot'], ["the switcher's name", '#ws-name', '.where-name'], ["the switcher's chevron", '#ws-btn svg', '.where-btn svg'],
+  ['the connection button', '#conn-btn', '.conn-btn'], ["the connection's dot", '#conn-dot', '.conn-btn .live-dot'], ["the connection's word", '#conn-label', '.conn-text'],
+];
+const HIDDEN_PARTS = [['the count beside the sidebar button', '#collapsed-decisions-badge', '.toggle-badge'], ...PARTS.slice(0, 3)];
+const POPOVER_PARTS = [
+  ["the popover's title", '#conn-popover strong', '.conn-popover strong'], ['Refresh', '#conn-refresh-btn', '.conn-popover button'],
+  ...[1, 2, 3, 4].flatMap((n) => [['label', 1], ['value', 2]].map(([what, c]) => [`row ${n}'s ${what}`, `#conn-popover .conn-kv:nth-of-type(${n + 1}) > span:nth-child(${c})`, `.conn-popover .conn-kv:nth-of-type(${n + 1}) > span:nth-child(${c})`])),
+];
+/** Where each part is drawn, from the bar's top left corner, with its shape, its type and the names of the theme's colours it has. Both pages are read in one font: the families are a later row of the ledger. */
+const MEASURE = (which, parts) => `(() => {
+  const font = document.getElementById('one-font') ?? document.head.appendChild(Object.assign(document.createElement('style'), { id: 'one-font' }));
+  font.textContent = '*:not(svg *) { font-family: Arial, Helvetica, sans-serif !important; }';
+  const seen = (sel) => [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0) ?? null;
+  const bar = document.querySelector('header'), from = bar.getBoundingClientRect(), root = getComputedStyle(document.documentElement);
+  const paint = document.createElement('i'); document.body.append(paint);
+  const named = Object.fromEntries(['side', 'panel', 'line', 'text', 'muted', 'dim', 'hover', 'live', 'amber', 'badge-bg'].map((t) => { paint.style.color = 'var(--' + t + ')'; return [t, getComputedStyle(paint).color]; }));
+  paint.remove();
+  const ground = getComputedStyle(bar).backgroundColor;
+  const names = (c) => (/, 0\\)$/.test(c) || c === ground ? ['the bar'] : Object.keys(named).filter((t) => named[t] === c));
+  const at = (n) => Math.round(n * 100) / 100;
+  const read = (e) => {
+    if (!e) return null;
+    const c = getComputedStyle(e), r = e.getBoundingClientRect(), svg = e.tagName === 'svg', borders = c.borderTopWidth !== '0px';
+    return { x: at(r.x - from.x), y: at(r.y - from.y), w: at(r.width), h: at(r.height), radius: c.borderTopLeftRadius, border: borders ? c.borderTopWidth + ' ' + c.borderTopStyle : 'none', text: e.children.length || svg ? '' : e.textContent, ...([...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) ? { size: c.fontSize, weight: c.fontWeight } : {}),
+      colours: { ground: names(c.backgroundColor), ink: names(svg ? c.stroke === 'none' ? c.fill : c.stroke : c.color), ...(borders ? { border: names(c.borderTopColor) } : {}) } };
+  };
+  return { bar: { ...read(bar), x: 0, y: 0, line: names(getComputedStyle(bar).borderBottomColor) }, ...Object.fromEntries(${JSON.stringify(parts)}.map((p) => [p[0], read(seen(p[${which}]))])) };
+})()`;
+/** What differs, as sentences; empty when each part is in the prototype's place, size, shape and type, on the same kind of ground. */
+const barDifferences = (want, got) => {
+  const out = [];
+  for (const [part, w] of Object.entries(want)) {
+    const g = got[part];
+    if (!w || !g) { out.push(`${part}: ${w ? 'not in the app' : 'not found in the prototype'}`); continue; }
+    for (const k of ['x', 'y', 'w', 'h']) if (Math.abs(w[k] - g[k]) > 0.1) out.push(`${part}: ${k} ${g[k]}, prototype ${w[k]}`);
+    for (const k of ['radius', 'border', 'text', 'size', 'weight']) if (w[k] !== g[k]) out.push(`${part}: ${k} ${g[k]}, prototype ${w[k]}`);
+    // A colour is compared by its name in the theme, not its shade; one the theme names twice is either.
+    for (const k of Object.keys(w.colours)) if (!w.colours[k].some((n) => (g.colours[k] ?? []).includes(n))) out.push(`${part}: ${k} ${g.colours[k] ?? 'none'}, prototype ${w.colours[k]}`);
+  }
+  return out;
+};
+await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)' }, s);
+for (const [mode, light] of [['dark', false], ['light', true]]) {
+  await scheme(mode);
+  await go(proto);
+  if (light) await evaluate(`document.getElementById('toggle-theme').click()`);
+  const want = { shown: await evaluate(MEASURE(1, PARTS)) };
+  await evaluate(`document.getElementById('conn-btn').click()`);
+  want.popover = await evaluate(MEASURE(1, POPOVER_PARTS));
+  want.box = await evaluate(MEASURE(1, [['the popover', '#conn-popover', '.conn-popover']]));
+  await evaluate(`document.getElementById('sidebar-btn').click()`); await sleep(400);
+  want.hidden = await evaluate(MEASURE(1, HIDDEN_PARTS));
+  await send('Emulation.setDeviceMetricsOverride', { width: Math.round(want.shown.bar.w), height: H, deviceScaleFactor: 1, mobile: false }, s);
+  await go(`${origin}/?window=paired&waits=${want.hidden['the count beside the sidebar button'].text}#activity`);
+  const got = { shown: await evaluate(MEASURE(2, PARTS)) };
+  await evaluate(`document.querySelector('header .conn-btn').click()`); await sleep(100);
+  got.popover = await evaluate(MEASURE(2, POPOVER_PARTS));
+  got.box = await evaluate(MEASURE(2, [['the popover', '#conn-popover', '.conn-popover']]));
+  await evaluate(`document.querySelector('header .icon-btn').click()`); await sleep(400);
+  got.hidden = await evaluate(MEASURE(2, HIDDEN_PARTS));
+  // The app remembers its sidebar: shown again for the checks that follow.
+  await evaluate(`document.querySelector('header .icon-btn').click()`); await sleep(100);
+  // The app's popover is longer: it has the row of the window's grants (spec 120 §6 item 2), which the prototype has not.
+  if (got.box['the popover'] && want.box['the popover']) want.box['the popover'].h = got.box['the popover'].h;
+  for (const [key, when] of [['shown', 'the sidebar shown'], ['hidden', 'the sidebar hidden'], ['popover', 'the connection popover open'], ['box', "the popover's place, width and shape"]]) {
+    const d = barDifferences(want[key], got[key]);
+    fail(`title bar (${mode}), ${when}: every part is where, and as large, as in the prototype (151 §15.1)`, d.length === 0, d.join('; '));
+  }
+  await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }, s);
+}
+await send('Emulation.setUserAgentOverride', { userAgent: '' }, s);
+
 for (const [mode, light] of [['dark', false], ['light', true]]) {
   // The prototype: its own theme button, then each panel by its sidebar item.
   await scheme(mode);
   await go(proto);
   if (light) await evaluate(`document.getElementById('toggle-theme').click()`);
+  const wantLockup = await evaluate(LOCKUP(`document.querySelector('header.topbar')`));
+  const wantPixels = await lockupPixels(`document.querySelector('header.topbar')`, light ? '#ffffff' : '#000000');
   for (const [p] of PANELS) {
     await evaluate(`document.querySelector('[data-view="${p}"]').click()`); await sleep(250); await shot(`${p}-${mode}-prototype`);
     if (mode === 'dark') protoHeads.set(p, await evaluate(HEADS(`document.querySelector('section.view.active')`)));
   }
+  // The app's lockup against the prototype's, in this theme.
+  await go(`${origin}/?daemons=one#activity`);
+  const gotLockup = await evaluate(LOCKUP(`document.querySelector('header.titlebar')`));
+  const same = JSON.stringify(gotLockup) === JSON.stringify(wantLockup);
+  fail(`title bar (${mode}): the prototype draws one lockup of three circles and a word`, wantLockup?.shown === 1 && wantLockup.shapes.map((e) => e.tag).join() === 'circle,circle,circle,text', JSON.stringify(wantLockup));
+  fail(`title bar (${mode}): the lockup's shapes, colours, type and place in the bar are the prototype's (151 §14.5 item 1)`, same, same ? '' : `app ${JSON.stringify(gotLockup)}, prototype ${JSON.stringify(wantLockup)}`);
+  const gotPixels = await lockupPixels(`document.querySelector('header.titlebar')`, light ? '#ffffff' : '#000000');
+  const off = wantPixels && gotPixels ? await pixelDiff(gotPixels, wantPixels) : null;
+  fail(`title bar (${mode}): the lockup drawn is the prototype's, on one background, but for the edges of its circles`, !!off && off.most <= EDGE, JSON.stringify(off));
+  say(`title bar (${mode}): the lockup against the prototype's: ${JSON.stringify(off)}`);
+  const brand = await evaluate(BRAND);
+  fail(`title bar (${mode}): one image named DELPHI, nothing beside it, nothing fetched, none of the six dots (151 §14.5 items 1 and 2)`, brand.role === 'img' && brand.name === 'DELPHI' && brand.children === 1 && brand.dots === 0 && brand.fetched === 0, JSON.stringify(brand));
   // The app: the system's colour scheme, one daemon attached, each screen by its address.
   for (const [p, screen] of PANELS) {
     await go(`${origin}/?daemons=one#${screen}`);

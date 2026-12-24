@@ -176,9 +176,18 @@ fn bundle_schema_refuses_trust_keys_and_unknown_keys() {
     let mut bad = ok.clone();
     bad["touches"]["network"] = json!(true);
     must_fail("bundle.schema.json", "touches.network = true", &bad);
-    let mut bad = ok;
+    let mut bad = ok.clone();
     bad["bundle"]["version"] = json!("one");
     must_fail("bundle.schema.json", "a non-semver version", &bad);
+    // specs/041 §5.1: [extends.<role>] names skills, the role's guidance file and a team; it carries no other key.
+    let mut good = ok.clone();
+    good["extends"] = json!({"builder": {"skills": ["migration-plan"], "guidance": "behavior/roles/builder.md", "team": [], "domain": "general"}});
+    must_pass("bundle.schema.json", "an [extends.builder] table", &good);
+    for (what, ext) in [("an extension that names tools", json!({"builder": {"tools": ["Bash"]}})), ("an extension of a theme name", json!({"hephaestus": {"skills": []}})), ("guidance outside behavior/roles", json!({"builder": {"guidance": "knowledge/x.md"}}))] {
+        let mut bad = ok.clone();
+        bad["extends"] = ext;
+        must_fail("bundle.schema.json", what, &bad);
+    }
 }
 
 #[test]

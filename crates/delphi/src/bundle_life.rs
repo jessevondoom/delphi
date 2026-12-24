@@ -82,7 +82,7 @@ pub fn update(home: &Path, ws: &Path, name: Option<&str>, background: bool, host
             continue;
         }
         let id = e.id();
-        let opts = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: background };
+        let opts = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: background, no_extends: false, extends_confirm: crate::bundle_trust::tty_confirm };
         if bundle_add::apply(home, ws, Path::new(&e.source.path), &opts, Mode::Update(&id), host) != 0 {
             code = 1;
         }
@@ -196,7 +196,7 @@ pub fn rollback(home: &Path, ws: &Path, name: &str, to: Option<&str>, background
     bundle_add::print_tier(ws, &e.org, &e.name);
     // The older tree's vector verdict (beside it in the cache) still stands, so its shipped vectors apply again at once;
     // anything without a vector is embedded as after an add.
-    let o = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: background };
+    let o = AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: background, no_extends: false, extends_confirm: crate::bundle_trust::tty_confirm };
     bundle_add::vectors(home, ws, &e.org, &e.name, &o);
     0
 }
@@ -344,7 +344,7 @@ mod tests {
     }
 
     fn opts() -> AddOpts {
-        AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false }
+        AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false, no_extends: false, extends_confirm: crate::bundle_trust::tty_confirm }
     }
 
     fn key(f: &Fx, name: &str) -> (PathBuf, Identity) {

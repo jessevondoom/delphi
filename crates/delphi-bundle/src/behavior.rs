@@ -11,7 +11,8 @@ pub const MAX_ACTIVE_GOALS: usize = 12;
 pub const GOAL_CHARS: usize = 600;
 pub const MAX_PERSPECTIVES: usize = 12;
 pub const PERSPECTIVE_CHARS: usize = 350;
-pub const GUIDANCE_BYTES: usize = 2048;
+/// One role-guidance file, and all bundles' guidance for one role together at add (`specs/041` §5.3, raised from 2 KiB).
+pub const GUIDANCE_BYTES: usize = 4096;
 pub const MAX_RULES: usize = 10;
 pub const RULE_CHARS: usize = 350;
 

@@ -10,6 +10,7 @@
 pub mod archive;
 mod agents;
 mod behavior;
+pub mod extends;
 pub mod changes;
 pub mod claude_plugin;
 pub mod export;
@@ -35,7 +36,7 @@ mod tree;
 mod vectors;
 
 pub use files::{BUNDLE_HASH_PREFIX, build_files_json, bundle_hash};
-pub use manifest::{plugin_json, prereg_missing, Manifest, PREREG_HEADINGS};
+pub use manifest::{plugin_json, prereg_missing, Extension, Manifest, PREREG_HEADINGS};
 pub use prereg::{digest as prereg_digest, pin as prereg_pin, section as prereg_section};
 pub use relax::{no_relaxation, no_relaxation_doc};
 pub use summary::{inspect, Inspected, Summary};
@@ -67,6 +68,20 @@ pub const ROLES: [&str; 14] = [
     "assistant",
     "advocate",
 ];
+
+/// A role ID a past release shipped and a later one retired (`specs/158` §3.3 item 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Retired {
+    pub id: &'static str,
+    /// The role that took over its work.
+    pub replacement: &'static str,
+    /// The first release that shipped without it.
+    pub release: &'static str,
+}
+
+/// Retired role IDs. Each is reserved: no custom, team or bundle role may take it. Nothing here removes a file; `delphi doctor`
+/// reports a manifest that still holds one (`specs/158` §3.3).
+pub const RETIRED_ROLES: &[Retired] = &[Retired { id: "integrator", replacement: "messenger", release: "0.5.1" }];
 
 /// The bundle schema major this build reads (`specs/023` §9).
 pub const SCHEMA: u32 = 1;
@@ -186,6 +201,7 @@ pub fn validate(dir: &Path, opts: &Options, host: &dyn Host) -> Report {
     scan::check(&tree, m.as_ref(), host, &mut r);
     skills::check(&tree, m.as_ref(), host, &mut r);
     agents::check(&tree, m.as_ref(), host, &mut r);
+    extends::check(&tree, m.as_ref(), host, &mut r);
     behavior::check(&tree, m.as_ref(), host, &mut r);
     relax::check_knowledge(&tree, &mut r);
     sources::check_instructions(&tree, &mut r);
