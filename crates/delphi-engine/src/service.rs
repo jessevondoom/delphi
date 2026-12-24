@@ -71,6 +71,9 @@ pub mod app_turns;
 /// `specs/138b` §21 (slice A10-S2): the project the app's work belongs to, and `app.project_open`.
 #[path = "app_project.rs"]
 pub mod app_project;
+/// `specs/138b` §21.2 item 5 (slice A10-S3): what waits in each project, a card's project, and Stop all in one project.
+#[path = "app_waiting.rs"]
+mod app_waiting;
 
 /// A running task's key: (mission id, task id). Task ids are per mission, so a task id alone is not unique in a daemon.
 type RunKey = (String, String);
@@ -4094,14 +4097,14 @@ impl EngineService {
     }
 
     /// The pending cards as a caller of this scope is sent them. A relay gets what the stream gave it: the agent-written text of a card whose
-    /// task read a private entry is replaced (`specs/103` §4.2). Every other scope, and a relay for a task that read nothing private, gets
-    /// the list as it always was.
+    /// task read a private entry is replaced (`specs/103` §4.2). The app, on either of its sockets, is told where each card is from
+    /// ([`Self::cards_placed`]). Every other scope, and a relay for a task that read nothing private, gets the list as it always was.
     fn pending_json_for(&self, scope: Scope) -> Value {
         let list = self.pending_json();
-        if scope == Scope::Relay {
-            crate::private_read::mask_pending_for_relay(&self.engine.ws.dir, list)
-        } else {
-            list
+        match scope {
+            Scope::Relay => crate::private_read::mask_pending_for_relay(&self.engine.ws.dir, list),
+            Scope::App | Scope::Narrator => self.cards_placed(list),
+            _ => list,
         }
     }
 
@@ -4946,6 +4949,13 @@ impl EngineService {
         }
         let wanted: Vec<RunKey> = self.running.lock().unwrap().keys().filter(|(m, _)| m == mission).cloned().collect();
         self.cancel_keys(wanted, Some(by)).await
+    }
+
+    /// `app.task_cancel {all, project_id}` (`specs/138b` §21.2 item 5, §22.1 item 4): every task this daemon runs in a mission of that
+    /// project, whoever began it, and no other. The registry is not asked: a project on hold, moved or taken out is stopped like any
+    /// other, and an id no running task's mission is stamped with stops nothing.
+    pub(crate) async fn project_cancel_by(&self, project: &crate::scope::ProjectId, by: &str) -> RpcOutcome {
+        self.cancel_keys(self.running_of(Some(project)), Some(by)).await
     }
 
     /// `app.task_cancel {task_id, mission}` (`specs/138b` §21.2 items 1 and 5): that task of that mission, and no task of the same id in
@@ -6535,6 +6545,9 @@ impl EngineService {
         // `specs/138a` §13.5 item 2 (D4): the mission's app turn sequence, so a window that just attached sends its first turn with the
         // right `expected_seq`. Null when the record cannot be read (the window then learns it from a refusal, as before).
         v["app_seq"] = app_turns::TurnState::load(&m.dir).map(|t| json!(t.seq)).unwrap_or(Value::Null);
+        // `specs/138b` §21.2 item 5: what waits in every project, whatever mission this is, and what Stop all stops from here.
+        v["waiting"] = self.waiting_json();
+        v["stop_all"] = self.stop_all_json(&m.dir);
         Ok(v)
     }
 

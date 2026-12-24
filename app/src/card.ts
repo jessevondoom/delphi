@@ -7,7 +7,7 @@
 // for a denial what the operator typed; never a pattern, never any text of the card.
 import { escaped, escapeHidden, hostShown, isHidden } from './inert.ts';
 import { typedLine } from './requests.ts';
-import type { Conn, Envelope, OState } from './types.ts';
+import type { CardProject, Conn, Envelope, OState, Placed } from './types.ts';
 
 /** One card as `approval.list` gives it (`Request::event_payload` in the engine). */
 export type Card = {
@@ -18,12 +18,29 @@ export type Card = {
   /** The arguments as the app's bridge wrote them from the daemon's JSON, one field each in the hash's order (`payload_fields`): a
    * number is the daemon's own digits, not what JavaScript makes of them. Absent from the sample bridge. */
   fields?: Field[];
-};
+  /** When it was raised, by the daemon's clock; 0 from a daemon that does not say. */
+  since_ms: number;
+} & Placed;
 
 /** One argument the hash covers. `approx`: a number JavaScript may have changed, drawn with a mark (no bridge text to draw it from). */
 export type Field = { name: string; value: string; approx?: boolean };
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** The most of a project's name or folder that is drawn (spec 151 §14.6 item 1). */
+const PROJECT_MAX = 80;
+/** The project a daemon's card names, or that it has none; nothing from a daemon that does not say, or of another form. */
+export function placedOf(card: unknown): Placed {
+  const p = (card as { project?: unknown } | null)?.project;
+  if (p === null) return { project: null };
+  if (typeof p !== 'object') return {};
+  const o = p as Record<string, unknown>;
+  const short = (v: unknown): string | null => { const s = Array.from(str(v)); return s.length === 0 ? null : s.length > PROJECT_MAX ? `${s.slice(0, PROJECT_MAX - 1).join('')}…` : s.join(''); };
+  return { project: { name: short(o.name), under: short(o.under) } };
+}
+
+/** What a card says of its project: its name with what tells it from another of the same name, or that there is none. Drawn inert. */
+export const projectWords = (p: CardProject | null): string => (p === null ? 'No project' : p.name === null ? 'A project Delphi has no record of now' : p.under ? `${p.name} (${p.under})` : p.name);
 
 /** The cards of an `approval.list` reply; anything not shaped as a card is left out. */
 export function cardsOf(list: unknown): Card[] {
@@ -36,6 +53,7 @@ export function cardsOf(list: unknown): Card[] {
       summary: str(c.summary), payload: c.payload ?? null, payload_blake3: str(c.payload_blake3), workspace: str(c.workspace),
       timeout_secs: typeof c.timeout_secs === 'number' && Number.isFinite(c.timeout_secs) ? c.timeout_secs : 0,
       similar_allowed: c.similar_allowed === true, session_allowed: c.session_allowed === true, plan_hash: str(c.plan_hash), instance: str(c.instance),
+      since_ms: typeof c.since_ms === 'number' && c.since_ms > 0 ? c.since_ms : 0, ...placedOf(c),
       ...(Array.isArray(c.payload_fields) && c.payload_fields.every((f) => Array.isArray(f) && f.length === 2 && typeof f[0] === 'string' && typeof f[1] === 'string')
         ? { fields: (c.payload_fields as [string, string][]).map(([name, value]) => ({ name, value })) } : {}),
     }];
@@ -378,7 +396,7 @@ export type SourceCount = (typeof SOURCE_COUNTS)[number][0];
 /** One open `source` card as `sources.cards` gives it, checked for shape. `inexact`: counts JavaScript may not hold to the last digit. */
 export type SourceCard = {
   id: string; mission_id: string; host: string; host_unicode: string | null; payload_blake3: string;
-  counts: Record<SourceCount, number>; inexact: SourceCount[];
+  counts: Record<SourceCount, number>; inexact: SourceCount[]; project?: CardProject | null;
   /** The kinds offered: the closed list, less any the daemon does not list. Never one the daemon names and this app does not know. */
   kinds: SourceKind[];
 };
@@ -419,7 +437,7 @@ export function sourceCardsOf(reply: unknown): SourceCard[] {
       if (!Number.isSafeInteger(n)) inexact.push(k);
     }
     const listed = Array.isArray(c.kinds) ? c.kinds.filter((k): k is string => typeof k === 'string') : [];
-    return [{ id: str(c.id), mission_id: str(c.mission_id), host, host_unicode: uni, payload_blake3: str(c.payload_blake3), counts, inexact, kinds: SOURCE_KINDS.filter((k) => listed.includes(k)) }];
+    return [{ id: str(c.id), mission_id: str(c.mission_id), host, host_unicode: uni, payload_blake3: str(c.payload_blake3), counts, inexact, kinds: SOURCE_KINDS.filter((k) => listed.includes(k)), ...placedOf(c) }];
   });
 }
 
@@ -798,7 +816,7 @@ export type FetchItem =
   | { index: number; type: 'url'; url: string; host: string; host_unicode: string | null; registrable: string; marks: FetchMark[] }
   | { index: number; type: 'query'; query: string; provider: string };
 /** One open `fetch_request` card as `sources.cards` gives it, checked for shape. */
-export type FetchCard = { id: string; mission_id: string; payload_blake3: string; items: FetchItem[] };
+export type FetchCard = { id: string; mission_id: string; payload_blake3: string; items: FetchItem[] } & Placed;
 
 /** The marks this app finds in an address itself: a `?`, a `#`, a path over [`LONG_PATH`] characters. */
 function marksOf(u: URL, url: string): FetchMark[] {
@@ -850,7 +868,7 @@ function fetchCardOf(x: unknown): FetchCard | null {
     if (!item) return null;
     items.push(item);
   }
-  return { id: str(c.id), mission_id: str(c.mission_id), payload_blake3: str(c.payload_blake3), items };
+  return { id: str(c.id), mission_id: str(c.mission_id), payload_blake3: str(c.payload_blake3), items, ...placedOf(c) };
 }
 
 /** The `fetch_request` cards of a `sources.cards` reply; a card not of the daemon's shape is left out, so it cannot be answered. */

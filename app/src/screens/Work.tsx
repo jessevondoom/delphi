@@ -19,7 +19,7 @@ import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
 import { useAtComplete, type AtInfo } from '../components/AtList.tsx';
-import { canControl, composer, enterAction, ENTER_HINT, interactiveRoles, liveCount, LIVE, MOVED_ON, MOVED_ON_WORDS, noControlWords, PROMPT_MAX, stopAllConfirm, stopOne, turnArg, workRows, type CardRef, type FetchRef, type SourceRef } from '../work.ts';
+import { canControl, composer, enterAction, ENTER_HINT, interactiveRoles, liveCount, LIVE, MOVED_ON, MOVED_ON_WORDS, noControlWords, PROMPT_MAX, stopAllConfirm, stopAllOf, stopOne, turnArg, workRows, type CardRef, type FetchRef, type SourceRef } from '../work.ts';
 import { NOTHING_YET } from '../cached.ts';
 
 /** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop and a turn go through; absent where nothing can be
@@ -178,13 +178,17 @@ export function RunStrip({ bridge, state, cards, conn, now, send, onStopped, wor
   const [confirming, setConfirming] = useState(false);
   const [said, setSaid] = useState('');
   const running = liveCount(workRows(state, cards, now));
-  const ask = stopAllConfirm(running);
+  const all = stopAllOf(state, running);
+  const ask = all && stopAllConfirm(all.tasks, !!all.arg.project_id);
+  // A confirmation is for the conversation it was opened in.
+  useEffect(() => setConfirming(false), [state.mission_id]);
   const may = !!send && !!conn && bridge?.kind === 'app' && canControl(conn);
   const stopAll = () => {
-    if (!send) return;
+    if (!send || !all) return;
+    const every = `every running task${all.arg.project_id ? ' in this project' : ''}`;
     setConfirming(false);
-    setSaid('Stopping every running task…');
-    send({ what: 'task.cancel', arg: { all: true } }).then(() => { setSaid('Stopped every running task.'); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
+    setSaid(`Stopping ${every}…`);
+    send({ what: 'task.cancel', arg: all.arg }).then(() => { setSaid(`Stopped ${every}.`); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
   return (
     <>
@@ -226,7 +230,9 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
   const steadyFetches = useSteadyRows(fetches ?? [], (f) => f.id);
   const running = liveCount(rows);
   const may = !!send && !!bridge && bridge.kind === 'app' && canControl(conn);
-  const ask = stopAllConfirm(running);
+  const all = stopAllOf(state, running);
+  const ask = all && stopAllConfirm(all.tasks, !!all.arg.project_id);
+  useEffect(() => setConfirming(false), [state?.mission_id]);
 
   // The tasks a Stop was sent for and has not come back from: the row's own button says so, since the list may be scrolled.
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
@@ -241,10 +247,11 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
   };
   // Stop all, after its one confirmation.
   const stopAll = () => {
-    if (!send) return;
+    if (!send || !all) return;
+    const every = `every running task${all.arg.project_id ? ' in this project' : ''}`;
     setConfirming(false);
-    setSaid('Stopping every running task…');
-    send({ what: 'task.cancel', arg: { all: true } }).then(() => { setSaid('Stopped every running task.'); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
+    setSaid(`Stopping ${every}…`);
+    send({ what: 'task.cancel', arg: all.arg }).then(() => { setSaid(`Stopped ${every}.`); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
 
   if (!state) return <main className="main"><PageHead title="Work" /><div className="empty">{NOTHING_YET}</div></main>;

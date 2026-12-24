@@ -1,0 +1,5 @@
+---
+section: Changed
+---
+- **Stop all in the app stops the tasks of the project you are in, and no others** (spec 138b-A10, slice S3): it stops them in every conversation of that project, also in one that is on hold, moved or no longer registered, and leaves the tasks of other projects, of a console and of coding tools running. The button says how many and that they are this project's. In a workspace with no project it stops every task, as before. In a conversation with no project, in a workspace that has some, there is no Stop all; each task has its own Stop.
+- **The app counts what waits on you in every project, and each card says which project it is from** (same slice). Before, the number in the title and on the Dock counted only the cards of the mission a daemon had open, so a card raised in another one was missed. `delphi workspaces` counts the same way. A daemon from before this release does not say what waits in all its projects, so its workspace is shown as `not checked`, never as 0, until it is updated.

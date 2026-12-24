@@ -2,9 +2,9 @@
 // made into rows. Pure: state in, rows out. Every string here came from the daemon or an agent, never from the operator: it is
 // shown as text and never sent anywhere. What a Stop sends is built from a task id the daemon made and nothing else. The composer's
 // part (slices D2, D4) is the one exception: a turn's prompt is what the operator typed, sent as typed; the daemon routes it.
-import { fetchRequestsOf, grantCommand, sourceCardsOf } from './card.ts';
+import { fetchRequestsOf, grantCommand, placedOf, sourceCardsOf } from './card.ts';
 import type { DaemonList } from './daemons.ts';
-import type { Conn, OState, Tokens } from './types.ts';
+import type { Conn, OState, Placed, Tokens } from './types.ts';
 
 /** A task's state as the view words it (§2.4 item 1). */
 export type WorkState = 'queued' | 'running' | 'waiting on a card' | 'blocked' | 'done' | 'failed' | 'cancelled';
@@ -24,9 +24,10 @@ export type WorkRow = {
   prompt: string;
 };
 
-/** A waiting card as the Work view needs it from `approval.list`: its id and the task it holds up; and, for the Decisions list (spec 151
- * §9.2 item 2), its tier, timeout, role and summary when the reply carries them. */
-export type CardRef = { approval_id: string; task_id: string; tier?: string; timeout_secs?: number; role?: string; summary?: string };
+/** A waiting card as the Work view needs it from `approval.list`: its id and the task it holds up, with the mission that task is of (ids
+ * repeat across missions); and, for the Decisions list (spec 151 §9.2 item 2), its tier, timeout, role, summary, when it was raised and its
+ * project (spec 138b §21.2 item 5) when the reply carries them. */
+export type CardRef = { approval_id: string; task_id: string; tier?: string; timeout_secs?: number; role?: string; summary?: string; mission_id?: string; since_ms?: number } & Placed;
 
 const TASK_ID = /^t_\d{1,22}$/;
 
@@ -39,6 +40,7 @@ export function cardsOf(list: unknown): CardRef[] {
     const extra = {
       ...(typeof o.tier === 'string' ? { tier: o.tier } : {}), ...(typeof o.role === 'string' ? { role: o.role } : {}), ...(typeof o.summary === 'string' ? { summary: o.summary } : {}),
       ...(typeof o.timeout_secs === 'number' && Number.isFinite(o.timeout_secs) && o.timeout_secs > 0 ? { timeout_secs: o.timeout_secs } : {}),
+      ...(typeof o.mission_id === 'string' ? { mission_id: o.mission_id } : {}), ...(typeof o.since_ms === 'number' && o.since_ms > 0 ? { since_ms: o.since_ms } : {}), ...placedOf(o),
     };
     return [{ approval_id: o.approval_id, task_id: o.task_id, ...extra }];
   });
@@ -46,13 +48,13 @@ export function cardsOf(list: unknown): CardRef[] {
 
 /** An open `source` card as the Work view lists it (spec 138b K1): its id and its ASCII host, from `sources.cards` as the card view
  * checks it (`card.ts`, `sourceCardsOf`), so a card the view would refuse is not listed. */
-export type SourceRef = { id: string; host: string };
-export const sourceRefsOf = (reply: unknown): SourceRef[] => sourceCardsOf(reply).map((c) => ({ id: c.id, host: c.host }));
+export type SourceRef = { id: string; host: string } & Placed;
+export const sourceRefsOf = (reply: unknown): SourceRef[] => sourceCardsOf(reply).map((c) => ({ id: c.id, host: c.host, ...placedOf(c) }));
 
 /** An open `fetch_request` card as the Work view lists it (spec 138b K2): its id and how many items it holds, counted by this app;
  * no item's text. From `sources.cards` as the card view checks it (`card.ts`, `fetchRequestsOf`). `items: null`: a card the daemon
  * lists that this app cannot draw whole; it is listed, not hidden, and declined in the console (red-team read of #1076, P2). */
-export type FetchRef = { id: string; items: number | null };
+export type FetchRef = { id: string; items: number | null } & Placed;
 const RAISED = /^raised:[A-Za-z0-9_-]{1,64}$/;
 export function fetchRefsOf(reply: unknown): FetchRef[] {
   const drawable = new Map(fetchRequestsOf(reply).map((c) => [c.id, c.items.length]));
@@ -63,7 +65,7 @@ export function fetchRefsOf(reply: unknown): FetchRef[] {
     const id = (x as { id?: unknown } | null)?.id;
     if (typeof id !== 'string' || !RAISED.test(id) || seen.has(id)) return [];
     seen.add(id);
-    return [{ id, items: drawable.get(id) ?? null }];
+    return [{ id, items: drawable.get(id) ?? null, ...placedOf(x) }];
   });
 }
 
@@ -91,7 +93,8 @@ export function workRows(state: OState | null, cards: CardRef[], now: number): W
   if (!state) return [];
   const cardOf = new Map<string, string>();
   for (const [id, w] of Object.entries(state.approvals ?? {})) if (w.task_id) cardOf.set(w.task_id, id);
-  for (const c of cards) cardOf.set(c.task_id, c.approval_id);
+  // Cards are the workspace's: one of another mission's `t_0001` is not this one's (spec 138b §21.2 item 5).
+  for (const c of cards) if (!c.mission_id || !state.mission_id || c.mission_id === state.mission_id) cardOf.set(c.task_id, c.approval_id);
   const nodes = Object.values(state.nodes ?? {});
   const rows = Object.values(state.tasks ?? {}).map((t): WorkRow & { at: number } => {
     const ended = ENDED[t.status] ?? (t.ended_ms ? 'done' : null);
@@ -106,16 +109,33 @@ export function workRows(state: OState | null, cards: CardRef[], now: number): W
   return rows.sort((a, b) => live(a) - live(b) || b.at - a.at || a.id.localeCompare(b.id)).map(({ at: _at, ...r }) => r);
 }
 
-/** How many tasks a Stop all would stop. */
+/** How many tasks of the mission shown run. */
 export const liveCount = (rows: WorkRow[]): number => rows.filter((r) => LIVE.includes(r.state)).length;
 
 /**
- * Stop all's one confirmation (OD-7): asked only when a task is running, with one button that names how many. `null`: there is
- * nothing to stop, and Stop all is not offered.
+ * What Stop all stops from the mission shown, as the daemon says it (`observe.state`'s `stop_all`; spec 138b §21.2 item 5, §22.1 item 4):
+ * in a project, that project's tasks in every conversation, and no others; in a workspace with no project, every task. `null`: it is not
+ * offered, because the conversation has no project and the workspace has some, so one task at a time is stopped. A daemon from before
+ * the field takes `all` alone, as it always did. `running` is the shown mission's own count, for a daemon that gives none.
  */
-export function stopAllConfirm(running: number): string | null {
+export type StopAll = { arg: { all: true; project_id?: string }; tasks: number };
+export function stopAllOf(state: OState | null, running: number): StopAll | null {
+  const s = state?.stop_all;
+  if (s === undefined) return { arg: { all: true }, tasks: running };
+  // A project that is not an id stops nothing here, and never every project's tasks in its place.
+  if (s === null || typeof s !== 'object' || !(s.project_id === null || PROJECT_ID.test(String(s.project_id)))) return null;
+  return { arg: s.project_id === null ? { all: true } : { all: true, project_id: s.project_id }, tasks: count(s.tasks) || running };
+}
+const PROJECT_ID = /^[0-9a-f]{32}$/;
+
+/**
+ * Stop all's one confirmation (OD-7): asked only when a task is running, with one button that names how many, and that they are the
+ * project's when they are. `null`: there is nothing to stop, and Stop all is not offered.
+ */
+export function stopAllConfirm(running: number, project = false): string | null {
   if (running <= 0) return null;
-  return running === 1 ? 'Stop the 1 running task' : `Stop all ${running} running tasks`;
+  const where = project ? ' in this project' : '';
+  return running === 1 ? `Stop the 1 running task${where}` : `Stop all ${running} running tasks${where}`;
 }
 
 /** Whether this window may send a Stop: attached with a key that holds `control` (spec 138a §2.1). */
@@ -204,7 +224,8 @@ export function needsFromDaemons(list: DaemonList | null): Needs {
   let notChecked = 0;
   for (const d of list?.daemons ?? []) {
     if (d.state !== 'running') continue;
-    if (d.summary) cards += count(d.summary.approvals);
+    // One that does not say what waits in all its projects is not checked, never 0 (spec 138b §21.2 item 5).
+    if (typeof d.summary?.approvals === 'number') cards += count(d.summary.approvals);
     else notChecked += 1;
   }
   return { cards, not_checked: notChecked };

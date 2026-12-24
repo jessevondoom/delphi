@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plate } from '../Badge.tsx';
 import { PageHead, Split, SplitRow } from '../components/Page.tsx';
 import { entryPick, inboxRows, moveForKey, newWords, nextAfter, ordered, stepFrom, type InboxRow } from '../decisions.ts';
+import { projectWords } from '../card.ts';
 import { escapeHidden } from '../inert.ts';
 import { opensHere, isFetchRow, isSourceRow, owedWhere, type OwedRow } from '../owed.ts';
 import type { Asked, Request } from '../requests.ts';
@@ -184,6 +185,7 @@ export function Decisions(p: Props) {
             <span className="rel-time">{r.red ? expiry(r) : r.owed?.age ? `${r.owed.age} ago` : r.since ? clock(r.since) : ''}</span>
           </span>
           <span className="split-title">{escapeHidden(r.title)}</span>
+          {r.project !== undefined && <span className="time">{escapeHidden(projectWords(r.project))}</span>}
           {r.role && <span className="split-who"><Plate info={info} role={r.role} light={light} activity="waiting_approval" size={11} /> {info?.roles[r.role]?.name || r.role} ({r.role})</span>}
           {steady.gone.has(r.key) && <span className="time">No longer waiting: answered or expired.</span>}
           {deferred.includes(r.key) && <span className="time">Deferred</span>}

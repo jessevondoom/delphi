@@ -71,7 +71,14 @@ export type OState = {
   sessions?: { id: string; reason: string; started_ms: number; turns: number }[];
   providers?: { endpoint: string; family: string; models: number; cooling: number; out: number; back_ms: number | null }[];
   pending_proposals?: number;
+  /** What Stop all stops from here (spec 138b §22.1 item 4; `stopAllOf`): null where it is not offered, absent from an older daemon. */
+  stop_all?: { project_id: string | null; tasks: number } | null;
 };
+
+/** The project a waiting card is of (spec 138b §21.2 item 5): null for none, absent from a daemon that does not say. `name` is null for one
+ * Delphi has no record of now; `under` is what tells it from another of the same name. */
+export type CardProject = { name: string | null; under: string | null };
+export type Placed = { project?: CardProject | null };
 
 /** A persisted event, as `observe.snapshot` lists them and as an `event` notification carries one. */
 export type Envelope = {

@@ -275,7 +275,8 @@ pub struct Summary {
     pub running: u32,
     pub waiting: u32,
     pub escalated: u32,
-    pub approvals: u32,
+    /// The approval cards waiting in the whole daemon, whatever mission it has open ([`cards_waiting`]); `None` when it does not say.
+    pub approvals: Option<u32>,
     /// The oldest waiting approval's `since_ms` (when it was raised), if any.
     pub oldest_approval_ms: Option<u64>,
     pub mission: Option<String>,
@@ -283,18 +284,30 @@ pub struct Summary {
     pub tokens: u64,
 }
 
+/// The cards waiting in a daemon, out of its `observe.state`'s `waiting` (spec 138b §21.2 item 5): each project's, and those of none.
+/// `None` for a daemon from before that field, or one of another form: its own `approvals` are of the open mission alone, so a number
+/// made from them could be too low.
+pub fn cards_waiting(s: &Value) -> Option<u32> {
+    let mut sum = s["waiting"]["no_project"].as_u64()?;
+    for n in s["waiting"]["projects"].as_object()?.values() {
+        sum = sum.saturating_add(n.as_u64()?);
+    }
+    Some(sum.min(u64::from(u32::MAX)) as u32)
+}
+
 /// The summary out of an `observe.state` reply.
 pub fn summarize_state(s: &Value) -> Summary {
     let count = |state: &str| s["agents"].as_object().map(|a| a.values().filter(|r| r["state"].as_str() == Some(state)).count() as u32).unwrap_or(0);
-    let approvals = s["approvals"].as_object();
+    let (approvals, total) = (s["approvals"].as_object(), cards_waiting(s));
     let tokens = ["input", "cache_read", "cache_write", "output", "thinking"].iter().map(|k| s["tokens"][*k].as_u64().unwrap_or(0)).sum();
     let short = |v: &Value| v.as_str().filter(|t| !t.is_empty()).map(|t| t.chars().filter(|c| !c.is_control()).take(80).collect::<String>());
     Summary {
         running: count("running"),
         waiting: count("waiting on you"),
         escalated: count("escalated"),
-        approvals: approvals.map(|a| a.len() as u32).unwrap_or(0),
-        oldest_approval_ms: approvals.and_then(|a| a.values().filter_map(|w| w["since_ms"].as_u64()).min()),
+        approvals: total,
+        // The state times the open mission's cards alone, so with one elsewhere the oldest is not known.
+        oldest_approval_ms: approvals.filter(|a| total == Some(a.len() as u32)).and_then(|a| a.values().filter_map(|w| w["since_ms"].as_u64()).min()),
         mission: short(&s["mission_id"]),
         session: s["sessions"].as_array().and_then(|a| a.last()).and_then(|r| short(&r["id"])),
         tokens,
@@ -664,7 +677,7 @@ pub struct WorkspaceList {
 
 /// What waits on the operator across every running workspace of the home (spec 138a §2.4 items 3 and 4): the cards waiting in
 /// each running daemon that was summarized, and how many workspaces were not checked (past the summary limit, a daemon that did
-/// not answer in time, a folder past the run folder's limit). Counts only: no name, role, task or text, so the Dock badge and the
+/// not answer in time or does not say what waits in all its projects, a folder past the run folder's limit). Counts only: no name, role, task or text, so the Dock badge and the
 /// window title built from it can never show any.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct NeedsYou {
@@ -676,7 +689,7 @@ pub struct NeedsYou {
 /// `not checked` adds nothing to `cards` (never 0 in its place: it is counted in `not_checked`). Cards, not agents: an agent
 /// waiting on a card is the same card, so `waiting` is not added again.
 pub fn needs_you_total(found: &[Found], list: &WorkspaceList) -> NeedsYou {
-    let cards = found.iter().filter(|f| f.state == State::Running).filter_map(|f| f.summary.as_ref()).map(|s| s.approvals).sum();
+    let cards = found.iter().filter(|f| f.state == State::Running).filter_map(|f| f.summary.as_ref()?.approvals).fold(0, u32::saturating_add);
     let not_checked = list.workspaces.iter().filter(|w| w.state == "not checked").count() as u32;
     NeedsYou { cards, not_checked }
 }
@@ -691,7 +704,7 @@ fn one_component(name: &str) -> bool {
 }
 
 /// The list for `home` (spec 136 §3.4) from what [`discover_as`] found, with the summaries [`add_summaries`] added: a running daemon
-/// without one is `not checked`, never `idle`, and so is a folder whose daemon's files were past the run folder's limit.
+/// without one, or from before `waiting`, is `not checked`, never `idle`, and so is a folder whose daemon's files were past the run folder's limit.
 pub fn workspaces_from(home: &Path, default_home: Option<&Path>, uid: u32, found: &[Found]) -> WorkspaceList {
     let (folders, folders_cut) = scan_folders(home, uid, WORKSPACES_MAX);
     let cut = run_cut(home);
@@ -705,11 +718,12 @@ pub fn workspaces_from(home: &Path, default_home: Option<&Path>, uid: u32, found
         let path = folder.as_ref().map(|(_, p)| p.to_string_lossy().into_owned()).unwrap_or_else(|| f.workspace.clone());
         let in_home = folder.is_some() || (one_component(&name) && ws_root.as_ref().is_some_and(|r| std::fs::canonicalize(r.join(&name)).is_ok_and(|c| c == Path::new(&f.workspace))));
         let summary = f.summary.as_ref();
-        let needs = |s: &Summary| s.approvals + s.waiting + s.escalated;
+        // A daemon that does not say what waits in all its projects is `not checked` (spec 138b §21.2 item 5), like one that did not answer.
+        let needs = summary.and_then(|s| Some(s.approvals?.saturating_add(s.waiting + s.escalated)));
         let state = match f.state {
-            State::Running => match summary {
-                Some(s) if needs(s) > 0 => "needs you",
-                Some(s) if s.running > 0 => "working",
+            State::Running => match needs {
+                Some(n) if n > 0 => "needs you",
+                Some(_) if summary.is_some_and(|s| s.running > 0) => "working",
                 Some(_) => "idle",
                 None => "not checked",
             },
@@ -724,7 +738,7 @@ pub fn workspaces_from(home: &Path, default_home: Option<&Path>, uid: u32, found
             state,
             path,
             version: (!f.version.is_empty()).then(|| f.version.clone()),
-            needs_you: if f.state == State::Running { summary.map(needs) } else { None },
+            needs_you: if f.state == State::Running { needs } else { None },
             running: if f.state == State::Running { summary.map(|s| s.running) } else { None },
             started_from: (f.state != State::Older).then(|| f.started_from.clone()),
             pid: (f.pid != 0).then_some(f.pid),
@@ -985,7 +999,8 @@ mod discovery_tests {
             "agents": {"builder": {"state": "running"}, "scout": {"state": "running"}, "red-team": {"state": "waiting on you"}, "architect": {"state": "escalated"}, "writer": {"state": "idle"}},
             "approvals": {"ap_1": {"role": "red-team", "summary": "x", "since_ms": 2000}, "ap_2": {"role": "builder", "summary": "y", "since_ms": 1000}},
             "tokens": {"input": 10, "cache_read": 20, "cache_write": 30, "output": 40, "thinking": 50},
-            "spent_usd": 12.5, "mission_id": "m-7", "sessions": [{"id": "s-1"}, {"id": "s-2"}]
+            "spent_usd": 12.5, "mission_id": "m-7", "sessions": [{"id": "s-1"}, {"id": "s-2"}],
+            "waiting": {"projects": {"a".repeat(32): 1}, "no_project": 1}
         })
     }
 
@@ -1179,7 +1194,7 @@ mod discovery_tests {
     #[test]
     fn the_summary_is_counts_and_tokens_and_never_money() {
         let s = summarize_state(&busy());
-        assert_eq!((s.running, s.waiting, s.escalated, s.approvals), (2, 1, 1, 2));
+        assert_eq!((s.running, s.waiting, s.escalated, s.approvals), (2, 1, 1, Some(2)));
         assert_eq!((s.oldest_approval_ms, s.tokens), (Some(1000), 150));
         assert_eq!((s.mission.as_deref(), s.session.as_deref()), (Some("m-7"), Some("s-2")));
         assert!(!serde_json::to_string(&s).unwrap().contains("usd") && !serde_json::to_string(&s).unwrap().contains("12.5"));
@@ -1422,9 +1437,9 @@ mod workspaces_tests {
         let a = workspace(&home.join("workspaces"), "a");
         let b = workspace(&home.join("workspaces"), "b");
         let c = workspace(&home.join("workspaces"), "c");
-        daemon(&home, &a, 41_001, Some(json!({})), Some("setsid"));
-        daemon(&home, &b, 41_002, Some(json!({})), Some("\u{1b}]0;owned\u{7}"));
-        daemon(&home, &c, 41_003, Some(json!({})), None);
+        daemon(&home, &a, 41_001, Some(json!({"waiting": {"projects": {}, "no_project": 0}})), Some("setsid"));
+        daemon(&home, &b, 41_002, Some(json!({"waiting": {"projects": {}, "no_project": 0}})), Some("\u{1b}]0;owned\u{7}"));
+        daemon(&home, &c, 41_003, Some(json!({"waiting": {"projects": {}, "no_project": 0}})), None);
         let l = read(&home);
         let got: Vec<(&str, Option<&str>)> = l.workspaces.iter().map(|e| (e.name.as_str(), e.started_from.as_deref())).collect();
         assert_eq!(got, [("a", Some("setsid")), ("b", Some("unknown")), ("c", Some("unknown"))]);
@@ -1474,6 +1489,7 @@ mod workspaces_tests {
         let waiting = json!({
             "agents": {"builder": {"state": "waiting on you"}, "scout": {"state": "running"}},
             "approvals": {"ap_1": {"role": "builder", "summary": "x", "since_ms": 1}, "ap_2": {"role": "builder", "summary": "y", "since_ms": 2}},
+            "waiting": {"projects": {}, "no_project": 2},
         });
         for (i, d) in dirs.iter().take(10).enumerate() {
             daemon(&home, d, 44_000 + i as u64, Some(waiting.clone()), None);
@@ -1490,6 +1506,33 @@ mod workspaces_tests {
         assert_eq!(needs_you_total(&[], &WorkspaceList { home: String::new(), workspaces: Vec::new(), not_shown: 0, overflow: None }), NeedsYou::default());
     }
 
+    /// Spec 138b §21.2 item 5, AC-A10-6: the total reads each daemon's count of every project, not its open mission's cards; a daemon that
+    /// does not send it, or sends another form, is `not checked`, never 0, though its open mission's cards are there to see.
+    #[test]
+    fn spec_138b_ac_a10_6_the_total_counts_every_project_s_cards_and_an_older_daemon_is_not_checked() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let root = home.join("workspaces");
+        let (a, b) = ("a".repeat(32), "b".repeat(32));
+        let one = json!({"ap_1": {"role": "builder", "summary": "x", "since_ms": 1}});
+        let states = [
+            ("elsewhere", json!({"approvals": {}, "waiting": {"projects": {a.as_str(): 2, b.as_str(): 1}, "no_project": 1}})),
+            ("none", json!({"approvals": {}, "waiting": {"projects": {}, "no_project": 0}})),
+            ("older", json!({"approvals": one.clone(), "agents": {"scout": {"state": "running"}}})),
+            ("odd", json!({"approvals": one, "waiting": {"projects": {a.as_str(): "2"}, "no_project": 0}})),
+        ];
+        for (i, (name, state)) in states.iter().enumerate() {
+            daemon(&home, &workspace(&root, name), 45_000 + i as u64, Some(state.clone()), None);
+        }
+        let mut found = discover_as(&home, uid());
+        add_summaries(&mut found, &mut SummaryCache::new());
+        let list = workspaces_from(&home, None, uid(), &found);
+        let mut got: Vec<_> = list.workspaces.iter().map(|w| (w.name.as_str(), w.state, w.needs_you)).collect();
+        got.sort();
+        assert_eq!(got, [("elsewhere", "needs you", Some(4)), ("none", "idle", Some(0)), ("odd", "not checked", None), ("older", "not checked", None)]);
+        assert_eq!(needs_you_total(&found, &list), NeedsYou { cards: 4, not_checked: 2 });
+    }
+
     #[test]
     fn specs_136_ac_17a_nothing_unchecked_is_idle_and_the_overflow_line_names_the_count_and_the_command() {
         let t = tempfile::tempdir().unwrap();
@@ -1497,7 +1540,7 @@ mod workspaces_tests {
         let root = home.join("workspaces");
         let dirs: Vec<PathBuf> = (0..70).map(|i| workspace(&root, &format!("ws-{i:02}"))).collect();
         for (i, d) in dirs.iter().take(10).enumerate() {
-            daemon(&home, d, 42_000 + i as u64, Some(json!({})), Some("launchd"));
+            daemon(&home, d, 42_000 + i as u64, Some(json!({"waiting": {"projects": {}, "no_project": 0}})), Some("launchd"));
         }
         let l = read(&home);
         let count = |s: &str| l.workspaces.iter().filter(|e| e.state == s).count();

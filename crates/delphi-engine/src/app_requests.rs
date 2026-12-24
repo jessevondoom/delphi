@@ -474,8 +474,9 @@ impl EngineService {
             // A raised `source` card (`specs/098` §20.10) names its mission and, with `trust`, the kind; a broker card takes neither.
             // A `fetch_request` card (`specs/098` §20.10 D1b) takes `selected`, the ticked items' indices, with `approve`.
             "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason", "mission_id", "kind", "selected", "instance", "plan_hash", "trusted", "on_button", "past_guard", "action"],
-            // `specs/138a` §2.3: one task by its id, or every running task of the attached workspace; §13.2 item 5: a mission's tasks.
-            "app.task_cancel" => &["task_id", "all", "mission"],
+            // `specs/138a` §2.3: one task by its id, or every running task of the attached workspace; §13.2 item 5: a mission's tasks;
+            // `specs/138b` §22.1 item 4: every running task of a project.
+            "app.task_cancel" => &["task_id", "all", "mission", "project_id"],
             // `specs/138a` §13.2 item 2: the mission, the operator's typed text, the order and the turn's id, and a role; nothing else (AC-11).
             "app.task_submit" => &["mission", "project_id", "prompt", "expected_seq", "turn_id", "target"],
             // `specs/138b` §2.2 P2: ids, the daemon's hash, a choice id and what the operator typed; a Council's typed proposition and a
@@ -554,13 +555,20 @@ impl EngineService {
                 }
                 (ids, self.resolve_card(params, by, crate::approval_input::ClientKind::App))
             }
+            // §22.1 item 4: `project_id` goes with `all` and is not needed there. One that is named must be a project's id: a `null` or a
+            // damaged one is refused, never read as "every project".
+            "app.task_cancel" if obj.contains_key("project_id") => match (params["all"] == json!(true) && obj.len() == 2, super::app_project::asked_project(params)) {
+                (true, Ok(Some(id))) => (json!({"all": true, "project_id": id.as_str()}), self.project_cancel_by(&id, by).await),
+                (true, _) => bad(super::app_project::PROJECT_FORM),
+                _ => bad("`app.task_cancel` takes a `project_id` with `all: true` and nothing else"),
+            },
             "app.task_cancel" => match (&params["task_id"], &params["all"], &params["mission"]) {
                 (Value::String(t), Value::Null, Value::Null) => (json!({"task_id": t}), self.task_cancel_by(Some(t), by).await),
                 // §21.2 item 5: task ids repeat across missions, so a stop of one names its mission.
                 (Value::String(t), Value::Null, Value::String(m)) => (json!({"task_id": t, "mission_id": m.chars().take(64).collect::<String>()}), self.mission_task_cancel_by(m, t, by).await),
                 (Value::Null, Value::Bool(true), Value::Null) => (json!({"all": true}), self.task_cancel_by(None, by).await),
                 (Value::Null, Value::Null, Value::String(m)) => (json!({"mission_id": m.chars().take(64).collect::<String>()}), self.mission_cancel_by(m, by).await),
-                _ => bad("`app.task_cancel` takes a `task_id` with its `mission`, `all: true`, or a `mission` alone"),
+                _ => bad("`app.task_cancel` takes a `task_id` with its `mission`, `all: true` with or without a `project_id`, or a `mission` alone"),
             },
             // The server shuts down after this answer (`Daemon::app_act`); here the grant is read and the record written, nothing more.
             "app.daemon_stop" => (json!({}), Ok(json!({"shutting_down": true}))),

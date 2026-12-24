@@ -69,9 +69,11 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   // §9.2 item 2), the same request from its own handler; it never stops the daemon.
   const work = all.find((f) => f.name === 'screens/Work.tsx')!.text;
   assert.equal([...work.matchAll(/['"`]task\.cancel['"`]/g)].length, 3);
-  assert.match(work, /export function RunStrip[\s\S]*?const stopAll = \(\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg: \{ all: true \} \}\)/);
+  assert.match(work, /export function RunStrip[\s\S]*?const stopAll = \(\) => \{[\s\S]{0,300}send\(\{ what: 'task\.cancel', arg: all\.arg \}\)/);
   assert.match(work, /const stop = \(id: string\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg \}\)/);
-  assert.match(work, /const stopAll = \(\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg: \{ all: true \} \}\)/);
+  assert.match(work, /const stopAll = \(\) => \{[\s\S]{0,300}send\(\{ what: 'task\.cancel', arg: all\.arg \}\)/);
+  // What Stop all sends is `stopAllOf`'s (spec 138b §22.1 item 4): `all`, with the project's id in a project, and nothing else.
+  assert.equal([...work.matchAll(/const all = stopAllOf\(state, running\);/g)].length, 2);
   assert.ok(!/['"`]daemon\.stop['"`]/.test(work), 'the Work view never stops the daemon');
   // The composer (D4): a turn is sent once, from its send, through the frame's `send`; there is no seat to claim or release.
   assert.equal([...work.matchAll(/['"`]task\.submit['"`]/g)].length, 1);

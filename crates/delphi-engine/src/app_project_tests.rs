@@ -1018,3 +1018,207 @@ async fn spec_138b_ac_a10_11_a_handoff_that_waited_looks_at_the_project_again() 
     act(&t.svc, "app.handoff_resume", p).await.unwrap_or_else(|e| panic!("it can still be resumed: {}", e.message));
     idle(&t.svc).await;
 }
+
+/// A card of `mission`'s task, raised as the engine raises one: waiting in the broker, with its `approval.requested` in that mission's log.
+async fn raise(t: &Two, mission: &str, task: &str) -> Value {
+    let broker = &t.f.engine.broker;
+    let payload = json!({"command": format!("make {mission}")});
+    let waiting = broker.request(crate::approval::Request {
+        approval_id: String::new(),
+        mission_id: mission.into(),
+        task_id: task.into(),
+        span_id: "s1".into(),
+        role: "builder".into(),
+        tier: crate::approval::Tier::Red,
+        tool: "shell".into(),
+        pattern: "shell make".into(),
+        worktree: None,
+        summary: format!("CARD-TEXT of {mission}"),
+        payload: payload.clone(),
+        payload_blake3: String::new(),
+        timeout: Duration::from_secs(600),
+        workspace: String::new(),
+    });
+    let r = broker.get(&waiting.approval_id).unwrap();
+    let mut ev = EventEnvelope::new(mission, "approval.requested", r.event_payload());
+    ev.task_id = Some(task.into());
+    t.svc.mission(Some(mission)).await.unwrap().append(ev).await.unwrap();
+    broker.card(&r)
+}
+
+/// AC-A10-6, the count: with a card waiting in each of two projects and one with no project, none of them in the mission that is open,
+/// each project counts one and the third is counted apart, whichever mission is read and on the socket an app that is not attached reads.
+/// Numbers and project ids only.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_6_a_card_in_a_mission_that_is_not_open_is_counted_for_its_project() {
+    let t = two(vec![]);
+    let (a, b) = (open(&t.svc, A).await, open(&t.svc, B).await);
+    outside_mission(&t, "m-none", None);
+    for m in [&a, &b, "m-none"] {
+        raise(&t, m, "t_0001").await;
+    }
+    let narrator = CallContext { scope: Scope::Narrator, client_id: 9 };
+    let open_one = t.svc.extension().call("observe.state", json!({}), narrator).await.expect("handled").unwrap();
+    assert_eq!(open_one["mission_id"], "m1", "a mission with no card of its own");
+    assert_eq!(open_one["approvals"], json!({}), "what the total was made from until now: the open mission's log alone");
+    let want = json!({"projects": {A: 1, B: 1}, "no_project": 1});
+    assert_eq!(open_one["waiting"], want);
+    for m in [&a, &b, "m-none", "m1"] {
+        assert_eq!(read(&t.svc, "observe.state", json!({"mission_id": m})).await.unwrap()["waiting"], want, "{m}");
+    }
+}
+
+/// An object of an app's read without the flag its cache reads (`app_cache::flag_rows`).
+fn plain(v: &Value) -> Value {
+    let mut v = v.clone();
+    v.as_object_mut().unwrap_or_else(|| panic!("an object")).remove("cache_private");
+    v
+}
+
+/// AC-A10-6, the cards: whichever mission is open, the app's list names each card's project and mission and when it was raised, its card is
+/// answered, and the count goes down. A relay's and a console's list carry no project, and the count carries no card text.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_6_each_card_names_its_project_and_is_answered_whichever_mission_is_open() {
+    let t = two(vec![]);
+    hold(&t.f, &["read", "answer", "request", "control"]);
+    let (a, b) = (open(&t.svc, A).await, open(&t.svc, B).await);
+    outside_mission(&t, "m-none", None);
+    for m in [&a, &b, "m-none"] {
+        raise(&t, m, "t_0001").await;
+    }
+    let before = crate::host_rpc::now_ms() as u64;
+    let list = read(&t.svc, "approval.list", json!({})).await.unwrap();
+    let of = |mission: &str| list.as_array().unwrap().iter().find(|c| c["mission_id"] == mission).unwrap_or_else(|| panic!("{mission}: {list}")).clone();
+    assert_eq!(plain(&of(&a)["project"]), json!({"id": A, "name": "alpha", "under": null}));
+    assert_eq!(plain(&of(&b)["project"]), json!({"id": B, "name": "beta", "under": null}));
+    assert!(of("m-none").as_object().unwrap().contains_key("project") && of("m-none")["project"].is_null(), "no project is said, not left out");
+    let since = of(&a)["since_ms"].as_u64().unwrap();
+    assert!(since <= before + 1000 && since + 60_000 > before, "{since} against {before}");
+    let pending = |scope| t.svc.pending_json_for(scope).to_string();
+    for scope in [Scope::Relay, Scope::Console] {
+        assert!(!pending(scope).contains("\"project\"") && !pending(scope).contains("alpha"), "{scope:?}");
+    }
+    assert!(pending(Scope::Narrator).contains("alpha"), "a window that only reads sees it too");
+    let state = read(&t.svc, "observe.state", json!({"mission_id": "m1"})).await.unwrap();
+    assert!(!state["waiting"].to_string().contains("CARD-TEXT") && !state["waiting"].to_string().contains("alpha"));
+
+    // Another mission is the daemon's open one; the card of the first is answered all the same.
+    let card = of(&a);
+    let mut answer = json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": "allow", "action": "once", "instance": card["instance"], "plan_hash": card["plan_hash"]});
+    for k in ["trusted", "on_button", "past_guard"] {
+        answer[k] = json!("1");
+    }
+    act(&t.svc, "app.approval_resolve", answer).await.unwrap_or_else(|e| panic!("{}", e.message));
+    let state = read(&t.svc, "observe.state", json!({"mission_id": "m1"})).await.unwrap();
+    assert_eq!(state["waiting"], json!({"projects": {B: 1}, "no_project": 1}));
+    // A project taken out of the list, or one that cannot be worked in: its card is still counted for it, never as one of no project.
+    join(&t.f, &[(A, &t.a)]);
+    let state = read(&t.svc, "observe.state", json!({"mission_id": "m1"})).await.unwrap();
+    assert_eq!(state["waiting"], json!({"projects": {B: 1}, "no_project": 1}));
+    let list = read(&t.svc, "approval.list", json!({})).await.unwrap();
+    let gone = list.as_array().unwrap().iter().find(|c| c["mission_id"] == b).unwrap();
+    assert_eq!(plain(&gone["project"]), json!({"id": B, "name": null, "under": null}));
+}
+
+fn run(t: &Two, mission: &str, task: &str) {
+    t.svc.running.lock().unwrap().insert((mission.to_string(), task.to_string()), super::super::Running { target: "builder".into(), prompt: "x".into(), started: Instant::now() });
+}
+
+fn running(t: &Two) -> Vec<String> {
+    let mut v: Vec<String> = t.svc.running.lock().unwrap().keys().map(|(m, task)| format!("{m}/{task}")).collect();
+    v.sort();
+    v
+}
+
+/// AC-A10-6, Stop all: with the project named, its tasks stop in every mission of it, whoever began them, and no other project's and no
+/// console's. It works in a project no work may start in, and an id that is not a project's or is damaged stops nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_6_stop_all_stops_the_named_project_s_tasks_and_no_others() {
+    let t = two(vec![]);
+    let marker = std::fs::read(t.a.join(".delphi-project")).unwrap();
+    let (a, b) = (open(&t.svc, A).await, open(&t.svc, B).await);
+    outside_mission(&t, "m-console-a", Some(A));
+    outside_mission(&t, "m-console", None);
+    let begin = || {
+        t.svc.running.lock().unwrap().clear();
+        for m in [&a, "m-console-a", &b, "m-console"] {
+            run(&t, m, "t_0001");
+        }
+    };
+    let mut others = vec![format!("{b}/t_0001"), "m-console/t_0001".to_string()];
+    others.sort();
+    let stop = json!({"all": true, "project_id": A});
+    begin();
+    let state = read(&t.svc, "observe.state", json!({"mission_id": a})).await.unwrap();
+    assert_eq!(plain(&state["stop_all"]), json!({"project_id": A, "tasks": 2}), "a mission of the project the app has not open counts too");
+    let r = act(&t.svc, "app.task_cancel", stop.clone()).await.unwrap();
+    assert_eq!(r["cancelled"].as_array().unwrap().len(), 2, "{r}");
+    assert_eq!(running(&t), others);
+    let e = event(&t.svc, "m-console-a", "task.cancelled").await;
+    assert_eq!(e.payload["by"], format!("app:{KEY}"));
+
+    // Nothing asks whether work may start there.
+    for (how, _) in UNUSABLE {
+        begin();
+        unusable(&t, how);
+        let state = read(&t.svc, "observe.state", json!({"mission_id": a})).await.unwrap();
+        assert_eq!(plain(&state["stop_all"]), json!({"project_id": A, "tasks": 2}), "{how}: it is still offered");
+        act(&t.svc, "app.task_cancel", stop.clone()).await.unwrap_or_else(|e| panic!("{how}: {}", e.message));
+        assert_eq!(running(&t), others, "{how}");
+        put_right(&t, &marker);
+    }
+
+    // An id of no project stops nothing, and a damaged one is refused: neither is read as "every project".
+    begin();
+    let all = running(&t);
+    let r = act(&t.svc, "app.task_cancel", json!({"all": true, "project_id": "c".repeat(32)})).await.unwrap();
+    assert_eq!((r["cancelled"].clone(), running(&t)), (json!([]), all.clone()));
+    for p in [json!({"all": true, "project_id": null}), json!({"all": true, "project_id": ""}), json!({"all": true, "project_id": "alpha"}), json!({"all": true, "project_id": A.to_uppercase()}), json!({"project_id": A}), json!({"all": false, "project_id": A}), json!({"all": true, "project_id": A, "mission": a}), json!({"task_id": "t_0001", "project_id": A})] {
+        let e = act(&t.svc, "app.task_cancel", p.clone()).await.expect_err(&p.to_string());
+        assert_eq!((e.code, running(&t)), (code::INVALID_PARAMS, all.clone()), "{p}: {}", e.message);
+    }
+    // The project is not required: an app from before it, and one with no project, stop everything, as before.
+    let r = act(&t.svc, "app.task_cancel", json!({"all": true})).await.unwrap();
+    assert_eq!((r["cancelled"].as_array().unwrap().len(), running(&t)), (4, vec![]));
+}
+
+/// AC-A10-10, this slice's rows: in a workspace with no project Stop all is every task's, named by nothing; once there is a project, a
+/// mission with none is offered no Stop all, and one task at a time is stopped there. A project list that cannot be read counts as one with
+/// projects.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_10_stop_all_in_a_workspace_with_no_project_and_in_a_mission_with_none() {
+    let t = unjoined(vec![]);
+    outside_mission(&t, "m-other", None);
+    let stop_all = |m: &'static str| {
+        let svc = t.svc.clone();
+        async move { read(&svc, "observe.state", json!({"mission_id": m})).await.unwrap() }
+    };
+    run(&t, "m1", "t_0001");
+    run(&t, "m-other", "t_0001");
+    let state = stop_all("m1").await;
+    assert_eq!((plain(&state["stop_all"]), state["waiting"].clone()), (json!({"project_id": null, "tasks": 2}), json!({"projects": {}, "no_project": 0})));
+    act(&t.svc, "app.task_cancel", json!({"all": true})).await.unwrap();
+    assert!(running(&t).is_empty());
+
+    join(&t.f, &[(A, &t.a), (B, &t.b)]);
+    run(&t, "m1", "t_0001");
+    run(&t, "m-other", "t_0001");
+    let state = stop_all("m1").await;
+    assert!(state.as_object().unwrap().contains_key("stop_all") && state["stop_all"].is_null(), "said, so an older daemon is told apart: {}", state["stop_all"]);
+    act(&t.svc, "app.task_cancel", json!({"task_id": "t_0001", "mission": "m1"})).await.unwrap();
+    assert_eq!(running(&t), ["m-other/t_0001"], "one task at a time still stops");
+    std::fs::write(t.f.engine.ws.dir.join("local/projects.json"), "{").unwrap();
+    assert!(stop_all("m1").await["stop_all"].is_null());
+}
+
+/// `specs/151` §14.6 item 1: two projects of one name are told apart by their parent folder, further up where that is the same, and by
+/// their own folder where they share it; a name no other project has needs nothing.
+#[test]
+fn spec_138b_ac_a10_6_projects_of_one_name_are_told_apart() {
+    let entry = |id: char, name: &str, root: &str| crate::scope::ProjectEntry { id: crate::scope::ProjectId::parse(&id.to_string().repeat(32)).unwrap(), name: name.into(), root: root.into(), private: false };
+    let told = |list: &[crate::scope::ProjectEntry]| crate::scope::told_apart(list).into_iter().map(|(id, under)| (id.chars().next().unwrap(), under)).collect::<Vec<_>>();
+    let s = |x: &str| Some(x.to_string());
+    assert_eq!(told(&[entry('a', "site", "/x/work/site"), entry('b', "site", "/x/home/site"), entry('c', "tides", "/x/work/tides")]), [('a', s("work")), ('b', s("home")), ('c', None)]);
+    assert_eq!(told(&[entry('a', "site", "/x/one/web/site"), entry('b', "site", "/x/two/web/site")]), [('a', s("one/web")), ('b', s("two/web"))]);
+    assert_eq!(told(&[entry('a', "site", "/x/work/site-1"), entry('b', "site", "/x/work/site-2")]), [('a', s("site-1")), ('b', s("site-2"))]);
+}
