@@ -122,7 +122,7 @@ fn mismatch(current: u64) -> RpcError {
 
 impl EngineService {
     /// The exclusive lock of one mission's app turns.
-    fn turn_lock(&self, mission: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(super) fn turn_lock(&self, mission: &str) -> Arc<tokio::sync::Mutex<()>> {
         self.app_asked.lock().unwrap().turn_locks.entry(mission.to_string()).or_default().clone()
     }
 
@@ -213,6 +213,8 @@ impl EngineService {
         if expected != state.seq {
             return Err(mismatch(state.seq));
         }
+        // Choosing the role and waiting for the turn before took time: the project is admitted again as the task starts (`specs/138b` §21.2).
+        self.work_place(p)?;
         let started = self.task_submit_by(&json!({"target": role, "prompt": prompt, "mission_id": m.id}), Some(by)).await?;
         let task_id = started["task_id"].as_str().unwrap_or("").to_string();
         state.seq += 1;

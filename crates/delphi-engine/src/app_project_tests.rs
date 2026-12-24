@@ -554,6 +554,16 @@ async fn spec_138b_ac_a10_11_research_continues_in_the_project_drawn_and_not_in_
     }
     let e = ask(&t.svc, "app.research_ask", json!({"question": "and beta?", "follows": own, "mission": b})).await.unwrap_err();
     assert_eq!(e.code, code::FORBIDDEN, "{}", e.message);
+    // A mission with no project follows no project's topic either, whether that project could be worked in or not.
+    for held in [false, true] {
+        let marker = std::fs::read(t.a.join(".delphi-project")).unwrap();
+        if held {
+            damage(&t.a);
+        }
+        let e = ask(&t.svc, "app.research_ask", json!({"question": "and gamma?", "follows": own, "mission": "m1"})).await.expect_err("a project's topic from no project");
+        assert_eq!((e.code, e.message.as_str()), (code::FORBIDDEN, super::TOPIC_OTHER), "held: {held}");
+        std::fs::write(t.a.join(".delphi-project"), marker).unwrap();
+    }
     assert!(run().is_none(), "nothing started");
 
     ask(&t.svc, "app.research_continue", json!({"topic_id": own, "mission": a, "project_id": A})).await.unwrap_or_else(|e| panic!("{}", e.message));
@@ -567,6 +577,11 @@ async fn spec_138b_ac_a10_11_research_continues_in_the_project_drawn_and_not_in_
     // An app that names neither goes on as it did.
     ask(&t.svc, "app.research_continue", json!({"topic_id": own})).await.unwrap_or_else(|e| panic!("{}", e.message));
     assert_eq!(run().unwrap().mission.as_deref(), Some("m1"));
+    research_ended(&t.svc).await;
+    // So does a follow-up question that names neither, until A10-S4 (§22.1 item 3): it runs in the topic's project.
+    ask(&t.svc, "app.research_ask", json!({"question": "and why does alpha wait?", "follows": own})).await.unwrap_or_else(|e| panic!("{}", e.message));
+    let r = run().unwrap();
+    assert_eq!((r.mission.as_deref(), r.project), (Some("m1"), true));
 }
 
 /// §21.3: research an agent asks for in the app's mission of a project is filed in the workspace, not in the project's own folder.
@@ -642,4 +657,238 @@ async fn spec_138b_ac_a10_8_notes_memory_and_findings_of_the_app_are_the_picked_
     idle(&t.svc).await;
     let seen = t.f.model.requests()[requests + 1..].iter().map(|r| r.body["messages"].to_string()).collect::<String>();
     assert!(seen.contains("waits for a lock"), "readable from its own: {seen}");
+}
+
+// Work that starts later than the act that asked for it: the project is looked at again when the work starts.
+
+/// Put project A on hold, take it out of the registry, or register it in a folder that is not there.
+fn unusable(t: &Two, how: &str) {
+    match how {
+        "held" => damage(&t.a),
+        "gone" => join(&t.f, &[(B, &t.b)]),
+        _ => join(&t.f, &[(A, &t.a.with_extension("elsewhere")), (B, &t.b)]),
+    }
+}
+
+const UNUSABLE: [(&str, &str); 3] = [("held", "on_hold"), ("gone", "unregistered"), ("moved", "folder_missing")];
+
+fn put_right(t: &Two, marker: &[u8]) {
+    std::fs::write(t.a.join(".delphi-project"), marker).unwrap();
+    join(&t.f, &[(A, &t.a), (B, &t.b)]);
+}
+
+/// AC-A10-11, research an agent asked for: the project is admitted when the card is answered and again when the run would start. One on
+/// hold, gone or moved starts nothing, never in the workspace instead: the card stays open and says why, and so does the mission's log.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_11_an_agent_s_approved_research_starts_nothing_in_a_project_that_cannot_be_worked_in() {
+    let t = two(vec![]);
+    hold(&t.f, &["read", "answer", "request", "control", "private"]);
+    let m = open(&t.svc, A).await;
+    let marker = std::fs::read(t.a.join(".delphi-project")).unwrap();
+    let broker = &t.f.engine.broker;
+    for (how, want) in UNUSABLE {
+        unusable(&t, how);
+        t.svc.agent_research(&m, "why do tides lag", "architect").await;
+        assert!(t.svc.research.lock().unwrap().is_none(), "{how}: a run started");
+        let e = event(&t.svc, &m, "research.refused").await;
+        assert!(e.payload["why"].as_str().is_some_and(|w| w.contains("project")), "{how}: {}", e.payload);
+
+        let payload = json!({"topic": how});
+        let waiting = broker.request(crate::approval::Request {
+            approval_id: String::new(),
+            mission_id: m.clone(),
+            task_id: "t_0001".into(),
+            span_id: "s1".into(),
+            role: "architect".into(),
+            tier: crate::approval::Tier::Amber,
+            tool: "request_research".into(),
+            pattern: format!("request_research {how}"),
+            worktree: None,
+            summary: "research".into(),
+            payload: payload.clone(),
+            payload_blake3: crate::approval::payload_blake3(&payload),
+            timeout: Duration::from_secs(60),
+            workspace: String::new(),
+        });
+        let id = waiting.approval_id.clone();
+        let card = broker.card(&broker.get(&id).unwrap());
+        let mut answer = json!({"approval_id": id, "workspace": broker.workspace(), "payload_blake3": card["payload_blake3"], "decision": "allow", "action": "once", "instance": card["instance"], "plan_hash": card["plan_hash"]});
+        for k in ["trusted", "on_button", "past_guard"] {
+            answer[k] = json!("1");
+        }
+        let e = act(&t.svc, "app.approval_resolve", answer.clone()).await.expect_err(how);
+        assert_eq!(reason(&e), want, "{how}: {}", e.message);
+        assert!(broker.get(&id).is_some(), "{how}: the card stays open");
+        if how == "held" {
+            put_right(&t, &marker);
+            act(&t.svc, "app.approval_resolve", answer).await.unwrap_or_else(|e| panic!("{}", e.message));
+        } else {
+            let deny = json!({"approval_id": id, "workspace": broker.workspace(), "payload_blake3": card["payload_blake3"], "decision": "deny"});
+            act(&t.svc, "app.approval_resolve", deny).await.unwrap_or_else(|e| panic!("{how}: a refusal is never held back: {}", e.message));
+            put_right(&t, &marker);
+        }
+    }
+    // A mission made outside the app keeps its order: its project's folder, whatever the marker says.
+    outside_mission(&t, "m-console", Some(A));
+    damage(&t.a);
+    t.svc.agent_research("m-console", "why do tides lag", "architect").await;
+    assert!(t.svc.research.lock().unwrap().as_ref().is_some_and(|r| r.project), "as before this slice");
+}
+
+/// AC-A10-11, a card of pages to fetch: approving it goes on with the topic, so the topic's project and the mission's are admitted before
+/// the answer is recorded. Refused, nothing is recorded or started and the card stays open; declining always works; and the run goes on
+/// in the card's own mission.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_11_a_fetch_card_of_a_project_that_cannot_be_worked_in_is_not_approved() {
+    use super::super::fetch_request as fr;
+    let _serial = fr::GRANT_TESTS.lock().await;
+    let t = two(vec![]);
+    hold(&t.f, &["read", "answer", "request", "control", "private"]);
+    let (ws, home) = (t.f.engine.ws.dir.clone(), t.f.engine.ws.home.clone());
+    let marker = std::fs::read(t.a.join(".delphi-project")).unwrap();
+    let app = open(&t.svc, A).await;
+    open(&t.svc, B).await;
+    let mut n = 0;
+    // A topic of the project from a mission with none (an older app's), and a topic of the workspace from the project's mission.
+    for (mission, root) in [("m1", t.a.clone()), (app.as_str(), ws.clone())] {
+        for (how, _) in UNUSABLE {
+            n += 1;
+            let run = format!("r-f-{n}");
+            let id = topic(&root, &format!("Do moorings change tide {n}?"), &run);
+            let found = crate::research_record::find(&ws, &id).unwrap();
+            found.refused(&run, &format!("https://late-{n}.example/one"), "not_fetchable").unwrap();
+            let m = t.svc.mission(Some(mission)).await.unwrap();
+            fr::raise_after_run(&m, &ws, &home, &found, &run, None).await;
+            let cards = t.svc.sources_cards().await.unwrap()["fetch_requests"].as_array().cloned().unwrap();
+            assert_eq!(cards.len(), 1, "{cards:?}");
+            let answer = |decision: &str| {
+                let mut p = json!({"approval_id": cards[0]["id"], "mission_id": mission, "payload_blake3": cards[0]["payload_blake3"], "workspace": "ws", "decision": decision});
+                if decision == "approve" {
+                    p["selected"] = json!([0]);
+                }
+                p
+            };
+            unusable(&t, how);
+            let e = act(&t.svc, "app.approval_resolve", answer("approve")).await.expect_err(how);
+            assert!(e.message.contains("project"), "{mission} {how}: {}", e.message);
+            assert!(t.svc.research.lock().unwrap().is_none(), "{mission} {how}: a run started");
+            assert!(!m.replay().unwrap().iter().any(|e| e.kind == "decision.resolved" && e.payload["choice_id"] == "approve"), "{mission} {how}: the answer was recorded");
+            assert_eq!(t.svc.sources_cards().await.unwrap()["fetch_requests"].as_array().unwrap().len(), 1, "{mission} {how}: the card stays open");
+            if (mission, how) != (app.as_str(), "moved") {
+                act(&t.svc, "app.approval_resolve", answer("decline")).await.unwrap_or_else(|e| panic!("{mission} {how}: {}", e.message));
+                put_right(&t, &marker);
+            } else {
+                put_right(&t, &marker);
+                act(&t.svc, "app.approval_resolve", answer("approve")).await.unwrap_or_else(|e| panic!("{}", e.message));
+                assert_eq!(t.svc.research.lock().unwrap().as_ref().unwrap().mission.as_deref(), Some(mission), "the run is the card's mission's");
+            }
+        }
+    }
+}
+
+/// AC-A10-11, a followed Council: each step is a new task, so each looks at the project before it starts. The chain stops with its reason
+/// in the log. A follow from the console in a mission made outside the app goes on as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_11_a_council_s_next_step_does_not_start_in_a_project_put_on_hold() {
+    for (mission, from_app, steps) in [("app", true, 1), ("outside", true, 1), ("app", false, 1), ("outside", false, 2)] {
+        let t = two(vec![]);
+        let m = if mission == "app" {
+            open(&t.svc, A).await
+        } else {
+            outside_mission(&t, "m-console", Some(A));
+            "m-console".to_string()
+        };
+        let state = t.svc.mission(Some(&m)).await.unwrap();
+        let hash = super::super::tests::write_verdict_in(&state, &[(None, "architect", "write the schema"), (None, "strategist", "check the scope")]).await;
+        // The first step's own model call finds the project whole; it is put on hold before that step ends.
+        let root = t.a.clone();
+        t.f.model.respond_with(move |_| {
+            damage(&root);
+            Step::text("Done.")
+        });
+        if from_app {
+            act(&t.svc, "app.council_follow", json!({"council_id": "t_0001", "verdict_blake3": hash, "mission": m})).await.unwrap_or_else(|e| panic!("{}", e.message));
+        } else {
+            t.svc.council_follow_in(&state, &Value::Null, false, None, "console").await.unwrap_or_else(|e| panic!("{}", e.message));
+        }
+        let until = Instant::now() + LIVENESS;
+        let count = |kind: &str| state.replay().unwrap().iter().filter(|e| e.kind == kind).count();
+        while count("task.failed") == 0 && count("task.output") < 2 {
+            assert!(Instant::now() < until, "{mission} {from_app}: the chain neither stopped nor ended");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(count("task.created"), steps, "{mission}, from the app: {from_app}");
+        if steps == 1 {
+            let e = event(&t.svc, &m, "task.failed").await;
+            assert!(e.payload["error"].as_str().unwrap().contains("on hold"), "{}", e.payload);
+        }
+        idle(&t.svc).await;
+    }
+}
+
+/// AC-A10-11, a turn that waited for its place in the mission's order: the project is looked at again before its task starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_11_a_turn_that_waited_looks_at_the_project_again() {
+    let t = two(texts("Done.", 4));
+    let m = open(&t.svc, A).await;
+    let lock = t.svc.turn_lock(&m);
+    let held = lock.lock().await;
+    let (svc, p) = (t.svc.clone(), turn(&m, "hello", 'a', 0));
+    let waiting = tokio::spawn(async move { act(&svc, "app.task_submit", p).await });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    damage(&t.a);
+    drop(held);
+    let e = waiting.await.unwrap().expect_err("the project is on hold now");
+    assert_eq!(reason(&e), "on_hold", "{}", e.message);
+    assert!(!t.svc.mission(Some(&m)).await.unwrap().replay().unwrap().iter().any(|e| e.kind == "task.created"), "nothing started");
+}
+
+/// AC-A10-1: two projects whose folders have the same name. In the app's mission of one, `@project/<name>/` is that project's folder, for a
+/// build's `AGENTS.md` and for what its agents read, whichever is listed first, and for a build begun before the project was put on hold.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_a10_1_a_project_s_own_name_reads_its_own_folder_when_another_has_the_same_name() {
+    let t = unjoined(vec![]);
+    let root = t.a.parent().unwrap().to_path_buf();
+    for d in ["x", "y"] {
+        std::fs::create_dir_all(root.join(d)).unwrap();
+    }
+    let (a, b) = (project(&root.join("x"), "app", A), project(&root.join("y"), "app", B));
+    std::fs::write(a.join("AGENTS.md"), "Conventions of the first wombat.\n").unwrap();
+    std::fs::write(b.join("AGENTS.md"), "Conventions of the second numbat.\n").unwrap();
+    join(&t.f, &[(A, &a), (B, &b)]);
+    let agent = |m: &str, task: &str, role: &str| {
+        let mut h = crate::handoff::HandoffEnvelope::root(m, task, role, "Read the conventions", vec![]);
+        h.implements_spec = (role == "builder").then(|| "specs/011-retry.md".into());
+        h
+    };
+    let said = |from: usize| t.f.model.requests()[from..].iter().map(|r| r.body["messages"].to_string()).collect::<String>();
+    // One reply that reads, then one that ends, over and over.
+    let turn_no = std::sync::atomic::AtomicUsize::new(0);
+    t.f.model.respond_with(move |_| match turn_no.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 2 {
+        0 => Step::tool("c1", "read_file", json!({"path": "@project/app/AGENTS.md"})),
+        _ => Step::text("Done."),
+    });
+    for (id, own, other) in [(A, "first wombat", "second numbat"), (B, "second numbat", "first wombat")] {
+        let m = t.svc.mission(Some(&open(&t.svc, id).await)).await.unwrap();
+        for (task, role) in [("t_0101", "architect"), ("t_0102", "builder")] {
+            let from = t.f.model.requests().len();
+            t.f.engine.run_span(&m, task, agent(&m.id, task, role), None, 0).await.unwrap();
+            assert!(said(from).contains(own) && !said(from).contains(other), "{id} {role}: {}", said(from));
+        }
+        let from = t.f.model.requests().len();
+        act(&t.svc, "app.task_submit", with(turn(&m.id, "Implement @specs/011-retry.md", 'a', 0), "target", "builder")).await.unwrap();
+        event(&t.svc, &m.id, "worktree.created").await;
+        idle(&t.svc).await;
+        assert!(said(from).contains(own) && !said(from).contains(other), "{id}, the pointer to AGENTS.md: {}", said(from));
+        // A build begun goes on, with its own folder under its own name, also when the daemon has forgotten it, as after a restart.
+        damage(if id == A { &a } else { &b });
+        for restarted in [false, true] {
+            if restarted {
+                t.f.engine.exec.forget(&m.id, "t_0102");
+            }
+            let from = t.f.model.requests().len();
+            t.f.engine.run_span(&m, "t_0102", agent(&m.id, "t_0102", "builder"), None, 0).await.unwrap();
+            assert!(said(from).contains(own) && !said(from).contains(other), "{id}, on hold, restarted: {restarted}: {}", said(from));
+        }
+    }
 }

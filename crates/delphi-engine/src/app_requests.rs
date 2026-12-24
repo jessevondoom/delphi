@@ -782,13 +782,14 @@ impl EngineService {
         if cancel.stopped() {
             return Err(err(code::FORBIDDEN, CANCELLED));
         }
-        // The mission the request was drawn in (§21.2 item 1), checked before anything starts. An app that names none asks as it did.
+        // The mission the request was drawn in (§21.2 item 1), checked before anything starts. A call that names neither a mission nor a
+        // project asks as it did, until A10-S4 refuses it in a workspace that has projects (§22.1 item 3).
         let mission = if p.0["mission"].is_null() {
             None
         } else {
             let at = self.work_place(p.0)?;
-            // Work of one project never goes to another: a question from a project's mission follows no other project's topic.
-            if at.project.is_some() && project.as_ref().is_some_and(|(id, _)| Some(id) != at.project.as_ref()) {
+            // As `app.research_continue` (§22.1 item 5): a topic that has a project is followed only from a mission of that project.
+            if project.as_ref().is_some_and(|(id, _)| Some(id) != at.project.as_ref()) {
                 return Err(err(code::FORBIDDEN, super::app_project::TOPIC_OTHER));
             }
             Some(self.mission(Some(&at.mission)).await?)

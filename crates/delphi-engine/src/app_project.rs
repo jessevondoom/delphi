@@ -4,7 +4,8 @@
 //!   the project's stamp and the app's mark ([`crate::scope::app_marked`]), or a new one. Neither is ever added to a mission that exists.
 //! - **Every act that starts work** goes through [`EngineService::work_place`]: the mission it names must exist and not be held; the
 //!   `project_id` beside it must be that mission's; and the mission's project, named or not, must be admitted now, read from the
-//!   registry on disk. An act that is refused has opened, made and started nothing. An act that stops work never comes here: stopping
+//!   registry on disk. Work that starts later than its act (an approved card, a Council's next step) is admitted again when it starts
+//!   ([`EngineService::may_begin`]). An act that is refused has opened, made and started nothing. An act that stops work never comes here: stopping
 //!   must not get harder.
 //! - **A read** that names a `project_id` is only held to it ([`EngineService::read_project`]): a project on hold or gone can still be read.
 
@@ -22,6 +23,7 @@ pub const PROJECT_ALONE: &str = "a `project_id` goes with the mission it was dra
 pub const PROJECT_OTHER: &str = "that mission is not of the project named, so nothing was started";
 pub const PROJECT_NEEDED: &str = "this workspace has projects: name the one to open";
 pub const TOPIC_OTHER: &str = "that research topic belongs to a project, and the mission named is not of it: open the topic's project first";
+pub const TOPIC_GONE: &str = "that research topic is not in the workspace or in a project's folder: its project may have been moved or taken out of Delphi";
 
 /// The `project_id` a call names, or `None` when it names none.
 pub(super) fn asked_project(p: &Value) -> Result<Option<ProjectId>, RpcError> {
@@ -62,6 +64,33 @@ impl EngineService {
             admit_project(&self.engine.ws.dir, id).map_err(refused)?;
         }
         Ok(WorkPlace { mission, project })
+    }
+
+    /// Whether work that starts later than the act that asked for it (an approved card, the next step of a Council) may start now in the
+    /// mission at `dir`: its project is admitted again, as the act's own check did. For the app's missions whoever asked, and for any
+    /// stamped mission when the app asked (`from_app`). Others keep their order.
+    pub(super) fn may_begin(&self, dir: &Path, from_app: bool) -> Result<(), RpcError> {
+        match stamped_project(dir) {
+            Some(id) if from_app || app_marked(dir) => admit_project(&self.engine.ws.dir, &id).map(|_| ()).map_err(refused),
+            _ => Ok(()),
+        }
+    }
+
+    /// A research topic to go on with after an answer: its question, its project's folder when it has one, and itself. The project is
+    /// admitted now, or the refusal says why. A topic that no registered folder holds any more is refused too.
+    pub(super) async fn topic_to_begin(&self, id: &str) -> Result<(String, Option<PathBuf>, crate::research_record::Topic), RpcError> {
+        let (ws, id) = (self.engine.ws.dir.clone(), id.to_string());
+        tokio::task::spawn_blocking(move || {
+            let found = crate::research_record::find(&ws, &id).and_then(|topic| Some((topic.read().ok()?["question"].as_str()?.to_string(), topic)));
+            let Some((question, topic)) = found else { return Err(err(code::NOT_FOUND, TOPIC_GONE)) };
+            let root = match topic_project(&ws, &topic) {
+                Some((project, _)) => Some(admit_project(&ws, &project).map_err(refused)?),
+                None => None,
+            };
+            Ok((question, root, topic))
+        })
+        .await
+        .map_err(|e| err(code::INTERNAL, e.to_string()))?
     }
 
     /// The mission of [`Self::work_place`], opened.

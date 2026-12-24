@@ -818,7 +818,9 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn span_ctx(&self, m: &Arc<MissionState>, task_id: &str, span_id: &str, depth: u32, span: Span, handoff: &HandoffEnvelope, manifest: AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, history: &[Turn], tier: String, family: String, thinking: u32) -> SpanCtx {
         let seat_readonly = self.readonly_handoffs.lock().unwrap().contains(&readonly_key(&m.id, &handoff.handoff_id));
-        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), objective: handoff.objective.clone(), launch_display: self.launch_displays.lock().unwrap().get(&readonly_key(&m.id, &handoff.handoff_id)).cloned(), read_noted: false, ceiling_unverified: false, investigate_in: None, investigation: None, plan: None }
+        let mut guard = self.guard_for(&manifest);
+        guard.zones.projects = self.readable_projects(m, task_id);
+        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard, manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), objective: handoff.objective.clone(), launch_display: self.launch_displays.lock().unwrap().get(&readonly_key(&m.id, &handoff.handoff_id)).cloned(), read_noted: false, ceiling_unverified: false, investigate_in: None, investigation: None, plan: None }
     }
 
     /// The CLI's own tools a carrier could give this span: the ceiling of what a launch may hold natively. A Builder's is the standard set of
@@ -3663,10 +3665,33 @@ impl Engine {
             return None;
         }
         let Some(id) = crate::scope::stamped_project(&m.dir) else { return Some(Err(crate::scope::ProjectRefusal::Unregistered.line().into())) };
-        Some(crate::scope::admit_project(&self.ws.dir, &id).map_err(|r| r.line().to_string()).map(|root| {
-            let listed = self.projects.get().iter().find(|(_, p)| *p == root).map(|(n, _)| n.clone());
-            (listed.unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()), root)
-        }))
+        Some(crate::scope::admit_project(&self.ws.dir, &id).map_err(|r| r.line().to_string()).map(|root| self.project_named(root)))
+    }
+
+    /// What `@project/<name>/` reads in task `task_id` of `m`. Two projects' folders can have one name, and the first in the list has it. In a
+    /// mission the app made, the mission's own project has its name, whatever the order (`specs/138b` §21.2 item 4): the folder its build
+    /// began in, else the registry's. When neither is known (on hold, gone), a name that two folders have reads neither.
+    fn readable_projects(&self, m: &MissionState, task_id: &str) -> Vec<(String, PathBuf)> {
+        let mut all = self.projects.get().to_vec();
+        let Some(own) = self.app_project(m) else { return all };
+        let begun = self.exec.known_worktree(&m.id, task_id).map(|w| self.project_named(w.project));
+        match begun.or(own.ok()) {
+            Some(own) => {
+                all.retain(|(n, p)| n.to_lowercase() != own.0.to_lowercase() && *p != own.1);
+                all.insert(0, own);
+            }
+            None => {
+                let names: Vec<String> = all.iter().map(|(n, _)| n.to_lowercase()).collect();
+                all.retain(|(n, _)| names.iter().filter(|m| **m == n.to_lowercase()).count() == 1);
+            }
+        }
+        all
+    }
+
+    /// A project's folder under the name the list has for it, else its own.
+    fn project_named(&self, root: PathBuf) -> (String, PathBuf) {
+        let listed = self.projects.get().iter().find(|(_, p)| *p == root).map(|(n, _)| n.clone());
+        (listed.unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()), root)
     }
 
     /// The projects whose `AGENTS.md` a build in `m` is pointed at: the mission's own alone when the app made it for one, else all.
@@ -3731,6 +3756,10 @@ impl Engine {
         let exec = self.exec.clone();
         let (wt, created) = tokio::task::spawn_blocking(move || exec.ensure_or_legacy(&key, legacy.as_deref(), &path)).await.map_err(|e| e.to_string())?.map_err(|e| format!("could not set up the worktree: {}", e))?;
         sc.guard.zones.worktree = Some(wt.path.clone());
+        // A build taken up again after a restart knows its folder only now.
+        if crate::scope::app_marked(&sc.m.dir) {
+            sc.guard.zones.projects = self.readable_projects(&sc.m, &sc.task_id);
+        }
         if created {
             let ev = sc.ev("worktree.created", json!({"project": name, "branch": wt.branch, "base_sha": wt.base_sha, "project_was_dirty": wt.project_was_dirty, "implements_spec": handoff.implements_spec}));
             sc.m.append(ev).await.map_err(|e| e.to_string())?;
