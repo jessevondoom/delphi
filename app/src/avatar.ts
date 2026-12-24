@@ -8,6 +8,20 @@ export const BUILT_IN = builtIn as unknown as AvatarSpec;
 export const MARK_ROLES = ['orchestrator', 'strategist', 'architect', 'scout', 'red-team', 'builder'];
 const FALLBACK = { dark: '#94a3b8', light: '#475569' };
 
+/**
+ * Five roles' colours read under 4.5:1 as a name on the dark theme's grounds. The operator, 2026-12-24: "change the five colors to the
+ * closest perceived match that meets needed contrast specs". Each is the nearest shade in OKLab with 4.5:1 on `--bg`, `--panel` and
+ * `--hover`. Keyed by the shade that was too faint, so a better one from the daemon is drawn as sent. Here alone: the table is shared
+ * with the terminal, which keeps its own.
+ */
+const READS_ON_DARK: Record<string, string> = {
+  '#a855f7': '#b268ff', // orchestrator
+  '#ef4444': '#f9514e', // red-team
+  '#68798f': '#7890a3', // administrator
+  '#3b82f6': '#3e8bfd', // assistant
+  '#f43f5e': '#fc4a67', // advocate
+};
+
 export const spec = (info: Info | null): AvatarSpec => info?.avatar ?? BUILT_IN;
 
 /**
@@ -25,7 +39,8 @@ function lightPair(info: Info | null, role: string): { text: string; fill: strin
 /** The colour a role's name is written in. A role the library does not know (a bundle's own) gets the neutral pair. */
 export function colorOf(info: Info | null, role: string, light: boolean): string {
   if (light) return lightPair(info, role)?.text ?? FALLBACK.light;
-  return spec(info).roles[role]?.chassis ?? info?.roles[role]?.chassis ?? FALLBACK.dark;
+  const sent = spec(info).roles[role]?.chassis ?? info?.roles[role]?.chassis ?? FALLBACK.dark;
+  return READS_ON_DARK[sent.toLowerCase()] ?? sent;
 }
 
 /** The colour of a role's chip, bar or tint: its colour on dark, its brighter fill on light. */

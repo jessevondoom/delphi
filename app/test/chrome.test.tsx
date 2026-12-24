@@ -198,11 +198,8 @@ test('specs/151 AC-2: theme.css defines recessed input tokens for dark and light
   assert.ok(css.includes('.search-input'), 'missing .search-input rule');
 });
 
-test('specs/151 AC-2: the prototype tokens, outlined pills and buttons, tinted tags', () => {
-  for (const [dark, light] of [['--hover: #1f1c19', '--hover: #e7e3dc'], ['--dim: #7a736b', '--dim: #787169'], ['--badge-bg: #2a2622', '--badge-bg: #e4dfd7'], ['--red: #ef4444', '--red: #dc2626'], ['--amber: #f59e0b', '--amber: #b45309'], ['--blue: #38bdf8', '--blue: #0369a1']]) {
-    assert.ok(css.includes(dark), dark);
-    assert.equal(css.split(light).length - 1, 2, `${light} in both light blocks`);
-  }
+test('specs/151 AC-2: outlined pills and buttons, tinted tags', () => {
+  // The shades themselves are `colours.test.ts`'s, which reads them from the prototype and the spec.
   assert.match(css, /--sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter/);
   assert.match(rule('.pill'), /border-radius: 7px; border: 1px solid var\(--line\); background: transparent/);
   assert.match(rule(".pill[aria-pressed='true'], .pill[aria-selected='true']"), /background: var\(--panel\).*border-color: var\(--muted\)/);
@@ -210,9 +207,6 @@ test('specs/151 AC-2: the prototype tokens, outlined pills and buttons, tinted t
   assert.match(rule('.btn::before, .pill::before'), /inset: -8px -2px/, 'the hit area stays at least 44px tall');
   for (const v of ['.btn.primary', '.btn.danger', '.btn.good', '.tag.amber', '.tag.blue']) rule(v);
   assert.match(rule('.tag.red, .chip.warn'), /color: var\(--red-ink\)/);
-  // Light tag text is darkened to clear AA at 11px on its tint (advocate A6); dark keeps the tag colour itself.
-  assert.match(css, /--red-ink: var\(--red\); --amber-ink: var\(--amber\); --live-ink: var\(--live\);/);
-  assert.equal((css.match(/--red-ink: #b91c1c; --amber-ink: #92400e; --live-ink: #166534;/g) ?? []).length, 2, 'both light blocks');
   assert.match(rule('.sub'), /var\(--sans\)/);
   assert.match(rule('.time'), /var\(--sans\)/);
 });

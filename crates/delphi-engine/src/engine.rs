@@ -6692,6 +6692,99 @@ mod tests {
         assert_eq!(events_of(&f, "dag.node.added").len(), 1, "the architect never started");
     }
 
+    /// The operator's tier override for one role (`delphi settings`, `[roles.<id>] default_tier`).
+    fn override_tier(f: &Fx, role: &str, tier: &str) {
+        let mut o = crate::settings_store::load(&f.engine.ws.dir);
+        o.role_tier.insert(role.into(), tier.into());
+        crate::settings_store::save(&f.engine.ws.dir, &o).unwrap();
+    }
+
+    // `specs/158` §10 item 5 (erratum E3): a messenger span whose handoff names no tier requests the workhorse model (one fake model per
+    // tier: haiku-x fast, sonnet-x workhorse, opus-x frontier) with no thinking budget; under the operator's `fast` override, the fast one.
+    #[tokio::test]
+    async fn spec_158_e3_a_messenger_span_requests_the_workhorse_model_and_the_fast_one_under_the_operators_override() {
+        let f = setup(vec![Step::text("Drafted, not sent.")], 5.0, |_| {});
+        assert_eq!(f.engine.role_default_tier("messenger"), "workhorse");
+        f.engine.run_task(&f.m, "messenger", "Draft a note to the team").await.unwrap();
+        let req = &f.model.requests()[0];
+        assert_eq!(req.model_id.as_str(), "sonnet-x", "the workhorse model is what the request names");
+        assert!(req.body["thinking"].is_null(), "fast-triage keeps the thinking budget at 0: {}", req.body["thinking"]);
+        let node = events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "messenger").unwrap();
+        assert_eq!((node.payload["tier"].as_str(), node.payload["default_tier"].as_str()), (Some("workhorse"), Some("workhorse")));
+
+        let f = setup(vec![Step::text("Drafted, not sent.")], 5.0, |_| {});
+        override_tier(&f, "messenger", "fast");
+        f.engine.run_task(&f.m, "messenger", "Draft a note to the team").await.unwrap();
+        let req = &f.model.requests()[0];
+        assert_eq!(req.model_id.as_str(), "haiku-x", "the operator's override still wins");
+        assert!(req.body["thinking"].is_null());
+    }
+
+    // `specs/158` §10 items 3 and 5: both sides of `dispatch_agent`'s tier check for the messenger. Under the shipped default an explicit
+    // `fast` is a lowering and is refused; under the operator's `fast` override it is the default, accepted, and the child requests the
+    // fast model.
+    #[tokio::test]
+    async fn spec_158_e3_dispatch_refuses_a_fast_messenger_under_the_shipped_default_and_accepts_it_under_the_override() {
+        let ask = || Step::tool("d1", "dispatch_agent", json!({"role": "messenger", "objective": "Draft a note to the team", "tier": "fast"}));
+        let f = setup(vec![ask(), Step::text("Understood."), Step::text("Done.")], 5.0, |s| s.approval_timeout = Duration::from_millis(300));
+        f.engine.run_task(&f.m, "orchestrator", "Tell the team").await.unwrap();
+        let bodies: Vec<String> = f.model.requests().iter().map(|r| r.body.to_string()).collect();
+        assert!(bodies[1].contains("`messenger` starts on workhorse; it is not lowered to fast"), "{}", bodies[1]);
+        assert!(events_of(&f, "dag.node.added").iter().all(|e| e.payload["role"] != "messenger"), "the messenger never started");
+        assert!(f.model.requests().iter().all(|r| r.model_id != "haiku-x"), "no request named the fast model");
+
+        let f = setup(vec![ask(), Step::text("Drafted, not sent."), Step::text("Done.")], 5.0, |s| s.approval_timeout = Duration::from_millis(300));
+        override_tier(&f, "messenger", "fast");
+        f.engine.run_task(&f.m, "orchestrator", "Tell the team").await.unwrap();
+        let node = events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "messenger").expect("the messenger started");
+        assert_eq!((node.payload["tier"].as_str(), node.payload["default_tier"].as_str()), (Some("fast"), Some("fast")));
+        let models: Vec<String> = f.model.requests().iter().map(|r| r.model_id.clone()).collect();
+        assert_eq!(models.iter().filter(|m| *m == "haiku-x").count(), 1, "the messenger's one request named the fast model: {models:?}");
+    }
+
+    // `specs/158` §3.1 item 3 (precedence 2) and §6 (S1): a workspace `model-classes.toml` replaces the shipped rules as a whole on the
+    // dispatch path itself (`Engine::assign_for`, which loads `<workspace>/model-classes.toml` through `ClassRules::load`). The file's
+    // `[roles.default]` sets a deep floor where the shipped one is steady. One fake model per class: haiku-x quick, sonnet-x steady,
+    // opus-x deep.
+    #[tokio::test]
+    async fn model_classes_dispatch_reads_the_workspace_file_its_default_and_its_floor() {
+        let rules = crate::models::SHIPPED_RULES.split("\n[roles.default]").next().unwrap().to_string();
+        assert!(rules.contains("[[rule]]"), "the file keeps the shipped class rules");
+        let file = format!("{rules}[roles.default]\nfloor = \"deep\"\npreferred = \"deep\"\n\n[roles.messenger]\nfloor = \"quick\"\npreferred = \"quick\"\nplan_following = true\n");
+        let shipped = crate::models::ClassRules::shipped();
+        assert!(shipped.roles.contains_key("scout") && shipped.roles["default"].floor == "steady", "the shipped file has a scout row and a steady default");
+        let discovered = |pool: Option<&[&str]>| {
+            let mut c = delphi_adapter::config::Config::parse(&crate::testkit::CONFIG.replace("[access]", "[routing]\nassignment = \"discovered\"\n[access]")).unwrap();
+            c.routing.pool = pool.map(|p| p.iter().map(|m| m.to_string()).collect());
+            c
+        };
+        let run = |role: &'static str, pool: Option<&'static [&'static str]>| {
+            let file = file.clone();
+            async move {
+                let f = setup(vec![Step::text("Done.")], 5.0, |_| {});
+                f.engine.cfg.set(discovered(pool));
+                fs::write(f.engine.ws.dir.join(crate::models::RULES_OVERRIDE), &file).unwrap();
+                let out = f.engine.run_task(&f.m, role, "Do the task").await.unwrap();
+                let assigned = events_of(&f, "model.assigned");
+                assert!(assigned.iter().all(|e| e.payload["class"] != "unclassified"), "every candidate is classified by the file's rules: {:?}", assigned.iter().map(|e| e.payload.to_string()).collect::<Vec<_>>());
+                (out.status, f.model.requests().iter().map(|r| r.model_id.clone()).collect::<Vec<_>>())
+            }
+        };
+        // The workspace's own row decides: the messenger at quick, where the shipped row prefers steady.
+        let (status, models) = run("messenger", None).await;
+        assert_eq!((status, models), (Status::Done, vec!["haiku-x".to_string()]));
+        // A role the file does not list falls back to the file's `[roles.default]` (deep), not to the shipped scout row (quick).
+        let (status, models) = run("scout", None).await;
+        assert_eq!((status, models), (Status::Done, vec!["opus-x".to_string()]));
+        // With no deep model in the pool, selection never goes below the workspace's deep floor: nothing is asked, the task escalates.
+        let (status, models) = run("scout", Some(&["haiku-x", "sonnet-x"])).await;
+        assert!(matches!(status, Status::Escalated(_)), "{status:?}");
+        assert!(models.is_empty(), "no model below the floor was asked: {models:?}");
+        // The same pool serves the messenger, whose workspace floor is quick.
+        let (status, models) = run("messenger", Some(&["haiku-x", "sonnet-x"])).await;
+        assert_eq!((status, models), (Status::Done, vec!["haiku-x".to_string()]));
+    }
+
     /// E3-1 (review): the card and the launch are one plan. `settle_plan` is the start's check: an equal hash passes and the plan is kept
     /// for the launcher; a changed manifest, a different tier or a hash for another plan is refused with the changed-plan error.
     #[tokio::test]

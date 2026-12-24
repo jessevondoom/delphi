@@ -1,43 +1,42 @@
-/* Delphi desktop: the look (spec 111 §4). Warm greys, so a role's colour is the only saturated colour on screen.
-   Dark is the default; light follows the system, and `data-theme` on <html> pins either. */
+/* Delphi desktop: the look. The colours are the prototype's (specs/151 §15.2 item 1), light and dark: cool greys, so a role's or a
+   state's colour stands out. Dark is the default; light follows the system, and `data-theme` on <html> pins either.
+   Four kinds, and `test/colours.test.ts` holds each: a token the prototype names has its value; a shade §15.2's table gives, where
+   the prototype's is too faint for small text (`--dim` and the `-ink` tokens); a token only the app has, which takes one of the
+   prototype's; and the few that keep the app's own value (`--eye`, `--ink`, `--gold`, `--ok-*`, `--warn-*`).
+   A coloured word takes the `-ink` token; a dot, a border or a tint takes the plain one. */
 :root {
   color-scheme: dark;
-  --bg: #1a1816; --side: #141210; --panel: #24211e; --inset: #121010;
-  --field-bg: #100f0d; --field-border: #453f39; --field-shadow: inset 0 1px 3px rgba(0, 0, 0, .45); --focus-ring: rgba(56, 189, 248, .18);
-  --line: #38332e; --line2: #4f4841;
-  --text: #ece8e3; --text2: #cfc9c1; --muted: #a39c93;
-  --eye: #ffffff; --ink: #141210; --sel: #2f2b27;
-  --ok-bg: #14532d; --ok-fg: #dcfce7; --warn-bg: #7c2d12; --warn-fg: #ffedd5; --note-bg: #3a352f; --note-fg: #ece8e3;
-  --gold: #facc15; --live: #22c55e; --primary-bg: #ece8e3; --primary-fg: #141210;
-  --hover: #1f1c19; --dim: #7a736b; --badge-bg: #2a2622; --red: #ef4444; --amber: #f59e0b; --blue: #38bdf8;
-  /* Tag text: the tag colour itself in dark; in light, darker so 11px tag text clears WCAG AA on its tint (spec 151 A6). */
-  --red-ink: var(--red); --amber-ink: var(--amber); --live-ink: var(--live);
+  --bg: #111315; --side: #1A1D22; --panel: #1A1D22; --inset: #0C0E10; --hover: #23272F; --badge-bg: #23272F;
+  --field-bg: #0C0E10; --field-border: #2D323B; --field-shadow: inset 0 1px 3px rgba(0, 0, 0, .5); --focus-ring: rgba(0, 153, 255, .18);
+  --line: #282D36; --text: #F3F4F6; --muted: #9AA1AC; --dim: #868E9C;
+  --live: #22c55e; --red: #ef4444; --amber: #f59e0b; --blue: #0099FF;
+  --red-ink: #F25C5C; --amber-ink: var(--amber); --live-ink: var(--live); --blue-ink: var(--blue);
+  --eye: #ffffff; --ink: #141210; --gold: #facc15; --ok-bg: #14532d; --ok-fg: #dcfce7; --warn-bg: #7c2d12; --warn-fg: #ffedd5;
+  /* Only the app has these. Each follows its token in light too. */
+  --text2: var(--text); --note-fg: var(--text); --line2: var(--field-border); --sel: var(--hover); --note-bg: var(--badge-bg);
+  --primary-bg: var(--text); --primary-fg: var(--bg);
   --mono: ui-monospace, 'SF Mono', Menlo, Monaco, monospace;
   --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', system-ui, sans-serif;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme='dark']) {
     color-scheme: light;
-    --bg: #f7f5f2; --side: #efece7; --panel: #ffffff; --inset: #f0ede8;
-    --field-bg: #ebe7e0; --field-border: #cbc4b9; --field-shadow: inset 0 1px 2px rgba(28, 25, 23, .08); --focus-ring: rgba(3, 105, 161, .16);
-    --line: #ded9d1; --line2: #c9c1b6;
-    --text: #1c1917; --text2: #44403c; --muted: #5c564f;
-    --eye: #0f172a; --ink: #1c1917; --sel: #ebe7e1;
-    --ok-bg: #dcfce7; --ok-fg: #14532d; --warn-bg: #ffedd5; --warn-fg: #7c2d12; --note-bg: #e7e3dc; --note-fg: #292524;
-    --gold: #a16207; --live: #15803d; --primary-bg: #1c1917; --primary-fg: #ffffff;
-    --hover: #e7e3dc; --dim: #787169; --badge-bg: #e4dfd7; --red: #dc2626; --amber: #b45309; --blue: #0369a1; --red-ink: #b91c1c; --amber-ink: #92400e; --live-ink: #166534;
+    --bg: #FFFFFF; --side: #F4F5F7; --panel: #F4F5F7; --inset: #ECEEF2; --hover: #EAECEF; --badge-bg: #E6E8ED;
+    --field-bg: #F4F5F7; --field-border: #D1D5DB; --field-shadow: inset 0 1px 2px rgba(17, 19, 21, .06); --focus-ring: rgba(0, 143, 213, .16);
+    --line: #E2E5EA; --text: #111315; --muted: #5C6370; --dim: #616876;
+    --live: #15803d; --red: #dc2626; --amber: #b45309; --blue: #008FD5;
+    --red-ink: #B91C1C; --amber-ink: #92400E; --live-ink: #166534; --blue-ink: #006FAA;
+    --eye: #0f172a; --ink: #1c1917; --gold: #a16207; --ok-bg: #dcfce7; --ok-fg: #14532d; --warn-bg: #ffedd5; --warn-fg: #7c2d12;
   }
 }
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg: #f7f5f2; --side: #efece7; --panel: #ffffff; --inset: #f0ede8;
-  --field-bg: #ebe7e0; --field-border: #cbc4b9; --field-shadow: inset 0 1px 2px rgba(28, 25, 23, .08); --focus-ring: rgba(3, 105, 161, .16);
-  --line: #ded9d1; --line2: #c9c1b6;
-  --text: #1c1917; --text2: #44403c; --muted: #5c564f;
-  --eye: #0f172a; --ink: #1c1917; --sel: #ebe7e1;
-  --ok-bg: #dcfce7; --ok-fg: #14532d; --warn-bg: #ffedd5; --warn-fg: #7c2d12; --note-bg: #e7e3dc; --note-fg: #292524;
-  --gold: #a16207; --live: #15803d; --primary-bg: #1c1917; --primary-fg: #ffffff;
-  --hover: #e7e3dc; --dim: #787169; --badge-bg: #e4dfd7; --red: #dc2626; --amber: #b45309; --blue: #0369a1; --red-ink: #b91c1c; --amber-ink: #92400e; --live-ink: #166534;
+  --bg: #FFFFFF; --side: #F4F5F7; --panel: #F4F5F7; --inset: #ECEEF2; --hover: #EAECEF; --badge-bg: #E6E8ED;
+  --field-bg: #F4F5F7; --field-border: #D1D5DB; --field-shadow: inset 0 1px 2px rgba(17, 19, 21, .06); --focus-ring: rgba(0, 143, 213, .16);
+  --line: #E2E5EA; --text: #111315; --muted: #5C6370; --dim: #616876;
+  --live: #15803d; --red: #dc2626; --amber: #b45309; --blue: #008FD5;
+  --red-ink: #B91C1C; --amber-ink: #92400E; --live-ink: #166534; --blue-ink: #006FAA;
+  --eye: #0f172a; --ink: #1c1917; --gold: #a16207; --ok-bg: #dcfce7; --ok-fg: #14532d; --warn-bg: #ffedd5; --warn-fg: #7c2d12;
 }
 
 * { box-sizing: border-box; }
@@ -45,6 +44,8 @@ html, body, #root { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
 a { color: inherit; }
 button { font: inherit; color: inherit; }
+/* A field's hint: a browser's own grey is too faint on a field in either mode. */
+::placeholder { color: var(--dim); opacity: 1; }
 h1, h2, h3, p, dl, dd, ol, ul { margin: 0; padding: 0; }
 :focus-visible { outline: 2px solid var(--text2); outline-offset: 2px; }
 .mono { font-family: var(--mono); }
@@ -81,9 +82,9 @@ span.skill-pill { cursor: default; }
 .cap-table tr:last-child td { border-bottom: none; }
 .cap-table .c { text-align: center; }
 .cap-check { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; font-size: 11px; font-weight: 700; }
-.cap-check.yes { background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--live); border: 1px solid color-mix(in srgb, var(--live) 40%, transparent); }
-.cap-check.part { background: color-mix(in srgb, var(--amber) 12%, transparent); color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 38%, transparent); }
-.cap-check.no { color: var(--dim); border: 1px solid var(--line); opacity: .55; }
+.cap-check.yes { background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--live-ink); border: 1px solid color-mix(in srgb, var(--live) 40%, transparent); }
+.cap-check.part { background: color-mix(in srgb, var(--amber) 12%, transparent); color: var(--amber-ink); border: 1px solid color-mix(in srgb, var(--amber) 38%, transparent); }
+.cap-check.no { color: var(--dim); border: 1px solid var(--line); }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line); }
 .setting-row:first-child { border-top: none; }
 /* Spec 138b P8 (AC-18, red-team t_0016 (b)): Settings' role tiers move no row between `…`, `—`, values and the notice. The status
@@ -93,10 +94,10 @@ span.skill-pill { cursor: default; }
 .settings-tiers th, .settings-tiers td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .settings-values .setting-row { flex-wrap: nowrap; }
 /* Spec 138b R2: ratification in Settings. Still by design: nothing here animates or transitions. */
-.red-banner { background: color-mix(in srgb, var(--red) 12%, transparent); border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); color: var(--red); border-radius: 8px; padding: 9px 12px; font-size: 12.5px; font-weight: 600; }
+.red-banner { background: color-mix(in srgb, var(--red) 12%, transparent); border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); color: var(--red-ink); border-radius: 8px; padding: 9px 12px; font-size: 12.5px; font-weight: 600; }
 .diff-box { font-family: var(--mono); font-size: 12px; line-height: 1.6; background: var(--inset); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.diff-del { color: var(--red); }
-.diff-add { color: var(--live); }
+.diff-del { color: var(--red-ink); }
+.diff-add { color: var(--live-ink); }
 .ratify-lines { margin: 0; padding-left: 18px; font-size: 13px; }
 .copy-line { display: block; user-select: all; overflow-wrap: anywhere; }
 .settings-values .setting-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -174,7 +175,7 @@ span.skill-pill { cursor: default; }
 .nav-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .nav-icon { width: 15px; height: 15px; flex: 0 0 15px; opacity: .85; }
 .menu-badge, .badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--badge-bg); color: var(--muted); white-space: nowrap; }
-.badge.warn { color: var(--amber); }
+.badge.warn { color: var(--amber-ink); }
 .menu-footer { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .swatch { flex: none; width: 10px; height: 10px; margin-top: 3px; border-radius: 2px; }
 
@@ -236,20 +237,24 @@ span.skill-pill { cursor: default; }
 .btn::before, .pill::before { content: ''; position: absolute; inset: -8px -2px; }
 .btn:hover { border-color: var(--muted); }
 .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
-.btn.danger { border-color: color-mix(in srgb, var(--red) 45%, transparent); color: var(--red); }
-.btn.good { border-color: color-mix(in srgb, var(--live) 45%, transparent); color: var(--live); }
+.btn.danger { border-color: color-mix(in srgb, var(--red) 45%, transparent); color: var(--red-ink); }
+.btn.good { border-color: color-mix(in srgb, var(--live) 45%, transparent); color: var(--live-ink); }
 .btn.small { align-self: flex-start; padding: 4px 10px; font-size: 12px; color: var(--text2); }
 /* Status tags: outlined and tinted (prototype `.tag`). */
 .tag { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font: 600 11px/1.4 var(--sans); white-space: nowrap; }
-.tag.red, .chip.warn { color: var(--red-ink); border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); background: color-mix(in srgb, var(--red) 8%, transparent); }
-.tag.amber { color: var(--amber-ink); border-color: color-mix(in srgb, var(--amber) 40%, transparent); background: color-mix(in srgb, var(--amber) 8%, transparent); }
-.tag.green, .chip.ok { color: var(--live-ink); border: 1px solid color-mix(in srgb, var(--live) 40%, transparent); background: color-mix(in srgb, var(--live) 8%, transparent); }
-.tag.blue { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 40%, transparent); background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.tag.red, .chip.warn { color: var(--red-ink); border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); background: color-mix(in srgb, var(--red) 8%, var(--tag-ground, transparent)); }
+.tag.amber { color: var(--amber-ink); border-color: color-mix(in srgb, var(--amber) 40%, transparent); background: color-mix(in srgb, var(--amber) 8%, var(--tag-ground, transparent)); }
+.tag.green, .chip.ok { color: var(--live-ink); border: 1px solid color-mix(in srgb, var(--live) 40%, transparent); background: color-mix(in srgb, var(--live) 8%, var(--tag-ground, transparent)); }
+.tag.blue { color: var(--blue-ink); border-color: color-mix(in srgb, var(--blue) 40%, transparent); background: color-mix(in srgb, var(--blue) 8%, var(--tag-ground, transparent)); }
+/* On a row under the pointer, or the picked one, the tag keeps the ground it has at rest: on the raised one its words fall under 4.5:1. */
+:is(.card.link, .related-card, .split-row, .skill-card):is(:hover, .on), .table tr.on { --tag-ground: var(--panel); }
 .rel-time { font-size: 11.5px; color: var(--dim); }
 
 /* A role-tinted card: `--c` is the role's colour. */
 .card { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
 .card.tint { background: color-mix(in srgb, var(--c) 8%, var(--panel)); border-color: color-mix(in srgb, var(--c) 30%, var(--panel)); }
+/* `--dim` falls under 4.5:1 on a role's tint. */
+.card.tint .time { color: var(--muted); }
 /* Chat (specs/151 §2.2 item 1, the prototype's group text): the stream scrolls, the strip and composer stay under it. */
 .main.chat { overflow: hidden; padding-bottom: 0; gap: 0; }
 .chat-stream { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 20px 2px; }
@@ -267,10 +272,10 @@ span.skill-pill { cursor: default; }
 /* A reply drawn once, clamped with Show more, and its ⋯ menu beside it (§19.4 item 1, prototype v2 `.msg-bubble-row`, `.msg-menu`). */
 .msg-bubble-row { display: flex; align-items: flex-start; gap: 6px; }
 .msg-bubble-row > .msg-bubble { min-width: 0; }
-.show-more-btn { display: block; margin-top: 6px; padding: 0; border: none; background: transparent; color: var(--blue); font: 500 12px/1.3 var(--sans); cursor: pointer; }
+.show-more-btn { display: block; margin-top: 6px; padding: 0; border: none; background: transparent; color: var(--blue-ink); font: 500 12px/1.3 var(--sans); cursor: pointer; }
 .show-more-btn:hover { color: var(--text); }
 .reply-more { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.msg-more-btn { width: 26px; height: 26px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--muted); font: 600 14px/1 var(--sans); cursor: pointer; }
+.msg-more-btn { width: 26px; height: 26px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--dim); font: 600 14px/1 var(--sans); cursor: pointer; }
 .msg-more-btn:hover, .msg-more-btn[aria-expanded='true'] { background: var(--hover); border-color: var(--line); color: var(--text); }
 .msg-menu { position: absolute; top: 30px; left: 0; z-index: 20; min-width: 190px; max-width: 320px; display: flex; flex-direction: column; gap: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 26px rgba(0, 0, 0, .3); }
 .msg-menu > button { text-align: left; padding: 6px 10px; border: none; border-radius: 6px; background: transparent; color: var(--text); font: 500 12.5px/1.3 var(--sans); cursor: pointer; }
@@ -316,7 +321,7 @@ span.skill-pill { cursor: default; }
 .related-card { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; text-align: left; cursor: pointer; color: var(--text); width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; font: inherit; }
 .related-card:hover { border-color: var(--muted); background: var(--hover); }
 .section-label { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; color: var(--dim); }
-.section-label.amber { color: var(--amber); }
+.section-label.amber { color: var(--amber-ink); }
 .mission-row { flex-direction: row; justify-content: space-between; align-items: center; }
 .notebook-title { font-size: 21px; font-weight: 600; overflow-wrap: anywhere; }
 .notebook-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -379,10 +384,10 @@ button.tag { cursor: pointer; background: transparent; }
 .btn.back { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; background: var(--panel); color: var(--text); }
 .btn.back:hover { background: var(--sel); }
 .field { height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--field-border); background: var(--field-bg); box-shadow: var(--field-shadow); color: var(--text); font: 400 14px var(--sans); width: 100%; }
-.field:focus, .note-field:focus, .search-input:focus { border-color: #38bdf8; box-shadow: var(--field-shadow), 0 0 0 3px var(--focus-ring); outline: none; }
+.field:focus, .note-field:focus, .search-input:focus { border-color: var(--blue-ink); box-shadow: var(--field-shadow), 0 0 0 3px var(--focus-ring); outline: none; }
 .field.large { height: 48px; padding: 0 16px; border-radius: 10px; font-size: 15px; }
 .search-wrap { position: relative; display: flex; align-items: center; }
-.search-wrap svg { position: absolute; left: 11px; width: 14px; height: 14px; color: var(--muted); pointer-events: none; }
+.search-wrap svg { position: absolute; left: 11px; width: 14px; height: 14px; color: var(--dim); pointer-events: none; }
 .search-input { background: var(--field-bg); border: 1px solid var(--field-border); box-shadow: var(--field-shadow); border-radius: 9px; color: var(--text); font: 400 13.5px var(--sans); width: 100%; padding: 9px 12px 9px 32px; }
 .card.link { width: 100%; text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .card.link:hover, .card.link.on { background: var(--sel); border-color: var(--line2); }
@@ -490,7 +495,7 @@ button.tag { cursor: pointer; background: transparent; }
 .out-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .card.out-tile { gap: 8px; }
 .card.out-tile.compact { gap: 6px; padding: 12px 14px; }
-.cite.num { padding: 0 3px; border: none; background: none; color: var(--blue); font: 600 11px/1 var(--sans); vertical-align: super; }
+.cite.num { padding: 0 3px; border: none; background: none; color: var(--blue-ink); font: 600 11px/1 var(--sans); vertical-align: super; }
 .cite.num:hover { background: var(--hover); }
 .out-tile .out-thumb { width: 100%; height: 150px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
 .tag.kind { text-transform: uppercase; letter-spacing: .04em; }
@@ -561,7 +566,7 @@ details.card > summary { cursor: pointer; }
 /* Spec 151-A3 S8: the @ list under the composer's text box. It appears and goes at once: no animation, no transition. */
 .at-list { list-style: none; margin: 0; padding: 4px; max-height: 220px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .at-option { display: flex; gap: 8px; align-items: baseline; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
-.at-option.active { background: var(--badge-bg); box-shadow: inset 2px 0 0 var(--blue); }
+.at-option.active { background: var(--badge-bg); box-shadow: inset 2px 0 0 var(--blue-ink); }
 @media (prefers-reduced-motion: reduce) { .composer, .composer * { animation: none !important; transition: none !important; } }
 
 /* The card view (spec 138a §2.2). Nothing here moves, so there is nothing for reduce motion to still;
@@ -570,7 +575,7 @@ details.card > summary { cursor: pointer; }
    and the action's text is laid out in the order it is held, whatever its direction (`bidi-override`), so `/etc/א 1 ב/x` cannot
    read as another path. */
 .answer-card { max-width: 880px; }
-.answer-card.tier-red { border-color: color-mix(in srgb, var(--warn-fg) 45%, var(--panel)); }
+.answer-card.tier-red { border-color: color-mix(in srgb, var(--red) 40%, transparent); }
 .answer-card .card-why { font-size: 13px; }
 .answer-card .card-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
 .answer-card .card-facts dt { color: var(--muted); }
