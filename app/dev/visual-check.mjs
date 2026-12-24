@@ -186,15 +186,72 @@ const PROBE = `(() => {
   };
 })()`;
 
+// The title bar's lockup (spec 151 §14.5, AC-A6-2 and AC-A6-3), read the same way from the prototype and the app: the one image the
+// page shows, its size, and each shape as the browser draws it (place inside the image, colour, blend, type), never as the source says.
+const LOCKUP = (barExpr) => `(() => {
+  const bar = ${barExpr};
+  if (!bar) return null;
+  const shown = [...bar.querySelectorAll('svg')].filter((s) => s.querySelector('text') && s.getBoundingClientRect().width > 0);
+  const svg = shown[0];
+  if (!svg) return { shown: 0 };
+  const box = svg.getBoundingClientRect(), at = (n) => Math.round(n * 100) / 100;
+  const shapes = [...svg.querySelectorAll('circle, text')].map((e) => {
+    const c = getComputedStyle(e), r = e.getBoundingClientRect();
+    return { tag: e.tagName, x: at(r.x - box.x), y: at(r.y - box.y), w: at(r.width), h: at(r.height), fill: c.fill, blend: c.mixBlendMode, ...(e.tagName === 'text' ? { word: e.textContent, font: c.fontFamily, size: c.fontSize, weight: c.fontWeight, spacing: c.letterSpacing } : {}) };
+  });
+  return { shown: shown.length, width: at(box.width), height: at(box.height), middle: at(box.y + box.height / 2 - bar.getBoundingClientRect().y), isolation: getComputedStyle(svg).isolation, shapes };
+})()`;
+// What the app's bar says of its brand: the image's name, and whether anything else is drawn beside it (the six dots, a second word).
+const BRAND = `(() => {
+  const brand = document.querySelector('header.titlebar .brand');
+  const svg = brand?.querySelector('svg');
+  const fetched = svg ? [...svg.querySelectorAll('*')].filter((e) => /^(image|use|style|a)$/i.test(e.tagName) || [...e.attributes].some((a) => /href|src/i.test(a.name) || /url\\(/i.test(a.value))).length : null;
+  return { role: svg?.getAttribute('role'), name: svg?.getAttribute('aria-label'), children: brand?.children.length, dots: document.querySelectorAll('header.titlebar .mark, header.titlebar .mark span, header.titlebar .wordmark').length, fetched };
+})()`;
+/** The lockup's pixels, with both bars put on one colour (the surfaces are a later row of the ledger). */
+const lockupPixels = async (barExpr, bg) => {
+  const clip = await evaluate(`(() => { const bar = ${barExpr}; bar.style.background = '${bg}'; const s = [...bar.querySelectorAll('svg')].find((x) => x.querySelector('text') && x.getBoundingClientRect().width > 0); if (!s) return null; const r = s.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, scale: 2 }; })()`);
+  if (!clip) return null;
+  const r = await send('Page.captureScreenshot', { format: 'png', clip }, s);
+  await evaluate(`(${barExpr}).style.background = ''`);
+  return r.data;
+};
+// The largest difference of one colour channel (0 to 255) between two such pictures, and how many pixels differ at all. The edge of a
+// circle is blended a little differently at another place in the window, so a small one is not a difference to the eye; another colour,
+// a missing blend or a moved shape is far above it.
+const EDGE = 40;
+const pixelDiff = (a, b) => evaluate(`(async () => {
+  const read = async (d) => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0); return { w: i.width, h: i.height, d: x.getImageData(0, 0, i.width, i.height).data }; };
+  const p = await read('${a}'), q = await read('${b}');
+  if (p.w !== q.w || p.h !== q.h) return { size: [p.w, p.h, q.w, q.h], most: 255 };
+  let most = 0, pixels = 0;
+  for (let i = 0; i < p.d.length; i += 4) { const e = Math.max(...[0, 1, 2].map((k) => Math.abs(p.d[i + k] - q.d[i + k]))); if (e) pixels++; most = Math.max(most, e); }
+  return { most, pixels, of: p.d.length / 4 };
+})()`);
+
 for (const [mode, light] of [['dark', false], ['light', true]]) {
   // The prototype: its own theme button, then each panel by its sidebar item.
   await scheme(mode);
   await go(proto);
   if (light) await evaluate(`document.getElementById('toggle-theme').click()`);
+  const wantLockup = await evaluate(LOCKUP(`document.querySelector('header.topbar')`));
+  const wantPixels = await lockupPixels(`document.querySelector('header.topbar')`, light ? '#ffffff' : '#000000');
   for (const [p] of PANELS) {
     await evaluate(`document.querySelector('[data-view="${p}"]').click()`); await sleep(250); await shot(`${p}-${mode}-prototype`);
     if (mode === 'dark') protoHeads.set(p, await evaluate(HEADS(`document.querySelector('section.view.active')`)));
   }
+  // The app's lockup against the prototype's, in this theme.
+  await go(`${origin}/?daemons=one#activity`);
+  const gotLockup = await evaluate(LOCKUP(`document.querySelector('header.titlebar')`));
+  const same = JSON.stringify(gotLockup) === JSON.stringify(wantLockup);
+  fail(`title bar (${mode}): the prototype draws one lockup of three circles and a word`, wantLockup?.shown === 1 && wantLockup.shapes.map((e) => e.tag).join() === 'circle,circle,circle,text', JSON.stringify(wantLockup));
+  fail(`title bar (${mode}): the lockup's shapes, colours, type and place in the bar are the prototype's (151 §14.5 item 1)`, same, same ? '' : `app ${JSON.stringify(gotLockup)}, prototype ${JSON.stringify(wantLockup)}`);
+  const gotPixels = await lockupPixels(`document.querySelector('header.titlebar')`, light ? '#ffffff' : '#000000');
+  const off = wantPixels && gotPixels ? await pixelDiff(gotPixels, wantPixels) : null;
+  fail(`title bar (${mode}): the lockup drawn is the prototype's, on one background, but for the edges of its circles`, !!off && off.most <= EDGE, JSON.stringify(off));
+  say(`title bar (${mode}): the lockup against the prototype's: ${JSON.stringify(off)}`);
+  const brand = await evaluate(BRAND);
+  fail(`title bar (${mode}): one image named DELPHI, nothing beside it, nothing fetched, none of the six dots (151 §14.5 items 1 and 2)`, brand.role === 'img' && brand.name === 'DELPHI' && brand.children === 1 && brand.dots === 0 && brand.fetched === 0, JSON.stringify(brand));
   // The app: the system's colour scheme, one daemon attached, each screen by its address.
   for (const [p, screen] of PANELS) {
     await go(`${origin}/?daemons=one#${screen}`);

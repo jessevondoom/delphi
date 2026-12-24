@@ -29,9 +29,16 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 
 | # | What differs | Since | State | Compared by, date, app version; or the operator's words |
 | :-- | :-- | :-- | :-- | :-- |
-| TB-1 | Logo: the app draws six coloured squares; the prototype draws three overlapping circles, in a light and a dark variant (F12). S12 | v2 12-20 | owed | |
-| TB-2 | Wordmark: the app writes "delphi" in bold sans; the prototype writes a spaced "DELPHI" in grey mono (F12). S12 | v2 12-20 | owed | |
+| TB-1 | Logo: the app drew six coloured squares; the prototype draws three overlapping circles, in a light and a dark variant (F12). S12 | v2 12-20 | built | |
+| TB-2 | Wordmark: the app wrote "delphi" in bold sans; the prototype writes a spaced "DELPHI" in grey mono (F12). S12 | v2 12-20 | built | |
 | TB-3 | Connection popover: the prototype has a Refresh button, the app has none (138b V7) | v2 12-13 | owed | |
+| TB-4 | On macOS the sidebar button and the lockup start 6 px further left (78 px from the window's edge; the prototype 84 px). Found by S12 | v2 12-13 | owed | |
+| TB-5 | With the sidebar hidden, the count sits small on the corner of the sidebar button; the prototype has it beside the icon, in the text's colour, and the lockup moves right for it. Found by S12; §14.5 item 3 keeps the button | v2 12-13 | owed | |
+| TB-6 | The switcher button is 32 px high, padded 11 px, at most 320 px wide, with a grey chevron, and stands out from the bar; the prototype's is 30 px, 10 px and 240 px, its chevron in the text's colour, on the bar's own colour. Found by S12; §14.5 item 3 keeps the button | v2 12-13 | owed | |
+| TB-7 | The dots of the switcher and connection buttons are 9 px; the prototype's are 8 px. Found by S12; §14.5 item 3 keeps the buttons | v2 12-13 | owed | |
+| TB-8 | The sidebar button's icon sits half a pixel higher. Found by S12; §14.5 item 3 keeps the button | v2 12-13 | owed | |
+| TB-9 | Connection popover: 300 px wide, its status in the monospaced font; the prototype's is 270 px, its status in the text font. Found by S12 | v2 12-13 | owed | |
+| TB-10 | The space beside the lockup was 14 px and between the two buttons 12 px; the prototype has 12 px and 10 px. S12 | v2 12-13 | built | |
 
 ## Switcher
 

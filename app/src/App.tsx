@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Asking, type Asker } from './EncyParts.tsx';
 import { PairCode, pairCodeOf } from './PairCode.tsx';
-import { MARK_ROLES, fillOf } from './avatar.ts';
 import { inMission, openBridge, type Bridge } from './bridge.ts';
 import { heldEvents, missionGone, showsEvent } from './mission.ts';
 import { forgetBlocked, isSourceEvent, readBlocked } from './blocked.ts';
@@ -29,7 +28,7 @@ import { Missions } from './screens/Missions.tsx';
 import { Notes } from './screens/Notes.tsx';
 import { Org } from './screens/Org.tsx';
 import { LiveText, drawGate, type LiveEntry } from './live.ts';
-import { Chevron, FOOTER_ITEM, NAV_GROUPS, NavButton, PanelIcon, navKeyOf } from './components/Chrome.tsx';
+import { Chevron, FOOTER_ITEM, Lockup, NAV_GROUPS, NavButton, PanelIcon, navKeyOf } from './components/Chrome.tsx';
 import { ConnButton, ConnPopover } from './components/Conn.tsx';
 import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
 import { Composer, Work } from './screens/Work.tsx';
@@ -418,10 +417,7 @@ export function App() {
             {/* Spec 151 §9.2 item 2: while the sidebar is hidden the toggle carries the Decisions count, so a waiting card stays in sight. */}
             {!prefs.menu && decisionsCount !== undefined && <span className="menu-badge toggle-badge" aria-label={`${decisionsCount} waiting for you`}>{decisionsCount}</span>}
           </button>
-          <span className="brand">
-            <span className="mark" role="img" aria-label="Delphi">{MARK_ROLES.map((r) => <span key={r} style={{ background: fillOf(info, r, light) }} />)}</span>
-            <span className="wordmark">delphi</span>
-          </span>
+          <span className="brand"><Lockup light={light} /></span>
         </div>
         <div className="titlebar-right">
           {/* The workspace switcher (spec 138b-A8 §19.3 item 2): as wide as the name, with the cross-workspace total on it. */}

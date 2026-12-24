@@ -121,15 +121,12 @@ span.skill-pill { cursor: default; }
 .titlebar { position: relative; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 52px; flex: 0 0 52px; padding: 0 16px; background: var(--side); border-bottom: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
 /* macOS, where the bar is the window's only one (spec 138a-A1): the traffic lights sit over its left end, so what the bar holds starts past them. */
 .titlebar.mac { padding-left: 78px; }
-.titlebar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.titlebar-right { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.titlebar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.titlebar-right { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .icon-btn { position: relative; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
 .icon-btn::before { content: ''; position: absolute; inset: -8px; }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
-.mark { display: inline-flex; align-items: center; gap: 4px; }
-.mark span { width: 11px; height: 11px; border-radius: 3.5px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; }
-.wordmark { font: 600 14.5px/1 var(--sans); letter-spacing: -.01em; color: var(--text); }
+.brand { display: inline-flex; align-items: center; flex: none; }
 .spacer { flex: 1 1 80px; }
 .conn { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font: 400 11.5px/1.2 var(--sans); color: var(--muted); }
 .conn-text { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
