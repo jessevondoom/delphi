@@ -120,38 +120,38 @@ span.skill-pill { cursor: default; }
 .app { height: 100%; display: flex; flex-direction: column; }
 .titlebar { position: relative; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 52px; flex: 0 0 52px; padding: 0 16px; background: var(--side); border-bottom: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
 /* macOS, where the bar is the window's only one (spec 138a-A1): the traffic lights sit over its left end, so what the bar holds starts past them. */
-.titlebar.mac { padding-left: 78px; }
-.titlebar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.titlebar-right { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; }
-.icon-btn { position: relative; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.titlebar.mac { padding-left: 84px; }
+.titlebar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.titlebar-right { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.icon-btn { position: relative; height: 28px; min-width: 28px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: none; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
 .icon-btn::before { content: ''; position: absolute; inset: -8px; }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
-.mark { display: inline-flex; align-items: center; gap: 4px; }
-.mark span { width: 11px; height: 11px; border-radius: 3.5px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; }
-.wordmark { font: 600 14.5px/1 var(--sans); letter-spacing: -.01em; color: var(--text); }
+.brand { display: inline-flex; align-items: center; flex: none; }
 .spacer { flex: 1 1 80px; }
 .conn { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font: 400 11.5px/1.2 var(--sans); color: var(--muted); }
 .conn-text { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .dot.on { background: var(--live); }
 .dot.off { background: var(--red); }
-.live-dot { display: inline-block; width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; background: var(--muted); }
+.live-dot { display: inline-block; width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--muted); }
 .live-dot.on { background: var(--live); }
 .live-dot.hollow { background: transparent; box-shadow: inset 0 0 0 1.5px var(--live); }
 .live-dot.amber { background: var(--amber); }
 .live-dot.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 /* The connection (spec 138b-A8 §19.3 item 2, prototype v2 `.conn-btn`, `.conn-popover`): a dot and one short word in the bar; the
    popover is fixed under it, outside the bar (its drag region), at the button's right edge (`anchorUnder`). Nothing in it moves. */
-.conn-btn { position: relative; display: inline-flex; align-items: center; gap: 7px; flex: none; height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--text); font: 500 12.5px/1 var(--sans); white-space: nowrap; cursor: pointer; }
+.conn-btn { position: relative; display: inline-flex; align-items: center; gap: 7px; flex: none; height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--text); font: 500 12.5px var(--sans); white-space: nowrap; cursor: pointer; }
 .conn-btn:hover { background: var(--hover); border-color: var(--muted); }
 .conn-btn::before { content: ''; position: absolute; inset: -7px -2px; }
-.conn-popover { position: fixed; top: 50px; right: 16px; z-index: 40; width: 300px; max-width: calc(100vw - 32px); display: flex; flex-direction: column; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 12px 32px rgba(0, 0, 0, .34); font: 400 12.5px/1.4 var(--sans); user-select: text; -webkit-user-select: text; }
-.conn-pop-title { font-size: 13px; margin-bottom: 6px; }
+.conn-popover { position: fixed; top: 50px; right: 16px; z-index: 40; width: 270px; max-width: calc(100vw - 32px); padding: 12px 14px; background: var(--side); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 12px 32px rgba(0, 0, 0, .34); font: 400 12.5px var(--sans); user-select: text; -webkit-user-select: text; }
+.conn-pop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.conn-pop-title { font-size: 13px; }
+.conn-popover .conn-refresh { padding: 4px 9px; font: 500 12px var(--sans); background: transparent; white-space: nowrap; }
 .conn-kv { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .conn-kv:last-child { border-bottom: none; }
 .conn-kv > span:first-child { color: var(--muted); flex: none; }
-.conn-v { text-align: right; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; }
+.conn-v { text-align: right; overflow-wrap: anywhere; }
+.conn-v.mono { font-family: var(--mono); font-size: inherit; }
 .kbd-hint { font: 400 11px/1 var(--mono); color: var(--dim); white-space: nowrap; }
 .daemon-head .kbd-hint { margin-left: auto; align-self: center; }
 .daemon-head > .live-dot { align-self: center; }
@@ -326,7 +326,7 @@ button.tag { cursor: pointer; background: transparent; }
 @keyframes nav-live-breathe { from { opacity: 1; } to { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .nav-live { animation: none; opacity: 1; } }
 .still .nav-live { animation: none; opacity: 1; }
-.toggle-badge { position: absolute; top: -4px; right: -10px; font-size: 10px; padding: 0 5px; }
+.toggle-badge { display: inline-flex; font: 600 11px var(--sans); color: var(--text); background: var(--badge-bg); border: 1px solid var(--line); padding: 1px 6px; border-radius: 999px; }
 .tool-fold { align-self: flex-start; margin-top: 6px; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--hover); color: var(--muted); font-size: 12px; cursor: pointer; }
 .tool-fold:hover { color: var(--text); border-color: var(--line2); }
 .card.gold { background: color-mix(in srgb, var(--gold) 10%, var(--panel)); border-color: color-mix(in srgb, var(--gold) 45%, var(--panel)); }
@@ -515,10 +515,10 @@ details.card > summary { cursor: pointer; }
 /* The start screen and the switcher (spec 130 §4). Nothing here moves: no transition, no animation, and a state word that
    changes is replaced, not faded. The rule below says so for the reduce-motion setting as well. */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.where-btn { display: inline-flex; align-items: center; gap: 8px; width: auto; max-width: 320px; height: 32px; padding: 0 11px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: 500 13px/1 var(--sans); cursor: pointer; }
+.where-btn { display: inline-flex; align-items: center; gap: 8px; width: auto; max-width: 240px; height: 30px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--side); color: var(--text); font: 500 13px var(--sans); white-space: nowrap; cursor: pointer; }
 .where { position: relative; display: inline-flex; }
 .where-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.where-right { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }
+.where-right { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .where-btn:hover { border-color: var(--muted); }
 /* The switcher's menu: anchored under the button (prototype `.ws-menu`), wide enough for the workspace cards it holds. Fixed and
    outside the title bar (spec 138a-A1), its top and right set from the button (`anchorUnder`). */

@@ -54,7 +54,7 @@ test('spec 138a-A1 the traffic lights get room on macOS only, read from the user
     assert.equal(isMac(ua), false, ua);
   }
   const css = readFileSync(new URL('theme.css', SRC), 'utf8');
-  assert.match(css, /\n\.titlebar\.mac \{ padding-left: 78px; \}/);
+  assert.match(css, /\n\.titlebar\.mac \{ padding-left: 84px; \}/);
 });
 
 test('spec 138a-A1 the vendored drag script is the framework\'s own', (t) => {
@@ -150,16 +150,18 @@ test('spec 138a-A1 a click on a title-bar button, its svg or its span starts no 
     assert.deepEqual(calls, [], `${os}: a click inside a button starts no drag`);
     // The bar itself, and what it holds that is not a control, does drag: the test above is not passing for want of a drag region.
     click(bar);
-    const word = all(bar).find((e) => e.className === 'wordmark')!;
-    click(word);
-    assert.deepEqual(calls, ['plugin:window|start_dragging', 'plugin:window|start_dragging'], os);
+    // The lockup (spec 151 §14.5): the image, a circle and the word each move the window.
+    const logo = all(all(bar).find((e) => e.className === 'brand')!).filter((e) => e instanceof SvgEl);
+    assert.deepEqual(logo.map((e) => e.tagName), ['svg', 'g', 'circle', 'circle', 'circle', 'text']);
+    for (const e of logo) click(e);
+    assert.deepEqual(calls, Array(7).fill('plugin:window|start_dragging'), os);
   }
 });
 
 test('spec 138a-A1 a double click on the title bar sends no toggle_maximize', () => {
   for (const os of ['macos', 'linux', 'windows'] as const) {
     const { bar, calls, click } = window_(os);
-    const word = all(bar).find((e) => e.className === 'wordmark')!;
+    const word = all(bar).find((e) => e.tagName === 'text')!;
     for (const target of [bar, word]) { click(target, 1); click(target, 2); }
     assert.ok(!calls.some((c) => c.includes('maximize')), `${os}: ${calls.join(', ')}`);
     assert.deepEqual(calls, ['plugin:window|start_dragging', 'plugin:window|start_dragging'], `${os}: the first click of each still drags`);

@@ -255,7 +255,9 @@ async function fixtureData(): Promise<Fixture> {
     const got = await fetch(named);
     if (got.ok) return (await got.json()) as Fixture;
   }
-  return (await import('./fixture/sim.json')).default as unknown as Fixture;
+  const sample = (await import('./fixture/sim.json')).default as unknown as Fixture;
+  // Every event a daemon sends names its mission; the sample's are all of the mission its state names (spec 138b §21.2 item 1).
+  return { ...sample, events: sample.events.map((e) => ({ mission_id: sample.state.mission_id, ...e })) };
 }
 
 /** The fixture's encyclopedia: the eleven reads, answered from a small file in the daemon's shapes (`fixture/ency.json`). */

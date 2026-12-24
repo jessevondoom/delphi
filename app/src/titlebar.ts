@@ -20,5 +20,5 @@ export function stopDoubleClick(e: { detail: number; stopPropagation(): void }):
  */
 export function anchorUnder(button: Element | null, width: number): { top: number; right: number } {
   const r = button?.getBoundingClientRect();
-  return r ? { top: Math.round(r.bottom + 8), right: Math.max(0, Math.round(width - r.right)) } : { top: 50, right: 16 };
+  return r ? { top: r.bottom + 8, right: Math.max(0, width - r.right) } : { top: 50, right: 16 };
 }
