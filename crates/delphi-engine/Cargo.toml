@@ -16,7 +16,7 @@ delphi-bundle = { path = "../delphi-bundle" }
 # Already in the workspace's tree (core, adapter, xenia): the reader's images travel as base64 pixels.
 base64 = "0.22"
 serde ={ version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["raw_value"] }
 # The JSON-in-text answer of a carrier with no schema flag is validated against the span's schema (`specs/132` §6.1, C5).
 # Already in the tree (the delphi crate's tests); no default features: no remote or file `$ref` is ever fetched.
 jsonschema = { version = "0.30", default-features = false }
