@@ -1162,6 +1162,12 @@ fn probe_report_complete() {
             Err(_) => assert!(r[4] == "n/a" && r[3] == "0" && r[5].starts_with("unverified"), "an unmeasured p95 says so: {r:?}"),
         }
     }
+    // H3 (`specs/001` §6H.14) measured `--hook messages` with an empty store and with 200 rows: both are numbers now, and under
+    // OD-8's 50 ms, which the mid-turn entries in the hooks files rely on (§6H.5 item 3).
+    for store in ["empty", "200 rows"] {
+        let row = p95.iter().find(|r| r[0] == "`messages`" && r[2] == store).unwrap_or_else(|| panic!("the messages {store} row"));
+        assert!(row[4].parse::<f64>().is_ok_and(|v| v.is_finite() && v > 0.0 && v <= 50.0) && row[3].parse::<u32>().unwrap_or(0) > 0, "H3's messages {store} p95: a number at most 50 with a run count: {row:?}");
+    }
     for hook in ["`pre-tool`", "`prompt`"] {
         let row = p95.iter().find(|r| r[0] == hook && r[1] == "claude-code").unwrap_or_else(|| panic!("the baseline {hook} timing row"));
         assert!(row[4].parse::<f64>().is_ok_and(|v| v.is_finite() && v > 0.0) && row[3].parse::<u32>().unwrap_or(0) > 0, "baseline {hook} needs a finite positive p95 and a run count: {row:?}");
@@ -1286,5 +1292,57 @@ fn probe_sanitizer_redacts_prompts_and_fails_closed() {
     for bad in ["not json", "", "[1,2]", "\"a string\"", "42", r#"{"a":NaN}"#, r#"{"a":Infinity}"#, r#"{"a":-Infinity}"#] {
         let (ok, out) = run(bad);
         assert!(!ok && out.is_empty(), "{bad:?} must fail closed with no output");
+    }
+}
+
+/// `specs/001` §6H.8 item 1 and §6H.5 (H3, AC-H12, AC-H18's matchers): every host's hooks file runs its own host ID and carries the
+/// entries the measured p95 and H0.5 cleared. Claude Code's plugin file is in the ecosystem drift check above; Copilot's own file is
+/// the one `delphi plugin export --host copilot` writes (spec 148 S2 ships no `ecosystem/copilot/` tree), checked here as exported.
+#[test]
+fn every_hooks_file_runs_its_own_host_and_the_cleared_entries() {
+    let repo = root();
+    let claude: Value = serde_json::from_str(&std::fs::read_to_string(repo.join("ecosystem/claude-code/delphi/hooks/hooks.json")).unwrap()).unwrap();
+    let text = claude.to_string();
+    assert!(!text.contains("--hook messages"), "Claude Code gets no mid-turn entry until a probe shows PreToolUse context reaching the model (H0.5 8.3)");
+    assert!(!text.contains("--host copilot"), "the Claude Code plugin runs as claude-code only");
+    let inbox = claude["hooks"]["PreToolUse"].as_array().unwrap().iter().any(|e| e["matcher"] == "mcp__.*delphi.*__inbox|delphi-inbox");
+    assert!(inbox, "the plugin's inbox pre-tool entry (H2)");
+
+    let agy: Value = serde_json::from_str(&std::fs::read_to_string(repo.join("ecosystem/agy/delphi/hooks.json")).unwrap()).unwrap();
+    let pre = agy["delphi"]["PreInvocation"].as_array().unwrap();
+    assert_eq!(pre.len(), 2, "147's prompt handler, then the messages handler");
+    assert!(pre[0]["command"].as_str().unwrap().ends_with("mcp --hook prompt --host agy"));
+    assert!(pre[1]["command"].as_str().unwrap().ends_with("mcp --hook messages --host agy"));
+
+    let out = tempfile::tempdir().unwrap();
+    let dir = out.path().join("copilot");
+    let home = out.path().join("home");
+    let o = Command::new(DELPHI).args(["plugin", "export", "--host", "copilot", "--out", dir.to_str().unwrap()]).env("DELPHI_HOME", &home).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let cop: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("hooks/delphi.json")).unwrap()).unwrap();
+    let hooks = cop["hooks"].as_object().unwrap();
+    // `specs/001` §6H.19 item 3 (001-A9-E3): Copilot's own file wires only the mid-turn notice, under the one host ID `copilot`.
+    let want = [("postToolUse", "messages")];
+    assert_eq!(hooks.len(), want.len(), "{cop}");
+    for (event, ours) in want {
+        let bash = hooks[event][0]["bash"].as_str().unwrap_or_else(|| panic!("{event}"));
+        assert!(bash.ends_with(&format!("mcp --hook {ours} --host copilot")), "{event}: {bash}");
+    }
+    assert!(!cop.to_string().contains("copilot-cli"), "no file passes the alias");
+    // AC-H22: the checked-in plugin file and Copilot's never wire the same event (and tool matcher) to the same Delphi hook.
+    let hook_of = |cmd: &str| cmd.split_whitespace().skip_while(|w| *w != "--hook").nth(1).unwrap_or_default().to_string();
+    for (event, entries) in hooks {
+        for e in entries.as_array().unwrap() {
+            let (m, h) = (e["matcher"].as_str(), hook_of(e["bash"].as_str().unwrap()));
+            for (pe, pentries) in claude["hooks"].as_object().unwrap() {
+                for pentry in pentries.as_array().unwrap() {
+                    let pm = pentry["matcher"].as_str();
+                    for ph in pentry["hooks"].as_array().unwrap() {
+                        let same = pe.eq_ignore_ascii_case(event) && (m.is_none() || pm.is_none() || m == pm) && hook_of(ph["command"].as_str().unwrap()) == h;
+                        assert!(!same, "both files wire {event} ({m:?}) to `--hook {h}`");
+                    }
+                }
+            }
+        }
     }
 }
