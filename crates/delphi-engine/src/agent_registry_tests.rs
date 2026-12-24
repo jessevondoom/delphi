@@ -444,6 +444,85 @@ fn a_stalled_model_open_is_started_once_and_everyone_ranks_by_words() {
     assert!(open_with("test:opens", std::time::Instant::now(), || panic!("not loaded again")).is_some_and(|x| std::sync::Arc::ptr_eq(&x, &m)));
 }
 
+/// An open that finishes between a caller's first look in memory and its claim of the open slot is found by the second look:
+/// the caller uses that model and starts no loader.
+#[test]
+fn an_open_that_finishes_before_the_claim_is_used_and_no_loader_starts() {
+    let m: Model = std::sync::Arc::new(Probe::new("opened-meanwhile", 0));
+    let other = m.clone();
+    let got = open_stepped(
+        "test:opened-meanwhile",
+        std::time::Instant::now() + std::time::Duration::from_secs(5),
+        || panic!("no loader starts"),
+        move || {
+            OPENED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert("test:opened-meanwhile".into(), other);
+        },
+    );
+    assert!(got.is_some_and(|x| std::sync::Arc::ptr_eq(&x, &m)));
+    assert!(Slot::take(&MODEL_OPEN, key_of("test:opened-meanwhile")).is_some(), "the slot was given back");
+}
+
+/// After an open that finds no model, and after one that panics, the same home opens the model.
+#[test]
+fn an_open_that_failed_or_panicked_does_not_stop_the_next_one() {
+    let soon = || std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let m: Model = std::sync::Arc::new(Probe::new("reopened", 0));
+    assert!(open_with("test:reopen-none", soon(), || None).is_none());
+    let k = m.clone();
+    assert!(open_with("test:reopen-none", soon(), move || Some(k)).is_some_and(|x| std::sync::Arc::ptr_eq(&x, &m)));
+    assert!(open_with("test:reopen-panic", soon(), || panic!("the load fell over")).is_none());
+    let k = m.clone();
+    assert!(open_with("test:reopen-panic", soon(), move || Some(k)).is_some_and(|x| std::sync::Arc::ptr_eq(&x, &m)));
+}
+
+/// A model whose query call waits until it is let go.
+struct Held {
+    go: std::sync::atomic::AtomicBool,
+}
+
+impl Embedder for Held {
+    fn model_id(&self) -> &str {
+        "held"
+    }
+    fn dim(&self) -> usize {
+        2
+    }
+    fn min_similarity(&self) -> f32 {
+        0.0
+    }
+    fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        Ok(texts.iter().map(|t| if t.contains("pric") { vec![1.0, 0.0] } else { vec![0.0, 1.0] }).collect())
+    }
+    fn embed_query(&self, _: &str) -> Result<Vec<f32>, String> {
+        while !self.go.load(std::sync::atomic::Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        Ok(vec![1.0, 0.0])
+    }
+}
+
+/// After a stalled vector worker is let go and exits, the same model does vector work again: the slot is not leaked.
+#[test]
+fn a_released_worker_frees_the_model_for_the_next_request() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    let held = std::sync::Arc::new(Held { go: std::sync::atomic::AtomicBool::new(false) });
+    let m: Model = held.clone();
+    let short = Budget { wall: std::time::Duration::from_millis(100), ..Budget::DEFAULT };
+    assert_eq!(rank_budgeted(&es, &q, Some(&m), &|_| 0, &short, std::time::Instant::now()), words, "stalled: words");
+    held.go.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut hybrid = false;
+    for _ in 0..200 {
+        if rank_budgeted(&es, &q, Some(&m), &|_| 0, &Budget::DEFAULT, std::time::Instant::now()).iter().all(|c| c.vector.is_some()) {
+            hybrid = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(hybrid, "the same model does vector work again once the stalled worker exits");
+}
+
 /// A worker that cannot be started sends the whole pool to words, even when the others empty the queue.
 #[test]
 fn a_worker_that_cannot_start_sends_the_pool_to_words() {

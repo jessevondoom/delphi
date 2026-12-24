@@ -500,14 +500,32 @@ pub fn open_embedder(home: &std::path::Path, start: std::time::Instant) -> Optio
 /// [`open_embedder`] with the loader given. A model once opened is handed out from memory. Opening is coalesced: while one open
 /// of `key` is in flight, stalled or not, every other call gets `None` (words) at once and starts no thread.
 pub(crate) fn open_with(key: &str, deadline: std::time::Instant, load: impl FnOnce() -> Option<Model> + Send + 'static) -> Option<Model> {
-    static OPENED: Mutex<Option<HashMap<String, Model>>> = Mutex::new(None);
-    if let Some(m) = OPENED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).get(key) {
-        return Some(m.clone());
+    open_stepped(key, deadline, load, || ())
+}
+
+/// The models opened so far, by home.
+static OPENED: Mutex<Option<HashMap<String, Model>>> = Mutex::new(None);
+
+fn opened(key: &str) -> Option<Model> {
+    OPENED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).get(key).cloned()
+}
+
+/// [`open_with`], with `between` run after the first look in memory and before the open slot is claimed: the window in which
+/// another caller's open can finish. A test puts a model there to check that the second look, after the claim, finds it.
+fn open_stepped(key: &str, deadline: std::time::Instant, load: impl FnOnce() -> Option<Model> + Send + 'static, between: impl FnOnce()) -> Option<Model> {
+    if let Some(m) = opened(key) {
+        return Some(m);
     }
     if std::time::Instant::now() > deadline {
         return None;
     }
+    between();
     let slot = Slot::take(&MODEL_OPEN, key_of(key))?;
+    // Another open may have finished between the first look and the claim: use its model, give the slot back, start nothing.
+    if let Some(m) = opened(key) {
+        drop(slot);
+        return Some(m);
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     let k = key.to_string();
     std::thread::Builder::new()
