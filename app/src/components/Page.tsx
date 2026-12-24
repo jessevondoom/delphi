@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, type ReactNode } from 'react';
 
 /** The prototype's shared page primitives (specs/151 §1, `view-head`, `narrow-col`, `split`, `breadcrumbs`). Nothing here moves. */
 
@@ -20,12 +20,15 @@ export function Narrow({ width = 820, children }: { width?: 820 | 920 | 980; chi
   return <div className="narrow-col" style={{ maxWidth: width }}>{children}</div>;
 }
 
-/** A 320px list beside the selected item's detail. */
-export function Split({ list, detail, label }: { list: ReactNode; detail: ReactNode; label: string }) {
+/** A 320px list beside the selected item's detail. The detail pane has the one scroll of what is drawn in it. `of` names the item it
+ * shows: another one is drawn from its top, so a card opened from the end of the last one never starts at its answer buttons. */
+export function Split({ list, detail, label, of }: { list: ReactNode; detail: ReactNode; label: string; of?: string }) {
+  const pane = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => { if (pane.current) pane.current.scrollTop = 0; }, [of]);
   return (
     <div className="split">
       <div className="split-list" role="list" aria-label={label}>{list}</div>
-      <div className="split-detail">{detail}</div>
+      <div className="split-detail" ref={pane}>{detail}</div>
     </div>
   );
 }

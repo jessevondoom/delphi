@@ -343,6 +343,9 @@ span.skill-pill { cursor: default; }
 /* Decisions (the split inbox) and the shared front-page rows. */
 .main.inbox { gap: 0; padding-bottom: 0; overflow: hidden; }
 .main.inbox .split { border-top: none; margin-bottom: 0; }
+/* A card drawn in the detail pane: as tall as what it holds, since the pane has the one scroll. */
+.card-view { display: flex; flex-direction: column; gap: 18px; }
+.split-detail .mono { overflow-wrap: anywhere; }
 .split-title { display: block; font-size: 13px; font-weight: 600; margin-top: 4px; overflow-wrap: anywhere; }
 .split-who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .detail-title { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
@@ -374,6 +377,8 @@ button.tag { cursor: pointer; background: transparent; }
 .chip { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--note-bg); color: var(--note-fg); }
 .chip.line { background: transparent; border: 1px solid var(--line2); color: var(--text2); }
 .chip.strong { background: var(--primary-bg); color: var(--primary-fg); }
+/* In a box as narrow as a side box, a long tag wraps inside it, a long word too; its corners stay those of one line. */
+:is(.wiki-infobox, .aside, .split-row, .split-detail) :is(.tag, .chip) { white-space: normal; overflow-wrap: anywhere; border-radius: 11px; }
 .sealed { font-style: italic; color: var(--muted); }
 /* Markdown (spec 111 §5): every element below is made from data, never from the text as HTML. */
 .rich { white-space: normal; display: flex; flex-direction: column; gap: .6em; overflow-wrap: anywhere; }

@@ -500,6 +500,128 @@ await shot('w1024-council-sheet-prototype');
 await go(proto);
 for (const [p] of PANELS) { await evaluate(`document.querySelector('[data-view="${p}"]').click()`); await sleep(250); await shot(`w1024-${p}-prototype`); }
 
+// Two layout faults of 2026-12-24 (spec 151 §14.2): an open card was cut off in a box of its own inside the Decisions pane, and a long
+// status tag ran out of the Library's side box. `?window=cards` answers the app as a paired daemon with one item of each kind the
+// pane draws, the first a long Red card; every value is made up here.
+const CARDS_WINDOW = `(() => {
+  if (new URLSearchParams(location.search).get('window') !== 'cards') return;
+  const hash = 'f9945d40c345e38e'.repeat(4), lines = (n, word) => Array.from({ length: n }, (_, i) => word + ' ' + (i + 1)).join('\\n');
+  const project = { id: 'a'.repeat(32), name: 'Harbour tables for the whole of the northern coast', under: 'work' };
+  const card = (id, tier, payload, summary) => ({ approval_id: id, task_id: 't_1', role: 'builder', tier, tool: 'shell', pattern: 'shell make *', summary, payload, payload_blake3: hash, workspace: 'ws_0000000000000000', timeout_secs: 600, similar_allowed: tier !== 'red', session_allowed: tier !== 'red', since_ms: 1766600000000, project });
+  const owed = (kind, id, label) => ({ kind, id, label, age_secs: 720, count: 1, payload_blake3: hash, if_accept: 'The change is kept.', if_decline: 'Nothing changes.' });
+  const host = 'tides.example';
+  const work = {
+    rules: { rules: [{ ref: 'm-tides/r-1', key: 'rule:' + '0c'.repeat(12), content_blake3: hash, scopes: ['workspace', 'operator'], op: 'add', scope: 'workspace', text: lines(24, 'Say which harbour a tide table is for, rule line'), rationale: 'Two tables were mixed up.', source: { by: 'scout', mission: 'm-tides' }, taint: 'trusted', blocked: [] }], lessons: [], promotions: 0 },
+    held: { items: [{ entry_id: 'he-' + '0b'.repeat(12), content_blake3: hash, summary: 'Spring tides reach 4.2 m.', taint: 'untrusted', source: { host, url: 'https://' + host + '/tables', class: 'web', retrieved: '2026-12-24' } }], staged: ['scout', 'writer'].map((to, i) => ({ entry_id: 'sp-' + ('0' + i).repeat(12), content_blake3: hash, kind: 'lesson', proposal: 'p-' + i, target: 'agents/' + to + '/LESSONS.md', summary: 'A lesson for the ' + to, diff: lines(40, '+ a lesson line'), red: false, secret: false, apply: true })) },
+  };
+  const reply = {
+    info: () => ({ workspace_name: 'sample', version: '0.7.0', roles: {}, projects: [{ name: 'sample', root: '~/sample', home: true }] }),
+    conn: () => ({ connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'control', 'answer', 'review', 'private', 'ratify'], methods: ['answer', 'owed.list', 'decision.get', 'decision.resolve', 'decision.snooze', 'digest.answer', 'digest.review', 'pending.list', 'pending.ratify', 'pending.discard', 'decisions.review', 'ratify.preview', 'rules.list', 'retro.accept', 'retro.reject'] }),
+    state: () => ({ mission_id: 'm-tides', tasks: {}, agents: {}, nodes: {}, approvals: {}, councils: [], changes: [], lines: [] }),
+    snapshot: () => ({ events: [] }), session: () => ({}), needs: () => ({ cards: 0, not_checked: 0 }), nonce: () => 'n1', guard_rearm: () => 'n2',
+    approvals: () => [card('ap_1', 'red', { command: 'git push origin tides', cwd: '.', env: 'TIDES=1', note: lines(14, 'a line of the exact argument'), remote: 'origin' }, 'push the tides branch'), card('ap_2', 'amber', { command: 'make docs', cwd: '.' }, 'make docs')],
+    source_cards: () => ({ cards: [{ id: 'raised:rd_1', mission_id: 'm-tides', host, host_unicode: host, payload_blake3: hash, evidence: { host, host_unicode: host, runs: 2, pages: 2, claims: 4, quotes_found: 4, contested: 1, disproved: 0 }, project, kinds: ['standards', 'government', 'journal', 'encyclopedia', 'documentation', 'news'] }],
+      fetch_requests: [{ id: 'raised:rd_2', mission_id: 'm-tides', topic_id: 'tp_tides', payload_blake3: hash, raised_at: 1765000000, project: null, items: Array.from({ length: 6 }, (_, i) => ({ index: i, type: 'url', url: 'https://www.' + host + '/tables/' + i, host: 'www.' + host, host_unicode: 'www.' + host, registrable: host, marks: [] })) }] }),
+    owed: () => ({ items: [owed('decision', 'raised:rd_3', 'decision: question'), owed('digest', 'digest:pick-1', 'digest pick'), owed('rule', 'm-tides/r-1', 'proposed rule'), { ...owed('provisional', 'provisional:d-1', 'a decision made in a build'), task: 't_2' }],
+      // Another conversation's question under the same id: the two are told apart by their mission alone.
+      mission_id: 'm-tides', elsewhere: [{ ...owed('decision', 'raised:rd_3', 'decision: question'), mission_id: 'm-lamps', project }] }),
+    decision: (a) => ({ mission_id: a.mission, decision: { id: a.id, kind: 'question', tier: 'amber', title: 'Which harbour first, in ' + a.mission + '?', requester: 'scout', raised_at: '2026-12-24T10:00:00Z', summary: 'The tables disagree on the harbour.', changes: Array.from({ length: 6 }, (_, i) => lines(3, 'change ' + (i + 1) + ' line')), choices: [{ id: 'north', label: 'The north harbour', reversible: true }, { id: 'south', label: 'The south harbour', reversible: true }], payload_blake3: hash }, answer: { act: a.id.startsWith('digest:') ? 'answer' : 'resolve', grant: 'answer', choices: ['north', 'south'] } }),
+    work_read: (a) => work[a.what],
+    daemons: () => ({ held: false, current: 'h1', app_version: '0.7.0', daemons: [{ hash: 'h1', state: 'running', answers: true, workspace_name: 'sample', workspace: '~/sample', home: '~/.delphi', version: '0.7.0', pid: 1, started: '', summary: null }] }),
+    'plugin:event|listen': () => 1, 'plugin:event|unlisten': () => null,
+  };
+  let n = 0;
+  window.__TAURI_INTERNALS__ = { transformCallback: () => ++n, invoke: async (cmd, arg) => { const v = reply[cmd]?.(arg); if (v === undefined) throw new Error('not served here'); return v; } };
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+})()`;
+await send('Page.addScriptToEvaluateOnNewDocument', { source: CARDS_WINDOW }, s);
+/** What is wrong with the pane now, as sentences: it is read at its top, then scrolled to its end by its own scroll alone. */
+const PANE = `(() => {
+  const pane = document.querySelector('.split-detail'), out = [];
+  if (!pane) return ['no pane'];
+  const at = pane.getBoundingClientRect(), name = (e) => e.tagName.toLowerCase() + (e.className ? '.' + String(e.className).split(' ').join('.') : '');
+  const empty = pane.querySelector('.empty');
+  if (empty) out.push('the item is not drawn: ' + empty.textContent.slice(0, 80));
+  if (document.querySelectorAll('main').length !== 1) out.push(document.querySelectorAll('main').length + ' main landmarks');
+  if (Math.abs(at.bottom - window.innerHeight) > 1) out.push('the pane ends at ' + Math.round(at.bottom) + ' of ' + window.innerHeight);
+  for (const e of pane.querySelectorAll('*')) {
+    // The width and height 0 copy of a marked space, and words for a screen reader only, are out of sight on purpose.
+    if (e.matches('.ws-real, .sr-only, input, select, option')) continue;
+    const c = getComputedStyle(e), r = e.getBoundingClientRect();
+    if (c.overflowY !== 'visible' && e.scrollHeight > e.clientHeight + 1 && r.height > 0 && c.display !== 'inline') out.push(name(e) + ' holds ' + e.scrollHeight + 'px in ' + e.clientHeight + 'px');
+    if (r.width > 0 && r.right > at.right + 0.5) out.push(name(e) + ' passes the pane');
+  }
+  const seen = [...pane.querySelectorAll('button, summary')].filter((e) => e.getBoundingClientRect().height > 0), last = seen[seen.length - 1];
+  const args = pane.querySelector('.args'), first = pane.querySelector('.answers button');
+  if (args && first && args.getBoundingClientRect().bottom > first.getBoundingClientRect().top) out.push('an answer button is above the end of the exact arguments');
+  pane.scrollTop = pane.scrollHeight;
+  if (last) {
+    const r = last.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    if (r.bottom > at.bottom || r.top < at.top || !(hit && last.contains(hit))) out.push('the last button, "' + last.textContent + '", is out of reach at the end of the pane (' + Math.round(r.top) + ' to ' + Math.round(r.bottom) + ')');
+  }
+  return out;
+})()`;
+/** The tags that pass the inside of the box they are in, or the window, or that do not hold their own words. */
+const TAGS = `(() => [...document.querySelectorAll('main :is(.tag, .chip)')].filter((e) => {
+  const r = e.getBoundingClientRect(); if (!r.width) return false;
+  const box = e.closest('.wiki-infobox, .aside, .split-row, .card, .split-detail, main'), b = box.getBoundingClientRect(), c = getComputedStyle(box);
+  const words = document.createRange(); words.selectNodeContents(e); const w = words.getBoundingClientRect();
+  return r.left < b.left + parseFloat(c.paddingLeft) - 0.5 || r.right > b.right - parseFloat(c.paddingRight) + 0.5 || r.right > innerWidth || w.right > r.right + 0.5 || w.bottom > r.bottom + 1;
+}).map((e) => e.textContent.slice(0, 60)))()`;
+const openPage = (title) => evaluate(`[...document.querySelectorAll('main button')].find((b) => b.textContent.includes(${JSON.stringify(title)}))?.click()`);
+for (const [w, h] of [[1024, 700], [1280, 800], [1440, 900]]) {
+  await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }, s);
+  for (const mode of ['dark', 'light']) {
+    await scheme(mode);
+    const size = `${w}x${h}, ${mode}`;
+    await go(`${origin}/?window=cards#work`);
+    await shot(`layout-card-top-${w}-${mode}`);
+    const rows = await evaluate(`[...document.querySelectorAll('[data-row]')].map((r) => r.querySelector('.tag').textContent + ': ' + r.querySelector('.split-title').textContent)`);
+    if (mode === 'dark') fail(`Decisions ${size}: an item of each kind is listed`, rows.length === 12, rows.join(' | '));
+    for (const [i, row] of rows.entries()) {
+      await evaluate(`document.querySelector('[data-row="${i}"]').click()`); await sleep(200);
+      const wrong = await evaluate(PANE);
+      fail(`Decisions ${size}, "${row}": whole in the pane's one scroll, its last button in reach`, wrong.length === 0, wrong.join('; '));
+      if (i === 0) await shot(`layout-card-end-${w}-${mode}`);
+      else if (w === 1280) { await evaluate(`document.querySelector('.split-detail').scrollTop = 0`); await shot(`layout-kind-${i}-${mode}`); }
+    }
+    const tags = await evaluate(TAGS);
+    fail(`Decisions ${size}, an item of each kind: every tag is inside its box`, tags.length === 0, tags.join(' | '));
+    // Two questions with one id, each in its own mission: each row opens its own, from its top, and only its row is the open one.
+    const asked = [];
+    for (const i of rows.flatMap((row, n) => (row === 'DECISION: decision: question' ? [n] : []))) {
+      await evaluate(`document.querySelector('[data-row="${i}"]').click()`); await sleep(200);
+      asked.push(await evaluate(`(() => { const p = document.querySelector('.split-detail'), at = p.scrollTop, on = [...document.querySelectorAll('.split-row.active')].map((r) => r.dataset.row).join(); p.scrollTop = p.scrollHeight; return { row: '${i}', on, at, of: (p.textContent.match(/in (m-[a-z]+)\\?/) ?? [])[1] }; })()`));
+    }
+    fail(`Decisions ${size}: two questions with one id open each its own, from the top`, asked.length === 2 && asked.every((a) => a.on === a.row && a.at === 0) && asked.map((a) => a.of).sort().join() === 'm-lamps,m-tides', JSON.stringify(asked));
+    // The pane's scroll is one for every item: the next one opens at its top, never at the place of the last one's buttons. Measured
+    // from one staged change to another: both are long and drawn at once, with no "Reading" between them that would empty the pane.
+    await evaluate(`document.querySelector('[data-row="${rows.length - 1}"]').click()`); await sleep(200);
+    const left = await evaluate(`(() => { const p = document.querySelector('.split-detail'); p.scrollTop = p.scrollHeight; return p.scrollTop; })()`);
+    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k' }))`); await sleep(200);
+    const next = await evaluate(`({ top: document.querySelector('.split-detail').scrollTop, title: document.querySelector('.split-detail .detail-title').textContent, row: document.querySelector('.split-row.active').dataset.row })`);
+    fail(`Decisions ${size}: an item opened by a key is shown from its top`, left > 0 && next.top === 0 && next.row === String(rows.length - 2), `scrolled ${left}, then ${JSON.stringify(next)}`);
+    await evaluate(`[...document.querySelectorAll('.seg-btn')].find((b) => b.textContent.startsWith('Ratify')).click()`); await sleep(100);
+    await evaluate(`document.querySelector('[data-row="setting"]').click()`); await sleep(200);
+    const setting = await evaluate(PANE);
+    fail(`Decisions ${size}, change a setting: whole in the pane's one scroll`, setting.length === 0, setting.join('; '));
+
+    for (const [p, screen] of PANELS) { await go(`${origin}/?daemons=one#${screen}`); const t = await evaluate(TAGS); fail(`${screen} ${size}: every tag is inside its box`, t.length === 0, t.join(' | ')); }
+    for (const title of ['Tides', 'Lighthouse lamps']) {
+      await go(`${origin}/?daemons=one#encyclopedia`);
+      await openPage(title); await sleep(400);
+      fail(`Library page "${title}" ${size}: the side box is drawn with its tags`, (await evaluate(`document.querySelectorAll('.wiki-infobox .chip').length`)) >= 2);
+      const t = await evaluate(TAGS);
+      fail(`Library page "${title}" ${size}: every tag is inside its box`, t.length === 0, t.join(' | '));
+      await shot(`layout-library-${title.split(' ')[0].toLowerCase()}-${w}-${mode}`);
+    }
+    await evaluate(`document.querySelectorAll('.wiki-infobox .chip').forEach((e) => { e.textContent = 'averylongwordwithnoplacetobreak'.repeat(3); })`);
+    const long = await evaluate(TAGS);
+    fail(`Library page ${size}: a long word in a tag stays inside its box`, long.length === 0, long.join(' | '));
+  }
+}
+await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }, s);
+
 // Each screen's headings against v2, one result per screen.
 const summary = [];
 for (const [p, screen] of PANELS) {

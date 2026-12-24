@@ -294,7 +294,7 @@ export function DecisionCard({ bridge, conn, id, mission, onClose, onDone }: Pro
 export function DecisionFrame(p: Omit<DecisionBodyProps, 'd'> & { words: string; readError: string; d: DecisionView | null | 'gone'; onClose: () => void }) {
   const { words, readError, d } = p;
   return (
-    <main className="main">
+    <div className="card-view">
       <div className="head-row">
         <h1 className="title">A decision waiting on you</h1>
         <button type="button" className="btn back" onClick={p.onClose}>Back</button>
@@ -305,6 +305,6 @@ export function DecisionFrame(p: Omit<DecisionBodyProps, 'd'> & { words: string;
         : d === 'gone' ? <div className="empty" role="status">This decision is no longer waiting, or this app cannot draw it.</div>
         : <DecisionBody d={d} cannot={p.cannot} outcome={p.outcome} note={p.note} armed={p.armed} stale={p.stale} onNote={p.onNote} onChoose={p.onChoose}
           unsnoozable={p.unsnoozable} menu={p.menu} onMenu={p.onMenu} onSnooze={p.onSnooze} />}
-    </main>
+    </div>
   );
 }
