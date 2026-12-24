@@ -14,6 +14,14 @@
 //! pointer into the subagent's context. That exposes only the count and the senders' short session ids, hosts and roles, never a
 //! subject or a body, and it marks nothing read: the message stays unread for the root session's `inbox`.
 //!
+//! **Nested calls on the other hosts** (H0.5, AC-H18). agy puts `rootConversationId` on every payload, different from
+//! `conversationId` in a subagent (row 11.3), and every hook gates on it. Claude Code's `agent_id` is pinned only where H0.5 saw a
+//! subagent's payload: `SubagentStart`, the subagent's `PreToolUse` and `SubagentStop` (rows 11.3, 12.1). No capture shows a Claude
+//! Code subagent's own `UserPromptSubmit` or `SessionStart`, so whether one fires, and whether it would carry `agent_id`, is not
+//! verified: one that arrived without it could not be told apart from the parent's and would be treated as the parent's. No other
+//! field is used as a discriminator. A subagent's result reaching the parent as a `UserPromptSubmit` without `agent_id` (row 4.3) is
+//! the parent's own turn, where the notice belongs. `hook_cmd::tests::subagent_hooks_silent` runs the captured nested payloads.
+//!
 //! The hook's own process is the host's child, so [`binding::this_host`] gives the process every row is keyed by. The session id comes
 //! from the hook's input, never from the environment. Every function here is silent on failure: a hook never fails a session.
 
@@ -204,14 +212,19 @@ pub const POINTER_SENDERS: usize = 3;
 /// fields, never a subject, a body or any other text a session wrote (105 §8 and A1). `None` when there is nothing to announce, the
 /// switch is off, the folder is held, the store cannot be read within the hook's 500 ms, or the session's row is not this host
 /// process's own. Announcing writes one `announced` row and marks nothing read.
-pub fn pointer(ws: &Path, cwd: &Path, host: &str, session: &str, surface: Surface) -> Option<String> {
+pub fn pointer(ws: &Path, cwd: &Path, host: &str, session: &str, surface: Surface, deadline: std::time::Instant) -> Option<String> {
     if crate::scope::held_here(ws, cwd).is_some() {
         return None;
     }
     let (on, home, key) = context(ws, cwd)?;
     let proc = binding::this_host()?;
-    pointer_in(&on, &home, &key, host, session, &proc, surface, now_ms(), &binding::process_running)
+    let left = || deadline.saturating_duration_since(std::time::Instant::now());
+    pointer_in(&on, &home, &key, host, session, &proc, surface, now_ms(), &binding::process_running, &left)
 }
+
+/// What a hook keeps of its print deadline for the store's save and the print after the `announced` row is appended: with less
+/// than this left, the row is not written and nothing prints, so the next surface still shows the notice (review t_0244).
+pub const PRINT_MARGIN: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// The envelopes to announce for (`host`, `session`) in `tx`, oldest first: those offered to it now (unread, unexpired, not
 /// refused) whose `seq` is above its `last_announced_seq`, or every one of them on [`Surface::Reprint`]. Empty unless the session's
@@ -231,23 +244,37 @@ fn to_announce<'t>(tx: &'t super::store::Tx, host: &str, session: &str, proc: &H
 /// [`pointer`] for a given process and clock: the part tests drive. A read under the lock first, so a hook with nothing new writes
 /// nothing (the common case, and the one the p95 of AC-H20 is about); then, only when something is new, the check again and the
 /// `announced` row under the write lock, so two hooks of one session that run at once print one pointer between them (OD-20).
+///
+/// `left` is the time remaining before the hook's print deadline ([`crate::host_hooks::DEADLINE`]). Each wait is cut to what it
+/// leaves past [`PRINT_MARGIN`], and it is checked again under the write lock, just before the `announced` row is appended: past
+/// that point the row is not written and `None` is returned, so a notice that would miss its print is never marked announced. The
+/// caller prints the returned line at once (review t_0244).
 #[allow(clippy::too_many_arguments)]
-pub fn pointer_in(on: &Messaging, home: &Path, key: &ProjectKey, host: &str, session: &str, proc: &HostProc, surface: Surface, now: u64, running: &dyn Fn(i32, u64) -> bool) -> Option<String> {
+pub fn pointer_in(on: &Messaging, home: &Path, key: &ProjectKey, host: &str, session: &str, proc: &HostProc, surface: Surface, now: u64, running: &dyn Fn(i32, u64) -> bool, left: &dyn Fn() -> std::time::Duration) -> Option<String> {
+    let spare = || left().saturating_sub(PRINT_MARGIN);
     // One wait budget for both transactions (review t_0241): the write gets only what the read left of [`HOOK_WAIT`].
     let budget = std::time::Instant::now() + HOOK_WAIT;
+    let wait = HOOK_WAIT.min(spare());
+    if wait.is_zero() {
+        return None;
+    }
     let store = Store::open(on, home, key, false).ok()?;
-    let any = store.transact(Access::Read, HOOK_WAIT, now, |tx| Ok(!to_announce(tx, host, session, proc, surface, running).is_empty())).ok()?;
+    let any = store.transact(Access::Read, wait, now, |tx| Ok(!to_announce(tx, host, session, proc, surface, running).is_empty())).ok()?;
     if !any {
         return None;
     }
-    let left = budget.saturating_duration_since(std::time::Instant::now());
-    if left.is_zero() {
+    let wait = budget.saturating_duration_since(std::time::Instant::now()).min(spare());
+    if wait.is_zero() {
         return None;
     }
     store
-        .transact(Access::Write, left, now, |tx| {
+        .transact(Access::Write, wait, now, |tx| {
             let rows = to_announce(tx, host, session, proc, surface, running);
             let Some(top) = rows.iter().map(|r| r.seq).max() else { return Ok(None) };
+            // The deadline, checked under the lock just before the row: a notice that could not print in time is not announced.
+            if spare().is_zero() {
+                return Ok(None);
+            }
             let line = pointer_line(&rows, surface);
             // A reprint lists every unread message, some below the watermark: it never lowers it (only a higher row is appended).
             if top > tx.last_announced_seq(host, session) {
@@ -333,6 +360,11 @@ mod tests {
 
     fn yes(_: i32, _: u64) -> bool {
         true
+    }
+
+    /// A print deadline far enough off that it never decides anything.
+    fn far() -> std::time::Duration {
+        std::time::Duration::from_secs(2)
     }
 
     #[test]
@@ -489,7 +521,7 @@ mod tests {
         let other = HostProc { pid: 202, started: 1202 };
         reg(&store, "claude-code", "rx", me, None);
         reg(&store, "claude-code", "tx1", other, Some("builder"));
-        let p = |surface| pointer_in(&on, &h, &key, "claude-code", "rx", &me, surface, now_ms(), &yes);
+        let p = |surface| pointer_in(&on, &h, &key, "claude-code", "rx", &me, surface, now_ms(), &yes, &far);
         assert_eq!(p(Surface::New), None, "nothing sent, nothing printed and nothing written");
         send(&store, "claude-code", "tx1", "rx");
         let first = p(Surface::New).expect("announced");
@@ -502,9 +534,9 @@ mod tests {
         assert_eq!(p(Surface::New), None);
         // Another process's hook for the same (host, session): the owner's row is not its own, so nothing is announced.
         send(&store, "claude-code", "tx1", "rx");
-        assert_eq!(pointer_in(&on, &h, &key, "claude-code", "rx", &other, Surface::New, now_ms(), &yes), None);
+        assert_eq!(pointer_in(&on, &h, &key, "claude-code", "rx", &other, Surface::New, now_ms(), &yes, &far), None);
         // A dead owner's row is not bindable: nothing either.
-        assert_eq!(pointer_in(&on, &h, &key, "claude-code", "rx", &me, Surface::New, now_ms(), &|_, _| false), None);
+        assert_eq!(pointer_in(&on, &h, &key, "claude-code", "rx", &me, Surface::New, now_ms(), &|_, _| false, &far), None);
         // Four callers at once: one pointer.
         let outs: Vec<Option<String>> = std::thread::scope(|sc| {
             let hs: Vec<_> = (0..4).map(|_| sc.spawn(|| p(Surface::New))).collect();
@@ -526,6 +558,39 @@ mod tests {
         assert!(p(Surface::New).is_some(), "announced once the lock is free");
     }
 
+    /// The deadline is checked under the write lock just before the `announced` row (review t_0244): when the time left runs out
+    /// between the read and the write, nothing is appended and nothing is returned, so the next surface still shows the notice.
+    #[test]
+    fn a_deadline_passed_before_the_write_announces_nothing() {
+        let (_home, ws, cwd, _p) = fixture();
+        let (on, h, key) = context(&ws, &cwd).unwrap();
+        let store = Store::open(&on, &h, &key, true).unwrap();
+        let me = HostProc { pid: 101, started: 1101 };
+        reg(&store, "claude-code", "rx", me, None);
+        reg(&store, "claude-code", "tx1", HostProc { pid: 202, started: 1202 }, Some("builder"));
+        send(&store, "claude-code", "tx1", "rx");
+        let announced = || store.transact(Access::Read, HOOK_WAIT, now_ms(), |tx| Ok(tx.rows().iter().filter(|r| matches!(r.body, Body::Announced { .. })).count())).unwrap();
+        // Time enough for the read wait and the write wait (the first two looks), none left under the lock (the third).
+        let looks = std::cell::Cell::new(0);
+        let running_out = || {
+            looks.set(looks.get() + 1);
+            if looks.get() <= 2 {
+                far()
+            } else {
+                std::time::Duration::ZERO
+            }
+        };
+        assert_eq!(pointer_in(&on, &h, &key, "claude-code", "rx", &me, Surface::New, now_ms(), &yes, &running_out), None);
+        assert_eq!(looks.get(), 3, "the deadline was looked at under the lock, after the read");
+        assert_eq!(announced(), 0, "no row for a notice that did not print");
+        // Already past the deadline: neither transaction runs.
+        assert_eq!(pointer_in(&on, &h, &key, "claude-code", "rx", &me, Surface::New, now_ms(), &yes, &|| PRINT_MARGIN), None);
+        assert_eq!(announced(), 0);
+        let line = pointer_in(&on, &h, &key, "claude-code", "rx", &me, Surface::New, now_ms(), &yes, &far).expect("the next surface shows it");
+        assert!(line.starts_with("Delphi: 1 new message for this session"), "{line}");
+        assert_eq!(announced(), 1);
+    }
+
     /// The watermark is monotonic (review t_0238/t_0239): 12 messages announced, the two newest read, 10 unread; a compaction's
     /// reprint lists the 10 and appends no `announced` row below the watermark, and later hooks do not announce any of the 12 again.
     #[test]
@@ -536,7 +601,7 @@ mod tests {
         let me = HostProc { pid: 101, started: 1101 };
         reg(&store, "claude-code", "rx", me, None);
         reg(&store, "claude-code", "tx1", HostProc { pid: 202, started: 1202 }, Some("builder"));
-        let p = |surface| pointer_in(&on, &h, &key, "claude-code", "rx", &me, surface, now_ms(), &yes);
+        let p = |surface| pointer_in(&on, &h, &key, "claude-code", "rx", &me, surface, now_ms(), &yes, &far);
         for _ in 0..12 {
             send(&store, "claude-code", "tx1", "rx");
         }
@@ -576,7 +641,7 @@ mod tests {
             send(&store, "claude-code", s, "rx");
             send(&store, "claude-code", s, "rx");
         }
-        let line = pointer_in(&on, &h, &key, "claude-code", "rx", &me, Surface::New, now_ms(), &yes).unwrap();
+        let line = pointer_in(&on, &h, &key, "claude-code", "rx", &me, Surface::New, now_ms(), &yes, &far).unwrap();
         assert!(line.starts_with("Delphi: 10 new messages for this session from session abcdef (claude-code, role scout), session abcdef (claude-code, role scout), session abcdef (claude-code, role scout) +2,"), "{line}");
     }
 
