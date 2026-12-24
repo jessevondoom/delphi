@@ -2550,6 +2550,7 @@ mod tests {
             trust_hash: String::new(),
             trust_kid: String::new(),
             trust_log: Vec::new(),
+            extends_off: Vec::new(),
         };
         delphi_core::bundles::write(&ws.dir, &delphi_core::bundles::Lock { bundle: vec![entry.clone()], ..Default::default() }).unwrap();
         let r = run(&home, &ws, &Options::default());

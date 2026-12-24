@@ -34,7 +34,7 @@ fn bundle_with(mcp: &str, references: bool) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn opts() -> AddOpts {
-    AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false }
+    AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false, no_extends: false, extends_confirm: crate::bundle_trust::tty_confirm }
 }
 
 /// A workspace the way `init` leaves it as far as ratification goes: a config, its ratified copy and the pin.

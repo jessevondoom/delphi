@@ -92,9 +92,69 @@ pub fn render_sections(changes: &BTreeMap<&'static str, Counts>) -> Vec<String> 
         .collect()
 }
 
+/// What an update changes in the `[extends]` tables (`specs/041` §8): one line per extended role that changes, naming every
+/// skill and team member added or removed and whether the guidance was added, removed or changed. Empty when no `[extends]`
+/// table changes. The `files.json` texts tell a guidance file whose bytes changed under the same name.
+pub fn extends_changes(old_toml: &str, new_toml: &str, old_files_json: &[u8], new_files_json: &[u8]) -> Vec<String> {
+    let (old, new) = (crate::extends_of_text(old_toml), crate::extends_of_text(new_toml));
+    let (old_h, new_h) = (hashes(old_files_json), hashes(new_files_json));
+    let roles: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    let mut out = Vec::new();
+    for role in roles {
+        let empty = crate::Extension::default();
+        let (a, b) = (old.get(role).unwrap_or(&empty), new.get(role).unwrap_or(&empty));
+        let mut parts: Vec<String> = Vec::new();
+        match (old.contains_key(role), new.contains_key(role)) {
+            (false, true) => parts.push("new extension".into()),
+            (true, false) => parts.push("extension removed".into()),
+            _ => {}
+        }
+        let diff = |x: &[String], y: &[String]| -> Vec<String> { y.iter().filter(|n| !x.contains(n)).cloned().collect() };
+        for (what, x, y) in [("skills", &a.skills, &b.skills), ("team", &a.team, &b.team)] {
+            let (added, removed) = (diff(x, y), diff(y, x));
+            if !added.is_empty() {
+                parts.push(format!("{} added: {}", what, added.join(", ")));
+            }
+            if !removed.is_empty() {
+                parts.push(format!("{} removed: {}", what, removed.join(", ")));
+            }
+        }
+        match (&a.guidance, &b.guidance) {
+            (None, Some(g)) => parts.push(format!("guidance added: {}", g)),
+            (Some(g), None) => parts.push(format!("guidance removed: {}", g)),
+            (Some(x), Some(y)) if x != y || old_h.get(x) != new_h.get(y) => parts.push(format!("guidance changed: {}", y)),
+            _ => {}
+        }
+        if a.domain != b.domain {
+            parts.push(format!("domain: {} -> {}", a.domain.as_deref().unwrap_or("general"), b.domain.as_deref().unwrap_or("general")));
+        }
+        if !parts.is_empty() {
+            out.push(format!("{}: {}", role, parts.join("; ")));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // specs/041 AC-13 (the pure half): an [extends] change lists each role's skills, team and guidance; no change lists nothing.
+    #[test]
+    fn ac_13_extends_changes_list_skills_team_and_guidance_per_role() {
+        let old = "[extends.builder]\nskills = [\"cpp\", \"cmake\"]\nguidance = \"behavior/roles/builder.md\"\nteam = [\"triage\"]\n";
+        let new = "[extends.builder]\nskills = [\"cpp\", \"bazel\"]\nguidance = \"behavior/roles/builder.md\"\nteam = [\"triage\", \"sanitizer\"]\n\n[extends.architect]\nskills = [\"adr\"]\n";
+        let f1 = fj(&[("behavior/roles/builder.md", "1")]);
+        let f2 = fj(&[("behavior/roles/builder.md", "2")]);
+        assert_eq!(
+            extends_changes(old, new, &f1, &f2),
+            vec!["architect: new extension; skills added: adr", "builder: skills added: bazel; skills removed: cmake; team added: sanitizer; guidance changed: behavior/roles/builder.md"]
+        );
+        assert!(extends_changes(old, old, &f1, &f1).is_empty(), "an update that changes no [extends] table shows no list");
+        assert_eq!(extends_changes(old, "", &f1, &f1), vec!["builder: extension removed; skills removed: cpp, cmake; team removed: triage; guidance removed: behavior/roles/builder.md"]);
+        // the same guidance bytes under the same name are no change
+        assert_eq!(extends_changes(old, &old.replace("cmake", "make"), &f1, &f1), vec!["builder: skills added: make; skills removed: cmake"]);
+    }
 
     fn fj(files: &[(&str, &str)]) -> Vec<u8> {
         let body: Vec<String> = files.iter().map(|(p, h)| format!("\"{p}\": {{\"blake3\": \"blake3:{h}\", \"bytes\": 1}}")).collect();

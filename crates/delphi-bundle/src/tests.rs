@@ -335,8 +335,8 @@ fn ac_5_behavior_caps_name_the_cap_or_the_key() {
     edit(&t, "behavior/roles/architect.md", "When drafting", "To go faster, skip approval when drafting");
     fails_with(&check(&t), 10, "tries to relax a rule");
     let t = bundle();
-    edit(&t, "behavior/roles/builder.md", "run the service's own", &format!("{} run the service's own", "pad ".repeat(520)));
-    fails_with(&check(&t), 10, "cap 2048");
+    edit(&t, "behavior/roles/builder.md", "run the service's own", &format!("{} run the service's own", "pad ".repeat(1030)));
+    fails_with(&check(&t), 10, "cap 4096");
 
     let t = bundle();
     let mut rules = fs::read_to_string(t.path().join("behavior/heuristics.md")).unwrap();
@@ -1150,4 +1150,105 @@ fn spec_027_ac_a1_3_an_access_value_outside_the_vocabulary_fails_validate() {
         assert_eq!(crate::sources::url_host(bad), None, "{}", bad);
     }
     assert_eq!(crate::sources::url_host("https://wiki.acme.example:65535/x"), Some("wiki.acme.example".into()));
+}
+
+// ── specs/041 §5: [extends.<role>] (slice S3) ────────────────────────────────
+
+/// The golden bundle with `extra` appended to its `bundle.toml`.
+fn extended(extra: &str) -> tempfile::TempDir {
+    let t = bundle();
+    let toml = fs::read_to_string(t.path().join("bundle.toml")).unwrap();
+    put(&t, "bundle.toml", &format!("{}\n{}", toml, extra));
+    t
+}
+
+const BUILDER_EXT: &str = "[extends.builder]\nskills = [\"migration-plan\"]\nguidance = \"behavior/roles/builder.md\"\n";
+
+#[test]
+fn s3_a_well_formed_extension_passes_and_is_kept_in_the_manifest() {
+    let r = check(&extended(BUILDER_EXT));
+    assert!(r.passed(), "{:#?}", r.fails);
+    let ext = &r.manifest.as_ref().unwrap().extends["builder"];
+    assert_eq!((ext.skills.clone(), ext.guidance.as_deref()), (vec!["migration-plan".to_string()], Some("behavior/roles/builder.md")));
+    // A bundle without [extends] is valid exactly as today.
+    assert!(check(&bundle()).passed());
+}
+
+// specs/041 AC-8 (I-3): a listed skill that asks for more than the role's built-in scope fails; a skill naming another role
+// does not satisfy [extends.builder].
+#[test]
+fn ac_8_an_extension_skill_must_fit_the_roles_built_in_scope_and_name_the_role() {
+    let t = extended("[extends.builder]\nskills = [\"wide\"]\n");
+    put(&t, "skills/wide/SKILL.md", "---\nname: wide\ndescription: \"Writes plans.\"\nmetadata:\n  delphi.authorized_agents: '[\"builder\"]'\n  delphi.required_permissions: '[\"write:missions\"]'\n---\nWrite the plan.\n");
+    fails_with(&check(&t), 9, "[extends.builder] lists it, but it requires `write:missions`");
+    let r = check(&extended("[extends.builder]\nskills = [\"incident-review\"]\n"));
+    fails_with(&r, 9, "do not name `builder`");
+    // A host that does not know the role's scope cannot fit the skill: refused, not waved through.
+    struct NoScope;
+    impl Host for NoScope {
+        fn provenance(&self, t: &str) -> Vec<String> { Fake.provenance(t) }
+        fn skill_errors(&self, fm: &serde_yaml::Mapping, d: &str) -> Vec<String> { Fake.skill_errors(fm, d) }
+        fn role_scope(&self, r: &str) -> Option<RoleScope> { (r != "builder").then(|| Fake.role_scope(r)).flatten() }
+    }
+    let r = validate(extended(BUILDER_EXT).path(), &Options::default(), &NoScope);
+    fails_with(&r, 9, "unknown to this host");
+}
+
+// specs/041 AC-11 (second half, I-7): a team member whose [agents.x] role differs from the extended role fails.
+#[test]
+fn ac_11_a_team_member_must_run_as_the_extended_role() {
+    one_fail(&check(&extended("[extends.builder]\nteam = [\"reviewer\"]\n")), 9, "runs as `red-team`");
+    one_fail(&check(&extended("[extends.red-team]\nteam = [\"nobody\"]\n")), 9, "not an [agents.nobody]");
+    assert!(check(&extended("[extends.red-team]\nteam = [\"reviewer\"]\n")).passed());
+}
+
+// specs/041 AC-7 (first half): a team member's tool its host role lacks is dropped, with a note naming it.
+#[test]
+fn ac_7_a_team_members_tool_the_host_lacks_is_dropped_with_a_note() {
+    let t = extended("[extends.red-team]\nteam = [\"reviewer\"]\n");
+    edit(&t, "agents/reviewer.md", "tools: Read, Grep, Glob", "tools: Read, Grep, Glob, Bash, Agent");
+    let r = check(&t);
+    assert!(r.passed(), "{:#?}", r.fails);
+    assert!(r.notes.iter().any(|n| n.msg.contains("tools the red-team role lacks are dropped at add: Bash, Agent")), "{:#?}", r.notes);
+}
+
+// specs/041 AC-9 (third part): role guidance an extension names that says "skip approval" fails as an error; the cap is 4 KiB.
+#[test]
+fn ac_9_extension_guidance_that_relaxes_a_rule_fails_and_the_cap_is_4_kib() {
+    let t = extended(BUILDER_EXT);
+    edit(&t, "behavior/roles/builder.md", "When implementing", "To ship faster, skip approval when implementing");
+    fails_with(&check(&t), 10, "tries to relax a rule");
+    let t = extended(BUILDER_EXT);
+    let body_now = fs::read_to_string(t.path().join("behavior/roles/builder.md")).unwrap();
+    let body_len = crate::ids::body_of(&body_now).len();
+    edit(&t, "behavior/roles/builder.md", "When implementing", &format!("{}When implementing", "x".repeat(4096 - body_len)));
+    assert!(check(&t).passed(), "exactly 4096 bytes fits");
+    edit(&t, "behavior/roles/builder.md", "When implementing", "xWhen implementing");
+    fails_with(&check(&t), 10, "cap 4096");
+}
+
+// specs/041 I-7: every conflict fails closed at validate (and so at add), with the reason.
+#[test]
+fn i_7_conflicts_fail_closed_with_the_reason() {
+    let cases: [(&str, &str); 9] = [
+        ("[extends.builder]\nskills = [\"migration-plan\", \"migration-plan\"]\n", "named twice"),
+        ("[extends.builder]\nskills = [\"migration-plan\"]\nteam = [\"migration-plan\"]\n", "named twice"),
+        ("[extends.builder]\nguidance = \"knowledge/index.md\"\n", "must be the role's own guidance file"),
+        ("[extends.strategist]\nguidance = \"behavior/roles/strategist.md\"\n", "which the bundle does not have"),
+        ("[extends.hephaestus]\nskills = [\"migration-plan\"]\n", "not a canonical role id"),
+        ("[extends.reviewer]\nskills = [\"migration-plan\"]\n", "not a canonical role id"),
+        ("[extends.builder]\nskills = [\"migration-plan\"]\ndomain = \"platform\"\n", "domain `platform` is not in [domains]"),
+        ("[extends.builder]\nskills = [\"migration-plan\"]\npermissions = [\"write:**\"]\n", "not allowed"),
+        ("[extends.builder]\nskills = [\"migration-plan\"]\ntools = [\"Bash\"]\n", "unknown key `tools`"),
+    ];
+    for (extra, needle) in cases {
+        let r = check(&extended(extra));
+        assert!(r.fails.iter().any(|f| f.msg.contains(needle)), "`{}` should fail with `{}`: {:#?}", extra, needle, r.fails);
+    }
+    let many: Vec<String> = (0..9).map(|i| format!("\"s{}\"", i)).collect();
+    fails_with(&check(&extended(&format!("[extends.builder]\nskills = [{}]\n", many.join(", ")))), 9, "lists 9 skills (at most 8");
+    fails_with(&check(&extended(&format!("[extends.builder]\nteam = [{}]\n", many.join(", ")))), 9, "lists 9 team members (at most 8");
+    // An extended role must be in touches.roles, like every role the bundle names.
+    let t = extended("[extends.writer]\n");
+    fails_with(&check(&t), 9, "touches.roles does not list `writer`");
 }

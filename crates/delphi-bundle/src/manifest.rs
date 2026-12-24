@@ -43,6 +43,40 @@ pub struct Manifest {
     pub depends_on: Vec<String>,
     /// `overlays.supersedes`: bundle names this one replaces.
     pub supersedes: Vec<String>,
+    /// `[extends.<role>]`: what the bundle adds to a canonical role (`specs/041` §5.1). Checked by `extends.rs`.
+    pub extends: BTreeMap<String, Extension>,
+}
+
+/// One `[extends.<role>]` table (`specs/041` §5.1): it names and bounds existing sections of the bundle, and grants nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Extension {
+    /// `skills/<name>/` of this bundle, each naming the role in `authorized_agents`.
+    pub skills: Vec<String>,
+    /// The role-guidance file, `behavior/roles/<role>.md`.
+    pub guidance: Option<String>,
+    /// Bundle agents whose `[agents.<name>] role` is the extended role.
+    pub team: Vec<String>,
+    /// The default domain for the team.
+    pub domain: Option<String>,
+}
+
+/// The `[extends]` tables of a `bundle.toml`, read without judging them: `validate` has already refused a bad one at add,
+/// and a reader of the cache only needs the names. A table that is not a table, or a key of the wrong type, is left out.
+pub fn extends_of(root: &Table) -> BTreeMap<String, Extension> {
+    let mut out = BTreeMap::new();
+    let Some(Value::Table(x)) = root.get("extends") else { return out };
+    let list = |t: &Table, k: &str| -> Vec<String> { t.get(k).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default() };
+    for (role, v) in x {
+        let Value::Table(t) = v else { continue };
+        let s = |k: &str| t.get(k).and_then(|v| v.as_str()).map(String::from);
+        out.insert(role.clone(), Extension { skills: list(t, "skills"), guidance: s("guidance"), team: list(t, "team"), domain: s("domain") });
+    }
+    out
+}
+
+/// [`extends_of`] for the text of a `bundle.toml`; empty when it does not parse.
+pub fn extends_of_text(text: &str) -> BTreeMap<String, Extension> {
+    text.parse::<Table>().map(|t| extends_of(&t)).unwrap_or_default()
 }
 
 const SECTIONS: [&str; 7] = ["knowledge", "skills", "agents", "behavior", "evals", "vectors", "sources"];
@@ -236,7 +270,7 @@ pub fn check(tree: &Tree, opts: &Options, r: &mut Report) -> Option<Manifest> {
         }
     };
     scan_rejected(&Value::Table(root.clone()), "", r);
-    unknown_keys(&root, &["bundle", "compat", "publisher", "applies_to", "sections", "agents", "domains", "touches", "overlays"], "(top level)", r);
+    unknown_keys(&root, &["bundle", "compat", "publisher", "applies_to", "sections", "agents", "domains", "touches", "overlays", "extends"], "(top level)", r);
 
     let mut m = Manifest::default();
     let empty = Table::new();
@@ -428,6 +462,18 @@ pub fn check(tree: &Tree, opts: &Options, r: &mut Report) -> Option<Manifest> {
             }
         }
         m.supersedes = strings(o, "supersedes", "overlays", r);
+    }
+    if let Some(x) = sub(&root, "extends", r) {
+        for (role, v) in x {
+            let Value::Table(t) = v else {
+                r.fail(4, "bundle.toml", format!("[extends.{}] must be a table", role));
+                continue;
+            };
+            let table = format!("extends.{}", role);
+            unknown_keys(t, &["skills", "guidance", "team", "domain"], &table, r);
+            let ext = Extension { skills: strings(t, "skills", &table, r), guidance: string(t, "guidance", &table, r), team: strings(t, "team", &table, r), domain: string(t, "domain", &table, r) };
+            m.extends.insert(role.clone(), ext);
+        }
     }
     Some(m)
 }

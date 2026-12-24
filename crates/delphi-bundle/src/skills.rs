@@ -128,7 +128,7 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, host: &dyn Host, r: &mut Report)
     }
 }
 
-fn fits(scope: &crate::RoleScope, perm: &str) -> bool {
+pub(crate) fn fits(scope: &crate::RoleScope, perm: &str) -> bool {
     let has = |list: &[String], want: &str| list.iter().any(|g| g == want);
     match perm {
         "read:all" => has(&scope.read, "*"),
@@ -146,6 +146,7 @@ pub fn check_touches(tree: &Tree, m: Option<&Manifest>, r: &mut Report) {
     let Some(m) = m else { return };
     let mut named = roles_of_skills(tree);
     named.extend(m.agents.values().filter(|v| !v.is_empty()).cloned());
+    named.extend(m.extends.keys().cloned());
     named.extend(tree.under("behavior/roles/").filter_map(|e| e.path.strip_prefix("behavior/roles/")?.strip_suffix(".md").map(String::from)));
     for role in named.iter().filter(|x| ROLES.contains(&x.as_str())) {
         if !m.touches_roles.contains(role) {

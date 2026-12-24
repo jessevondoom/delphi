@@ -25,6 +25,11 @@ pub struct AddOpts {
     pub no_vectors: bool,
     /// Start the embedding of chunks without a vector in a detached process, as the command line does. Off in tests.
     pub embed_in_background: bool,
+    /// `--no-extends`: add the bundle without applying its `[extends]` tables (`specs/041` §5.7).
+    pub no_extends: bool,
+    /// Asks the operator to confirm an update that changes an `[extends]` table, after the changes are listed (`specs/041`
+    /// §8). The command line passes the terminal confirmation; a test passes its own answer.
+    pub extends_confirm: fn(&delphi_core::bundle_trust::Challenge) -> Result<bool, String>,
 }
 
 /// `Update` carries the `org/name` the lock's source is expected to still hold.
@@ -346,14 +351,24 @@ pub(crate) fn apply_via(home: &Path, ws: &Path, opened: Opened, o: &AddOpts, mod
         }
     }
     let superseded: Vec<&Entry> = lock.bundle.iter().filter(|e| e.is_active() && m.supersedes.iter().any(|s| matches(e, s))).collect();
-    // 7.1. Two bundles must not define the same id unless the later one supersedes the earlier.
+    // 7.1. Two bundles must not define the same id unless the later one supersedes the earlier. A skill or team member both
+    // bundles list in an `[extends]` table is no clash: it is namespaced by bundle and both are kept (`specs/041` §5.5).
+    let ours = extension_ids(&m.extends);
     for other in lock.bundle.iter().filter(|e| e.is_active() && !(e.org == m.org && e.name == m.name) && !m.supersedes.iter().any(|s| matches(e, s))) {
-        let theirs = delphi_bundle::ids_of(&bundles::cache_dir(home, &other.org, &other.name, &other.hash));
-        let clash: Vec<&String> = i.ids.intersection(&theirs).collect();
+        let other_dir = bundles::cache_dir(home, &other.org, &other.name, &other.hash);
+        let theirs = delphi_bundle::ids_of(&other_dir);
+        let their_ext = extension_ids(&cached_extends(&other_dir, &other.hash));
+        let clash: Vec<&String> = i.ids.intersection(&theirs).filter(|id| !(ours.contains(*id) && their_ext.contains(*id))).collect();
         if !clash.is_empty() {
             let shown: Vec<&str> = clash.iter().take(5).map(|s| s.as_str()).collect();
             return fail(format!("{} also defines {} (and {} more); name it in overlays.supersedes or rename: nothing was added", other.id(), shown.join(", "), clash.len().saturating_sub(5)));
         }
+    }
+    // The role caps across bundles (`specs/041` §5.2, §5.3): 4 KiB of guidance and 24 extension skills per role. The add that
+    // would pass one is refused, naming the bundle and how far over; nothing is truncated or merged.
+    let others: Vec<&Entry> = lock.bundle.iter().filter(|e| e.is_active() && !(e.org == m.org && e.name == m.name) && !(o.yes && superseded.iter().any(|s| s.id() == e.id()))).collect();
+    if let Err(e) = role_caps(home, &dir, &m, &others) {
+        return fail(e);
     }
     if matches!(mode, Mode::Update(_)) && existing.as_ref().is_some_and(|e| e.hash == hash && e.provenance == level.as_str()) {
         println!("{}/{}@{} is up to date ({})", m.org, m.name, m.version, short(&hash));
@@ -373,9 +388,36 @@ pub(crate) fn apply_via(home: &Path, ws: &Path, opened: Opened, o: &AddOpts, mod
     for s in &superseded {
         println!("  supersedes {} ({})", s.id(), if o.yes { "will be removed" } else { "kept; pass --yes to remove it" });
     }
+    // An update (or a re-add over an added bundle) that changes an `[extends]` table lists every skill, team member and
+    // guidance change per role, then asks (`specs/041` §8, AC-13). One that changes none shows no list and asks nothing.
+    let ext_lines = match &existing {
+        Some(old) => extends_lines(home, old, &dir, &files_json),
+        None => Vec::new(),
+    };
+    if !ext_lines.is_empty() {
+        println!("\n  [extends] changes (what each role gains or loses):");
+        for l in &ext_lines {
+            println!("    {}", l);
+        }
+    }
     if o.dry_run {
         println!("\n(dry run: nothing was added)");
         return 0;
+    }
+    if !ext_lines.is_empty() {
+        let c = delphi_core::bundle_trust::Challenge {
+            text: format!("This update changes what {}/{} adds to a role (listed above).", m.org, m.name),
+            expect: m.name.clone(),
+            what: "the bundle name".into(),
+        };
+        match (o.extends_confirm)(&c) {
+            Err(e) => return fail(format!("{}; the update changes [extends], so nothing was updated", e)),
+            Ok(false) => {
+                println!("cancelled: nothing changed");
+                return 1;
+            }
+            Ok(true) => {}
+        }
     }
     // 6. Cache, lock, index.
     let dest = bundles::cache_dir(home, &m.org, &m.name, &hash);
@@ -449,6 +491,7 @@ pub(crate) fn apply_via(home: &Path, ws: &Path, opened: Opened, o: &AddOpts, mod
             trust_hash: String::new(),
             trust_kid: String::new(),
             trust_log: Vec::new(),
+            extends_off: if o.no_extends { vec!["*".to_string()] } else { Vec::new() },
         };
         match lock.bundle.iter_mut().find(|e| e.org == m.org && e.name == m.name) {
             Some(e) => {
@@ -475,7 +518,7 @@ pub(crate) fn apply_via(home: &Path, ws: &Path, opened: Opened, o: &AddOpts, mod
                 } else if old.raised() {
                     old.trust_hash = hash.clone();
                 }
-                *e = Entry { history, skill_roles: kept, trust: old.trust.clone(), trust_hash: old.trust_hash.clone(), trust_kid: old.trust_kid.clone(), trust_log: old.trust_log.clone(), ..fresh(order) };
+                *e = Entry { history, skill_roles: kept, trust: old.trust.clone(), trust_hash: old.trust_hash.clone(), trust_kid: old.trust_kid.clone(), trust_log: old.trust_log.clone(), extends_off: if o.no_extends { vec!["*".to_string()] } else { old.extends_off.clone() }, ..fresh(order) };
                 if source_level.as_deref() == Some(bundles::RATIFIED) && !e.raised() {
                     e.raise_trust(&now, "trusted-source");
                     trust_notes.push(format!("{} is from a trusted source: its knowledge stays user_ratified", e.id()));
@@ -520,6 +563,58 @@ pub(crate) fn apply_via(home: &Path, ws: &Path, opened: Opened, o: &AddOpts, mod
     vectors(home, ws, &m.org, &m.name, o);
     println!("search it with `delphi kb search <words> --bundle {}/{}`; its files are @bundle/{}/{}/knowledge/**", m.org, m.name, m.org, m.name);
     0
+}
+
+/// `skill:<name>` and `agent:<name>` for every skill and team member an `[extends]` table lists: the ids namespaced by bundle.
+fn extension_ids(ext: &std::collections::BTreeMap<String, delphi_bundle::Extension>) -> std::collections::BTreeSet<String> {
+    ext.values().flat_map(|x| x.skills.iter().map(|s| format!("skill:{}", s)).chain(x.team.iter().map(|a| format!("agent:{}", a)))).collect()
+}
+
+/// The `[extends]` tables of a cached bundle, from its verified `bundle.toml`; none when it does not verify.
+fn cached_extends(cache: &Path, hash: &str) -> std::collections::BTreeMap<String, delphi_bundle::Extension> {
+    delphi_bundle::load::read_verified(cache, hash, "bundle.toml").map(|t| delphi_bundle::extends_of_text(&t)).unwrap_or_default()
+}
+
+/// The guidance body bytes of `behavior/roles/<role>.md` in a tree (0 when it has none), as the prompt loads it.
+fn guidance_len(text: Option<String>) -> usize {
+    text.map(|t| delphi_bundle::load::body(&t).trim().len()).unwrap_or(0)
+}
+
+/// `specs/041` §5.2 and §5.3 across the active bundles `others` plus the one being added from `dir`: at most 4 KiB of role
+/// guidance and 24 extension skills per role. The error names the bundle and how far over.
+pub(crate) fn role_caps(home: &Path, dir: &Path, m: &delphi_bundle::Manifest, others: &[&Entry]) -> Result<(), String> {
+    use delphi_bundle::extends::{guidance_path, MAX_SKILLS_PER_ROLE};
+    let cap = delphi_engine::bundle_load::GUIDANCE_TOTAL_BYTES;
+    for role in delphi_bundle::ROLES {
+        let rel = guidance_path(role);
+        let mine = guidance_len(std::fs::read_to_string(dir.join(&rel)).ok());
+        let mut skills = m.extends.get(role).map(|x| x.skills.len()).unwrap_or(0);
+        if mine == 0 && skills == 0 {
+            continue;
+        }
+        let mut theirs = 0;
+        for e in others {
+            let cache = bundles::cache_dir(home, &e.org, &e.name, &e.hash);
+            theirs += guidance_len(delphi_bundle::load::read_verified(&cache, &e.hash, &rel).ok());
+            skills += cached_extends(&cache, &e.hash).get(role).map(|x| x.skills.len()).unwrap_or(0);
+        }
+        if mine > 0 && mine + theirs > cap {
+            return Err(format!("{}/{}: guidance for the {} role would total {} bytes across the added bundles, {} bytes over the {} byte cap (specs/041 §5.3); nothing was added", m.org, m.name, role, mine + theirs, mine + theirs - cap, cap));
+        }
+        if skills > MAX_SKILLS_PER_ROLE {
+            return Err(format!("{}/{}: the {} role would have {} extension skills across the added bundles, {} over the {} cap (specs/041 §5.2); nothing was added", m.org, m.name, role, skills, skills - MAX_SKILLS_PER_ROLE, MAX_SKILLS_PER_ROLE));
+        }
+    }
+    Ok(())
+}
+
+/// The `[extends]` changes between the added version `old` and the tree at `dir` (`specs/041` §8).
+pub(crate) fn extends_lines(home: &Path, old: &Entry, dir: &Path, new_files_json: &str) -> Vec<String> {
+    let cache = bundles::cache_dir(home, &old.org, &old.name, &old.hash);
+    let old_toml = delphi_bundle::load::read_verified(&cache, &old.hash, "bundle.toml").unwrap_or_default();
+    let old_fj = std::fs::read(cache.join(".delphi-bundle/files.json")).unwrap_or_default();
+    let new_toml = std::fs::read_to_string(dir.join("bundle.toml")).unwrap_or_default();
+    delphi_bundle::changes::extends_changes(&old_toml, &new_toml, &old_fj, new_files_json.as_bytes())
 }
 
 /// A bundle left, or came back changed (a new hash or publisher key, a rollback, a removal): the imported sources it
@@ -735,7 +830,7 @@ mod tests {
     }
 
     fn opts() -> AddOpts {
-        AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false }
+        AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false, no_extends: false, extends_confirm: crate::bundle_trust::tty_confirm }
     }
 
     /// Re-write the copy's manifest after an edit, so step 5 sees a consistent tree.

@@ -44,7 +44,7 @@ fn fake(tree: &Path) -> Fake {
 }
 
 fn opts() -> AddOpts {
-    AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false }
+    AddOpts { skill_roles: Default::default(), order: None, dry_run: false, yes: false, replace_publisher: false, no_vectors: false, embed_in_background: false, no_extends: false, extends_confirm: crate::bundle_trust::tty_confirm }
 }
 
 /// A home, a workspace and a local marketplace (read in place, so there is no fetch for the file itself).

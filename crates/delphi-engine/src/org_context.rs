@@ -311,7 +311,9 @@ pub fn view(ws: &WorkspacePaths, projects: &[(String, PathBuf)], today: &str) ->
             open.push(n);
         }
     }
-    json!({"bundles": bundles, "goals": goals, "perspectives": persp, "open": open, "slice": {"bytes": built.text.len(), "cap": SLICE_BYTES, "bundles": built.bundles, "trimmed": built.trimmed}, "unavailable": ["map connector"]})
+    // `specs/041` §5.5: every extension on a role, with whether it is on, so the operator can see the stack.
+    let extensions = crate::bundle_load::extension_views(ws);
+    json!({"bundles": bundles, "extensions": extensions, "goals": goals, "perspectives": persp, "open": open, "slice": {"bytes": built.text.len(), "cap": SLICE_BYTES, "bundles": built.bundles, "trimmed": built.trimmed}, "unavailable": ["map connector"]})
 }
 
 /// Everything the slice depends on, as one string: when it changes the slice is built again, and when it does not the

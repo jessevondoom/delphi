@@ -65,6 +65,10 @@ pub struct Entry {
     /// Every raise, lowering and reset, newest first, so that the lock history says what happened to the tier.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trust_log: Vec<TrustChange>,
+    /// Roles whose `[extends.<role>]` the operator turned off (`specs/041` §5.7): `*` for every role (`bundle add
+    /// --no-extends`). INSTALL-OWNED, like `trust`: nothing a bundle ships can set it. Empty means every extension applies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extends_off: Vec<String>,
 }
 
 /// One change to a bundle's raised tier.
@@ -190,6 +194,11 @@ impl Past {
 }
 
 impl Entry {
+    /// Whether this bundle's `[extends.<role>]` applies (`specs/041` §5.7). A bundle with no such table extends nothing either way.
+    pub fn extends_on(&self, role: &str) -> bool {
+        !self.extends_off.iter().any(|r| r == "*" || r == role)
+    }
+
     pub fn id(&self) -> String {
         format!("{}/{}", self.org, self.name)
     }
@@ -342,6 +351,7 @@ mod tests {
             trust_hash: String::new(),
             trust_kid: String::new(),
             trust_log: Vec::new(),
+            extends_off: Vec::new(),
         }
     }
 

@@ -102,6 +102,7 @@ fn blank_entry() -> Entry {
         trust_hash: String::new(),
         trust_kid: String::new(),
         trust_log: Vec::new(),
+        extends_off: Vec::new(),
     }
 }
 
