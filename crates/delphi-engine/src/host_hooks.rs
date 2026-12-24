@@ -1478,8 +1478,26 @@ pub fn copilot_hooks_json() -> String {
     copilot_hooks_json_with(HOOK_PROGRAM)
 }
 
-/// [`copilot_hooks_json`] naming Delphi's executable as `command` (setup's recorded or resolved path, §6H.19 item 1).
-pub fn copilot_hooks_json_with(command: &str) -> String {
+/// The executable as one shell word in a hooks file's command (`specs/001` §6H.19 item 1): the export's launcher
+/// ([`HOOK_PROGRAM`]) as it is, else an absolute path in single quotes. A relative path, or one holding a single quote, a control
+/// character or a backslash, is refused rather than quoted, so the command a plan shows is exactly the command installed.
+pub fn hook_exe_word(exe: &str) -> Result<String, String> {
+    if exe == HOOK_PROGRAM {
+        return Ok(exe.to_string());
+    }
+    if !exe.starts_with('/') {
+        return Err(format!("{exe:?} is not an absolute path"));
+    }
+    if exe.chars().any(|c| c == '\'' || c == '\\' || c.is_control()) {
+        return Err(format!("{exe:?} holds a quote, a backslash or a control character, which a hooks file command will not carry"));
+    }
+    Ok(format!("'{exe}'"))
+}
+
+/// [`copilot_hooks_json`] naming Delphi's executable as `word`, one shell word from [`hook_exe_word`] (setup's recorded or resolved
+/// path, §6H.19 item 1).
+pub fn copilot_hooks_json_with(word: &str) -> String {
+    let command = word;
     let hooks: serde_json::Map<String, Value> = COPILOT_EVENTS
         .iter()
         .map(|(host_event, ours)| {
@@ -1842,6 +1860,15 @@ mod tests {
         }
         assert_eq!(h["hooks"].as_object().unwrap().len(), 1);
         assert_eq!((hook_host("copilot-cli"), hook_host("copilot"), hook_host("claude-code")), ("copilot", "copilot", "claude-code"));
+        // §6H.19 item 1: the executable is one shell word; what cannot be quoted safely is refused.
+        assert_eq!(hook_exe_word(HOOK_PROGRAM).unwrap(), HOOK_PROGRAM);
+        assert_eq!(hook_exe_word("/opt/my tools/delphi").unwrap(), "'/opt/my tools/delphi'");
+        assert_eq!(hook_exe_word("/opt/$(x);rm/delphi").unwrap(), "'/opt/$(x);rm/delphi'", "single quotes keep $ and ; literal");
+        for bad in ["delphi", "./delphi", "/opt/it's/delphi", "/opt/a\\b", "/opt/a\nb", "/opt/a\u{7}b"] {
+            assert!(hook_exe_word(bad).is_err(), "{bad:?}");
+        }
+        let h: Value = serde_json::from_str(&copilot_hooks_json_with(&hook_exe_word("/opt/my tools/delphi").unwrap())).unwrap();
+        assert_eq!(h["hooks"]["postToolUse"][0]["bash"], "'/opt/my tools/delphi' mcp --hook messages --host copilot");
         for h in ["codex", "gemini"] {
             assert!(host_output(h, "session-start", "x").is_none(), "{h}: no hook a live check showed firing");
         }

@@ -2,18 +2,27 @@
 //! `$COPILOT_HOME/hooks/delphi.json` (default `~/.copilot/hooks/delphi.json`), byte-identical to `delphi plugin export --host copilot`.
 //!
 //! - **Consent.** Only the operator's own `delphi connect copilot` (`--update`, `--remove`) changes the file. It refuses without an
-//!   interactive terminal and inside an agent seat, and its confirmation is bound to the exact change: the operation, the path, what is
-//!   there now, the hook command and the file's reach. If any of those differ when setup acts, it asks again. `--dry-run` shows the
-//!   same and writes nothing.
-//! - **Ownership.** The file's only variable part is the executable path. The paths setup rendered are recorded in Delphi's home
-//!   (`operator/copilot-hooks.json`). A file counts as Delphi's only if its bytes equal a shipped template rendered with a recorded
-//!   path or the current one. A path change adds the new path to the record first, then writes the file, then drops the old path, so
-//!   an interruption leaves every path the file could carry in the record.
-//! - **Safety.** Only a regular file (or no file) whose parent is `$COPILOT_HOME/hooks`, itself not a symbolic link, is changed.
-//!   Anything else is reported and left. Writes go through a temporary file in the same folder and a rename. Just before the rename
-//!   or the unlink, type, parent and bytes are checked again. Nothing under a `.github` folder is ever written.
+//!   interactive terminal and inside an agent seat. The full plan is shown with a plain `[y/N]`: the operation, the resolved path,
+//!   what is there now with a short hash of its bytes, the hook command and the bytes to be written, and the file's reach. The yes
+//!   holds for that plan only: the plan is bound to a snapshot (the resolved path and the exact prior bytes), and if the snapshot
+//!   differs when setup acts, the new plan is shown and asked again, at most three times. `--dry-run` shows the plan and writes nothing.
+//! - **Ownership.** The file's only variable part is the executable path, rendered as one shell word
+//!   ([`host_hooks::hook_exe_word`]). The paths setup rendered are recorded in Delphi's home (`operator/copilot-hooks.json`). A missing
+//!   record is empty; an unreadable or invalid one is refused and never overwritten. A file counts as Delphi's only if its bytes equal
+//!   a shipped template rendered with a recorded path or the current one. A path change adds the new path to the record first, then
+//!   writes the file, and drops the old path only after that commit, so an interruption leaves every path the file could carry in the
+//!   record. A failed cleanup after the file changed is reported as a partial outcome, naming what is live.
+//! - **Safety.** The hooks folder is resolved (its nearest existing ancestor canonicalized) before the plan is shown, and both the
+//!   given and the resolved location must lie outside any `.github` folder, with the hooks folder itself not a symbolic link. Every file
+//!   operation is relative to a descriptor of that verified folder, opened without following a link. Only a regular file (or no file)
+//!   is changed. An install links its temporary file into place, which fails if a file appeared after the last check, so it never
+//!   overwrites. An update renames over the old file and a removal unlinks it after a last check of folder, type and bytes; a same-user
+//!   process racing the step after that check is out of scope (§6H.19 item 1: it could edit the file directly).
 
+use std::ffi::CString;
 use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use delphi_engine::host_hooks;
@@ -21,6 +30,8 @@ use sha2::{Digest, Sha256};
 
 /// The record of the paths setup rendered, under `$DELPHI_HOME/operator/`.
 const RECORD: &str = "copilot-hooks.json";
+/// The file's name in the hooks folder.
+const FILE: &str = "delphi.json";
 /// A larger file than this is not Delphi's (the shipped one is a few hundred bytes).
 const MAX_FILE: u64 = 64 * 1024;
 
@@ -49,19 +60,19 @@ impl Op {
     }
 }
 
-/// What is at the target path now.
+/// What is at the target path now; the strings are short hashes of the bytes found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
     Absent,
     /// Delphi's rendering for the current executable path.
-    Current,
+    Current(String),
     /// A shipped rendering with a recorded path, or an older shipped template.
-    Stale,
-    /// A regular file that is not Delphi's: its sha256.
+    Stale(String),
+    /// A regular file that is not Delphi's.
     Changed(String),
     /// A symbolic link, a directory, or another kind of entry.
     NotRegular(&'static str),
-    /// The hooks folder is a symbolic link, not a folder, or under `.github`.
+    /// The hooks folder is a symbolic link, not a folder, or (given or resolved) under `.github`.
     BadParent(String),
 }
 
@@ -69,8 +80,8 @@ impl Found {
     fn describe(&self) -> String {
         match self {
             Found::Absent => "absent".into(),
-            Found::Current => "Delphi's rendering, current".into(),
-            Found::Stale => "Delphi's rendering, an older one".into(),
+            Found::Current(h) => format!("Delphi's rendering, current (sha256 {h})"),
+            Found::Stale(h) => format!("Delphi's rendering, an older one (sha256 {h})"),
             Found::Changed(h) => format!("a file that is not Delphi's (sha256 {h})"),
             Found::NotRegular(k) => format!("{k}, not a regular file"),
             Found::BadParent(why) => why.clone(),
@@ -78,11 +89,24 @@ impl Found {
     }
 }
 
+/// What a plan is bound to: the resolved hooks folder and what is in it now (with the hash of its exact bytes).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    pub dir: PathBuf,
+    pub found: Found,
+}
+
+impl Snapshot {
+    fn target(&self) -> PathBuf {
+        self.dir.join(FILE)
+    }
+}
+
 /// Where the file goes and which executable its commands name.
 pub struct Ctx {
     pub copilot_home: PathBuf,
     pub delphi_home: PathBuf,
-    /// The executable as the hook commands name it: an absolute path, or `"$HOME/.local/bin/delphi"` as the export writes it.
+    /// The executable: an absolute path, or `"$HOME/.local/bin/delphi"` ([`host_hooks::HOOK_PROGRAM`]) as the export writes it.
     pub command: String,
 }
 
@@ -96,17 +120,15 @@ impl Ctx {
         self.copilot_home.join("hooks")
     }
 
-    pub fn target(&self) -> PathBuf {
-        self.dir().join("delphi.json")
+    /// The target as given (before resolution).
+    #[cfg(test)]
+    fn target(&self) -> PathBuf {
+        self.dir().join(FILE)
     }
 
-    fn rendered(&self) -> String {
-        host_hooks::copilot_hooks_json_with(&self.command)
-    }
-
-    /// The command lines the file runs, one per hook.
-    fn hook_commands(&self) -> String {
-        host_hooks::COPILOT_EVENTS.iter().map(|(_, ours)| format!("{} mcp --hook {ours} --host copilot", self.command)).collect::<Vec<_>>().join("; ")
+    /// The exact bytes setup installs, or why the executable path cannot be rendered as one shell word.
+    fn rendered(&self) -> Result<String, String> {
+        host_hooks::hook_exe_word(&self.command).map(|w| host_hooks::copilot_hooks_json_with(&w))
     }
 }
 
@@ -116,28 +138,42 @@ pub fn copilot_home(home: &Path, var: Option<&str>) -> PathBuf {
 }
 
 /// The rendering spec 148 S3 shipped in the Copilot export (three events, `--host copilot`): an older shipped template.
-fn rendered_148(command: &str) -> String {
+fn rendered_148(word: &str) -> String {
     let hooks: serde_json::Map<String, serde_json::Value> = [("sessionStart", "session-start"), ("userPromptSubmitted", "prompt"), ("sessionEnd", "session-end")]
         .iter()
-        .map(|(host_event, ours)| (host_event.to_string(), serde_json::json!([{"type": "command", "bash": format!("{command} mcp --hook {ours} --host copilot"), "timeoutSec": 10}])))
+        .map(|(host_event, ours)| (host_event.to_string(), serde_json::json!([{"type": "command", "bash": format!("{word} mcp --hook {ours} --host copilot"), "timeoutSec": 10}])))
         .collect();
     let mut s = serde_json::to_string_pretty(&serde_json::json!({"version": 1, "hooks": hooks})).unwrap_or_default();
     s.push('\n');
     s
 }
 
+/// A path as a plan shows it: quoted, with control characters and newlines escaped. The snapshot keeps the real path.
+fn shown(p: &Path) -> String {
+    format!("{:?}", p.to_string_lossy())
+}
+
 fn record_path(delphi_home: &Path) -> PathBuf {
     delphi_home.join("operator").join(RECORD)
 }
 
-/// The executable paths setup has rendered into the file, oldest first. A missing or unreadable record is empty.
-fn recorded(delphi_home: &Path) -> Vec<String> {
-    let Ok(f) = std::fs::File::open(record_path(delphi_home)) else { return Vec::new() };
+/// The executable paths setup has rendered into the file, oldest first. A missing record is empty; an unreadable or invalid one is
+/// an error, so setup never mistakes it for empty and overwrites it.
+fn recorded(delphi_home: &Path) -> Result<Vec<String>, String> {
+    let path = record_path(delphi_home);
+    let f = match std::fs::File::open(&path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("the ownership record {} cannot be read ({e}); setup changes nothing until it is fixed or removed", shown(&path))),
+    };
     let mut text = String::new();
-    if f.take(MAX_FILE).read_to_string(&mut text).is_err() {
-        return Vec::new();
+    let invalid = || format!("the ownership record {} is not valid; setup changes nothing and does not overwrite it until it is fixed or removed", shown(&path));
+    if f.take(MAX_FILE + 1).read_to_string(&mut text).is_err() || text.len() as u64 > MAX_FILE {
+        return Err(invalid());
     }
-    serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["paths"].as_array().map(|a| a.iter().filter_map(|p| p.as_str().map(String::from)).collect())).unwrap_or_default()
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid())?;
+    let paths = v.get("paths").and_then(|p| p.as_array()).filter(|_| v.get("schema") == Some(&serde_json::json!(1))).ok_or_else(invalid)?;
+    paths.iter().map(|p| p.as_str().map(String::from).ok_or_else(invalid)).collect()
 }
 
 /// Write the record whole, through a temporary file and a rename; an empty list removes it.
@@ -145,92 +181,178 @@ fn write_record(delphi_home: &Path, paths: &[String]) -> Result<(), String> {
     let path = record_path(delphi_home);
     if paths.is_empty() {
         return match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", path.display())),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", shown(&path))),
             _ => Ok(()),
         };
     }
     let dir = path.parent().unwrap_or(delphi_home);
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", shown(dir)))?;
     let body = serde_json::json!({"schema": 1, "paths": paths}).to_string();
-    let tmp = write_temp(dir, RECORD, body.as_bytes(), 0o600)?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
+    let tmp = dir.join(format!(".{RECORD}.{}.{}.tmp", std::process::id(), nanos()));
+    let written = (|| {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+        f.write_all(body.as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, &path)
+    })();
+    written.map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
+        format!("{}: {e}", shown(&path))
     })
 }
 
-/// A new file next to `name` in `dir`, created exclusively, holding `bytes`.
-fn write_temp(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> Result<PathBuf, String> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
-    let tmp = dir.join(format!(".{name}.{}.{nanos}.tmp", std::process::id()));
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    if let Err(e) = f.write_all(bytes).and_then(|_| f.sync_all()) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("{}: {e}", tmp.display()));
-    }
-    Ok(tmp)
+fn nanos() -> u32 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0)
 }
 
 fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-/// What is at the target now, by type, parent and bytes.
-pub fn classify(ctx: &Ctx) -> Found {
-    let dir = ctx.dir();
-    if dir.components().any(|c| c.as_os_str() == ".github") {
-        return Found::BadParent(format!("{} lies under a .github folder, which setup never writes", dir.display()));
+fn under_github(p: &Path) -> bool {
+    p.components().any(|c| c.as_os_str() == ".github")
+}
+
+/// The hooks folder resolved: its nearest existing ancestor canonicalized, the rest appended. The given and the resolved location
+/// must both lie outside any `.github` folder, and the hooks folder itself must not be a symbolic link.
+fn resolve(dir: &Path) -> Result<PathBuf, String> {
+    if under_github(dir) {
+        return Err(format!("{} lies under a .github folder, which setup never writes", shown(dir)));
     }
-    match std::fs::symlink_metadata(&dir) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Found::Absent,
-        Err(e) => return Found::BadParent(format!("{}: {e}", dir.display())),
-        Ok(m) if m.file_type().is_symlink() => return Found::BadParent(format!("{} is a symbolic link", dir.display())),
-        Ok(m) if !m.is_dir() => return Found::BadParent(format!("{} is not a folder", dir.display())),
-        Ok(_) => {}
-    }
-    let target = ctx.target();
-    let meta = match std::fs::symlink_metadata(&target) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Found::Absent,
-        Err(_) => return Found::NotRegular("an entry that cannot be read"),
-        Ok(m) => m,
-    };
-    if meta.file_type().is_symlink() {
-        return Found::NotRegular("a symbolic link");
-    }
-    if meta.is_dir() {
-        return Found::NotRegular("a directory");
-    }
-    if !meta.is_file() {
-        return Found::NotRegular("a special file");
-    }
-    let mut bytes = Vec::new();
-    match std::fs::File::open(&target) {
-        Ok(f) => {
-            if f.take(MAX_FILE + 1).read_to_end(&mut bytes).is_err() {
-                return Found::NotRegular("an entry that cannot be read");
-            }
+    if let Ok(m) = std::fs::symlink_metadata(dir) {
+        if m.file_type().is_symlink() {
+            return Err(format!("{} is a symbolic link", shown(dir)));
         }
-        Err(_) => return Found::NotRegular("an entry that cannot be read"),
+        if !m.is_dir() {
+            return Err(format!("{} is not a folder", shown(dir)));
+        }
     }
-    if bytes == ctx.rendered().as_bytes() {
-        return Found::Current;
+    let mut existing = dir.to_path_buf();
+    let mut rest = Vec::new();
+    while std::fs::symlink_metadata(&existing).is_err() {
+        let (Some(name), Some(parent)) = (existing.file_name().map(|n| n.to_os_string()), existing.parent().map(Path::to_path_buf)) else {
+            return Err(format!("{} has no existing folder above it", shown(dir)));
+        };
+        rest.push(name);
+        existing = parent;
     }
-    let mut paths = recorded(&ctx.delphi_home);
-    paths.push(ctx.command.clone());
-    if paths.iter().any(|p| bytes == host_hooks::copilot_hooks_json_with(p).as_bytes() || bytes == rendered_148(p).as_bytes()) {
-        return Found::Stale;
+    let mut resolved = std::fs::canonicalize(&existing).map_err(|e| format!("{}: {e}", shown(&existing)))?;
+    for name in rest.iter().rev() {
+        resolved.push(name);
     }
-    Found::Changed(sha256(&bytes))
+    if under_github(&resolved) {
+        return Err(format!("{} resolves to {}, under a .github folder, which setup never writes", shown(dir), shown(&resolved)));
+    }
+    Ok(resolved)
+}
+
+fn cstr(s: &[u8]) -> std::io::Result<CString> {
+    CString::new(s).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))
+}
+
+/// A descriptor of the verified folder, opened without following a link.
+fn open_dir(path: &Path) -> std::io::Result<OwnedFd> {
+    let c = cstr(path.as_os_str().as_bytes())?;
+    // SAFETY: `c` is a valid NUL-terminated path; the returned descriptor is owned below.
+    let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `fd` is a fresh descriptor this function owns.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+/// What `name` is inside the folder `dir`, read without following a link: absent, a regular file's bytes, or another kind.
+enum Entry {
+    Absent,
+    File(Vec<u8>),
+    Other(&'static str),
+}
+
+fn entry(dir: &OwnedFd, name: &str) -> Entry {
+    let Ok(c) = cstr(name.as_bytes()) else { return Entry::Other("an entry that cannot be read") };
+    // SAFETY: an all-zero `stat` is a valid value for fstatat to overwrite.
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: `dir` is an open descriptor, `c` a valid name and `st` a valid out pointer.
+    if unsafe { libc::fstatat(dir.as_raw_fd(), c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+        let e = std::io::Error::last_os_error();
+        return if e.kind() == std::io::ErrorKind::NotFound { Entry::Absent } else { Entry::Other("an entry that cannot be read") };
+    }
+    let kind = st.st_mode & libc::S_IFMT;
+    if kind == libc::S_IFLNK {
+        return Entry::Other("a symbolic link");
+    }
+    if kind == libc::S_IFDIR {
+        return Entry::Other("a directory");
+    }
+    if kind != libc::S_IFREG {
+        return Entry::Other("a special file");
+    }
+    // SAFETY: as above; the descriptor is owned by the `File` below.
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), c.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Entry::Other("an entry that cannot be read");
+    }
+    // SAFETY: `fd` is a fresh descriptor this function owns.
+    let f = unsafe { std::fs::File::from_raw_fd(fd) };
+    let mut bytes = Vec::new();
+    if f.take(MAX_FILE + 1).read_to_end(&mut bytes).is_err() {
+        return Entry::Other("an entry that cannot be read");
+    }
+    Entry::File(bytes)
+}
+
+/// Delphi's, older Delphi's, or not Delphi's, by the exact bytes.
+fn judge(ctx: &Ctx, record: &[String], bytes: &[u8]) -> Found {
+    let h = sha256(bytes);
+    if ctx.rendered().is_ok_and(|r| r.as_bytes() == bytes) {
+        return Found::Current(h);
+    }
+    let words = record.iter().chain(std::iter::once(&ctx.command)).filter_map(|p| host_hooks::hook_exe_word(p).ok());
+    for w in words {
+        if bytes == host_hooks::copilot_hooks_json_with(&w).as_bytes() || bytes == rendered_148(&w).as_bytes() {
+            return Found::Stale(h);
+        }
+    }
+    Found::Changed(h)
+}
+
+fn found_in(ctx: &Ctx, record: &[String], dir: &OwnedFd) -> Found {
+    match entry(dir, FILE) {
+        Entry::Absent => Found::Absent,
+        Entry::Other(k) => Found::NotRegular(k),
+        Entry::File(b) => judge(ctx, record, &b),
+    }
+}
+
+/// The snapshot now: the resolved folder and what is in it.
+pub fn classify(ctx: &Ctx, record: &[String]) -> Snapshot {
+    let given = ctx.dir();
+    let dir = match resolve(&given) {
+        Ok(d) => d,
+        Err(why) => return Snapshot { dir: given, found: Found::BadParent(why) },
+    };
+    let found = match open_dir(&dir) {
+        Ok(fd) => found_in(ctx, record, &fd),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Found::Absent,
+        Err(e) => Found::BadParent(format!("{}: {e}", shown(&dir))),
+    };
+    Snapshot { dir, found }
 }
 
 /// What `--status` and `delphi mcp --check copilot` say about the file.
 pub fn status_line(ctx: &Ctx) -> String {
-    let path = ctx.target().display().to_string();
-    match classify(ctx) {
+    let record = match recorded(&ctx.delphi_home) {
+        Ok(r) => r,
+        Err(e) => return format!("unknown: {e}"),
+    };
+    let snap = classify(ctx, &record);
+    let path = shown(&snap.target());
+    match snap.found {
         Found::Absent => format!("missing ({path}); `delphi connect copilot` installs it"),
-        Found::Current => format!("current ({path})"),
-        Found::Stale => format!("stale, an older shipped rendering ({path}); `delphi connect copilot --update` replaces it"),
+        Found::Current(_) => format!("current ({path})"),
+        Found::Stale(h) => format!("stale, an older shipped rendering (sha256 {h}, {path}); `delphi connect copilot --update` replaces it"),
         Found::Changed(h) => format!("changed, not Delphi's (sha256 {h}, {path}); setup leaves it as it is"),
         f => format!("not changeable by setup: {} ({path})", f.describe()),
     }
@@ -245,24 +367,34 @@ enum Act {
 
 fn act(op: Op, found: &Found) -> Act {
     match (op, found) {
-        (Op::Install | Op::Update, Found::Absent) | (Op::Update, Found::Stale) => Act::Write,
-        (Op::Remove, Found::Current | Found::Stale) => Act::Unlink,
-        (Op::Install | Op::Update, Found::Current) => Act::Report("current; nothing to do".into()),
-        (Op::Install, Found::Stale) => Act::Report("an older shipped rendering is there; `delphi connect copilot --update` replaces it".into()),
+        (Op::Install | Op::Update, Found::Absent) | (Op::Update, Found::Stale(_)) => Act::Write,
+        (Op::Remove, Found::Current(_) | Found::Stale(_)) => Act::Unlink,
+        (Op::Install | Op::Update, Found::Current(_)) => Act::Report("current; nothing to do".into()),
+        (Op::Install, Found::Stale(_)) => Act::Report("an older shipped rendering is there; `delphi connect copilot --update` replaces it".into()),
         (Op::Remove, Found::Absent) => Act::Report("absent; nothing to remove".into()),
         (_, f) => Act::Report(format!("left as it is: {}", f.describe())),
     }
 }
 
-/// The change, as the confirmation shows it: operation, path, what is there now, the hook command and the file's reach.
-pub fn plan(ctx: &Ctx, op: Op, found: &Found) -> String {
-    format!(
-        "Copilot's own hooks file (specs/001 §6H.19)\n  operation: {}\n  path: {}\n  there now: {}\n  the hook command: {}\n  reach: Copilot runs this file in every repository, including folders it has not trusted\n  takes effect in new Copilot sessions only\n",
+/// The change, as the confirmation shows it: operation, resolved path, what is there now (with its hash), the hook command, the bytes
+/// to be written, and the file's reach.
+pub fn plan(ctx: &Ctx, op: Op, snap: &Snapshot) -> Result<String, String> {
+    let bytes = ctx.rendered()?;
+    let commands: Vec<String> = serde_json::from_str::<serde_json::Value>(&bytes)
+        .ok()
+        .and_then(|v| v["hooks"].as_object().map(|h| h.values().filter_map(|e| e[0]["bash"].as_str().map(String::from)).collect()))
+        .unwrap_or_default();
+    let change = match act(op, &snap.found) {
+        Act::Unlink => "removes the file".to_string(),
+        _ => format!("writes {} bytes, sha256 {}", bytes.len(), sha256(bytes.as_bytes())),
+    };
+    Ok(format!(
+        "Copilot's own hooks file (specs/001 §6H.19)\n  operation: {}\n  path: {}\n  there now: {}\n  the hook command: {}\n  the change: {change}\n  reach: Copilot runs this file in every repository, including folders it has not trusted\n  takes effect in new Copilot sessions only\n",
         op.name(),
-        ctx.target().display(),
-        found.describe(),
-        ctx.hook_commands()
-    )
+        shown(&snap.target()),
+        snap.found.describe(),
+        commands.join("; ")
+    ))
 }
 
 /// The question shown right under the full plan. Only `y` or `yes` (any case) goes ahead; anything else, an empty line, end of
@@ -301,7 +433,7 @@ pub fn may_change(terminal: bool, agent_seat: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// What a run talks to: whether it may change anything, the question, and a point just before the rename or unlink (tests race it).
+/// What a run talks to: whether it may change anything, the question, and a point just before the commit (tests race it).
 pub struct Io<'a> {
     pub may_change: Result<(), String>,
     /// Shows the plan and asks [`QUESTION`]: true only on a yes.
@@ -309,106 +441,222 @@ pub struct Io<'a> {
     pub before_commit: &'a mut dyn FnMut(),
 }
 
-/// One run of the step for `op`. `Ok` is the report (a change made, nothing to do, or something left alone); `Err` changed nothing.
-pub fn run(ctx: &Ctx, op: Op, dry: bool, io: &mut Io) -> Result<String, String> {
-    let mut found = classify(ctx);
-    if let Act::Report(m) = act(op, &found) {
-        return Ok(format!("copilot: hooks file: {m}"));
+/// A finished step: whether the file changed, and the report.
+#[derive(Debug)]
+pub struct Done {
+    pub changed: bool,
+    pub message: String,
+}
+
+/// A step that did not finish.
+#[derive(Debug)]
+pub enum Fail {
+    /// Refused, declined or given up before the change: nothing changed.
+    Refused(String),
+    /// The file changed, but the ownership record could not be brought up to date: the message says what is live.
+    Partial(String),
+}
+
+impl Fail {
+    pub fn message(&self) -> &str {
+        match self {
+            Fail::Refused(m) | Fail::Partial(m) => m,
+        }
     }
-    let mut text = plan(ctx, op, &found);
+
+    pub fn code(&self) -> i32 {
+        match self {
+            Fail::Refused(_) => 2,
+            Fail::Partial(_) => 1,
+        }
+    }
+}
+
+fn report(m: &str) -> Done {
+    Done { changed: false, message: format!("copilot: hooks file: {m}") }
+}
+
+/// One run of the step for `op`.
+pub fn run(ctx: &Ctx, op: Op, dry: bool, io: &mut Io) -> Result<Done, Fail> {
+    let record = recorded(&ctx.delphi_home).map_err(Fail::Refused)?;
+    let mut snap = classify(ctx, &record);
+    if let Act::Report(m) = act(op, &snap.found) {
+        return Ok(report(&m));
+    }
+    let mut text = plan(ctx, op, &snap).map_err(Fail::Refused)?;
     if dry {
-        return Ok(format!("{text}`{}` will show this plan and ask `{}` for exactly this change", op.command(), QUESTION.trim_end()));
+        return Ok(Done { changed: false, message: format!("{text}`{}` will show this plan and ask `{}` for exactly this change", op.command(), QUESTION.trim_end()) });
     }
-    io.may_change.clone()?;
+    io.may_change.clone().map_err(Fail::Refused)?;
     let mut confirmed = false;
     for _ in 0..3 {
         if !(io.ask)(&text) {
-            return Err("not confirmed; Copilot's hooks file was not changed".into());
+            return Err(Fail::Refused("not confirmed; Copilot's hooks file was not changed".into()));
         }
-        // The answer holds for that change only: if anything shown differs now, ask again.
-        let now = classify(ctx);
-        let again = plan(ctx, op, &now);
-        if again == text {
+        // The yes holds for the snapshot it was shown: if the resolved path or the bytes differ now, show the new plan and ask again.
+        let record = recorded(&ctx.delphi_home).map_err(Fail::Refused)?;
+        let now = classify(ctx, &record);
+        if now == snap {
             confirmed = true;
             break;
         }
-        if let Act::Report(m) = act(op, &now) {
-            return Ok(format!("copilot: hooks file: changed while you answered; {m}"));
+        if let Act::Report(m) = act(op, &now.found) {
+            return Ok(report(&format!("changed while you answered; {m}")));
         }
         println!("Copilot's hooks file changed while you answered; asking again for the change as it is now.");
-        found = now;
-        text = again;
+        text = plan(ctx, op, &now).map_err(Fail::Refused)?;
+        snap = now;
     }
     if !confirmed {
-        return Err("Copilot's hooks file kept changing while setup asked; nothing was changed".into());
+        return Err(Fail::Refused("Copilot's hooks file kept changing while setup asked; nothing was changed".into()));
     }
-    apply(ctx, op, &found, io.before_commit)
+    apply(ctx, op, &snap, io.before_commit)
 }
 
-fn apply(ctx: &Ctx, op: Op, found: &Found, before_commit: &mut dyn FnMut()) -> Result<String, String> {
-    let target = ctx.target();
-    let moved = |what: &str| format!("{} changed between the check and the {what}; setup left it as it is", target.display());
-    match act(op, found) {
-        Act::Report(m) => Ok(format!("copilot: hooks file: {m}")),
+fn last_error(what: &str) -> String {
+    format!("{what}: {}", std::io::Error::last_os_error())
+}
+
+fn apply(ctx: &Ctx, op: Op, snap: &Snapshot, before_commit: &mut dyn FnMut()) -> Result<Done, Fail> {
+    let target = shown(&snap.target());
+    let moved = |what: &str| Fail::Refused(format!("{target} changed between the check and the {what}; setup left it as it is"));
+    let name = cstr(FILE.as_bytes()).map_err(|e| Fail::Refused(e.to_string()))?;
+    // The last check, relative to the open folder: the folder still resolves the same, and the entry is what the plan showed.
+    let still = |fd: &OwnedFd| -> bool {
+        let record = recorded(&ctx.delphi_home).unwrap_or_default();
+        resolve(&ctx.dir()).as_ref() == Ok(&snap.dir) && found_in(ctx, &record, fd) == snap.found
+    };
+    match act(op, &snap.found) {
+        Act::Report(m) => Ok(report(&m)),
         Act::Write => {
+            let bytes = ctx.rendered().map_err(Fail::Refused)?;
             // 1. The new path joins the record (the old ones stay), so an interruption from here on leaves the file recognizable.
-            let mut paths = recorded(&ctx.delphi_home);
+            let mut paths = recorded(&ctx.delphi_home).map_err(Fail::Refused)?;
             if !paths.contains(&ctx.command) {
                 paths.push(ctx.command.clone());
-                write_record(&ctx.delphi_home, &paths)?;
+                write_record(&ctx.delphi_home, &paths).map_err(Fail::Refused)?;
             }
-            let dir = ctx.dir();
-            if *found == Found::Absent && std::fs::symlink_metadata(&dir).is_err() {
-                std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            if snap.found == Found::Absent && std::fs::symlink_metadata(&snap.dir).is_err() {
+                std::fs::create_dir_all(&snap.dir).map_err(|e| Fail::Refused(format!("{}: {e}", shown(&snap.dir))))?;
             }
-            // 2. The file, through a temporary file in the same folder and a rename, after a last check.
-            let tmp = write_temp(&dir, "delphi.json", ctx.rendered().as_bytes(), 0o644)?;
+            let fd = open_dir(&snap.dir).map_err(|e| Fail::Refused(format!("{}: {e}", shown(&snap.dir))))?;
+            // 2. A temporary file in the verified folder.
+            let tmp_name = format!(".{FILE}.{}.{}.tmp", std::process::id(), nanos());
+            let tmp = cstr(tmp_name.as_bytes()).map_err(|e| Fail::Refused(e.to_string()))?;
+            let mode: libc::c_uint = 0o644;
+            // SAFETY: `fd` is an open folder descriptor and `tmp` a valid name; the descriptor is owned by the `File` below.
+            let raw = unsafe { libc::openat(fd.as_raw_fd(), tmp.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, mode) };
+            if raw < 0 {
+                return Err(Fail::Refused(last_error(&tmp_name)));
+            }
+            // SAFETY: `raw` is a fresh descriptor this function owns.
+            let mut f = unsafe { std::fs::File::from_raw_fd(raw) };
+            // SAFETY (each call below): `fd` is an open folder descriptor and the names are valid NUL-terminated strings.
+            let drop_tmp = || unsafe { libc::unlinkat(fd.as_raw_fd(), tmp.as_ptr(), 0) };
+            if let Err(e) = f.write_all(bytes.as_bytes()).and_then(|_| f.sync_all()) {
+                drop_tmp();
+                return Err(Fail::Refused(format!("{tmp_name}: {e}")));
+            }
+            drop(f);
             before_commit();
-            if classify(ctx) != *found {
-                let _ = std::fs::remove_file(&tmp);
+            if !still(&fd) {
+                drop_tmp();
                 return Err(moved("write"));
             }
-            if let Err(e) = std::fs::rename(&tmp, &target) {
-                let _ = std::fs::remove_file(&tmp);
-                return Err(format!("{}: {e}", target.display()));
+            if snap.found == Found::Absent {
+                // 3a. An install links the file into place: this fails if a file appeared after the check, so it never overwrites.
+                if unsafe { libc::linkat(fd.as_raw_fd(), tmp.as_ptr(), fd.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+                    let e = std::io::Error::last_os_error();
+                    drop_tmp();
+                    return Err(Fail::Refused(if e.raw_os_error() == Some(libc::EEXIST) { format!("a file appeared at {target} after the check; setup did not overwrite it") } else { format!("{target}: {e}") }));
+                }
+                drop_tmp();
+            } else if unsafe { libc::renameat(fd.as_raw_fd(), tmp.as_ptr(), fd.as_raw_fd(), name.as_ptr()) } != 0 {
+                // 3b. An update renames over the older rendering just checked; a same-user process racing this step is out of scope
+                // (§6H.19 item 1).
+                let e = last_error(&target);
+                drop_tmp();
+                return Err(Fail::Refused(e));
             }
-            // 3. Only now the old paths go.
-            write_record(&ctx.delphi_home, std::slice::from_ref(&ctx.command))?;
-            Ok(format!("copilot: hooks file: written to {} ({}); it takes effect in new Copilot sessions only", target.display(), op.name()))
+            // 4. Only now the old paths go. The file is live, so a failure here is a partial outcome.
+            write_record(&ctx.delphi_home, std::slice::from_ref(&ctx.command)).map_err(|e| {
+                Fail::Partial(format!("the hooks file at {target} is written and runs in new Copilot sessions, but the ownership record could not be updated ({e}); it still names the older paths too, so `delphi connect copilot --update` or `--remove` still recognizes the file"))
+            })?;
+            Ok(Done { changed: true, message: format!("copilot: hooks file: written to {target} ({}); it takes effect in new Copilot sessions only", op.name()) })
         }
         Act::Unlink => {
+            let fd = open_dir(&snap.dir).map_err(|e| Fail::Refused(format!("{}: {e}", shown(&snap.dir))))?;
             before_commit();
-            if classify(ctx) != *found {
+            if !still(&fd) {
                 return Err(moved("removal"));
             }
-            std::fs::remove_file(&target).map_err(|e| format!("{}: {e}", target.display()))?;
-            write_record(&ctx.delphi_home, &[])?;
-            Ok(format!("copilot: hooks file: removed {}; new Copilot sessions no longer run it", target.display()))
+            // A same-user process racing between this check and the unlink is out of scope (§6H.19 item 1).
+            // SAFETY: `fd` is an open folder descriptor and `name` a valid name.
+            if unsafe { libc::unlinkat(fd.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+                return Err(Fail::Refused(last_error(&target)));
+            }
+            write_record(&ctx.delphi_home, &[]).map_err(|e| Fail::Partial(format!("the hooks file at {target} is removed, so new Copilot sessions no longer run it, but the ownership record could not be cleared ({e})")))?;
+            Ok(Done { changed: true, message: format!("copilot: hooks file: removed {target}; new Copilot sessions no longer run it") })
         }
     }
 }
 
-/// `delphi connect copilot`'s step for the file, at the operator's terminal. 0 when done, nothing to do or left alone; 2 when
-/// refused or not confirmed (nothing changed).
-pub fn connect_step(op: Op, dry: bool, home: &Path) -> i32 {
-    let ctx = Ctx::now(home);
+/// `--dry-run`: the plan, printed, and nothing written.
+pub fn connect_dry(op: Op, home: &Path) -> i32 {
+    let mut ask = |_: &str| false;
+    let mut nothing = || {};
+    let mut io = Io { may_change: Err("a dry run changes nothing".into()), ask: &mut ask, before_commit: &mut nothing };
+    finish(run(&Ctx::now(home), op, true, &mut io), &mut |l: &str| println!("{l}"), &mut |l: &str| eprintln!("{l}")).0
+}
+
+/// The step at the operator's terminal: the plan, the `[y/N]`, and the change.
+pub fn connect_change(op: Op, home: &Path) -> Result<Done, Fail> {
     // SAFETY: isatty has no preconditions.
     let terminal = unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 };
     let mut ask = |plan: &str| ask_tty(plan);
     let mut nothing = || {};
     let mut io = Io { may_change: may_change(terminal, crate::xenia_terminal::inside_an_agent_seat()), ask: &mut ask, before_commit: &mut nothing };
-    match run(&ctx, op, dry, &mut io) {
-        Ok(m) => {
-            for l in m.lines() {
-                println!("{}", crate::connect_cmd::sanitize(l));
+    run(&Ctx::now(home), op, false, &mut io)
+}
+
+/// Print a step's outcome; the exit code and whether the file changed.
+fn finish(r: Result<Done, Fail>, out: &mut dyn FnMut(&str), err: &mut dyn FnMut(&str)) -> (i32, bool) {
+    match r {
+        Ok(d) => {
+            for l in d.message.lines() {
+                out(&crate::connect_cmd::sanitize(l));
             }
-            0
+            (0, d.changed)
         }
-        Err(e) => {
-            eprintln!("delphi connect: {}", crate::connect_cmd::sanitize(&e));
-            2
+        Err(f) => {
+            err(&format!("delphi connect: {}", crate::connect_cmd::sanitize(f.message())));
+            (f.code(), false)
         }
     }
+}
+
+/// What to say when the plugin step did not finish after the hooks file changed.
+pub fn after_plugin_failure(op: Op) -> String {
+    match op {
+        Op::Remove => "delphi connect: Copilot's hooks file was removed, but the plugin's removal did not finish. Run `delphi connect copilot --remove` again to finish it.".into(),
+        _ => "delphi connect: Copilot's hooks file is installed and runs in new Copilot sessions, but the plugin step did not finish. To finish, run `delphi connect copilot --update`; to undo the hooks file, run `delphi connect copilot --remove`.".into(),
+    }
+}
+
+/// `delphi connect copilot`'s order (review t_0237): both plans are prepared before either change (the caller resolves the Copilot
+/// executable and the plugin's plan first); then the hooks file's own confirmation and change; then the plugin's, with its own
+/// confirmation. A hooks step that is refused stops before the plugin; a plugin step that fails after the hooks file changed says so
+/// and names the command that finishes or undoes it.
+pub fn sequence(op: Op, hooks: &mut dyn FnMut() -> Result<Done, Fail>, plugin: &mut dyn FnMut() -> i32, out: &mut dyn FnMut(&str), err: &mut dyn FnMut(&str)) -> i32 {
+    let (code, changed) = finish(hooks(), out, err);
+    if code != 0 {
+        return code;
+    }
+    let code = plugin();
+    if code != 0 && changed {
+        err(&after_plugin_failure(op));
+    }
+    code
 }
 
 #[cfg(test)]
@@ -428,6 +676,10 @@ mod tests {
         Scratch { _t: t, ctx }
     }
 
+    fn flat(r: Result<Done, Fail>) -> Result<String, String> {
+        r.map(|d| d.message).map_err(|f| f.message().to_string())
+    }
+
     /// Run `op` answering yes, and count the questions.
     fn yes(ctx: &Ctx, op: Op) -> (Result<String, String>, usize) {
         let mut asked = 0;
@@ -437,7 +689,15 @@ mod tests {
         };
         let mut nothing = || {};
         let r = run(ctx, op, false, &mut Io { may_change: Ok(()), ask: &mut ask, before_commit: &mut nothing });
-        (r, asked)
+        (flat(r), asked)
+    }
+
+    fn run_with(ctx: &Ctx, op: Op, ask: &mut dyn FnMut(&str) -> bool, before_commit: &mut dyn FnMut()) -> Result<Done, Fail> {
+        run(ctx, op, false, &mut Io { may_change: Ok(()), ask, before_commit })
+    }
+
+    fn word(p: &str) -> String {
+        host_hooks::hook_exe_word(p).unwrap()
     }
 
     fn bytes(p: &Path) -> Option<Vec<u8>> {
@@ -479,31 +739,83 @@ mod tests {
         assert!(crate::xenia_terminal::seat_env(|k| k == "DELPHI_BRIDGE_SOCKET"), "an agent-seat variable is a seat");
         let mut ask = |_: &str| -> bool { panic!("a dry run asks nothing") };
         let mut nothing = || {};
-        let dry = run(&s.ctx, Op::Install, true, &mut Io { may_change: Err("no terminal".into()), ask: &mut ask, before_commit: &mut nothing }).unwrap();
+        let dry = flat(run(&s.ctx, Op::Install, true, &mut Io { may_change: Err("no terminal".into()), ask: &mut ask, before_commit: &mut nothing })).unwrap();
         assert_eq!(files(s._t.path()), before, "refusals and the dry run wrote nothing");
-        // The plan shows the operation, the path, what is there now, the command and the reach, and says what it will ask.
-        for part in ["operation: install", &format!("path: {}", s.ctx.target().display()), "there now: absent", "mcp --hook messages --host copilot", "every repository, including folders it has not trusted", "[y/N]"] {
-            assert!(dry.contains(part), "{part:?} in {dry}");
+        // The plan shows the operation, the path, what is there now, the command, the bytes and the reach, and what it will ask.
+        let export = delphi_engine::mcp_hosts::export_files("copilot", "1.0.0").unwrap().into_iter().find(|(p, _)| p == Path::new("hooks/delphi.json")).unwrap().1;
+        for part in ["operation: install".to_string(), format!("path: {}", shown(&s.ctx.target())), "there now: absent".into(), "\"$HOME/.local/bin/delphi\" mcp --hook messages --host copilot".into(), format!("writes {} bytes, sha256 {}", export.len(), sha256(export.as_bytes())), "every repository, including folders it has not trusted".into(), "[y/N]".into()] {
+            assert!(dry.contains(&part), "{part:?} in {dry}");
         }
         let (r, asked) = yes(&s.ctx, Op::Install);
         assert!(r.unwrap().contains("written to"), "installed");
         assert_eq!(asked, 1);
-        let export = delphi_engine::mcp_hosts::export_files("copilot", "1.0.0").unwrap().into_iter().find(|(p, _)| p == Path::new("hooks/delphi.json")).unwrap().1;
         assert_eq!(bytes(&s.ctx.target()).unwrap(), export.as_bytes(), "byte-identical to the export");
         let v: serde_json::Value = serde_json::from_str(&export).unwrap();
         for (_, entries) in v["hooks"].as_object().unwrap() {
             let bash = entries[0]["bash"].as_str().unwrap();
-            assert!(bash.starts_with("\"$HOME/") || bash.starts_with('/'), "absolute path, never PATH: {bash}");
+            assert!(bash.starts_with("\"$HOME/") || bash.starts_with("'/"), "absolute path, never PATH: {bash}");
         }
         let (again, asked) = yes(&s.ctx, Op::Install);
         assert!(again.unwrap().contains("nothing to do") && asked == 0, "a second run is a no-op");
-        assert_eq!(recorded(&s.ctx.delphi_home), [host_hooks::HOOK_PROGRAM]);
-        assert!(!files(s._t.path()).iter().any(|(p, _)| p.components().any(|c| c.as_os_str() == ".github")), "nothing under .github");
+        assert_eq!(recorded(&s.ctx.delphi_home).unwrap(), [host_hooks::HOOK_PROGRAM]);
+        assert!(!files(s._t.path()).iter().any(|(p, _)| under_github(p)), "nothing under .github");
         // A `$COPILOT_HOME` under a `.github` folder is refused, and nothing is written there.
         let g = scratch(host_hooks::HOOK_PROGRAM);
         let gctx = Ctx { copilot_home: g.ctx.copilot_home.join("repo/.github"), delphi_home: g.ctx.delphi_home.clone(), command: g.ctx.command.clone() };
         assert!(yes(&gctx, Op::Install).0.unwrap().contains("left as it is"));
         assert!(!gctx.copilot_home.exists());
+        // An executable path that is not one safe shell word is refused before any plan.
+        let q = scratch("/opt/it's/delphi");
+        assert!(yes(&q.ctx, Op::Install).0.unwrap_err().contains("quote"));
+        assert!(!q.ctx.target().exists());
+    }
+
+    /// Review t_0238/t_0239 P0: a symbolically linked ancestor that leads into a `.github` folder is refused, whether the hooks
+    /// folder exists there yet or not, and nothing is written through it.
+    #[test]
+    fn ac_h21_a_symlinked_ancestor_into_github_is_refused() {
+        let s = scratch(host_hooks::HOOK_PROGRAM);
+        let root = s.ctx.copilot_home.parent().unwrap().to_path_buf();
+        let gh = root.join("repo/.github");
+        std::fs::create_dir_all(&gh).unwrap();
+        std::os::unix::fs::symlink(&gh, root.join("link")).unwrap();
+        let ctx = Ctx { copilot_home: root.join("link"), delphi_home: s.ctx.delphi_home.clone(), command: s.ctx.command.clone() };
+        assert!(!under_github(&ctx.dir()), "the given path names no .github");
+        for _ in 0..2 {
+            assert!(matches!(&classify(&ctx, &[]).found, Found::BadParent(w) if w.contains(".github")));
+            for op in [Op::Install, Op::Update, Op::Remove] {
+                assert!(yes(&ctx, op).0.unwrap().contains(".github"), "{op:?}");
+            }
+            assert!(status_line(&ctx).contains(".github"));
+            // Then with the hooks folder already inside the `.github` folder.
+            std::fs::create_dir_all(gh.join("hooks")).unwrap();
+        }
+        assert_eq!(std::fs::read_dir(gh.join("hooks")).unwrap().count(), 0, "nothing written under .github");
+        assert!(!record_path(&ctx.delphi_home).exists());
+    }
+
+    /// Review item 2: an install never overwrites. A file that appears after the last check is kept, and the install reports it.
+    #[test]
+    fn ac_h21_install_never_overwrites_a_file_that_appears_after_the_check() {
+        let s = scratch(host_hooks::HOOK_PROGRAM);
+        std::fs::create_dir_all(s.ctx.dir()).unwrap();
+        let target = s.ctx.target();
+        let mut ask = |_: &str| true;
+        // The file appears after the last check (simulated by linking it in at the commit point, past `still`).
+        let t = target.clone();
+        let mut appear = move || std::fs::write(&t, "{\"theirs\": 1}\n").unwrap();
+        let e = flat(run_with(&s.ctx, Op::Install, &mut ask, &mut appear)).unwrap_err();
+        assert!(e.contains("changed between the check") || e.contains("did not overwrite"), "{e}");
+        assert_eq!(bytes(&target).unwrap(), b"{\"theirs\": 1}\n", "kept");
+        assert!(std::fs::read_dir(s.ctx.dir()).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")), "no temporary file left");
+        // The link step itself refuses an existing name (the step the recheck cannot cover).
+        let fd = open_dir(&s.ctx.dir()).unwrap();
+        let (a, b) = (cstr(b"x.tmp").unwrap(), cstr(FILE.as_bytes()).unwrap());
+        std::fs::write(s.ctx.dir().join("x.tmp"), "new").unwrap();
+        // SAFETY: an open folder descriptor and valid names.
+        let r = unsafe { libc::linkat(fd.as_raw_fd(), a.as_ptr(), fd.as_raw_fd(), b.as_ptr(), 0) };
+        assert!(r != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EEXIST));
+        assert_eq!(bytes(&target).unwrap(), b"{\"theirs\": 1}\n");
     }
 
     /// AC-H21: the question is a plain `[y/N]` under the full plan; declining, end of input or no answer changes nothing; if the
@@ -516,14 +828,15 @@ mod tests {
         assert!(QUESTION.contains("[y/N]"));
         let s = scratch(host_hooks::HOOK_PROGRAM);
         let mut nothing = || {};
-        let mut shown = Vec::new();
+        let mut shown_plans = Vec::new();
         let mut no = |plan: &str| {
-            shown.push(plan.to_string());
+            shown_plans.push(plan.to_string());
             answer_is_yes(None)
         };
-        assert!(run(&s.ctx, Op::Install, false, &mut Io { may_change: Ok(()), ask: &mut no, before_commit: &mut nothing }).is_err());
-        assert!(shown.len() == 1 && shown[0].contains("operation: install") && shown[0].contains("there now: absent"), "the full plan is shown: {shown:?}");
+        assert!(run_with(&s.ctx, Op::Install, &mut no, &mut nothing).is_err());
+        assert!(shown_plans.len() == 1 && shown_plans[0].contains("operation: install") && shown_plans[0].contains("there now: absent"), "the full plan is shown: {shown_plans:?}");
         assert!(!s.ctx.target().exists() && !record_path(&s.ctx.delphi_home).exists(), "end of input wrote nothing");
+        let old = word("/opt/old/delphi");
         // An older rendering is there; while the operator answers the update, it is swapped for a file that is not Delphi's.
         std::fs::create_dir_all(s.ctx.dir()).unwrap();
         std::fs::write(s.ctx.target(), rendered_148(host_hooks::HOOK_PROGRAM)).unwrap();
@@ -535,12 +848,11 @@ mod tests {
             std::fs::write(&target, "{\"mine\": true}\n").unwrap();
             true
         };
-        let r = run(&s.ctx, Op::Update, false, &mut Io { may_change: Ok(()), ask: &mut ask, before_commit: &mut nothing });
-        assert!(r.unwrap().contains("left as it is"), "the changed file is left, not overwritten");
+        assert!(flat(run_with(&s.ctx, Op::Update, &mut ask, &mut nothing)).unwrap().contains("left as it is"), "the changed file is left, not overwritten");
         assert_eq!(n, 1);
         assert_eq!(bytes(&s.ctx.target()).unwrap(), b"{\"mine\": true}\n");
         // A change that still needs a write: the new plan is shown and asked again; the yes to the old plan does not carry over.
-        std::fs::write(s.ctx.target(), host_hooks::copilot_hooks_json_with("/opt/old/delphi")).unwrap();
+        std::fs::write(s.ctx.target(), host_hooks::copilot_hooks_json_with(&old)).unwrap();
         let mut plans: Vec<String> = Vec::new();
         let mut ask2 = |plan: &str| {
             plans.push(plan.to_string());
@@ -549,13 +861,12 @@ mod tests {
             }
             true
         };
-        let r = run(&s.ctx, Op::Update, false, &mut Io { may_change: Ok(()), ask: &mut ask2, before_commit: &mut nothing });
-        assert!(r.unwrap().contains("written to"));
+        assert!(flat(run_with(&s.ctx, Op::Update, &mut ask2, &mut nothing)).unwrap().contains("written to"));
         assert_eq!(plans.len(), 2, "asked again");
         assert!(plans[0].contains("an older one") && plans[1].contains("there now: absent"), "{plans:?}");
         // A declined second question changes nothing (the old path is recorded again, so its rendering is Delphi's).
         write_record(&s.ctx.delphi_home, &["/opt/old/delphi".into()]).unwrap();
-        std::fs::write(s.ctx.target(), host_hooks::copilot_hooks_json_with("/opt/old/delphi")).unwrap();
+        std::fs::write(s.ctx.target(), host_hooks::copilot_hooks_json_with(&old)).unwrap();
         let mut k = 0;
         let mut ask3 = |_: &str| {
             k += 1;
@@ -566,22 +877,52 @@ mod tests {
                 false
             }
         };
-        assert!(run(&s.ctx, Op::Update, false, &mut Io { may_change: Ok(()), ask: &mut ask3, before_commit: &mut nothing }).is_err());
+        assert!(run_with(&s.ctx, Op::Update, &mut ask3, &mut nothing).is_err());
         assert!(!target.exists(), "nothing written after the declined second question");
         // A file that keeps changing is asked at most three times, then nothing is changed.
-        std::fs::write(&target, host_hooks::copilot_hooks_json_with("/opt/old/delphi")).unwrap();
+        std::fs::write(&target, host_hooks::copilot_hooks_json_with(&old)).unwrap();
         let mut asked = 0;
         let mut flip = |_: &str| {
             asked += 1;
             if target.exists() {
                 std::fs::remove_file(&target).unwrap();
             } else {
-                std::fs::write(&target, host_hooks::copilot_hooks_json_with("/opt/old/delphi")).unwrap();
+                std::fs::write(&target, host_hooks::copilot_hooks_json_with(&old)).unwrap();
             }
             true
         };
-        let e = run(&s.ctx, Op::Update, false, &mut Io { may_change: Ok(()), ask: &mut flip, before_commit: &mut nothing }).unwrap_err();
+        let e = flat(run_with(&s.ctx, Op::Update, &mut flip, &mut nothing)).unwrap_err();
         assert!(e.contains("kept changing") && asked == 3, "{e} after {asked}");
+    }
+
+    /// Review item 3: the plan is bound to the exact prior bytes. Two different older renderings show different hashes, and a swap of
+    /// one for the other while the operator answers is shown and asked again, although both are "an older rendering".
+    #[test]
+    fn ac_h21_two_different_older_renderings_look_different_and_a_swap_asks_again() {
+        let s = scratch(host_hooks::HOOK_PROGRAM);
+        write_record(&s.ctx.delphi_home, &["/opt/a/delphi".into(), "/opt/b/delphi".into()]).unwrap();
+        std::fs::create_dir_all(s.ctx.dir()).unwrap();
+        let (a, b) = (host_hooks::copilot_hooks_json_with(&word("/opt/a/delphi")), host_hooks::copilot_hooks_json_with(&word("/opt/b/delphi")));
+        let target = s.ctx.target();
+        std::fs::write(&target, &a).unwrap();
+        let sa = classify(&s.ctx, &recorded(&s.ctx.delphi_home).unwrap());
+        std::fs::write(&target, &b).unwrap();
+        let sb = classify(&s.ctx, &recorded(&s.ctx.delphi_home).unwrap());
+        assert!(matches!((&sa.found, &sb.found), (Found::Stale(x), Found::Stale(y)) if x != y));
+        let (pa, pb) = (plan(&s.ctx, Op::Update, &sa).unwrap(), plan(&s.ctx, Op::Update, &sb).unwrap());
+        assert_ne!(pa, pb, "the plans differ by the hash of what is found");
+        std::fs::write(&target, &a).unwrap();
+        let mut plans: Vec<String> = Vec::new();
+        let mut ask = |plan: &str| {
+            plans.push(plan.to_string());
+            if plans.len() == 1 {
+                std::fs::write(&target, &b).unwrap();
+            }
+            true
+        };
+        let mut nothing = || {};
+        assert!(flat(run_with(&s.ctx, Op::Update, &mut ask, &mut nothing)).unwrap().contains("written to"));
+        assert_eq!(plans, [pa, pb], "asked again with the new bytes' plan");
     }
 
     /// AC-H21: a file rendered with a non-default executable path is recognized on `--update` and `--remove`, also after an update
@@ -590,16 +931,16 @@ mod tests {
     fn ac_h21_a_custom_path_is_recognized_also_after_an_interrupted_update() {
         let old = scratch("/opt/custom/bin/delphi");
         assert!(yes(&old.ctx, Op::Install).0.unwrap().contains("written to"));
-        assert!(bytes(&old.ctx.target()).unwrap().starts_with(b"{"));
+        assert!(bytes(&old.ctx.target()).unwrap().windows(25).any(|w| w == b"'/opt/custom/bin/delphi' "), "one quoted shell word");
         // The resolved path changes; the update is interrupted after the record gained the new path, before the file was written.
         let new = Ctx { copilot_home: old.ctx.copilot_home.clone(), delphi_home: old.ctx.delphi_home.clone(), command: host_hooks::HOOK_PROGRAM.into() };
-        let mut paths = recorded(&new.delphi_home);
+        let mut paths = recorded(&new.delphi_home).unwrap();
         paths.push(new.command.clone());
         write_record(&new.delphi_home, &paths).unwrap();
-        assert_eq!(classify(&new), Found::Stale, "the old rendering is still Delphi's");
+        assert!(matches!(classify(&new, &paths).found, Found::Stale(_)), "the old rendering is still Delphi's");
         assert!(yes(&new, Op::Update).0.unwrap().contains("written to"));
-        assert_eq!(classify(&new), Found::Current);
-        assert_eq!(recorded(&new.delphi_home), [host_hooks::HOOK_PROGRAM], "the old path is dropped only after the write");
+        assert!(matches!(classify(&new, &[]).found, Found::Current(_)));
+        assert_eq!(recorded(&new.delphi_home).unwrap(), [host_hooks::HOOK_PROGRAM], "the old path is dropped only after the write");
         // Interrupted after the write, before the old path was dropped: the file is current, and `--remove` recognizes it.
         write_record(&new.delphi_home, &["/opt/custom/bin/delphi".into(), host_hooks::HOOK_PROGRAM.into()]).unwrap();
         assert!(yes(&new, Op::Remove).0.unwrap().contains("removed"));
@@ -613,6 +954,60 @@ mod tests {
         assert!(status_line(&new).starts_with("stale"));
         assert!(yes(&new, Op::Update).0.unwrap().contains("written to"));
         assert!(status_line(&new).starts_with("current"));
+    }
+
+    /// Review item 4: a missing record is empty; an unreadable or invalid one is refused and reported, never overwritten, and the
+    /// file is left as it is. A cleanup that fails after the file changed is a partial outcome (non-zero) saying what is live.
+    #[test]
+    fn ac_h21_a_bad_record_is_refused_and_a_failed_cleanup_is_partial() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = scratch(host_hooks::HOOK_PROGRAM);
+        assert_eq!(recorded(&s.ctx.delphi_home).unwrap(), Vec::<String>::new(), "missing is empty");
+        std::fs::create_dir_all(s.ctx.dir()).unwrap();
+        std::fs::write(s.ctx.target(), rendered_148(host_hooks::HOOK_PROGRAM)).unwrap();
+        let rp = record_path(&s.ctx.delphi_home);
+        std::fs::create_dir_all(rp.parent().unwrap()).unwrap();
+        for bad in ["not json", "{\"schema\": 2, \"paths\": []}", "{\"schema\": 1, \"paths\": [3]}", "{\"schema\": 1}"] {
+            std::fs::write(&rp, bad).unwrap();
+            for op in [Op::Install, Op::Update, Op::Remove] {
+                let e = yes(&s.ctx, op).0.unwrap_err();
+                assert!(e.contains("not valid"), "{bad}: {e}");
+            }
+            assert_eq!(std::fs::read_to_string(&rp).unwrap(), bad, "never overwritten");
+            assert!(status_line(&s.ctx).starts_with("unknown"));
+        }
+        assert_eq!(bytes(&s.ctx.target()).unwrap(), rendered_148(host_hooks::HOOK_PROGRAM).as_bytes(), "the file is left as it is");
+        std::fs::remove_file(&rp).unwrap();
+        // The cleanup after the write fails (the record's folder turns read-only at the commit point): partial, exit 1.
+        let dir = rp.parent().unwrap().to_path_buf();
+        let d = dir.clone();
+        let mut lock = move || std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let mut ask = |_: &str| true;
+        let r = run_with(&s.ctx, Op::Update, &mut ask, &mut lock);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let f = r.unwrap_err();
+        assert!(matches!(f, Fail::Partial(_)) && f.code() == 1, "{f:?}");
+        assert!(f.message().contains("is written and runs in new Copilot sessions"), "{}", f.message());
+        assert!(matches!(classify(&s.ctx, &[]).found, Found::Current(_)), "the new file is live");
+        assert_eq!(recorded(&s.ctx.delphi_home).unwrap(), [host_hooks::HOOK_PROGRAM], "the record kept its entries");
+    }
+
+    /// Review item 5: the plan escapes control characters and newlines in the path and delimits it; the snapshot keeps the real path.
+    #[test]
+    fn ac_h21_the_plan_escapes_the_path() {
+        let s = scratch(host_hooks::HOOK_PROGRAM);
+        let root = s.ctx.copilot_home.parent().unwrap().to_path_buf();
+        let odd = root.join("co\npilot\u{1b}[2J");
+        std::fs::create_dir_all(&odd).unwrap();
+        let ctx = Ctx { copilot_home: odd.clone(), delphi_home: s.ctx.delphi_home.clone(), command: s.ctx.command.clone() };
+        let snap = classify(&ctx, &[]);
+        assert_eq!(snap.dir, odd.join("hooks"), "the real path");
+        let p = plan(&ctx, Op::Install, &snap).unwrap();
+        let line = p.lines().find(|l| l.starts_with("  path: ")).unwrap();
+        assert!(line.contains("co\\npilot\\u{1b}[2J") && line.ends_with("delphi.json\""), "{line}");
+        assert!(!p.contains('\u{1b}') && p.lines().count() == 8, "{p:?}");
+        assert!(yes(&ctx, Op::Install).0.unwrap().contains("written to"));
+        assert!(odd.join("hooks").join(FILE).exists());
     }
 
     /// AC-H21: `--update` and `--remove` leave a changed file, an unrelated file, a symbolic link and a directory in place and report
@@ -654,7 +1049,7 @@ mod tests {
         let elsewhere = r._t.path().join("elsewhere");
         std::fs::create_dir_all(&elsewhere).unwrap();
         std::os::unix::fs::symlink(&elsewhere, r.ctx.dir()).unwrap();
-        assert!(matches!(classify(&r.ctx), Found::BadParent(_)));
+        assert!(matches!(classify(&r.ctx, &[]).found, Found::BadParent(_)));
         for op in [Op::Install, Op::Update, Op::Remove] {
             assert!(yes(&r.ctx, op).0.unwrap().contains("symbolic link"));
         }
@@ -672,11 +1067,46 @@ mod tests {
             let mut ask = |_: &str| true;
             let t = target.clone();
             let mut swap = move || std::fs::write(&t, "{\"theirs\": 1}\n").unwrap();
-            let e = run(&s.ctx, op, false, &mut Io { may_change: Ok(()), ask: &mut ask, before_commit: &mut swap }).unwrap_err();
+            let e = flat(run_with(&s.ctx, op, &mut ask, &mut swap)).unwrap_err();
             assert!(e.contains("changed between the check"), "{op:?}: {e}");
             assert_eq!(bytes(&target).unwrap(), b"{\"theirs\": 1}\n", "{op:?}: left alone");
             assert!(std::fs::read_dir(s.ctx.dir()).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")), "no temporary file left");
             std::fs::write(&target, rendered_148(host_hooks::HOOK_PROGRAM)).unwrap();
         }
+    }
+
+    /// Review t_0237: the order of `delphi connect copilot`. A refused hooks step stops before the plugin; a plugin step that fails
+    /// after the hooks file changed says so plainly and names the commands that finish or undo it; nothing extra when nothing changed.
+    #[test]
+    fn ac_h21_plugin_failure_after_a_hooks_change_says_how_to_finish() {
+        let s = scratch(host_hooks::HOOK_PROGRAM);
+        let (mut out, mut err) = (Vec::<String>::new(), Vec::<String>::new());
+        let mut plugin_ran = false;
+        let mut ask = |_: &str| true;
+        let mut nothing = || {};
+        let code = sequence(Op::Install, &mut || run_with(&s.ctx, Op::Install, &mut ask, &mut nothing), &mut || {
+            plugin_ran = true;
+            1
+        }, &mut |l: &str| out.push(l.into()), &mut |l: &str| err.push(l.into()));
+        assert_eq!(code, 1);
+        assert!(plugin_ran && s.ctx.target().exists());
+        assert!(out.iter().any(|l| l.contains("written to")), "{out:?}");
+        assert!(err.iter().any(|l| l.contains("plugin step did not finish") && l.contains("delphi connect copilot --update") && l.contains("delphi connect copilot --remove")), "{err:?}");
+        // A refused hooks step: the plugin step never runs.
+        let mut ran = false;
+        let mut err2 = Vec::<String>::new();
+        let code = sequence(Op::Install, &mut || Err(Fail::Refused("not confirmed".into())), &mut || {
+            ran = true;
+            0
+        }, &mut |_: &str| {}, &mut |l: &str| err2.push(l.into()));
+        assert!(code == 2 && !ran && err2.len() == 1, "{err2:?}");
+        // Nothing changed (already current), plugin fails: no hooks notice.
+        let mut err3 = Vec::<String>::new();
+        let code = sequence(Op::Install, &mut || run_with(&s.ctx, Op::Install, &mut |_: &str| true, &mut || {}), &mut || 1, &mut |_: &str| {}, &mut |l: &str| err3.push(l.into()));
+        assert!(code == 1 && err3.is_empty(), "{err3:?}");
+        // A removal whose plugin step fails names the command that finishes it.
+        let mut err4 = Vec::<String>::new();
+        sequence(Op::Remove, &mut || run_with(&s.ctx, Op::Remove, &mut |_: &str| true, &mut || {}), &mut || 2, &mut |_: &str| {}, &mut |l: &str| err4.push(l.into()));
+        assert!(err4.iter().any(|l| l.contains("was removed") && l.contains("delphi connect copilot --remove")), "{err4:?}");
     }
 }

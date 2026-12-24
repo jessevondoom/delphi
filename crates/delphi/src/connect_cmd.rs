@@ -725,12 +725,11 @@ pub fn cmd(args: &[String]) -> i32 {
             return 2;
         }
     }
-    // `specs/001` §6H.19 item 1: Copilot's own hooks file is part of the same setup, with its own confirmation bound to its change.
-    // A refusal or a declined change stops here, before the plugin step; a file setup leaves alone is reported and setup goes on.
-    if t.host == "copilot" {
-        use crate::connect_copilot_hooks::{connect_step, Op};
-        let op = if remove { Op::Remove } else if update { Op::Update } else { Op::Install };
-        let code = connect_step(op, dry, home);
+    // `specs/001` §6H.19 item 1: Copilot's own hooks file is part of the same setup. A dry run shows its plan here; a real run
+    // prepares it after the plugin's plan (below), so both plans exist before either change.
+    let hooks_op = if remove { crate::connect_copilot_hooks::Op::Remove } else if update { crate::connect_copilot_hooks::Op::Update } else { crate::connect_copilot_hooks::Op::Install };
+    if t.host == "copilot" && dry {
+        let code = crate::connect_copilot_hooks::connect_dry(hooks_op, home);
         if code != 0 {
             return code;
         }
@@ -789,48 +788,58 @@ pub fn cmd(args: &[String]) -> i32 {
         let expect = confirmation(t.host, &plan);
         (plan, expect)
     };
-    let proof = match connect_run::consent::ask(&plan, &expect) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("delphi connect: {e}");
-            return 2;
-        }
-    };
     let mut ack = None;
-    let result = if remove {
-        connect_run::remove(t, &proof, &exe, home, &delphi_home)
-    } else if update {
-        // Spec 074-A1 (b): the list of saved changes is cleared only after the result naming every copy has been printed.
-        let (r, a) = connect_run::update_from_acked(t, &proof, &exe, home, &delphi_home, release, &link, &source);
-        ack = a;
-        r
-    } else {
-        connect_run::connect_from(t, &proof, &exe, home, &delphi_home, release, &link, &source)
+    let mut plugin_step = || -> i32 {
+        let proof = match connect_run::consent::ask(&plan, &expect) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("delphi connect: {e}");
+                return 2;
+            }
+        };
+        let result = if remove {
+            connect_run::remove(t, &proof, &exe, home, &delphi_home)
+        } else if update {
+            // Spec 074-A1 (b): the list of saved changes is cleared only after the result naming every copy has been printed.
+            let (r, a) = connect_run::update_from_acked(t, &proof, &exe, home, &delphi_home, release, &link, &source);
+            ack = a;
+            r
+        } else {
+            connect_run::connect_from(t, &proof, &exe, home, &delphi_home, release, &link, &source)
+        };
+        match result {
+            Ok(m) => {
+                println!("{m}");
+                print_hook_line();
+                if !remove && t.host == "claude-code" {
+                    println!("{AUTO_UPDATE_TIP}");
+                }
+                if !remove && !update && t.host == "claude-code" {
+                    // Spec 106 §12 G6 item 3: a role's name is bold in the host's own text with `badge_style = "markdown"`, and in colour in a
+                    // status line Delphi never writes for you.
+                    println!("tip: `[mcp] badge_style = \"markdown\"` in config.toml makes a role's name bold where it signs; for a status line naming the adopted role in its colour, add \"statusLine\": {{\"type\": \"command\", \"command\": \"delphi mcp --statusline --host claude-code\"}} to Claude Code's settings.json yourself");
+                    // Spec 106 §12 G7: offer the role colours once, here, where the operator is already at a terminal.
+                    crate::connect_theme::offer(home, &delphi_home);
+                }
+                0
+            }
+            Err(e) => {
+                eprintln!("delphi connect: {}", e.message());
+                if matches!(e, connect_run::Refusal::NotAllowed(_)) {
+                    2
+                } else {
+                    1
+                }
+            }
+        }
     };
-    let code = match result {
-        Ok(m) => {
-            println!("{m}");
-            print_hook_line();
-            if !remove && t.host == "claude-code" {
-                println!("{AUTO_UPDATE_TIP}");
-            }
-            if !remove && !update && t.host == "claude-code" {
-                // Spec 106 §12 G6 item 3: a role's name is bold in the host's own text with `badge_style = "markdown"`, and in colour in a
-                // status line Delphi never writes for you.
-                println!("tip: `[mcp] badge_style = \"markdown\"` in config.toml makes a role's name bold where it signs; for a status line naming the adopted role in its colour, add \"statusLine\": {{\"type\": \"command\", \"command\": \"delphi mcp --statusline --host claude-code\"}} to Claude Code's settings.json yourself");
-                // Spec 106 §12 G7: offer the role colours once, here, where the operator is already at a terminal.
-                crate::connect_theme::offer(home, &delphi_home);
-            }
-            0
-        }
-        Err(e) => {
-            eprintln!("delphi connect: {}", e.message());
-            if matches!(e, connect_run::Refusal::NotAllowed(_)) {
-                2
-            } else {
-                1
-            }
-        }
+    // Review t_0237: the Copilot executable is resolved and the plugin's plan prepared above; the hooks file's own plan, confirmation
+    // and change come next, then the plugin's confirmation and change. A refused hooks step stops before the plugin; a plugin step that
+    // fails after the hooks file changed says so and names the command that finishes or undoes it.
+    let code = if t.host == "copilot" {
+        crate::connect_copilot_hooks::sequence(hooks_op, &mut || crate::connect_copilot_hooks::connect_change(hooks_op, home), &mut plugin_step, &mut |l: &str| println!("{l}"), &mut |l: &str| eprintln!("{l}"))
+    } else {
+        plugin_step()
     };
     if let Some(a) = ack {
         if let Err(e) = connect_run::clear_saved(&delphi_home, a) {

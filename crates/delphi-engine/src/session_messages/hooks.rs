@@ -2,6 +2,13 @@
 //! at `session-start` and `prompt`, end it at `session-end`, refuse a subagent's `inbox` before the call runs, and print the pointer
 //! to unread messages once per session (H3: `session-start`, `prompt` and the `messages` event).
 //!
+//! **At most once, never lost** (§6H.5, OD-20). A host gives a hook no acknowledgement that its output reached the model, so the
+//! `announced` row is written under the store's write lock before the notice prints: each message is announced at most once per
+//! session, and a notice the host then drops is not retried. Nothing is lost by that: a notice marks nothing read, so the message
+//! stays unread and visible through the `inbox` tool and `delphi messages`, and the reprint after a compaction (`session-start` with
+//! `source: compact`) lists every unread message, announced or not. There is no retry machinery. The watermark is monotonic: it is
+//! the highest `last_announced_seq` of the session's rows, and no row lower than it is ever appended.
+//!
 //! The hook's own process is the host's child, so [`binding::this_host`] gives the process every row is keyed by. The session id comes
 //! from the hook's input, never from the environment. Every function here is silent on failure: a hook never fails a session.
 
@@ -231,7 +238,10 @@ pub fn pointer_in(on: &Messaging, home: &Path, key: &ProjectKey, host: &str, ses
             let rows = to_announce(tx, host, session, proc, surface, running);
             let Some(top) = rows.iter().map(|r| r.seq).max() else { return Ok(None) };
             let line = pointer_line(&rows, surface);
-            tx.append(Body::Announced { host: host.to_string(), session: session.to_string(), last_announced_seq: top })?;
+            // A reprint lists every unread message, some below the watermark: it never lowers it (only a higher row is appended).
+            if top > tx.last_announced_seq(host, session) {
+                tx.append(Body::Announced { host: host.to_string(), session: session.to_string(), last_announced_seq: top })?;
+            }
             Ok(Some(line))
         })
         .ok()
@@ -499,6 +509,42 @@ mod tests {
             })
             .unwrap();
         assert!(p(Surface::New).is_some(), "announced once the lock is free");
+    }
+
+    /// The watermark is monotonic (review t_0238/t_0239): 12 messages announced, the two newest read, 10 unread; a compaction's
+    /// reprint lists the 10 and appends no `announced` row below the watermark, and later hooks do not announce any of the 12 again.
+    #[test]
+    fn reprint_never_lowers_the_watermark() {
+        let (_home, ws, cwd, _p) = fixture();
+        let (on, h, key) = context(&ws, &cwd).unwrap();
+        let store = Store::open(&on, &h, &key, true).unwrap();
+        let me = HostProc { pid: 101, started: 1101 };
+        reg(&store, "claude-code", "rx", me, None);
+        reg(&store, "claude-code", "tx1", HostProc { pid: 202, started: 1202 }, Some("builder"));
+        let p = |surface| pointer_in(&on, &h, &key, "claude-code", "rx", &me, surface, now_ms(), &yes);
+        for _ in 0..12 {
+            send(&store, "claude-code", "tx1", "rx");
+        }
+        assert!(p(Surface::New).unwrap().starts_with("Delphi: 12 new messages"));
+        let announced = |tx: &super::super::store::Tx| tx.rows().iter().filter_map(|r| if let Body::Announced { last_announced_seq, .. } = r.body { Some(last_announced_seq) } else { None }).collect::<Vec<u64>>();
+        let (mark, sent) = store.transact(Access::Read, HOOK_WAIT, now_ms(), |tx| Ok((tx.last_announced_seq("claude-code", "rx"), tx.offered("claude-code", "rx").into_iter().cloned().collect::<Vec<super::super::store::Row>>()))).unwrap();
+        // The two newest are read (as `inbox` records a read).
+        store
+            .transact(Access::Write, HOOK_WAIT, now_ms(), |tx| {
+                for r in sent.iter().rev().take(2) {
+                    let Body::Sent { envelope, .. } = &r.body else { unreachable!() };
+                    tx.append(Body::Read { envelope_id: envelope.envelope_id.clone(), host: "claude-code".into(), session: "rx".into(), hash: envelope.content_blake3.clone() })?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let reprint = p(Surface::Reprint).expect("the reprint after a compaction");
+        assert!(reprint.starts_with("Delphi: 10 unread messages"), "{reprint}");
+        let (after, rows) = store.transact(Access::Read, HOOK_WAIT, now_ms(), |tx| Ok((tx.last_announced_seq("claude-code", "rx"), announced(tx)))).unwrap();
+        assert_eq!(after, mark, "the watermark did not move");
+        assert_eq!(rows, [mark], "no lower announced row was appended");
+        assert_eq!(p(Surface::New), None, "later hooks announce none of the 12 again");
+        assert!(p(Surface::Reprint).unwrap().starts_with("Delphi: 10 unread messages"), "a second reprint still lists the 10");
     }
 
     /// AC-H9: the pointer's words take only validated fields from a row: a sender's host or role outside its charset is shown as
