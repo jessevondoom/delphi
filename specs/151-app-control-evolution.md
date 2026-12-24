@@ -806,3 +806,69 @@ One cross-family read (`gemini-4-carbon-medium`, `red-team` seat, t_0002) of com
 | P1: equal names under equal parent folders; no fixed order between them | §14.6 items 1 and 3 |
 | P1: a remembered workspace that gained a project; a refusal after a good start | §14.6 items 2 and 7, AC-A6-5 |
 | P1: a project with running tasks looks idle | Not taken: the prototype has no such mark, nothing there waits for the operator, and picking the project shows the tasks |
+
+## 15. Erratum 151-A6-E1 (draft, 2026-12-23): the whole title bar, and what S12 found
+
+**Status: draft.** A proposal for the operator; it binds nothing until approved. §15.2 can be cut without changing the rest.
+
+### 15.1 The whole bar matches the prototype
+
+**Replaces §14.5 item 3,** which said that the bar's buttons do not change. That sentence was a mistake: they differ from the prototype, and rule 2 of §14.2 says the prototype wins.
+
+3. The whole bar matches the prototype, light and dark: the height, place, size, shape and type size of each part, and how each part stands against the bar.
+   - This covers the sidebar button and its count, the lockup's place, the switcher button, the dots, the connection button and its popover. These are the ledger's rows TB-3 to TB-9. S12 closes them.
+   - The popover gains the prototype's Refresh. It reads the state again, and never starts or restarts anything.
+   - §14.3's exceptions 5, 6, 8 and 9 stand, and so does everything rule 2 lets win: focus rings, screen-reader names, a state told by more than a colour.
+   - The drag region, the keyboard behaviour and the room for the system's window buttons on macOS stay.
+   - The shades (AL-1) and the font families (AL-2) are the app's own, not the bar's. They stay `owed` and do not hold S12 (rule 1).
+
+**AC-A6-3 gains:** the sizes and places above are read from the prototype by the test, not copied into it, and hold in the drawn page. Refresh reads again and starts nothing. Assertions in `app/test/chrome.test.tsx` that hold the old sizes are replaced. The files of S12 gain `app/src/components/Conn.tsx`.
+
+### 15.2 Colours and fonts across the app (a separate choice, OD-13)
+
+**OD-13: are the prototype's colours and fonts part of 0.7.6?** They are ledger rows AL-1 (with the accent blue, AL-5) and AL-2, on every screen.
+
+- (a) Both (recommended). Every later screen is compared with the prototype, and is easier to judge when the shades and letters are already right.
+- (b) Colours only.
+- (c) Neither: both stay `owed` and are listed in the release's notes (OD-10).
+
+If chosen, S12b comes right after S12 is done and before S13, and S12c after S12b. They are not screens, so rule 4's order does not hold them back. Agent badge colours (AL-3) and flat cards (AL-4) stay `owed`.
+
+1. **Colours (S12b).** The tokens of `app/src/theme.css` take the prototype's values, light and dark.
+   - **Contrast wins.** By hand calculation, the prototype's faintest text on a dark panel is about 3.5 to 1, and its light blue on white about 3.6 to 1. Small text needs 4.5 to 1. Where a colour fails for what it carries, the app keeps the hue and uses the nearest shade that passes, as its `-ink` tokens do today. Each such shade is named in the ledger row, for the operator to accept.
+   - **The check.** A test reads the tokens and computes every pair of text and ground that the app uses, in both modes: at least 4.5 to 1 for text, and 3 to 1 for large text, focus rings, and the marks and edges a control needs to be recognised.
+   - **The comparison** (rule 1) looks at every sidebar screen in light and dark, for colour only. It does not make those screens `done`.
+2. **Fonts (S12c).** Space Grotesk for display, Inter for text and JetBrains Mono for code, as the prototype names them.
+   - The files are in the app's bundle, and nothing is fetched. The content security policy does not change.
+   - Before a file is added, the slice checks its licence at the source, and ships the licence text beside it. A font whose licence does not allow this is not added, and the operator is asked.
+   - Characters a font lacks come from the system's fonts. Badges keep their width. Text does not jump when a font loads.
+   - The wordmark then uses JetBrains Mono (§14.5 item 1).
+
+- **AC-A6-11 (colours):** the contrast test passes in both modes, and fails when one token is set to a shade that is too faint. Every token equals the prototype's, or is named in the ledger row.
+- **AC-A6-12 (fonts):** with no network, the drawn page uses the three bundled fonts, and it requests nothing from outside the app. Each font has its licence file in the bundle.
+
+### 15.3 The ledger's "since" column
+
+§14.4's "since which prototype version" takes one of three values: a version, `any` (every version shows it so), or `not drawn` (the difference is from a spec's text, and the prototype has no picture of it). `not drawn` is not a state: such a row still has one of the four, and is closed against the text of the spec it names. The ledger and its test already accept all three.
+
+### 15.4 A change that only touches Markdown
+
+A pull request with only Markdown skips the app's tests, so a wrong hash in the ledger or in §14.2 rule 3 shows up only on `main`. A change of the prototype itself is HTML and does run them.
+
+`delphi lint`, which runs on every pull request, compares the three hashes (the file's, the ledger's and rule 3's) and fails with the message of §14.4. The test in the app stays, and also checks the form of the rows. A ledger row with a wrong form still shows up only on `main`; that is accepted, as `specs/094` §20.1 accepts it for other tests. No CI file changes.
+
+- **AC-A6-13:** changing any one of the three fails `delphi lint --repo .`; in a repository without the prototype the check says nothing.
+
+### 15.5 The new slices
+
+| Slice | What | Files | Depends on |
+| :-- | :-- | :-- | :-- |
+| S11b | §15.4 | `crates/delphi/src/lint.rs` and its tests | S11 |
+| S12b | §15.2 item 1, only if OD-13 is (a) or (b) | `app/src/theme.css`, the places in `app/src` that name a colour themselves, a new contrast test, `conformance.md` | S12 done by rule 1 |
+| S12c | §15.2 item 2, only if OD-13 is (a) | `app/src/theme.css`, the font and licence files in `app/`, their tests, `conformance.md` | S12b |
+
+**The order for 0.7.6** is §14.9's, with S12b and S12c, if chosen, between S12 and S13. `specs/138b`'s slices do not wait for them. S11b may come at any time and does not hold the release.
+
+**Simpler Alternative Considered:** leave the bar's buttons as they are and accept rows TB-3 to TB-9. It is less work, but the title bar is the first screen under the four rules, and it would be closed by accepting the kind of difference the operator complained about. Rejected.
+
+**Not verified:** the two contrast figures were worked out by hand. The fonts' licences and sizes were not checked. No red-team read has been made of this erratum.

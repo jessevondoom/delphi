@@ -397,12 +397,48 @@
       "line": 772,
       "number": "14.14",
       "title": "Red-team read (2026-12-23)"
+    },
+    {
+      "level": 2,
+      "line": 810,
+      "number": "15",
+      "title": "Erratum 151-A6-E1 (draft, 2026-12-23): the whole title bar, and what S12 found"
+    },
+    {
+      "level": 3,
+      "line": 814,
+      "number": "15.1",
+      "title": "The whole bar matches the prototype"
+    },
+    {
+      "level": 3,
+      "line": 827,
+      "number": "15.2",
+      "title": "Colours and fonts across the app (a separate choice, OD-13)"
+    },
+    {
+      "level": 3,
+      "line": 850,
+      "number": "15.3",
+      "title": "The ledger's \"since\" column"
+    },
+    {
+      "level": 3,
+      "line": 854,
+      "number": "15.4",
+      "title": "A change that only touches Markdown"
+    },
+    {
+      "level": 3,
+      "line": 862,
+      "number": "15.5",
+      "title": "The new slices"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "774d72c5dd69ddc25c239c4dd0fb1bbf47d128ec927cbe9e61ae50f62f79a101"
+    "sha256": "e564d8e0167b186e52398fd486cae5ad90cce66b5a24e1b6edea3692bd67ca2e"
   },
   "source_status_at_hash": {
     "line": {
@@ -415,7 +451,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "774d72c5dd69ddc25c239c4dd0fb1bbf47d128ec927cbe9e61ae50f62f79a101",
+    "sha256": "e564d8e0167b186e52398fd486cae5ad90cce66b5a24e1b6edea3692bd67ca2e",
     "word": "approved"
   },
   "spec": {
