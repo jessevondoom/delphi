@@ -4,7 +4,7 @@ title: "158: Agent baseline hygiene: routing matches manifests, one manifest nar
 author: architect
 timestamp: "2026-12-21T03:18:00Z"
 status: approved
-approved_by: operator (2026-12-21)  # at 2bd754690 (plus a one-word table-header lint fix in the approval commit), PR #1396, with the Council waiver, "i approve erratum 126-A3-E2 at 70190aba2 and spec 158 at 2bd754690, both with the Council waiver, merge 1404 and 1396 when ready"; erratum 158-E2 (§9): operator 2026-12-23, "approve and merge 1428 too" (PR #1428), said before the red-team read; its small corrections were made after
+approved_by: operator (2026-12-21)  # at 2bd754690 (plus a one-word table-header lint fix in the approval commit), PR #1396, with the Council waiver, "i approve erratum 126-A3-E2 at 70190aba2 and spec 158 at 2bd754690, both with the Council waiver, merge 1404 and 1396 when ready"; erratum 158-E2 (§9): operator 2026-12-23, "approve and merge 1428 too" (PR #1428), said before the red-team read; its small corrections were made after; erratum 158-E3 (§10): operator 2026-12-24, at 1b47ccbce, PR #1455, with the Council waiver, "i approve erratum 158-E3 at 1b47ccbce with the Council waiver, merge 1455 when ready"
 release: "0.7.6"
 source_type: internal_generated
 confidence: medium
@@ -203,7 +203,7 @@ The question is how routing data is kept in line with each role's manifest (§3.
 
 ## 10. Erratum 158-E3: the messenger's manifest tier rises to match its routing (operator, 2026-12-24)
 
-**Status: draft.** Proposed 2026-12-24 at the operator's request: "draft the erratum raising the messenger to steady". This text approves nothing. It is approved only by the operator's own words, after the cross-family red-team read.
+**Status: approved** by the operator on 2026-12-24, at `1b47ccbce`, PR #1455, with the Council waiver: `approved_by: operator (2026-12-24)  # "i approve erratum 158-E3 at 1b47ccbce with the Council waiver, merge 1455 when ready"`, recorded by the orchestrator session that holds the operator's turn. Proposed the same day at the operator's request: "draft the erratum raising the messenger to steady". The cross-family red-team reads (t_0229, t_0230) came before the approval.
 
 **Why.** Building W1-S1 found a row that §3.1 cannot settle. The rule maps the `messenger` manifest's `default_tier: fast` to `quick`, but `model_classes.toml` routes the role at `preferred = "steady"` with no `plan_making`. That is drift above the mapped class on a role without `plan_making`, and §3.1 item 2 sends it back as an amendment and never lowers it there. Premises 1-6 do not mention the messenger. The operator chose to raise the manifest rather than lower the routing or carve out an exception.
 

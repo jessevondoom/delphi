@@ -96,7 +96,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/158-agent-baseline-hygiene-and-routing-alignment.md",
-    "sha256": "98f6655b50c1570f25d86c0374c3152f8a7c3567b2bb77bb952a12aa7379490e"
+    "sha256": "f23eaf5ad02a3b91b15070f74608f93051eb77f27fe2b408e664395d0b6a8a0c"
   },
   "source_status_at_hash": {
     "line": {
@@ -109,7 +109,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "98f6655b50c1570f25d86c0374c3152f8a7c3567b2bb77bb952a12aa7379490e",
+    "sha256": "f23eaf5ad02a3b91b15070f74608f93051eb77f27fe2b408e664395d0b6a8a0c",
     "word": "approved"
   },
   "spec": {
@@ -124,10 +124,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1191,
+      "end": 1372,
       "end_line": 21,
       "line": 21,
-      "start": 1022
+      "start": 1203
     },
     "text": "This spec fixes drift between files that should agree. It adds no capability, grants no new path or skill, and changes no validator or check output. It has three slices:"
   }
