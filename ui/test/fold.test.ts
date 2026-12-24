@@ -61,3 +61,13 @@ test('the weekly research digest is one reply from the orchestrator, with nothin
   assert.deepEqual([s.blocks[0]!.kind, s.blocks[0]!.role], ['reply', 'orchestrator']);
   assert.match(s.blocks[0]!.text, /^5 research pages are waiting/);
 });
+
+test('two missions that write under one span id: all of both texts is shown and nothing twice; the last total wins (spec 138b AC-A10-9)', () => {
+  let s = fold(initial(0), ev('dag.node.added', { node_id: 'sp_scout_1', role: 'scout', depth: 0 }), 1);
+  const frame = (n: number, mission_id: string, text: string, tokens: number) => ({ method: 'delta.frame', params: { frame_from: n, frame_to: n, mission_id, spans: { sp_scout_1: { text, thinking: '', tokens } } } });
+  s = fold(s, frame(1, 'm-x', 'from X. ', 100), 2);
+  s = fold(s, frame(2, 'm-y', 'from Y. ', 250), 3);
+  s = fold(s, frame(3, 'm-x', 'more X.', 120), 4);
+  assert.equal(s.live, 'from X. from Y. more X.');
+  assert.equal(s.activity.running.find((r) => r.span === 'sp_scout_1')?.tokens, 120);
+});

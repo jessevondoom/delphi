@@ -47,6 +47,14 @@ export function frameTexts(params: unknown): [string, string][] {
   });
 }
 
+/** The mission a frame's text is of (spec 138b §22.1 item 1), or `''` from an older daemon, which names none. */
+const missionOf = (params: unknown): string => {
+  const m = (params as { mission_id?: unknown } | null)?.mission_id;
+  return typeof m === 'string' ? m : '';
+};
+/** Span ids are counted per mission and repeat, so what is kept of a span is kept under both. */
+const keyOf = (mission: string, span: string): string => `${mission}\0${span}`;
+
 const ENDED = new Set(['done', 'failed', 'cancelled', 'escalated']);
 
 /**
@@ -54,6 +62,10 @@ const ENDED = new Set(['done', 'failed', 'cancelled', 'escalated']);
  * and from the state's nodes, and text of a span not yet known is held (bounded) until it is. A task the state reports ended keeps
  * its entry, marked ended, and takes no more text: late frames are dropped. `clear` forgets everything: on a workspace switch, and
  * when the state names another mission.
+ *
+ * A frame names its mission, and only the shown mission's is kept. Until the first read of the state says which that is, each
+ * mission's text is held apart and none is drawn; that read drops the others'. A frame that names none is from an older daemon and is
+ * drawn as it comes.
  */
 export class LiveText {
   private tasks = new Map<string, LiveEntry>();
@@ -68,23 +80,34 @@ export class LiveText {
     this.mission = undefined;
   }
 
-  /** A span belongs to a task. Text held for it moves to the task. Returns whether anything shown changed. */
-  learn(span: string, task: string): boolean {
-    if (!span || !task || this.spans.get(span) === task) return false;
-    this.spans.set(span, task);
-    const held = this.held.get(span);
-    if (!held) return false;
-    this.held.delete(span);
-    return this.add(task, held.text, held.dropped);
+  /** A span of `mission` belongs to a task. Text held for it moves to the task, once its mission is the one shown. Returns whether
+   * anything shown changed. */
+  learn(span: string, task: string, mission = ''): boolean {
+    if (!span || !task || !this.mayBeShown(mission)) return false;
+    let changed = false;
+    // Under no mission too, for the frames of an older daemon, whose events and state name one.
+    for (const m of new Set([mission, ''])) {
+      const key = keyOf(m, span);
+      this.spans.set(key, task);
+      const held = this.held.get(key);
+      if (!held || !this.isShown(m)) continue;
+      this.held.delete(key);
+      changed = this.add(task, held.text, held.dropped) || changed;
+    }
+    return changed;
   }
 
-  /** One `delta.frame`: its text appended to each span's task. Returns whether anything shown changed. */
+  /** One `delta.frame`: its text appended to each span's task, or left out if it is another mission's. Returns whether anything shown
+   * changed. */
   frame(params: unknown): boolean {
+    const mission = missionOf(params);
+    if (!this.mayBeShown(mission)) return false;
     let changed = false;
     for (const [span, text] of frameTexts(params)) {
-      const task = this.spans.get(span);
+      const key = keyOf(mission, span);
+      const task = this.isShown(mission) ? this.spans.get(key) : undefined;
       if (task) changed = this.add(task, text, 0) || changed;
-      else if (this.held.has(span) || this.held.size < HELD_SPANS) this.held.set(span, appended(this.held.get(span), text));
+      else if (this.held.has(key) || this.held.size < HELD_SPANS) this.held.set(key, appended(this.held.get(key), text));
     }
     return changed;
   }
@@ -93,20 +116,24 @@ export class LiveText {
   event(e: Envelope): boolean {
     if (e.type !== 'dag.node.added' || typeof e.task_id !== 'string') return false;
     const node = e.payload?.node_id;
-    return typeof node === 'string' ? this.learn(node, e.task_id) : false;
+    return typeof node === 'string' ? this.learn(node, e.task_id, e.mission_id) : false;
   }
 
   /** A read of the state: another mission clears everything; nodes name their tasks; a task that ended takes no more text. */
   sync(state: OState | null): boolean {
     if (!state) return false;
     let changed = false;
-    // The first read after a clear only learns the mission: text that came before it is of the mission just attached.
+    // The first read after a clear learns the mission: of the text that came before it, only that mission's is kept (and an older
+    // daemon's, which names none and is of the mission just attached).
     if (this.mission !== undefined && state.mission_id !== this.mission) {
       changed = this.tasks.size > 0;
       this.clear();
     }
-    this.mission = state.mission_id;
-    for (const [id, n] of Object.entries(state.nodes ?? {})) changed = this.learn(id, n.task_id) || changed;
+    if (this.mission === undefined) {
+      this.mission = state.mission_id;
+      changed = this.settle() || changed;
+    }
+    for (const [id, n] of Object.entries(state.nodes ?? {})) changed = this.learn(id, n.task_id, state.mission_id) || changed;
     for (const t of Object.values(state.tasks ?? {})) {
       const e = this.tasks.get(t.id);
       if (e && !e.ended && (ENDED.has(t.status) || !!t.ended_ms)) {
@@ -120,6 +147,30 @@ export class LiveText {
   /** What each task shows now: a copy, so a view drawn from it never changes under it. */
   shown(): Map<string, LiveEntry> {
     return new Map(this.tasks);
+  }
+
+  /** Whether text of `mission` is drawn: it is the mission shown, or an older daemon's that names none. */
+  private isShown(mission: string): boolean {
+    return !mission || mission === this.mission;
+  }
+
+  /** Whether it is, or may turn out to be: before the first read any mission may. */
+  private mayBeShown(mission: string): boolean {
+    return this.mission === undefined || this.isShown(mission);
+  }
+
+  /** The mission has just been learned: what is another's is dropped, and text held for a span whose task is known moves to it. */
+  private settle(): boolean {
+    let changed = false;
+    const shown = (key: string) => this.isShown(key.slice(0, key.indexOf('\0')));
+    for (const key of [...this.spans.keys()]) if (!shown(key)) this.spans.delete(key);
+    for (const [key, held] of [...this.held]) {
+      const task = this.spans.get(key);
+      if (shown(key) && !task) continue;
+      this.held.delete(key);
+      if (shown(key) && task) changed = this.add(task, held.text, held.dropped) || changed;
+    }
+    return changed;
   }
 
   private add(task: string, text: string, dropped: number): boolean {

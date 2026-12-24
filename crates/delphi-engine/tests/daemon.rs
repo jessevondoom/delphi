@@ -216,7 +216,7 @@ async fn deltas_are_coalesced_to_at_most_60_frames_per_second_without_loss() {
         // 2,500 deltas/second across 5 spans, in 1 ms steps.
         while start.elapsed() < Duration::from_millis(1000) {
             for span in 0..5 {
-                hub.push_delta(&format!("sp{}", span), DeltaKind::Text, "ab");
+                hub.push_delta("m1", &format!("sp{}", span), DeltaKind::Text, "ab");
                 sent += 2;
             }
             // Two more per span per ms would be 10k/s; pace at roughly 500/s per span.
