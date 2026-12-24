@@ -640,7 +640,7 @@
     },
     {
       "level": 3,
-      "line": 2424,
+      "line": 2434,
       "number": "22.2",
       "title": "Acceptance criteria and the slice"
     }
@@ -648,7 +648,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "36251e08e4d0c9c356b34b353df6f8599f0fbddf139d8f21ac182f3073c8a9ee"
+    "sha256": "5eaff11868cecad131409aa4bed4542f7661a175963a736cd7a35a22bf49419e"
   },
   "source_status_at_hash": {
     "line": {
@@ -661,7 +661,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "36251e08e4d0c9c356b34b353df6f8599f0fbddf139d8f21ac182f3073c8a9ee",
+    "sha256": "5eaff11868cecad131409aa4bed4542f7661a175963a736cd7a35a22bf49419e",
     "word": "approved"
   },
   "spec": {
