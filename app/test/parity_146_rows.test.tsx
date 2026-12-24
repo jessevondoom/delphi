@@ -159,12 +159,15 @@ test("spec 146 row 58 mounted: the app's own theme is dark by default, light wit
     delete g.localStorage;
   }
 
-  // The palette (spec 111 §4): warm greys in both, with text that reads (WCAG AA, 4.5:1) on every surface; and each role's name,
+  // The palette (specs/151 §15.2, held shade by shade by `colours.test.ts`), with text that reads (WCAG AA, 4.5:1) on every surface; and each role's name,
   // in its light text colour from the daemon's avatar table, readable on the light surfaces, its fill a separate, brighter colour.
   const css = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
   const block = (sel: RegExp) => { const b = css.slice(css.search(sel)); return b.slice(b.indexOf('{') + 1, b.indexOf('}')); };
-  const tokens = (b: string) => Object.fromEntries([...b.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})/gi)].map((x) => [x[1]!, x[2]!]));
-  const dark = tokens(block(/^:root \{/m));
+  const own = (b: string) => Object.fromEntries([...b.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6}|var\(--[\w-]+\))/gi)].map((x) => [x[1]!, x[2]!]));
+  // A token that takes another's (`--text2: var(--text)`) is set once, in the first block, and follows it in light.
+  const first = own(block(/^:root \{/m));
+  const tokens = (b: string) => { const all: Record<string, string> = { ...first, ...own(b) }; const at = (v: string): string => { const m = /^var\(--([\w-]+)\)$/.exec(v); return m ? at(all[m[1]!]!) : v; }; return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, at(v)])); };
+  const dark = tokens('');
   const pinned = tokens(block(/^:root\[data-theme='light'\] \{/m));
   const system = tokens(block(/:root:not\(\[data-theme='dark'\]\) \{/));
   assert.deepEqual(system, pinned, 'light from the system and light pinned are the same palette');

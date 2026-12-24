@@ -677,20 +677,24 @@ mod tests {
     /// A workspace installed from the previous release: its release snapshot, ratified copy and both lock entries hold the
     /// administrator manifest before the narrowing, ratified by that release.
     fn previous_admin_workspace(t: &tempfile::TempDir) -> (PathBuf, crate::home::Workspace) {
+        previous_workspace(t, ADMIN, &admin_previous())
+    }
+
+    /// A workspace installed from the previous release, whose snapshot, ratified copy and both lock entries hold `old` at `logical`.
+    fn previous_workspace(t: &tempfile::TempDir, logical: &str, old: &str) -> (PathBuf, crate::home::Workspace) {
         let (home, proj) = (t.path().join("home"), t.path().join("proj"));
         fs::create_dir_all(&proj).unwrap();
         assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&proj).status().unwrap().success());
         let ws = crate::home::init(&crate::home::InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![proj], theme: "greek".into() }).unwrap();
-        let old = admin_previous();
         let lock_path = ws.dir.join("base/manifest.lock");
         let mut lock = read_lock(&lock_path).unwrap();
-        lock.insert(ADMIN.into(), hash(old.as_bytes()));
-        fs::write(ws.dir.join("base").join(ADMIN), &old).unwrap();
+        lock.insert(logical.into(), hash(old.as_bytes()));
+        fs::write(ws.dir.join("base").join(logical), old).unwrap();
         write_lock(&lock_path, &lock, &[("release", "0.0.1".into()), ("signature", "unsigned-dev-build".into())]).unwrap();
-        fs::write(ws.dir.join("local/ratified").join(ADMIN), &old).unwrap();
+        fs::write(ws.dir.join("local/ratified").join(logical), old).unwrap();
         let rl_path = ws.dir.join("local/ratified.lock");
         let mut rl = read_lock(&rl_path).unwrap();
-        rl.insert(ADMIN.into(), hash(old.as_bytes()));
+        rl.insert(logical.into(), hash(old.as_bytes()));
         write_lock(&rl_path, &rl, &[("release", "0.0.1".into()), ("ratified_by", "release".into())]).unwrap();
         (home, ws)
     }
@@ -762,6 +766,77 @@ mod tests {
         let shipped = include_str!("../../../agents/administrator/AGENT.md");
         let (served, copy, entry, by) = admin_state(&home, &ws);
         assert!(served.is_empty());
+        assert_eq!((copy.as_str(), entry.as_deref(), by.as_deref()), (shipped, Some(hash(shipped.as_bytes())).as_deref(), Some("release")));
+    }
+
+    // `specs/158` §10 item 4 (erratum E3): the messenger's manifest as the previous release shipped it, before its tier rose.
+    const MESSENGER: &str = "agents/messenger/AGENT.md";
+
+    fn messenger_previous() -> String {
+        let shipped = include_str!("../../../agents/messenger/AGENT.md");
+        assert!(shipped.contains("\ndefault_tier: workhorse\n"), "this release ships the raised manifest");
+        shipped.replace("\ndefault_tier: workhorse\n", "\ndefault_tier: fast\n")
+    }
+
+    /// The tier the served messenger manifest starts on, its ratified copy, and the workspace lock (entry and `ratified_by`).
+    fn messenger_state(home: &Path, ws: &crate::home::Workspace) -> (String, String, Option<String>, Option<String>) {
+        let served = delphi_engine::workspace::WorkspacePaths { home: home.to_path_buf(), dir: ws.dir.clone() }.load_manifest("messenger").unwrap().tier().to_string();
+        let copy = fs::read_to_string(ws.dir.join("local/ratified").join(MESSENGER)).unwrap();
+        let lock = delphi_core::lock::read(&ws.dir.join("local/ratified.lock")).unwrap();
+        (served, copy, lock.files.get(MESSENGER).cloned(), lock.meta.get("ratified_by").and_then(|v| v.as_str()).map(String::from))
+    }
+
+    fn messenger_pending(home: &Path, ws: &crate::home::Workspace) -> Option<delphi_engine::ratify::Proposal> {
+        delphi_engine::ratify::list(home, &ws.dir).into_iter().find(|p| p.logical == MESSENGER)
+    }
+
+    #[test]
+    fn spec_158_e3_an_update_serves_the_workhorse_messenger_as_approved_with_no_card() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, ws) = previous_workspace(&t, MESSENGER, &messenger_previous());
+        assert_eq!(messenger_state(&home, &ws).0, "fast");
+        assert_eq!(run(&home, Some("w"), false, false, false, false, false), 0);
+        let shipped = include_str!("../../../agents/messenger/AGENT.md");
+        let (served, copy, entry, by) = messenger_state(&home, &ws);
+        assert_eq!(served, "workhorse", "the raised manifest is served");
+        assert_eq!((copy.as_str(), entry.as_deref(), by.as_deref()), (shipped, Some(hash(shipped.as_bytes())).as_deref(), Some("release")));
+        assert!(messenger_pending(&home, &ws).is_none(), "no card: the update is the approval");
+    }
+
+    #[test]
+    fn spec_158_e3_an_update_leaves_a_customized_messenger_as_it_was_with_no_new_record() {
+        let t = tempfile::tempdir().unwrap();
+        let old = messenger_previous();
+        let (home, ws) = previous_workspace(&t, MESSENGER, &old);
+        let mine = old.replace("max_turn_budget: 15", "max_turn_budget: 16");
+        assert_ne!(mine, old);
+        fs::create_dir_all(ws.dir.join("core/agents/messenger")).unwrap();
+        fs::write(ws.dir.join("core").join(MESSENGER), &mine).unwrap();
+        let before = messenger_state(&home, &ws);
+        assert_eq!(run(&home, Some("w"), false, false, false, false, false), 0);
+        assert_eq!(fs::read_to_string(ws.dir.join("core").join(MESSENGER)).unwrap(), mine, "the customization is kept");
+        assert_eq!(messenger_state(&home, &ws), before, "the approved copy and its lock record are unchanged");
+        assert_eq!((before.0.as_str(), before.2.as_deref()), ("fast", Some(hash(old.as_bytes())).as_deref()));
+    }
+
+    #[test]
+    fn spec_158_e3_under_review_the_previous_messenger_is_served_until_an_approval_and_a_denial_changes_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, ws) = previous_workspace(&t, MESSENGER, &messenger_previous());
+        let before = messenger_state(&home, &ws);
+        assert_eq!(run(&home, Some("w"), false, false, false, true, false), 0);
+        assert_eq!(messenger_state(&home, &ws), before, "pending under --review: the fast messenger is still served");
+        let p = messenger_pending(&home, &ws).expect("the release's manifest waits for the operator");
+        delphi_engine::ratify::reject(&home, &ws.dir, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+        assert_eq!(messenger_state(&home, &ws), before, "a denial leaves the approved manifest and its record");
+        let t = tempfile::tempdir().unwrap();
+        let (home, ws) = previous_workspace(&t, MESSENGER, &messenger_previous());
+        assert_eq!(run(&home, Some("w"), false, false, false, true, false), 0);
+        let p = messenger_pending(&home, &ws).unwrap();
+        delphi_engine::ratify::apply(&home, &ws.dir, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+        let shipped = include_str!("../../../agents/messenger/AGENT.md");
+        let (served, copy, entry, by) = messenger_state(&home, &ws);
+        assert_eq!(served, "workhorse");
         assert_eq!((copy.as_str(), entry.as_deref(), by.as_deref()), (shipped, Some(hash(shipped.as_bytes())).as_deref(), Some("release")));
     }
 }

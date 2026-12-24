@@ -195,7 +195,7 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         ledger,
         settings,
         probe: Arc::new(AssumeClean),
-        projects: vec![("app".into(), root.join("proj"))],
+        projects: crate::engine::ProjectList::new(vec![("app".into(), root.join("proj"))]),
         rules: OriginRules::with_defaults(),
         clock: Arc::new(|| "2026-10-24T00:00:00.000Z".to_string()),
         tools: Arc::new(crate::tools::Registry::builtin().with_validator(delphi_adapter::config::ValidatorMode::Advisory)),

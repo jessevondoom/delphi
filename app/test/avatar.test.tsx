@@ -25,7 +25,7 @@ test('every role has a face of three cells for every activity, with at most one 
     assert.match(colorOf(info, role, false), /^#[0-9a-f]{6}$/);
     assert.match(colorOf(info, role, true), /^#[0-9a-f]{6}$/);
   }
-  assert.equal(colorOf(info, 'orchestrator', false), '#a855f7');
+  assert.equal(colorOf(info, 'orchestrator', false), '#b268ff', "the nearest shade to the table's #a855f7 that reads on dark (specs/151 §15.2)");
   assert.equal(colorOf(info, 'orchestrator', true), '#8f23f3');
   assert.equal(fillOf(info, 'orchestrator', true), '#ab59f6');
   // The scout's cells are all eyes; a role the library does not know gets a neutral face and colour, never a crash.
@@ -50,7 +50,7 @@ test('a daemon state maps to an activity, and an activity to its motion', () => 
 test('a chip is three face cells on a plate of the role\'s colour, the brighter fill on a light window', () => {
   const html = renderToStaticMarkup(<Plate info={info} role="orchestrator" light={false} />);
   assert.match(html, /class="bdg"/);
-  assert.match(html, /color:#a855f7/);
+  assert.match(html, /color:#b268ff/);
   assert.equal((html.match(/<i>/g) ?? []).length, 3, html);
   assert.match(renderToStaticMarkup(<Plate info={info} role="orchestrator" light={true} />), /color:#ab59f6/);
   assert.match(renderToStaticMarkup(<Plate info={info} role="builder" light={false} activity="waiting_approval" />), /class="bdg wait"/);
@@ -78,6 +78,6 @@ test('an older delphi that sends no fill gets the built-in light pair, never a m
   for (const r of Object.values(old.avatar!.roles)) { delete r.chassis_light_fill; r.chassis_light = '#111111'; }
   assert.equal(colorOf(old, 'orchestrator', true), '#8f23f3');
   assert.equal(fillOf(old, 'orchestrator', true), '#ab59f6');
-  assert.equal(fillOf(old, 'orchestrator', false), '#a855f7');
+  assert.equal(fillOf(old, 'orchestrator', false), '#b268ff');
   assert.equal(fillOf(info, 'someone-new', true), '#475569');
 });

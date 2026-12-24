@@ -727,7 +727,7 @@ mod claims {
         let only = source(d.path(), &l, "only.md", &page("moorings"));
         fetched(&l, &only, "www.c.example", "reputable_secondary");
         let lone = l.add_claim("At moorings the moon drives the tides.", &ClaimOpts::default(), &[spec(&only, "the moon drives the tides")]).unwrap()["id"].as_str().unwrap().to_string();
-        let via = Via { by: "terminal", card: None };
+        let via = Via { by: "terminal", card: None, mission: None };
         assert!(apply_to_home(d.path(), &Change::Reject { host: "c.example".into() }, &via).unwrap().claims >= 2);
         let c = l.claim(&id).unwrap();
         assert_eq!((status(&c), c["support"]["origins"].clone()), (Status::Noted, json!(2)), "c.example no longer counts: {c}");

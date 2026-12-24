@@ -465,7 +465,8 @@ pub(crate) mod tests {
             ("strategist", include_str!("../../../agents/strategist/AGENT.md"), "workhorse"),
             ("writer", include_str!("../../../agents/writer/AGENT.md"), "workhorse"),
             ("scout", include_str!("../../../agents/scout/AGENT.md"), "fast"),
-            ("messenger", include_str!("../../../agents/messenger/AGENT.md"), "fast"),
+            // `specs/158` §10 (erratum E3): the messenger starts on its routing class, `workhorse`.
+            ("messenger", include_str!("../../../agents/messenger/AGENT.md"), "workhorse"),
             // `specs/116` §8.3 item 1: the builder's tier, in place of `fast`.
             ("investigator", include_str!("../../../agents/investigator/AGENT.md"), "workhorse"),
             ("validator", include_str!("../../../agents/validator/AGENT.md"), "workhorse"),

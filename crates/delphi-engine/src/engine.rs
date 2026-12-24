@@ -436,6 +436,24 @@ pub(crate) enum Discovery {
     Backoff { until: std::time::Instant, delay: Duration },
 }
 
+/// The projects of `config.toml` the daemon works from. The list is replaced whole, so whoever took it keeps one list until done.
+pub struct ProjectList(std::sync::RwLock<Arc<Vec<(String, PathBuf)>>>);
+
+impl ProjectList {
+    pub fn new(list: Vec<(String, PathBuf)>) -> ProjectList {
+        ProjectList(std::sync::RwLock::new(Arc::new(list)))
+    }
+
+    /// The list as it is now.
+    pub fn get(&self) -> Arc<Vec<(String, PathBuf)>> {
+        self.0.read().unwrap().clone()
+    }
+
+    pub fn set(&self, list: Vec<(String, PathBuf)>) {
+        *self.0.write().unwrap() = Arc::new(list);
+    }
+}
+
 pub struct Engine {
     /// Where an approved `request_research` goes, as `(mission id, topic, requesting role)`; the service starts the job (`specs/058` §20).
     pub research_ask: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<(String, String, String)>>,
@@ -454,8 +472,8 @@ pub struct Engine {
     pub ledger: Arc<Mutex<Ledger>>,
     pub settings: Settings,
     pub probe: Arc<dyn ProjectProbe>,
-    /// Registered projects by name (read-only through `@project/<name>/**`).
-    pub projects: Vec<(String, PathBuf)>,
+    /// Registered projects by name (read-only through `@project/<name>/**`), renewed by `app.project_open`.
+    pub projects: ProjectList,
     pub rules: OriginRules,
     pub clock: Arc<dyn Fn() -> String + Send + Sync>,
     /// The tools offered to agents (`tools::Registry`).
@@ -800,7 +818,9 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn span_ctx(&self, m: &Arc<MissionState>, task_id: &str, span_id: &str, depth: u32, span: Span, handoff: &HandoffEnvelope, manifest: AgentManifest, bundle_agent: Option<crate::bundle_load::LoadedAgent>, history: &[Turn], tier: String, family: String, thinking: u32) -> SpanCtx {
         let seat_readonly = self.readonly_handoffs.lock().unwrap().contains(&readonly_key(&m.id, &handoff.handoff_id));
-        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard: self.guard_for(&manifest), manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), objective: handoff.objective.clone(), launch_display: self.launch_displays.lock().unwrap().get(&readonly_key(&m.id, &handoff.handoff_id)).cloned(), read_noted: false, ceiling_unverified: false, investigate_in: None, investigation: None, plan: None }
+        let mut guard = self.guard_for(&manifest);
+        guard.zones.projects = self.readable_projects(m, task_id);
+        SpanCtx { served_tier: Mutex::new(None), m: m.clone(), task_id: task_id.to_string(), span_id: span_id.to_string(), role: handoff.target_agent.clone(), guard, manifest, span: span.under(self.settings.taint_table), depth, tier, family, thinking, child_escalation: None, content_ref: None, last_key: Mutex::new(None), parked: Mutex::new(None), blocked_since: Mutex::new(None), avoid_families: handoff.routing_directive.avoid_families.clone(), said_homogeneous: Mutex::new(false), harness_tried: std::sync::atomic::AtomicBool::new(false), connector_seat: Mutex::new(None), toolless: self.toolless.lock().unwrap().contains(&handoff.handoff_id), forge_read: self.forge_reads.lock().unwrap().get(&handoff.handoff_id).cloned(), forge: None, ask: self.ask_seats.lock().unwrap().get(&handoff.handoff_id).cloned(), readonly: self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, task_id)) || seat_readonly, output_schema: self.schemas.lock().unwrap().get(&handoff.handoff_id).cloned(), json_retry: None, half_budget: false, bundle_agent, streak: Default::default(), lp: crate::loopctl::SpanLoop::from_history(history), seats: Default::default(), council_seat: false, task: handoff.task_text(), objective: handoff.objective.clone(), launch_display: self.launch_displays.lock().unwrap().get(&readonly_key(&m.id, &handoff.handoff_id)).cloned(), read_noted: false, ceiling_unverified: false, investigate_in: None, investigation: None, plan: None }
     }
 
     /// The CLI's own tools a carrier could give this span: the ceiling of what a launch may hold natively. A Builder's is the standard set of
@@ -1067,7 +1087,7 @@ impl Engine {
                 sc.guard.zones.worktree = Some(PathBuf::from("@worktree"));
             }
             if investigates(&sc.manifest) {
-                sc.investigate_in = self.project_for(handoff).ok();
+                sc.investigate_in = self.project_for(m, handoff).ok();
             }
         }
         self.span_plan(&sc).await
@@ -1387,7 +1407,7 @@ impl Engine {
             }
         }
         Guard {
-            zones: Zones { local: ws.join("local"), team: ws.join("team"), base: ws.join("base"), ratified: ws.join("local/ratified"), worktree: None, projects: self.projects.clone(), bundles: delphi_core::bundles::active_roots(&self.ws.home, ws), payload: Some(ws.join("payloads")) },
+            zones: Zones { local: ws.join("local"), team: ws.join("team"), base: ws.join("base"), ratified: ws.join("local/ratified"), worktree: None, projects: self.projects.get().to_vec(), bundles: delphi_core::bundles::active_roots(&self.ws.home, ws), payload: Some(ws.join("payloads")) },
             role: manifest.id.clone(),
             read_globs: manifest.read.clone(),
             write_globs: manifest.write.clone(),
@@ -1554,7 +1574,7 @@ impl Engine {
         if target == "builder" {
             // `@specs/011-x.md` in the prompt is the spec this build implements (`specs/003` §3.1.2).
             handoff.implements_spec = handoff.context_pointers.iter().find(|p| p.uri.starts_with("specs/") && p.uri.ends_with(".md")).map(|p| p.uri.clone());
-            handoff.add_agents_md(&self.projects);
+            handoff.add_agents_md(&self.projects_of(m));
         }
         handoff.validate().map_err(EngineError::Invalid)?;
         if self.settings.is_forbidden(target) || bundle_agent.as_ref().map(|b| self.settings.is_forbidden(b)).unwrap_or(false) {
@@ -1788,7 +1808,7 @@ impl Engine {
             // Spec 116 §8.1: a role that investigates may run commands in a copy of the project. Only the project is settled here;
             // the copy is made at the first command and deleted when the span ends. Never in a run that holds a grant.
             if investigates(&sc.manifest) && self.grant.get().is_none() {
-                sc.investigate_in = self.project_for(&handoff).ok();
+                sc.investigate_in = self.project_for(m, &handoff).ok();
             }
 
             // Block 5: resolve each pointer as this role; the span's ceiling is clamped before turn 1.
@@ -3638,13 +3658,62 @@ impl Engine {
         }
     }
 
+    /// The project of a mission the app made ([`crate::scope::app_marked`]): the one it is stamped with, admitted now, or why it is not.
+    /// `None` for every other mission, which keeps the order of [`Self::project_for`].
+    fn app_project(&self, m: &MissionState) -> Option<Result<(String, PathBuf), String>> {
+        if !crate::scope::app_marked(&m.dir) {
+            return None;
+        }
+        let Some(id) = crate::scope::stamped_project(&m.dir) else { return Some(Err(crate::scope::ProjectRefusal::Unregistered.line().into())) };
+        Some(crate::scope::admit_project(&self.ws.dir, &id).map_err(|r| r.line().to_string()).map(|root| self.project_named(root)))
+    }
+
+    /// What `@project/<name>/` reads in task `task_id` of `m`. Two projects' folders can have one name, and the first in the list has it. In a
+    /// mission the app made, the mission's own project has its name, whatever the order (`specs/138b` §21.2 item 4): the folder its build
+    /// began in, else the registry's. When neither is known (on hold, gone), a name that two folders have reads neither.
+    fn readable_projects(&self, m: &MissionState, task_id: &str) -> Vec<(String, PathBuf)> {
+        let mut all = self.projects.get().to_vec();
+        let Some(own) = self.app_project(m) else { return all };
+        let begun = self.exec.known_worktree(&m.id, task_id).map(|w| self.project_named(w.project));
+        match begun.or(own.ok()) {
+            Some(own) => {
+                all.retain(|(n, p)| n.to_lowercase() != own.0.to_lowercase() && *p != own.1);
+                all.insert(0, own);
+            }
+            None => {
+                let names: Vec<String> = all.iter().map(|(n, _)| n.to_lowercase()).collect();
+                all.retain(|(n, _)| names.iter().filter(|m| **m == n.to_lowercase()).count() == 1);
+            }
+        }
+        all
+    }
+
+    /// A project's folder under the name the list has for it, else its own.
+    fn project_named(&self, root: PathBuf) -> (String, PathBuf) {
+        let listed = self.projects.get().iter().find(|(_, p)| *p == root).map(|(n, _)| n.clone());
+        (listed.unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()), root)
+    }
+
+    /// The projects whose `AGENTS.md` a build in `m` is pointed at: the mission's own alone when the app made it for one, else all.
+    pub(crate) fn projects_of(&self, m: &MissionState) -> Vec<(String, PathBuf)> {
+        match self.app_project(m) {
+            Some(own) => own.into_iter().collect(),
+            None => self.projects.get().to_vec(),
+        }
+    }
+
     /// The registered project a Builder task works on: named by an `@project/<name>/…` pointer, else the
-    /// only registered one.
-    fn project_for(&self, handoff: &HandoffEnvelope) -> Result<(String, PathBuf), String> {
+    /// only registered one. In a mission the app made for a project (`specs/138b` §21.2 item 4) it is that project, whatever is
+    /// pointed at, with its folder from the registry; a project on hold, removed or without its folder is refused, never replaced.
+    fn project_for(&self, m: &MissionState, handoff: &HandoffEnvelope) -> Result<(String, PathBuf), String> {
+        if let Some(own) = self.app_project(m) {
+            return own;
+        }
+        let projects = self.projects.get();
         let named = handoff.context_pointers.iter().find_map(|p| p.uri.trim_start_matches("./").strip_prefix("@project/").and_then(|r| r.split('/').next()).map(|n| n.to_lowercase()));
         match named {
-            Some(n) => self.projects.iter().find(|(name, _)| name.to_lowercase() == n).cloned().ok_or_else(|| format!("`@project/{}` is not a registered project", n)),
-            None if self.projects.len() == 1 => Ok(self.projects[0].clone()),
+            Some(n) => projects.iter().find(|(name, _)| name.to_lowercase() == n).cloned().ok_or_else(|| format!("`@project/{}` is not a registered project", n)),
+            None if projects.len() == 1 => Ok(projects[0].clone()),
             None => Err("this task needs a project: mention one with an @project/<name>/… pointer".into()),
         }
     }
@@ -3658,7 +3727,19 @@ impl Engine {
     }
 
     async fn attach_worktree(&self, sc: &mut SpanCtx, handoff: &HandoffEnvelope) -> Result<(), String> {
-        let (name, path) = self.project_for(handoff)?;
+        // By (mission, task) (`specs/138a` AC-17): two missions' `t_0001` builders get two worktrees and two branches.
+        let key = crate::worktree::task_key(&sc.m.id, &sc.task_id);
+        let legacy = if self.exec.known_worktree(&sc.m.id, &sc.task_id).is_none() { legacy_worktree(&sc.m, &sc.task_id) } else { None };
+        // A build keeps the folder it began in until it ends, whatever has happened to the registry since (`specs/138b` §21.2 item 3).
+        let begun = {
+            let (exec, key, legacy) = (self.exec.clone(), key.clone(), legacy.clone());
+            tokio::task::spawn_blocking(move || exec.adopt_or_legacy(&key, legacy.as_deref()).ok()).await.map_err(|e| e.to_string())?
+        };
+        let fresh = begun.is_none();
+        let (mut name, mut path) = match begun {
+            Some(w) => (w.project.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default(), w.project),
+            None => self.project_for(&sc.m, handoff)?,
+        };
         // The spec gate (`specs/003` §3.1.2): no worktree without a ratified spec, or the operator's
         // approval of the bounded exemption. Frontmatter proves nothing; only the lock does.
         match crate::finalize::spec_link(&self.ws.dir, handoff.implements_spec.as_deref()) {
@@ -3670,15 +3751,22 @@ impl Engine {
                 if self.ask(sc, ApprovalTier::Amber, "build_without_spec", "build_without_spec", summary, &payload).await.map_err(|e| e.to_string())?.is_some() {
                     return Err("the operator did not approve building without a ratified spec".into());
                 }
+                // The card can wait long: in the app's mission the project is admitted again, with its folder as it is now.
+                if fresh {
+                    if let Some(own) = self.app_project(&sc.m) {
+                        (name, path) = own?;
+                    }
+                }
                 sc.m.append(sc.ev("exemption.approved", json!({"task_id": sc.task_id}))).await.map_err(|e| e.to_string())?;
             }
         }
-        // By (mission, task) (`specs/138a` AC-17): two missions' `t_0001` builders get two worktrees and two branches.
-        let key = crate::worktree::task_key(&sc.m.id, &sc.task_id);
-        let legacy = if self.exec.known_worktree(&sc.m.id, &sc.task_id).is_none() { legacy_worktree(&sc.m, &sc.task_id) } else { None };
         let exec = self.exec.clone();
         let (wt, created) = tokio::task::spawn_blocking(move || exec.ensure_or_legacy(&key, legacy.as_deref(), &path)).await.map_err(|e| e.to_string())?.map_err(|e| format!("could not set up the worktree: {}", e))?;
         sc.guard.zones.worktree = Some(wt.path.clone());
+        // A build taken up again after a restart knows its folder only now.
+        if crate::scope::app_marked(&sc.m.dir) {
+            sc.guard.zones.projects = self.readable_projects(&sc.m, &sc.task_id);
+        }
         if created {
             let ev = sc.ev("worktree.created", json!({"project": name, "branch": wt.branch, "base_sha": wt.base_sha, "project_was_dirty": wt.project_was_dirty, "implements_spec": handoff.implements_spec}));
             sc.m.append(ev).await.map_err(|e| e.to_string())?;
@@ -4083,11 +4171,19 @@ impl Engine {
         if let Some(g) = &sc.investigation {
             return Ok(Ok(Place::Investigate(g.inv.clone())));
         }
-        let Some((name, project)) = sc.investigate_in.clone() else {
+        let Some((mut name, mut project)) = sc.investigate_in.clone() else {
             return Ok(Err("this task names no project to investigate: mention one with an @project/<name>/… pointer".into()));
         };
         if self.exec.sandbox.is_none() {
             return Ok(Err("an investigation's commands run only in the OS sandbox, and this machine has none (see `delphi doctor`)".into()));
+        }
+        // The project was settled when the span began. The copy is made only now, so in the app's mission it is admitted again (`specs/138b`
+        // §21.2 items 3 and 4).
+        if let Some(own) = self.app_project(&sc.m) {
+            match own {
+                Ok(now) => (name, project) = now,
+                Err(why) => return Ok(Err(why)),
+            }
         }
         let key = format!("i{}", &blake3::hash(format!("{}/{}/{}", sc.m.id, sc.task_id, sc.span_id).as_bytes()).to_hex()[..24]);
         let exec = self.exec.clone();
@@ -6594,6 +6690,99 @@ mod tests {
         let bodies: Vec<String> = f.model.requests().iter().map(|r| r.body.to_string()).collect();
         assert!(bodies[1].contains("starts on frontier; it is not lowered to fast") && bodies[1].contains("never to save cost"), "{}", bodies[1]);
         assert_eq!(events_of(&f, "dag.node.added").len(), 1, "the architect never started");
+    }
+
+    /// The operator's tier override for one role (`delphi settings`, `[roles.<id>] default_tier`).
+    fn override_tier(f: &Fx, role: &str, tier: &str) {
+        let mut o = crate::settings_store::load(&f.engine.ws.dir);
+        o.role_tier.insert(role.into(), tier.into());
+        crate::settings_store::save(&f.engine.ws.dir, &o).unwrap();
+    }
+
+    // `specs/158` §10 item 5 (erratum E3): a messenger span whose handoff names no tier requests the workhorse model (one fake model per
+    // tier: haiku-x fast, sonnet-x workhorse, opus-x frontier) with no thinking budget; under the operator's `fast` override, the fast one.
+    #[tokio::test]
+    async fn spec_158_e3_a_messenger_span_requests_the_workhorse_model_and_the_fast_one_under_the_operators_override() {
+        let f = setup(vec![Step::text("Drafted, not sent.")], 5.0, |_| {});
+        assert_eq!(f.engine.role_default_tier("messenger"), "workhorse");
+        f.engine.run_task(&f.m, "messenger", "Draft a note to the team").await.unwrap();
+        let req = &f.model.requests()[0];
+        assert_eq!(req.model_id.as_str(), "sonnet-x", "the workhorse model is what the request names");
+        assert!(req.body["thinking"].is_null(), "fast-triage keeps the thinking budget at 0: {}", req.body["thinking"]);
+        let node = events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "messenger").unwrap();
+        assert_eq!((node.payload["tier"].as_str(), node.payload["default_tier"].as_str()), (Some("workhorse"), Some("workhorse")));
+
+        let f = setup(vec![Step::text("Drafted, not sent.")], 5.0, |_| {});
+        override_tier(&f, "messenger", "fast");
+        f.engine.run_task(&f.m, "messenger", "Draft a note to the team").await.unwrap();
+        let req = &f.model.requests()[0];
+        assert_eq!(req.model_id.as_str(), "haiku-x", "the operator's override still wins");
+        assert!(req.body["thinking"].is_null());
+    }
+
+    // `specs/158` §10 items 3 and 5: both sides of `dispatch_agent`'s tier check for the messenger. Under the shipped default an explicit
+    // `fast` is a lowering and is refused; under the operator's `fast` override it is the default, accepted, and the child requests the
+    // fast model.
+    #[tokio::test]
+    async fn spec_158_e3_dispatch_refuses_a_fast_messenger_under_the_shipped_default_and_accepts_it_under_the_override() {
+        let ask = || Step::tool("d1", "dispatch_agent", json!({"role": "messenger", "objective": "Draft a note to the team", "tier": "fast"}));
+        let f = setup(vec![ask(), Step::text("Understood."), Step::text("Done.")], 5.0, |s| s.approval_timeout = Duration::from_millis(300));
+        f.engine.run_task(&f.m, "orchestrator", "Tell the team").await.unwrap();
+        let bodies: Vec<String> = f.model.requests().iter().map(|r| r.body.to_string()).collect();
+        assert!(bodies[1].contains("`messenger` starts on workhorse; it is not lowered to fast"), "{}", bodies[1]);
+        assert!(events_of(&f, "dag.node.added").iter().all(|e| e.payload["role"] != "messenger"), "the messenger never started");
+        assert!(f.model.requests().iter().all(|r| r.model_id != "haiku-x"), "no request named the fast model");
+
+        let f = setup(vec![ask(), Step::text("Drafted, not sent."), Step::text("Done.")], 5.0, |s| s.approval_timeout = Duration::from_millis(300));
+        override_tier(&f, "messenger", "fast");
+        f.engine.run_task(&f.m, "orchestrator", "Tell the team").await.unwrap();
+        let node = events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "messenger").expect("the messenger started");
+        assert_eq!((node.payload["tier"].as_str(), node.payload["default_tier"].as_str()), (Some("fast"), Some("fast")));
+        let models: Vec<String> = f.model.requests().iter().map(|r| r.model_id.clone()).collect();
+        assert_eq!(models.iter().filter(|m| *m == "haiku-x").count(), 1, "the messenger's one request named the fast model: {models:?}");
+    }
+
+    // `specs/158` §3.1 item 3 (precedence 2) and §6 (S1): a workspace `model-classes.toml` replaces the shipped rules as a whole on the
+    // dispatch path itself (`Engine::assign_for`, which loads `<workspace>/model-classes.toml` through `ClassRules::load`). The file's
+    // `[roles.default]` sets a deep floor where the shipped one is steady. One fake model per class: haiku-x quick, sonnet-x steady,
+    // opus-x deep.
+    #[tokio::test]
+    async fn model_classes_dispatch_reads_the_workspace_file_its_default_and_its_floor() {
+        let rules = crate::models::SHIPPED_RULES.split("\n[roles.default]").next().unwrap().to_string();
+        assert!(rules.contains("[[rule]]"), "the file keeps the shipped class rules");
+        let file = format!("{rules}[roles.default]\nfloor = \"deep\"\npreferred = \"deep\"\n\n[roles.messenger]\nfloor = \"quick\"\npreferred = \"quick\"\nplan_following = true\n");
+        let shipped = crate::models::ClassRules::shipped();
+        assert!(shipped.roles.contains_key("scout") && shipped.roles["default"].floor == "steady", "the shipped file has a scout row and a steady default");
+        let discovered = |pool: Option<&[&str]>| {
+            let mut c = delphi_adapter::config::Config::parse(&crate::testkit::CONFIG.replace("[access]", "[routing]\nassignment = \"discovered\"\n[access]")).unwrap();
+            c.routing.pool = pool.map(|p| p.iter().map(|m| m.to_string()).collect());
+            c
+        };
+        let run = |role: &'static str, pool: Option<&'static [&'static str]>| {
+            let file = file.clone();
+            async move {
+                let f = setup(vec![Step::text("Done.")], 5.0, |_| {});
+                f.engine.cfg.set(discovered(pool));
+                fs::write(f.engine.ws.dir.join(crate::models::RULES_OVERRIDE), &file).unwrap();
+                let out = f.engine.run_task(&f.m, role, "Do the task").await.unwrap();
+                let assigned = events_of(&f, "model.assigned");
+                assert!(assigned.iter().all(|e| e.payload["class"] != "unclassified"), "every candidate is classified by the file's rules: {:?}", assigned.iter().map(|e| e.payload.to_string()).collect::<Vec<_>>());
+                (out.status, f.model.requests().iter().map(|r| r.model_id.clone()).collect::<Vec<_>>())
+            }
+        };
+        // The workspace's own row decides: the messenger at quick, where the shipped row prefers steady.
+        let (status, models) = run("messenger", None).await;
+        assert_eq!((status, models), (Status::Done, vec!["haiku-x".to_string()]));
+        // A role the file does not list falls back to the file's `[roles.default]` (deep), not to the shipped scout row (quick).
+        let (status, models) = run("scout", None).await;
+        assert_eq!((status, models), (Status::Done, vec!["opus-x".to_string()]));
+        // With no deep model in the pool, selection never goes below the workspace's deep floor: nothing is asked, the task escalates.
+        let (status, models) = run("scout", Some(&["haiku-x", "sonnet-x"])).await;
+        assert!(matches!(status, Status::Escalated(_)), "{status:?}");
+        assert!(models.is_empty(), "no model below the floor was asked: {models:?}");
+        // The same pool serves the messenger, whose workspace floor is quick.
+        let (status, models) = run("messenger", Some(&["haiku-x", "sonnet-x"])).await;
+        assert_eq!((status, models), (Status::Done, vec!["haiku-x".to_string()]));
     }
 
     /// E3-1 (review): the card and the launch are one plan. `settle_plan` is the start's check: an equal hash passes and the plan is kept

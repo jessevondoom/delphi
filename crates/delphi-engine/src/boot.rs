@@ -46,6 +46,13 @@ pub fn project_roots(root: &toml::Value) -> Vec<(String, PathBuf)> {
         .unwrap_or_default()
 }
 
+/// [`project_roots`] of the workspace's `config.toml` as it is now, or why it cannot be read. `app.project_open` renews the daemon's list
+/// from it (`specs/138b` §21.2 item 3): the same key of the same file a restart would load.
+pub fn project_roots_now(ws_dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    let text = std::fs::read_to_string(ws_dir.join("config.toml")).map_err(|e| format!("config.toml cannot be read: {e}"))?;
+    Ok(project_roots(&toml::from_str(&text).map_err(|e| format!("config.toml is not valid TOML: {e}"))?))
+}
+
 /// Operational settings from `config.toml`, with the defaults of `crates/delphi/config.example.toml`.
 pub fn settings_from(root: &toml::Value) -> Settings {
     let mut s = Settings { loop_cfg: crate::loopctl::LoopConfig::from_root(root), native_sandbox_check: true, ..Settings::default() };
@@ -853,7 +860,7 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
             st
         },
         probe: Arc::new(GitProbe::new()),
-        projects: project_roots(&root),
+        projects: crate::engine::ProjectList::new(project_roots(&root)),
         rules,
         clock: Arc::new(now_rfc3339),
         tools: Arc::new(crate::tools::Registry::builtin().with_validator(delphi_adapter::config::ValidatorMode::Advisory)),
@@ -1274,9 +1281,9 @@ mod tests {
         assert_eq!(b.engine.settings.approval_park_max, Duration::from_secs(3600));
         assert_eq!(b.engine.settings.enabled_agents, vec!["orchestrator", "architect"]);
         assert_eq!(b.engine.settings.interactive_agents, vec!["orchestrator", "architect"]);
-        assert_eq!(b.engine.projects.len(), 1);
-        assert_eq!(b.engine.projects[0].0, "proj");
-        assert_eq!(b.engine.projects[0].1, fs::canonicalize(t.path().join("proj")).unwrap());
+        assert_eq!(b.engine.projects.get().len(), 1);
+        assert_eq!(b.engine.projects.get()[0].0, "proj");
+        assert_eq!(b.engine.projects.get()[0].1, fs::canonicalize(t.path().join("proj")).unwrap());
         assert_eq!(b.engine.cfg.get().endpoints.len(), 2);
         assert!(b.default_mission.ends_with("-session") && b.default_mission.len() == 18, "{}", b.default_mission);
         assert!(ws.dir.join("local/state.db").exists());

@@ -68,9 +68,24 @@ pub mod app_review;
 /// `specs/138a` §13.2 item 2 (slice D3): the app's turns, ordered per mission without the driver seat.
 #[path = "app_turns.rs"]
 pub mod app_turns;
+/// `specs/138b` §21 (slice A10-S2): the project the app's work belongs to, and `app.project_open`.
+#[path = "app_project.rs"]
+pub mod app_project;
+/// `specs/138b` §21.2 item 5 (slice A10-S3): what waits in each project, a card's project, and Stop all in one project.
+#[path = "app_waiting.rs"]
+mod app_waiting;
 
 /// A running task's key: (mission id, task id). Task ids are per mission, so a task id alone is not unique in a daemon.
 type RunKey = (String, String);
+
+/// The reply to a stop: the tasks ended, or, when a mission's log does not say one was, that they were ended all the same and which.
+fn stopped(done: Vec<String>, unsaid: Vec<String>) -> RpcOutcome {
+    if unsaid.is_empty() {
+        return Ok(json!({"cancelled": done}));
+    }
+    let n = done.len();
+    Err(err(-32000, format!("Stopped {n} {}, but this could not be written down for {}", if n == 1 { "task" } else { "tasks" }, unsaid.join(", "))))
+}
 
 struct Running {
     target: String,
@@ -90,12 +105,21 @@ pub struct EngineService {
     /// Task ids repeat across missions, so the mission is part of the key.
     host_aborts: Mutex<HashMap<(String, String), tokio::task::AbortHandle>>,
     default_mission: String,
+    /// The open raised decisions of every mission, as their logs have them.
+    raised: Arc<crate::raised_index::RaisedIndex>,
+    /// The chains of a followed Council's steps that have a step to start: the mission of each, and whether it was stopped.
+    chains: Mutex<Vec<(String, Arc<std::sync::atomic::AtomicBool>)>>,
+    /// Held by a test to keep a chain between two of its steps.
+    #[cfg(test)]
+    chain_gate: tokio::sync::Mutex<()>,
     missions: Mutex<HashMap<String, Arc<MissionState>>>,
     /// The tasks this daemon runs, by (mission, task), as `aborts`.
     running: Arc<Mutex<HashMap<RunKey, Running>>>,
     notices: Mutex<Vec<String>>,
     /// Serializes opening a mission (and planning its recovery).
     open_gate: tokio::sync::Mutex<()>,
+    /// Taken while `app.project_open` looks for a project's mission or makes one, before `open_gate`.
+    project_gate: tokio::sync::Mutex<()>,
     /// Serializes what a host stages, so its count and its write are one step (`host_rpc.rs`).
     host_gate: tokio::sync::Mutex<()>,
     /// A test's pause inside [`EngineService::reconcile_bindings`], between the log's read and the closing record's append.
@@ -847,7 +871,8 @@ impl EngineService {
         let _ = engine.research_ask.set(tx);
         // One queue for every research run, under the one limits table (`specs/112` §4 item 6).
         let research_queue = crate::research_jobs::Jobs::with_limits(&engine.settings.research_limits);
-        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), starters: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), #[cfg(test)]
+        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), starters: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), raised: Default::default(), chains: Default::default(), #[cfg(test)]
+            chain_gate: Default::default(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), project_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), #[cfg(test)]
             reconcile_pause: Mutex::new(None),
             shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), retrieval_checked: Default::default(), eval_checked: Default::default(), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
             #[cfg(test)]
@@ -1229,7 +1254,7 @@ impl EngineService {
         let ws = &self.engine.ws;
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
-        c.projects = self.engine.projects.clone();
+        c.projects = self.engine.projects.get().to_vec();
         let h::HelpBrief { prompt, kind, excerpts, pointers } = h::help_brief(&c, ws, &p).map_err(host_err)?;
         // `specs/062` §6.5 item 3: the request's reading budget, half the default when it names no pointers (Q-10).
         let budget = crate::help_reading::budget_of(&p, pointers).map_err(|e| err(code::INVALID_PARAMS, e))?;
@@ -2009,7 +2034,7 @@ impl EngineService {
         let ws = &self.engine.ws;
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
-        c.projects = self.engine.projects.clone();
+        c.projects = self.engine.projects.get().to_vec();
         let proposition = h::council_proposition(&c, &p).map_err(host_err)?;
         // Spec 098 §5: a Council that cannot be seated is a typed `seats_unavailable` answer now, not a task that fails later. The
         // MCP process turns this message into the terminal `council_unavailable` answer.
@@ -2046,7 +2071,7 @@ impl EngineService {
         let ws = &self.engine.ws;
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
-        c.projects = self.engine.projects.clone();
+        c.projects = self.engine.projects.get().to_vec();
         let proposition = h::council_proposition(&c, &p).map_err(host_err)?;
         let options_source = h::options_source_of(&p).map_err(host_err)?;
         let operator_confirmed = match p.get("operator_confirmed") {
@@ -2187,7 +2212,7 @@ impl EngineService {
         let ws = &self.engine.ws;
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
-        c.projects = self.engine.projects.clone();
+        c.projects = self.engine.projects.get().to_vec();
         // Spec 104 §5 (§12 A4): without the operator's yes for this call, only the ratified standing consent can let the seat run.
         let confirmed = p["operator_confirmed"].as_bool() == Some(true);
         let standing = self.engine.settings.standing_foreign_tokens;
@@ -2201,7 +2226,7 @@ impl EngineService {
         let tools_requested = crate::ask_inputs::Tools::requested(&p["tools"], &self.engine.settings.ask_family_tools).map_err(|why| err(code::INVALID_PARAMS, why))?;
         crate::ask_inputs::listed_pointer(&p["context_pointers"]).map_err(|why| err(code::INVALID_PARAMS, why))?;
         // Recorded as run (§21 item 5): `run_harness` decides at each launch and writes it in that attempt's receipt (A8-S1b).
-        let plain_project = crate::review_job::project_of(&self.engine.projects, &c.cwd).map(|(n, _)| n);
+        let plain_project = crate::review_job::project_of(&self.engine.projects.get(), &c.cwd).map(|(n, _)| n);
         let proposition = h::council_proposition(&c, &p).map_err(host_err)?;
         let host_family = crate::council_panel::host_family(p["model"].as_str(), &c.tool);
         let named = p["family"].as_str().filter(|f| !f.is_empty()).map(String::from);
@@ -2222,7 +2247,7 @@ impl EngineService {
         // allowed endpoints): the only ones the seat may be served by, failover included (§21 item 4).
         let order: Vec<String> = self.engine.cfg.get().endpoints_for(&family).into_iter().map(|e| e.id.clone()).collect();
         let first_reads = tools_requested == crate::ask_inputs::Tools::Readonly && self.ask_first_reads(&family, &order).await;
-        let staged = match (first_reads, crate::review_job::project_of(&self.engine.projects, &c.cwd)) {
+        let staged = match (first_reads, crate::review_job::project_of(&self.engine.projects.get(), &c.cwd)) {
             (true, Some((name, root))) => Some(self.ask_stage(&p, &name, &root)?),
             _ => None,
         };
@@ -2512,7 +2537,7 @@ impl EngineService {
         let fail = |e: std::io::Error| err(code::INVALID_PARAMS, format!("the copy for the seat could not be made: {e}. Nothing was spent"));
         std::fs::create_dir_all(dir.join("copy")).map_err(fail)?;
         let root = std::fs::canonicalize(dir.join("copy")).map_err(fail)?;
-        let pointers = crate::ask_seat::pointer_targets(&p["context_pointers"], &self.engine.projects, project);
+        let pointers = crate::ask_seat::pointer_targets(&p["context_pointers"], &self.engine.projects.get(), project);
         Ok(AskStage { dir, root, project: project.to_string(), project_root: project_root.to_path_buf(), pointers, pinned: Default::default() })
     }
 
@@ -2545,11 +2570,11 @@ impl EngineService {
         use crate::review_job as rj;
         static COPIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let bad = |m: String| err(code::INVALID_PARAMS, format!("{m}. Nothing was spent"));
-        let (project_name, project) = rj::project_of(&self.engine.projects, &c.cwd).ok_or_else(|| bad("your working directory is not inside a project registered with Delphi: a diff is read from a registered project's git".into()))?;
+        let (project_name, project) = rj::project_of(&self.engine.projects.get(), &c.cwd).ok_or_else(|| bad("your working directory is not inside a project registered with Delphi: a diff is read from a registered project's git".into()))?;
         let n = COPIES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let key = format!("af{}", &blake3::hash(format!("{}/{}/{}/{}", c.session, d.branch, n, (self.engine.clock_unix)()).as_bytes()).to_hex()[..24]);
         // Spec 135 §21 E2 item 2: the ratified rubric belongs to the workspace's home project, the first of `[workspace] projects`.
-        let (home, rubric_note) = match crate::ask_inputs::is_home_project(&self.engine.projects, &project) {
+        let (home, rubric_note) = match crate::ask_inputs::is_home_project(&self.engine.projects.get(), &project) {
             Ok(home) => (home, None),
             Err(why) => (false, Some(why)),
         };
@@ -2608,7 +2633,7 @@ impl EngineService {
         let ws = &self.engine.ws;
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
-        c.projects = self.engine.projects.clone();
+        c.projects = self.engine.projects.get().to_vec();
         let confirmed = p["operator_confirmed"].as_bool() == Some(true);
         if !confirmed && self.engine.settings.standing_foreign_tokens == 0 {
             return Err(err(code::INVALID_PARAMS, ASK_YES));
@@ -2619,7 +2644,7 @@ impl EngineService {
         if !crate::worktree::valid_branch(&base) {
             return Err(bad(format!("`base` is not a branch name Delphi accepts: {}", base.chars().take(80).collect::<String>())));
         }
-        let (project_name, project) = rj::project_of(&self.engine.projects, &c.cwd).ok_or_else(|| bad("your working directory is not inside a project registered with Delphi: a review copies a registered project's branch".into()))?;
+        let (project_name, project) = rj::project_of(&self.engine.projects.get(), &c.cwd).ok_or_else(|| bad("your working directory is not inside a project registered with Delphi: a review copies a registered project's branch".into()))?;
         let branch = rj::branch_of(&c.cwd).map_err(bad)?;
         if branch == base {
             return Err(bad(format!("the branch checked out is `{base}`, the base itself: check out the branch to review, or name another `base`")));
@@ -4075,7 +4100,7 @@ impl EngineService {
                 }
                 running.lock().unwrap().remove(&(m2.id.clone(), tid2.clone()));
             });
-            self.aborts.lock().unwrap().insert((m.id.clone(), tid.clone()), h.abort_handle());
+            self.keep_abort((m.id.clone(), tid.clone()), h.abort_handle());
         }
     }
 
@@ -4089,14 +4114,14 @@ impl EngineService {
     }
 
     /// The pending cards as a caller of this scope is sent them. A relay gets what the stream gave it: the agent-written text of a card whose
-    /// task read a private entry is replaced (`specs/103` §4.2). Every other scope, and a relay for a task that read nothing private, gets
-    /// the list as it always was.
+    /// task read a private entry is replaced (`specs/103` §4.2). The app, on either of its sockets, is told where each card is from
+    /// ([`Self::cards_placed`]). Every other scope, and a relay for a task that read nothing private, gets the list as it always was.
     fn pending_json_for(&self, scope: Scope) -> Value {
         let list = self.pending_json();
-        if scope == Scope::Relay {
-            crate::private_read::mask_pending_for_relay(&self.engine.ws.dir, list)
-        } else {
-            list
+        match scope {
+            Scope::Relay => crate::private_read::mask_pending_for_relay(&self.engine.ws.dir, list),
+            Scope::App | Scope::Narrator => self.cards_placed(list),
+            _ => list,
         }
     }
 
@@ -4176,7 +4201,7 @@ impl EngineService {
             }
             running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
+        self.keep_abort(run_key, h.abort_handle());
         task_id
     }
 
@@ -4905,11 +4930,10 @@ impl EngineService {
         need_console(&ctx)?;
         let m = self.mission(p["mission_id"].as_str()).await?;
         // A task id is the mission's (`t_0001` in each), so a named task is the one of `mission_id` (or the open mission) only.
-        let wanted: Vec<RunKey> = match p["task_id"].as_str() {
-            Some(t) => vec![(m.id.clone(), t.to_string())],
-            None => self.running.lock().unwrap().keys().cloned().collect(),
-        };
-        self.cancel_keys(wanted, None).await
+        match p["task_id"].as_str() {
+            Some(t) => self.cancel_keys(vec![(m.id.clone(), t.to_string())], None).await,
+            None => self.cancel_all_of(|_| true, None).await,
+        }
     }
 
     /// `app.task_cancel` (`specs/138a` §2.3 item 1): the console's `task.cancel`, for one task or every running task of this daemon, with
@@ -4917,21 +4941,13 @@ impl EngineService {
     /// Task ids repeat across missions (AC-17): a `task_id` running in two missions at once names neither and is refused; the
     /// app cancels by `mission` then.
     pub(crate) async fn task_cancel_by(&self, task: Option<&str>, by: &str) -> RpcOutcome {
-        let wanted: Vec<RunKey> = {
-            let running = self.running.lock().unwrap();
-            match task {
-                Some(t) => {
-                    let found: Vec<RunKey> = running.keys().filter(|(_, tid)| tid == t).cloned().collect();
-                    match found.len() {
-                        0 => return Err(err(code::NOT_FOUND, "no task of that id is running in this daemon")),
-                        1 => found,
-                        _ => return Err(err(code::INVALID_PARAMS, "a task of that id is running in more than one mission; cancel by `mission`")),
-                    }
-                }
-                None => running.keys().cloned().collect(),
-            }
-        };
-        self.cancel_keys(wanted, Some(by)).await
+        let Some(t) = task else { return self.cancel_all_of(|_| true, Some(by)).await };
+        let found: Vec<RunKey> = self.running.lock().unwrap().keys().filter(|(_, tid)| tid == t).cloned().collect();
+        match found.len() {
+            0 => Err(err(code::NOT_FOUND, "no task of that id is running in this daemon")),
+            1 => self.cancel_keys(found, Some(by)).await,
+            _ => Err(err(code::INVALID_PARAMS, "a task of that id is running in more than one mission; cancel by `mission`")),
+        }
     }
 
     /// `app.task_cancel {mission}` (`specs/138a` §13.2 item 5): every task of that mission this daemon runs, and no other mission's.
@@ -4939,8 +4955,14 @@ impl EngineService {
         if !valid_mission_id(mission) {
             return Err(err(code::INVALID_PARAMS, "`mission` is a mission's id: lowercase letters, digits and `-`"));
         }
-        let wanted: Vec<RunKey> = self.running.lock().unwrap().keys().filter(|(m, _)| m == mission).cloned().collect();
-        self.cancel_keys(wanted, Some(by)).await
+        self.cancel_all_of(|m| m == mission, Some(by)).await
+    }
+
+    /// `app.task_cancel {all, project_id}` (`specs/138b` §21.2 item 5, §22.1 item 4): every task this daemon runs in a mission of that
+    /// project, whoever began it, and no other. The registry is not asked: a project on hold, moved or taken out is stopped like any
+    /// other, and an id no running task's mission is stamped with stops nothing.
+    pub(crate) async fn project_cancel_by(&self, project: &crate::scope::ProjectId, by: &str) -> RpcOutcome {
+        self.cancel_all_of(|m| self.project_of(m).as_ref() == Some(project), Some(by)).await
     }
 
     /// `app.task_cancel {task_id, mission}` (`specs/138b` §21.2 items 1 and 5): that task of that mission, and no task of the same id in
@@ -4956,42 +4978,68 @@ impl EngineService {
         self.cancel_keys(vec![key], Some(by)).await
     }
 
-    /// Cancel the running tasks `wanted`, each in its own mission, so its `task.cancelled` goes to that mission's log.
-    async fn cancel_keys(&self, wanted: Vec<RunKey>, by: Option<&str>) -> RpcOutcome {
-        let mut missions: Vec<String> = wanted.iter().map(|(m, _)| m.clone()).collect();
-        missions.sort();
-        missions.dedup();
-        let mut done = Vec::new();
-        for mission in missions {
-            // Only a mission one of the wanted tasks runs in is opened.
-            if !wanted.iter().any(|(m, t)| *m == mission && self.running.lock().unwrap().contains_key(&(m.clone(), t.clone()))) {
-                continue;
+    /// Cancel every task of the missions `of` says, those that start while it runs included: the running list is read again until it holds
+    /// none, a bounded number of times. A followed Council of those missions starts no further step.
+    async fn cancel_all_of(&self, of: impl Fn(&str) -> bool, by: Option<&str>) -> RpcOutcome {
+        const ROUNDS: usize = 5;
+        let (mut done, mut unsaid) = (Vec::new(), Vec::new());
+        for _ in 0..ROUNDS {
+            let chains = self.chains.lock().unwrap().clone();
+            chains.iter().filter(|(m, _)| of(m)).for_each(|(_, stopped)| stopped.store(true, std::sync::atomic::Ordering::SeqCst));
+            let running: Vec<RunKey> = self.running.lock().unwrap().keys().cloned().collect();
+            let wanted: Vec<RunKey> = running.into_iter().filter(|(m, _)| of(m)).collect();
+            if wanted.is_empty() {
+                break;
             }
-            let m = self.mission(Some(&mission)).await?;
-            let ids = wanted.iter().filter(|(mm, _)| *mm == mission).map(|(_, t)| t.clone()).collect();
-            if let Some(list) = self.cancel_running(&m, ids, by).await?["cancelled"].as_array() {
-                done.extend(list.iter().cloned());
-            }
+            let (d, u) = self.stop_keys(wanted, by).await;
+            done.extend(d);
+            unsaid.extend(u);
         }
-        Ok(json!({"cancelled": done}))
+        stopped(done, unsaid)
     }
 
-    /// Cancel `wanted`, tasks of `m` alone: a task of the same id in another mission is not touched.
-    async fn cancel_running(&self, m: &Arc<MissionState>, wanted: Vec<String>, by: Option<&str>) -> RpcOutcome {
-        let mut done = Vec::new();
-        for tid in wanted {
-            let key: RunKey = (m.id.clone(), tid.clone());
-            if self.running.lock().unwrap().remove(&key).is_none() {
-                continue;
+    /// Cancel the running tasks `wanted`, each in its own mission, so its `task.cancelled` goes to that mission's log.
+    async fn cancel_keys(&self, wanted: Vec<RunKey>, by: Option<&str>) -> RpcOutcome {
+        let (done, unsaid) = self.stop_keys(wanted, by).await;
+        stopped(done, unsaid)
+    }
+
+    /// Stop `wanted`: every one is ended first, and then each one's log says so, so a log that cannot be written keeps nothing running.
+    /// The tasks ended, and those whose log does not say it, each with why.
+    async fn stop_keys(&self, mut wanted: Vec<RunKey>, by: Option<&str>) -> (Vec<String>, Vec<String>) {
+        wanted.sort();
+        wanted.retain(|key| {
+            let listed = self.running.lock().unwrap().remove(key).is_some();
+            let handle = self.aborts.lock().unwrap().remove(key).filter(|_| listed);
+            if let Some(h) = handle {
+                h.abort();
             }
+            listed
+        });
+        let (mut done, mut unsaid) = (Vec::new(), Vec::new());
+        for (mission, task) in wanted {
+            let said = match self.mission(Some(&mission)).await {
+                Ok(m) => self.engine.cancel_task_by(&m, &task, "the operator stopped it", by).await.map_err(|e| engine_err(e).message),
+                Err(e) => Err(e.message),
+            };
+            if let Err(why) = said {
+                self.engine.broker.end_task(&mission, &task);
+                unsaid.push(format!("{task} of {mission} ({why})"));
+            }
+            done.push(task);
+        }
+        (done, unsaid)
+    }
+
+    /// Keep the handle a started task is stopped by. A task that is no longer listed as running was stopped before its handle was here, so
+    /// it is ended now; one that finished by itself is not changed by that.
+    fn keep_abort(&self, key: RunKey, handle: tokio::task::AbortHandle) {
+        self.aborts.lock().unwrap().insert(key.clone(), handle);
+        if !self.running.lock().unwrap().contains_key(&key) {
             if let Some(h) = self.aborts.lock().unwrap().remove(&key) {
                 h.abort();
             }
-            self.engine.cancel_task_by(m, &tid, "the operator stopped it", by).await.map_err(engine_err)?;
-            done.push(tid);
         }
-        self.aborts.lock().unwrap().retain(|k, _| self.running.lock().unwrap().contains_key(k));
-        Ok(json!({"cancelled": done}))
     }
 
     /// `build.start`: a Builder task under the retry ladder (`build.rs`), in the background.
@@ -5026,7 +5074,7 @@ impl EngineService {
             }
             running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
+        self.keep_abort(run_key, h.abort_handle());
         Ok(json!({"task_id": task_id, "mission_id": mid, "optimistic": optimistic}))
     }
 
@@ -5205,7 +5253,7 @@ impl EngineService {
             .await
             .map_err(|e| err(-32000, e.to_string()))?;
         if rec.raise.kind == "fetch_request" {
-            fetch_request::mark_answered(&self.engine.ws.dir, source_id, choice);
+            fetch_request::mark_answered(&self.engine.ws.dir, &m.id, source_id, choice);
         }
         if rec.raise.kind == "source" {
             if let Some(host) = crate::source_triage::host_of(&format!("https://{}/", rec.raise.related)) {
@@ -6000,7 +6048,7 @@ impl EngineService {
             let _ = mm.append(ev).await;
             running.lock().unwrap().remove(&(mm.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
+        self.keep_abort(run_key, h.abort_handle());
         Ok(json!({"task_id": task_id, "mission_id": m.id}))
     }
 
@@ -6033,7 +6081,7 @@ impl EngineService {
             }
             running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
+        self.keep_abort(run_key, h.abort_handle());
         Ok(json!({"task_id": task_id, "mission_id": mid}))
     }
 
@@ -6067,7 +6115,7 @@ impl EngineService {
             }
             running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
         });
-        self.aborts.lock().unwrap().insert(run_key, h.abort_handle());
+        self.keep_abort(run_key, h.abort_handle());
         Ok(json!({"task_id": task_id, "mission_id": mid}))
     }
 
@@ -6195,6 +6243,7 @@ impl EngineService {
     fn approval_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         self.refuse_edit_on_launch_card(&p)?;
+        self.refuse_research_of_a_closed_project(&p)?;
         let approving_decision = matches!(p["decision"].as_str(), Some("allow" | "allow_similar" | "allow_session"));
         match p["origin"]["kind"].as_str() {
             Some("tty_confirm") => return self.resolve_tty_confirm(&p, ctx),
@@ -6222,6 +6271,18 @@ impl EngineService {
         }
     }
 
+    /// `specs/138b` §21.2 item 3: a `request_research` card of the app's mission is not approved while the mission's project cannot be
+    /// worked in: the run would be refused when it starts, after the answer was spent. The card stays open, says why, and can be denied.
+    fn refuse_research_of_a_closed_project(&self, p: &Value) -> Result<(), RpcError> {
+        if !matches!(p["decision"].as_str(), Some("allow" | "allow_similar" | "allow_session")) {
+            return Ok(());
+        }
+        match p["approval_id"].as_str().and_then(|id| self.engine.broker.get(id)) {
+            Some(card) if card.tool == "request_research" => self.may_begin(&delphi_core::sessions::dir(&self.engine.ws.dir, &card.mission_id), false),
+            _ => Ok(()),
+        }
+    }
+
     /// A card answered by `by` (`console-<id>`, or `app:<key name>` for the app's `app.approval_resolve`, `specs/138a` §2.2): the same
     /// answers, the same refusals and the same bound check for either, so an app answer is exactly a console answer with another `by`.
     ///
@@ -6235,6 +6296,7 @@ impl EngineService {
     /// A denial is never gated.
     pub(crate) fn resolve_card(&self, p: &Value, by: &str, client: ClientKind) -> RpcOutcome {
         self.refuse_edit_on_launch_card(p)?;
+        self.refuse_research_of_a_closed_project(p)?;
         // Bound to the card, its workspace and the exact action shown (`specs/137` AC-20).
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
@@ -6293,6 +6355,7 @@ impl EngineService {
         }
         // An edit-bearing answer to a launch card is refused before anything is consumed (`specs/058` §24.20.2 items 4 and 5).
         self.refuse_edit_on_launch_card(&p)?;
+        self.refuse_research_of_a_closed_project(&p)?;
         // Bound like a console answer: card, workspace and exact action (`specs/137` section 2 item 4).
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
@@ -6515,6 +6578,9 @@ impl EngineService {
         // `specs/138a` §13.5 item 2 (D4): the mission's app turn sequence, so a window that just attached sends its first turn with the
         // right `expected_seq`. Null when the record cannot be read (the window then learns it from a refusal, as before).
         v["app_seq"] = app_turns::TurnState::load(&m.dir).map(|t| json!(t.seq)).unwrap_or(Value::Null);
+        // `specs/138b` §21.2 item 5: what waits in every project, whatever mission this is, and what Stop all stops from here.
+        v["waiting"] = self.waiting_json().await;
+        v["stop_all"] = self.stop_all_json(&m.dir);
         Ok(v)
     }
 
@@ -6695,7 +6761,7 @@ impl EngineService {
     /// The registered project a request names (`project`), or none for the default scope.
     fn named_project(&self, p: &Value) -> Result<Option<std::path::PathBuf>, RpcError> {
         let Some(n) = p["project"].as_str().map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty()) else { return Ok(None) };
-        match self.engine.projects.iter().find(|(name, _)| name.to_lowercase() == n) {
+        match self.engine.projects.get().iter().find(|(name, _)| name.to_lowercase() == n) {
             Some((_, root)) => Ok(Some(root.clone())),
             None => Err(err(code::INVALID_PARAMS, format!("`{}` is not a registered project", n))),
         }
@@ -7028,12 +7094,15 @@ impl EngineService {
     /// `research.start`: it sends queries to a search engine and spends tokens, so nothing calls it but the operator's own command.
     async fn research_continue(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
-        self.continue_as_operator(&p).await
+        self.continue_as_operator(&p, None).await
     }
 
     /// What `research.continue` does once the caller is known to be the operator: the console (above), or the app on a key that
     /// holds `request` (`specs/120` §4.2, [`app_requests`]). Nothing else calls it.
-    async fn continue_as_operator(&self, p: &Value) -> RpcOutcome {
+    ///
+    /// `within` is the mission the app drew it in (`specs/138b` §22.1 item 5), already checked: the run goes there, and a topic that has a
+    /// project only when that is the mission's too. A topic with no project runs there and is not given one.
+    async fn continue_as_operator(&self, p: &Value, within: Option<app_project::WorkPlace>) -> RpcOutcome {
         let id = p["topic_id"].as_str().unwrap_or("");
         if !crate::research_record::valid_topic_id(id) {
             return Err(err(code::INVALID_PARAMS, "`topic_id` is a research topic's id, as `delphi research topics` lists them"));
@@ -7048,13 +7117,18 @@ impl EngineService {
             let topic = crate::research_record::find(&wsd, &id)?;
             let rec = topic.read().ok()?;
             // The project is the folder the record is in, when that folder is a registered project's.
-            let root = crate::scope::project_list(&wsd).into_iter().map(|(_, root)| root).find(|root| crate::research_record::topics_dir(root).join(&topic.id) == topic.dir);
-            Some((rec["question"].as_str()?.to_string(), root, topic))
+            let project = app_project::topic_project(&wsd, &topic);
+            Some((rec["question"].as_str()?.to_string(), project, topic))
         })
         .await
         .map_err(|e| err(-32000, e.to_string()))?;
-        let Some((question, root, topic)) = found else { return Err(err(code::NOT_FOUND, "no research topic has that id: `delphi research topics` lists them")) };
-        self.launch_research(question, root, None, Some((topic, note)), false, None).await
+        let Some((question, project, topic)) = found else { return Err(err(code::NOT_FOUND, "no research topic has that id: `delphi research topics` lists them")) };
+        let mission = match within {
+            Some(at) if project.is_some() && at.project.as_ref() != project.as_ref().map(|(id, _)| id) => return Err(err(code::FORBIDDEN, app_project::TOPIC_OTHER)),
+            Some(at) => Some(self.mission(Some(&at.mission)).await?),
+            None => None,
+        };
+        self.launch_research_in(mission, question, project.map(|(_, root)| root), None, Some((topic, note)), false, None).await
     }
 
     /// An approved `request_research` (`specs/058` §20): the job runs in the scope the mission was stamped with, and the log says what happened.
@@ -7063,16 +7137,24 @@ impl EngineService {
         let ws = &self.engine.ws.dir;
         // The mission's folder in either root (`sessions::dir`; `local/missions/` alone missed a mission under `local/sessions/`).
         let mission_dir = delphi_core::sessions::dir(ws, mission);
-        // `specs/058` §23.2 R4 (red-team P0-1): routed by the typed stamp. A held mission's research is refused, and so is a project's
-        // whose recorded root is gone: it keeps its own scope and never falls to the shared workspace scope, but there is no folder to
-        // keep its record in. Only a home-only mission (or the default project) runs in the shared scope, as before.
-        let route = match crate::scope::mission_scope_of(ws, &mission_dir) {
-            crate::scope::MissionScope::Held(_) => Err(crate::scope::HELD_MISSION_LINE),
-            crate::scope::MissionScope::Project(id) if id.as_str() != crate::scope::DEFAULT_PROJECT => match crate::scope::project_root(ws, &id).filter(|r| r.is_dir()) {
-                Some(root) => Ok(Some(root)),
-                None => Err(crate::scope::MOVED_STAMP_LINE),
-            },
-            _ => Ok(None),
+        let own = if crate::scope::app_marked(&mission_dir) { crate::scope::stamped_project(&mission_dir) } else { None };
+        let route: Result<Option<std::path::PathBuf>, &'static str> = if let Some(id) = own {
+            // `specs/138b` §21.2 item 3: the app's mission. The card may have been answered long after the request, so the project is admitted
+            // now; one on hold, gone or moved starts nothing. §21.3: the run stays in the workspace's folder until raw topics are kept out
+            // of the project's git (A10-S5).
+            crate::scope::admit_project(ws, &id).map(|_| None).map_err(|why| why.line())
+        } else {
+            // `specs/058` §23.2 R4 (red-team P0-1): routed by the typed stamp. A held mission's research is refused, and so is a project's
+            // whose recorded root is gone: it keeps its own scope and never falls to the shared workspace scope, but there is no folder to
+            // keep its record in. Only a home-only mission (or the default project) runs in the shared scope, as before.
+            match crate::scope::mission_scope_of(ws, &mission_dir) {
+                crate::scope::MissionScope::Held(_) => Err(crate::scope::HELD_MISSION_LINE),
+                crate::scope::MissionScope::Project(id) if id.as_str() != crate::scope::DEFAULT_PROJECT => match crate::scope::project_root(ws, &id).filter(|r| r.is_dir()) {
+                    Some(root) => Ok(Some(root)),
+                    None => Err(crate::scope::MOVED_STAMP_LINE),
+                },
+                _ => Ok(None),
+            }
         };
         let outcome = match route {
             Err(line) => Err(err(code::FORBIDDEN, line)),
@@ -7108,6 +7190,7 @@ impl EngineService {
     pub(crate) async fn launch_research_in(&self, mission: Option<Arc<MissionState>>, topic: String, project: Option<std::path::PathBuf>, report_to: Option<(String, String)>, again: Option<(crate::research_record::Topic, Option<String>)>, fresh: bool, grant: Option<fetch_request::Grant>) -> RpcOutcome {
         use crate::research_console as rc;
         use crate::research_record as rr;
+        let in_mission = mission.is_some();
         if self.console_run_going() {
             return Err(err(-32000, "a research job is already running"));
         }
@@ -7143,6 +7226,14 @@ impl EngineService {
             (None, Some((id, _))) => self.mission_at(Some(id), None).await.ok(),
             (None, None) => self.mission(None).await.ok(),
         };
+        // Reading the lists and keys above can wait: the project is admitted again before the run's record is begun (`specs/138b` §21.2
+        // item 3), for the app's request that named its mission and for an agent's. A call that names none goes on as it did.
+        if let Some(m) = mission.as_ref().filter(|_| in_mission || report_to.is_some()) {
+            self.may_begin(&m.dir, in_mission)?;
+        }
+        if let Some(root) = project.as_deref().filter(|_| in_mission) {
+            self.folder_may_begin(root)?;
+        }
         // An id of the daemon's own: the time and a count, so two runs of one topic are two entries of its record.
         static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let run_id = format!("r-c{:x}-{}", crate::host_rpc::now_ms(), RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
@@ -7283,7 +7374,7 @@ impl EngineService {
     /// and (`specs/138b` §2.2 P7, row 26) the app's on a key whose `read` grant lists it; the narrator, a relay and a host are refused.
     fn org_view(&self, ctx: &CallContext) -> RpcOutcome {
         need_reader(ctx.scope)?;
-        Ok(crate::org_context::view(&self.engine.ws, &self.engine.projects, &self.engine.now()[..10]))
+        Ok(crate::org_context::view(&self.engine.ws, &self.engine.projects.get(), &self.engine.now()[..10]))
     }
 
     /// `org.action`: the operator's explicit `add <path>`, `update <name>`, `rollback <name> [to]` or `remove <name>` in the
@@ -7934,23 +8025,45 @@ impl EngineService {
         }
         let k = chosen.len();
         m.append(EventEnvelope::new(&m.id, "council.followed", json!({"path": path, "option": option, "steps": k, "by": by}))).await.map_err(engine_err)?;
-        self.spawn_chain(m, chosen, n, path.clone(), decision);
+        self.spawn_chain(m, chosen, n, path.clone(), decision, by.starts_with("app:"));
         Ok(json!({"started": k, "option": option, "path": path}))
     }
 
     /// Run `steps` as tasks, one after the other, in the background. Each is a task like any other: it is listed, it can be cancelled, and the
     /// chain ends when one is cancelled, fails or escalates, so a step that needs the operator is not followed by the next.
-    fn spawn_chain(self: &Arc<Self>, m: &Arc<MissionState>, steps: Vec<crate::council_next::Step>, n: u32, path: String, decision: Option<String>) {
+    ///
+    /// A step can start long after the choice, so each looks at the mission's project first (`specs/138b` §21.2 item 3), as a turn does
+    /// ([`app_project`], `from_app`: the app followed). One that may not start is a failed task with the reason, and ends the chain.
+    fn spawn_chain(self: &Arc<Self>, m: &Arc<MissionState>, steps: Vec<crate::council_next::Step>, n: u32, path: String, decision: Option<String>, from_app: bool) {
         let (svc, m) = (self.clone(), m.clone());
+        // Between two steps nothing of the chain is in the running list, so a Stop all marks it here (`cancel_all_of`).
+        let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.chains.lock().unwrap().push((m.id.clone(), stopped.clone()));
         tokio::spawn(async move {
             let k = steps.len();
             for (i, st) in steps.iter().enumerate() {
+                #[cfg(test)]
+                drop(svc.chain_gate.lock().await);
+                if stopped.load(std::sync::atomic::Ordering::SeqCst) {
+                    break;
+                }
                 let tid = m.next_task_id();
+                if let Err(e) = svc.may_begin(&m.dir, from_app) {
+                    let mut ev = EventEnvelope::new(&m.id, "task.failed", json!({"error": e.message}));
+                    ev.task_id = Some(tid);
+                    let _ = m.append(ev).await;
+                    break;
+                }
                 let prompt = crate::council_next::step_prompt(n, &path, decision.as_deref(), i + 1, k, st);
                 svc.running.lock().unwrap().insert((m.id.clone(), tid.clone()), Running { target: st.role.clone(), prompt: prompt.chars().take(120).collect(), started: Instant::now() });
+                // Listed first and asked again, so a Stop all that did not find the step in the list is seen here.
+                if stopped.load(std::sync::atomic::Ordering::SeqCst) {
+                    svc.running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
+                    break;
+                }
                 let (engine, m2, t2, role) = (svc.engine.clone(), m.clone(), tid.clone(), st.role.clone());
                 let inner = tokio::spawn(async move { engine.run_task_with_id(&m2, t2, &role, &prompt).await });
-                svc.aborts.lock().unwrap().insert((m.id.clone(), tid.clone()), inner.abort_handle());
+                svc.keep_abort((m.id.clone(), tid.clone()), inner.abort_handle());
                 let result = inner.await;
                 svc.running.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
                 svc.aborts.lock().unwrap().remove(&(m.id.clone(), tid.clone()));
@@ -7966,6 +8079,7 @@ impl EngineService {
                     _ => break,
                 }
             }
+            svc.chains.lock().unwrap().retain(|(_, s)| !Arc::ptr_eq(s, &stopped));
         });
     }
 
@@ -12822,10 +12936,17 @@ mod tests {
 
     /// A Council's verdict as the Council writes it, with `steps` as `(option, role, objective)`.
     async fn write_verdict(f: &Fx, steps: &[(Option<&str>, &str, &str)]) {
+        write_verdict_in(&f.m, steps).await;
+    }
+
+    /// [`write_verdict`] in the mission `m`; answers with the verdict's hash, as the app draws it.
+    pub(super) async fn write_verdict_in(m: &Arc<MissionState>, steps: &[(Option<&str>, &str, &str)]) -> String {
         let steps: Vec<Value> = steps.iter().map(|(o, r, obj)| json!({"option": o, "role": r, "objective": obj})).collect();
-        let mut v = EventEnvelope::new(&f.m.id, "council.verdict", json!({"n": 1, "path": "missions/m1/councils/001-queue.md", "decision": "build the table", "steps": steps}));
+        let mut v = EventEnvelope::new(&m.id, "council.verdict", json!({"n": 1, "path": "missions/m1/councils/001-queue.md", "decision": "build the table", "steps": steps}));
         v.task_id = Some("t_0001".into());
-        f.m.append(v).await.unwrap();
+        let hash = crate::council_next::verdict_hash(&v.payload);
+        m.append(v).await.unwrap();
+        hash
     }
 
     async fn wait_for_kinds(f: &Fx, kind: &str, n: usize) {
@@ -15623,6 +15744,9 @@ mod tests {
             if i["kind"] == "provisional" {
                 assert_eq!(keys, [&base[..], &["payload_blake3", "task"]].concat(), "{i}");
                 assert!(i["payload_blake3"].as_str().is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())) && i["task"].as_str().is_some_and(|t| t.starts_with("t_")), "{i}");
+            } else if i["kind"] == "decision" {
+                // `specs/138b` §21.2 item 5: a raised decision says the mission it is of and its project.
+                assert_eq!(keys, ["age_secs", "at", "cache_private", "count", "id", "if_accept", "if_decline", "kind", "label", "mission_id", "notify", "project"], "{i}");
             } else {
                 assert_eq!(keys, base, "{i}");
             }
@@ -17912,11 +18036,13 @@ mod tests {
         let log: Vec<Value> = std::fs::read_to_string(ops::log_file(&home)).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(log.len(), 1);
         assert_eq!((log[0]["card"].as_str(), log[0]["by"].as_str()), (farm["id"].as_str(), Some("app:app-0a1b2c")));
+        assert_eq!(log[0]["mission"], farm["mission_id"]);
         assert_eq!(app_answers(&svc, ans(&farm, json!({"decision": "not_now"}))).await.unwrap_err().code, code::NOT_FOUND, "answered once");
         assert_eq!(svc.sources_claims(&json!({"host": "farm.example"})).await.unwrap_err().code, code::NOT_FOUND, "an answered card's claims are not shown");
         // A crash after the list was written, before the card was closed: answering again closes it and changes nothing more.
+        // The line is as a daemon from before the mission was recorded wrote it.
         let publ = card("pub.example");
-        ops::apply_to_home(&home, &ops::Change::Reject { host: "pub.example".into() }, &ops::Via { by: "app:app-0a1b2c", card: publ["id"].as_str() }).unwrap();
+        ops::apply_to_home(&home, &ops::Change::Reject { host: "pub.example".into() }, &ops::Via { by: "app:app-0a1b2c", card: publ["id"].as_str(), mission: None }).unwrap();
         let other = app_answers(&svc, ans(&publ, json!({"decision": "trust", "kind": "news"}))).await.unwrap_err();
         assert!(other.code == code::INVALID_PARAMS && other.message.contains("already answered `reject`;"), "only the recorded answer finishes the card: {other:?}");
         let ok = app_answers(&svc, ans(&publ, json!({"decision": "reject"}))).await.unwrap();
@@ -21167,7 +21293,15 @@ mod tests {
         assert_eq!((r["served_check"][0]["status"].as_str(), r["served_check"][0]["served"].as_str()), (Some("verified"), Some("unreported")), "{r}");
         assert_eq!(got["cross_family"], json!(true), "the Claude CLI is bound by its endpoint: {got}");
         assert!(std::fs::read_to_string(&dump).unwrap().contains("--tools Read,Grep,Glob,LS"));
-        assert!(std::fs::read_dir(ws_dir.join("local/ask-copies")).map(|d| d.count()).unwrap_or(0) == 0, "the copy is removed when the ask ends");
+        // The seat's run removes the copy as it ends, which on a busy machine can be a moment after its answer is read.
+        let copies = || std::fs::read_dir(ws_dir.join("local/ask-copies")).map(|d| d.count()).unwrap_or(0);
+        for _ in 0..600 {
+            if copies() == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(copies(), 0, "the copy is removed when the ask ends");
         // A pointer with uncommitted changes: refused by name before anything starts.
         std::fs::write(proj.join("src/lib.rs"), "pub fn needle() { /* edited */ }\n").unwrap();
         let (c, h, t) = (cwd.clone(), hsock.clone(), htok.clone());

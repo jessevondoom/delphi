@@ -105,14 +105,15 @@ impl crate::engine::Engine {
     /// The slice for the workspace now, built again only when something it depends on changed.
     pub(crate) fn org_context(&self) -> Built {
         let today = self.now()[..10].to_string();
-        let key = cache_key(&self.ws, &self.projects, &today);
+        let projects = self.projects.get();
+        let key = cache_key(&self.ws, &projects, &today);
         let mut cache = self.org_cache.lock().unwrap();
         if let Some((k, b)) = cache.as_ref() {
             if *k == key {
                 return b.clone();
             }
         }
-        let built = build(&self.ws, &self.projects, &today);
+        let built = build(&self.ws, &projects, &today);
         *cache = Some((key, built.clone()));
         built
     }

@@ -261,7 +261,7 @@ impl Engine {
         let dir = self.ws.dir.join("local/emergency").join(&sc.m.id);
         let mut facts = Facts { journal_pointers, in_flight, ..Default::default() };
         let mut patches = false;
-        for (name, path) in self.projects.clone() {
+        for (name, path) in self.projects.get().to_vec() {
             let patch_to = dir.join(format!("{name}-{now}.patch"));
             let repo = path.clone();
             let Ok(Ok((branches, changed, patch))) = tokio::task::spawn_blocking(move || emergency::gather_git(&repo, &patch_to)).await else { continue };

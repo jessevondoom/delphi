@@ -183,9 +183,9 @@ fn specs_136_ac_10b_started_from_is_shown_only_as_one_of_five_words() {
     let a = workspace(&home.join("workspaces"), "a");
     let b = workspace(&home.join("workspaces"), "b");
     let c = workspace(&home.join("workspaces"), "c");
-    daemon(&home, &a, 41_001, Some(json!({})), Some("setsid"));
-    daemon(&home, &b, 41_002, Some(json!({})), Some("\u{1b}]0;owned\u{7}"));
-    daemon(&home, &c, 41_003, Some(json!({})), None);
+    daemon(&home, &a, 41_001, Some(json!({"waiting": {"projects": {}, "no_project": 0}})), Some("setsid"));
+    daemon(&home, &b, 41_002, Some(json!({"waiting": {"projects": {}, "no_project": 0}})), Some("\u{1b}]0;owned\u{7}"));
+    daemon(&home, &c, 41_003, Some(json!({"waiting": {"projects": {}, "no_project": 0}})), None);
     let l = list_as(&home, None, uid(), CLI_LIMITS);
     let got: Vec<(&str, Option<&str>)> = l.workspaces.iter().map(|e| (e.name.as_str(), e.started_from)).collect();
     assert_eq!(got, [("a", Some("setsid")), ("b", Some("unknown")), ("c", Some("unknown"))]);
@@ -227,6 +227,28 @@ fn specs_136_ac_16_every_command_reaches_its_workspace_and_home_through_a_shell(
     assert_eq!(presence::selector("r", true, default, None).unwrap(), "--workspace r --home /srv/o/.delphi");
 }
 
+/// `specs/138b` §21.2 item 5, AC-A10-6: the list reads each daemon's count of every project, not its open mission's cards; a daemon that does
+/// not send it is `not checked`, never `idle` or 0. The app's twin is in `app/src-tauri/src/locate.rs`.
+#[test]
+fn spec_138b_ac_a10_6_the_list_counts_every_project_s_cards_and_an_older_daemon_is_not_checked() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    let root = home.join("workspaces");
+    let (a, b) = ("a".repeat(32), "b".repeat(32));
+    let states = [
+        ("elsewhere", json!({"approvals": {}, "waiting": {"projects": {a.as_str(): 2, b.as_str(): 1}, "no_project": 1}})),
+        ("older", json!({"approvals": {"ap_1": {"role": "builder"}}, "agents": {"scout": {"state": "running"}}})),
+        ("odd", json!({"waiting": {"projects": {a.as_str(): "2"}, "no_project": 0}})),
+    ];
+    for (i, (name, state)) in states.iter().enumerate() {
+        daemon(&home, &workspace(&root, name), 45_000 + i as u32, Some(state.clone()), None);
+    }
+    let l = list_as(&home, None, uid(), CLI_LIMITS);
+    let mut got: Vec<_> = l.workspaces.iter().map(|e| (e.name.as_str(), e.state, e.needs_you)).collect();
+    got.sort();
+    assert_eq!(got, [("elsewhere", "needs you", Some(4)), ("odd", "not checked", None), ("older", "not checked", None)]);
+}
+
 #[test]
 fn specs_136_ac_17a_nothing_unchecked_is_idle_and_the_overflow_line_names_the_count_and_the_command() {
     let t = tempfile::tempdir().unwrap();
@@ -235,7 +257,7 @@ fn specs_136_ac_17a_nothing_unchecked_is_idle_and_the_overflow_line_names_the_co
     // 70 workspace folders; the first 10 run, every one of them idle.
     let dirs: Vec<PathBuf> = (0..70).map(|i| workspace(&root, &format!("ws-{i:02}"))).collect();
     for (i, d) in dirs.iter().take(10).enumerate() {
-        daemon(&home, d, 42_000 + i as u32, Some(json!({})), Some("launchd"));
+        daemon(&home, d, 42_000 + i as u32, Some(json!({"waiting": {"projects": {}, "no_project": 0}})), Some("launchd"));
     }
     let l = list_as(&home, None, uid(), APP_LIMITS);
     let count = |s: &str| l.workspaces.iter().filter(|e| e.state == s).count();

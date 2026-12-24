@@ -342,7 +342,7 @@ mod tests {
     fn spec_138a_ac_10_no_app_method_needs_the_seat() {
         assert!(!may_drive(Scope::App), "no key drives, `control` or not");
         assert!(SEAT_ONLY.iter().chain(FENCED.iter()).all(|m| !m.starts_with("app.")), "no app method on either list");
-        for m in ["app.task_submit", "app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume", "app.research_ask", "app.research_continue", "app.task_cancel"] {
+        for m in ["app.task_submit", "app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open", "app.project_open", "app.recovery_resume", "app.research_ask", "app.research_continue", "app.task_cancel"] {
             assert!(!seat_required_now(m, true) && !seat_required_now(m, false), "{m} needs no seat");
         }
         assert!(!seat_required_now("settings.set", false) && seat_required_now("settings.set", true));

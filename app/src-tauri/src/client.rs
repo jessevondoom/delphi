@@ -132,6 +132,9 @@ pub enum Method {
     /// `specs/138b` §2.2 P4b: save a finished reply (by its id and the daemon's hash) or a file dropped on the window (by the path the
     /// bridge kept for its own drop token) to the knowledge base (`control`, no seat). Sent only by `lib.rs`'s `kb_save`.
     KbSave,
+    /// `specs/138b` §21.2 item 2 (A10-S2): open a registered project by its id and take its mission (`control`, no seat). Listed because the
+    /// daemon grants it; no act of the window sends it until `specs/151` S13's list of projects.
+    ProjectOpen,
     /// `specs/138b` §18.2 P8: `app.settings_get`, what `/settings` shows (each role's tiers, the pace, token use) and a count of the
     /// setting proposals waiting, never their text; a row of the daemon's `read` grant (`OWED_READS`). Paired-only; it writes nothing.
     SettingsGet,
@@ -179,7 +182,7 @@ impl Method {
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
-    pub const CONTROLS: [Method; 13] = [
+    pub const CONTROLS: [Method; 14] = [
         Method::TaskCancel,
         Method::DaemonStop,
         Method::TaskSubmit,
@@ -193,6 +196,7 @@ impl Method {
         Method::RecoveryResume,
         Method::RecoveryPause,
         Method::KbSave,
+        Method::ProjectOpen,
     ];
     /// The `answer` grant's methods (spec 138a §2.2, spec 138b P2; `delphi_core::app_keys::ANSWER_METHODS`).
     pub const ANSWERS: [Method; 4] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer, Method::DecisionSnooze];
@@ -227,7 +231,7 @@ impl Method {
     pub const ORG: [Method; 1] = [Method::OrgView];
     /// `specs/138b` §19.9 item 1: the `ratify` grant's methods (`delphi_core::app_keys::RATIFY_METHODS`), in the daemon's order.
     pub const RATIFY: [Method; 2] = [Method::RatifyPreview, Method::RatifyApply];
-    pub const ALL: [Method; 80] = [
+    pub const ALL: [Method; 81] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -290,6 +294,7 @@ impl Method {
         Method::RecoveryResume,
         Method::RecoveryPause,
         Method::KbSave,
+        Method::ProjectOpen,
         Method::SettingsGet,
         Method::ResearchRunning,
         Method::CouncilsList,
@@ -405,6 +410,7 @@ impl Method {
             Method::RecoveryResume => "app.recovery_resume",
             Method::RecoveryPause => "app.recovery_pause",
             Method::KbSave => "app.kb_save",
+            Method::ProjectOpen => "app.project_open",
             Method::SettingsGet => "app.settings_get",
             Method::ResearchRunning => "app.research_running",
             Method::CouncilsList => "app.councils_list",

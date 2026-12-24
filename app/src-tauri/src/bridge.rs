@@ -102,7 +102,7 @@ pub const CANNOT_NAME_MISSION: &str = "this Delphi is older than the app and can
 /// The refusals an older daemon gives an act that names its mission: the general one of its parameter check, and the two of the methods
 /// that check their own parameters. Any other error is passed on as it is.
 fn said_of_mission(e: String) -> String {
-    let older = ["`mission` is not one of them", "`app.research_cancel` takes `run_id` alone", "takes a `task_id`, `all: true`, or a `mission`"];
+    let older = ["`mission` is not one of them", "`project_id` is not one of them", "`app.research_cancel` takes `run_id` alone", "takes a `task_id`, `all: true`, or a `mission`"];
     if older.iter().any(|o| e.contains(o)) { CANNOT_NAME_MISSION.into() } else { e }
 }
 
@@ -1301,7 +1301,8 @@ mod tests {
         // Spec 138b §19.9 (R2) adds the `ratify` grant's two methods, sent as requests are (`ratify::tests` holds them to the daemon's list).
         // Spec 138b §2.3 C2 adds four of the `review` grant's (`/retro`'s answers, unteach, the typed lesson) and a private read (the rules).
         // C3 adds four more (a provisional decision's review, held research's ratify, discard and pass) and a private read (held research).
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::RATIFY.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 13, 4, 9, 2, 80));
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::RATIFY.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 14, 4, 9, 2, 81));
+        // Spec 138b §21.2 item 2 (A10-S2) adds a control, `app.project_open`; no act of the window sends it before spec 151 S13.
         // P9 (§18.2) adds `app.research_running` (`OWED_READS`, no topic) and `app.research_cancel`, a request.
         // Spec 138b §19.6 (V3) adds `app.councils_list` and `app.council_estimate`, both paired-only reads of `read` (`OWED_READS`).
         // V5 (§19.7) adds `app.history_timeline` (`OWED_READS`, fixed titles, no body).
@@ -2146,7 +2147,7 @@ mod tests {
     /// window is told to update it. Another refusal keeps its words.
     #[test]
     fn spec_138b_a10_an_older_daemon_s_refusal_of_a_mission_says_to_update_it() {
-        for older in ["`app.council_start` takes proposition, tier, seats and nothing else; `mission` is not one of them (code -32602)", "`app.research_cancel` takes `run_id` alone: a research run's id", "`app.task_cancel` takes a `task_id`, `all: true`, or a `mission`"] {
+        for older in ["`app.council_start` takes proposition, tier, seats and nothing else; `mission` is not one of them (code -32602)", "`app.research_cancel` takes `run_id` alone: a research run's id", "`app.task_cancel` takes a `task_id`, `all: true`, or a `mission`", "`app.task_cancel` takes task_id, all, mission and nothing else; `project_id` is not one of them"] {
             assert_eq!(said_of_mission(older.into()), CANNOT_NAME_MISSION, "{older}");
         }
         let other = "no open mission of this workspace has that id";

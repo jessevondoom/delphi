@@ -99,7 +99,7 @@ export function App() {
   // Spec 138b §19.5 (V2): how many items a snooze hides, the last item this window answered or snoozed (the inbox opens the next), and
   // the items already noticed (a Red item raises one notice per window, its kind and role only).
   const [snoozed, setSnoozed] = useState(0);
-  const [done, setDone] = useState<{ id: string; words: string; n: number } | null>(null);
+  const [done, setDone] = useState<{ id: string; mission?: string; words: string; n: number } | null>(null);
   const noticed = useRef<Set<string>>(new Set());
   // Councils opened from a Decisions row land on that Council's detail rather than the front page.
   const [councilView, setCouncilView] = useState<'front' | 'detail'>('front');
@@ -144,6 +144,11 @@ export function App() {
   const [decision, setDecision] = useState<string | null>(null);
   // The fetch card the operator opened (spec 138b K2): set by a click on its row only, cleared on a workspace switch.
   const [fetchCard, setFetchCard] = useState<string | null>(null);
+  // The mission of the raised card or decision that is open (spec 138b §21.2 item 5): its id is one of that mission's.
+  const [openIn, setOpenIn] = useState<string | undefined>(undefined);
+  const openCard = (id: string, mission?: string) => { setOpenIn(mission); setCard(id); };
+  const openFetch = (id: string, mission?: string) => { setOpenIn(mission); setFetchCard(id); };
+  const openDecision = (id: string, mission?: string) => { setOpenIn(mission); setDecision(id); };
   // Spec 138b §19.7 item 4 (V5): the handoff History opened the Handoffs view on, to be read there before it is resumed.
   const [handoffOpen, setHandoffOpen] = useState<string | null>(null);
   const [oldDaemon, setOldDaemon] = useState(false);
@@ -390,12 +395,12 @@ export function App() {
   const council = councilAt(state, councilOpened, state && state.councils.length ? Math.min(defaultCouncil(state), state.councils.length - 1) : 0);
   // The card views answer from inside the Decisions list (spec 151 §9.2 item 2): the same views, keyed as before, in its detail.
   const opened: ReactNode = decision ? (
-    <DecisionCard key={`${decision}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={decision} mission={state?.mission_id ?? ''} onClose={() => setDecision(null)}
-      onDone={(id, words) => setDone((d) => ({ id, words, n: (d?.n ?? 0) + 1 }))} />
+    <DecisionCard key={`${openIn ?? ''}:${decision}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={decision} mission={openIn ?? state?.mission_id ?? ''} onClose={() => setDecision(null)}
+      onDone={(id, words) => setDone((d) => ({ id, mission: openIn, words, n: (d?.n ?? 0) + 1 }))} />
   ) : fetchCard ? (
-    <FetchRequestView key={`${fetchCard}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={fetchCard} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setFetchCard(null); refreshCards.current(); }} />
+    <FetchRequestView key={`${openIn ?? ''}:${fetchCard}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={fetchCard} mission={openIn} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setFetchCard(null); refreshCards.current(); }} />
   ) : card?.startsWith('raised:') ? (
-    <SourceCardView key={`${card}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={card} where={list?.current ?? ''} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setCard(null); refreshCards.current(); }} />
+    <SourceCardView key={`${openIn ?? ''}:${card}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={card} mission={openIn} where={list?.current ?? ''} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setCard(null); refreshCards.current(); }} />
   ) : card ? (
     <CardView key={card} bridge={bridge} info={info} conn={conn} state={state} events={cardEvents.length ? [...events, ...cardEvents] : events} light={light} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
   ) : null;
@@ -488,12 +493,12 @@ export function App() {
             <div className="empty">{conn.detail}. Start Delphi in a terminal with <span className="mono">delphi chat</span>, and this window attaches by itself. Without a key paired from a terminal it only reads.</div>
           </main>
         ) : prefs.screen === 'activity' ? (
-          <Activity bridge={bridge} info={info} state={state} events={events} light={light} still={still.current} openCard={(id) => setCard(id)} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
-            work={<Work embedded bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)} conn={conn} now={readAt} send={send} events={events} live={liveShown} onStopped={onStopped} />}
+          <Activity bridge={bridge} info={info} state={state} events={events} light={light} still={still.current} openCard={openCard} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
+            work={<Work embedded bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openCard={openCard} openFetch={openFetch} openDecision={openDecision} conn={conn} now={readAt} send={send} events={events} live={liveShown} onStopped={onStopped} />}
             composer={<Composer bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} onCouncil={() => { setCouncilSheet(true); setCouncilView('front'); setCouncilOpened(null); update({ screen: 'council' }); }} />} />
         ) : prefs.screen === 'work' ? (
-          <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision }} detail={opened}
-            openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)}
+          <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision, mission: openIn }} detail={opened}
+            openCard={openCard} openFetch={openFetch} openDecision={openDecision}
             onClear={() => { setCard(null); setFetchCard(null); setDecision(null); }} onOpenCouncil={(id) => { setCouncilOpened(id); setCouncilView('detail'); update({ screen: 'council' }); }}
             bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} snoozed={snoozed} done={done} />
         ) : prefs.screen === 'council' ? (

@@ -46,19 +46,19 @@
     },
     {
       "level": 3,
-      "line": 67,
+      "line": 69,
       "number": "4.1",
       "title": "Trust"
     },
     {
       "level": 2,
-      "line": 72,
+      "line": 74,
       "number": "5",
       "title": "Surfaces"
     },
     {
       "level": 2,
-      "line": 79,
+      "line": 81,
       "number": "6",
       "title": "Verification Plan"
     }
@@ -66,7 +66,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/017-timers.md",
-    "sha256": "9c7cd6206189b75724a466a11edfb21e54b34b4794a1f6def2bfc1dee7d55b4a"
+    "sha256": "73da873d4e6902bea6d4d79e1e8d20de2f2813ce6f94325c64366e13fac0f8d1"
   },
   "source_status_at_hash": {
     "line": {
@@ -79,7 +79,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-25, including the new `timers` execute capability (§3)"
     },
-    "sha256": "9c7cd6206189b75724a466a11edfb21e54b34b4794a1f6def2bfc1dee7d55b4a",
+    "sha256": "73da873d4e6902bea6d4d79e1e8d20de2f2813ce6f94325c64366e13fac0f8d1",
     "word": "approved"
   },
   "spec": {

@@ -64,6 +64,8 @@ The store is updated last, so a crash between 1 and 3 fires the timer again, lat
 
 **A timer for a role that is no longer enabled** is abandoned: `timer.failed` with the reason, and the state becomes `cancelled`.
 
+**A timer in a mission of the app** is also checked against its project when it is due: erratum 138b-A10-E2 (`specs/138b` §23.1 item 3, approved 2026-12-24).
+
 ### 4.1 Trust
 The note is text a model wrote, possibly while reading untrusted input, and it comes back later in a task with a clean context. Waiting must not launder it. Every timer records its creator's **trust ceiling** when it is set (`L5` for the operator). The woken task starts at that ceiling (`Engine::run_task_woken`). A timer set after reading an `external_untrusted` file wakes an `L0` task. That task needs a Red card to dispatch and cannot write gated paths (`specs/001` §5.1), the same as the span that set it.
 

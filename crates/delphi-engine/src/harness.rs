@@ -2847,10 +2847,15 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         assert!(!exact_list_grammar("2.1.194") && !exact_list_grammar("2.0.999") && !exact_list_grammar("") && !exact_list_grammar("unknown") && !exact_list_grammar("2.1"));
     }
 
+    /// How long a test waits where the proof never comes. It passes in full, so it is short.
+    const SILENT_WAIT: Duration = Duration::from_millis(1500);
+
+    /// A gated launch. With `pinged` the proof is expected to come, and the wait ends when it does: it is long, so a busy machine that
+    /// starts the stand-in CLI slowly does not fail the test. A test whose proof never comes sets `SILENT_WAIT`.
     fn gated_launch(prog: String, dir: &std::path::Path, nonce: &str, pinged: bool) -> Launch {
         let mut l = launch(prog, dir);
         let planned = vec![crate::plan::Binding::with_identity("mcp__claude_ai_Slack__slack_search", &[("config.id", "mcpsrv_1")])];
-        l.profile.gate = Some(GateCheck { nonce: nonce.into(), pretool: (".*".into(), format!("DELPHI_HOOK_NONCE={nonce} delphi __claude-hook")), pinged: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(pinged)), planned, facts: Default::default(), wait: Duration::from_millis(1500), pin_required: false, exe: None, version: String::new() });
+        l.profile.gate = Some(GateCheck { nonce: nonce.into(), pretool: (".*".into(), format!("DELPHI_HOOK_NONCE={nonce} delphi __claude-hook")), pinged: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(pinged)), planned, facts: Default::default(), wait: if pinged { Duration::from_secs(30) } else { SILENT_WAIT }, pin_required: false, exe: None, version: String::new() });
         l
     }
 
@@ -2964,7 +2969,7 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         let l = gated_launch(prog, d.path(), "n-1", true);
         let facts = l.profile.gate.as_ref().unwrap().facts.clone();
         let s = Session::start(&l).await.expect("proven launch starts");
-        for _ in 0..40 {
+        for _ in 0..600 {
             if std::fs::read_to_string(&rec).unwrap_or_default().contains("do it") {
                 break;
             }
@@ -2985,13 +2990,17 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         // A hook response with another launch's nonce does not count.
         let d = tempfile::tempdir().unwrap();
         let (prog, rec) = recording_cli(d.path(), "someone-else", true);
-        let err = Session::start(&gated_launch(prog, d.path(), "n-3", true)).await.err().expect("wrong nonce, no start");
+        let mut l = gated_launch(prog, d.path(), "n-3", true);
+        l.profile.gate.as_mut().unwrap().wait = SILENT_WAIT;
+        let err = Session::start(&l).await.err().expect("wrong nonce, no start");
         assert!(err.starts_with(GATE_UNVERIFIED), "{err}");
         assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
         // No hook response at all.
         let d = tempfile::tempdir().unwrap();
         let (prog, rec) = recording_cli(d.path(), "n-4", false);
-        assert!(Session::start(&gated_launch(prog, d.path(), "n-4", true)).await.is_err());
+        let mut l = gated_launch(prog, d.path(), "n-4", true);
+        l.profile.gate.as_mut().unwrap().wait = SILENT_WAIT;
+        assert!(Session::start(&l).await.is_err());
         assert!(!std::fs::read_to_string(&rec).unwrap_or_default().contains("do it"));
         // Round 9 P0: nonce, ping and report are all there, but `get_settings` does not show our PreToolUse entry: the gate is not
         // proven in force, so the objective is never written.

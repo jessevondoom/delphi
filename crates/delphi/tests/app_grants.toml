@@ -153,6 +153,8 @@ methods = [
     # carries private content) or a file dropped on the window (the bridge's path for its own drop token, never one the window names) to
     # the knowledge base, through `delphi kb import`'s path: untrusted, not validated, the source's author kept. No seat.
     "app.kb_save",
+    # spec 138b section 21.2 item 2 (138b-A10): open a registered project and answer with its mission; it registers and grants nothing.
+    "app.project_open",
 ]
 
 # The operator's private records (spec 138b section 3, OD-4; slice P1): the project history (spec 102 section 5.1) and the mission
