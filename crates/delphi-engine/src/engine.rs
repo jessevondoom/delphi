@@ -3269,7 +3269,9 @@ impl Engine {
         if sc.manifest.execute.iter().any(|e| e == "agent-dispatch") {
             defs.push(dispatch_def());
             if self.registry_routes() {
-                defs.push(crate::agent_registry::tool_def());
+                // `specs/041` §14: `[routing] cards` (off by default) widens the tool to cards and up to 10 candidates.
+                let cards = std::fs::read_to_string(self.ws.dir.join("config.toml")).map(|t| crate::route_any::settings_in(&t).cards).unwrap_or(false);
+                defs.push(crate::agent_registry::tool_def_for(cards));
             }
         }
         if sc.manifest.execute.iter().any(|e| e == "timers") {

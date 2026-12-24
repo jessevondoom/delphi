@@ -230,3 +230,23 @@ pub fn write_manifest(dir: &Path, claude: bool, host: &dyn Host) -> Result<Strin
 mod compat_tests;
 #[cfg(test)]
 mod tests;
+
+/// What a bundle says it will need of an install (`specs/027` §12 item 3): its `touches.connectors` and every pointer
+/// source's `access` (or, with none, its URL's host). Static metadata read best effort from the tree; a declaration,
+/// never a grant.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeclaredNeeds {
+    pub connectors: Vec<String>,
+    pub pointers: Vec<sources::PointerNeed>,
+}
+
+pub fn declared_needs(dir: &Path) -> DeclaredNeeds {
+    let tree = Tree::open(dir);
+    let connectors = tree
+        .text("bundle.toml")
+        .and_then(|t| t.parse::<toml::Table>().ok())
+        .and_then(|t| t.get("touches")?.get("connectors")?.as_array().cloned())
+        .map(|a| a.iter().filter_map(|v| v.as_str()).map(|s| s.chars().filter(|c| !c.is_control()).take(64).collect::<String>()).filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    DeclaredNeeds { connectors, pointers: sources::pointer_needs(&tree) }
+}

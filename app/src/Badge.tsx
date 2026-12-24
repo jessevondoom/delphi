@@ -1,23 +1,23 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { BLINK_FRAME_MS, PAN_MS, blinkFrames, blinks, colorOf, faceOf, fillOf, motionOf, nameOf, nextBlinkDelay, spec } from './avatar.ts';
+import { useStill } from './still.ts';
 import type { Info } from './types.ts';
 
 type Look = { info: Info | null; role: string; light: boolean; activity?: string; face?: string; size?: number };
 
-const still = (): boolean => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 /**
  * Which frame of its expression a face is on. While idle or working it blinks: each face starts a blink at a time of its own,
- * 9 to 33 seconds after the last, so no two blink together. While thinking its eyes pan. Under the system's reduce-motion
- * setting it holds still. Returns the blink frame being shown (or -1) and which way a thinking face looks.
+ * 9 to 33 seconds after the last, so no two blink together. While thinking its eyes pan. Under reduce motion, from any source and
+ * from the moment it is turned on, it holds still on its resting face (`still.ts`). Returns the blink frame being shown (or -1) and which way a thinking face looks.
  */
 function useFrame(role: string, activity: string, frames: number): { blink: number; pan: boolean } {
   const [blink, setBlink] = useState(-1);
   const [pan, setPan] = useState(false);
+  const still = useStill();
   useEffect(() => {
     setBlink(-1);
     setPan(false);
-    if (still()) return;
+    if (still) return;
     if (motionOf(activity) === 'think') {
       const t = setInterval(() => setPan((p) => !p), PAN_MS);
       return () => clearInterval(t);
@@ -33,7 +33,7 @@ function useFrame(role: string, activity: string, frames: number): { blink: numb
     };
     timer = setTimeout(() => play(0), nextBlinkDelay());
     return () => { gone = true; clearTimeout(timer); };
-  }, [role, activity, frames]);
+  }, [role, activity, frames, still]);
   return { blink, pan };
 }
 

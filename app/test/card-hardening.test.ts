@@ -135,10 +135,10 @@ test('spec 138a AC-9 red-team P2: the workspace setting and a change of the syst
   assert.equal(listeners.size, 0);
   assert.doesNotThrow(() => watchMotion(undefined, () => {})());
   assert.doesNotThrow(() => watchMotion(() => { throw new Error('no media'); }, () => {})());
-  // The view reads the workspace's setting from the session's snapshot and listens for the system's.
-  assert.match(view, /stillMotion\(info\?\.reduce_motion \|\| workspaceStill, media\(\)\)/);
-  assert.match(view, /bridge\.session\(\)\.then\(\(s\) => \{ if \(!gone\) setWorkspaceStill\(sessionStill\(s\)\); \}/);
-  assert.match(view, /useEffect\(\(\) => watchMotion\(media\(\), \(\) => tick\(\(n\) => n \+ 1\)\), \[\]\);/);
+  // The view asks the window for the one value it worked out from every source (`still.ts`), and keeps no copy of its own;
+  // `reduce_motion_138a.test.tsx` mounts it and changes each source while it is open.
+  assert.match(view, /const still = useStill\(\);/);
+  assert.ok(!/stillMotion|sessionStill|matchMedia/.test(view), 'no second reading of the setting that could go stale');
 });
 
 test('spec 138a AC-5 red-team P3: one answer at a time, and the guard waits again on focus and when the window is shown', () => {

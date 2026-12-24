@@ -310,7 +310,7 @@ fn the_vector_part_stays_within_its_budget_or_the_pool_is_ranked_by_words() {
     let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
     let words = rank(&es, &q, None);
     let tie = |_: &RegEntry| 0;
-    let under = |p: &std::sync::Arc<Probe>, b: Budget| rank_budgeted(&es, &q, Some(&(p.clone() as Model)), &tie, &b, std::time::Instant::now());
+    let under = |p: &std::sync::Arc<Probe>, b: Budget| rank_budgeted(&es, &q, Some(&(p.clone() as Model)), &tie, &b, std::time::Instant::now(), 5);
     // More entries missing from the cache than the budget allows: words, but what was embedded is kept, so the pool warms over calls.
     let p = std::sync::Arc::new(Probe::new("budget-misses", 0));
     let b = Budget { misses: 7, ..Budget::DEFAULT };
@@ -341,7 +341,7 @@ fn a_stalled_model_call_returns_by_words_at_the_deadline() {
     let words = rank(&es, &q, None);
     let p: Model = std::sync::Arc::new(Probe::new("stall", 30_000));
     let started = std::time::Instant::now();
-    let got = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { wall: std::time::Duration::from_millis(300), ..Budget::DEFAULT }, started);
+    let got = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { wall: std::time::Duration::from_millis(300), ..Budget::DEFAULT }, started, 5);
     let took = started.elapsed();
     assert_eq!(got, words);
     assert!(took < std::time::Duration::from_secs(5), "returned after {took:?}");
@@ -349,7 +349,7 @@ fn a_stalled_model_call_returns_by_words_at_the_deadline() {
     let warm: Model = std::sync::Arc::new(Probe::new("deadline-warm", 0));
     assert!(rank(&es, &q, Some(&warm)).iter().all(|c| c.vector.is_some()), "warms the cache");
     let long_ago = std::time::Instant::now() - std::time::Duration::from_secs(11);
-    assert_eq!(rank_budgeted(&es, &q, Some(&warm), &|_| 0, &Budget::DEFAULT, long_ago), words, "past the deadline before ranking");
+    assert_eq!(rank_budgeted(&es, &q, Some(&warm), &|_| 0, &Budget::DEFAULT, long_ago, 5), words, "past the deadline before ranking");
 }
 
 /// A model whose query call stalls for 30 s, counting how many query calls ever started and how many run at once.
@@ -395,7 +395,7 @@ fn a_stalled_model_starts_one_background_thread_however_many_requests_come() {
     let budget = Budget { wall: std::time::Duration::from_millis(200), ..Budget::DEFAULT };
     let one = || {
         let t = std::time::Instant::now();
-        let got = rank_budgeted(&es, &q, Some(&m), &|_| 0, &budget, t);
+        let got = rank_budgeted(&es, &q, Some(&m), &|_| 0, &budget, t, 5);
         assert_eq!(got, words);
         assert!(t.elapsed() < std::time::Duration::from_secs(2), "returned after {:?}", t.elapsed());
     };
@@ -510,11 +510,11 @@ fn a_released_worker_frees_the_model_for_the_next_request() {
     let held = std::sync::Arc::new(Held { go: std::sync::atomic::AtomicBool::new(false) });
     let m: Model = held.clone();
     let short = Budget { wall: std::time::Duration::from_millis(100), ..Budget::DEFAULT };
-    assert_eq!(rank_budgeted(&es, &q, Some(&m), &|_| 0, &short, std::time::Instant::now()), words, "stalled: words");
+    assert_eq!(rank_budgeted(&es, &q, Some(&m), &|_| 0, &short, std::time::Instant::now(), 5), words, "stalled: words");
     held.go.store(true, std::sync::atomic::Ordering::SeqCst);
     let mut hybrid = false;
     for _ in 0..200 {
-        if rank_budgeted(&es, &q, Some(&m), &|_| 0, &Budget::DEFAULT, std::time::Instant::now()).iter().all(|c| c.vector.is_some()) {
+        if rank_budgeted(&es, &q, Some(&m), &|_| 0, &Budget::DEFAULT, std::time::Instant::now(), 5).iter().all(|c| c.vector.is_some()) {
             hybrid = true;
             break;
         }
@@ -530,9 +530,9 @@ fn a_worker_that_cannot_start_sends_the_pool_to_words() {
     let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
     let words = rank(&es, &q, None);
     let p: Model = std::sync::Arc::new(Probe::new("spawn-fails", 0));
-    let got = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { workers: 2, fail_spawn: 1, ..Budget::DEFAULT }, std::time::Instant::now());
+    let got = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { workers: 2, fail_spawn: 1, ..Budget::DEFAULT }, std::time::Instant::now(), 5);
     assert_eq!(got, words);
-    let fine = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { workers: 2, ..Budget::DEFAULT }, std::time::Instant::now());
+    let fine = rank_budgeted(&es, &q, Some(&p), &|_| 0, &Budget { workers: 2, ..Budget::DEFAULT }, std::time::Instant::now(), 5);
     assert!(fine.iter().all(|c| c.vector.is_some()), "with both workers started the vector part is used");
 }
 
@@ -546,7 +546,7 @@ fn every_entry_keeps_its_vector_across_a_cache_eviction() {
     assert!(rank(&base, &q, Some(&emb)).iter().all(|c| c.vector.is_some()));
     let mut mixed = base.clone();
     mixed.extend(filler);
-    assert!(rank_budgeted(&mixed, &q, Some(&emb), &|_| 0, &Budget { misses: usize::MAX, ..Budget::DEFAULT }, std::time::Instant::now()).iter().all(|c| c.vector.is_some()));
+    assert!(rank_budgeted(&mixed, &q, Some(&emb), &|_| 0, &Budget { misses: usize::MAX, ..Budget::DEFAULT }, std::time::Instant::now(), 5).iter().all(|c| c.vector.is_some()));
     let again = rank(&base, &q, Some(&emb));
     assert!(again.iter().all(|c| c.vector.is_some()) && again.first().is_some_and(|c| c.entry.agent == "pricing-strategist"), "{again:?}");
 }

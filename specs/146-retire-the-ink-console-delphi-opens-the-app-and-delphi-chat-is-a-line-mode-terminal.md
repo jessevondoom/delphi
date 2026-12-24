@@ -4,7 +4,7 @@ title: "146: Retire the Ink console: `delphi` opens the app, and `delphi chat` i
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: operator (2026-12-05)   # "when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the "delphi" command to launch the app, with "delphi chat" still as a terminal interface. make sense?"; then, on the plan this spec writes down: "yes please do draft as proposed. your plan is good and approved"; and OD-1 to OD-8 decided as recommended: "146 decisions as recommended and merge 1001"; amendment 146-A1 (section 12) approved 2026-12-05: "approve 1020, merge 1020 and 1021"; amendment 146-A7 (§18, revision 11): operator 2026-12-18, "short code works. 4 characters, letters and numbers. 1330 is approved", read with its condition from 1317 (approved "once it has no p0 issues"); follow-up "leave off the \"y \" and just do the code it makes more sense"; met by the red-team read of revision 11 (0 P0, accept) at 3d74fd4b6; amendment 146-A8 (§19, revision 4): operator 2026-12-19, "approve 058-A15" (paired)
+approved_by: operator (2026-12-05)   # "when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the "delphi" command to launch the app, with "delphi chat" still as a terminal interface. make sense?"; then, on the plan this spec writes down: "yes please do draft as proposed. your plan is good and approved"; and OD-1 to OD-8 decided as recommended: "146 decisions as recommended and merge 1001"; amendment 146-A1 (section 12) approved 2026-12-05: "approve 1020, merge 1020 and 1021"; amendment 146-A7 (§18, revision 11): operator 2026-12-18, "short code works. 4 characters, letters and numbers. 1330 is approved", read with its condition from 1317 (approved "once it has no p0 issues"); follow-up "leave off the \"y \" and just do the code it makes more sense"; met by the red-team read of revision 11 (0 P0, accept) at 3d74fd4b6; amendment 146-A8 (§19, revision 4): operator 2026-12-19, "approve 058-A15" (paired); amendment 146-A9 (§20): operator 2026-12-23, "merge all three, approve 146-A9, those four worked, go on both", accepting its one outside review as answered in §20.6
 reviewed_by: []   # no Council and no Panel has reviewed this text; the operator approved the plan directly (section 9). Amendment 146-A1 had a single red-team seat's read (section 12.11), not cited here
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -25,6 +25,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Amendment 146-A4 (§15) was approved by the operator on 2026-12-11** ("yes i approve 146-A4 and please do run red team passes"): row 9 (timers) is kept at a terminal (chat `/timer`, `delphi timers`); the app has no timers, and 138b P6 is narrowed to the restart banner.
 > **Amendment 146-A5 (§16) was approved by the operator on 2026-12-12** ("1139 and 1140 are approved, merge them. 1137 has conflicts — get it ready and i'll merge it"): row 12 is met by the app's in-place "Show all"; rows 40 and 53 are brought into the app by 138b's new slices P8 and P9 (138b-A7).
 > **Amendment 146-A7 (§18, revision 11) was approved by the operator on 2026-12-18** ("1330 is approved", met once the red-team read found no P0): a card that `delphi chat` can allow carries a 4-character code, and typing the code allows it. The console stays in line mode with no paste markers. It pairs with 058-A14.
+> **Amendment 146-A9 (§20) was approved by the operator on 2026-12-23** ("merge all three, approve 146-A9, those four worked, go on both"): it drops row 51 (the mission notebook) from the parity gate, because the operator doesn't use pinning. The rehearsal covers five rows.
 
 ---
 
@@ -261,7 +262,7 @@ Built on 2026-12-05 from `ui/src/commands.json` (52 commands), the modules of `u
 | 48 | Search the knowledge base (`/search`, ctrl+k), preview, read | `archives.ts`, `panel.ts` (028, 043) | the app's Knowledge screen (111 §5 item 3, 117) | app (main) |
 | 49 | Cite a document into the prompt (`@path`) | `panel.ts`, `complete.ts` | needs the app's composer | **gap**: "Cite in prompt" into D2's composer (138b, 1 h) |
 | 50 | `/sources`: where answers came from | `research.ts` | the app's Activity shows what each agent read (111 §5 item 1) | app (main) |
-| 51 | `/pin`, `/notes`: the mission notebook | `run.ts` | none | **gap**: the notebook in the app, read and pin (138b, 2-3 h) |
+| 51 | `/pin`, `/notes`: the mission notebook (dropped by 146-A9, §20) | `run.ts` | none | **gap**: the notebook in the app, read and pin (138b, 2-3 h) |
 | 52 | `/save`: a reply or a file into the knowledge base | `save.ts` (068) | none in the app | terminal: `delphi kb import`; **gap** in the app (138b, 2-3 h) |
 | 53 | `/research`, research expand (028-A1) | `research.ts`, `archives.ts` | `app.research_ask`, `app.research_continue` (120, `request` grant); the Knowledge screen | app (main) |
 | 54 | The library's sources and claims, search pages, the encyclopedia (055, 057, 097) | `library.ts`, `pages.ts` | the app's Encyclopedia and DocView | app (main) |
@@ -321,7 +322,7 @@ OD-8 as decided: when spec 138b is written (it is not yet; 138a §10 lists its o
 | 39 | A read-only History view (102 §5.1) | 2-3 |
 | 46 | Resume a coding tool's handoff as a task | 1-2 |
 | 49 | "Cite in prompt" into the composer (138a D2) | 1 |
-| 51 | The mission notebook: read and pin | 2-3 |
+| 51 | The mission notebook: read and pin (dropped by 146-A9, §20) | 2-3 |
 | 52 | Save a reply or a file into the knowledge base | 2-3 |
 | | **Total** | **29-44** |
 
@@ -564,7 +565,7 @@ This replaces section 2.1 item 1's rule that a row is "closed when its covering 
    - **`gap`, `owed`, or any row whose evidence is missing, fails or was "not run"** stays open.
 
    A named test must exist as a function under `crates/`, `app/test` or `ui/test`, and must not be `#[ignore]`d (or skipped). The lint checks both (AC-18).
-2. **The six no-fallback rows** (19, 33, 36, 39, 46, 51) also need **a pass in 138b H6's rehearsal** on the bundled `Delphi.app` of a release carrying the slices: each workflow end to end, in the app only.
+2. **The six no-fallback rows** (19, 33, 36, 39, 46) also need **a pass in 138b H6's rehearsal** on the bundled `Delphi.app` of a release carrying the slices: each workflow end to end, in the app only. Row 51 was the sixth until 146-A9 (§20) dropped it; the words "six no-fallback rows" stay because `delphi lint` finds the list by them.
    - **Each rehearsal line records:** the date; `delphi --version`; the app's version; the outcome (`pass`, `fail` or `not run`); **whether the key held `private`, and how it got it** (the pairing offer or `delphi app grant <name> private`); and **`operator-said:`**, the operator's own words accepting the result, verbatim.
    - **All six need `private`.** Row 33's Choose opens the Council's decision through `app.decision_get`, which is under `private`; 138b §1's "five of six" leaves it out (§12.7). A run with `private: no` leaves the row open until it is rehearsed again with `private`.
    - **Row 19's rehearsal answers three things:** a non-Council raised decision (a `question` or `release` decision) from the generic card; one digest item through `app.digest_answer` (a claim review or a staged note); and one through `app.digest_review` (an acquisition, a consolidation proposal, a provisional note or the accept-all card). It also records **whether the key held `review`**, which `app.digest_review` needs.
@@ -736,7 +737,7 @@ Decided (OQ-6, "1020 decisions as recommended", 2026-12-05): these are corrected
 
     Tests: `lint::tests::spec_146_ac_18_the_ledger_has_every_row_and_evidence_of_its_kind`, `lint::tests::spec_146_ac_18_a_missing_or_ignored_test_or_an_unbuilt_tracker_row_fails`. The check runs on CI's fast path for every ledger edit.
 19. **AC-19 (the rehearsal):**
-    - Rows 19, 33, 36, 39, 46 and 51 are closed only with a rehearsal line holding `pass`, the date, `delphi --version`, the app's version, `private: yes` and how it was given, and a non-empty `operator-said:`.
+    - Rows 19, 33, 36, 39, 46 and 51 are closed only with a rehearsal line holding `pass`, the date, `delphi --version`, the app's version, `private: yes` and how it was given, and a non-empty `operator-said:`. (146-A9, §20, drops row 51: this no longer applies to it.)
     - Row 19's line also records a non-Council raised decision, one `app.digest_answer` item, one `app.digest_review` item, and `review: yes|no`. Row 33's line records a Choose.
     - The 138a rows need their H6 item-1 live check recorded as passed.
     - A `fail`, a `not run`, `private: no`, or a missing `operator-said:` keeps the row open.
@@ -1046,7 +1047,7 @@ The ledger gains rows 67 to 71 when this is approved.
 
 ### 17.2 R1 also fixes chat's stale hints
 
-`NOT_IN_CHAT` (`crates/delphi/src/chat.rs` ~298-308) sends `/pin`, `/notes`, `/follow` and `/resume-host` to `delphi chat --full-screen`, which R1 deletes. Its `/export` hint names `delphi sessions --full`, which prints and does not export. R1 rewrites each hint to name the app screen or the terminal command that does the act (rows 31, 37, 38, 44 and 48). A test parses each hint's command against the `CMDS` table (as 154 AC-D1c does) and holds each app screen name to a screen that exists.
+`NOT_IN_CHAT` (`crates/delphi/src/chat.rs` ~298-308) sends `/pin`, `/notes`, `/follow` and `/resume-host` to `delphi chat --full-screen`, which R1 deletes. Its `/export` hint names `delphi sessions --full`, which prints and does not export. R1 rewrites each hint to name the app screen or the terminal command that does the act (rows 31, 37, 38, 44 and 48). A test parses each hint's command against the `CMDS` table (as 154 AC-D1c does) and holds each app screen name to a screen that exists. For `/pin` and `/notes`, §20.2 item 5 (146-A9) says what the hint must be.
 
 ### 17.3 Slices
 
@@ -1271,3 +1272,62 @@ The work is 058 E3-S2 part 2a, now *the terminal yes* (058 §27.3 item 8). The t
 ### 19.4 Review
 
 Revision 4 adds the non-blocking reader and moves the test's delay to the result's delivery. Revision 3 adds the serialised reader and the delayed-read test (item 4, AC-A8-2), answering the confirming read of revision 2. Revision 2 answers the red-team read of revision 1 together with 058-A15 (058 §27.5): the two-discard boundary and generations (item 4, AC-A8-2), daemon-side scope refusal (item 5), and the explicit suspension of §18's code text (item 6).
+
+## 20. Amendment 146-A9: row 51 (the mission notebook) is dropped from the gate (operator, 2026-12-23)
+
+**Status: approved** by the operator on 2026-12-23: "merge all three, approve 146-A9, those four worked, go on both". Asked for by the operator on 2026-12-23: "also i don't care about pinning. if that's all that we're waiting on to delete the ui folder i'd like to not delay."
+
+### 20.1 Why
+
+- Row 51 is "the notebook in the app, read and pin" (§5.4). It is one of the six rows that also need a rehearsal by the operator (§12.3 item 2).
+- **The row can't pass today.** In 0.7.5 a reply can be pinned from its ⋯ menu, but no menu item, button or link opens the screen that lists the pins (`app/src/screens/Notes.tsx`). This was read in the source of `v0.7.5`. The operator pinned a reply in the running app (0.7.5) on 2026-12-23 and marked it as working.
+- Closing the row would need a route to that screen, and a release that carries it, before R1 could start. The operator doesn't use the notebook and doesn't want R1 to wait for it.
+
+### 20.2 The change
+
+1. **Row 51** (`/pin`, `/notes`: the mission notebook) is reclassed from `gap` (138b P1 and P4a) to `dropped`.
+2. **The rehearsal covers five rows:** 19, 33, 36, 39 and 46. §12.3 item 2 and AC-19 no longer apply to row 51, and 138b H6 doesn't rehearse it. Wherever this spec says "six no-fallback rows", or 138b says it of this gate (138b §1, §2.2 and H6), row 51 is no longer one of them. No 138b deliverable is dropped: P1 and P4a are merged, and rows 19, 36, 39 and 70, which rest on them, are untouched.
+3. **What is lost.**
+   - After R1 no Delphi screen or command shows a mission's pins as a list. They stay readable as text in the mission's `notes.md`. The app doesn't say where that file is.
+   - After R1 nothing pins from a terminal, so someone working only in `delphi chat` (over SSH, or on Linux) can't pin at all. OD-1 already kept pins out of `delphi chat` (section 11); this amendment removes the check that the app replaces them in full.
+4. **What stays.** Nothing is removed from the app or the daemon: "Pin to notebook", `app.notes_pin`, `app.notes_get`, `Notes.tsx` and the `notes.md` files stay as they are, with their tests. Row 70 is unchanged and still gates R1: its tests cover a pin, an export and both together (AC-A6-3).
+5. **The hints R1 rewrites (§17.2).** For these two commands this item says what the hint must be; §17.2's general rule stands for the rest.
+   - `/pin` names "Pin to notebook" in the app's Chat.
+   - `/notes` says that the pins are in the mission's `notes.md` and gives the file's full path. With no mission, or no `notes.md` yet, it says that nothing is pinned and gives no path.
+   - Neither names the notebook screen, because nothing opens it.
+6. **Nothing else about the gate changes.** Every other row, its evidence, the rehearsals of the five rows, the 138a live checks and the one-day trial (§12.3 item 6) stand.
+7. **Later.** `Notes.tsx` stays as a screen that nothing opens. Approved app work may add a route to it, after a live check of the screen against the daemon of that day. It isn't a condition of R1.
+
+### 20.3 The edits that go with approval
+
+One commit records the approval and makes these edits, so the spec, the ledger and the check never disagree on `main`:
+
+- **This section and the line about 146-A9 at the top of this spec:** approved, with the operator's words.
+- **§5.1 and §5.4, row 51, and AC-19:** a short note that 146-A9 drops the row. §5.1's status cell isn't edited: the lint takes the later amendment's word over it, as it does for rows 7, 9 and 69.
+- **§17.2:** a note that §20.2 item 5 governs `/pin` and `/notes`.
+- **§12.3 item 2:** the list that `delphi lint` reads becomes `(19, 33, 36, 39, 46)`. The words before it stay as they are, because the lint finds the list by them. A note after the sentence says that row 51 was the sixth until this amendment.
+- **The ledger's row 51:** `closed`, kind `dropped`, closed by `146-A9`, with no rehearsal line. The ledger's own rule for `rehearsal` names the five rows.
+- **The lint's test** `spec_146_the_rows_and_their_statuses_are_read_from_the_spec_and_the_ledger_passes`: row 51 is `dropped`, and the rehearsal list is the five rows. The test gains the comparison of AC-A9-2. The lint's own code doesn't change: it already refuses a ledger kind that the spec doesn't give the row.
+
+### 20.4 Acceptance criteria
+
+- **AC-A9-1 (the gate reads it).** The test named in §20.3 finds row 51 `dropped` and the rehearsal list exactly 19, 33, 36, 39 and 46, and `delphi lint` has no failure on the ledger.
+- **AC-A9-2 (nothing else loosened).** The same test reads the spec with this section and without it. The allowed kinds of rows 1 to 50 and 52 to 71, the live-check rows and the halt rows are equal in both. In the ledger's diff, only row 51's line and the rule for `rehearsal` change. The existing tests that a rehearsal row can't close without its pass, and that R1 fails without a passed day trial, stay unchanged and pass.
+- **AC-A9-3 (the hints, in R1).** §17.2's hint test checks both commands: `/pin` names "Pin to notebook"; `/notes` prints the full path of an existing `notes.md`; with no mission, and with no file, it says that nothing is pinned and prints no path; neither names `--full-screen` or the notebook screen.
+
+### 20.5 Options considered
+
+- **Add a route to the screen, release it and rehearse it.** It keeps the feature whole, but R1 waits for work on something the operator doesn't use. Not chosen.
+- **Drop only the reading half and still rehearse pinning.** The row would keep a rehearsal whose result the operator has no use for. Row 70 already covers what a pin records. Not chosen.
+- **Remove pinning altogether.** It would delete working code and tests, and the learning signal that a pin records (row 70), for no gain to R1. Not chosen.
+- **Chosen: drop the row and leave the feature as it is.**
+
+### 20.6 Review
+
+A red-team seat of another family (`gemini`, ask t_0001) read the draft at `5517fab91` on 2026-12-23. It found no P0, four P1 and one P2, and its verdict was "changes". It saw only this section and the top of the spec.
+
+- **P1, the lint might not read the change, or might let any row be dropped:** not so. The lint reads a later amendment's "reclassed" line and refuses a ledger kind that the spec doesn't give. The approval edits were tried on a local copy: the ledger check passed, and failed when row 51 stayed on the rehearsal list.
+- **P1, texts left contradicting each other:** §20.2 items 2 and 5, and the wider edit list in §20.3.
+- **P1, losses not admitted:** §20.2 item 3 (pinning from a terminal) and item 5 (no mission, no file).
+- **P1, criteria that could pass on a wrong change:** AC-A9-1 to AC-A9-3 now name exact lists and results. The operator's own try of pinning is in §20.1.
+- **P2, a screen nothing opens:** §20.2 item 7.

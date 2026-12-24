@@ -241,6 +241,8 @@ pub type Locator = Box<dyn Fn() -> Option<(Value, PathBuf)> + Send + Sync>;
 const BATCH_MAX: usize = 256;
 const BATCH_WAIT: Duration = Duration::from_millis(40);
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
+/// Said while the bridge attaches again because a call got no answer.
+const CALLS_LOST: &str = "The daemon did not answer in time; connecting again";
 
 pub struct Bridge {
     version: String,
@@ -262,6 +264,9 @@ pub struct Bridge {
     pair_tried: AtomicBool,
     /// A key was just approved: leave the read-only connection and attach again with it.
     reattach: AtomicBool,
+    /// The call connection was lost (a call timed out, or its socket closed) while the event connection may be healthy: [`Bridge::pump`]
+    /// ends, so the bridge says so and attaches both again. Without it the window said "Connected" and refused every call from then on.
+    calls_lost: AtomicBool,
     /// Where `attach_to` pointed the bridge (spec 130 §3.2): that daemon's info and narrator socket. `None` until it is, and
     /// the locator decides. It stays, so a daemon that goes away is looked for again where it was.
     target: Mutex<Option<(Value, PathBuf)>>,
@@ -325,6 +330,7 @@ impl Bridge {
             pair_note: Mutex::new(String::new()),
             pair_tried: AtomicBool::new(false),
             reattach: AtomicBool::new(false),
+            calls_lost: AtomicBool::new(false),
             target: Mutex::new(None),
             current: Mutex::new(None),
             held: AtomicBool::new(false),
@@ -486,7 +492,7 @@ impl Bridge {
     }
 
     /// One allowed read. A refusal from the daemon is an error the window shows; a lost connection also drops the call
-    /// connection, and the event loop notices the same loss and re-attaches.
+    /// connection and tells the event loop (`calls_lost`), which attaches both again. The call itself is never sent a second time.
     pub fn call(&self, method: Method, params: Value) -> Result<Value, String> {
         self.call_err(method, params).map_err(|e| e.to_string())
     }
@@ -500,6 +506,7 @@ impl Bridge {
             Err(e) => {
                 if e.is_disconnect() {
                     *guard = None;
+                    self.calls_lost.store(true, Ordering::SeqCst);
                 }
                 Err(e)
             }
@@ -839,7 +846,7 @@ impl Bridge {
         // after it switched away (spec 136 §3.4 item 7).
         let from = self.current().unwrap_or_default();
         loop {
-            if self.stop.load(Ordering::SeqCst) || self.switch.load(Ordering::SeqCst) || self.reattach.load(Ordering::SeqCst) {
+            if self.stop.load(Ordering::SeqCst) || self.switch.load(Ordering::SeqCst) || self.reattach.load(Ordering::SeqCst) || self.calls_lost.load(Ordering::SeqCst) {
                 return Error::Closed;
             }
             // With nothing waiting to be sent, wait for the next notification; with a batch open, wait only briefly for more.
@@ -905,6 +912,8 @@ impl Bridge {
                     let app = crate::locate::app_socket_in(&info);
                     *self.info.lock().unwrap() = info;
                     *self.current.lock().unwrap() = Some(socket.clone());
+                    // Only a loss on the connection about to be made counts; no call can be under way, since `calls` is empty here.
+                    self.calls_lost.store(false, Ordering::SeqCst);
                     match self.attach(&socket, app.as_deref()) {
                         Ok((mut events, mut conn)) => {
                             wait = Duration::from_millis(500);
@@ -923,7 +932,11 @@ impl Bridge {
                                 wait = Duration::from_millis(500);
                                 continue;
                             }
-                            self.set_conn(sink.as_ref(), false, &format!("The daemon went away ({lost}); trying again"));
+                            if self.calls_lost.load(Ordering::SeqCst) {
+                                self.set_conn(sink.as_ref(), false, CALLS_LOST);
+                            } else {
+                                self.set_conn(sink.as_ref(), false, &format!("The daemon went away ({lost}); trying again"));
+                            }
                         }
                         Err(Error::Io(_)) => self.set_conn(sink.as_ref(), false, "No daemon is running"),
                         Err(e) => self.set_conn(sink.as_ref(), false, &format!("Could not attach to the daemon: {e}")),
@@ -963,6 +976,8 @@ mod tests {
                 "auth.issue" => json!({"jsonrpc": "2.0", "id": id, "result": {"token": "t0k", "scope": req["params"]["scope"]}}),
                 "hello" => json!({"jsonrpc": "2.0", "id": id, "result": {"protocol_version": 1, "binary_version": "test", "scope": "narrator", "pid": 1}}),
                 "kb.get" => json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32001, "message": "refused for the test"}}),
+                // The call connection closes with no answer; the event connection stays open.
+                "approval.list" => return,
                 m => json!({"jsonrpc": "2.0", "id": id, "result": {"echo": m}}),
             };
             writeln!(out, "{reply}").unwrap();
@@ -1123,6 +1138,26 @@ mod tests {
         let lost = wait_for(&rx, |g| matches!(g, Got::Conn(false, _)));
         assert!(matches!(&lost, Got::Conn(false, d) if d.contains("went away")), "{lost:?}");
         wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        bridge.stop();
+    }
+
+    #[test]
+    fn a_lost_call_connection_is_said_and_attached_again_while_the_event_connection_is_healthy() {
+        let t = tempfile::tempdir().unwrap();
+        let sock = t.path().join("n.sock");
+        let seen: Seen = Arc::default();
+        daemon(&sock, seen.clone(), vec![], false);
+        let (bridge, rx) = start(sock);
+        wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        // A refusal is an answer: the connection stays.
+        assert!(bridge.call(Method::KbGet, json!({})).is_err());
+        assert!(bridge.call(Method::ObserveState, json!({})).is_ok());
+        assert!(bridge.call(Method::ApprovalList, json!({})).is_err());
+        assert_eq!(wait_for(&rx, |g| matches!(g, Got::Conn(false, _))), Got::Conn(false, CALLS_LOST.into()));
+        wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        assert!(bridge.call(Method::ObserveState, json!({})).is_ok(), "calls work again without a restart");
+        let asked = seen.lock().unwrap().iter().filter(|r| r["method"] == "approval.list").count();
+        assert_eq!(asked, 1, "the lost call is not sent again");
         bridge.stop();
     }
 

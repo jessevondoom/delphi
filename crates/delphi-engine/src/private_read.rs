@@ -153,7 +153,7 @@ const SEATS_CANNOT_READ: &str = "an answer written by seats that cannot read a n
 const MCP_OWN: &str = "runs in the MCP server's own process over files and the index; their file sets and zones exclude `staged` (`the_mcp_servers_own_readers_never_return_a_noted_entry`) and the index lists no private source";
 
 /// The methods of the host socket (`delphi_core::server::HOST_METHODS`).
-pub const HOST_SURFACE: [Surface; 35] = [
+pub const HOST_SURFACE: [Surface; 36] = [
     no_return("session.ping", "answers `pong`"),
     Surface { name: "host.search_kb", how: How::Marks },
     no_return("host.propose_note", WRITES),
@@ -188,11 +188,12 @@ pub const HOST_SURFACE: [Surface; 35] = [
     no_return("host.reads_seen", "a write to the daemon's in-memory tally of what a host session was shown (`specs/109` §13.1 item 3): ids and labels in, a count out, never an entry's text"),
     no_return("host.ask_family", "the answer of another model family to the host's own question; it is handed no entry by the daemon"),
     no_return("host.ask_result", "see `host.ask_family`; while it runs, fixed-form progress (role, state, counts) and no model text"),
+    no_return("host.messages_appended", "a notice that carries nothing (`specs/001` §6H.4 item 4): the daemon logs the message store's new rows without their text and answers a count"),
     no_return("host.review", "a review of the host's own branch by another model family (`specs/135` §6): the seat's findings and the output of commands run in a copy of that branch; it is handed no entry by the daemon"),
 ];
 
 /// The tools of the MCP server (`mcp_host::tools()`).
-pub const MCP_SURFACE: [Surface; 49] = [
+pub const MCP_SURFACE: [Surface; 52] = [
     Surface { name: "search_kb", how: How::Marks },
     no_return("list_roles", PROJECT_FILES),
     no_return("delphi_roster", PROJECT_FILES),
@@ -243,6 +244,10 @@ pub const MCP_SURFACE: [Surface; 49] = [
     no_return("ask_family", "see `host.ask_family`"),
     no_return("ask_result", "see `host.ask_result`"),
     no_return("request_review", "see `host.review`"),
+    // `specs/001` §6H (H2): the store holds the words of host agents only, never a library or host-noted entry, and a body is checked and capped before it is written.
+    no_return("send_message", "writes a message of an agent to another session and returns ids; no library or noted entry is read"),
+    no_return("inbox", "returns another session's message text, which is an agent's words written by a host (never a library or noted entry), fenced as data"),
+    no_return("sessions", "returns presence rows: validated IDs and counts, no entry text"),
 ];
 
 /// The relay stream's event kinds that carry no text an agent wrote, and why. The kinds that do are `AGENT_TEXT_KINDS` (masked above). A

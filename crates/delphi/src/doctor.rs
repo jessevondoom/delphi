@@ -1755,6 +1755,34 @@ fn check_bundles(ws: &Workspace, home: &Path, r: &mut Report) {
         let tail = if vectors.is_empty() { String::new() } else { format!("; vectors: {}{}", vectors.join(", "), if pending { " (search is lexical only for a bundle until its vectors are complete)" } else { "" }) };
         r.push(Level::Ok, "12 bundles", "local/bundles.lock", format!("{} added bundle(s), caches intact, none stale{}", active.len(), tail));
     }
+    // The connectors each bundle needs against this workspace (`specs/027` §12 item 3): the operator's report, after the
+    // summary so that a missing connector (information: nothing is refused for it) never hides the line above.
+    check_bundle_connectors(&ws.dir, home, &active, crate::bundle_needs::operator_env(|k| std::env::var_os(k).is_some()), r);
+}
+
+/// `specs/027` §12 item 3 in the doctor: a missing connector is a warning naming it, an unknown one is said once; inside an
+/// agent seat the one fixed line of `bundle_needs` stands in, the same on every install.
+pub(crate) fn check_bundle_connectors(ws: &Path, home: &Path, active: &[&delphi_core::bundles::Entry], operator: bool, r: &mut Report) {
+    const CHECK: &str = "12c bundle connectors";
+    if active.is_empty() {
+        return;
+    }
+    if !operator {
+        return r.push(Level::Skipped, CHECK, "", crate::bundle_needs::SEAT_LINE);
+    }
+    let have = crate::bundle_needs::configured(ws);
+    for e in active {
+        let declared = delphi_bundle::declared_needs(&delphi_core::bundles::cache_dir(home, &e.org, &e.name, &e.hash));
+        for n in crate::bundle_needs::check(&declared, &e.name, &have) {
+            let from = n.from.join(", ");
+            match n.state {
+                crate::bundle_needs::State::Missing => r.warn(CHECK, e.id(), format!("needs connector `{}` ({}), which this workspace does not have; the bundle still works without it, and a declaration grants nothing", n.name, from)),
+                crate::bundle_needs::State::Unknown if n.kind == crate::bundle_needs::Kind::Connector => r.push(Level::Ok, CHECK, e.id(), format!("needs connector `{}` ({}): unknown, this workspace's config.toml could not be read", n.name, from)),
+                crate::bundle_needs::State::Unknown => r.push(Level::Ok, CHECK, e.id(), format!("needs `{}` ({}): unknown, a host this install cannot inspect", n.name, from)),
+                crate::bundle_needs::State::Present => r.push(Level::Ok, CHECK, e.id(), format!("needs connector `{}` ({}): present", n.name, from)),
+            }
+        }
+    }
 }
 
 fn check_hygiene(ws: &Workspace, home: &Path, r: &mut Report) {

@@ -2526,7 +2526,8 @@ mod tests {
     fn spec_146_the_rows_and_their_statuses_are_read_from_the_spec_and_the_ledger_passes() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let path = fs::read_dir(root.join("specs")).unwrap().flatten().map(|e| e.path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with("146-")).unwrap();
-        let spec = parity_spec(&fs::read_to_string(path).unwrap()).unwrap();
+        let text = fs::read_to_string(path).unwrap();
+        let spec = parity_spec(&text).unwrap();
         assert_eq!(spec.allowed.keys().copied().collect::<Vec<_>>(), (1..=71).collect::<Vec<_>>());
         // 146-A6 §17.1: rows 67 and 68 at a terminal, 69 dropped, 70 in the app, 71 in chat.
         assert_eq!(spec.allowed[&67], [Kind::Terminal].into(), "row 67");
@@ -2547,7 +2548,16 @@ mod tests {
         }
         assert_eq!(spec.allowed[&59], [Kind::Dropped].into());
         assert!(is(66, Kind::Dropped) && is(66, Kind::B138));
-        assert_eq!(spec.rehearsal, [19, 33, 36, 39, 46, 51].into());
+        // 146-A9 (section 20): row 51 is dropped, five rows are rehearsed, and nothing else about the gate changes (AC-A9-1, AC-A9-2).
+        assert_eq!(spec.allowed[&51], [Kind::Dropped].into(), "row 51");
+        assert_eq!(spec.rehearsal, [19, 33, 36, 39, 46].into());
+        let start = text.find("\n## 20. ").expect("section 20");
+        let end = text[start + 1..].find("\n## ").map_or(text.len(), |i| start + 1 + i);
+        let without = parity_spec(&format!("{}{}", &text[..start], &text[end..])).unwrap();
+        assert!(!without.allowed[&51].contains(&Kind::Dropped), "section 20 is what drops row 51");
+        let others = |s: &ParitySpec| s.allowed.iter().filter(|(n, _)| **n != 51).map(|(n, k)| (*n, k.clone())).collect::<Vec<_>>();
+        assert_eq!(others(&spec), others(&without));
+        assert_eq!((&spec.live, &spec.halt), (&without.live, &without.halt));
         assert_eq!(spec.live, [1, 2, 4, 5, 6, 14, 18, 42, 57].into());
         assert!(spec.halt.contains(&3) && spec.halt.contains(&43) && !spec.halt.contains(&19));
         let mut r = Report::default();

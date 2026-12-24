@@ -89,6 +89,13 @@ max_parallel_agents = 4
 # are not listed. "auto": past 20 agents it is shown a short index of domains and gets the `search_agent_registry` tool instead.
 # `delphi route "<task>"` shows what the search would return, without a model call.
 # registry = "flat"
+# Role cards (specs/041 section 14): `search_agent_registry` returns a short card per candidate (purpose, when to dispatch, what
+# it is not for, up to 3 skills, its bundle), takes up to 10 candidates, and returns the canonical roles' cards on request.
+# Off until the matched comparison shows it helps; `delphi route "<task>"` shows the cards either way.
+# cards = false
+# Example scoring: task texts you typed with `delphi route examples add <target>` lift that target for similar tasks. Off keeps
+# the examples. They stay in this workspace (local/route-examples.json, your file permissions) and are never logged.
+# examples = false
 
 # Which role to adopt (specs/098 section 8). `route` (the MCP tool and `delphi route "<task>"`) ranks Delphi's canonical roles and the bundle
 # agents together and gives each candidate a confidence from 0 to 1; a candidate at or above this has `adopt = true`, and below it a host adopts no

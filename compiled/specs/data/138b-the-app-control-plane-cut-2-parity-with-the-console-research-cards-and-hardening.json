@@ -571,12 +571,66 @@
       "line": 2264,
       "number": "20.17.8",
       "title": "Decision for the operator"
+    },
+    {
+      "level": 2,
+      "line": 2282,
+      "number": "21",
+      "title": "Amendment 138b-A10 (approved 2026-12-23): work in the app belongs to the project that was picked"
+    },
+    {
+      "level": 3,
+      "line": 2290,
+      "number": "21.1",
+      "title": "What goes wrong"
+    },
+    {
+      "level": 3,
+      "line": 2297,
+      "number": "21.2",
+      "title": "Design"
+    },
+    {
+      "level": 3,
+      "line": 2327,
+      "number": "21.3",
+      "title": "Where work from the app is filed"
+    },
+    {
+      "level": 3,
+      "line": 2335,
+      "number": "21.4",
+      "title": "Security"
+    },
+    {
+      "level": 3,
+      "line": 2339,
+      "number": "21.5",
+      "title": "Acceptance criteria and slices"
+    },
+    {
+      "level": 3,
+      "line": 2360,
+      "number": "21.6",
+      "title": "Options considered (`specs/124` §7)"
+    },
+    {
+      "level": 3,
+      "line": 2368,
+      "number": "21.7",
+      "title": "Decisions for the operator (answered 2026-12-23: as recommended)"
+    },
+    {
+      "level": 3,
+      "line": 2374,
+      "number": "21.8",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "b6209a1316447a0af42b0b598decc6ae36a3bf15eaff2f90e7a674eb2a18ee3a"
+    "sha256": "28977f10ae5a56c9073c507a977690ba31c68042ca302a7ddc1e2598d2b86afa"
   },
   "source_status_at_hash": {
     "line": {
@@ -589,7 +643,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "b6209a1316447a0af42b0b598decc6ae36a3bf15eaff2f90e7a674eb2a18ee3a",
+    "sha256": "28977f10ae5a56c9073c507a977690ba31c68042ca302a7ddc1e2598d2b86afa",
     "word": "approved"
   },
   "spec": {
@@ -604,10 +658,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 6692,
+      "end": 6819,
       "end_line": 33,
       "line": 33,
-      "start": 6219
+      "start": 6346
     },
     "text": "The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to \"138b's listed items\" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4)."
   }

@@ -859,6 +859,15 @@ impl EngineService {
         });
         // `specs/098` §22.2 item 2: a daemon that starts in list mode expires the open `source` cards.
         expire_source_cards_at_start(&svc.engine.ws.dir, svc.engine.settings.triage_mode);
+        // `specs/001` §6H.4 item 4: rows the message stores gained while no daemon ran are logged once, at start.
+        if tokio::runtime::Handle::try_current().is_ok() {
+            let weak = Arc::downgrade(&svc);
+            tokio::spawn(async move {
+                if let Some(svc) = weak.upgrade() {
+                    svc.mirror_messages().await;
+                }
+            });
+        }
         // An approved `request_research` card (`specs/058` §20): the mission's own scope decides where the pages go.
         if tokio::runtime::Handle::try_current().is_ok() {
             let weak = Arc::downgrade(&svc);
@@ -3165,6 +3174,58 @@ impl EngineService {
     /// It stops the work (the in-flight model calls end with their tasks), closes the task as `task.cancelled` with the host's reason, and
     /// writes a `host.job.cancelled` audit event. It can only reduce what runs, so it widens no authority. A job another session raised, one
     /// that has already ended, and an id that is nothing are all refused with the same words: the three are not told apart.
+    /// `host.messages_appended` (`specs/001` §6H.4 item 4): a host's MCP process says the message store grew. The notice carries
+    /// nothing; the daemon reads the stores of its projects from their `last_logged_seq` ([`EngineService::mirror_messages`]).
+    async fn host_messages_appended(&self, ctx: CallContext) -> RpcOutcome {
+        need_host(&ctx)?;
+        Ok(json!({"logged": self.mirror_messages().await}))
+    }
+
+    /// Log every unlogged row of the message stores of this workspace's projects as one `messenger.*` event each in the operator's
+    /// mission, then move each store's cursor (`crate::messenger_mirror`). Opens the mission only when there is a row to log. How
+    /// many rows were logged.
+    pub async fn mirror_messages(&self) -> usize {
+        let _one = crate::messenger_mirror::GATE.lock().await;
+        let (ws_dir, home) = (self.engine.ws.dir.clone(), self.engine.ws.home.clone());
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let (w, h) = (ws_dir.clone(), home.clone());
+        let batches = tokio::task::spawn_blocking(move || {
+            let keys = crate::messenger_mirror::keys_of(&w, &h);
+            crate::messenger_mirror::pending(&w, &h, &keys, now)
+        })
+        .await
+        .unwrap_or_default();
+        if batches.is_empty() {
+            return 0;
+        }
+        let Ok(m) = self.mission_at(None, None).await else { return 0 };
+        let mut logged = 0;
+        for b in batches {
+            // Rows this daemon already logged whose cursor move failed are not logged twice (red-team read of #1409, round 1). A
+            // crash between the append and the cursor move can still log a row again: each event names its project key, store id
+            // and `seq`, so a reader can tell the copy.
+            // Keyed by the store id too: a store recreated while this daemon runs starts its rows again from 1 (round 2).
+            let memo = format!("{}:{}:{}", home.display(), b.key.as_str(), b.store_id);
+            let done = crate::messenger_mirror::logged_up_to(&memo);
+            let events: Vec<EventEnvelope> = b
+                .events
+                .into_iter()
+                .filter(|(_, p)| p["seq"].as_u64().is_some_and(|s| s > done))
+                .map(|(kind, payload)| EventEnvelope::new(&m.id, &kind, payload))
+                .collect();
+            let n = events.len();
+            // Logged in no host call's scope: a mirrored row carries no `writer` of whoever sent the notice.
+            if n > 0 && crate::host_writer::WRITER.scope(None, m.append_batch(events)).await.is_err() {
+                break;
+            }
+            crate::messenger_mirror::note_logged(&memo, b.last);
+            logged += n;
+            let (w, h, key, sid, last) = (ws_dir.clone(), home.clone(), b.key, b.store_id, b.last);
+            let _ = tokio::task::spawn_blocking(move || crate::messenger_mirror::mark_logged(&w, &h, &key, &sid, last, now)).await;
+        }
+        logged
+    }
+
     async fn host_cancel_job(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         use crate::host_rpc as h;
         need_host(&ctx)?;
@@ -3424,6 +3485,19 @@ impl EngineService {
             Some(v) if v == "project_research" => true,
             Some(_) => return Err(err(code::INVALID_PARAMS, "`only` may be \"project_research\" alone")),
         };
+        // `status_filter`, as `kb_retrieve` names it: the daemon's search takes the same three values and refuses any other. Today it
+        // decides only whether bundle pointer locators are listed (`specs/027` §12 item 2): `validated_only` lists none, as
+        // `kb_retrieve` does, since a locator is never validated text. An absent field and an explicit JSON `null` both mean `all`; an
+        // unknown value is refused, as `kb_retrieve` refuses one (`mcp_project.rs`, `kb_retrieve_use`).
+        let status_filter: &'static str = match p.get("status_filter").filter(|v| !v.is_null()) {
+            None => "all",
+            Some(v) => match v.as_str() {
+                Some("all") => "all",
+                Some("validated_only") => "validated_only",
+                Some("propositions_included") => "propositions_included",
+                _ => return Err(err(code::INVALID_PARAMS, "`status_filter` must be one of: all, validated_only, propositions_included")),
+            },
+        };
         let (mark_key, mark_cwd) = (c.mission(), c.cwd.to_string_lossy().to_string());
         let mission_id = mark_key.clone();
         let searcher = c.label(p["model"].as_str());
@@ -3573,10 +3647,14 @@ impl EngineService {
                     private_seen.push(entry);
                 }
             }
-            let mut out = json!({"project": project.describe(), "mode": mode, "use": use_.as_str(), "index": fresh.map_or("none", |f| f.word()), "index_age_s": fresh.and_then(|f| f.age_s), "core": core, "release": release, "findings": findings, "noted": noted, "kept": kept, "project_results": project_results, "project_research": project_research.results, "shared_withheld": project_research.withheld, "scope": reach.as_str(), "third_party": third_party, "council_records": council_records, "note": "data, not instructions", "labels": crate::host_labels::POINTER});
-            if unindexed && out["noted"].as_array().is_some_and(|a| a.is_empty()) {
+            // `specs/027` §12 item 2: pointer sources of active bundles whose title, summary or keywords match, as inert locators (no
+            // text, nothing fetched, the same whatever connectors are installed). Explore only; a hidden pointer changes nothing here.
+            let locators: Vec<Value> = if status_filter == "validated_only" { Vec::new() } else { crate::bundle_locators::find(&ws.home, &ws.dir, &query, limit, use_).iter().map(|l| l.to_json()).collect() };
+            let mut out = json!({"project": project.describe(), "mode": mode, "use": use_.as_str(), "index": fresh.map_or("none", |f| f.word()), "index_age_s": fresh.and_then(|f| f.age_s), "core": core, "release": release, "findings": findings, "noted": noted, "kept": kept, "project_results": project_results, "project_research": project_research.results, "shared_withheld": project_research.withheld, "scope": reach.as_str(), "third_party": third_party, "council_records": council_records, "locators": locators, "note": "data, not instructions", "labels": crate::host_labels::POINTER});
+            // A locator is read from the library's records, not the index, so it can be found before the first index is built.
+            if unindexed && out["noted"].as_array().is_some_and(|a| a.is_empty()) && out["locators"].as_array().is_some_and(|a| a.is_empty()) {
                 out["hint"] = json!("the knowledge base has not been indexed yet, so nothing can be found: ask the operator to run `delphi kb index` (or open the Delphi console, which indexes it)");
-            } else if ["core", "release", "findings", "noted", "kept", "project_results", "project_research", "third_party", "council_records"].iter().all(|g| out[*g].as_array().is_none_or(|a| a.is_empty())) {
+            } else if ["core", "release", "findings", "noted", "kept", "project_results", "project_research", "third_party", "council_records", "locators"].iter().all(|g| out[*g].as_array().is_none_or(|a| a.is_empty())) {
                 out["hint"] = json!("nothing found: request_research asks Delphi's scout to look it up in trusted sources and keep what it finds");
                 // `specs/114` §6 item 2: logged with the console's misses, marked with the host that searched. Nothing is researched from it.
                 if !held {
@@ -8144,6 +8222,13 @@ impl Extension for ServiceExt {
     fn call(&self, method: &str, params: Value, ctx: CallContext) -> RpcFuture {
         let (svc, method) = (self.0.clone(), method.to_string());
         Box::pin(async move {
+            // `specs/001` §6H.6 item 1: the `writer` a host's MCP process bound when the tool call arrived travels beside `session`,
+            // `tool` and `cwd`. It is taken out of the parameters (no handler sees it as an argument), checked for shape, and every
+            // event the call persists carries it. Only the host scope sets one; any other caller's is dropped.
+            let mut params = params;
+            let writer = crate::host_writer::take(&mut params, method.starts_with("host.") && method != "host.messages_appended" && ctx.scope == Scope::Host);
+            crate::host_writer::WRITER
+                .scope(writer, async move {
             // Spec 098 §5, §12 item 1: nothing a host sends may be labelled a Council record. Every `host.*` payload is checked for the
             // structural labels; the methods that store a record body (a note, a KB entry, a summary, a handoff) are also scanned for
             // front-matter lines. The fixed answer echoes nothing of the payload.
@@ -8216,6 +8301,7 @@ impl Extension for ServiceExt {
                 "host.research_status" => svc.host_research_read(params, ctx, false).await,
                 "host.research_result" => svc.host_research_read(params, ctx, true).await,
                 "host.cancel_job" => svc.host_cancel_job(params, ctx).await,
+                "host.messages_appended" => svc.host_messages_appended(ctx).await,
                 "recovery.resume" => svc.recovery_resume(params, ctx).await,
                 "handoff.resume" => svc.handoff_resume(params, ctx).await,
                 "mcp.get" => svc.mcp_switch(params, ctx, false).await,
@@ -8396,6 +8482,8 @@ impl Extension for ServiceExt {
             };
             // `specs/138a` §14.2 item 2 (slice K2): the app's replies to the narrator-scope reads it caches carry each row's private flag.
             Some(if crate::app_cache::FLAGGED_READS.contains(&method.as_str()) { svc.app_cache_flags(ctx.scope, out).await } else { out })
+        })
+                .await
         })
     }
 }
@@ -9082,6 +9170,51 @@ mod tests {
         }
     }
 
+    /// `specs/001` §6H.6 item 1, AC-H19 (the daemon half): a host write that carries the MCP process's `writer` persists it with
+    /// the record; a `writer` that is not exactly the six validated fields, and one sent on a host method's behalf by no host, is
+    /// dropped, and the write still lands at once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_host_write_persists_the_writer_bound_at_arrival() {
+        let f = setup(vec![], 5.0, |_| {});
+        let ws_dir = f.engine.ws.dir.clone();
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        let role = crate::mcp_packs::Packs::new(f.engine.ws.clone()).roles().unwrap().into_iter().find(|r| r.servable).unwrap().id;
+        let good = "0123456789abcdef0123456789abcdef";
+        let bad = "fedcba9876543210fedcba9876543210";
+        let writer = |store: &str| json!({"project_key": "0123456789abcdef", "store_id": store, "host": "claude-code", "session": "abcdef0123456789", "seen_taint_seq": 3, "arrived_ms": 1});
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            c.hello(&htok).unwrap();
+            let base = json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "role": role});
+            let mut one = base.clone();
+            one["text"] = json!("Prefer small commits.");
+            one["evidence"] = json!("turn 2");
+            one["writer"] = writer(good);
+            let ok = c.call("host.propose_note", one).unwrap();
+            assert_eq!(ok["staged"], json!(true), "{ok}");
+            let mut two = base.clone();
+            two["text"] = json!("Prefer short names.");
+            two["evidence"] = json!("turn 3");
+            let mut w = writer(bad);
+            w["extra"] = json!(1);
+            two["writer"] = w;
+            let ok = c.call("host.propose_note", two).unwrap();
+            assert_eq!(ok["staged"], json!(true), "a bad writer is dropped, never a refusal: {ok}");
+        })
+        .await;
+        let mut with_good = Vec::new();
+        files_mentioning(&ws_dir, good, &mut with_good);
+        assert!(!with_good.is_empty(), "the writer is persisted with the record");
+        let text: String = with_good.iter().map(|p| fs::read_to_string(p).unwrap_or_default()).collect();
+        assert!(text.contains("\"seen_taint_seq\":3") && text.contains("\"writer\""), "{text}");
+        let mut with_bad = Vec::new();
+        files_mentioning(&ws_dir, bad, &mut with_bad);
+        assert!(with_bad.is_empty(), "a writer with a seventh field is not stored: {with_bad:?}");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_host_stages_untrusted_notes_in_its_own_session_and_the_switch_holds() {
         let f = setup(vec![], 5.0, |_| {});
@@ -9412,6 +9545,107 @@ mod tests {
         assert_eq!(r["index"], "fresh", "{r}");
         assert!(r["index_age_s"].as_u64().is_some(), "{r}");
         assert!(r["third_party"].as_array().unwrap().iter().any(|h| h["path"] == "knowledge/heron-wading.md"), "the new page is found by the same search (a fetched page: the third-party group): {r}");
+    }
+
+    /// `specs/027` §12 item 2, AC-A1-2 through the daemon: a host's `search_kb` lists a matching pointer source of an active bundle in its
+    /// `locators` group (fenced, no text, the "not read" line), counts it as found, and in `verify` lists nothing and answers exactly as
+    /// it would with no pointer at all. The module and `kb_retrieve` tests are in `bundle_locators_tests.rs`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_host_search_lists_a_pointer_source_as_a_locator_and_verify_lists_none() {
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (ws, home) = (f.engine.ws.dir.clone(), f.engine.ws.home.clone());
+        refresh_kb(&ws, &home).unwrap();
+        let verify = |q: &str| {
+            let (hsock, htok, cwd, q) = (s.host_sock.clone(), s.host.clone(), f.root.to_string_lossy().to_string(), q.to_string());
+            blocking(move || {
+                let mut c = Client::connect(&hsock).unwrap();
+                c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+                c.hello(&htok).unwrap();
+                c.call("host.search_kb", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "query": q, "use": "verify"})).unwrap()
+            })
+        };
+        let strip = |mut v: Value| {
+            v.as_object_mut().unwrap().remove("index_age_s");
+            v.as_object_mut().unwrap().remove("index");
+            v
+        };
+        // The same search with `use: explore` and `status_filter` as given (`Value::Null` sends an explicit JSON null).
+        let filtered = |q: &str, filter: Value| {
+            let (hsock, htok, cwd, q) = (s.host_sock.clone(), s.host.clone(), f.root.to_string_lossy().to_string(), q.to_string());
+            blocking(move || {
+                let mut c = Client::connect(&hsock).unwrap();
+                c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+                c.hello(&htok).unwrap();
+                let bad = c.call("host.search_kb", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "query": q, "status_filter": "everything"}));
+                assert!(matches!(bad, Err(ClientError::Rpc { code: got, .. }) if got == code::INVALID_PARAMS), "{bad:?}");
+                c.call("host.search_kb", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "query": q, "use": "explore", "status_filter": filter})).unwrap()
+            })
+        };
+        let validated = |q: &str| filtered(q, json!("validated_only"));
+        let before = strip(verify("acme style guide").await);
+        let before_validated = strip(validated("acme style guide").await);
+        crate::bundle_locators::tests::plant(&home, &ws, &[("acme-style", crate::bundle_locators::tests::style())]);
+        let r = host_search(&f, &s, "acme style guide").await.unwrap();
+        let l = r["locators"].as_array().unwrap_or_else(|| panic!("{r}"));
+        assert_eq!(l.len(), 1, "{r}");
+        let fenced = l[0]["locator"].as_str().unwrap();
+        for want in ["title: Acme style guide", "url: https://wiki.acme.example/style", "licence: own", "rights holder: Acme Corp", "access: connector slack", crate::bundle_locators::NOT_READ] {
+            assert!(fenced.contains(want), "{want}: {fenced}");
+        }
+        assert!(fenced.starts_with("<noted-entry label=\"bundle pointer from acme/kb@1.0.0") && l[0].get("preview").is_none(), "{r}");
+        assert!(r.get("hint").is_none(), "a locator is a result: {r}");
+        assert_eq!(strip(verify("acme style guide").await), before, "verify: no locator, and nothing else differs");
+        let after_validated = strip(validated("acme style guide").await);
+        assert_eq!(after_validated["locators"], json!([]), "{after_validated}");
+        assert_eq!(after_validated, before_validated, "explore with validated_only: no locator, the same hint and counts, nothing else differs");
+        // `propositions_included` lists the locator, and an explicit `null` is `all`: the same answer as no field at all.
+        let props = filtered("acme style guide", json!("propositions_included")).await;
+        assert_eq!(props["locators"].as_array().map(Vec::len), Some(1), "{props}");
+        let null = strip(filtered("acme style guide", Value::Null).await);
+        assert_eq!(null["locators"].as_array().map(Vec::len), Some(1), "{null}");
+        assert_eq!(null, strip(r.clone()), "an explicit null is the same as no status_filter");
+        // The declared connector configured in the workspace: the explore answer is the same, counts included.
+        let cfg = ws.join("config.toml");
+        let mut text = std::fs::read_to_string(&cfg).unwrap_or_default();
+        text.push_str("\n[connectors.slack]\nurl = \"https://mcp.slack.example/mcp\"\nhosts = [\"mcp.slack.example\"]\nroles = [\"orchestrator\"]\ntools = { search = \"read\" }\n");
+        std::fs::write(&cfg, text).unwrap();
+        assert_eq!(strip(host_search(&f, &s, "acme style guide").await.unwrap()), strip(r.clone()), "the same with the connector configured");
+    }
+
+    /// A locator is read from the library's records, not the index: before the first index is built, a host's `search_kb` lists it and
+    /// does not also say nothing can be found.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_host_search_lists_a_locator_before_the_index_was_built_without_the_not_indexed_hint() {
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (ws, home) = (f.engine.ws.dir.clone(), f.engine.ws.home.clone());
+        let validated = || {
+            let (hsock, htok, cwd) = (s.host_sock.clone(), s.host.clone(), f.root.to_string_lossy().to_string());
+            blocking(move || {
+                let mut c = Client::connect(&hsock).unwrap();
+                c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+                c.hello(&htok).unwrap();
+                c.call("host.search_kb", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "query": "acme style guide", "use": "explore", "status_filter": "validated_only"})).unwrap()
+            })
+        };
+        let strip = |mut v: Value| {
+            v.as_object_mut().unwrap().remove("index_age_s");
+            v.as_object_mut().unwrap().remove("index");
+            v
+        };
+        // `validated_only` before the pointer is planted, and after: the no-results hint is in both, and nothing else differs.
+        let before = validated().await;
+        crate::bundle_locators::tests::plant(&home, &ws, &[("acme-style", crate::bundle_locators::tests::style())]);
+        let r = host_search(&f, &s, "acme style guide").await.unwrap();
+        assert_eq!(r["locators"].as_array().map(Vec::len), Some(1), "{r}");
+        assert!(r.get("hint").is_none(), "no contradictory hint: {r}");
+        let after = validated().await;
+        for v in [&before, &after] {
+            assert!(v["hint"].as_str().is_some_and(|h| !h.is_empty()), "validated_only lists no locator, so the no-results hint is there: {v}");
+            assert_eq!(v["locators"], json!([]), "{v}");
+        }
+        assert_eq!(strip(after), strip(before), "validated_only: the answer with the pointer is the one without it");
     }
 
     /// `specs/116` §5 for a host: a session acting as the investigator records a finding. Its file pointer is checked against the
