@@ -562,7 +562,8 @@ export function inMission(b: Bridge, mission: string): Bridge {
     councils: () => b.councils(mission),
     request: (what, arg) => b.request(what, ofMission(what, arg) ? { mission, ...arg } : arg),
     workRead: (what, arg) => b.workRead(what, READS_OF_MISSION.has(what) ? { mission, ...arg } : arg),
-    workAct: (arg) => b.workAct(arg.act === 'resume' ? { mission_id: mission, ...arg } : arg),
+    workAct: (arg) => b.workAct(arg.act === 'resume' || arg.act === 'decisions_review' ? { mission_id: mission, ...arg } : arg),
+    privy: (read, m) => b.privy(read, m || mission),
     nonce: (i) => b.nonce(item(i)),
     guardRearm: (i) => b.guardRearm(item(i)),
   };

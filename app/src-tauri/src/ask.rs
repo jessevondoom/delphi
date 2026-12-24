@@ -226,6 +226,12 @@ fn task_id(v: &Value) -> Option<&str> {
 mod tests {
     use super::*;
 
+    /// `arg` with a mission of its form, so that a refusal of it proves the check its case is about and not the missing mission.
+    fn drawn(mut arg: Value) -> Value {
+        arg["mission"] = json!("m1");
+        arg
+    }
+
     #[test]
     fn the_window_can_name_the_four_requests_and_each_is_given_its_own_fields_only() {
         let full = json!({"topic_id": "tides-0123abcd", "section": "why-twice-a-day", "note": "in winter", "question": "why twice?", "follows": "tides-0123abcd", "slug": "tides", "claim": "c-0123abcd",
@@ -238,7 +244,7 @@ mod tests {
         assert_eq!(request("research.ask", &json!({"question": "why  do\ntides lag?", "query": "x", "mission": "m1"})), Some((Method::ResearchAsk, json!({"question": "why do tides lag?", "mission": "m1"}))));
         assert_eq!(request("research.cancel", &json!({"run_id": "r-c19a2b-3", "topic": "x", "mission": "m1"})), Some((Method::ResearchCancel, json!({"run_id": "r-c19a2b-3", "mission": "m1"}))));
         for bad in [json!({}), json!({"run_id": "r-cXY-1"}), json!({"run_id": "../r-c1-1"}), json!({"run_id": 7}), json!({"run_id": "r-c1-"})] {
-            assert_eq!(request("research.cancel", &bad), None, "{bad}");
+            assert_eq!(request("research.cancel", &drawn(bad.clone())), None, "{bad}");
         }
         let (m, p) = request("page.rebuild", &full).unwrap();
         assert_eq!((m, p), (Method::PageRebuild, json!({"slug": "tides"})));
@@ -250,9 +256,9 @@ mod tests {
         assert_eq!(request("research.ask", &json!({"question": "why", "mission": "m1"})).unwrap().1, json!({"question": "why", "mission": "m1"}));
         // Spec 138b P9: a new question is `{topic}` alone; a mix with `question` or `follows` is refused, never trimmed to one form.
         assert_eq!(request("research.ask", &json!({"topic": " why  do\ntides lag? ", "mission": "m1"})), Some((Method::ResearchAsk, json!({"topic": "why do tides lag?", "mission": "m1"}))));
-        assert!(request("research.ask", &json!({"topic": " "})).is_none());
+        assert!(request("research.ask", &drawn(json!({"topic": " "}))).is_none());
         for mixed in [json!({"topic": "why", "follows": "tides-0123abcd"}), json!({"topic": "why", "question": "why"})] {
-            assert!(request("research.ask", &mixed).is_none(), "{mixed}");
+            assert!(request("research.ask", &drawn(mixed.clone())).is_none(), "{mixed}");
         }
         // Every request the window can name is one of the daemon's four, and the four are all it can name.
         let full = json!({"run_id": "r-c1a2b-0", "mission": "m1", "topic_id": "tides-0123abcd", "slug": "tides", "claim": "c-1", "note": "n", "question": "q"});
@@ -263,7 +269,7 @@ mod tests {
 
     #[test]
     fn no_other_method_can_be_named_and_a_field_of_another_shape_refuses_the_request() {
-        let full = json!({"topic_id": "tides-0123abcd", "slug": "tides", "claim": "c-1", "note": "n", "question": "q"});
+        let full = drawn(json!({"topic_id": "tides-0123abcd", "slug": "tides", "claim": "c-1", "note": "n", "question": "q"}));
         for not in ["app.research_continue", "app.page_rebuild", "research.start", "research.cancel", "pages.promote", "pages.dispute", "approval.resolve", "settings.set", "task.submit", "app.grant", "app.pair", "pages.get", "", "page.rebuild\n"] {
             assert!(request(not, &full).is_none(), "{not}");
         }
@@ -276,9 +282,9 @@ mod tests {
         }
         assert!(request("research.continue", &json!({"topic_id": "tides-0123abcd", "section": 3})).is_none());
         assert!(request("research.continue", &json!({"topic_id": "tides-0123abcd", "note": ["a"]})).is_none());
-        assert!(request("research.ask", &json!({"question": "q", "follows": "../x"})).is_none());
+        assert!(request("research.ask", &drawn(json!({"question": "q", "follows": "../x"}))).is_none());
         for bad in [json!({}), json!({"question": ""}), json!({"question": " \n "}), json!({"question": 3}), json!({"question": "x".repeat(TEXT_MAX + 1)})] {
-            assert!(request("research.ask", &bad).is_none(), "{bad}");
+            assert!(request("research.ask", &drawn(bad.clone())).is_none(), "{bad}");
         }
         for bad in [json!({"claim": "c-1"}), json!({"claim": "c-1", "note": ""}), json!({"claim": "../x", "note": "n"}), json!({"claim": "a b", "note": "n"}), json!({"note": "n"})] {
             assert!(request("page.dispute", &bad).is_none(), "{bad}");
@@ -334,12 +340,12 @@ mod tests {
         assert_eq!(request("task.cancel", &json!({"all": true, "note": "x"})).unwrap(), (Method::TaskCancel, json!({"all": true})));
         assert_eq!(request("daemon.stop", &json!({"now": true, "workspace": "w"})).unwrap(), (Method::DaemonStop, json!({})));
         for bad in [json!({}), json!({"all": false}), json!({"task_id": "t_0004", "all": true}), json!({"task_id": "../x"}), json!({"task_id": "t_"}), json!({"task_id": 4}), json!({"task_id": "t_1; rm"})] {
-            assert!(request("task.cancel", &bad).is_none(), "{bad}");
+            assert!(request("task.cancel", &drawn(bad.clone())).is_none(), "{bad}");
         }
         assert_eq!((Method::TaskCancel.name(), Method::DaemonStop.name()), ("app.task_cancel", "app.daemon_stop"));
         assert!(Method::CONTROLS.iter().all(|m| m.asks() && m.grant() == "control" && !m.paired_only()));
         for not in ["app.task_cancel", "app.daemon_stop", "task.submit", "daemon.shutdown", "approval.resolve"] {
-            assert!(request(not, &json!({"all": true})).is_none(), "{not}");
+            assert!(request(not, &drawn(json!({"all": true}))).is_none(), "{not}");
         }
     }
 
@@ -354,12 +360,12 @@ mod tests {
         // The composer's turn: the text alone, mention and all, with no target.
         assert_eq!(request("task.submit", &json!({"prompt": "@Hermes look", "role": "scout", "mission": "m"})).unwrap(), (Method::TaskSubmit, json!({"prompt": "@Hermes look", "mission": "m"})));
         for bad in [json!({"target": "scout"}), json!({"target": "scout", "prompt": " \n\t "}), json!({"target": "scout", "prompt": "é".repeat(PROMPT_MAX + 1)}), json!({"target": "Scout", "prompt": "x"}), json!({"target": "../scout", "prompt": "x"}), json!({"target": "a".repeat(65), "prompt": "x"}), json!({"target": 7, "prompt": "x"}), json!({"target": "scout", "prompt": 7})] {
-            assert!(request("task.submit", &bad).is_none(), "{bad}");
+            assert!(request("task.submit", &drawn(bad.clone())).is_none(), "{bad}");
         }
         assert!(request("seat.release", &json!({})).is_none(), "spec 138a §13.2 item 1: no seat to give back");
         assert_eq!(Method::TaskSubmit.name(), "app.task_submit");
         for not in ["app.task_submit", "app.seat_release", "seat.release", "driver", "take", "app.hello"] {
-            assert!(request(not, &json!({"target": "scout", "prompt": "x"})).is_none(), "{not}");
+            assert!(request(not, &drawn(json!({"target": "scout", "prompt": "x"}))).is_none(), "{not}");
         }
     }
 
@@ -412,13 +418,13 @@ mod tests {
         t["tier"] = json!("frontier");
         assert_eq!(request("council.start", &t).unwrap().1, json!({"proposition": "q", "tier": "frontier", "mission": "m"}));
         for bad in [json!({"proposition": ""}), json!({"proposition": "  "}), json!({"proposition": "x".repeat(PROPOSITION_MAX + 1)}), json!({"proposition": "q", "tier": "huge"}), json!({"proposition": 1})] {
-            assert!(request("council.start", &bad).is_none(), "{bad}");
+            assert!(request("council.start", &drawn(bad.clone())).is_none(), "{bad}");
         }
         assert!(request("council.start", &json!({"proposition": "x".repeat(PROPOSITION_MAX), "mission": "m"})).is_some());
         // Spec 138b §19.6 item 2 (V3): the sheet's seats pass as role ids; any other shape refuses the whole request.
         assert_eq!(request("council.start", &json!({"proposition": "q", "seats": ["architect", "builder", "red-team"], "mission": "m"})).unwrap().1, json!({"proposition": "q", "seats": ["architect", "builder", "red-team"], "mission": "m"}));
         for bad in [json!(["architect", "builder"]), json!(["a", "a", "b"]), json!(["a", "b", "<c>"]), json!("architect"), json!([1, 2, 3])] {
-            assert!(request("council.start", &json!({"proposition": "q", "seats": bad})).is_none(), "{bad}");
+            assert!(request("council.start", &drawn(json!({"proposition": "q", "seats": bad}))).is_none(), "{bad}");
         }
         let h = "ab".repeat(32);
         let at = |extra: Value| { let mut a = json!({"council_id": "t_0001", "verdict_blake3": h, "mission": "m"}); for (k, v) in extra.as_object().unwrap() { a[k] = v.clone(); } a };
@@ -428,7 +434,7 @@ mod tests {
             assert!(request("council.follow", &at(bad.clone())).is_none(), "{bad}");
         }
         for bad in [json!({}), json!({"council_id": "t_0001"}), json!({"council_id": "../x", "verdict_blake3": h}), json!({"council_id": "t_0001", "verdict_blake3": "00"})] {
-            assert!(request("council.follow", &bad).is_none(), "{bad}");
+            assert!(request("council.follow", &drawn(bad.clone())).is_none(), "{bad}");
         }
         assert!([Method::CouncilStart, Method::CouncilFollow].iter().all(|m| m.asks() && m.grant() == "control"));
     }

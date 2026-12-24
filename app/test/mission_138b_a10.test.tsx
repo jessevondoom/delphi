@@ -1,11 +1,13 @@
 // Spec 138b §21.2 item 1 (A10-S1): the window holds the mission it drew, names it in every read and act that concerns a mission, and
 // leaves out the events of any other. The whole window is mounted here, over a daemon whose open mission changes under it.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import React, { act } from 'react';
 import { fixtureInfo, inMission, type Bridge } from '../src/bridge.ts';
 import { heldEvents, missionGone, showsEvent } from '../src/mission.ts';
 import { DEFAULTS } from '../src/prefs.ts';
+import { reviewArg } from '../src/review.ts';
 import type { Envelope } from '../src/types.ts';
 import { click, find, html, installDom } from './mount-dom.ts';
 
@@ -15,7 +17,7 @@ const ev = (type: string, mission_id: string, payload: Record<string, unknown> =
 test('spec 138b A10 a bridge in a mission names it in every read and act that concerns one, and in nothing else', async () => {
   const calls: [string, unknown[]][] = [];
   const raw = new Proxy({ kind: 'app' } as Record<string, unknown>, { get: (t, k) => t[k as string] });
-  for (const k of ['state', 'snapshot', 'session', 'usage', 'owed', 'settings', 'researchRunning', 'councils', 'workRead', 'workAct', 'request', 'nonce', 'guardRearm', 'info', 'org']) raw[k] = async (...a: unknown[]) => { calls.push([k, a]); };
+  for (const k of ['state', 'snapshot', 'session', 'usage', 'owed', 'settings', 'researchRunning', 'councils', 'workRead', 'workAct', 'privy', 'request', 'nonce', 'guardRearm', 'info', 'org']) raw[k] = async (...a: unknown[]) => { calls.push([k, a]); };
   const b = inMission({ ...raw } as unknown as Bridge, 'm-drawn');
   const sent = async (p: Promise<unknown>) => { await p; return calls.pop(); };
   for (const k of ['state', 'snapshot', 'session', 'usage', 'owed', 'settings', 'researchRunning', 'councils'] as const) assert.deepEqual(await sent(b[k]!()), [k, ['m-drawn']]);
@@ -30,6 +32,15 @@ test('spec 138b A10 a bridge in a mission names it in every read and act that co
     assert.deepEqual(await sent(b.request(what, arg)), ['request', [what, arg]], `${what} names no mission`);
   }
   assert.deepEqual(await sent(b.workAct({ act: 'resume', handoff_id: 'ho_host_abcdefgh', payload_blake3: H, nonce: 'n' })), ['workAct', [{ mission_id: 'm-drawn', act: 'resume', handoff_id: 'ho_host_abcdefgh', payload_blake3: H, nonce: 'n' }]]);
+  // A provisional decision's Keep and Revert, as `reviewArg` builds them (Review.tsx), and the History's private read.
+  for (const r of ['ratified', 'rejected'] as const) {
+    const review = reviewArg('dec_a', H, r, 'a note', 'n')!;
+    assert.deepEqual(await sent(b.workAct(review)), ['workAct', [{ mission_id: 'm-drawn', ...review }]]);
+  }
+  assert.deepEqual(await sent(b.privy('history')), ['privy', ['history', 'm-drawn']]);
+  assert.deepEqual(await sent(b.privy('notes', 'm-card')), ['privy', ['notes', 'm-card']]);
+  // The answers about the workspace's rules, lessons and held research name no mission.
+  for (const arg of [{ act: 'retro_reject', ref: 'm-1/r1' }, { act: 'pending_discard', entry_id: 'he-0123456789abcdef01234567' }, { act: 'pending_pass' }] as const) assert.deepEqual(await sent(b.workAct(arg)), ['workAct', [arg]]);
   const opened = { act: 'open_mission', mission_id: 'm-picked', payload_blake3: H, nonce: 'n' } as const;
   assert.deepEqual(await sent(b.workAct(opened)), ['workAct', [opened]], 'an act that names its own mission keeps it');
   for (const id of ['council:t_0001', 'handoff:ho_host_abcdefgh', 'provisional:dec_a']) {
@@ -40,6 +51,32 @@ test('spec 138b A10 a bridge in a mission names it in every read and act that co
   assert.deepEqual(await sent(b.info()), ['info', []]);
   const none = { ...raw } as unknown as Bridge;
   assert.equal(inMission(none, ''), none, 'with nothing drawn there is nothing to name');
+});
+
+/** Every call of the bridge and every act, and who names its mission. A call or act that is not here fails the test below: say which it is. */
+const NAMED = {
+  /** `inMission` names the mission drawn. */
+  drawn: ['state', 'snapshot', 'session', 'usage', 'owed', 'settings', 'researchRunning', 'councils', 'privy'],
+  /** `inMission` names it for some words, checked by the test above: the rest are the workspace's. */
+  byWord: ['request', 'workRead', 'workAct', 'nonce', 'guardRearm'],
+  /** The argument names it: the card's own mission, or the one the screen was drawn in. */
+  own: ['answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave'],
+  /** The workspace's, the home's or the window's: no mission. */
+  none: ['info', 'cached', 'needs', 'daemons', 'workspaces', 'startWorkspace', 'stopElsewhere', 'attach', 'subscribe', 'onMove', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'kb', 'ency', 'approvals', 'sourceCards', 'sourcesBlocked', 'sourceClaims', 'notify', 'connectStatus', 'connectPlan', 'connectRun', 'org', 'councilEstimate', 'ratifyPreview', 'ratifyApply', 'marks', 'saveMarks'],
+} as const;
+const ACTS = {
+  drawn: ['resume', 'decisions_review'],
+  own: ['new_session', 'open_mission', 'recovery_resume', 'recovery_pause'],
+  none: ['retro_accept', 'retro_reject', 'lesson_unteach', 'lesson_teach', 'pending_ratify', 'pending_discard', 'pending_pass'],
+} as const;
+
+test('spec 138b A10 every call of the bridge and every act says who names its mission', () => {
+  const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  const body = src('bridge.ts').split('export interface Bridge {')[1]!.split('\n}\n')[0]!;
+  const calls = [...body.matchAll(/^  (\w+)\??\(/gm)].map((m) => m[1]!);
+  assert.deepEqual([...calls].sort(), Object.values(NAMED).flat().sort());
+  const acts = new Set([...['sessions.ts', 'lessons.ts', 'review.ts', 'restart.ts'].map(src).join('\n').matchAll(/\bact: '(\w+)'/g)].map((m) => m[1]!));
+  assert.deepEqual([...acts].sort(), Object.values(ACTS).flat().sort());
 });
 
 test('spec 138b A10 events of a mission the window is not showing are left out; the app\'s own request records stay', () => {

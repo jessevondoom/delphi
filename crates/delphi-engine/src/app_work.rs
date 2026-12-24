@@ -159,16 +159,18 @@ impl EngineService {
     /// `budget.get`): the app's mission is added, so the window shows the mission it reopened. Every other call is left as it came.
     ///
     /// A mission the app does name here, and in `usage.get`, must exist: these reads open what they are given, and an app's read never
-    /// makes a mission (`specs/138b` §21.2 item 1).
+    /// makes a mission (`specs/138b` §21.2 item 1). The same holds on the narrator socket, where an app with no paired key reads: that
+    /// socket is read-only. It is given no mission it does not name, so its reads stay the daemon's own mission's.
     pub(crate) fn app_scoped(&self, method: &str, params: Value, scope: delphi_core::proto::Scope) -> Result<Value, RpcError> {
+        use delphi_core::proto::Scope;
         let state = matches!(method, "observe.state" | "observe.snapshot" | "session.snapshot" | "budget.get");
-        if scope != delphi_core::proto::Scope::App || !(state || method == "usage.get") {
+        if !matches!(scope, Scope::App | Scope::Narrator) || !(state || method == "usage.get") {
             return Ok(params);
         }
         if !params["mission_id"].is_null() {
             self.app_mission_id(&params)?;
         }
-        Ok(if state { self.with_app_mission(params) } else { params })
+        Ok(if state && scope == Scope::App { self.with_app_mission(params) } else { params })
     }
 
     fn with_app_mission(&self, mut params: Value) -> Value {
@@ -880,5 +882,32 @@ mod tests {
         act(&svc, "app.task_cancel", json!({"task_id": a, "mission": "m1"})).await.unwrap();
         let left: Vec<String> = svc.running.lock().unwrap().keys().map(|(m, _)| m.clone()).collect();
         assert_eq!(left, ["m-other"], "the other mission's task goes on");
+    }
+
+    /// §21.2 item 1 for a window with no paired key, which reads on the narrator socket: a state read that names a mission answers for it
+    /// when it exists and is refused when it does not, and makes no folder. One that names none answers for the daemon's own mission, never
+    /// the one the paired app reopened; the console still opens a mission by naming it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_a10_an_unpaired_window_s_read_of_an_unknown_mission_is_refused_and_makes_no_folder() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        two_missions(&f, &svc).await;
+        key_holds(&f, &["read", "control"]);
+        pick(&svc, "m-other").await;
+        let ext = svc.extension();
+        let call = |scope: Scope, method: &'static str, p: Value| ext.call(method, p, CallContext { scope, client_id: 3 });
+        for method in ["observe.state", "observe.snapshot", "session.snapshot", "usage.get", "budget.get"] {
+            for (bad, want) in [(json!("m-nowhere"), code::NOT_FOUND), (json!("../x"), code::INVALID_PARAMS), (json!(7), code::INVALID_PARAMS)] {
+                assert_eq!(call(Scope::Narrator, method, json!({"mission_id": bad})).await.unwrap().expect_err(method).code, want, "{method} {bad}");
+            }
+            assert!(!delphi_core::sessions::dir(&f.engine.ws.dir, "m-nowhere").exists(), "{method} made a mission");
+            for m in ["m1", "m-other"] {
+                call(Scope::Narrator, method, json!({"mission_id": m})).await.unwrap().unwrap_or_else(|e| panic!("{method} {m}: {}", e.message));
+            }
+            assert!(call(Scope::Narrator, method, Value::Null).await.unwrap().is_ok(), "{method} with no parameters");
+        }
+        assert_eq!(call(Scope::Narrator, "observe.state", json!({})).await.unwrap().unwrap()["mission_id"], "m1");
+        assert_eq!(call(Scope::Narrator, "observe.state", json!({"mission_id": "m-other"})).await.unwrap().unwrap()["mission_id"], "m-other");
+        assert_eq!(call(Scope::Console, "observe.state", json!({"mission_id": "m-new"})).await.unwrap().unwrap()["mission_id"], "m-new");
     }
 }
