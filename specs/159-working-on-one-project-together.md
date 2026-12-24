@@ -3,7 +3,8 @@ id: spec-159
 title: "159: Working on one project together: join a shared project, see what teammates added, and use the org bundle in the coding tool"
 author: architect
 timestamp: "2026-12-23T00:00:00Z"
-status: draft
+status: approved
+approved_by: operator (2026-12-23)  # at 1291d28e8, PR #1436, "Approve all three, merge 1429, 1437, 1436 and 1435"; the open decisions of section 10 as recommended
 release: "0.7.8"
 source_type: internal_generated
 confidence: medium
@@ -13,7 +14,7 @@ tags: [collaboration, projects, bundles, onboarding, host-tools, 0.7.8]
 
 # Spec 159: Working on one project together
 
-> **Release:** `0.7.8`. **Author:** `architect`. **Status:** draft, awaiting the operator. The approval of 2026-12-23 (PR #1436, at `39b5c4d74`: "Approve both, merge 1430, 1429, 1432, 1427, 1436 and 1437") covered an earlier text and OD-1 to OD-4 of §10 as recommended. What changed since: new projects go into the existing workspace (§4.1 item 11, AC-5c, OD-5), the restart sentence of §4.1 item 8, and `specs/138b`-A10 in 0.7.6 as a precondition (§4.1 item 10, OD-3). Its four cross-family red-team reads are recorded in §11.
+> **Release:** `0.7.8`. **Author:** `architect`. **Status:** approved by the operator on 2026-12-23, at `1291d28e8`: "Approve all three, merge 1429, 1437, 1436 and 1435". An earlier approval the same day (PR #1436, at `39b5c4d74`: "Approve both, merge 1430, 1429, 1432, 1427, 1436 and 1437") covered an earlier text and OD-1 to OD-4 of §10 as recommended. What changed since: new projects go into the existing workspace (§4.1 item 11, AC-5c, OD-5), the restart sentence of §4.1 item 8, and `specs/138b`-A10 in 0.7.6 as a precondition (§4.1 item 10, OD-3). Its four cross-family red-team reads are recorded in §11.
 
 ## 1. Scope
 
