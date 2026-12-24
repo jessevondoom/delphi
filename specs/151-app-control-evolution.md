@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\"); erratum 151-A6-E1 (§15), OD-13 (a): operator (2026-12-24, PR #1444, at 903cf0c4d, \"approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts\"); erratum 151-A6-E2 (§16), OD-14 (a), OD-15 (a): operator (2026-12-24, PR #1454, at a994be002, \"approve both, merge 1453 and 1454 once checks pass\")"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\"); erratum 151-A6-E1 (§15), OD-13 (a): operator (2026-12-24, PR #1444, at 903cf0c4d, \"approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts\"); erratum 151-A6-E2 (§16), OD-14 (a), OD-15 (a): operator (2026-12-24, PR #1454, at a994be002, \"approve both, merge 1453 and 1454 once checks pass\"); erratum 151-A6-E3 (§17), OD-16 (a): operator (2026-12-24, PR #1468, at bcbd9cdac, \"yes it's approved, follow your recommendation on connect. merge 1468\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -952,9 +952,9 @@ The prototype draws the three round buttons 16 px from the left edge and centred
 
 **Review.** One outside red-team read of an earlier text of this erratum (`t_0015`, `8ae96dce3`), on 2026-12-24: verdict "changes". The reader saw only this erratum and `specs/138b` §23, and no code. Each finding was then checked in the code, and the text was revised. The revision has not been read again.
 
-## 17. Erratum 151-A6-E3 (draft, 2026-12-24): the switcher's size and the first Settings page
+## 17. Erratum 151-A6-E3 (approved 2026-12-24): the switcher's size and the first Settings page
 
-**Status: draft.** A proposal for the operator; it binds nothing until approved.
+**Status: approved** by the operator on 2026-12-24, at `bcbd9cdac`: "yes it's approved, follow your recommendation on connect. merge 1468". The recommendation was OD-16 (a): Connect stays in the app, in the table's last column.
 
 **Amends:** §2.5 item 1 (the first Settings tab), §14.3 (exceptions 10 and 11), §14.6 items 1 and 2 (the switcher's size and closing), §14.9, §14.10, and §15.2 with AC-A6-11 and AC-A6-12 (17.3).
 
@@ -990,7 +990,7 @@ The operator, 2026-12-24, verbatim but for the role's name in brackets, on pictu
 - **10.** The table has no Status column, because nothing reports a status. Under OD-16 (a) its place is taken by a column headed "Connect" that holds only the button. Under (b) there is no last column.
 - **11.** One line under the table says that it shows what Delphi supports, not what is set up on this computer, and what "~" means: Gemini works as a host through MCP only, and a local model takes a seat only as a stop-gap when the others are out. Under OD-16 (b) it also names `delphi connect`. The line under the page title changes as item 5 says.
 
-**OD-16: where is a tool connected?** (a) A "Connect" column on this page (recommended: it works today). (b) At a terminal only: item 6 does not apply, today's connect controls leave the page, and spec 152 needs its own amendment first.
+**OD-16 (answered 2026-12-24: (a)): where is a tool connected?** (a) A "Connect" column on this page (recommended: it works today). (b) At a terminal only: item 6 does not apply, today's connect controls leave the page, and spec 152 needs its own amendment first.
 
 ### 17.3 Corrections that record what S12b and S12c built
 
