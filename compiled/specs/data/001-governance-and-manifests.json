@@ -456,11 +456,11 @@
       "level": 3,
       "line": 1449,
       "number": null,
-      "title": "6H.19 Erratum 001-A9-E3 (draft, 2026-12-24): Copilot's hooks file is installed by setup, one host name, the guard needs its partner"
+      "title": "6H.19 Erratum 001-A9-E3 (draft, 2026-12-24): Copilot's hooks file is installed by setup, one host name, one effect per event"
     },
     {
       "level": 2,
-      "line": 1487,
+      "line": 1495,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -468,7 +468,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "1c9d97213ea90e651658cd32f908d6f4c8243c5a137dc5a5277c88eb0b7865ee"
+    "sha256": "3cf4af5ba5645d251f8d396ff9026630ae9fbdc60d012535bc7baabe6c8a9941"
   },
   "source_status_at_hash": {
     "line": {
@@ -481,7 +481,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "1c9d97213ea90e651658cd32f908d6f4c8243c5a137dc5a5277c88eb0b7865ee",
+    "sha256": "3cf4af5ba5645d251f8d396ff9026630ae9fbdc60d012535bc7baabe6c8a9941",
     "word": "approved"
   },
   "spec": {
@@ -496,10 +496,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4108,
+      "end": 4127,
       "end_line": 42,
       "line": 37,
-      "start": 3617
+      "start": 3636
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }

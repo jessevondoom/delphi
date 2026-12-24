@@ -31,7 +31,7 @@ tags: [spec]
 
 > **Erratum 001-A9-E2 (approved 2026-12-21):** OD-19's probe result, from H0.5 item 12.2; see §6H.18.
 >
-> **Erratum 001-A9-E3 (draft, 2026-12-24):** Copilot's hooks file is installed by `delphi connect copilot`, `copilot` stays the one host name, and the Claude Code hook guard in Copilot applies only when that file is present; see §6H.19.
+> **Erratum 001-A9-E3 (draft, 2026-12-24):** Copilot's hooks file is installed by `delphi connect copilot`, `copilot` stays the one host name, and the plugin's and Copilot's own hooks deduplicate per event instead of a guard that cuts one off; see §6H.19.
 
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
@@ -1446,7 +1446,7 @@ Items 1 and 2 are applied in place above (OD-19 in 6H.12, and 6H.9 item 5).
 4. **The earlier blanket line** in 6H.16 ("the per-call refusal of `inbox` works on each") is replaced, in place, by the qualified result above.
 5. Nothing else in H2's gate changes, including 6H.10 item 1's two 062 items.
 
-### 6H.19 Erratum 001-A9-E3 (draft, 2026-12-24): Copilot's hooks file is installed by setup, one host name, the guard needs its partner
+### 6H.19 Erratum 001-A9-E3 (draft, 2026-12-24): Copilot's hooks file is installed by setup, one host name, one effect per event
 
 **Status: draft.** Proposed 2026-12-24 at the operator's request. The operator asked "can we install the copilot file by default when we set up copilot?", then said "yes run the probe". The operator's stated aim is that Claude Code, Copilot CLI and agy be co-equal hosts. This text approves nothing; it is approved only by the operator's own words, after the cross-family red-team read.
 
@@ -1461,26 +1461,34 @@ Items 1 and 2 are applied in place above (OD-19 in 6H.12, and 6H.9 item 5).
 - With spec 148's `s148p` probe, which showed the Claude Code plugin's own hooks firing in Copilot, this settles 6H.15 item 2: **Copilot runs both the plugin's hooks and its own user-level hooks**, so the guard is needed whenever both are installed.
 - The probe's canary was removed and Copilot's config files were checked byte-identical afterwards.
 
-1. **Setup installs Copilot's file (6H.8 item 1).** `delphi connect copilot` writes Delphi's Copilot hooks file to `$COPILOT_HOME/hooks/delphi.json` (default `~/.copilot/hooks/delphi.json`), in Copilot's documented format, as part of the same setup and the same consent as the plugin install.
-   - `--dry-run` shows it.
-   - `--status` reports it missing or stale.
-   - `--update` rewrites it.
-   - `--remove` deletes it only if it is Delphi's (it carries Delphi's marker and matches a shipped version); a changed file is reported and left alone.
-   - `delphi mcp --check copilot` reports it.
+1. **Setup installs Copilot's file (6H.8 item 1).** `delphi connect copilot` writes Delphi's Copilot hooks file to `$COPILOT_HOME/hooks/delphi.json` (default `~/.copilot/hooks/delphi.json`), in Copilot's documented format, as part of the same setup as the plugin install.
+   - **Consent.** Setup's existing confirmation names the resolved path and says the file runs in every repository, including folders Copilot has not trusted. No second prompt is added. `--dry-run` shows the same.
+   - **Launcher.** Each hook command names Delphi's executable by absolute path (as agy's file does, `"$HOME/.local/bin/delphi"`, or the path setup resolved), never through a repository's `PATH` or files. The hook treats everything it reads from a repository as data, exactly as the plugin's hooks do (105 §8): this file adds no output channel and no authority that the plugin's hooks lack.
+   - **Ownership, one rule for install, `--update` and `--remove`.** Setup changes the path only when it is absent or holds a regular file whose content is byte-identical to a rendering Delphi has shipped (it carries Delphi's marker, and its hash is in the list of shipped hashes). Anything else is reported and left as it is: a changed file, an unrelated file, a symbolic link, a directory. A write goes to a temporary file in the same folder and is renamed into place. Just before the rename or unlink, setup checks the hash again and gives up, with a report, if it changed. A same-user process racing that last check is out of scope (it could edit the file directly).
+   - `--status` reports it missing, stale (an older shipped rendering) or changed (not Delphi's). `delphi mcp --check copilot` reports the same.
    - Setup never writes into a project's `.github/hooks/`.
    - As 6H.8 item 1 already says, a hooks file that setup installs or changes takes effect in new sessions only, and `delphi connect` says so.
-   - The file is the same one `delphi plugin export --host copilot` produces, so the two cannot drift; one test checks they are byte-identical.
-2. **One host name (6H.8 item 1).** `copilot` stays the one host ID, in `HOSTS`, packs, presence rows, session records and `CLIENT_NAMES`. Copilot's hooks file passes `--host copilot`. `--host copilot-cli` is accepted as an alias and recorded as `copilot`; nothing writes `copilot-cli` into a record. The sentence "a new file passing `--host copilot-cli`, added to the host IDs and `CLIENT_NAMES`" is replaced by this item.
-3. **The guard needs its partner (6H.8 item 1).** A `--host claude-code` hook that finds itself in a Copilot process (from `COPILOT_CLI` or `COPILOT_HOOK_DIR`, never `CLAUDE_PROJECT_DIR`) exits at once, as 6H.8 says, **only when Delphi's Copilot hooks file is present** at `$COPILOT_HOME/hooks/delphi.json`. That check is one `stat` of a regular file, not following a symbolic link, before anything else is read. When the file is absent, the hook runs as it does today, except that what it records names the host `copilot`, not `claude-code`. No Copilot session is left without the brief, presence and the messaging tools because a file is missing.
+   - The file is the one `delphi plugin export --host copilot` produces, so the two cannot drift; one test checks they are byte-identical.
+2. **One host name (6H.8 item 1).** `copilot` stays the one host ID, in `HOSTS`, packs, presence rows, session records and `CLIENT_NAMES`. Copilot's hooks file passes `--host copilot`. `--host copilot-cli` is accepted as an alias and normalized to `copilot` when the argument is parsed, before any host lookup or write; nothing writes `copilot-cli` into a record. `CLIENT_NAMES` keeps the client name `copilot-cli` as a lookup key whose value is the host ID `copilot`. The sentence "a new file passing `--host copilot-cli`, added to the host IDs and `CLIENT_NAMES`" is replaced by this item.
+3. **No double effects, and no session left without hooks (6H.8 item 1).** Copilot loads hooks at session start, so what is on disk when a hook runs can differ from what that session loaded. A file-presence check could silence a plugin-only session's only hook, or let both run after a removal. So the guard does not look at the disk. It deduplicates where the hook takes effect:
+   - In a Copilot process (from `COPILOT_CLI` or `COPILOT_HOOK_DIR`, never `CLAUDE_PROJECT_DIR`), both the plugin's `--host claude-code` hook and the native `--host copilot` hook act as host `copilot`.
+   - Before any effect (output, presence write, session file, counter, `announced` row), each claims the key (Copilot session id, event, the event's turn or tool-call ordinal) once, under the store's write lock. The first hook to claim it acts. The other exits having written nothing beyond the claim, and printing nothing.
+   - The claim rows expire with the session's records.
+   - When a hook cannot read the session id or the ordinal from its input, it acts without claiming: a doubled notice is better than a session with none.
+   - The result: a session that loaded only the plugin gets every effect once; a session that loaded both gets each effect once; install, update or removal during an open session changes nothing for that session.
 4. **Stale text, corrected in place by this erratum's build.**
    - 6H.1 item 2 ("Copilot CLI has no file of its own") has been out of date since spec 148 S3. It now says Copilot has its own file, installed by `delphi connect copilot` (item 1).
    - 6H.8 item 4's count ("from six to nine") no longer holds, because `stop` and `pre-compact` moved to `specs/105` §15 (105-A11). It now says `EVENTS` gains the events H3 adds, which the code's list states, and that `stop` and `pre-compact` are counted under 105-A11.
    - AC-H9 to AC-H12 name tests under `host_hooks::tests::`. The code they drive lives in `crates/delphi/src/hook_cmd.rs`, and the tests may sit there under the names the criteria give.
 5. **Acceptance criteria added.**
-   - **AC-H21:** `delphi connect copilot` writes the file to a scratch `$COPILOT_HOME`; a second run is a no-op; `--update` replaces a stale copy; `--remove` deletes Delphi's file and leaves a changed one in place; nothing is written under any `.github/`; the written file is byte-identical to the export's.
-   - **AC-H22:** the guard both ways, in a Copilot process environment: with the file present, a `--host claude-code` hook leaves the whole home byte-identical; with it absent, the hook runs and its records name `copilot`. A symbolic link at the file's path counts as absent.
-   - **AC-H23:** `--host copilot-cli` is recorded as `copilot`.
-6. **Slice.** H3 (PR #1458) carries items 1 to 5, so the guard never ships without the install path. Nothing changes for Claude Code or agy, and no gate path changes.
+   - **AC-H21 (setup):** against a scratch `$COPILOT_HOME`, `delphi connect copilot` writes the file, and a second run is a no-op. `--update` replaces an older shipped rendering. `--update` and `--remove` leave a changed file, an unrelated file, a symbolic link and a directory in place and report them. A file replaced between the check and the rename or unlink is left alone. Nothing is written under any `.github/`. The written file is byte-identical to the export's, and its commands name Delphi by absolute path.
+   - **AC-H22 (one effect per event):** with recorded Copilot hook input, in a Copilot process environment, run the plugin hook and the native hook for the same session and event, in both orders and at once. There is exactly one brief, one presence write, one `announced` row and one notice. The plugin hook alone gives every effect once. Input without a session id acts. Install or removal of the file between two events of one session changes nothing.
+   - **AC-H23 (alias):** `--host copilot-cli` is normalized before lookup; the presence row, session file and every record name `copilot`.
+   - **AC-H24 (untrusted folder):** the native hook in a folder that is neither trusted nor a Delphi project prints only what the plugin's hook prints there, with repository text fenced as data (105 §8).
+   - **Live check (not a gate, recorded in `dev/host-probe/001-h0.5/README.md`):** one Copilot session with only the plugin and one with both, on a release build: one brief each, and messaging works.
+6. **Slice.** H3 (PR #1458) carries items 1 to 5, so the deduplication and the install path ship together. Nothing changes for Claude Code or agy, and no gate path changes.
+
+**Review (red-team, openai, ask t_0232, 2026-12-24, at head `96ff0e15c`): verdict "changes".** Changed in answer: the guard's disk check is replaced by deduplication where the hook takes effect, because Copilot loads hooks at session start (item 3, AC-H22); setup's confirmation names the path and its reach, commands use an absolute path, and repository input stays data (item 1, AC-H24); one ownership rule covers install, update and removal, with a recheck before the rename or unlink (item 1, AC-H21); the alias is normalized at parsing (item 2, AC-H23).
 
 **Not verified.** A Copilot-format hooks file inside a plugin installed through `copilot plugin install` was not tried (only `--plugin-dir`); this erratum does not use that location. Windows was not tried. The `hooks` key of Copilot's user `settings.json` was not tried and is not used.
 
