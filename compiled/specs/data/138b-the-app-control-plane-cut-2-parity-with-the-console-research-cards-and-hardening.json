@@ -625,12 +625,30 @@
       "line": 2374,
       "number": "21.8",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 2399,
+      "number": "22",
+      "title": "Erratum 138b-A10-E1 (draft, 2026-12-23): what building A10-S1 found"
+    },
+    {
+      "level": 3,
+      "line": 2403,
+      "number": "22.1",
+      "title": "Corrections"
+    },
+    {
+      "level": 3,
+      "line": 2424,
+      "number": "22.2",
+      "title": "Acceptance criteria and the slice"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "28977f10ae5a56c9073c507a977690ba31c68042ca302a7ddc1e2598d2b86afa"
+    "sha256": "36251e08e4d0c9c356b34b353df6f8599f0fbddf139d8f21ac182f3073c8a9ee"
   },
   "source_status_at_hash": {
     "line": {
@@ -643,7 +661,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "28977f10ae5a56c9073c507a977690ba31c68042ca302a7ddc1e2598d2b86afa",
+    "sha256": "36251e08e4d0c9c356b34b353df6f8599f0fbddf139d8f21ac182f3073c8a9ee",
     "word": "approved"
   },
   "spec": {

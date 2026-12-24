@@ -2395,3 +2395,44 @@ Not taken:
 - **"Drafts are not approved" as a finding.** That is what this read is for.
 
 **Not verified:** whether every part of the daemon that holds the list of `config.toml` takes the renewed one (A10-S2 confirms); whether every event names its mission (A10-S1 confirms); and whether today's number waiting misses cards of missions that are not open, as the code suggests (A10-S3's first test shows it).
+
+## 22. Erratum 138b-A10-E1 (draft, 2026-12-23): what building A10-S1 found
+
+**Status: draft.** A proposal for the operator; it binds nothing until approved. It corrects §21 and adds one slice. It gives no grant and adds no method.
+
+### 22.1 Corrections
+
+1. **Live reply text names its mission.** Every event does (A10-S1 has the test), but `delta.frame` does not. Span ids repeat between missions, and `crates/delphi-core/src/hub.rs` joins the text of equal ids before any client sees it. So two missions writing at once can be mixed into one reply, and a window cannot take them apart.
+   - The hub keeps text, token totals and estimates by mission and span. Each tick sends one frame for each mission that wrote, with a new field `mission_id` beside `spans`. The form of `spans` does not change.
+   - The window draws only frames of the mission it shows. A frame without `mission_id`, from an older daemon, is drawn as today.
+   - `delphi chat` and the old console read `spans` and need no change. Each frame they get then holds one mission's text. They still show the text of every mission, and two equal span ids still come under one name, as today. A relay still gets no frames.
+   - This is a slice of its own, A10-S1b: it touches the hub that every client reads, and A10-S2 is already large and holds a gate file.
+2. **Two names for one thing.** Reads take `mission_id`, as they always have; acts take `mission`. §21.2 item 1's "`mission`, with every read and act" is read that way. The reason is an older daemon: it refuses an act with a name it does not know, but ignores such a name on a read, and would answer for the wrong mission.
+3. **An app and a daemon of different versions.**
+
+   | | What happens |
+   | :-- | :-- |
+   | Older app, new daemon, up to A10-S3 | An act that names neither `project_id` nor `mission` works as before, in workspaces with projects too, and so does Stop all without a `project_id`. One that names only `mission` works in that mission. This also keeps `main` usable until the list exists (`specs/151` S13). |
+   | Older app, new daemon, from A10-S4 | In a workspace that has projects, a turn, a Council, research, a new session or a resume without both fields is refused, and so is Stop all without a `project_id`. Nothing starts or stops, and the message says: `Update the Delphi app, then try again.` Reads, answers to cards and stopping one task still work. A workspace with no project works as before. |
+   | New app, older daemon | From A10-S1 the daemon refuses an act that names `mission`, nothing runs, and the app says to update Delphi. From S13 `app.project_open` is itself unknown there: the window says the same, opens no project and sends no work. It never tries again without the fields. |
+
+4. **Stopping one task names its mission in A10-S1,** which built it. In the table of §21.5 that part of §21.2 item 5 belongs to A10-S1. A10-S3 keeps Stop all.
+5. **Going on with research is new work, so it names its project.** `app.research_continue` names no mission today, and its run is filed in the daemon's own. It joins the acts of §21.2 item 1: it takes `project_id` and `mission`, passes `scope::admit`, and runs in the mission named. A topic of another project is refused. A topic with no project can be continued, and the topic itself is not given one. This is part of A10-S2. Where the topic's files are kept stays A10-S5.
+6. **The `app.*` records stay in the daemon's default mission.** They are the log of what the app's key asked for, not a mission's work. They hold no typed text, no screen draws them as part of a conversation, and `app.request` already carries the mission's id.
+7. **The first read after attaching** names no mission in A10-S1, so the window draws the mission the daemon has open. A10-S2 adds `app.project_open`. From S13 the window calls it first, and its answer names the mission of the first read. In a workspace with no project the first read stays as it is.
+
+### 22.2 Acceptance criteria and the slice
+
+- **AC-A10-9:** two missions write at once, each under the same span id. A subscribed client gets each text whole, in frames that name its mission, never joined; token totals and estimates too. A window that shows one draws none of the other's text. The present frame tests of `delphi chat` and the console pass unchanged.
+- **AC-A10-10:** each row of item 3's table, with a test for each side that is in this repository.
+- **AC-A10-11:** `app.research_continue` drawn in one project runs in that project after another pick. A topic of another project is refused and nothing starts.
+
+| Slice | What | Files | Depends on |
+| :-- | :-- | :-- | :-- |
+| A10-S1b | a failing test of AC-A10-9 first; then item 1 | `crates/delphi-core/src/hub.rs` and its callers, `app/src/live.ts`, `app/src/App.tsx`, their tests | A10-S1 |
+
+A10-S1b merges before A10-S3 and is part of 0.7.6; it may be built beside A10-S2. AC-A10-11 is A10-S2's. AC-A10-10 is shared: A10-S2 shows the first row, A10-S4 the second and `specs/151` S13 the third.
+
+**Simpler Alternative Considered:** make span ids unique across missions. Frames would need no new field, but the ids are written in every mission's log and read back from it, and a window still could not tell whose text it holds. Rejected.
+
+**Not verified:** how the old console reads a frame was not looked at. `delphi chat`'s code reads only `spans`. No red-team read has been made of this erratum.
