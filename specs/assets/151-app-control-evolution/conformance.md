@@ -29,16 +29,16 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 
 | # | What differs | Since | State | Compared by, date, app version; or the operator's words |
 | :-- | :-- | :-- | :-- | :-- |
-| TB-1 | Logo: the app drew six coloured squares; the prototype draws three overlapping circles, in a light and a dark variant (F12). S12 | v2 12-20 | built | |
-| TB-2 | Wordmark: the app wrote "delphi" in bold sans; the prototype writes a spaced "DELPHI" in grey mono (F12). S12 | v2 12-20 | built | |
-| TB-3 | Connection popover: the prototype has a Refresh button, the app had none (138b V7). It reads the mission on the screen again and starts nothing. S12 | v2 12-13 | built | |
-| TB-4 | On macOS the sidebar button and the lockup started 6 px further left (78 px from the window's edge; the prototype 84 px). S12 | v2 12-13 | built | |
-| TB-5 | With the sidebar hidden, the count sat small on the corner of the sidebar button; the prototype has it beside the icon, in the text's colour, and the lockup moves right for it. S12 | v2 12-13 | built | |
-| TB-6 | The switcher button was 32 px high, padded 11 px, at most 320 px wide, with a grey chevron, and stood out from the bar; the prototype's is 30 px, 10 px and 240 px, its chevron in the text's colour, on the bar's own colour. S12 | v2 12-13 | built | |
-| TB-7 | The dots of the switcher and connection buttons were 9 px; the prototype's are 8 px. S12 | v2 12-13 | built | |
-| TB-8 | The sidebar button's icon sat half a pixel higher. S12 | v2 12-13 | built | |
-| TB-9 | Connection popover: it was 300 px wide, on a lighter ground than the bar, its status in the monospaced font, its other values 12 px, with a row for the workspace's folder; the prototype's is 270 px, on the bar's own colour, its status in the text font, its values 12.5 px, with no such row. S12 | v2 12-13 | built | |
-| TB-10 | The space beside the lockup was 14 px and between the two buttons 12 px; the prototype has 12 px and 10 px. S12 | v2 12-13 | built | |
+| TB-1 | Logo: the app drew six coloured squares; the prototype draws three overlapping circles, in a light and a dark variant (F12). S12 | v2 12-20 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
+| TB-2 | Wordmark: the app wrote "delphi" in bold sans; the prototype writes a spaced "DELPHI" in grey mono (F12). S12 | v2 12-20 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
+| TB-3 | Connection popover: the prototype has a Refresh button, the app had none (138b V7). It reads the mission on the screen again and starts nothing. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
+| TB-4 | On macOS the sidebar button and the lockup started 6 px further left (78 px from the window's edge; the prototype 84 px). S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
+| TB-5 | With the sidebar hidden, the count sat small on the corner of the sidebar button; the prototype has it beside the icon, in the text's colour, and the lockup moves right for it. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
+| TB-6 | The switcher button was 32 px high, padded 11 px, at most 320 px wide, with a grey chevron, and stood out from the bar; the prototype's is 30 px, 10 px and 240 px, its chevron in the text's colour, on the bar's own colour. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
+| TB-7 | The dots of the switcher and connection buttons were 9 px; the prototype's are 8 px. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
+| TB-8 | The sidebar button's icon sat half a pixel higher. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
+| TB-9 | Connection popover: it was 300 px wide, on a lighter ground than the bar, its status in the monospaced font, its other values 12 px, with a row for the workspace's folder; the prototype's is 270 px, on the bar's own colour, its status in the text font, its values 12.5 px, with no such row. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
+| TB-10 | The space beside the lockup was 14 px and between the two buttons 12 px; the prototype has 12 px and 10 px. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
 | TB-11 | Connection popover: a fifth row, "Grants", which the prototype has not. `specs/120` §6 item 2 asks that the window shows them, and nothing else does. Found by S12; exception 6 (S13) leaves no such row | v2 12-13 | owed | |
 | TB-12 | On macOS the window's three buttons stand where the system puts them, higher than the middle of the bar and nearer its left edge; the prototype has them in the middle, 16 px from the edge. Seen in the installed 0.7.5; no page can draw or measure them. Found by S12 | v1 | owed | |
 
@@ -135,12 +135,14 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 
 | # | What differs | Since | State | Compared by, date, app version; or the operator's words |
 | :-- | :-- | :-- | :-- | :-- |
-| AL-1 | Colours of the surfaces, lines and text: warm brown and cream in the app; cool near-black and white in the prototype (F13) | v2 12-20 | owed | |
+| AL-1 | Colours of the surfaces, lines and text: they were warm brown and cream; the prototype's are cool near-black and white (F13). Seven shades stay apart from it so that small text reads (§15.2). S12b | v2 12-20 | built | |
 | AL-2 | Fonts: the system's in the app; Space Grotesk, Inter and JetBrains Mono in the prototype (F13) | v2 12-20 | owed | |
-| AL-3 | Agent badge colours, such as the orchestrator's purple for blue and the builder's amber for red (F13) | v2 12-20 | owed | |
+| AL-3 | Agent badge colours, such as the orchestrator's purple for blue and the builder's amber for red (F13). The colours are still the app's own; S12b made five of them lighter in dark, so that the names read at 4.5 to 1 | v2 12-20 | owed | Of the five shades only, the operator, 2026-12-24: "change the five colors to the closest perceived match that meets needed contrast specs" |
 | AL-4 | Cards: outlined in the app; flat tinted blocks in the prototype (F13) | v2 12-20 | owed | |
-| AL-5 | The link and accent blue: sky in the app; the brand's blue in the prototype (F13) | v2 12-20 | owed | |
+| AL-5 | The accent blue was sky; the prototype's is the brand's blue (F13). S12b | v2 12-20 | built | |
 | AL-6 | Councils, History, Agents & Skills, Work Output and the Library still show some ids in their first lines (138b V7) | v2 12-13 | owed | |
+| AL-7 | In light, the tint and the border of a red, amber or green tag, button or notice are mixed from the light theme's red, amber and green, as §15.2's table measures them; the prototype draws them from the dark theme's, which are brighter (amber most of all). A blue tag's are the brand's blue in the app and the older sky in the prototype, in both modes. Found by S12b | v2 12-13 | owed | |
+| AL-8 | A link inside a text is underlined in the text's colour in the app; it is blue, with a dashed line, in the prototype, and red where its page does not exist yet. Found by S12b | v2 12-13 | owed | |
 
 ## The 13 owed comparisons
 

@@ -292,7 +292,7 @@ export function TeamBody({ info, light, agents, skills: skillList, problem, filt
               <span className="tag not-live">Not live yet</span>
             </div>
           </div>
-          <h3 className="caps" style={{ color: 'var(--amber)' }}>Local Instance &amp; Org Bundle skills</h3>
+          <h3 className="caps" style={{ color: 'var(--amber-ink)' }}>Local Instance &amp; Org Bundle skills</h3>
           {custom.length === 0 ? <div className="muted" style={{ fontSize: 13 }}>No local or org-bundle skill is indexed.</div> : <div className="skill-grid">{custom.map(skillCard)}</div>}
           {layer === 'all' && <><h3 className="caps">System skills</h3><div className="skill-grid">{system.map(skillCard)}</div></>}
         </section>
