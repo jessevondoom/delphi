@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs" ; amendment 138b-A10 (§21): operator 2026-12-23, at 6c0ad0490, PR #1437, "Approve all three, merge 1429, 1437, 1436 and 1435"
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs" ; amendment 138b-A10 (§21): operator 2026-12-23, at 6c0ad0490, PR #1437, "Approve all three, merge 1429, 1437, 1436 and 1435"; erratum 138b-A10-E1 (§22): operator 2026-12-24, at 5ff685781, PR #1443, "approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -2319,7 +2319,7 @@ The fault cases below run through the recording shim (`durable::Fs`), as AC-45's
    - **The number on the closed switcher button,** in the window's title and on the Dock stays the total of all running workspaces, items with no project included. It is refreshed every 30 seconds, on opening and on focus, as `specs/138a` §2.4 has it. So a card in another project is noticed well before it times out to a denial (600 seconds by default).
    - **Items with no project** never count on a project's line. While one waits, the menu has a line for them (`specs/151` §14.6 item 1).
    - **Decisions** shows every waiting card of the workspace. A card names its project as the menu does, with what tells it from another of the same name. One with no project says "No project".
-   - **Stop all** stops the tasks of the picked project and no others. A console's or a coding tool's task with no project goes on. `app.task_cancel` with `all` gains `project_id`, and requires it in a workspace that has projects; in one with none it works as today. Stopping one task names its mission too, because task ids repeat across missions.
+   - **Stop all** stops the tasks of the picked project and no others. A console's or a coding tool's task with no project goes on. `app.task_cancel` with `all` gains `project_id`; without it, it works as today (erratum 138b-A10-E1, §22.1 item 4). Stopping one task names its mission too, because task ids repeat across missions.
 6. **History and Handoffs** show the picked project's. History also lists, after them and under the heading "No project", the missions with no project (`app.missions_list` gains `project_id`). Missions of other projects are reached by picking those projects.
 7. **Missions with no project,** in a workspace that has projects, open for reading and export. They are not stamped, moved or rewritten, and the daemon refuses new work from the app in them. In place of the composer is one sentence: `This conversation belongs to no project, so it is read only. Pick a project to go on.` Without it, a dead composer would mislead. A task still waiting there keeps its cards.
 8. **No fixed message asks for a pointer.** The console and chat say: `This work needs a project. Open Delphi in the project's folder, or name the project in the task.`
@@ -2395,3 +2395,54 @@ Not taken:
 - **"Drafts are not approved" as a finding.** That is what this read is for.
 
 **Not verified:** whether every part of the daemon that holds the list of `config.toml` takes the renewed one (A10-S2 confirms); whether every event names its mission (A10-S1 confirms); and whether today's number waiting misses cards of missions that are not open, as the code suggests (A10-S3's first test shows it).
+
+## 22. Erratum 138b-A10-E1 (approved 2026-12-24): what building A10-S1 found
+
+**Status: approved** by the operator on 2026-12-24, at `5ff685781`: "approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts". It corrects §21 and adds one slice. It gives no grant and adds no method.
+
+### 22.1 Corrections
+
+1. **Live reply text names its mission.** Every event does (A10-S1 has the test), but `delta.frame` does not. Span ids repeat between missions, and `crates/delphi-core/src/hub.rs` joins the text of equal ids before any client sees it. So two missions writing at once can be mixed into one reply, and a window cannot take them apart.
+   - The hub keeps text, token totals and estimates by mission and span. Each tick sends one frame for each mission that wrote, with a new field `mission_id` beside `spans`. The form of `spans` does not change.
+   - The window draws only frames of the mission it shows. Before its first read says which mission that is, it holds a frame's text with its mission, within today's bounds, and drops what turns out to be another's. A frame without `mission_id`, from an older daemon, is drawn as today.
+   - **After a lost connection** the window reads the mission it was showing, not the one the daemon has open. Text sent while it was away is not sent again, so a reply being written can have a gap. The finished reply, read from the daemon, replaces it. That is accepted.
+   - **`delphi chat` and the old console** read `spans` and need no change. They show the text of every mission, and two equal span ids still come under one name, as today. `delphi chat` reads no token totals. The console shows the last total that arrived for a span id, so two missions can already overwrite each other there; this makes it no worse. A relay still gets no frames.
+   - This is a slice of its own, A10-S1b: it touches the hub that every client reads, and A10-S2 is already large and holds a gate file.
+2. **Two names for one thing.** Reads take `mission_id`, as they always have; acts take `mission`. §21.2 item 1's "`mission`, with every read and act" is read that way. The reason is an older daemon: it refuses an act with a name it does not know, but ignores such a name on a read, and would answer for the wrong mission.
+3. **Acts that name only one of the two, or neither.** This is the daemon's rule for every act that starts work: those of §21.2 item 1, and item 5 below.
+   - **Only `mission`:** the daemon takes the project from that mission's stamp and makes the same checks as if it had been named.
+   - **Only `project_id`:** refused. Only Stop all takes it alone.
+   - **Neither:** as before A10-S1, until A10-S4. From then on it is refused in a workspace that has projects.
+4. **An app and a daemon of different versions.**
+
+   | | What happens | Shown by |
+   | :-- | :-- | :-- |
+   | Older app, new daemon, before A10-S4 | Work starts as before, in workspaces with projects too. | A10-S2 |
+   | Older app, new daemon, from A10-S4 | In a workspace that has projects, an act that starts work is refused when it names neither, or names a mission with no project. Nothing starts, and the message says: `Update the Delphi app, then try again.` Reads and answers to cards still work. A workspace with no project works as before. | A10-S4 |
+   | Older app, new daemon, stopping | Always works as today: one task by its id alone, or Stop all, which stops every task the daemon runs, in every project. | A10-S3 |
+   | New app, older daemon | The daemon refuses an act with a name it does not know, nothing runs, and the app says to update Delphi. It never tries to start work again without the name. | A10-S1 |
+   | New app, older daemon, once the list exists | `app.project_open` is unknown there. The window says the same, opens no project and sends no work. Work still running there can be stopped: the window offers Stop all in its older form (`all` alone), which that daemon takes, and says first that it stops everything Delphi is running. | `specs/151` S13 |
+
+   - **This changes §21.2 item 5:** `app.task_cancel` with `all` takes `project_id` and does not require it, because stopping must never get harder. In a project, the new window names it; in a workspace with no project it sends `all` alone, as today. In a conversation with no project, in a workspace that has projects, it offers Stop on each task and no Stop all.
+   - **A10-S4 merges after `specs/151` S13,** as §21.5's table and `specs/151` §14.9 have it. Before the list there is no project to pick, and the refusals would stop `main`'s own app from working.
+   - Stopping one task names its mission from A10-S1, which built it. In §21.5's table that part of §21.2 item 5 belongs to A10-S1, and A10-S3 keeps Stop all.
+   - A refused turn keeps the typed text in the composer, as today.
+5. **Going on with research is new work, so it names its project.** `app.research_continue` names no mission today, and its run is filed in the daemon's own. It joins the acts of §21.2 item 1: it takes `project_id` and `mission`, passes `scope::admit`, and runs in the mission named. A topic that has a project is refused unless the mission named has that project; from A10-S4 this also holds for a call that names neither. A topic with no project runs in the project that was picked, and the topic itself is not given one. This is part of A10-S2. Where the topic's files are kept stays A10-S5.
+6. **The `app.*` records stay in the daemon's default mission.** They are the log of what the app's key asked for, not a mission's work. They hold no typed text, no screen draws them as part of a conversation, and `app.request` already carries the mission's id.
+7. **The first read after attaching** names no mission in A10-S1, so the window draws the mission the daemon has open. A10-S2 adds `app.project_open`. From S13 the window calls it first, and its answer names the mission of the first read. In a workspace with no project the first read stays as it is.
+
+### 22.2 Acceptance criteria and the slice
+
+- **AC-A10-9:** two missions write at once, each under the same span id. A subscribed client gets each text whole, in frames that name its mission, never joined; token totals and estimates too. A window that shows one draws none of the other's text, also when the frames come before its first read. `delphi chat` and the old console are each given the same two missions' frames: all of both texts is shown, and nothing is lost or doubled.
+- **AC-A10-10:** each row of item 4's table, by the slice it names. With two projects at work, an older app's Stop all stops both, and the new window's stops only its own; in a workspace with no project the new window's stops everything.
+- **AC-A10-11:** for each act that starts work: with only `mission`, a mission whose project is held or gone is refused; with only `project_id`, it is refused; and nothing starts. `app.research_continue` drawn in one project runs in that project after another pick, also for a topic with no project. A topic that has a project is refused in a mission of another project and in one with none, also when only `mission` is named.
+
+| Slice | What | Files | Depends on |
+| :-- | :-- | :-- | :-- |
+| A10-S1b | a failing test of AC-A10-9 first; then item 1 | `crates/delphi-core/src/hub.rs` and its callers, `app/src/live.ts`, `app/src/App.tsx`, their tests, and one test each for `crates/delphi/src/chat.rs` and `ui/src/fold.ts` | A10-S1 |
+
+A10-S1b merges before A10-S3 and is part of 0.7.6; it may be built beside A10-S2. AC-A10-11 is A10-S2's.
+
+**Simpler Alternative Considered:** make span ids unique across missions. Frames would need no new field, but the ids are written in every mission's log and read back from it, and a window still could not tell whose text it holds. Rejected.
+
+**Review.** One outside red-team read of an earlier text of this erratum (`t_0013`, `7a71456dd`), on 2026-12-23: verdict "changes". The reader saw no code and no other part of the spec. Each finding was then checked in the code, and the text was revised. A second read (`t_0014`, `f2c8d8c62`) found nothing at P0 and two points at P1 here: a topic of a project in a mission with none, and Stop all where no project exists. Both are answered above; those last changes were not read again.
