@@ -72,6 +72,10 @@ export function appBridge(): Bridge {
     // Spec 138b §19.9 (R2): a setting's preview, and its apply with the drawn preview's nonce (`src-tauri/src/ratify.rs`).
     ratifyPreview: (arg) => invoke<unknown>('ratify_preview', { arg }).catch(said),
     ratifyApply: (arg) => invoke<unknown>('ratify_apply', { arg }).catch(said),
+    // Spec 152: what connecting or updating a host would do (`read`), and running it with its nonce (`control`), by a fixed word each
+    // (`src-tauri/src/work.rs`).
+    connectPlan: (host, action) => invoke<unknown>('work_read', { what: 'connect_plan', arg: { host, action } }).catch(said),
+    connectRun: (arg) => invoke<unknown>('work_act', { arg: { act: 'connect_run', ...arg } }).catch(said),
     // Spec 138b §2.5 H2: the nonce of a drawn item, kept and checked by the bridge (`src-tauri/src/nonce.rs`).
     nonce: (item) => invoke<string>('nonce', { item }).catch(said),
     guardRearm: (item) => invoke<string>('guard_rearm', { item }).catch(said),
