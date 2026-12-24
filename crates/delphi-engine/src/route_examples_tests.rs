@@ -570,7 +570,7 @@ fn rows(ws: &std::path::Path) -> Vec<Row> {
 
 /// Red-team read t_0220: recovery keeps every untouched entry and the top level byte for byte (here an entry with a repeated
 /// key and odd spacing survives exactly), and `--remove` names one row unambiguously: an id that is missing or repeated is
-/// refused (a repeated one needs `@<position>:<hash>`), and a selector made stale by a change in between is refused.
+/// refused (a repeated one needs the row selector), and a selector made stale by a change in between is refused.
 #[test]
 fn recovery_keeps_untouched_bytes_and_selects_exactly_one_row() {
     let t = tempfile::tempdir().unwrap();
@@ -618,4 +618,44 @@ fn rows_or_full(ws: &std::path::Path) -> usize {
         OperatorView::Recovery { rows, .. } => rows.len(),
         OperatorView::Full(s) => s.examples.len(),
     }
+}
+
+/// Red-team read t_0221: a selector is bound to the whole file it was listed from, so of two identical adjacent rows the one
+/// named is never confused with the other after a change; the root must be an object (`[[null]]` is refused and left as is);
+/// and when an entry cannot be read for its id, removing by id is refused (a repeat could hide there) and points to the selector.
+#[test]
+fn selectors_bind_the_snapshot_roots_are_objects_and_unreadable_ids_block_removal_by_id() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = t.path();
+    let twin = r#"{"id":"ex_00000000ee","target":"role:builder","text":"fix the build","added_ms":2}"#;
+    let text = format!("{{\"examples\":[{},{twin},{twin}]}}", r#"{"id":"ex_00000000aa","target":"role:writer","text":"draft notes","added_ms":1}"#);
+    write_raw(ws, text.as_bytes());
+    let listed = rows(ws);
+    assert_eq!(listed.len(), 3);
+    assert_eq!(listed[1].hash, listed[2].hash, "identical rows hash alike");
+    assert!(listed.iter().all(|r| is_selector(&r.selector()) && r.file_hash.len() == 16 && r.hash.len() == 16));
+    // Remove the first twin; the second twin's old selector now points at a row whose own hash still matches, but the file
+    // is not the one it was listed from: refused.
+    operator_remove(ws, &listed[1].selector()).unwrap();
+    let e = operator_remove(ws, &listed[2].selector()).unwrap_err();
+    assert!(e.contains("stale"), "{e}");
+    // One twin is gone, so the file is within its limits again and lists in full.
+    assert_eq!(rows_or_full(ws), 2);
+    // An object root only.
+    write_raw(ws, b"[[null]]");
+    let e = operator_remove(ws, "ex_00000000aa").unwrap_err();
+    assert!(e.contains("JSON object"), "{e}");
+    assert!(operator_view(ws).unwrap_err().contains("JSON object"));
+    assert_eq!(std::fs::read(path(ws)).unwrap(), b"[[null]]", "left unchanged");
+    // A hidden duplicate: an entry the value parser cannot read (a number out of range) that repeats an id.
+    let hidden = r#"{"id":"ex_00000000cc","target":"role:scout","n":1e999}"#;
+    let text = format!("{{\"examples\":[{},{hidden}]}}", r#"{"id":"ex_00000000cc","target":"role:builder","text":"fix the build","added_ms":3}"#);
+    write_raw(ws, text.as_bytes());
+    let listed = rows(ws);
+    assert!(listed[0].readable && !listed[1].readable && listed[1].id.is_none());
+    let e = operator_remove(ws, "ex_00000000cc").unwrap_err();
+    assert!(e.contains("cannot be read for its id") && e.contains("selector"), "{e}");
+    assert_eq!(std::fs::read_to_string(path(ws)).unwrap(), text, "nothing removed");
+    operator_remove(ws, &listed[1].selector()).unwrap();
+    assert!(!std::fs::read_to_string(path(ws)).unwrap().contains("1e999"));
 }

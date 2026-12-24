@@ -253,7 +253,7 @@ pub(crate) fn examples(
         }
         // Checked before the file is opened, and never quoted back: a mistyped id could be example text.
         if !rx::is_id(&id) && !rx::is_selector(&id) {
-            return refuse("--remove takes an example id (ex_ and ten hex digits) or a row selector `@<position>:<hash>` (`delphi route examples` lists them)");
+            return refuse("--remove takes an example id (ex_ and ten hex digits) or a row selector `@<position>:<row hash>:<file hash>` (`delphi route examples` lists them)");
         }
         // On the raw file, so a file past its read limits can still be trimmed; every other entry is kept as it was.
         return match rx::operator_remove(ws_dir, &id) {
@@ -320,7 +320,7 @@ pub(crate) fn examples(
         Ok(rx::OperatorView::Full(set)) => set,
         // Past the read limits: listed by id and target only, none dropped, so the operator can remove some. Ranking ignores it.
         Ok(rx::OperatorView::Recovery { rows, reason }) => {
-            let mut out = format!("{reason}\nRanking does not use the examples until the file is back within its limits. Its {} entries, by row selector, id and target only; remove one with `delphi route examples --remove <id>` or, for a repeated or missing id, `--remove @<position>:<hash>`:\n", rows.len());
+            let mut out = format!("{reason}\nRanking does not use the examples until the file is back within its limits. Its {} entries, by row selector, id and target only; remove one with `delphi route examples --remove <id>` or, for a repeated, unreadable or missing id, `--remove @<position>:<row hash>:<file hash>`:\n", rows.len());
             for row in rows {
                 let show = |x: Option<String>| x.map(|v| v.chars().filter(|c| !c.is_control()).take(300).collect::<String>()).unwrap_or_else(|| "(none)".into());
                 out.push_str(&format!("  {}  {}  {}\n", row.selector(), show(row.id.clone()), show(row.target.clone())));

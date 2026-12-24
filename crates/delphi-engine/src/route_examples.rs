@@ -311,23 +311,35 @@ pub enum OperatorView {
 pub struct Row {
     /// 1-based, in file order.
     pub position: usize,
-    /// The first 8 hex digits of the SHA-256 of the entry's exact bytes.
+    /// The first 16 hex digits of the SHA-256 of the entry's exact bytes.
     pub hash: String,
+    /// The first 16 hex digits of the SHA-256 of the whole file as listed: the snapshot the selector is bound to.
+    pub file_hash: String,
     /// The entry's `id` and `target` when they are strings (shown only; a malformed entry has `None`).
     pub id: Option<String>,
     pub target: Option<String>,
+    /// Whether the entry could be read as a value at all; when not, its id is unknown (it may repeat another's).
+    pub readable: bool,
 }
 
 impl Row {
-    /// The selector that names exactly this row: `@<position>:<hash>`.
+    /// The selector that names exactly this row of exactly this file: `@<position>:<row hash>:<file hash>`.
     pub fn selector(&self) -> String {
-        format!("@{}:{}", self.position, self.hash)
+        format!("@{}:{}:{}", self.position, self.hash, self.file_hash)
     }
 }
 
-/// Whether `s` has the form of a row selector, `@<position>:<8 hex digits>`.
+const HASH_HEX: usize = 16;
+
+fn is_hex(h: &str) -> bool {
+    h.len() == HASH_HEX && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Whether `s` has the form of a row selector, `@<position>:<16 hex digits>:<16 hex digits>`.
 pub fn is_selector(s: &str) -> bool {
-    s.strip_prefix('@').and_then(|r| r.split_once(':')).is_some_and(|(p, h)| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()) && h.len() == 8 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    let Some(rest) = s.strip_prefix('@') else { return false };
+    let parts: Vec<&str> = rest.split(':').collect();
+    matches!(parts.as_slice(), [p, h, f] if !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()) && is_hex(h) && is_hex(f))
 }
 
 /// The raw file's entries: the text, and each entry of its top-level `examples` list as its exact byte span. Nothing is parsed
@@ -342,6 +354,10 @@ fn raw_spans(b: &[u8]) -> Result<(&str, Vec<Span>), String> {
         examples: Vec<&'a serde_json::value::RawValue>,
     }
     let text = std::str::from_utf8(b).map_err(|_| "the examples file is not UTF-8; nothing was changed".to_string())?;
+    // An object root only: a struct would otherwise also accept a list in its place (`[[...]]`).
+    if !text.trim_start().starts_with('{') {
+        return Err("the examples file is not a JSON object with one `examples` list; nothing was changed".into());
+    }
     let top: Top = serde_json::from_str(text).map_err(|_| "the examples file is not a JSON object with one `examples` list; nothing was changed".to_string())?;
     let base = text.as_ptr() as usize;
     Ok((text, top.examples.iter().map(|r| {
@@ -352,18 +368,19 @@ fn raw_spans(b: &[u8]) -> Result<(&str, Vec<Span>), String> {
 
 fn short_hash(raw: &str) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(raw.as_bytes()).iter().take(4).map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(raw.as_bytes()).iter().take(HASH_HEX / 2).map(|b| format!("{b:02x}")).collect()
 }
 
 fn rows_of(text: &str, spans: &[Span]) -> Vec<Row> {
+    let file_hash = short_hash(text);
     spans
         .iter()
         .enumerate()
         .map(|(i, &(a, b))| {
             let raw = &text[a..b];
-            let v: serde_json::Value = serde_json::from_str(raw).unwrap_or(serde_json::Value::Null);
-            let s = |k: &str| v.get(k).and_then(|x| x.as_str()).map(String::from);
-            Row { position: i + 1, hash: short_hash(raw), id: s("id"), target: s("target") }
+            let parsed: Option<serde_json::Value> = serde_json::from_str(raw).ok();
+            let s = |k: &str| parsed.as_ref().and_then(|v| v.get(k)).and_then(|x| x.as_str()).map(String::from);
+            Row { position: i + 1, hash: short_hash(raw), file_hash: file_hash.clone(), id: s("id"), target: s("target"), readable: parsed.is_some() }
         })
         .collect()
 }
@@ -382,10 +399,11 @@ pub fn operator_view(ws_dir: &Path) -> Result<OperatorView, String> {
     Ok(OperatorView::Recovery { rows: rows_of(text, &spans), reason })
 }
 
-/// Remove exactly one entry, named by `selector`: an example id, or `@<position>:<hash>` from [`operator_view`]. One locked
+/// Remove exactly one entry, named by `selector`: an example id, or `@<position>:<row hash>:<file hash>` from [`operator_view`]. One locked
 /// transaction on the raw file up to [`RECOVERY_MAX_BYTES`], so it also trims a file past the read limits. The selector is
-/// checked against the file as it is under the lock: an id must name exactly one entry (a repeated id needs the position form),
-/// and a position must still hold an entry with that hash (otherwise the listing is stale). Only that entry's bytes and one
+/// checked against the file as it is under the lock: an id must name exactly one entry, and every entry must be readable for its
+/// id (otherwise a repeat could hide; use the selector); a selector needs the whole file unchanged since the listing and the
+/// position to hold an entry with that hash (otherwise the listing is stale). Only that entry's bytes and one
 /// separator are cut; every other entry and the top level stay byte for byte.
 pub fn operator_remove(ws_dir: &Path, selector: &str) -> Result<Committed<()>, String> {
     let (dir, _lock) = lock_local(ws_dir)?;
@@ -393,21 +411,29 @@ pub fn operator_remove(ws_dir: &Path, selector: &str) -> Result<Committed<()>, S
     let (text, spans) = raw_spans(&b)?;
     let rows = rows_of(text, &spans);
     let k = if is_selector(selector) {
-        let (p, h) = selector[1..].split_once(':').expect("checked by is_selector");
+        let parts: Vec<&str> = selector[1..].split(':').collect();
+        let (p, h, f) = (parts[0], parts[1], parts[2]);
         let pos: usize = p.parse().map_err(|_| "a malformed position".to_string())?;
+        // Bound to the snapshot: the whole file must be as it was listed, so two identical rows can never be confused.
+        if short_hash(text) != f {
+            return Err("that row selector is stale: the file changed since it was listed; list the examples again".into());
+        }
         match rows.get(pos.wrapping_sub(1)) {
             Some(r) if r.hash == h => pos - 1,
             _ => return Err("that row selector is stale: the file changed since it was listed; list the examples again".into()),
         }
     } else if is_id(selector) {
+        if rows.iter().any(|r| !r.readable) {
+            return Err("an entry of the file cannot be read for its id, so removing by id could miss a repeat; remove by the `@<position>:<row hash>:<file hash>` selector from the listing".into());
+        }
         let hits: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r.id.as_deref() == Some(selector)).map(|(i, _)| i).collect();
         match hits.as_slice() {
             [] => return Err("no example with that id".into()),
             [i] => *i,
-            more => return Err(format!("that id names {} entries; remove one by its `@<position>:<hash>` from the listing", more.len())),
+            more => return Err(format!("that id names {} entries; remove one by its `@<position>:<row hash>:<file hash>` selector from the listing", more.len())),
         }
     } else {
-        return Err("--remove takes an example id or a row selector `@<position>:<hash>` from the listing".into());
+        return Err("--remove takes an example id or a row selector `@<position>:<row hash>:<file hash>` from the listing".into());
     };
     // Cut the entry and one separator next to it: up to the next entry, or back to the previous one when it is the last.
     let (a, z) = match (spans.get(k + 1), k.checked_sub(1).and_then(|p| spans.get(p))) {
