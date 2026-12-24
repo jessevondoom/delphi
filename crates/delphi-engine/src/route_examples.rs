@@ -301,21 +301,76 @@ fn load_at(dir: &std::os::fd::OwnedFd) -> Result<Examples, String> {
 pub enum OperatorView {
     /// Within the limits: every example in full.
     Full(Examples),
-    /// Past the read limits (count, size or form) but under [`RECOVERY_MAX_BYTES`]: every entry by id and target only (`None`
-    /// where an entry has no such string), in file order, none dropped, and why the file is over. Ranking ignores such a file.
-    Recovery { entries: Vec<(Option<String>, Option<String>)>, reason: String },
+    /// Past the read limits (count, size or form) but under [`RECOVERY_MAX_BYTES`]: every entry as a [`Row`], in file order,
+    /// none dropped, and why the file is over. Ranking ignores such a file.
+    Recovery { rows: Vec<Row>, reason: String },
 }
 
-/// The raw entries of the file, read up to [`RECOVERY_MAX_BYTES`]: the file must be a JSON object whose `examples` is a list.
-fn raw_entries(b: &[u8]) -> Result<(serde_json::Map<String, serde_json::Value>, Vec<serde_json::Value>), String> {
-    let v: serde_json::Value = serde_json::from_slice(b).map_err(|_| "the examples file is not readable JSON; nothing was changed".to_string())?;
-    let serde_json::Value::Object(mut o) = v else { return Err("the examples file is not a JSON object; nothing was changed".into()) };
-    let Some(serde_json::Value::Array(list)) = o.remove("examples") else { return Err("the examples file has no `examples` list; nothing was changed".into()) };
-    Ok((o, list))
+/// One entry of the raw file, as the operator's recovery listing shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    /// 1-based, in file order.
+    pub position: usize,
+    /// The first 8 hex digits of the SHA-256 of the entry's exact bytes.
+    pub hash: String,
+    /// The entry's `id` and `target` when they are strings (shown only; a malformed entry has `None`).
+    pub id: Option<String>,
+    pub target: Option<String>,
 }
 
-/// The operator's listing: in full when the file is within its limits, otherwise by id and target only, so an over-limit file
-/// can still be inspected and trimmed. Read only by `delphi route examples`, never by ranking.
+impl Row {
+    /// The selector that names exactly this row: `@<position>:<hash>`.
+    pub fn selector(&self) -> String {
+        format!("@{}:{}", self.position, self.hash)
+    }
+}
+
+/// Whether `s` has the form of a row selector, `@<position>:<8 hex digits>`.
+pub fn is_selector(s: &str) -> bool {
+    s.strip_prefix('@').and_then(|r| r.split_once(':')).is_some_and(|(p, h)| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()) && h.len() == 8 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+/// The raw file's entries: the text, and each entry of its top-level `examples` list as its exact byte span. Nothing is parsed
+/// into values and written back, so untouched entries and the top level stay byte for byte.
+/// A byte span, `start..end`, of one entry in the file's text.
+type Span = (usize, usize);
+
+fn raw_spans(b: &[u8]) -> Result<(&str, Vec<Span>), String> {
+    #[derive(serde::Deserialize)]
+    struct Top<'a> {
+        #[serde(borrow)]
+        examples: Vec<&'a serde_json::value::RawValue>,
+    }
+    let text = std::str::from_utf8(b).map_err(|_| "the examples file is not UTF-8; nothing was changed".to_string())?;
+    let top: Top = serde_json::from_str(text).map_err(|_| "the examples file is not a JSON object with one `examples` list; nothing was changed".to_string())?;
+    let base = text.as_ptr() as usize;
+    Ok((text, top.examples.iter().map(|r| {
+        let start = r.get().as_ptr() as usize - base;
+        (start, start + r.get().len())
+    }).collect()))
+}
+
+fn short_hash(raw: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(raw.as_bytes()).iter().take(4).map(|b| format!("{b:02x}")).collect()
+}
+
+fn rows_of(text: &str, spans: &[Span]) -> Vec<Row> {
+    spans
+        .iter()
+        .enumerate()
+        .map(|(i, &(a, b))| {
+            let raw = &text[a..b];
+            let v: serde_json::Value = serde_json::from_str(raw).unwrap_or(serde_json::Value::Null);
+            let s = |k: &str| v.get(k).and_then(|x| x.as_str()).map(String::from);
+            Row { position: i + 1, hash: short_hash(raw), id: s("id"), target: s("target") }
+        })
+        .collect()
+}
+
+/// The operator's listing: in full when the file is within its limits, otherwise each entry as a [`Row`] (position, a hash of
+/// its bytes, id and target), so an over-limit file can still be inspected and trimmed. Read only by `delphi route examples`,
+/// never by ranking.
 pub fn operator_view(ws_dir: &Path) -> Result<OperatorView, String> {
     let Some(dir) = open_local(ws_dir, false)? else { return Ok(OperatorView::Full(Examples::default())) };
     let reason = match load_at(&dir) {
@@ -323,25 +378,47 @@ pub fn operator_view(ws_dir: &Path) -> Result<OperatorView, String> {
         Err(e) => e,
     };
     let Some(b) = read_at(&dir, RECOVERY_MAX_BYTES)? else { return Ok(OperatorView::Full(Examples::default())) };
-    let (_, list) = raw_entries(&b)?;
-    let s = |e: &serde_json::Value, k: &str| e.get(k).and_then(|x| x.as_str()).map(String::from);
-    Ok(OperatorView::Recovery { entries: list.iter().map(|e| (s(e, "id"), s(e, "target"))).collect(), reason })
+    let (text, spans) = raw_spans(&b)?;
+    Ok(OperatorView::Recovery { rows: rows_of(text, &spans), reason })
 }
 
-/// Remove the example `id`, as one locked transaction that works on the raw file up to [`RECOVERY_MAX_BYTES`], so it also
-/// trims a file past the read limits. Every other entry, well-formed or not, is kept as it was. `Err` when no entry has the id.
-pub fn operator_remove(ws_dir: &Path, id: &str) -> Result<Committed<()>, String> {
+/// Remove exactly one entry, named by `selector`: an example id, or `@<position>:<hash>` from [`operator_view`]. One locked
+/// transaction on the raw file up to [`RECOVERY_MAX_BYTES`], so it also trims a file past the read limits. The selector is
+/// checked against the file as it is under the lock: an id must name exactly one entry (a repeated id needs the position form),
+/// and a position must still hold an entry with that hash (otherwise the listing is stale). Only that entry's bytes and one
+/// separator are cut; every other entry and the top level stay byte for byte.
+pub fn operator_remove(ws_dir: &Path, selector: &str) -> Result<Committed<()>, String> {
     let (dir, _lock) = lock_local(ws_dir)?;
     let Some(b) = read_at(&dir, RECOVERY_MAX_BYTES)? else { return Err("no example with that id".into()) };
-    let (mut rest, list) = raw_entries(&b)?;
-    let before = list.len();
-    let kept: Vec<serde_json::Value> = list.into_iter().filter(|e| e.get("id").and_then(|x| x.as_str()) != Some(id)).collect();
-    if kept.len() == before {
-        return Err("no example with that id".into());
-    }
-    rest.insert("examples".into(), serde_json::Value::Array(kept));
-    let bytes = serde_json::to_vec(&serde_json::Value::Object(rest)).map_err(|_| "cannot encode the examples".to_string())?;
-    let durable = write_at(&dir, &bytes, RECOVERY_MAX_BYTES)?;
+    let (text, spans) = raw_spans(&b)?;
+    let rows = rows_of(text, &spans);
+    let k = if is_selector(selector) {
+        let (p, h) = selector[1..].split_once(':').expect("checked by is_selector");
+        let pos: usize = p.parse().map_err(|_| "a malformed position".to_string())?;
+        match rows.get(pos.wrapping_sub(1)) {
+            Some(r) if r.hash == h => pos - 1,
+            _ => return Err("that row selector is stale: the file changed since it was listed; list the examples again".into()),
+        }
+    } else if is_id(selector) {
+        let hits: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r.id.as_deref() == Some(selector)).map(|(i, _)| i).collect();
+        match hits.as_slice() {
+            [] => return Err("no example with that id".into()),
+            [i] => *i,
+            more => return Err(format!("that id names {} entries; remove one by its `@<position>:<hash>` from the listing", more.len())),
+        }
+    } else {
+        return Err("--remove takes an example id or a row selector `@<position>:<hash>` from the listing".into());
+    };
+    // Cut the entry and one separator next to it: up to the next entry, or back to the previous one when it is the last.
+    let (a, z) = match (spans.get(k + 1), k.checked_sub(1).and_then(|p| spans.get(p))) {
+        (Some(next), _) => (spans[k].0, next.0),
+        (None, Some(prev)) => (prev.1, spans[k].1),
+        (None, None) => spans[k],
+    };
+    let mut out = String::with_capacity(text.len());
+    out.push_str(&text[..a]);
+    out.push_str(&text[z..]);
+    let durable = write_at(&dir, out.as_bytes(), RECOVERY_MAX_BYTES)?;
     Ok(Committed { value: (), durable })
 }
 

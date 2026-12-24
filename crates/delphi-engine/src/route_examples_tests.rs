@@ -507,10 +507,10 @@ fn an_over_limit_store_is_listed_and_trimmed_by_the_operator_and_ignored_by_rank
     let ranked = |key: &str| crate::agent_registry::run_search(&ws, key, &json!({"query": "procurement of laptops"}), None).unwrap().0["candidates"].clone();
     let with_file = ranked("m-over/a");
     match operator_view(&ws.dir).unwrap() {
-        OperatorView::Recovery { entries, reason } => {
-            assert_eq!(entries.len(), MAX_EXAMPLES + 2, "nothing dropped");
-            assert_eq!(entries[0], (Some("ex_0000000000".into()), Some("role:r0".into())));
-            assert_eq!(entries.last().unwrap(), &(None, None));
+        OperatorView::Recovery { rows, reason } => {
+            assert_eq!(rows.len(), MAX_EXAMPLES + 2, "nothing dropped");
+            assert_eq!((rows[0].position, rows[0].id.as_deref(), rows[0].target.as_deref()), (1, Some("ex_0000000000"), Some("role:r0")));
+            assert_eq!((rows.last().unwrap().id.clone(), rows.last().unwrap().target.clone()), (None, None));
             // Why the strict read refused it (here the malformed entry fails first); never a text.
             assert!(!reason.is_empty() && !reason.contains("procurement"), "{reason}");
         }
@@ -531,7 +531,7 @@ fn an_over_limit_store_is_listed_and_trimmed_by_the_operator_and_ignored_by_rank
     assert!(bytes.len() as u64 > MAX_FILE_BYTES && (bytes.len() as u64) < RECOVERY_MAX_BYTES, "{}", bytes.len());
     write_raw(&ws.dir, &bytes);
     assert!(load(&ws.dir).unwrap_err().contains("larger than"));
-    assert!(matches!(operator_view(&ws.dir).unwrap(), OperatorView::Recovery { ref entries, .. } if entries.len() == 300));
+    assert!(matches!(operator_view(&ws.dir).unwrap(), OperatorView::Recovery { ref rows, .. } if rows.len() == 300));
     std::fs::OpenOptions::new().write(true).open(path(&ws.dir)).unwrap().set_len(RECOVERY_MAX_BYTES + 1).unwrap();
     assert!(operator_view(&ws.dir).unwrap_err().contains("larger than"));
     assert!(operator_remove(&ws.dir, "ex_0000000001").unwrap_err().contains("larger than"));
@@ -559,4 +559,63 @@ fn staging_checks_report_errors_and_only_this_transactions_copy_is_removed() {
     assert!(e.contains("nothing was replaced") && !e.contains("could not be removed"), "{e}");
     assert!(std::fs::symlink_metadata(ws.join("local/.route-examples.taken.tmp")).unwrap().file_type().is_symlink(), "not ours: left alone");
     assert_eq!(std::fs::read_to_string(outside.path().join("keep")).unwrap(), "outside");
+}
+
+fn rows(ws: &std::path::Path) -> Vec<Row> {
+    match operator_view(ws).unwrap() {
+        OperatorView::Recovery { rows, .. } => rows,
+        v => panic!("{v:?}"),
+    }
+}
+
+/// Red-team read t_0220: recovery keeps every untouched entry and the top level byte for byte (here an entry with a repeated
+/// key and odd spacing survives exactly), and `--remove` names one row unambiguously: an id that is missing or repeated is
+/// refused (a repeated one needs `@<position>:<hash>`), and a selector made stale by a change in between is refused.
+#[test]
+fn recovery_keeps_untouched_bytes_and_selects_exactly_one_row() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = t.path();
+    let kept = r#"{"id":"ex_00000000aa",  "id":"ex_00000000aa","target":"role:writer","text":"draft notes","added_ms":1}"#;
+    let text = format!(
+        "{{ \"note\" : \"kept as is\",\n  \"examples\": [\n    {kept},\n    {},\n    {},\n    {}\n  ]\n}}\n",
+        r#"{"id":"ex_00000000bb","target":"role:builder","text":"fix the build","added_ms":2}"#,
+        r#"{"id":"ex_00000000cc","target":"role:builder","text":"fix the build","added_ms":3}"#,
+        r#"{"id":"ex_00000000cc","target":"role:scout","text":"find sources","added_ms":4}"#
+    );
+    write_raw(ws, text.as_bytes());
+    assert!(load(ws).is_err(), "repeated ids put it over its limits");
+    let listed = rows(ws);
+    assert_eq!(listed.len(), 4);
+    assert!(listed.iter().all(|r| is_selector(&r.selector())));
+    // Missing and repeated ids.
+    assert!(operator_remove(ws, "ex_00000000dd").unwrap_err().contains("no example"));
+    assert!(operator_remove(ws, "ex_00000000cc").unwrap_err().contains("names 2 entries"));
+    // By id, where it is unique: only that entry and one separator go.
+    operator_remove(ws, "ex_00000000bb").unwrap();
+    let after = std::fs::read_to_string(path(ws)).unwrap();
+    assert!(after.contains(kept), "the entry with a repeated key is byte for byte: {after}");
+    assert!(after.starts_with("{ \"note\" : \"kept as is\",\n  \"examples\": [\n    "), "the top level is byte for byte: {after}");
+    assert!(!after.contains("ex_00000000bb"));
+    assert_eq!(rows(ws).len(), 3);
+    // A selector listed before a change is stale after it; a fresh one removes exactly that row.
+    let stale = listed[2].selector();
+    assert!(operator_remove(ws, &stale).unwrap_err().contains("stale"));
+    let now = rows(ws);
+    let scout = now.iter().find(|r| r.target.as_deref() == Some("role:scout")).unwrap().selector();
+    operator_remove(ws, &scout).unwrap();
+    let after = std::fs::read_to_string(path(ws)).unwrap();
+    assert!(after.contains(kept) && after.contains("role:builder") && !after.contains("role:scout"), "{after}");
+    serde_json::from_str::<serde_json::Value>(&after).unwrap();
+    // The last entry and then the only one go cleanly too.
+    let last = rows(ws).last().unwrap().selector();
+    operator_remove(ws, &last).unwrap();
+    let only = rows_or_full(ws);
+    assert_eq!(only, 1);
+}
+
+fn rows_or_full(ws: &std::path::Path) -> usize {
+    match operator_view(ws).unwrap() {
+        OperatorView::Recovery { rows, .. } => rows.len(),
+        OperatorView::Full(s) => s.examples.len(),
+    }
 }
