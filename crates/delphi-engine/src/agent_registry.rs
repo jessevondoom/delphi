@@ -13,7 +13,7 @@ use crate::workspace::WorkspacePaths;
 use delphi_bundle::{load, registry as reg};
 use delphi_core::bundles;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 
 pub const TOOL: &str = "search_agent_registry";
@@ -340,15 +340,26 @@ type VecKey = (String, String);
 /// The vector part, computed on a thread of its own and waited for until `start + budget.wall`. At the deadline the caller ranks
 /// by words and returns; the thread may finish later and then only fills the cache, within the budget's caps. A thread that cannot
 /// be started, panics or answers late is no answer.
+///
+/// At most one such thread runs per model at a time ([`Slot`]): while one is in flight, stalled or not, every other call ranks by
+/// words at once and starts nothing, so a stalled model never piles up threads.
 fn within_deadline(m: &Model, text: &str, pool: &[&RegEntry], budget: &Budget, start: std::time::Instant) -> Option<Vec<f32>> {
     let deadline = start + budget.wall;
+    if std::time::Instant::now() > deadline {
+        return None;
+    }
+    let slot = Slot::take(&VECTOR_WORK, std::sync::Arc::as_ptr(m) as *const () as usize)?;
     let (tx, rx) = std::sync::mpsc::channel();
     let (model, text, owned, budget) = (m.clone(), text.to_string(), pool.iter().map(|e| (*e).clone()).collect::<Vec<RegEntry>>(), *budget);
     std::thread::Builder::new()
         .name("registry-vectors".into())
         .spawn(move || {
+            // Held until the work really ends, not until the caller stops waiting; the model stays alive with it. It is given back
+            // before the answer is sent, so the caller's next request finds it free.
             let refs: Vec<&RegEntry> = owned.iter().collect();
-            let _ = tx.send(guarded(|| vector_part(model.as_ref(), &text, &refs, &budget, deadline)));
+            let got = guarded(|| vector_part(model.as_ref(), &text, &refs, &budget, deadline));
+            drop(slot);
+            let _ = tx.send(got);
         })
         .ok()?;
     let got = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())).ok().flatten()?;
@@ -358,7 +369,7 @@ fn within_deadline(m: &Model, text: &str, pool: &[&RegEntry], budget: &Budget, s
 /// The normalised vector part of each entry of `pool`, in its order, or `None`. Every call into the model is made here, on the
 /// thread of [`within_deadline`] and under [`guarded`].
 fn vector_part(m: &dyn Embedder, text: &str, pool: &[&RegEntry], budget: &Budget, deadline: std::time::Instant) -> Option<Vec<f32>> {
-    if text.chars().count() > budget.chars {
+    if std::time::Instant::now() > deadline || text.chars().count() > budget.chars {
         return None;
     }
     let (id, dim, floor) = (m.model_id().to_string(), m.dim(), m.min_similarity());
@@ -409,9 +420,8 @@ fn embed_entries(e: &dyn Embedder, id: &str, dim: usize, pool: &[&RegEntry], bud
     let missing: Vec<String> = texts.iter().filter(|t| !have.contains_key(*t)).cloned().collect::<BTreeSet<_>>().into_iter().collect();
     if !missing.is_empty() {
         let within = &missing[..missing.len().min(budget.misses)];
-        let got = embed_each(e, dim, within, budget, deadline);
-        let all_started = got.is_some();
-        let got = got.unwrap_or_else(|| vec![None; within.len()]);
+        // A worker that could not start ends the call here, before the cache is touched.
+        let got = embed_each(e, dim, within, budget, deadline)?;
         let mut guard = CACHE.lock().unwrap_or_else(|p| p.into_inner());
         let cache = guard.get_or_insert_with(HashMap::new);
         if cache.len() + within.len() > VECTOR_CACHE {
@@ -428,7 +438,7 @@ fn embed_entries(e: &dyn Embedder, id: &str, dim: usize, pool: &[&RegEntry], bud
             }
         }
         drop(guard);
-        if !all_started || within.len() < missing.len() || std::time::Instant::now() > deadline {
+        if within.len() < missing.len() || std::time::Instant::now() > deadline {
             return None;
         }
     }
@@ -443,17 +453,72 @@ fn guarded<T>(f: impl FnOnce() -> Option<T>) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok().flatten()
 }
 
+/// Keys of the background work in flight: one model's vector part ([`VECTOR_WORK`]) or one home's model being opened
+/// ([`MODEL_OPEN`]).
+type Busy = Mutex<Option<HashSet<usize>>>;
+static VECTOR_WORK: Busy = Mutex::new(None);
+static MODEL_OPEN: Busy = Mutex::new(None);
+
+/// A claim on one key of a [`Busy`] set, taken without waiting and given back when dropped: by the background thread when its work
+/// ends, or at once when the thread could not be started.
+pub(crate) struct Slot {
+    set: &'static Busy,
+    key: usize,
+}
+
+impl Slot {
+    pub(crate) fn take(set: &'static Busy, key: usize) -> Option<Slot> {
+        let mut g = set.lock().unwrap_or_else(|p| p.into_inner());
+        // `then`, not `then_some`: a slot built for a key already taken would be dropped here, with the lock held, and free that key.
+        g.get_or_insert_with(HashSet::new).insert(key).then(|| Slot { set, key })
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if let Some(s) = self.set.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+            s.remove(&self.key);
+        }
+    }
+}
+
+fn key_of(text: &str) -> usize {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish() as usize
+}
+
 /// The installed embedding model ([`crate::embed::open_default`], loaded once per process and reused), with a failure or a panic
 /// in opening it taken as none: the ranking is then by words. Opening runs on a thread of its own and is waited for only until
 /// `start` plus the vector part's time budget; a slow first load finishes in the background for the next call.
 pub fn open_embedder(home: &std::path::Path, start: std::time::Instant) -> Option<Model> {
-    let deadline = start + Budget::DEFAULT.wall;
+    let h = home.to_path_buf();
+    open_with(&home.to_string_lossy(), start + Budget::DEFAULT.wall, move || crate::embed::open_default(Some(&h)).ok().flatten())
+}
+
+/// [`open_embedder`] with the loader given. A model once opened is handed out from memory. Opening is coalesced: while one open
+/// of `key` is in flight, stalled or not, every other call gets `None` (words) at once and starts no thread.
+pub(crate) fn open_with(key: &str, deadline: std::time::Instant, load: impl FnOnce() -> Option<Model> + Send + 'static) -> Option<Model> {
+    static OPENED: Mutex<Option<HashMap<String, Model>>> = Mutex::new(None);
+    if let Some(m) = OPENED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).get(key) {
+        return Some(m.clone());
+    }
+    if std::time::Instant::now() > deadline {
+        return None;
+    }
+    let slot = Slot::take(&MODEL_OPEN, key_of(key))?;
     let (tx, rx) = std::sync::mpsc::channel();
-    let home = home.to_path_buf();
+    let k = key.to_string();
     std::thread::Builder::new()
         .name("registry-model".into())
         .spawn(move || {
-            let _ = tx.send(guarded(|| crate::embed::open_default(Some(&home)).ok().flatten()));
+            let got = guarded(load);
+            if let Some(m) = &got {
+                OPENED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(k, m.clone());
+            }
+            drop(slot);
+            let _ = tx.send(got);
         })
         .ok()?;
     rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())).ok().flatten()

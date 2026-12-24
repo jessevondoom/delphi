@@ -1313,7 +1313,9 @@ pub(crate) mod tests {
         assert!(without.candidates.iter().all(|c| c.vector.is_none() && (c.score - (c.lexical - c.penalty).max(0.0)).abs() < 1e-6));
     }
 
-    /// For a measurement: the model package named by `DELPHI_EMBED_MODEL`, if any. Unset, the measurement is lexical only.
+    /// For a measurement: the model package named by `DELPHI_EMBED_MODEL`, if any. Unset, the measurement is lexical only. One model
+    /// does one vector part at a time (the admission slot), so run the measurements with `--test-threads=1`: in parallel, a test
+    /// that finds the slot taken is measured by words.
     fn measure_embedder() -> Option<ar::Model> {
         std::env::var("DELPHI_EMBED_MODEL").ok()?;
         crate::embed::open_default(None).expect("the model named by DELPHI_EMBED_MODEL loads")

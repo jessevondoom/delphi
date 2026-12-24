@@ -352,6 +352,98 @@ fn a_stalled_model_call_returns_by_words_at_the_deadline() {
     assert_eq!(rank_budgeted(&es, &q, Some(&warm), &|_| 0, &Budget::DEFAULT, long_ago), words, "past the deadline before ranking");
 }
 
+/// A model whose query call stalls for 30 s, counting how many query calls ever started and how many run at once.
+struct QueryStall {
+    started: std::sync::atomic::AtomicUsize,
+    live: std::sync::atomic::AtomicUsize,
+    peak: std::sync::atomic::AtomicUsize,
+}
+
+impl Embedder for QueryStall {
+    fn model_id(&self) -> &str {
+        "query-stall"
+    }
+    fn dim(&self) -> usize {
+        2
+    }
+    fn min_similarity(&self) -> f32 {
+        0.0
+    }
+    fn embed_documents(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        Ok(texts.iter().map(|_| vec![1.0, 0.0]).collect())
+    }
+    fn embed_query(&self, _: &str) -> Result<Vec<f32>, String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.started.fetch_add(1, SeqCst);
+        let now = self.live.fetch_add(1, SeqCst) + 1;
+        self.peak.fetch_max(now, SeqCst);
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        self.live.fetch_sub(1, SeqCst);
+        Ok(vec![1.0, 0.0])
+    }
+}
+
+/// While the model stalls, 10 sequential and 4 concurrent requests each return by words by their deadline, and only one
+/// background thread is ever started for the model: the admission slot is held until the stalled work ends.
+#[test]
+fn a_stalled_model_starts_one_background_thread_however_many_requests_come() {
+    let es = entries();
+    let q = Query { text: "what fee should we charge for pricing tiers", limit: 3, ..Default::default() };
+    let words = rank(&es, &q, None);
+    let stall = std::sync::Arc::new(QueryStall { started: Default::default(), live: Default::default(), peak: Default::default() });
+    let m: Model = stall.clone();
+    let budget = Budget { wall: std::time::Duration::from_millis(200), ..Budget::DEFAULT };
+    let one = || {
+        let t = std::time::Instant::now();
+        let got = rank_budgeted(&es, &q, Some(&m), &|_| 0, &budget, t);
+        assert_eq!(got, words);
+        assert!(t.elapsed() < std::time::Duration::from_secs(2), "returned after {:?}", t.elapsed());
+    };
+    for _ in 0..10 {
+        one();
+    }
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(one);
+        }
+    });
+    use std::sync::atomic::Ordering::SeqCst;
+    assert_eq!(stall.started.load(SeqCst), 1, "one background thread reached the model");
+    assert!(stall.peak.load(SeqCst) <= 1);
+}
+
+/// A stalled open of the model is coalesced: 10 sequential and 4 concurrent callers each get no model (words) by the deadline,
+/// and the loader runs once.
+#[test]
+fn a_stalled_model_open_is_started_once_and_everyone_ranks_by_words() {
+    let runs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let one = || {
+        let t = std::time::Instant::now();
+        let r = runs.clone();
+        let got = open_with("test:stalled-open", t + std::time::Duration::from_millis(200), move || {
+            r.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            None
+        });
+        assert!(got.is_none());
+        assert!(t.elapsed() < std::time::Duration::from_secs(2), "returned after {:?}", t.elapsed());
+    };
+    for _ in 0..10 {
+        one();
+    }
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(one);
+        }
+    });
+    assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1, "the loader ran once");
+    // A model once opened is handed out from memory without a thread.
+    let m: Model = std::sync::Arc::new(Probe::new("opened", 0));
+    let k = m.clone();
+    assert!(open_with("test:opens", std::time::Instant::now() + std::time::Duration::from_secs(5), move || Some(k)).is_some());
+    assert!(open_with("test:opens", std::time::Instant::now(), || panic!("not loaded again")).is_some_and(|x| std::sync::Arc::ptr_eq(&x, &m)));
+}
+
 /// A worker that cannot be started sends the whole pool to words, even when the others empty the queue.
 #[test]
 fn a_worker_that_cannot_start_sends_the_pool_to_words() {
