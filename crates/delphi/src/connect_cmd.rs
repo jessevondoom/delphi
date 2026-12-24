@@ -709,6 +709,9 @@ pub fn cmd(args: &[String]) -> i32 {
         if let Some(c) = connect_run::channel_line(t, home) {
             println!("{}: channel: {}", t.host, sanitize(&c));
         }
+        if t.host == "copilot" {
+            println!("copilot: hooks file: {}", sanitize(&crate::connect_copilot_hooks::status_line(&crate::connect_copilot_hooks::Ctx::now(home))));
+        }
         println!("next: {}", pre.fix.as_deref().map(|f| sanitize(&localize(f, &source))).unwrap_or_else(|| "nothing to do".into()));
         if let Some(p) = update_pointer(t.host, pre.state) {
             println!("or:   {p} (the same update, run for you after you confirm its plan)");
@@ -720,6 +723,16 @@ pub fn cmd(args: &[String]) -> i32 {
         if let Err(e) = connect_run::may_run_here() {
             eprintln!("delphi connect: {e}");
             return 2;
+        }
+    }
+    // `specs/001` §6H.19 item 1: Copilot's own hooks file is part of the same setup, with its own confirmation bound to its change.
+    // A refusal or a declined change stops here, before the plugin step; a file setup leaves alone is reported and setup goes on.
+    if t.host == "copilot" {
+        use crate::connect_copilot_hooks::{connect_step, Op};
+        let op = if remove { Op::Remove } else if update { Op::Update } else { Op::Install };
+        let code = connect_step(op, dry, home);
+        if code != 0 {
+            return code;
         }
     }
     let addable = connect_run::addable(t, &pre, home);

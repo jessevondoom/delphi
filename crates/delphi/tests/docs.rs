@@ -1321,10 +1321,28 @@ fn every_hooks_file_runs_its_own_host_and_the_cleared_entries() {
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let cop: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("hooks/delphi.json")).unwrap()).unwrap();
     let hooks = cop["hooks"].as_object().unwrap();
-    let want = [("sessionStart", "session-start"), ("userPromptSubmitted", "prompt"), ("sessionEnd", "session-end"), ("preToolUse", "pre-tool"), ("postToolUse", "messages")];
+    // `specs/001` §6H.19 item 3 (001-A9-E3): Copilot's own file wires only the mid-turn notice, under the one host ID `copilot`.
+    let want = [("postToolUse", "messages")];
     assert_eq!(hooks.len(), want.len(), "{cop}");
     for (event, ours) in want {
         let bash = hooks[event][0]["bash"].as_str().unwrap_or_else(|| panic!("{event}"));
-        assert!(bash.ends_with(&format!("mcp --hook {ours} --host copilot-cli")), "{event}: {bash}");
+        assert!(bash.ends_with(&format!("mcp --hook {ours} --host copilot")), "{event}: {bash}");
+    }
+    assert!(!cop.to_string().contains("copilot-cli"), "no file passes the alias");
+    // AC-H22: the checked-in plugin file and Copilot's never wire the same event (and tool matcher) to the same Delphi hook.
+    let hook_of = |cmd: &str| cmd.split_whitespace().skip_while(|w| *w != "--hook").nth(1).unwrap_or_default().to_string();
+    for (event, entries) in hooks {
+        for e in entries.as_array().unwrap() {
+            let (m, h) = (e["matcher"].as_str(), hook_of(e["bash"].as_str().unwrap()));
+            for (pe, pentries) in claude["hooks"].as_object().unwrap() {
+                for pentry in pentries.as_array().unwrap() {
+                    let pm = pentry["matcher"].as_str();
+                    for ph in pentry["hooks"].as_array().unwrap() {
+                        let same = pe.eq_ignore_ascii_case(event) && (m.is_none() || pm.is_none() || m == pm) && hook_of(ph["command"].as_str().unwrap()) == h;
+                        assert!(!same, "both files wire {event} ({m:?}) to `--hook {h}`");
+                    }
+                }
+            }
+        }
     }
 }
