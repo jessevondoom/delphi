@@ -2467,7 +2467,7 @@ A10-S1b merges before A10-S3 and is part of 0.7.6; it may be built beside A10-S2
    - Pages approved on a card are fetched in the card's own mission.
    - **A10-S4 adds two cases,** so 0.7.6 has them:
      - **A research run waiting in the queue** is checked when it leaves the queue. If it may not start, it ends as `failed` with the reason, and its record says so.
-     - **A timer in a mission with the app's mark** is checked when it is due. Only `unregistered` ends it, as `specs/017` §4 does for a role that is not enabled: `timer.failed` with the reason. After any other refusal it stays pending, fires once when the project can be worked in again, and says how late it is. While it waits, `delphi timers` shows the reason beside it, and a notice from the daemon, which the app shows, says that a timer waits and why, without the timer's note.
+     - **A timer in a mission with the app's mark** is checked when it is due. Only `unregistered` ends it, as `specs/017` §4 does for a role that is not enabled: `timer.failed` with the reason. After any other refusal it stays pending, fires once when the project can be worked in again, and says how late it is. While it waits, `delphi timers` shows the reason beside it, and a notice from the daemon says that a timer waits and why, without the timer's note. The app does not draw the daemon's notices today; A10-S4 adds that.
    - **Research approved in a mission made outside the app keeps today's order,** as §21.2 item 4 has it for every mission without the mark.
 4. **Two projects whose folders have one name.** In a mission with the app's mark, `@project/<name>/` is the mission's own project when the name fits it, for its builds and for what its agents read. The other project of that name cannot be reached by a pointer from there. A pointer to a project with a different name is read, as today, and never written or built in. In every other mission the first in the list has the name, as today.
 5. **Only the daemon writes `scope` and `app`.** No role may write `missions/<id>/scope` or `missions/<id>/app`, in any spelling of the path. They decide where a build runs.
@@ -2497,6 +2497,6 @@ A10-S1b merges before A10-S3 and is part of 0.7.6; it may be built beside A10-S2
 
 **Simpler Alternative Considered:** leave the queue and the timer as they are, because a build is checked again at its start anyway. Rejected: a turn or a research run would still start in a project the app says is on hold.
 
-**Not verified:** nothing here was run. The coding tool's use of one list, and the queue's missing check, are taken from A10-S2's record. Whether the window draws the daemon's notices today was not checked; if it does not, A10-S4 adds that.
+**Not verified:** nothing here was run. The coding tool's use of one list, and the queue's missing check, are taken from A10-S2's record.
 
 **Review.** One outside red-team read of an earlier text of this erratum (`t_0015`, `8ae96dce3`), on 2026-12-24: verdict "changes". The reader saw only this erratum and `specs/151` §16, and no code. Each finding was then checked in the code, and the text was revised. The revision has not been read again.
