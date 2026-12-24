@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs" ; amendment 138b-A10 (§21): operator 2026-12-23, at 6c0ad0490, PR #1437, "Approve all three, merge 1429, 1437, 1436 and 1435"
+approved_by: "operator (2026-12-05); amendment 138b-A8 (§19) and erratum E1 (§19.16): operator (2026-12-13); erratum E2 (§19.17): operator (2026-12-14); amendment 138b-A9 (§20): operator (2026-12-15), \"1253 is approved with your suggestions.\"; erratum 138b-A9-E4 (§20.17): operator (2026-12-18), \"approve 138b-A9-E4\""   # "B, keep private, approve 138b" (B is the private offer defaulting to yes at terminal pairing on a proven setup; keep private is the grant's name); 138b-A8: "i approve 138b-A8, merge 1192"; 138b-A8-E1: "1200 is approved and merge 138b arratum PRs as ready"; erratum E2: "1214 and 1215 are approved as erratta specs" ; amendment 138b-A10 (§21): operator 2026-12-23, at 6c0ad0490, PR #1437, "Approve all three, merge 1429, 1437, 1436 and 1435"; erratum 138b-A10-E1 (§22): operator 2026-12-24, at 5ff685781, PR #1443, "approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts"
 reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in. A red-team seat then read the full text at ded0c990 ("do not approve", two P0s) and its findings are folded in (section 11). Neither is cited here: the Council record predates the independence line, and the red-team read is a single seat.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -2319,7 +2319,7 @@ The fault cases below run through the recording shim (`durable::Fs`), as AC-45's
    - **The number on the closed switcher button,** in the window's title and on the Dock stays the total of all running workspaces, items with no project included. It is refreshed every 30 seconds, on opening and on focus, as `specs/138a` §2.4 has it. So a card in another project is noticed well before it times out to a denial (600 seconds by default).
    - **Items with no project** never count on a project's line. While one waits, the menu has a line for them (`specs/151` §14.6 item 1).
    - **Decisions** shows every waiting card of the workspace. A card names its project as the menu does, with what tells it from another of the same name. One with no project says "No project".
-   - **Stop all** stops the tasks of the picked project and no others. A console's or a coding tool's task with no project goes on. `app.task_cancel` with `all` gains `project_id`, and requires it in a workspace that has projects; in one with none it works as today. Stopping one task names its mission too, because task ids repeat across missions.
+   - **Stop all** stops the tasks of the picked project and no others. A console's or a coding tool's task with no project goes on. `app.task_cancel` with `all` gains `project_id`; without it, it works as today (erratum 138b-A10-E1, §22.1 item 4). Stopping one task names its mission too, because task ids repeat across missions.
 6. **History and Handoffs** show the picked project's. History also lists, after them and under the heading "No project", the missions with no project (`app.missions_list` gains `project_id`). Missions of other projects are reached by picking those projects.
 7. **Missions with no project,** in a workspace that has projects, open for reading and export. They are not stamped, moved or rewritten, and the daemon refuses new work from the app in them. In place of the composer is one sentence: `This conversation belongs to no project, so it is read only. Pick a project to go on.` Without it, a dead composer would mislead. A task still waiting there keeps its cards.
 8. **No fixed message asks for a pointer.** The console and chat say: `This work needs a project. Open Delphi in the project's folder, or name the project in the task.`
@@ -2396,9 +2396,9 @@ Not taken:
 
 **Not verified:** whether every part of the daemon that holds the list of `config.toml` takes the renewed one (A10-S2 confirms); whether every event names its mission (A10-S1 confirms); and whether today's number waiting misses cards of missions that are not open, as the code suggests (A10-S3's first test shows it).
 
-## 22. Erratum 138b-A10-E1 (draft, 2026-12-23): what building A10-S1 found
+## 22. Erratum 138b-A10-E1 (approved 2026-12-24): what building A10-S1 found
 
-**Status: draft.** A proposal for the operator; it binds nothing until approved. It corrects §21 and adds one slice. It gives no grant and adds no method.
+**Status: approved** by the operator on 2026-12-24, at `5ff685781`: "approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts". It corrects §21 and adds one slice. It gives no grant and adds no method.
 
 ### 22.1 Corrections
 
