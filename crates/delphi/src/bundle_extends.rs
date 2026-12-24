@@ -34,9 +34,9 @@ pub fn run(home: &Path, ws: &Path, args: &[String], positional: &[&String], conf
         many => return fail(format!("`{}` is ambiguous ({}); use org/name", name, many.iter().map(|e| e.id()).collect::<Vec<_>>().join(", "))),
     };
     let cache = bundles::cache_dir(home, &e.org, &e.name, &e.hash);
-    let ext = match delphi_bundle::load::read_verified(&cache, &e.hash, "bundle.toml") {
-        Ok(t) => delphi_bundle::extends_of_text(&t),
-        Err(why) => return fail(format!("{}: {}", e.id(), why)),
+    let ext = match delphi_bundle::extends::of_cache(&cache, &e.hash) {
+        Ok(x) => x,
+        Err(why) => return fail(format!("{}: its [extends] cannot be read ({}); nothing changed", e.id(), why)),
     };
     let Some(x) = ext.get(&role) else {
         return fail(format!("{} has no [extends.{}]", e.id(), role));
@@ -48,9 +48,11 @@ pub fn run(home: &Path, ws: &Path, args: &[String], positional: &[&String], conf
     if on {
         let c = Challenge {
             text: format!(
-                "Turn on {}'s extension of the {} role: skills {}; guidance {}; team {}. It adds method, never permission.",
+                "Turn on {}'s extension of the {} role (bundle {}, extensions now off for: {}): skills {}; guidance {}; team {}. It adds method, never permission.",
                 e.id(),
                 role,
+                crate::bundle_add::short(&e.hash),
+                e.extends_off.join(", "),
                 if x.skills.is_empty() { "none".into() } else { x.skills.join(", ") },
                 x.guidance.as_deref().unwrap_or("none"),
                 if x.team.is_empty() { "none".into() } else { x.team.join(", ") }
@@ -68,9 +70,18 @@ pub fn run(home: &Path, ws: &Path, args: &[String], positional: &[&String], conf
         }
     }
     let (id, roles): (String, Vec<String>) = (e.id(), ext.keys().cloned().collect());
+    // What the prompt showed: the revision and the switch state. Under the lock both must still hold, or nothing changes.
+    let (shown_hash, shown_off) = (e.hash.clone(), e.extends_off.clone());
     let done = bundles::update(ws, |lock| {
-        let entry = lock.bundle.iter_mut().find(|x| x.is_active() && x.id() == id).ok_or_else(|| format!("{} was removed meanwhile", id))?;
+        let entry = lock.bundle.iter_mut().find(|x| x.is_active() && x.id() == id).ok_or_else(|| format!("{} was removed meanwhile; nothing changed", id))?;
+        if entry.hash != shown_hash || entry.extends_off != shown_off {
+            return Err(format!("{} changed since it was shown (its version or its extension switches); nothing changed: run the command again to see it as it is now", id));
+        }
         entry.extends_off = switched(&entry.extends_off, &roles, &role, on);
+        // Turning an extension on is checked against the role caps over the proposed active set, like an add.
+        if on {
+            delphi_bundle::extends::check_proposed(home, lock, &id, Some(std::slice::from_ref(&role)))?;
+        }
         Ok(())
     });
     match done {

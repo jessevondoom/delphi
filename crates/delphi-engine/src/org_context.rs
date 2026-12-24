@@ -312,7 +312,8 @@ pub fn view(ws: &WorkspacePaths, projects: &[(String, PathBuf)], today: &str) ->
         }
     }
     // `specs/041` §5.5: every extension on a role, with whether it is on, so the operator can see the stack.
-    let extensions = crate::bundle_load::extension_views(ws);
+    let (extensions, unreadable) = crate::bundle_load::extension_views(ws);
+    open.extend(unreadable.iter().map(|u| clean(u)));
     json!({"bundles": bundles, "extensions": extensions, "goals": goals, "perspectives": persp, "open": open, "slice": {"bytes": built.text.len(), "cap": SLICE_BYTES, "bundles": built.bundles, "trimmed": built.trimmed}, "unavailable": ["map connector"]})
 }
 

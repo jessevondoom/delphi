@@ -95,8 +95,13 @@ pub fn render_sections(changes: &BTreeMap<&'static str, Counts>) -> Vec<String> 
 /// What an update changes in the `[extends]` tables (`specs/041` §8): one line per extended role that changes, naming every
 /// skill and team member added or removed and whether the guidance was added, removed or changed. Empty when no `[extends]`
 /// table changes. The `files.json` texts tell a guidance file whose bytes changed under the same name.
-pub fn extends_changes(old_toml: &str, new_toml: &str, old_files_json: &[u8], new_files_json: &[u8]) -> Vec<String> {
-    let (old, new) = (crate::extends_of_text(old_toml), crate::extends_of_text(new_toml));
+/// Either manifest that cannot be read is an error: a failed comparison is never "nothing changed".
+pub fn extends_changes(old_toml: &str, new_toml: &str, old_files_json: &[u8], new_files_json: &[u8]) -> Result<Vec<String>, String> {
+    let old = crate::extends::parse(old_toml).map_err(|e| format!("the added version's {}", e))?;
+    let new = crate::extends::parse(new_toml).map_err(|e| format!("the new version's {}", e))?;
+    if serde_json::from_slice::<serde_json::Value>(old_files_json).is_err() || serde_json::from_slice::<serde_json::Value>(new_files_json).is_err() {
+        return Err("a files.json to compare the guidance by does not parse".into());
+    }
     let (old_h, new_h) = (hashes(old_files_json), hashes(new_files_json));
     let roles: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
     let mut out = Vec::new();
@@ -132,7 +137,7 @@ pub fn extends_changes(old_toml: &str, new_toml: &str, old_files_json: &[u8], ne
             out.push(format!("{}: {}", role, parts.join("; ")));
         }
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -147,13 +152,24 @@ mod tests {
         let f1 = fj(&[("behavior/roles/builder.md", "1")]);
         let f2 = fj(&[("behavior/roles/builder.md", "2")]);
         assert_eq!(
-            extends_changes(old, new, &f1, &f2),
+            extends_changes(old, new, &f1, &f2).unwrap(),
             vec!["architect: new extension; skills added: adr", "builder: skills added: bazel; skills removed: cmake; team added: sanitizer; guidance changed: behavior/roles/builder.md"]
         );
-        assert!(extends_changes(old, old, &f1, &f1).is_empty(), "an update that changes no [extends] table shows no list");
-        assert_eq!(extends_changes(old, "", &f1, &f1), vec!["builder: extension removed; skills removed: cpp, cmake; team removed: triage; guidance removed: behavior/roles/builder.md"]);
+        assert!(extends_changes(old, old, &f1, &f1).unwrap().is_empty(), "an update that changes no [extends] table shows no list");
+        assert_eq!(extends_changes(old, "", &f1, &f1).unwrap(), vec!["builder: extension removed; skills removed: cpp, cmake; team removed: triage; guidance removed: behavior/roles/builder.md"]);
         // the same guidance bytes under the same name are no change
-        assert_eq!(extends_changes(old, &old.replace("cmake", "make"), &f1, &f1), vec!["builder: skills added: make; skills removed: cmake"]);
+        assert_eq!(extends_changes(old, &old.replace("cmake", "make"), &f1, &f1).unwrap(), vec!["builder: skills added: make; skills removed: cmake"]);
+    }
+
+    // Coordinator item 4: a comparison that cannot read either side fails; it never reads as "no change".
+    #[test]
+    fn a_comparison_that_cannot_read_a_side_is_an_error_not_no_change() {
+        let ok = "[extends.builder]\nskills = [\"cpp\"]\n";
+        let f = fj(&[]);
+        assert!(extends_changes("not = [toml", ok, &f, &f).unwrap_err().contains("added version"));
+        assert!(extends_changes(ok, "[extends]\nbuilder = 3\n", &f, &f).unwrap_err().contains("new version"));
+        assert!(extends_changes(ok, ok, b"garbage", &f).is_err());
+        assert!(extends_changes(ok, ok, &f, &f).unwrap().is_empty());
     }
 
     fn fj(files: &[(&str, &str)]) -> Vec<u8> {

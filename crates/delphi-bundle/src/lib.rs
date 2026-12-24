@@ -36,7 +36,7 @@ mod tree;
 mod vectors;
 
 pub use files::{BUNDLE_HASH_PREFIX, build_files_json, bundle_hash};
-pub use manifest::{extends_of_text, plugin_json, prereg_missing, Extension, Manifest, PREREG_HEADINGS};
+pub use manifest::{plugin_json, prereg_missing, Extension, Manifest, PREREG_HEADINGS};
 pub use prereg::{digest as prereg_digest, pin as prereg_pin, section as prereg_section};
 pub use relax::{no_relaxation, no_relaxation_doc};
 pub use summary::{inspect, Inspected, Summary};

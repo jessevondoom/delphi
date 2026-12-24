@@ -1252,3 +1252,30 @@ fn i_7_conflicts_fail_closed_with_the_reason() {
     let t = extended("[extends.writer]\n");
     fails_with(&check(&t), 9, "touches.roles does not list `writer`");
 }
+
+// Coordinator item 3: a malformed [extends] is an error, never "no extensions"; only a valid manifest without the table is empty.
+#[test]
+fn s3_a_malformed_extends_is_an_error_not_empty() {
+    assert!(extends::parse("[bundle]\nname = \"x\"\n").unwrap().is_empty());
+    for bad in ["not = [toml", "extends = 3\n", "[extends]\nbuilder = \"x\"\n", "[extends.builder]\nskills = \"cpp\"\n", "[extends.builder]\nskills = [1]\n", "[extends.builder]\nguidance = []\n"] {
+        assert!(extends::parse(bad).is_err(), "{}", bad);
+    }
+}
+
+// Coordinator item 1: the caps count only active contributions; a disabled extension counts nothing.
+#[test]
+fn s3_the_caps_count_only_active_contributions() {
+    let ext = |n: usize| -> extends::Extends { [("builder".to_string(), Extension { skills: (0..n).map(|i| format!("s{}", i)).collect(), guidance: Some("behavior/roles/builder.md".into()), ..Default::default() })].into_iter().collect() };
+    let c = |b: &str, n: usize, g: usize, off: &[&str]| extends::Contribution { bundle: b.into(), off: off.iter().map(|s| s.to_string()).collect(), extends: ext(n), guidance: [("builder".to_string(), g)].into_iter().collect() };
+    let set = vec![c("a/a", 8, 2048, &[]), c("b/b", 8, 2048, &[]), c("c/c", 8, 0, &[]), c("d/d", 1, 1, &["*"])];
+    assert!(extends::over_caps(&set).is_empty(), "the disabled bundle counts nothing");
+    let mut on = set.clone();
+    on[3].off.clear();
+    let over = extends::over_caps(&on);
+    assert_eq!(over, vec![extends::Over::Skills { role: "builder".into(), total: 25 }, extends::Over::Guidance { role: "builder".into(), total: 4097 }]);
+    assert!(over[1].describe().contains("1 bytes over the 4096 byte cap"));
+    // guidance a bundle ships without naming it in [extends] still counts, even with every extension off
+    let mut plain = c("e/e", 0, 10, &["*"]);
+    plain.extends.clear();
+    assert_eq!(plain.guidance("builder"), 10);
+}

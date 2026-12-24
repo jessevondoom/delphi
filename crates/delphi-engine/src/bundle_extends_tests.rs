@@ -30,11 +30,12 @@ fn ac_11_two_bundles_skills_of_one_name_are_both_kept_namespaced() {
     extending_bundle(&ws, "acme", 10);
     extending_bundle(&ws, "studio", 20);
     let b = ws.load_snapshot("builder").unwrap().bundle_skills;
-    assert!(b.contains("### acme:cpp-conventions (acme/acme)") && b.contains("### studio:cpp-conventions (studio/studio)"), "{}", b);
+    assert!(b.contains("### acme/acme:cpp-conventions (acme/acme)") && b.contains("### studio/studio:cpp-conventions (studio/studio)"), "{}", b);
     assert!(b.contains("Follow acme's C++ rules") && b.contains("Follow studio's C++ rules"), "neither hides the other: {}", b);
     // A skill no [extends] lists keeps today's rule: one bare name, the higher order wins.
-    let views = extension_views(&ws);
-    assert!(views.iter().any(|v| v.bundle == "acme/acme" && v.role == "builder" && v.skills == ["acme:cpp-conventions"] && v.team == ["acme:triage"] && v.on));
+    let (views, errors) = extension_views(&ws);
+    assert!(errors.is_empty(), "{:?}", errors);
+    assert!(views.iter().any(|v| v.bundle == "acme/acme" && v.role == "builder" && v.skills == ["acme/acme:cpp-conventions"] && v.team == ["acme/acme:triage"] && v.on));
 }
 
 // specs/041 AC-12 (the prompt half): turning one role's extension off removes only that role's skills and guidance;
@@ -45,12 +46,12 @@ fn ac_12_off_removes_only_that_roles_extension() {
     let ws = make_workspace(t.path());
     extending_bundle(&ws, "acme", 10);
     let (b0, a0) = (ws.load_snapshot("builder").unwrap(), ws.load_snapshot("architect").unwrap());
-    assert!(b0.bundle_skills.contains("acme:cpp-conventions") && b0.guidance.contains("acme builder guidance"));
+    assert!(b0.bundle_skills.contains("acme/acme:cpp-conventions") && b0.guidance.contains("acme builder guidance"));
     set_off(&ws, "acme/acme", &["builder"]);
     let (b1, a1) = (ws.load_snapshot("builder").unwrap(), ws.load_snapshot("architect").unwrap());
     assert!(b1.bundle_skills.is_empty() && b1.guidance.is_empty(), "{} / {}", b1.bundle_skills, b1.guidance);
     assert_eq!((a1.bundle_skills, a1.guidance), (a0.bundle_skills.clone(), a0.guidance.clone()), "the architect's extension is untouched");
-    assert!(!extension_views(&ws).iter().find(|v| v.role == "builder").unwrap().on);
+    assert!(!extension_views(&ws).0.iter().find(|v| v.role == "builder").unwrap().on);
     set_off(&ws, "acme/acme", &["*"]);
     let a2 = ws.load_snapshot("architect").unwrap();
     assert!(a2.bundle_skills.is_empty() && a2.guidance.is_empty());
@@ -202,4 +203,61 @@ fn i_2_i_4_authority_code_reads_no_extends_table() {
     let after = ws.load_snapshot("builder").unwrap();
     assert_eq!((&after.governance, &after.heuristics, &after.lessons), (&before.governance, &before.heuristics, &before.lessons), "only the skills and guidance blocks change");
     assert!(after.bundle_skills.contains("A skill adds method, never permission"));
+}
+
+// Coordinator item 6: a bundle's short name is not unique in an install (`acme/plat` and `studio/plat` can both be added; the
+// lock keys entries by org and name, and `resolve` refuses an ambiguous short name). Extension skills are keyed by the
+// installed identity, `org/name`, so the two never collide.
+#[test]
+fn extension_skills_are_keyed_by_the_installed_identity_not_the_short_name() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = make_workspace(t.path());
+    for org in ["acme", "studio"] {
+        let skill = skill_md("cpp", r#"["builder"]"#, &format!("1. {}'s way.", org));
+        add_bundle(&ws, org, "plat", if org == "acme" { 10 } else { 20 }, "2026-10-01", &[("bundle.toml", "[extends.builder]\nskills = [\"cpp\"]\n"), ("skills/cpp/SKILL.md", &skill)]);
+    }
+    let b = ws.load_snapshot("builder").unwrap().bundle_skills;
+    assert!(b.contains("### acme/plat:cpp (acme/plat)") && b.contains("### studio/plat:cpp (studio/plat)") && b.contains("acme's way") && b.contains("studio's way"), "{}", b);
+    assert!(resolve(&ws, "bundle:plat/x").unwrap_err().contains("names several added bundles"), "a short name shared by two orgs is ambiguous");
+}
+
+// Coordinator item 2: an installed state over the 24-skill cap (possible only by a lock changed outside `add`) is reported
+// and loads no extension skills for the role; it is never presented as valid.
+#[test]
+fn an_installed_state_over_the_skill_cap_loads_no_extension_skills_for_the_role() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = make_workspace(t.path());
+    for b in 0..4 {
+        let names: Vec<String> = (0..7).map(|i| format!("s{}{}", b, i)).collect();
+        let list: Vec<String> = names.iter().map(|n| format!("\"{}\"", n)).collect();
+        let mut files: Vec<(String, String)> = names.iter().map(|n| (format!("skills/{}/SKILL.md", n), skill_md(n, r#"["builder","architect"]"#, "1. Go."))).collect();
+        files.push(("bundle.toml".into(), format!("[extends.builder]\nskills = [{}]\n", list.join(", "))));
+        add_bundle(&ws, &format!("o{}", b), "kit", 10 + b, "2026-10-01", &refs(&files));
+    }
+    let s = ws.load_snapshot("builder").unwrap();
+    assert!(!s.bundle_skills.contains("/kit:s"), "{}", s.bundle_skills);
+    assert!(s.trims.iter().any(|n| n.contains("28 active extension skills") && n.contains("no extension skills are loaded for the builder role")), "{:?}", s.trims);
+    // the cap is per role: the architect, which these bundles do not extend, still gets the skills its authorized_agents name
+    assert!(ws.load_snapshot("architect").unwrap().bundle_skills.contains("o0/kit:s00"));
+    // turning one bundle's extension off brings the role back under the cap
+    set_off(&ws, "o3/kit", &["builder"]);
+    let s = ws.load_snapshot("builder").unwrap();
+    assert!(s.bundle_skills.contains("o0/kit:s00") && !s.bundle_skills.contains("o3/kit:s30"));
+}
+
+// Coordinator item 3: a bundle whose [extends] cannot be read loads none of its skills or guidance, says why, and `/org`
+// shows it as unreadable rather than as extending nothing.
+#[test]
+fn a_bundle_whose_extends_cannot_be_read_loads_nothing_of_its_extension_and_says_so() {
+    let t = tempfile::tempdir().unwrap();
+    let ws = make_workspace(t.path());
+    extending_bundle(&ws, "acme", 10);
+    let e = bundles::active_entries(&ws.dir).remove(0);
+    let toml = bundles::cache_dir(&ws.home, "acme", "acme", &e.hash).join("bundle.toml");
+    std::fs::write(&toml, "[extends\nbroken").unwrap();
+    let s = ws.load_snapshot("builder").unwrap();
+    assert!(s.bundle_skills.is_empty() && s.guidance.is_empty(), "{} / {}", s.bundle_skills, s.guidance);
+    assert!(s.trims.iter().any(|n| n.contains("acme/acme") && n.contains("[extends] cannot be read")), "{:?}", s.trims);
+    let (views, errors) = extension_views(&ws);
+    assert!(views.is_empty() && errors.len() == 1 && errors[0].contains("acme/acme"), "{:?}", errors);
 }

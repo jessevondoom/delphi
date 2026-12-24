@@ -104,11 +104,6 @@ fn ac_9_guidance_over_4_kib_across_bundles_refuses_the_second_add() {
     assert_eq!(bundle_add::add(h.path(), &ws, one.path(), &opts(), &Real), 0);
     let first = entry(&ws, "acme/one").unwrap();
     let over = bundle("studio", "two", ext, &g("two", 2049));
-    let m = delphi_bundle::validate(over.path(), &delphi_bundle::Options::default(), &Real).manifest.unwrap();
-    let lock = bundles::read(&ws).unwrap();
-    let others: Vec<&Entry> = lock.bundle.iter().collect();
-    let err = bundle_add::role_caps(h.path(), over.path(), &m, &others).unwrap_err();
-    assert!(err.contains("studio/two") && err.contains("4097 bytes") && err.contains("1 bytes over the 4096 byte cap"), "{}", err);
     assert_eq!(bundle_add::add(h.path(), &ws, over.path(), &opts(), &Real), 1);
     assert!(entry(&ws, "studio/two").is_none(), "nothing was added");
     assert_eq!(entry(&ws, "acme/one").unwrap(), first, "the first bundle's entry, and so its role text, is unchanged");
@@ -211,7 +206,7 @@ fn ac_13_an_update_that_changes_extends_lists_the_changes_and_asks() {
     files.push(("behavior/roles/builder.md".to_string(), guidance("plat", "builder", "Build with the house toolchain.")));
     write_signed(src.path(), &key, "0.2.0", "[extends.builder]\nskills = [\"cpp\", \"cmake\"]\nguidance = \"behavior/roles/builder.md\"\n", &files);
     let fj = fs::read_to_string(src.path().join(".delphi-bundle/files.json")).unwrap();
-    assert_eq!(bundle_add::extends_lines(h.path(), &before, src.path(), &fj), vec!["builder: skills added: cmake; guidance added: behavior/roles/builder.md"]);
+    assert_eq!(bundle_add::extends_lines(h.path(), &before, src.path(), &fj).unwrap(), vec!["builder: skills added: cmake; guidance added: behavior/roles/builder.md"]);
     assert_eq!(bundle_add::apply(h.path(), &ws, src.path(), &AddOpts { extends_confirm: no, ..opts() }, Mode::Update("acme/plat"), &Real), 1);
     assert_eq!(entry(&ws, "acme/plat").unwrap(), before, "refused: nothing changed");
     assert_eq!(bundle_add::apply(h.path(), &ws, src.path(), &AddOpts { extends_confirm: yes, ..opts() }, Mode::Update("acme/plat"), &Real), 0);
@@ -221,6 +216,72 @@ fn ac_13_an_update_that_changes_extends_lists_the_changes_and_asks() {
     fs::write(src.path().join("README.md"), "# plat\n\nAdding this gives the builder Acme's C++ habits.\n").unwrap();
     write_signed(src.path(), &key, "0.2.1", "[extends.builder]\nskills = [\"cpp\", \"cmake\"]\nguidance = \"behavior/roles/builder.md\"\n", &files);
     let fj = fs::read_to_string(src.path().join(".delphi-bundle/files.json")).unwrap();
-    assert!(bundle_add::extends_lines(h.path(), &after, src.path(), &fj).is_empty());
+    assert!(bundle_add::extends_lines(h.path(), &after, src.path(), &fj).unwrap().is_empty());
     assert_eq!(bundle_add::apply(h.path(), &ws, src.path(), &opts(), Mode::Update("acme/plat"), &Real), 0);
+}
+
+/// Coordinator items 1 and 5 share this: bundle `one` holds 4000 bytes of builder guidance; `two` would add 200 through its
+/// [extends.builder].
+fn near_the_guidance_cap(h: &Path, ws: &Path) -> tempfile::TempDir {
+    let ext = "[extends.builder]\nguidance = \"behavior/roles/builder.md\"\n";
+    let one = bundle("acme", "one", ext, &[("behavior/roles/builder.md".to_string(), guidance("one", "builder", &"a".repeat(4000)))]);
+    assert_eq!(bundle_add::add(h, ws, one.path(), &opts(), &Real), 0);
+    bundle("studio", "two", ext, &[("behavior/roles/builder.md".to_string(), guidance("two", "builder", &"b".repeat(200)))])
+}
+
+// Coordinator item 1: disabled contributions do not count, so `--no-extends` is not refused for content that will not be
+// active; a new version keeps the switch and is checked on that same set; re-enabling is checked and refused over the cap.
+#[test]
+fn the_caps_count_the_proposed_active_set_at_add_re_add_and_re_enable() {
+    let (h, ws) = home();
+    let two = near_the_guidance_cap(h.path(), &ws);
+    assert_eq!(bundle_add::add(h.path(), &ws, two.path(), &opts(), &Real), 1, "active, it passes the cap");
+    assert!(entry(&ws, "studio/two").is_none());
+    assert_eq!(bundle_add::add(h.path(), &ws, two.path(), &AddOpts { no_extends: true, ..opts() }, &Real), 0, "disabled, it counts nothing");
+    let ext = "[extends.builder]\nguidance = \"behavior/roles/builder.md\"\n";
+    write(two.path(), "studio", "two", "0.1.1", ext, &[("behavior/roles/builder.md".to_string(), guidance("two", "builder", &"b".repeat(300)))]);
+    assert_eq!(bundle_add::add(h.path(), &ws, two.path(), &AddOpts { extends_confirm: yes, ..opts() }, &Real), 0, "a re-add (its guidance changed, so it asks) keeps the switch off, so it still counts nothing");
+    assert_eq!(entry(&ws, "studio/two").unwrap().extends_off, vec!["*"]);
+    let before = bundles::read(&ws).unwrap();
+    assert_eq!(extends(h.path(), &ws, &["extends", "two", "on", "--role", "builder"], &yes), 1, "re-enabling would pass the cap");
+    assert_eq!(bundles::read(&ws).unwrap(), before, "a refusal leaves the lock as it was");
+}
+
+// Coordinator item 5: the switch is bound to what the prompt showed. If the entry changes between the preview and the
+// commit, nothing changes and the operator is asked to look again.
+#[test]
+fn re_enable_changes_nothing_when_the_entry_changed_after_the_preview() {
+    let (h, ws) = home();
+    let files = vec![("skills/cpp/SKILL.md".to_string(), skill("cpp", "[\"builder\",\"architect\"]"))];
+    let src = bundle("acme", "plat", "[extends.builder]\nskills = [\"cpp\"]\n\n[extends.architect]\nskills = [\"cpp\"]\n", &files);
+    assert_eq!(bundle_add::add(h.path(), &ws, src.path(), &AddOpts { no_extends: true, ..opts() }, &Real), 0);
+    let w = ws.clone();
+    let meddle = move |_: &Challenge| -> Result<bool, String> {
+        let mut lock = bundles::read(&w).unwrap();
+        lock.bundle[0].extends_off = vec!["architect".into()];
+        bundles::write(&w, &lock).unwrap();
+        Ok(true)
+    };
+    assert_eq!(extends(h.path(), &ws, &["extends", "plat", "on", "--role", "builder"], &meddle), 1);
+    assert_eq!(entry(&ws, "acme/plat").unwrap().extends_off, vec!["architect"], "the command changed nothing past the meddling");
+}
+
+// Coordinator items 3 and 4: an [extends] that cannot be read is an error. A re-add whose added version cannot be compared
+// stops before writing; an add next to a bundle whose manifest cannot be read is refused.
+#[test]
+fn an_unreadable_extends_stops_the_comparison_and_the_cap_check() {
+    let (h, ws) = home();
+    let files = vec![("skills/cpp/SKILL.md".to_string(), skill("cpp", "[\"builder\"]"))];
+    let src = bundle("acme", "plat", "[extends.builder]\nskills = [\"cpp\"]\n", &files);
+    assert_eq!(bundle_add::add(h.path(), &ws, src.path(), &opts(), &Real), 0);
+    let e = entry(&ws, "acme/plat").unwrap();
+    let cached = bundles::cache_dir(h.path(), "acme", "plat", &e.hash).join("bundle.toml");
+    fs::write(&cached, fs::read_to_string(&cached).unwrap() + "\n# edited after add\n").unwrap();
+    write(src.path(), "acme", "plat", "0.1.1", "[extends.builder]\nskills = [\"cpp\"]\n", &files);
+    let before = bundles::read(&ws).unwrap();
+    assert_eq!(bundle_add::add(h.path(), &ws, src.path(), &opts(), &Real), 1, "the comparison failed: no prompt-free path");
+    assert_eq!(bundles::read(&ws).unwrap(), before);
+    let other = bundle("studio", "other", "[extends.builder]\nskills = [\"cpp\"]\n", &files);
+    assert_eq!(bundle_add::add(h.path(), &ws, other.path(), &opts(), &Real), 1, "the active set is unknown, so the add is refused");
+    assert!(entry(&ws, "studio/other").is_none());
 }

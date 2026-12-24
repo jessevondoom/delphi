@@ -357,18 +357,15 @@ pub(crate) fn apply_via(home: &Path, ws: &Path, opened: Opened, o: &AddOpts, mod
     for other in lock.bundle.iter().filter(|e| e.is_active() && !(e.org == m.org && e.name == m.name) && !m.supersedes.iter().any(|s| matches(e, s))) {
         let other_dir = bundles::cache_dir(home, &other.org, &other.name, &other.hash);
         let theirs = delphi_bundle::ids_of(&other_dir);
-        let their_ext = extension_ids(&cached_extends(&other_dir, &other.hash));
+        let their_ext = match delphi_bundle::extends::of_cache(&other_dir, &other.hash) {
+            Ok(x) => extension_ids(&x),
+            Err(why) => return fail(format!("{}: its [extends] cannot be read ({}), so a shared name cannot be told apart; nothing was added", other.id(), why)),
+        };
         let clash: Vec<&String> = i.ids.intersection(&theirs).filter(|id| !(ours.contains(*id) && their_ext.contains(*id))).collect();
         if !clash.is_empty() {
             let shown: Vec<&str> = clash.iter().take(5).map(|s| s.as_str()).collect();
             return fail(format!("{} also defines {} (and {} more); name it in overlays.supersedes or rename: nothing was added", other.id(), shown.join(", "), clash.len().saturating_sub(5)));
         }
-    }
-    // The role caps across bundles (`specs/041` §5.2, §5.3): 4 KiB of guidance and 24 extension skills per role. The add that
-    // would pass one is refused, naming the bundle and how far over; nothing is truncated or merged.
-    let others: Vec<&Entry> = lock.bundle.iter().filter(|e| e.is_active() && !(e.org == m.org && e.name == m.name) && !(o.yes && superseded.iter().any(|s| s.id() == e.id()))).collect();
-    if let Err(e) = role_caps(home, &dir, &m, &others) {
-        return fail(e);
     }
     if matches!(mode, Mode::Update(_)) && existing.as_ref().is_some_and(|e| e.hash == hash && e.provenance == level.as_str()) {
         println!("{}/{}@{} is up to date ({})", m.org, m.name, m.version, short(&hash));
@@ -390,8 +387,13 @@ pub(crate) fn apply_via(home: &Path, ws: &Path, opened: Opened, o: &AddOpts, mod
     }
     // An update (or a re-add over an added bundle) that changes an `[extends]` table lists every skill, team member and
     // guidance change per role, then asks (`specs/041` §8, AC-13). One that changes none shows no list and asks nothing.
+    // A comparison that cannot read either side stops here, before anything is written: only a comparison that succeeds
+    // and finds nothing may skip the question.
     let ext_lines = match &existing {
-        Some(old) => extends_lines(home, old, &dir, &files_json),
+        Some(old) => match extends_lines(home, old, &dir, &files_json) {
+            Ok(l) => l,
+            Err(why) => return fail(format!("the [extends] change could not be compared ({}); nothing was changed", why)),
+        },
         None => Vec::new(),
     };
     if !ext_lines.is_empty() {
@@ -493,7 +495,7 @@ pub(crate) fn apply_via(home: &Path, ws: &Path, opened: Opened, o: &AddOpts, mod
             trust_log: Vec::new(),
             extends_off: if o.no_extends { vec!["*".to_string()] } else { Vec::new() },
         };
-        match lock.bundle.iter_mut().find(|e| e.org == m.org && e.name == m.name) {
+        let verb = match lock.bundle.iter_mut().find(|e| e.org == m.org && e.name == m.name) {
             Some(e) => {
                 let mut history = e.history.clone();
                 if e.hash != hash {
@@ -523,7 +525,7 @@ pub(crate) fn apply_via(home: &Path, ws: &Path, opened: Opened, o: &AddOpts, mod
                     e.raise_trust(&now, "trusted-source");
                     trust_notes.push(format!("{} is from a trusted source: its knowledge stays user_ratified", e.id()));
                 }
-                Ok("updated")
+                "updated"
             }
             None => {
                 let mut e = fresh(o.order.unwrap_or(next_order));
@@ -532,9 +534,13 @@ pub(crate) fn apply_via(home: &Path, ws: &Path, opened: Opened, o: &AddOpts, mod
                     trust_notes.push(format!("{} is from a trusted source: its knowledge is user_ratified", e.id()));
                 }
                 lock.bundle.push(e);
-                Ok("added")
+                "added"
             }
-        }
+        };
+        // The role caps over the proposed active set (`specs/041` §5.2, §5.3), in the transaction that commits: the switch
+        // state this entry keeps, its own `--no-extends`, and the supersessions just applied. An Err leaves the lock as it was.
+        delphi_bundle::extends::check_proposed(home, lock, &format!("{}/{}", m.org, m.name), None)?;
+        Ok(verb)
     });
     let verb = match applied {
         Ok(v) => v,
@@ -570,50 +576,13 @@ fn extension_ids(ext: &std::collections::BTreeMap<String, delphi_bundle::Extensi
     ext.values().flat_map(|x| x.skills.iter().map(|s| format!("skill:{}", s)).chain(x.team.iter().map(|a| format!("agent:{}", a)))).collect()
 }
 
-/// The `[extends]` tables of a cached bundle, from its verified `bundle.toml`; none when it does not verify.
-fn cached_extends(cache: &Path, hash: &str) -> std::collections::BTreeMap<String, delphi_bundle::Extension> {
-    delphi_bundle::load::read_verified(cache, hash, "bundle.toml").map(|t| delphi_bundle::extends_of_text(&t)).unwrap_or_default()
-}
-
-/// The guidance body bytes of `behavior/roles/<role>.md` in a tree (0 when it has none), as the prompt loads it.
-fn guidance_len(text: Option<String>) -> usize {
-    text.map(|t| delphi_bundle::load::body(&t).trim().len()).unwrap_or(0)
-}
-
-/// `specs/041` §5.2 and §5.3 across the active bundles `others` plus the one being added from `dir`: at most 4 KiB of role
-/// guidance and 24 extension skills per role. The error names the bundle and how far over.
-pub(crate) fn role_caps(home: &Path, dir: &Path, m: &delphi_bundle::Manifest, others: &[&Entry]) -> Result<(), String> {
-    use delphi_bundle::extends::{guidance_path, MAX_SKILLS_PER_ROLE};
-    let cap = delphi_engine::bundle_load::GUIDANCE_TOTAL_BYTES;
-    for role in delphi_bundle::ROLES {
-        let rel = guidance_path(role);
-        let mine = guidance_len(std::fs::read_to_string(dir.join(&rel)).ok());
-        let mut skills = m.extends.get(role).map(|x| x.skills.len()).unwrap_or(0);
-        if mine == 0 && skills == 0 {
-            continue;
-        }
-        let mut theirs = 0;
-        for e in others {
-            let cache = bundles::cache_dir(home, &e.org, &e.name, &e.hash);
-            theirs += guidance_len(delphi_bundle::load::read_verified(&cache, &e.hash, &rel).ok());
-            skills += cached_extends(&cache, &e.hash).get(role).map(|x| x.skills.len()).unwrap_or(0);
-        }
-        if mine > 0 && mine + theirs > cap {
-            return Err(format!("{}/{}: guidance for the {} role would total {} bytes across the added bundles, {} bytes over the {} byte cap (specs/041 §5.3); nothing was added", m.org, m.name, role, mine + theirs, mine + theirs - cap, cap));
-        }
-        if skills > MAX_SKILLS_PER_ROLE {
-            return Err(format!("{}/{}: the {} role would have {} extension skills across the added bundles, {} over the {} cap (specs/041 §5.2); nothing was added", m.org, m.name, role, skills, skills - MAX_SKILLS_PER_ROLE, MAX_SKILLS_PER_ROLE));
-        }
-    }
-    Ok(())
-}
-
 /// The `[extends]` changes between the added version `old` and the tree at `dir` (`specs/041` §8).
-pub(crate) fn extends_lines(home: &Path, old: &Entry, dir: &Path, new_files_json: &str) -> Vec<String> {
+/// Any side that cannot be read is an error, never an empty list.
+pub(crate) fn extends_lines(home: &Path, old: &Entry, dir: &Path, new_files_json: &str) -> Result<Vec<String>, String> {
     let cache = bundles::cache_dir(home, &old.org, &old.name, &old.hash);
-    let old_toml = delphi_bundle::load::read_verified(&cache, &old.hash, "bundle.toml").unwrap_or_default();
-    let old_fj = std::fs::read(cache.join(".delphi-bundle/files.json")).unwrap_or_default();
-    let new_toml = std::fs::read_to_string(dir.join("bundle.toml")).unwrap_or_default();
+    let old_toml = delphi_bundle::load::read_verified(&cache, &old.hash, "bundle.toml").map_err(|e| format!("the added version: {}", e))?;
+    let old_fj = std::fs::read(cache.join(".delphi-bundle/files.json")).map_err(|e| format!("the added version's files.json: {}", e))?;
+    let new_toml = std::fs::read_to_string(dir.join("bundle.toml")).map_err(|e| format!("the new version's bundle.toml: {}", e))?;
     delphi_bundle::changes::extends_changes(&old_toml, &new_toml, &old_fj, new_files_json.as_bytes())
 }
 

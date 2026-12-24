@@ -16,7 +16,7 @@ pub const GUIDANCE_BYTES: usize = 4096;
 /// All bundles' guidance for one role, counted in body bytes (`specs/041` §5.3). `bundle add` refuses the bundle that would
 /// pass it, so this is reached only by a lock changed outside `add`; then the lowest-`order` bundle's guidance is dropped
 /// first, with a note.
-pub const GUIDANCE_TOTAL_BYTES: usize = 4096;
+pub const GUIDANCE_TOTAL_BYTES: usize = delphi_bundle::extends::GUIDANCE_PER_ROLE;
 /// The skills block. A skill that does not fit is listed by name and description only.
 pub const SKILLS_BYTES: usize = 6144;
 /// One skill's body in the block.
@@ -65,8 +65,16 @@ pub fn guidance(ws: &WorkspacePaths, role: &str, notes: &mut Vec<String>) -> Str
     }
     let mut parts: Vec<(String, usize, String)> = Vec::new(); // (bundle id, body bytes, block), lowest order first
     for e in bundles::active_entries(&ws.dir) {
-        // An extension the operator turned off for this role takes its guidance with it (`specs/041` §5.7).
-        if !e.extends_on(role) && extensions(ws, &e).get(role).is_some_and(|x| x.guidance.is_some()) {
+        // An extension the operator turned off for this role takes its guidance with it (`specs/041` §5.7). A bundle whose
+        // `[extends]` cannot be read has no known switch state, so its guidance is not loaded.
+        let ext = match extensions(ws, &e) {
+            Ok(x) => x,
+            Err(why) => {
+                notes.push(format!("bundle {}: role guidance not loaded: its [extends] cannot be read ({})", e.id(), why));
+                continue;
+            }
+        };
+        if !e.extends_on(role) && ext.get(role).is_some_and(|x| x.guidance.is_some()) {
             continue;
         }
         let Some(text) = read(ws, &e, &format!("behavior/roles/{}.md", role), "role guidance", notes) else { continue };
@@ -89,8 +97,8 @@ pub fn guidance(ws: &WorkspacePaths, role: &str, notes: &mut Vec<String>) -> Str
 
 /// The `[extends]` tables of an added bundle, read from its verified `bundle.toml` (`specs/041` §5.1). A bundle whose
 /// manifest does not verify extends nothing.
-pub fn extensions(ws: &WorkspacePaths, e: &Entry) -> BTreeMap<String, delphi_bundle::Extension> {
-    load::read_verified(&cache_of(ws, e), &e.hash, "bundle.toml").map(|t| delphi_bundle::extends_of_text(&t)).unwrap_or_default()
+pub fn extensions(ws: &WorkspacePaths, e: &Entry) -> Result<delphi_bundle::extends::Extends, String> {
+    delphi_bundle::extends::of_cache(&cache_of(ws, e), &e.hash)
 }
 
 /// One bundle's extension of one role, as `/org` lists it (`specs/041` §5.5): every extension on a role is shown, so the
@@ -99,7 +107,7 @@ pub fn extensions(ws: &WorkspacePaths, e: &Entry) -> BTreeMap<String, delphi_bun
 pub struct ExtensionView {
     pub bundle: String,
     pub role: String,
-    /// Namespaced by bundle (`acme:cpp-conventions`), the name the role and the orchestrator see.
+    /// Namespaced by the installed bundle (`acme/platform:cpp-conventions`): `org/name` is unique in a lock, a bare name is not.
     pub skills: Vec<String>,
     pub guidance: bool,
     /// Namespaced like the skills; each runs as `role`, dispatched by the orchestrator only (I-1).
@@ -108,12 +116,21 @@ pub struct ExtensionView {
     pub on: bool,
 }
 
-/// Every extension of every active bundle, in bundle order then role order.
-pub fn extension_views(ws: &WorkspacePaths) -> Vec<ExtensionView> {
+/// Every extension of every active bundle, in bundle order then role order, and one line for each bundle whose `[extends]`
+/// cannot be read (it is shown as unreadable, never as extending nothing).
+pub fn extension_views(ws: &WorkspacePaths) -> (Vec<ExtensionView>, Vec<String>) {
     let mut out = Vec::new();
+    let mut errors = Vec::new();
     for e in bundles::active_entries(&ws.dir) {
-        for (role, x) in extensions(ws, &e) {
-            let ns = |n: &String| format!("{}:{}", e.name, n);
+        let ext = match extensions(ws, &e) {
+            Ok(x) => x,
+            Err(why) => {
+                errors.push(format!("bundle {}: its [extends] cannot be read ({}); none of its extensions apply", e.id(), why));
+                continue;
+            }
+        };
+        for (role, x) in ext {
+            let ns = |n: &String| format!("{}:{}", e.id(), n);
             out.push(ExtensionView {
                 bundle: e.id(),
                 on: e.extends_on(&role),
@@ -125,7 +142,7 @@ pub fn extension_views(ws: &WorkspacePaths) -> Vec<ExtensionView> {
             });
         }
     }
-    out
+    (out, errors)
 }
 
 /// The skills block for `role`: the skills of the added bundles that name it, a higher `order` winning a name, a team
@@ -133,16 +150,40 @@ pub fn extension_views(ws: &WorkspacePaths) -> Vec<ExtensionView> {
 pub fn skills(ws: &WorkspacePaths, role: &str, notes: &mut Vec<String>) -> String {
     // The winner of each skill name across all bundles, whatever its roles: a higher-order bundle's skill hides a lower
     // one's even for a role it was narrowed away from.
-    // A skill an `[extends]` table lists is namespaced by its bundle (`acme:cpp-conventions`, `specs/041` §5.5): two bundles'
+    // A skill an `[extends]` table lists is namespaced by its installed bundle (`acme/platform:cpp-conventions`, `specs/041` §5.5): two bundles'
     // skills of one bare name are both kept, and neither hides the other. `off` holds the roles it must not load for.
+    // The role caps count the active set with the same helper `add` uses (`specs/041` §5.2): an installed state over the cap
+    // (a lock changed outside `add`) is reported and loads no extension skills for the role, rather than passing as valid. A
+    // bundle whose contribution cannot be read loads none of its skills: its extension state is unknown.
+    let mut set = Vec::new();
+    let mut unknown: BTreeSet<String> = BTreeSet::new();
+    for e in bundles::active_entries(&ws.dir) {
+        match delphi_bundle::extends::contribution(&ws.home, &e) {
+            Ok(c) => set.push(c),
+            Err(why) => {
+                notes.push(format!("bundle {}: skills not loaded: {}", e.id(), why));
+                unknown.insert(e.id());
+            }
+        }
+    }
+    let over = delphi_bundle::extends::over_caps(&set).into_iter().find(|o| o.role() == role && matches!(o, delphi_bundle::extends::Over::Skills { .. }));
+    if let Some(o) = &over {
+        notes.push(format!("{}: no extension skills are loaded for the {} role until it is back under the cap", o.describe(), role));
+    }
     let mut winners: BTreeMap<String, (Entry, load::SkillDoc, BTreeSet<String>)> = BTreeMap::new();
     for e in bundles::active_entries(&ws.dir) {
-        let ext = extensions(ws, &e);
+        if unknown.contains(&e.id()) {
+            continue;
+        }
+        let Some(ext) = set.iter().find(|c| c.bundle == e.id()).map(|c| &c.extends) else { continue };
         for dir in load::skill_dirs(&cache_of(ws, &e)) {
             let Some(text) = read(ws, &e, &format!("skills/{}/SKILL.md", dir), "skill", notes) else { continue };
             let listed_for: Vec<&String> = ext.iter().filter(|(_, x)| x.skills.contains(&dir)).map(|(r, _)| r).collect();
-            let off: BTreeSet<String> = listed_for.iter().filter(|r| !e.extends_on(r)).map(|r| r.to_string()).collect();
-            let key = if listed_for.is_empty() { dir.clone() } else { format!("{}:{}", e.name, dir) };
+            let mut off: BTreeSet<String> = listed_for.iter().filter(|r| !e.extends_on(r)).map(|r| r.to_string()).collect();
+            if over.is_some() && listed_for.iter().any(|r| r.as_str() == role) {
+                off.insert(role.to_string());
+            }
+            let key = if listed_for.is_empty() { dir.clone() } else { format!("{}:{}", e.id(), dir) };
             match load::skill(&text) {
                 Some(doc) if doc.name == dir => {
                     winners.insert(key, (e.clone(), doc, off));
@@ -428,6 +469,12 @@ pub(crate) mod tests {
 
     /// Write a cache entry for the bundle (files plus a matching `files.json`) and lock it as added.
     pub(crate) fn add_bundle(ws: &WorkspacePaths, org: &str, name: &str, order: i64, added_at: &str, files: &[(&str, &str)]) -> Entry {
+        // Every added bundle has a bundle.toml (validate requires one); a fixture that does not care gets a minimal one.
+        let mut files = files.to_vec();
+        if !files.iter().any(|(rel, _)| *rel == "bundle.toml") {
+            files.push(("bundle.toml", "[bundle]\nschema = 1\n"));
+        }
+        let files = files.as_slice();
         let mut listed = serde_json::Map::new();
         let mut manifest = String::new();
         // the cache dir name is the hash of files.json, which lists the files: build the listing first
