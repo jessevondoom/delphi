@@ -7,13 +7,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bridge } from '../src/bridge.ts';
 import { cardsOf, deadlineOf, fetchRequestsOf, placedOf, projectWords, raisedAt, sourceCardsOf } from '../src/card.ts';
 import { cardState, NOT_SAID_WORDS, summaryLines, type DaemonList, type Summary } from '../src/daemons.ts';
-import { inboxRows } from '../src/decisions.ts';
+import { inboxCount, inboxRows } from '../src/decisions.ts';
+import { owedRows } from '../src/owed.ts';
 import type { Request } from '../src/requests.ts';
-import { CardBody, FetchRequestBody, SourceCardBody } from '../src/screens/Card.tsx';
-import { Decisions } from '../src/screens/Decisions.tsx';
-import { RunStrip } from '../src/screens/Work.tsx';
+import { CardBody, FetchRequestBody, FetchRequestView, SourceCardBody, SourceCardView } from '../src/screens/Card.tsx';
+import { DecisionCard } from '../src/screens/Decision.tsx';
+import { Decisions, openedKey, type Opened } from '../src/screens/Decisions.tsx';
+import { RunStrip, Work } from '../src/screens/Work.tsx';
 import type { Conn, OState } from '../src/types.ts';
-import { cardsOf as refsOf, fetchRefsOf, needsFromDaemons, sourceRefsOf, stopAllConfirm, stopAllOf, workRows } from '../src/work.ts';
+import { cardsOf as refsOf, fetchRefsOf, needsFromDaemons, sourceRefsOf, stopAllConfirm, stopAllOf, unplacedWords, workRows } from '../src/work.ts';
 import { click, find, html, installDom } from './mount-dom.ts';
 
 const A = 'a'.repeat(32);
@@ -27,17 +29,30 @@ test('spec 138b AC-A10-6 what Stop all sends, and where it is not offered', () =
   // In a project it names it; with no project in the workspace, and with a daemon from before the field, it sends `all` alone, as before.
   assert.deepEqual(stopAllOf(state({ stop_all: { project_id: A, tasks: 3 } }), 1), { arg: { all: true, project_id: A }, tasks: 3 });
   assert.deepEqual(stopAllOf(state({ stop_all: { project_id: null, tasks: 2 } }), 1), { arg: { all: true }, tasks: 2 });
-  assert.deepEqual(stopAllOf(state(), 1), { arg: { all: true }, tasks: 1 });
+  assert.deepEqual(stopAllOf(state(), 1), { arg: { all: true }, tasks: 1, every: true });
+  // A daemon's 0 is its count: the window's own, read earlier, does not take its place.
+  assert.deepEqual(stopAllOf(state({ stop_all: { project_id: A, tasks: 0 } }), 1), { arg: { all: true, project_id: A }, tasks: 0 });
   // A conversation with no project in a workspace that has some.
   assert.equal(stopAllOf(state({ stop_all: null }), 1), null);
   // An answer that is not of the form never becomes "stop everything".
   for (const odd of [{ tasks: 1 }, { project_id: '', tasks: 1 }, { project_id: 'alpha', tasks: 1 }, { project_id: 7, tasks: 1 }, 'all', true]) assert.equal(stopAllOf(state({ stop_all: odd as never }), 1), null, JSON.stringify(odd));
-  assert.equal(stopAllConfirm(1, true), 'Stop the 1 running task in this project');
-  assert.equal(stopAllConfirm(3, true), 'Stop all 3 running tasks in this project');
-  assert.equal(stopAllConfirm(0, true), null);
+  const inA = (tasks: number, over = {}) => ({ arg: { all: true as const, project_id: A }, tasks, ...over });
+  assert.equal(stopAllConfirm(inA(1)), 'Stop the 1 running task in this project');
+  assert.equal(stopAllConfirm(inA(3)), 'Stop all 3 running tasks in this project');
+  assert.equal(stopAllConfirm(inA(0)), null);
+  // An older daemon stops every conversation's tasks, which the count of this one would hide.
+  assert.equal(stopAllConfirm(stopAllOf(state(), 1)), 'Stop everything Delphi is running, in every conversation');
+  assert.equal(stopAllConfirm(stopAllOf(state(), 0)), null);
+  assert.equal(unplacedWords(inA(1)), '');
+  assert.match(unplacedWords(stopAllOf(state({ stop_all: { project_id: A, tasks: 1, unplaced: 2 } }), 1)), /^2 more running tasks are in conversations whose project cannot be read\. Stop all leaves them/);
 });
 
-test('spec 138b AC-A10-6 the strip\'s Stop all sends the project it was drawn in, and is not there in a conversation with none', async () => {
+/** The Work view's own Stop all and the strip's are the same act, so both are held to the same steps. */
+const STOPS: [string, (s: OState, send: (r: Request) => Promise<never>) => React.ReactElement][] = [
+  ['the strip', (s, send) => <RunStrip bridge={{ kind: 'app' } as Bridge} state={s} cards={[]} conn={paired} now={NOW} send={send} workOpen={false} onWork={() => {}} />],
+  ['the Work view', (s, send) => <Work embedded bridge={{ kind: 'app', owed: async () => ({ items: [] }) } as unknown as Bridge} state={s} cards={[]} conn={paired} now={NOW} send={send} />],
+];
+for (const [where, drawn] of STOPS) test(`spec 138b AC-A10-6 ${where}: Stop all sends the project it was drawn in, and is not there in a conversation with none`, async () => {
   const doc = installDom();
   const { createRoot } = await import('react-dom/client');
   const host = doc.createElement('div');
@@ -45,7 +60,7 @@ test('spec 138b AC-A10-6 the strip\'s Stop all sends the project it was drawn in
   const root = createRoot(host as unknown as HTMLElement);
   const sent: Request[] = [];
   const send = async (r: Request) => { sent.push(r); return {}; };
-  const show = (s: OState) => act(async () => { root.render(<RunStrip bridge={{ kind: 'app' } as Bridge} state={s} cards={[]} conn={paired} now={NOW} send={send} workOpen={false} onWork={() => {}} />); });
+  const show = (s: OState) => act(async () => { root.render(drawn(s, send as never)); });
   const button = (text: string) => find(host, (e) => e.tagName === 'button' && e.textContent === text);
 
   await show(state({ stop_all: { project_id: A, tasks: 2 } }));
@@ -66,6 +81,25 @@ test('spec 138b AC-A10-6 the strip\'s Stop all sends the project it was drawn in
   await act(async () => { click(button('Stop all')!); });
   await act(async () => { click(button('Stop the 1 running task')!); });
   assert.deepEqual(sent[1], { what: 'task.cancel', arg: { all: true } });
+
+  // The conversation stays and what would be stopped changes: a project appears, or Stop all is no longer offered. What was asked for no
+  // project is never sent once there is one, and it is asked again.
+  for (const then of [{ project_id: A, tasks: 1 }, null, undefined]) {
+    await show(state({ mission_id: 'm-4', stop_all: { project_id: null, tasks: 1 } }));
+    await act(async () => { click(button('Stop all')!); });
+    const old = button('Stop the 1 running task')!;
+    assert.ok(old);
+    await show(state({ mission_id: 'm-4', stop_all: then }));
+    assert.equal(find(host, (e) => e.tagName === 'button' && /^Stop (the 1|all 1|everything)/.test(e.textContent ?? '')), null, JSON.stringify(then));
+    await show(state({ mission_id: 'm-4', stop_all: { project_id: null, tasks: 1 } }));
+    assert.equal(button('Stop the 1 running task'), null, 'closed, not only hidden');
+  }
+  await show(state({ mission_id: 'm-4' }));
+  await act(async () => { click(button('Stop all')!); });
+  assert.ok(button('Stop everything Delphi is running, in every conversation'), html(host));
+  assert.equal(sent.length, 2);
+  await show(state({ stop_all: { project_id: A, tasks: 1, unplaced: 1 } }));
+  assert.match(html(host), /1 more running task is in a conversation whose project cannot be read/);
   await act(async () => { root.unmount(); });
 });
 
@@ -118,4 +152,68 @@ test('spec 138b AC-A10-10 a daemon that does not say what waits in all its proje
   assert.deepEqual(needsFromDaemons(list), { cards: 2, not_checked: 1 });
   assert.equal(cardState(list.daemons[0]!), 'not checked');
   assert.ok(summaryLines(s, NOW).includes(NOT_SAID_WORDS), summaryLines(s, NOW).join('; '));
+});
+
+const place = (name: string) => ({ project: { id: A, name, under: null } });
+const HF = '1'.repeat(64);
+/** Three missions, each with an `rd_001`: a fetch card in two, a question in the one shown and in a fourth. */
+const TWO_FETCHES = { cards: [], fetch_requests: [fetch({ id: 'raised:rd_001', mission_id: 'm-a', ...place('alpha') }), fetch({ id: 'raised:rd_001', mission_id: 'm-b', payload_blake3: HF, items: [{ index: 0, type: 'query', query: 'harbours', provider: 'brave' }], ...place('beta') })] };
+const OWED = { mission_id: 'm-1', items: [{ kind: 'decision', id: 'raised:rd_001', label: 'decision: question', age_secs: 60, count: 1, project: null }], elsewhere: [
+  { kind: 'decision', id: 'raised:rd_001', label: 'decision: spec', age_secs: 90, count: 1, mission_id: 'm-c', ...place('gamma') },
+  // Only a decision that names its mission can be answered there: anything else here is not listed.
+  { kind: 'decision', id: 'raised:rd_002', label: 'decision: spec', count: 1 }, { kind: 'rule', id: 'm-c/lp_1', label: 'proposed rule', count: 1, mission_id: 'm-c' },
+] };
+
+test('spec 138b AC-A10-6 cards of one id in several missions are each listed, counted and opened as their own', async () => {
+  const s = state();
+  const input = { state: s, cards: refsOf([approval()]), sources: sourceRefsOf(TWO_FETCHES), fetches: fetchRefsOf(TWO_FETCHES), owed: owedRows(OWED), held: null, staged: null };
+  const rows = inboxRows(input);
+  assert.deepEqual(rows.map((r) => [r.kind, r.id, r.mission ?? '', r.project === undefined ? '' : projectWords(r.project)]), [
+    ['approval', 'ap_9', '', ''], ['fetch', 'raised:rd_001', 'm-a', 'alpha'], ['fetch', 'raised:rd_001', 'm-b', 'beta'],
+    ['owed', 'raised:rd_001', 'm-1', 'No project'], ['owed', 'raised:rd_001', 'm-c', 'gamma'],
+  ]);
+  assert.equal(new Set(rows.map((r) => r.key)).size, 5);
+  assert.equal(inboxCount(rows, false), '5');
+  // The same card in the owed list and the cards' own is one row; an older daemon's card with no mission still matches by its id.
+  const source1 = { cards: [source({ mission_id: 'm-1' })] };
+  const owedSource = { mission_id: 'm-1', items: [{ kind: 'decision', id: 'raised:rd_001', label: 'decision: source', count: 1 }] };
+  assert.equal(inboxRows({ ...input, cards: [], fetches: [], sources: sourceRefsOf(source1), owed: owedRows(owedSource) }).length, 1);
+  assert.equal(inboxRows({ ...input, cards: [], fetches: [], sources: [{ id: 'raised:rd_001', host: 'tides.example' }], owed: owedRows(owedSource) }).length, 1);
+
+  // Each row opens its own mission's.
+  const doc = installDom();
+  const { createRoot } = await import('react-dom/client');
+  const host = doc.createElement('div');
+  doc.body.appendChild(host);
+  const root = createRoot(host as unknown as HTMLElement);
+  const opens: string[] = [];
+  const none: Opened = { card: null, fetchCard: null, decision: null };
+  const draw = (opened: Opened) => act(async () => { root.render(<Decisions {...input} info={null} light={false} opened={opened} detail={null} openCard={() => {}} openFetch={(id, m) => { opens.push(`fetch ${m} ${id}`); }} openDecision={(id, m) => { opens.push(`decision ${m} ${id}`); }} />); });
+  await draw({ ...none, card: 'ap_9' });
+  for (const i of [1, 2, 3, 4]) await act(async () => { click(find(host, (e) => e.getAttribute('data-row') === String(i))!); });
+  assert.deepEqual(opens, ['fetch m-a raised:rd_001', 'fetch m-b raised:rd_001', 'decision m-1 raised:rd_001', 'decision m-c raised:rd_001']);
+  assert.equal(openedKey({ ...none, fetchCard: 'raised:rd_001', mission: 'm-b' }, rows), rows[2]!.key);
+  assert.equal(openedKey({ ...none, decision: 'raised:rd_001', mission: 'm-c' }, rows), rows[4]!.key);
+  await act(async () => { root.unmount(); });
+});
+
+test('spec 138b AC-A10-6 a card or a decision that is open is read, drawn and bound in its own mission', async () => {
+  const doc = installDom();
+  const { createRoot } = await import('react-dom/client');
+  const host = doc.createElement('div');
+  doc.body.appendChild(host);
+  const root = createRoot(host as unknown as HTMLElement);
+  const items: unknown[] = [], reads: unknown[] = [];
+  const sources = { ...TWO_FETCHES, cards: [source({ mission_id: 'm-d', host: 'one.example', evidence: { ...source().evidence as object, host: 'one.example', host_unicode: null } }), source({ mission_id: 'm-e' })] };
+  const bridge = { kind: 'app', sourceCards: async () => sources, nonce: async (i: unknown) => { items.push(i); return 'ab'.repeat(16); }, guardRearm: async (i: unknown) => { items.push(i); return 'ab'.repeat(16); }, decision: async (...a: unknown[]) => { reads.push(a); throw new Error('read'); } } as unknown as Bridge;
+  const conn = { ...paired, grants: ['read', 'control', 'answer', 'private'], methods: ['answer', 'decision.get', 'owed.list', 'task.cancel'] } as unknown as Conn;
+  const rest = { bridge, conn, oldDaemon: false, onOldDaemon: () => {}, onClose: () => {} };
+  await act(async () => { root.render(<FetchRequestView {...rest} id="raised:rd_001" mission="m-b" />); });
+  assert.ok(html(host).includes('harbours') && html(host).includes('beta') && !html(host).includes('alpha'), html(host));
+  await act(async () => { root.render(<SourceCardView {...rest} id="raised:rd_001" mission="m-e" />); });
+  assert.ok(html(host).includes('tides.example') && !html(host).includes('one.example'));
+  assert.deepEqual((items as { mission?: string }[]).map((i) => i.mission), ['m-b', 'm-e']);
+  await act(async () => { root.render(<DecisionCard bridge={bridge} conn={conn} id="raised:rd_001" mission="m-c" onClose={() => {}} />); });
+  assert.deepEqual(reads, [['raised:rd_001', 'm-c']]);
+  await act(async () => { root.unmount(); });
 });

@@ -536,7 +536,7 @@ impl EngineService {
                 }
                 let ids = json!({"approval_id": params["approval_id"], "workspace": params["workspace"]});
                 if let Some(id) = params["approval_id"].as_str().and_then(|i| i.strip_prefix("raised:")) {
-                    if super::fetch_request::is_card(&self.engine.ws.dir, id) {
+                    if self.is_fetch_card(params["mission_id"].as_str().unwrap_or(""), id).await {
                         if obj.contains_key("kind") {
                             return bad("`kind` goes with a source card only");
                         }
@@ -1025,22 +1025,37 @@ impl EngineService {
         // `specs/138b` §19.5 (V1): an item a snooze hides is left out and counted; "Until I'm back" reads the operator's last turn.
         let (now_ms, turn_ms) = (crate::host_rpc::now_ms().max(0) as u64, super::app_decision_lines::last_operator_turn_ms(&self.engine.ws.dir));
         let mut snoozed = 0usize;
-        let mut hidden = |id: &str, hash: &str| {
-            let h = super::app_decision_lines::active(&events, id, hash, now_ms, turn_ms).is_some();
-            snoozed += usize::from(h);
-            h
-        };
-        for r in crate::decision_raised::fold(&events).into_iter().filter(|r| r.resolved.is_none()) {
+        // `specs/138b` §21.2 item 5: the decisions raised in every other mission as well, apart from `items`, whose rows an older window
+        // takes for the shown mission's and would answer there.
+        let mut elsewhere: Vec<Value> = Vec::new();
+        for w in self.raised_waiting().await {
+            let r = &w.rec;
             let id = format!("raised:{}", r.id);
-            if hidden(&id, &r.payload_blake3) {
+            if w.snoozed {
+                snoozed += 1;
                 continue;
             }
             let kind = crate::decision_raised::KINDS.iter().find(|k| **k == r.raise.kind).copied();
             let label = kind.map_or("decision".to_string(), |k| format!("decision: {k}"));
             // The raiser's own lines are a body (`private`, `app.decision_get`); this list carries only what code says.
             let notify = super::app_decision_lines::notice(kind.unwrap_or("decision"), crate::decision_raised::tier_of(&r.raise.kind), &r.requester, false);
-            items.push(with_lines(owed("decision", &id, label, Some(&r.at), 1, now), None, notify));
+            let mut row = with_lines(owed("decision", &id, label, Some(&r.at), 1, now), None, notify);
+            row["mission_id"] = json!(w.mission);
+            if w.mission == m.id {
+                items.push(row);
+            } else if !w.own_card() {
+                elsewhere.push(row);
+            }
         }
+        if let Value::Array(placed) = self.cards_placed(Value::Array(std::mem::take(&mut items))) {
+            items = placed;
+        }
+        let elsewhere = self.cards_placed(Value::Array(elsewhere));
+        let mut hidden = |id: &str, hash: &str| {
+            let h = super::app_decision_lines::active(&events, id, hash, now_ms, turn_ms).is_some();
+            snoozed += usize::from(h);
+            h
+        };
         let lib = crate::library::Library::in_home(&self.engine.ws.home);
         let (daily, notes) = self.digest_inputs(&m);
         let proposals = crate::consolidate::pending(&self.engine.ws.dir);
@@ -1084,7 +1099,7 @@ impl EngineService {
         if health.staged > 0 {
             items.push(with_lines(owed("notes", "learn", "staged learn notes".to_string(), None, health.staged, now), Some("staged_notes"), Value::Null));
         }
-        Ok(json!({"mission_id": m.id, "items": items, "snoozed": snoozed}))
+        Ok(json!({"mission_id": m.id, "items": items, "elsewhere": elsewhere, "snoozed": snoozed}))
     }
 
     /// `app.notes_get {mission_id?}` (`specs/138b` §2.2 P1 item 5, `private`): the mission notebook's entries, each with its attribution,

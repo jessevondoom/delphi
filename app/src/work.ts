@@ -2,7 +2,7 @@
 // made into rows. Pure: state in, rows out. Every string here came from the daemon or an agent, never from the operator: it is
 // shown as text and never sent anywhere. What a Stop sends is built from a task id the daemon made and nothing else. The composer's
 // part (slices D2, D4) is the one exception: a turn's prompt is what the operator typed, sent as typed; the daemon routes it.
-import { fetchRequestsOf, grantCommand, placedOf, sourceCardsOf } from './card.ts';
+import { cardKey, fetchRequestsOf, grantCommand, missionOf, placedOf, sourceCardsOf, type CardAt } from './card.ts';
 import type { DaemonList } from './daemons.ts';
 import type { Conn, OState, Placed, Tokens } from './types.ts';
 
@@ -46,26 +46,28 @@ export function cardsOf(list: unknown): CardRef[] {
   });
 }
 
-/** An open `source` card as the Work view lists it (spec 138b K1): its id and its ASCII host, from `sources.cards` as the card view
+/** An open `source` card as the Work view lists it (spec 138b K1): its id and mission and its ASCII host, from `sources.cards` as the card view
  * checks it (`card.ts`, `sourceCardsOf`), so a card the view would refuse is not listed. */
-export type SourceRef = { id: string; host: string } & Placed;
-export const sourceRefsOf = (reply: unknown): SourceRef[] => sourceCardsOf(reply).map((c) => ({ id: c.id, host: c.host, ...placedOf(c) }));
+export type SourceRef = CardAt & { host: string } & Placed;
+export const sourceRefsOf = (reply: unknown): SourceRef[] => sourceCardsOf(reply).map((c) => ({ id: c.id, mission: c.mission_id, host: c.host, ...placedOf(c) }));
 
-/** An open `fetch_request` card as the Work view lists it (spec 138b K2): its id and how many items it holds, counted by this app;
+/** An open `fetch_request` card as the Work view lists it (spec 138b K2): its id and mission and how many items it holds, counted by this app;
  * no item's text. From `sources.cards` as the card view checks it (`card.ts`, `fetchRequestsOf`). `items: null`: a card the daemon
  * lists that this app cannot draw whole; it is listed, not hidden, and declined in the console (red-team read of #1076, P2). */
-export type FetchRef = { id: string; items: number | null } & Placed;
+export type FetchRef = CardAt & { items: number | null } & Placed;
 const RAISED = /^raised:[A-Za-z0-9_-]{1,64}$/;
 export function fetchRefsOf(reply: unknown): FetchRef[] {
-  const drawable = new Map(fetchRequestsOf(reply).map((c) => [c.id, c.items.length]));
+  const drawable = new Map(fetchRequestsOf(reply).map((c) => [cardKey({ id: c.id, mission: c.mission_id }), c.items.length]));
   const list = (reply as { fetch_requests?: unknown } | null)?.fetch_requests;
   if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
   return list.flatMap((x): FetchRef[] => {
     const id = (x as { id?: unknown } | null)?.id;
-    if (typeof id !== 'string' || !RAISED.test(id) || seen.has(id)) return [];
-    seen.add(id);
-    return [{ id, items: drawable.get(id) ?? null, ...placedOf(x) }];
+    if (typeof id !== 'string' || !RAISED.test(id)) return [];
+    const at = { id, ...missionOf(x) };
+    if (seen.has(cardKey(at))) return [];
+    seen.add(cardKey(at));
+    return [{ ...at, items: drawable.get(cardKey(at)) ?? null, ...placedOf(x) }];
   });
 }
 
@@ -116,15 +118,17 @@ export const liveCount = (rows: WorkRow[]): number => rows.filter((r) => LIVE.in
  * What Stop all stops from the mission shown, as the daemon says it (`observe.state`'s `stop_all`; spec 138b §21.2 item 5, §22.1 item 4):
  * in a project, that project's tasks in every conversation, and no others; in a workspace with no project, every task. `null`: it is not
  * offered, because the conversation has no project and the workspace has some, so one task at a time is stopped. A daemon from before
- * the field takes `all` alone, as it always did. `running` is the shown mission's own count, for a daemon that gives none.
+ * the field takes `all` alone, as it always did: it stops everything Delphi runs (`every`), and says no number, so none is given.
+ * `running` is the shown mission's own count, for a daemon that gives none. `unplaced`: running tasks of conversations whose project
+ * cannot be read, which a project's Stop all leaves.
  */
-export type StopAll = { arg: { all: true; project_id?: string }; tasks: number };
+export type StopAll = { arg: { all: true; project_id?: string }; tasks: number; every?: true; unplaced?: number };
 export function stopAllOf(state: OState | null, running: number): StopAll | null {
   const s = state?.stop_all;
-  if (s === undefined) return { arg: { all: true }, tasks: running };
+  if (s === undefined) return { arg: { all: true }, tasks: running, every: true };
   // A project that is not an id stops nothing here, and never every project's tasks in its place.
   if (s === null || typeof s !== 'object' || !(s.project_id === null || PROJECT_ID.test(String(s.project_id)))) return null;
-  return { arg: s.project_id === null ? { all: true } : { all: true, project_id: s.project_id }, tasks: count(s.tasks) || running };
+  return { arg: s.project_id === null ? { all: true } : { all: true, project_id: s.project_id }, tasks: Number.isSafeInteger(s.tasks) && s.tasks >= 0 ? s.tasks : running, ...(count(s.unplaced) ? { unplaced: count(s.unplaced) } : {}) };
 }
 const PROJECT_ID = /^[0-9a-f]{32}$/;
 
@@ -132,11 +136,20 @@ const PROJECT_ID = /^[0-9a-f]{32}$/;
  * Stop all's one confirmation (OD-7): asked only when a task is running, with one button that names how many, and that they are the
  * project's when they are. `null`: there is nothing to stop, and Stop all is not offered.
  */
-export function stopAllConfirm(running: number, project = false): string | null {
-  if (running <= 0) return null;
-  const where = project ? ' in this project' : '';
-  return running === 1 ? `Stop the 1 running task${where}` : `Stop all ${running} running tasks${where}`;
+export function stopAllConfirm(all: StopAll | null): string | null {
+  if (!all || all.tasks <= 0) return null;
+  if (all.every) return `Stop ${stopAllWhat(all)}`;
+  const where = all.arg.project_id ? ' in this project' : '';
+  return all.tasks === 1 ? `Stop the 1 running task${where}` : `Stop all ${all.tasks} running tasks${where}`;
 }
+/** What a Stop all stops, after "Stopping" and "Stopped". */
+export const stopAllWhat = (all: StopAll): string => (all.every ? 'everything Delphi is running, in every conversation' : `every running task${all.arg.project_id ? ' in this project' : ''}`);
+/** What a confirmation is for: the conversation and what would be stopped. It holds only while this stays the same. */
+export const stopAllFor = (state: OState | null, all: StopAll | null): string | null => all && `${state?.mission_id ?? ''} ${all.every ? 'every' : all.arg.project_id ?? 'none'}`;
+/** The tasks a project's Stop all leaves because their project cannot be read; `''` for none. */
+export const unplacedWords = (all: StopAll | null): string => (!all?.unplaced ? '' : all.unplaced === 1
+  ? '1 more running task is in a conversation whose project cannot be read. Stop all leaves it: stop it from that conversation.'
+  : `${all.unplaced} more running tasks are in conversations whose project cannot be read. Stop all leaves them: stop them from those conversations.`);
 
 /** Whether this window may send a Stop: attached with a key that holds `control` (spec 138a §2.1). */
 export const canControl = (conn: Conn | null): boolean => !!conn?.connected && !!conn.paired && (conn.grants ?? []).includes('control');

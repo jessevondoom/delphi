@@ -32,6 +32,7 @@ const PROJECT_MAX = 80;
 /** The project a daemon's card names, or that it has none; nothing from a daemon that does not say, or of another form. */
 export function placedOf(card: unknown): Placed {
   const p = (card as { project?: unknown } | null)?.project;
+  if ((card as { project_unread?: unknown } | null)?.project_unread === true) return { project: { name: null, under: null, unread: true } };
   if (p === null) return { project: null };
   if (typeof p !== 'object') return {};
   const o = p as Record<string, unknown>;
@@ -40,7 +41,15 @@ export function placedOf(card: unknown): Placed {
 }
 
 /** What a card says of its project: its name with what tells it from another of the same name, or that there is none. Drawn inert. */
-export const projectWords = (p: CardProject | null): string => (p === null ? 'No project' : p.name === null ? 'A project Delphi has no record of now' : p.under ? `${p.name} (${p.under})` : p.name);
+export const projectWords = (p: CardProject | null): string => (p === null ? 'No project' : p.unread ? 'Its project cannot be read' : p.name === null ? 'A project Delphi has no record of now' : p.under ? `${p.name} (${p.under})` : p.name);
+
+/** A raised card or decision by its id and its mission: they are numbered in each mission, so two missions each have an `rd_001`. The
+ * mission is absent only where the reply names none. */
+export type CardAt = { id: string; mission?: string };
+export const cardKey = (c: CardAt): string => (c.mission ? `${c.mission}/${c.id}` : c.id);
+export const sameCard = (a: CardAt, b: CardAt): boolean => a.id === b.id && (!a.mission || !b.mission || a.mission === b.mission);
+/** The mission a card of a reply is of, in the daemon's form, else nothing. */
+export const missionOf = (card: unknown): { mission?: string } => { const m = str((card as { mission_id?: unknown } | null)?.mission_id); return MISSION_ID.test(m) ? { mission: m } : {}; };
 
 /** The cards of an `approval.list` reply; anything not shaped as a card is left out. */
 export function cardsOf(list: unknown): Card[] {
@@ -452,7 +461,7 @@ export function sourceAnswerArg(card: SourceCard, choice: SourceChoice, kind: So
   return base;
 }
 
-export const sourceNonceItem = (card: SourceCard): NonceItem => ({ id: card.id, hash: card.payload_blake3 });
+export const sourceNonceItem = (card: SourceCard): NonceItem => ({ id: card.id, hash: card.payload_blake3, mission: card.mission_id });
 
 /** The operator's answer as the card confirms it: the app's own words, the kind picked and the card's ASCII host. */
 export function sourceConfirm(card: SourceCard, choice: SourceChoice, kind: SourceKind | null): string {
@@ -879,9 +888,9 @@ export function fetchRequestsOf(reply: unknown): FetchCard[] {
 
 /** Whether the reply lists `id` as a `fetch_request` card at all, drawable or not: one that is not drawable says so (it is declined
  * in the console) rather than being drawn as gone. */
-export function fetchRequestListed(reply: unknown, id: string): boolean {
+export function fetchRequestListed(reply: unknown, at: CardAt): boolean {
   const list = (reply as { fetch_requests?: unknown } | null)?.fetch_requests;
-  return Array.isArray(list) && list.some((x) => (x as { id?: unknown } | null)?.id === id);
+  return Array.isArray(list) && list.some((x) => sameCard({ id: str((x as { id?: unknown } | null)?.id), ...missionOf(x) }, at));
 }
 
 export type FetchChoice = 'approve' | 'decline';
@@ -910,7 +919,7 @@ export function fetchAnswerArg(card: FetchCard, choice: FetchChoice, ticked: rea
 
 /** The fetch card's nonce item: its id, the daemon's hash and the ticks as they stand (red-team read of #1076, P1 1). Each tick asks
  * for a nonce bound to the new ticks, and the bridge refuses an approve whose `selected` is not the set its nonce was issued for. */
-export const fetchNonceItem = (card: FetchCard, ticked: readonly number[]): NonceItem => ({ id: card.id, hash: card.payload_blake3, selected: tickedOf(card, ticked) });
+export const fetchNonceItem = (card: FetchCard, ticked: readonly number[]): NonceItem => ({ id: card.id, hash: card.payload_blake3, mission: card.mission_id, selected: tickedOf(card, ticked) });
 
 const itemWords = (n: number): string => `${n} ${n === 1 ? 'item' : 'items'}`;
 

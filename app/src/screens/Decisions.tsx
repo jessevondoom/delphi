@@ -15,7 +15,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plate } from '../Badge.tsx';
 import { PageHead, Split, SplitRow } from '../components/Page.tsx';
 import { entryPick, inboxRows, moveForKey, newWords, nextAfter, ordered, stepFrom, type InboxRow } from '../decisions.ts';
-import { projectWords } from '../card.ts';
+import { cardKey, projectWords, sameCard } from '../card.ts';
 import { escapeHidden } from '../inert.ts';
 import { opensHere, isFetchRow, isSourceRow, owedWhere, type OwedRow } from '../owed.ts';
 import type { Asked, Request } from '../requests.ts';
@@ -34,21 +34,22 @@ export const PILLS = [['all', 'All'], ['approvals', 'Approvals'], ['ratify', 'Ra
 type Pill = (typeof PILLS)[number][0];
 
 /** What the frame holds open: a card, a fetch card or a decision, each set by a click on its row only. */
-export type Opened = { card: string | null; fetchCard: string | null; decision: string | null };
+/** `mission`: which mission's, for a raised card or decision. */
+export type Opened = { card: string | null; fetchCard: string | null; decision: string | null; mission?: string };
 
 type Props = {
   state: OState | null; info: Info | null; light: boolean; cards: CardRef[]; sources: SourceRef[]; fetches: FetchRef[];
   /** `null`: the owed list could not be read; `owedNote` says why. */
   owed: OwedRow[] | null; owedNote?: string;
   opened: Opened; detail: ReactNode;
-  openCard?: (id: string) => void; openFetch?: (id: string) => void; openDecision?: (id: string) => void;
+  openCard?: (id: string, mission?: string) => void; openFetch?: (id: string, mission?: string) => void; openDecision?: (id: string, mission?: string) => void;
   /** A row the frame does not open (an owed item answered elsewhere, a Council) was picked: the frame lets go of its card. */
   onClear?: () => void; onOpenCouncil?: (id: string) => void;
   bridge?: Bridge | null; conn?: Conn; send?: (r: Request) => Promise<Asked>; fixture?: boolean;
   /** Spec 138b §19.5 item 4: how many items a snooze hides now (the owed list's `snoozed`). */
   snoozed?: number;
   /** Spec 138b §19.5 item 1: the last item this window answered or snoozed, and what happened; a new one opens the next item. */
-  done?: { id: string; words: string; n: number } | null;
+  done?: { id: string; mission?: string; words: string; n: number } | null;
 };
 
 /** The Ratify tab's own entry: the in-place change of a setting, drawn in the detail. Not a waiting item, so never counted. */
@@ -70,9 +71,10 @@ export const NOTHING_NEEDS_YOU = 'Nothing needs you';
 
 /** Which key the frame's open card has in the list. */
 export function openedKey(o: Opened, rows: InboxRow[]): string | null {
-  if (o.decision) return rows.find((r) => r.kind === 'owed' && r.id === o.decision)?.key ?? `owed:decision:${o.decision}`;
-  if (o.fetchCard) return `fetch:${o.fetchCard}`;
-  if (o.card) return o.card.startsWith('raised:') ? rows.find((r) => r.id === o.card)?.key ?? `source:${o.card}` : `approval:${o.card}`;
+  const key = (kinds: InboxRow['kind'][], id: string, or: string) => { const at = { id, mission: o.mission }; return rows.find((r) => kinds.includes(r.kind) && sameCard(r, at))?.key ?? `${or}:${cardKey(at)}`; };
+  if (o.decision) return key(['owed'], o.decision, 'owed:decision');
+  if (o.fetchCard) return key(['fetch', 'owed'], o.fetchCard, 'fetch');
+  if (o.card) return o.card.startsWith('raised:') ? key(['source', 'owed'], o.card, 'source') : `approval:${o.card}`;
   return null;
 }
 
@@ -125,9 +127,9 @@ export function Decisions(p: Props) {
     if (how === 'here') { p.onClear?.(); setPick(r.key); return; }
     setPick(null);
     p.onClear?.();
-    if (how === 'card') p.openCard?.(r.id);
-    else if (how === 'fetch') p.openFetch?.(r.id);
-    else p.openDecision?.(r.id);
+    if (how === 'card') p.openCard?.(r.id, r.mission);
+    else if (how === 'fetch') p.openFetch?.(r.id, r.mission);
+    else p.openDecision?.(r.id, r.mission);
   };
 
   // Entering Decisions with nothing selected selects the first row, a Red card first (A1); once only, so a card that arrives later never
@@ -165,7 +167,7 @@ export function Decisions(p: Props) {
   useEffect(() => {
     if (!p.done || p.done.n === lastDone.current) return;
     lastDone.current = p.done.n;
-    const from = steady.rows.find((r) => r.id === p.done!.id && r.kind !== 'approval')?.key;
+    const from = steady.rows.find((r) => sameCard(r, p.done!) && r.kind !== 'approval')?.key;
     const next = from ? nextAfter(shown, from, steady.gone) : null;
     if (next) open(next);
     else { p.onClear?.(); setPick(null); }

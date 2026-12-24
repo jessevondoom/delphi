@@ -1222,3 +1222,6 @@ fn spec_138b_ac_a10_6_projects_of_one_name_are_told_apart() {
     assert_eq!(told(&[entry('a', "site", "/x/one/web/site"), entry('b', "site", "/x/two/web/site")]), [('a', s("one/web")), ('b', s("two/web"))]);
     assert_eq!(told(&[entry('a', "site", "/x/work/site-1"), entry('b', "site", "/x/work/site-2")]), [('a', s("site-1")), ('b', s("site-2"))]);
 }
+
+#[path = "app_waiting_tests.rs"]
+mod waiting;

@@ -9,9 +9,9 @@ export type Summary = {
   running: number;
   waiting: number;
   escalated: number;
-  /** The approval cards waiting in the whole daemon, in every project (spec 138b §21.2 item 5); null from a daemon that does not say. */
+  /** The cards of every kind waiting in the whole daemon, in every project (spec 138b §21.2 item 5); null from a daemon that does not say. */
   approvals: number | null;
-  /** When the oldest waiting approval was raised, in ms since the epoch. */
+  /** When the oldest waiting card was raised, in ms since the epoch; null when a card waits outside the open mission. */
   oldest_approval_ms: number | null;
   mission: string | null;
   session: string | null;
@@ -124,7 +124,7 @@ export function summaryLines(s: Summary | null, now: number): string[] {
   if (!s) return [];
   const out: string[] = [];
   if (s.approvals === null) out.push(NOT_SAID_WORDS);
-  else if (s.approvals > 0) out.push(`${plural(s.approvals, 'approval')} waiting${s.oldest_approval_ms ? `, the oldest for ${agoWords(s.oldest_approval_ms, now)}` : ''}`);
+  else if (s.approvals > 0) out.push(`${plural(s.approvals, 'card')} waiting${s.oldest_approval_ms ? `, the oldest for ${agoWords(s.oldest_approval_ms, now)}` : ''}`);
   if (s.waiting > 0) out.push(`${plural(s.waiting, 'agent')} waiting on you`);
   if (s.escalated > 0) out.push(`${plural(s.escalated, 'agent')} escalated`);
   out.push(s.running > 0 ? `${plural(s.running, 'agent')} running` : 'no agent running');

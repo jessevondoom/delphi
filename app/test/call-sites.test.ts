@@ -148,7 +148,7 @@ test('spec 138b K1b a source card\'s claims are read from the claims view alone,
   assert.equal([...view.matchAll(/if \(gen\.current !== g\) return;/g)].length, 4, 'every reply checks it is still for this view');
   assert.match(card, /useEffect\(\(\) => \{ setClaims\(false\); \}, \[where\]\);/);
   const app = all.find((f) => f.name === 'App.tsx')!.text;
-  assert.match(app, /<SourceCardView key=\{`\$\{card\}:\$\{list\?\.current \?\? ''\}`\}[^>]*where=\{list\?\.current \?\? ''\}/);
+  assert.match(app, /<SourceCardView key=\{`\$\{openIn \?\? ''\}:\$\{card\}:\$\{list\?\.current \?\? ''\}`\}[^>]*where=\{list\?\.current \?\? ''\}/);
 });
 
 test('spec 138b AC-7 a decision is answered from the decision card alone, and a Council started and followed from the Council view alone', () => {

@@ -15,7 +15,7 @@ import {
   SOURCE_CHOICES, SOURCE_COUNTS, SOURCE_LABEL, SOURCE_SCOPE, sourceAnswerArg, sourceCardsOf, sourceConfirm, sourceNonceItem, sourceOutcomeOf, sourceRefusedOf,
   type SourceCard, type SourceChoice, type SourceKind, type SourceOutcome,
   FETCH_CHOICES, FETCH_LABEL, FETCH_MARK_WORDS, FETCH_SUMMARY, FETCH_TYPE_WORDS, fetchAnswerArg, fetchConfirm, fetchNonceItem, fetchOutcomeOf, fetchRefusedOf,
-  fetchRequestListed, fetchRequestsOf, tickedOf, type FetchCard, type FetchChoice, type FetchOutcome,
+  fetchRequestListed, fetchRequestsOf, sameCard, tickedOf, type FetchCard, type FetchChoice, type FetchOutcome,
   CLAIM_TEXT_MAX, CLAIMS_SHOWN_MAX, claimStatusWords, claimsOf, claimsRefusedOf, type ClaimsPage,
 } from '../card.ts';
 import type { BlockedList } from '../blocked.ts';
@@ -419,6 +419,8 @@ export function SourceCardBody(p: SourceBodyProps) {
 
 type SourceProps = {
   bridge: Bridge | null; conn: Conn; id: string;
+  /** The card's mission: its id is one of that mission's. */
+  mission?: string;
   oldDaemon: boolean; onOldDaemon: () => void;
   onClose: () => void;
   /** The attached workspace (its daemon's hash): a switch closes the claims view and drops what it read (spec 138b K1b). */
@@ -427,7 +429,7 @@ type SourceProps = {
 
 /** The source card the operator opened, read from `sources.cards`, and its answer. "Show claims" swaps the card for its claims view
  * (spec 138b K1b); the card's buttons are not drawn meanwhile, and they wait again when it comes back. */
-export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClose, where = '' }: SourceProps) {
+export function SourceCardView({ bridge, conn, id, mission, oldDaemon, onOldDaemon, onClose, where = '' }: SourceProps) {
   const [card, setCard] = useState<SourceCard | null | 'gone'>(null);
   const [claims, setClaims] = useState(false);
   useEffect(() => { setClaims(false); }, [where]);
@@ -447,11 +449,11 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
     let gone = false;
     if (!bridge.sourceCards) { setReadError('This window cannot read source cards.'); return; }
     bridge.sourceCards().then(
-      (r) => { if (!gone) setCard(sourceCardsOf(r).find((c) => c.id === id) ?? 'gone'); },
+      (r) => { if (!gone) setCard(sourceCardsOf(r).find((c) => sameCard({ id: c.id, mission: c.mission_id }, { id, mission })) ?? 'gone'); },
       (e: unknown) => { if (!gone) setReadError(e instanceof Error ? e.message : String(e)); },
     );
     return () => { gone = true; };
-  }, [bridge, id, reread]);
+  }, [bridge, id, mission, reread]);
 
   const can = ability(conn, bridge?.kind, oldDaemon);
   // A kind picked, an outcome shown: the layout changed, so the buttons wait again and the nonce is re-armed.
@@ -639,12 +641,12 @@ export function FetchRequestBody(p: FetchBodyProps) {
   );
 }
 
-type FetchProps = { bridge: Bridge | null; conn: Conn; id: string; oldDaemon: boolean; onOldDaemon: () => void; onClose: () => void };
+type FetchProps = { bridge: Bridge | null; conn: Conn; id: string; /** The card's mission, as a source card's. */ mission?: string; oldDaemon: boolean; onOldDaemon: () => void; onClose: () => void };
 
 /** The fetch card the operator opened, read from `sources.cards`, and its answer. Each tick changes the layout: the buttons wait their
  * 500 ms again and the bridge's `guard_rearm` voids the card's nonce and issues a new one (AC-15). The view is keyed on the attached
  * workspace (`App.tsx`), so a switch drops the card, its ticks and its outcome. */
-export function FetchRequestView({ bridge, conn, id, oldDaemon, onOldDaemon, onClose }: FetchProps) {
+export function FetchRequestView({ bridge, conn, id, mission, oldDaemon, onOldDaemon, onClose }: FetchProps) {
   const [card, setCard] = useState<FetchCard | null | 'gone' | 'unreadable'>(null);
   const [readError, setReadError] = useState('');
   const [ticked, setTicked] = useState<number[]>([]);
@@ -660,7 +662,7 @@ export function FetchRequestView({ bridge, conn, id, oldDaemon, onOldDaemon, onC
     let gone = false;
     if (!bridge.sourceCards) { setReadError('This window cannot read the cards that ask for pages to be fetched.'); return; }
     bridge.sourceCards().then(
-      (r) => { if (!gone) setCard(fetchRequestsOf(r).find((c) => c.id === id) ?? (fetchRequestListed(r, id) ? 'unreadable' : 'gone')); },
+      (r) => { if (!gone) setCard(fetchRequestsOf(r).find((c) => sameCard({ id: c.id, mission: c.mission_id }, { id, mission })) ?? (fetchRequestListed(r, { id, mission }) ? 'unreadable' : 'gone')); },
       (e: unknown) => { if (!gone) setReadError(e instanceof Error ? e.message : String(e)); },
     );
     return () => { gone = true; };

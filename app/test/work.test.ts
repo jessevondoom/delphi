@@ -62,9 +62,10 @@ test('spec 138a AC-8 the view is rebuilt on resync and never shows an ended task
 });
 
 test('spec 138a AC-7 Stop all confirms with the running count only when any run, other Stops never confirm', () => {
-  assert.equal(stopAllConfirm(0), null);
-  assert.equal(stopAllConfirm(1), 'Stop the 1 running task');
-  assert.equal(stopAllConfirm(3), 'Stop all 3 running tasks');
+  const all = (tasks: number) => ({ arg: { all: true as const }, tasks });
+  assert.equal(stopAllConfirm(all(0)), null);
+  assert.equal(stopAllConfirm(all(1)), 'Stop the 1 running task');
+  assert.equal(stopAllConfirm(all(3)), 'Stop all 3 running tasks');
   const running = state([task('t_1', 'builder', 'running', NOW - 1000), task('t_2', 'scout', 'running', NOW - 2000), task('t_3', 'writer', 'done', NOW - 9000, NOW - 5000)]);
   const html = draw(running);
   assert.equal((html.match(/>Stop<\/button>/g) ?? []).length, 2, 'a Stop on each live task, none on an ended one');
@@ -77,7 +78,7 @@ test('spec 138a AC-7 Stop all confirms with the running count only when any run,
   const src = readFileSync(new URL('../src/screens/Work.tsx', import.meta.url), 'utf8');
   const one = src.slice(src.indexOf('const stop = (id: string) => {'), src.indexOf('// Stop all, after'));
   assert.ok(one.includes("send({ what: 'task.cancel', arg })") && !one.includes('setConfirming') && !/confirm\(/.test(one), one);
-  assert.match(src, /onClick=\{\(\) => setConfirming\(true\)\}>Stop all</);
+  assert.match(src, /onClick=\{\(\) => setConfirming\(what\)\}>Stop all</);
   assert.match(src, /onClick=\{stopAll\}>\{ask\}</);
   assert.deepEqual(stopOne('t_0004'), { task_id: 't_0004' });
   for (const bad of ['', 't_', 'x_1', 't_1; rm', 't_1\n', '../t_1']) assert.equal(stopOne(bad), null, bad);
@@ -203,7 +204,7 @@ test('spec 138b K1 the Work view lists the open source cards by host, steady as 
   assert.ok(!renderToStaticMarkup(createElement(Work, { bridge: null, state: state([]), cards: [], sources: [], conn, now: NOW })).includes('Sources asking'));
   // The rows go through H3's `useSteadyRows`, so a source card raised or answered never moves a button under the pointer.
   const view = readFileSync(new URL('../src/screens/Work.tsx', import.meta.url), 'utf8');
-  assert.match(view, /const steadySources = useSteadyRows\(sources \?\? \[\], \(s\) => s\.id\);/);
+  assert.match(view, /const steadySources = useSteadyRows\(sources \?\? \[\], cardKey\);/);
   assert.match(view, /\{\.\.\.steadySources\.listProps\}/);
   assert.match(view, /steadySources\.rows\.map\(/);
   assert.ok(!/\bsources\.map\(/.test(view), 'no source row is drawn but through the steady list');
@@ -230,7 +231,7 @@ test('spec 138b AC-5 the owed list draws every kind with its label, id, age and 
     ['proposal', 'ws:agents/builder/AGENT.md', '', 1], ['rule', 'm-1/lp_7', '2d', 1], ['notes', 'learn', '', 4], ['rule', 'm-1/x', '', 1],
   ]);
   // Spec 138b §19.5 (V2) keeps the daemon's code-written effect lines and the notice's kind and role; nothing else.
-  assert.ok(rows.every((r) => Object.keys(r).join() === 'kind,id,label,age,count,ifAccept,ifDecline,notify'), 'no other field of a row is kept');
+  assert.ok(rows.every((r) => Object.keys(r).join() === `kind,id,label,age,count,ifAccept,ifDecline,notify${r.kind === 'decision' ? ',mission' : ''}`), 'no other field of a row is kept');
   const html = renderToStaticMarkup(createElement(OwedList, { rows }));
   assert.ok(!html.includes('a body that must not be drawn') && !html.includes('nor this'));
   for (const w of ['decision: release', 'digest: claim review', 'digest: vetted claims to accept', 'proposed rule (workspace)', 'staged learn notes']) assert.ok(html.includes(w), w);

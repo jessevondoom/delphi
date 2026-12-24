@@ -79,6 +79,37 @@ fn save(ws_dir: &Path, v: &Value) {
     let _ = delphi_core::lock::write_atomic(&p, &serde_json::to_vec_pretty(v).unwrap_or_default());
 }
 
+/// Where a card is kept: by its mission and its id, since every mission has an `rd_001`.
+fn key(mission: &str, id: &str) -> String {
+    format!("{mission}/{id}")
+}
+
+/// The key `id` of `mission` is kept under: [`key`], or the id alone, as a daemon from before kept it, when that entry is this mission's.
+fn kept(st: &Value, mission: &str, id: &str) -> Option<String> {
+    [key(mission, id), id.to_string()].into_iter().find(|k| st["cards"][k]["mission"] == mission)
+}
+
+/// When the card was raised or last updated and whether it was answered. One that a daemon from before kept no longer (another
+/// mission's card of the same id took its place) is known by its mission's log alone, and is as old as that says.
+fn standing(st: &Value, mission: &str, rec: &crate::decision_raised::Rec) -> (i64, bool) {
+    match kept(st, mission, &rec.id) {
+        Some(k) => (st["cards"][&k]["raised_at"].as_i64().unwrap_or(0), !st["cards"][&k]["answered"].is_null()),
+        None => (delphi_core::time::parse_rfc3339(&rec.at).unwrap_or(0), false),
+    }
+}
+
+/// Whether the app still answers the card `rec` of `mission`: raised within [`FETCH_CARD_DAYS`] and not answered.
+fn answerable(st: &Value, mission: &str, rec: &crate::decision_raised::Rec) -> bool {
+    let (raised_at, answered) = standing(st, mission, rec);
+    !answered && now_secs() - raised_at <= FETCH_CARD_DAYS * 86_400
+}
+
+/// The fetch cards of `open` the app still answers, each with when it was raised.
+pub(crate) fn waiting<'a>(ws_dir: &Path, open: impl Iterator<Item = (&'a str, &'a crate::decision_raised::Rec)>) -> Vec<(String, String, i64)> {
+    let st = load(ws_dir);
+    open.filter(|(m, r)| r.raise.kind == "fetch_request" && answerable(&st, m, r)).map(|(m, r)| (m.to_string(), r.id.clone(), standing(&st, m, r).0)).collect()
+}
+
 fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
@@ -218,7 +249,11 @@ pub(crate) async fn raise_after_run(m: &Arc<crate::mission::MissionState>, ws_di
     if m.append(ev).await.is_ok() {
         let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
         let mut st = load(ws_dir);
-        st["cards"][&id] = json!({"mission": m.id, "topic_id": topic.id, "raised_at": now_secs(), "answered": null});
+        // The card's entry from before, kept by its id alone, gives way to this one.
+        if kept(&st, &m.id, &id).as_deref() == Some(id.as_str()) {
+            st["cards"].as_object_mut().map(|c| c.remove(&id));
+        }
+        st["cards"][key(&m.id, &id)] = json!({"mission": m.id, "topic_id": topic.id, "raised_at": now_secs(), "answered": null});
         save(ws_dir, &st);
     }
 }
@@ -226,19 +261,22 @@ pub(crate) async fn raise_after_run(m: &Arc<crate::mission::MissionState>, ws_di
 /// The console's refusal of anything but `decline` on a `fetch_request` card.
 pub const DECLINE_ONLY: &str = "approving pages to fetch is done in the app, where each page is ticked; here this card can only be declined";
 
-/// Record that the card `id` was answered, so it is listed and answered no more.
-pub(crate) fn mark_answered(ws_dir: &Path, id: &str, choice: &str) {
+/// Record that the card `id` of `mission` was answered, so it is listed and answered no more.
+pub(crate) fn mark_answered(ws_dir: &Path, mission: &str, id: &str, choice: &str) {
     let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let mut st = load(ws_dir);
-    if st["cards"].get(id).is_some() {
-        st["cards"][id]["answered"] = json!(choice);
-        save(ws_dir, &st);
+    // A card known by its mission's log alone is kept from here on, so that it was answered is known too.
+    let k = kept(&st, mission, id).unwrap_or_else(|| key(mission, id));
+    if st["cards"][&k].is_null() {
+        st["cards"][&k] = json!({"mission": mission, "raised_at": now_secs()});
     }
+    st["cards"][&k]["answered"] = json!(choice);
+    save(ws_dir, &st);
 }
 
-/// Is `id` (without `raised:`) a `fetch_request` card this workspace raised?
-pub fn is_card(ws_dir: &Path, id: &str) -> bool {
-    load(ws_dir)["cards"].get(id).is_some()
+/// Is `id` (without `raised:`) a `fetch_request` card of `mission` this workspace keeps?
+pub fn is_card(ws_dir: &Path, mission: &str, id: &str) -> bool {
+    kept(&load(ws_dir), mission, id).is_some()
 }
 
 /// The ticked indices of an approve, checked whole: an array of integers, non-empty, in range, strictly ascending (so no repeat).
@@ -262,23 +300,23 @@ fn selection(v: &Value, len: usize) -> Result<Vec<usize>, &'static str> {
 }
 
 impl EngineService {
+    /// Whether `id` of `mission` is a fetch card: one this workspace keeps, or one its mission's log alone still has.
+    pub(crate) async fn is_fetch_card(&self, mission: &str, id: &str) -> bool {
+        is_card(&self.engine.ws.dir, mission, id) || self.raised_open().await.iter().any(|(m, o)| m == mission && o.recs.iter().any(|r| r.id == id && r.raise.kind == "fetch_request"))
+    }
+
     /// `sources.cards`' `fetch_requests`: the open `fetch_request` cards raised within [`FETCH_CARD_DAYS`].
     pub(crate) async fn fetch_request_cards(&self) -> Vec<Value> {
-        let st = load(&self.engine.ws.dir);
-        let now = now_secs();
-        let mut out = Vec::new();
-        for (id, c) in st["cards"].as_object().into_iter().flatten() {
-            let raised_at = c["raised_at"].as_i64().unwrap_or(0);
-            if !c["answered"].is_null() || now - raised_at > FETCH_CARD_DAYS * 86_400 {
-                continue;
-            }
-            let Some(mission) = c["mission"].as_str() else { continue };
-            let Ok(m) = self.mission(Some(mission)).await else { continue };
-            let Ok(events) = m.replay() else { continue };
-            let Some(rec) = crate::decision_raised::fold(&events).into_iter().find(|r| &r.id == id && r.resolved.is_none() && r.raise.kind == "fetch_request") else { continue };
-            out.push(json!({"id": format!("raised:{}", rec.id), "mission_id": m.id, "topic_id": c["topic_id"], "payload_blake3": rec.payload_blake3, "raised_at": raised_at, "items": rec.evidence["items"]}));
-        }
-        out
+        let open = self.raised_open().await;
+        let rec = |mission: &str, id: &str| open.iter().find(|(m, _)| m == mission).and_then(|(_, o)| o.recs.iter().find(|r| r.id == id));
+        let listed = waiting(&self.engine.ws.dir, open.iter().flat_map(|(m, o)| o.recs.iter().map(move |r| (m.as_str(), r))));
+        listed
+            .iter()
+            .filter_map(|(m, id, raised_at)| {
+                let rec = rec(m, id)?;
+                Some(json!({"id": format!("raised:{id}"), "mission_id": m, "topic_id": rec.evidence["topic_id"], "payload_blake3": rec.payload_blake3, "raised_at": raised_at, "items": rec.evidence["items"]}))
+            })
+            .collect()
     }
 
     /// `app.approval_resolve` for a `fetch_request` card: `approval_id` (`raised:<id>`), `mission_id`, `payload_blake3`, `decision`
@@ -295,8 +333,8 @@ impl EngineService {
             _ => return bad("a fetch_request card's `decision` is approve or decline"),
         }
         let _one = super::source_answer::ANSWER.lock().await;
-        let entry = load(&self.engine.ws.dir)["cards"][id].clone();
-        if entry["mission"].as_str() != Some(mission) || !entry["answered"].is_null() {
+        // The card's mission holds it, or is refused before any mission is opened, so an answer cannot make one.
+        if !self.raised_open().await.iter().any(|(m, o)| m == mission && o.recs.iter().any(|r| r.id == id)) {
             return Err(err(code::NOT_FOUND, format!("no outstanding decision `raised:{id}` in mission `{mission}` (a card is answered once)")));
         }
         let m = self.mission(Some(mission)).await?;
@@ -310,7 +348,7 @@ impl EngineService {
         if rec.payload_blake3 != hash {
             return bad(STALE);
         }
-        if now_secs() - entry["raised_at"].as_i64().unwrap_or(0) > FETCH_CARD_DAYS * 86_400 {
+        if !answerable(&load(&self.engine.ws.dir), &m.id, &rec) {
             return bad("this card is more than 7 days old; it is no longer answered");
         }
         let items: Vec<Value> = rec.evidence["items"].as_array().cloned().unwrap_or_default();
@@ -342,7 +380,7 @@ impl EngineService {
             resolved["selected"] = json!(sel);
         }
         m.append(EventEnvelope::new(&m.id, "decision.resolved", resolved)).await.map_err(|e| err(-32000, e.to_string()))?;
-        mark_answered(&self.engine.ws.dir, id, choice);
+        mark_answered(&self.engine.ws.dir, &m.id, id, choice);
         let Some((sel, grant, (question, root, topic))) = picked else {
             return Ok(json!({"ok": true, "id": format!("raised:{id}"), "choice_id": choice}));
         };

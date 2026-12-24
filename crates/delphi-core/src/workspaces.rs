@@ -87,7 +87,7 @@ pub struct Summary {
     pub running: u32,
     pub waiting: u32,
     pub escalated: u32,
-    /// The approval cards waiting in the whole daemon, whatever mission it has open; `None` when it does not say (`specs/138b` §21.2 item 5).
+    /// The cards of every kind waiting in the whole daemon, whatever mission it has open; `None` when it does not say (`specs/138b` §21.2 item 5).
     pub approvals: Option<u32>,
 }
 

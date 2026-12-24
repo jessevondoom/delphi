@@ -275,7 +275,7 @@ pub struct Summary {
     pub running: u32,
     pub waiting: u32,
     pub escalated: u32,
-    /// The approval cards waiting in the whole daemon, whatever mission it has open ([`cards_waiting`]); `None` when it does not say.
+    /// The cards of every kind waiting in the whole daemon, whatever mission it has open ([`cards_waiting`]); `None` when it does not say.
     pub approvals: Option<u32>,
     /// The oldest waiting approval's `since_ms` (when it was raised), if any.
     pub oldest_approval_ms: Option<u64>,

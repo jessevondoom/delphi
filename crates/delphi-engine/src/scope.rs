@@ -635,6 +635,15 @@ pub fn stamped_project(mission_dir: &Path) -> Option<ProjectId> {
     stamp_project(&std::fs::read_to_string(mission_dir.join("scope")).ok()?)
 }
 
+/// Whether the mission at `mission_dir` has a stamp that names no project: a damaged one, one that cannot be read, or a held folder with
+/// no id. Its project is not known, which is not the same as having none.
+pub fn stamp_unread(mission_dir: &Path) -> bool {
+    match std::fs::read_to_string(mission_dir.join("scope")) {
+        Ok(s) => !["", DEFAULT_PROJECT].contains(&s.trim()) && stamp_project(&s).is_none(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 /// Why the app may not start work in a project (`specs/138b` §21.2 items 2 and 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectRefusal {

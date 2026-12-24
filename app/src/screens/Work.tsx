@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
 import { appended, droppedWords, type Live, type LiveEntry } from '../live.ts';
-import { daemonLacks } from '../card.ts';
+import { cardKey, daemonLacks, projectWords } from '../card.ts';
 import { withCites } from '../compose.ts';
 import { isFetchRow, isSourceRow, opensHere, owedRows, owedWhere, type OwedRow } from '../owed.ts';
 import { ExportButtons, ReplyPin } from './Pin.tsx';
@@ -19,7 +19,7 @@ import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
 import { useAtComplete, type AtInfo } from '../components/AtList.tsx';
-import { canControl, composer, enterAction, ENTER_HINT, interactiveRoles, liveCount, LIVE, MOVED_ON, MOVED_ON_WORDS, noControlWords, PROMPT_MAX, stopAllConfirm, stopAllOf, stopOne, turnArg, workRows, type CardRef, type FetchRef, type SourceRef } from '../work.ts';
+import { canControl, composer, enterAction, ENTER_HINT, interactiveRoles, liveCount, LIVE, MOVED_ON, MOVED_ON_WORDS, noControlWords, PROMPT_MAX, stopAllConfirm, stopAllFor, stopAllOf, stopAllWhat, stopOne, turnArg, unplacedWords, workRows, type CardRef, type FetchRef, type SourceRef } from '../work.ts';
 import { NOTHING_YET } from '../cached.ts';
 
 /** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop and a turn go through; absent where nothing can be
@@ -27,7 +27,7 @@ import { NOTHING_YET } from '../cached.ts';
  * `events`: the daemon's events (the restart banner reads them). `sources`: the open `source` cards
  * (spec 138b K1), each opened in the card view by `openCard` on the operator's click; the host is drawn as plain text. `fetches`: the
  * open `fetch_request` cards (spec 138b K2), each opened by `openFetch` on the operator's click; only a count of items is drawn. */
-type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; fetches?: FetchRef[]; openFetch?: (id: string) => void; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; /** Opens a raised decision or digest pick on the decision card (spec 138b P2), on the operator's click only. */ openDecision?: (id: string) => void; onStopped?: () => void; events?: Envelope[]; /** Spec 138b P7: each task's reply as it is written (`live.ts`, kept by the frame). */ live?: ReadonlyMap<string, LiveEntry>;
+type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; fetches?: FetchRef[]; openFetch?: (id: string, mission?: string) => void; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string, mission?: string) => void; /** Opens a raised decision or digest pick on the decision card (spec 138b P2), on the operator's click only. */ openDecision?: (id: string, mission?: string) => void; onStopped?: () => void; events?: Envelope[]; /** Spec 138b P7: each task's reply as it is written (`live.ts`, kept by the frame). */ live?: ReadonlyMap<string, LiveEntry>;
   /** Spec 151 §9.2 item 2: drawn inside Chat, one click from its strip, which holds the composer; no head and no composer of its own. */ embedded?: boolean };
 
 const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
@@ -116,7 +116,8 @@ export function Composer({ bridge, conn, send, onSent, info, cites = [], uncite,
  * Exported so the inert suite draws it.
  */
 export function OwedList({ rows, note, onOpen }: { rows: OwedRow[]; note?: string; /** Open a raised decision or digest pick on its card (138b P2). */ onOpen?: (r: OwedRow) => void }) {
-  const steady = useSteadyRows(rows, (r) => `${r.kind}:${r.id}`);
+  const keyOf = (r: OwedRow) => `${r.kind}:${cardKey(r)}`;
+  const steady = useSteadyRows(rows, keyOf);
   if (note) return <section className="card" aria-label="Also waiting on you"><div className="time">{note}</div></section>;
   if (rows.length === 0 && steady.rows.length === 0) return null;
   return (
@@ -125,13 +126,14 @@ export function OwedList({ rows, note, onOpen }: { rows: OwedRow[]; note?: strin
       {steady.waiting > 0 && <button type="button" className="btn small" onClick={steady.show}>{waitingWords(steady.waiting)}</button>}
       {steady.rows.map((r) => {
         const where = owedWhere(r);
-        const gone = steady.gone.has(`${r.kind}:${r.id}`);
+        const gone = steady.gone.has(keyOf(r));
         return (
-          <article key={`${r.kind}:${r.id}`} className="card owed-row" data-kind={r.kind} data-gone={gone ? 'yes' : undefined}>
+          <article key={keyOf(r)} className="card owed-row" data-kind={r.kind} data-gone={gone ? 'yes' : undefined}>
             <div className="row">
               <strong>{r.label}</strong>
               {r.count > 1 && <span className="chip line">{r.count}</span>}
               {r.age && <span className="time">{r.age}</span>}
+              {r.project !== undefined && <span className="time">{escapeHidden(projectWords(r.project))}</span>}
             </div>
             {/* Spec 138b-A8 §19.3 item 4: the id sits behind Details, never in the row's first lines. */}
             <details className="item-details"><summary>Details</summary><span className="time mono">{r.id}</span></details>
@@ -175,18 +177,21 @@ export function liveOf(entry: LiveEntry | undefined, live: boolean, output: stri
  * confirmation (OD-7), the same request the Work view's own Stop all sends. Nothing here moves.
  */
 export function RunStrip({ bridge, state, cards, conn, now, send, onStopped, workOpen, onWork }: { bridge: Bridge | null; state: OState; cards: CardRef[]; conn?: Conn; now: number; send?: (r: Request) => Promise<Asked>; onStopped?: () => void; workOpen: boolean; onWork: () => void }) {
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
   const [said, setSaid] = useState('');
   const running = liveCount(workRows(state, cards, now));
   const all = stopAllOf(state, running);
-  const ask = all && stopAllConfirm(all.tasks, !!all.arg.project_id);
-  // A confirmation is for the conversation it was opened in.
-  useEffect(() => setConfirming(false), [state.mission_id]);
+  const ask = stopAllConfirm(all);
+  // A confirmation is for the conversation it was opened in and for what it said it would stop: once either changes it is closed, and a
+  // press sends nothing else in its place.
+  const what = stopAllFor(state, all);
+  const confirmed = confirming !== null && confirming === what;
+  useEffect(() => setConfirming(null), [what]);
   const may = !!send && !!conn && bridge?.kind === 'app' && canControl(conn);
   const stopAll = () => {
-    if (!send || !all) return;
-    const every = `every running task${all.arg.project_id ? ' in this project' : ''}`;
-    setConfirming(false);
+    if (!send || !all || !confirmed) return;
+    const every = stopAllWhat(all);
+    setConfirming(null);
     setSaid(`Stopping ${every}…`);
     send({ what: 'task.cancel', arg: all.arg }).then(() => { setSaid(`Stopped ${every}.`); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
@@ -197,9 +202,10 @@ export function RunStrip({ bridge, state, cards, conn, now, send, onStopped, wor
         <button type="button" className="btn small" aria-pressed={workOpen} onClick={onWork}>{workOpen ? 'Back to the chat' : 'Work view'}</button>
         <span className="push" />
         {/* Spec 138b-A8 §19.4 item 2: Stop all is a plain button; its one confirmation names the count. */}
-        {may && ask && !confirming && <button type="button" className="btn small" onClick={() => setConfirming(true)}>Stop all</button>}
-        {may && ask && confirming && <><button type="button" className="btn small" onClick={stopAll}>{ask}</button><button type="button" className="btn small" onClick={() => setConfirming(false)}>Keep them running</button></>}
+        {may && ask && !confirmed && <button type="button" className="btn small" onClick={() => setConfirming(what)}>Stop all</button>}
+        {may && ask && confirmed && <><button type="button" className="btn small" onClick={stopAll}>{ask}</button><button type="button" className="btn small" onClick={() => setConfirming(null)}>Keep them running</button></>}
       </div>
+      {may && all?.unplaced && <div className="time" role="note">{unplacedWords(all)}</div>}
       {said && <div className="daemon-line" role="status">{said}</div>}
     </>
   );
@@ -210,7 +216,7 @@ const STATE_CLASS: Record<string, string> = { 'waiting on a card': 'chip warn', 
 
 export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, now, send, openCard, openDecision, onStopped, events, live, embedded }: Props) {
   // Stop all's one confirmation is open; what the last Stop came back with.
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
   const [said, setSaid] = useState('');
   // Spec 138b P1: the owed list, read when the view is shown and again with each read of the state (`now`); a read starts nothing.
   const [owed, setOwed] = useState<OwedRow[]>([]);
@@ -225,14 +231,18 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
   // Spec 138b AC-18: no row moves under the pointer or within 1 s of a click; new tasks wait behind "N new: show".
   const steady = useSteadyRows(rows, (r) => r.id);
   // The source cards (138b K1) keep still the same way: no button moves under the pointer or within 1 s of a click.
-  const steadySources = useSteadyRows(sources ?? [], (s) => s.id);
+  const steadySources = useSteadyRows(sources ?? [], cardKey);
   // The fetch cards (138b K2) the same way.
-  const steadyFetches = useSteadyRows(fetches ?? [], (f) => f.id);
+  const steadyFetches = useSteadyRows(fetches ?? [], cardKey);
   const running = liveCount(rows);
   const may = !!send && !!bridge && bridge.kind === 'app' && canControl(conn);
   const all = stopAllOf(state, running);
-  const ask = all && stopAllConfirm(all.tasks, !!all.arg.project_id);
-  useEffect(() => setConfirming(false), [state?.mission_id]);
+  const ask = stopAllConfirm(all);
+  // A confirmation is for the conversation it was opened in and for what it said it would stop: once either changes it is closed, and a
+  // press sends nothing else in its place.
+  const what = stopAllFor(state, all);
+  const confirmed = confirming !== null && confirming === what;
+  useEffect(() => setConfirming(null), [what]);
 
   // The tasks a Stop was sent for and has not come back from: the row's own button says so, since the list may be scrolled.
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
@@ -247,9 +257,9 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
   };
   // Stop all, after its one confirmation.
   const stopAll = () => {
-    if (!send || !all) return;
-    const every = `every running task${all.arg.project_id ? ' in this project' : ''}`;
-    setConfirming(false);
+    if (!send || !all || !confirmed) return;
+    const every = stopAllWhat(all);
+    setConfirming(null);
     setSaid(`Stopping ${every}…`);
     send({ what: 'task.cancel', arg: all.arg }).then(() => { setSaid(`Stopped ${every}.`); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
@@ -261,30 +271,31 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
       {/* The "daemon restarted" banner (spec 138b P6). Inside Chat the stream above draws it, so it is drawn here only on its own. */}
       {embedded ? <div className="restart-slot" data-slot="restart-banner" /> : <RestartBanner bridge={bridge} conn={conn} events={events} mission={state.mission_id ?? ''} />}
       <PageHead title="Work" sub={`${state.mission_id ? `mission ${state.mission_id}` : 'no mission open'} · ${running} running · ${rows.length} ${rows.length === 1 ? 'task' : 'tasks'}`}
-        right={may && ask && !confirming ? <button type="button" className="btn" onClick={() => setConfirming(true)}>Stop all</button> : undefined} />
-      {may && ask && confirming && (
+        right={may && ask && !confirmed ? <button type="button" className="btn" onClick={() => setConfirming(what)}>Stop all</button> : undefined} />
+      {may && ask && confirmed && (
         <div className="card gold row" role="group" aria-label="Stop all">
           <button type="button" className="btn" onClick={stopAll}>{ask}</button>
-          <button type="button" className="btn small" onClick={() => setConfirming(false)}>Keep them running</button>
+          <button type="button" className="btn small" onClick={() => setConfirming(null)}>Keep them running</button>
         </div>
       )}
+      {may && all?.unplaced && <div className="time" role="note">{unplacedWords(all)}</div>}
       {!may && running > 0 && <div className="empty">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to stop.' : noControlWords(conn)}</div>}
       {said && <div className="daemon-line" role="status">{said}</div>}
       {!embedded && <Composer bridge={bridge} conn={conn} send={send} onSent={onStopped} />}
       {bridge?.kind === 'app' && <ExportButtons bridge={bridge} conn={conn} mission={state.mission_id ?? ''} />}
-      <OwedList rows={owed} note={owedNote} onOpen={openDecision ? (r) => (isSourceRow(r) ? openCard?.(r.id) : isFetchRow(r) ? openFetch?.(r.id) : openDecision(r.id)) : undefined} />
+      <OwedList rows={owed} note={owedNote} onOpen={openDecision ? (r) => (isSourceRow(r) ? openCard?.(r.id, r.mission) : isFetchRow(r) ? openFetch?.(r.id, r.mission) : openDecision(r.id, r.mission)) : undefined} />
       {(steadyFetches.rows.length > 0 || steadyFetches.waiting > 0) && (
         <section className="stack" aria-label="Pages and searches waiting for your approval" {...steadyFetches.listProps}>
           <h2 className="caps">Pages and searches waiting for your approval</h2>
           {steadyFetches.waiting > 0 && <button type="button" className="btn small" onClick={steadyFetches.show}>{waitingWords(steadyFetches.waiting)}</button>}
           {steadyFetches.rows.map((f) => (
-            <article key={f.id} className="card work-row" data-gone={steadyFetches.gone.has(f.id) ? 'yes' : undefined}>
+            <article key={cardKey(f)} className="card work-row" data-gone={steadyFetches.gone.has(cardKey(f)) ? 'yes' : undefined}>
               <div className="row">
                 {f.items === null
                   ? <span>A card this app could not read: decline it in the console (`delphi chat`, the decisions pane). Nothing is fetched.</span>
                   : <span>{f.items} {f.items === 1 ? 'item' : 'items'} research proposed, none ticked</span>}
                 <span className="push" />
-                {openFetch && f.items !== null && !steadyFetches.gone.has(f.id) && <button type="button" className="btn small" onClick={() => openFetch(f.id)}>Open the card</button>}
+                {openFetch && f.items !== null && !steadyFetches.gone.has(cardKey(f)) && <button type="button" className="btn small" onClick={() => openFetch(f.id, f.mission)}>Open the card</button>}
               </div>
             </article>
           ))}
@@ -295,11 +306,11 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
           <h2 className="caps">Sources asking for your trust</h2>
           {steadySources.waiting > 0 && <button type="button" className="btn small" onClick={steadySources.show}>{waitingWords(steadySources.waiting)}</button>}
           {steadySources.rows.map((s) => (
-            <article key={s.id} className="card work-row" data-gone={steadySources.gone.has(s.id) ? 'yes' : undefined}>
+            <article key={cardKey(s)} className="card work-row" data-gone={steadySources.gone.has(cardKey(s)) ? 'yes' : undefined}>
               <div className="row">
                 <span className="mono">{escapeHidden(s.host)}</span>
                 <span className="push" />
-                {openCard && !steadySources.gone.has(s.id) && <button type="button" className="btn small" onClick={() => openCard(s.id)}>Open the card</button>}
+                {openCard && !steadySources.gone.has(cardKey(s)) && <button type="button" className="btn small" onClick={() => openCard(s.id, s.mission)}>Open the card</button>}
               </div>
             </article>
           ))}
