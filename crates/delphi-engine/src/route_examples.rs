@@ -182,7 +182,7 @@ fn open_local(ws_dir: &Path, create: bool) -> Result<Option<std::os::fd::OwnedFd
     }
     // SAFETY: geteuid has no preconditions.
     let me = unsafe { libc::geteuid() };
-    if (st.st_mode as u32) & (libc::S_IFMT as u32) != libc::S_IFDIR as u32 || st.st_uid != me || (st.st_mode as u32) & 0o022 != 0 {
+    if st.st_mode & libc::S_IFMT != libc::S_IFDIR || st.st_uid != me || st.st_mode & 0o022 != 0 {
         return Err("the workspace's local folder is not a folder of this user that no one else can write; the examples are not read or written through it".into());
     }
     #[cfg(test)]
@@ -494,7 +494,7 @@ fn remove_stale_staging(dir: &std::os::fd::OwnedFd) -> Result<(), String> {
             }
             return Err(format!("a staging copy of the examples cannot be checked ({}); nothing was written", e.kind()));
         }
-        if (st.st_mode as u32) & (libc::S_IFMT as u32) != libc::S_IFREG as u32 || st.st_uid != me {
+        if st.st_mode & libc::S_IFMT != libc::S_IFREG || st.st_uid != me {
             continue;
         }
         unlink_at(dir, &n).map_err(|e| format!("a stale staging copy of the examples could not be removed ({}); nothing was written", e.kind()))?;
