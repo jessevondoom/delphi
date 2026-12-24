@@ -4,7 +4,7 @@ title: "001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas"
 author: architect
 timestamp: 2026-10-23T07:48:00Z
 status: approved   # by the operator, 2026-10-23, after Council 002
-approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158"; 001-A9 approved 2026-12-18, PR #1293, at b0bc5fb5cf1f, "1293 is approved"; 001-A10 approved 2026-12-18, PR #1303, at e0139f5ca91e, "approve 001-A10 (#1303), […]"; 001-A11 approved 2026-12-19, PR #1350, at 0fb22d998, "approve … 001-A11 at 0fb22d998 …" (an excerpt: one line approved several specs; the rest of it names the others); 001-A9-E2 approved 2026-12-21, PR #1398, at f1a4f8b88, with the Council waiver, "yes approve both with the council waiver, merge when green" (one line approved 062-A5 and this erratum))   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
+approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158"; 001-A9 approved 2026-12-18, PR #1293, at b0bc5fb5cf1f, "1293 is approved"; 001-A10 approved 2026-12-18, PR #1303, at e0139f5ca91e, "approve 001-A10 (#1303), […]"; 001-A11 approved 2026-12-19, PR #1350, at 0fb22d998, "approve … 001-A11 at 0fb22d998 …" (an excerpt: one line approved several specs; the rest of it names the others); 001-A9-E2 approved 2026-12-21, PR #1398, at f1a4f8b88, with the Council waiver, "yes approve both with the council waiver, merge when green" (one line approved 062-A5 and this erratum)); 001-A9-E3 approved 2026-12-24, PR #1460, at 4072f0e58, with the Council waiver, "i approve erratum 001-A9-E3 at 4072f0e58 with the Council waiver. merge 1460 when ready"   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -31,7 +31,7 @@ tags: [spec]
 
 > **Erratum 001-A9-E2 (approved 2026-12-21):** OD-19's probe result, from H0.5 item 12.2; see §6H.18.
 >
-> **Erratum 001-A9-E3 (draft, 2026-12-24):** Copilot's hooks file is installed by `delphi connect copilot`, `copilot` stays the one host name, and Copilot's file wires only the mid-turn notice, so no guard is needed; see §6H.19.
+> **Erratum 001-A9-E3 (approved 2026-12-24):** Copilot's hooks file is installed by `delphi connect copilot`, `copilot` stays the one host name, and Copilot's file wires only the mid-turn notice, so no guard is needed; see §6H.19.
 
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
@@ -1446,9 +1446,9 @@ Items 1 and 2 are applied in place above (OD-19 in 6H.12, and 6H.9 item 5).
 4. **The earlier blanket line** in 6H.16 ("the per-call refusal of `inbox` works on each") is replaced, in place, by the qualified result above.
 5. Nothing else in H2's gate changes, including 6H.10 item 1's two 062 items.
 
-### 6H.19 Erratum 001-A9-E3 (draft, 2026-12-24): Copilot's hooks file is installed by setup, one host name, no overlap and no guard
+### 6H.19 Erratum 001-A9-E3 (approved 2026-12-24): Copilot's hooks file is installed by setup, one host name, no overlap and no guard
 
-**Status: draft.** Proposed 2026-12-24 at the operator's request. The operator asked "can we install the copilot file by default when we set up copilot?", then said "yes run the probe". The operator's stated aim is that Claude Code, Copilot CLI and agy be co-equal hosts. This text approves nothing; it is approved only by the operator's own words, after the cross-family red-team read.
+**Status: approved** by the operator on 2026-12-24, at `4072f0e58`, PR #1460, with the Council waiver: `approved_by: operator (2026-12-24)  # "i approve erratum 001-A9-E3 at 4072f0e58 with the Council waiver. merge 1460 when ready"`, recorded by the orchestrator session that holds the operator's turn. Proposed 2026-12-24 at the operator's request. The operator asked "can we install the copilot file by default when we set up copilot?", then said "yes run the probe". The operator's stated aim is that Claude Code, Copilot CLI and agy be co-equal hosts. The cross-family red-team reads (t_0232, t_0233, t_0234) came before the approval.
 
 **Why.** Building H3 (PR #1458) found two gaps in 6H.8 item 1:
 - **The guard cut some Copilot sessions off.** It makes a `--host claude-code` hook inside a Copilot process exit, but nothing installs Copilot's own file. A Copilot session that loads only the Claude Code plugin (as spec 148 has it do) would then get no Delphi hook at all: no brief, no presence row, so the messaging tools refuse.
