@@ -768,3 +768,11 @@ Red-team read `t_0276` of 153-A5 at `0a5eab77642f`, the second and last read ask
 - t_0276-P1-2: forwarded to specs/153-A5 (§15.2 item 2): open; say which schedule wins for a security-shaped erratum off a gate path, and that a split or uncertain equivalence call on a two-read erratum makes it a revision.
 - t_0276-P1-3: forwarded to specs/153-A5 (§15.2 "Converted areas", §15.2 item 5.1, AC 153-A5-3): open; require each touched section to stay or become listed in `converted:`, check rule ids across all listed sections, and fix "takes errata only" against the converting revision.
 - t_0276-P2: forwarded to specs/153-A5 (OD-D3): open; define a two-release comparison by outcome (evidence at the cap, waivers, abandoned changes, late defects) before the trial.
+
+## Review of 2026-12-24, 153-A5 delta read
+
+Red-team read `t_0319` of 153-A5 at `8a9c0558c8cd`, the one delta read of the P0 fixes for `t_0276` and the last read (§15.2 item 1.4), through `ask_family` (seat `red-team`, the diff against `main` with only the changes since `474a10dc5` in scope), served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; not eligible as a required review (rubric drift, informational until A8-W1). Verdict `changes`: two P0, one P1. It found the build-tag fix holds and the approved-commit definition is not circular. Nothing below is applied: the text stands as read, no further read is asked, and the operator decides.
+
+- t_0319-A5-RT-1: forwarded to specs/153-A5 (§15.2 item 3.3, AC 153-A5-9): open, P0; matching commit, blob and hash show what was reviewed, not that the operator approved it; say that only the existing approval-recording path writes those keys, make A5-M1 a freshness check beside operator approval and §3's evidence, and test matching hashes without an operator approval.
+- t_0319-A5-RT-2: forwarded to specs/153-A5 (AC 153-A5-9): open, P0; the criterion checks the pull request's head, not the tree that lands; require the spec in the candidate merge tree to match the approved review hash, and test a clean merge of head and target edits that yields unapproved text.
+- t_0319-A5-RT-3: forwarded to specs/153-A5 (AC 153-A5-5, slice A5-K1): open, P1; an untagged rule with no tracker mapping, or conflicting ones, is not covered; require one slice record marked `merged` and test both cases.
