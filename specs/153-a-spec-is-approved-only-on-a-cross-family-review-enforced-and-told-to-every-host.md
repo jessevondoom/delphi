@@ -754,3 +754,14 @@ Red-team read `t_0267` of 153-A5 at `ad2b0d1ab6fb`, through `ask_family` (seat `
 - t_0267-P1-3: applied (§15.2 item 3.3): `reviewed_by` and `review_exception` stay in the frontmatter; `approved_by` names the revision and head it approves, and an approval of another head approves nothing.
 - t_0267-P1-4: applied (§15.2 "Converted areas", AC 153-A5-1, 153-A5-2, 153-A5-8): conversion is per section through `converted:`; a history move keeps every cited id and record resolvable and refuses a rule in force.
 - t_0267-P2: applied (OD-D1, OD-D3): code-read coverage is a trial reported apart; measurement counts every read asked, zero-finding reads included.
+
+## Review of 2026-12-24, 153-A5 second read
+
+Red-team read `t_0276` of 153-A5 at `0a5eab77642f`, the second and last read asked (the cap this draft proposes, applied by the architect to itself), served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; not eligible as a required review (rubric drift). Verdict `changes`: two P0, three P1, one P2. It found the fixes for the last-read definition, delta-read P0 dispositions and the erratum's equivalence standard hold. Nothing below is applied: the text stands as read, and the operator decides whether to approve, waive, order a delta read for P0 fixes, or send them to the next revision.
+
+- t_0276-P0-1: forwarded to specs/153-A5 (§15.2 item 3.5, AC 153-A5-5): open; keep the build tag in the review hash until both charter provisions (§1.4 and §2's sole exception) and a merge-time check against verified build evidence are in force, and exclude only a parsed suffix marker, never literal text.
+- t_0276-P0-2: forwarded to specs/153-A5 (§15.2 item 3.3, AC 153-A5-4): open; no criterion or slice makes merge refuse a revision with stale `approved_by`, `reviewed_by` or `review_exception`, and "the head it approves" is self-referential unless the approval-recording commit is defined.
+- t_0276-P1-1: forwarded to specs/153-A5 (§15.2 item 1): open; track scheduled reads apart from eligible evidence and report at the cap whether an eligible full anchor, a delta chain to the final hash and every P0 disposition exist.
+- t_0276-P1-2: forwarded to specs/153-A5 (§15.2 item 2): open; say which schedule wins for a security-shaped erratum off a gate path, and that a split or uncertain equivalence call on a two-read erratum makes it a revision.
+- t_0276-P1-3: forwarded to specs/153-A5 (§15.2 "Converted areas", §15.2 item 5.1, AC 153-A5-3): open; require each touched section to stay or become listed in `converted:`, check rule ids across all listed sections, and fix "takes errata only" against the converting revision.
+- t_0276-P2: forwarded to specs/153-A5 (OD-D3): open; define a two-release comparison by outcome (evidence at the cap, waivers, abandoned changes, late defects) before the trial.

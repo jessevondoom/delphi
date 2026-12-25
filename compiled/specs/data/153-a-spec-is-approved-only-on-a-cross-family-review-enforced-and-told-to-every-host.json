@@ -325,12 +325,18 @@
       "line": 747,
       "number": null,
       "title": "Review of 2026-12-24, 153-A5 first read"
+    },
+    {
+      "level": 2,
+      "line": 758,
+      "number": null,
+      "title": "Review of 2026-12-24, 153-A5 second read"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "3c83315c802bf6dd3303a6caedb0b481248e4ed97a82d576dea85c67cc759e68"
+    "sha256": "72a1204ecb4a7dc5a3d4460200c22edc8d763f4bf64450d5a11ffad6724a321f"
   },
   "source_status_at_hash": {
     "line": {
@@ -343,7 +349,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "3c83315c802bf6dd3303a6caedb0b481248e4ed97a82d576dea85c67cc759e68",
+    "sha256": "72a1204ecb4a7dc5a3d4460200c22edc8d763f4bf64450d5a11ffad6724a321f",
     "word": "approved"
   },
   "spec": {
