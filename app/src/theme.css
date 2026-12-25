@@ -124,6 +124,11 @@ span.skill-pill { cursor: default; }
 /* A name in code takes the height of the words around it. */
 .settings-first code { line-height: 1; }
 .settings-first .cap-table td, .settings-first .cap-table th { white-space: nowrap; }
+/* Wide enough for every tag, so the table does not move when "Checking…" becomes one (§18.2). */
+.settings-first .cap-table th:nth-child(6) { min-width: 126px; }
+/* Status's Refresh sits in the heading's line and does not make it taller (§18.2). */
+.th-btn { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 500; letter-spacing: 0; text-decoration: underline; cursor: pointer; }
+.th-btn:hover { color: var(--text); }
 .settings-first .card { border-color: transparent; gap: 0; margin-bottom: 14px; }
 .settings-first > .card:last-child { margin-bottom: 0; }
 .settings-first .btn.small { align-self: auto; padding: 4px 9px; color: var(--text); white-space: nowrap; }

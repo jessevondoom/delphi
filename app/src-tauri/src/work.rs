@@ -85,6 +85,9 @@ fn read_named(what: &str, arg: &Value) -> Option<(Method, Value)> {
         "timeline" => Some((Method::HistoryTimeline, timeline_params(arg)?)),
         // Spec 152 AC-1: what connecting or updating one host would do. It writes nothing.
         "connect_plan" => connect_of(arg).map(|(host, action)| (Method::ConnectPlan, json!({"host": host, "action": action}))),
+        // Spec 152 AC-1, spec 151 §18.2: what `delphi connect <host> --status` says of each host. Its answer goes to the window only as
+        // [`connect_status`] reduces it. It takes no parameter and writes nothing.
+        "connect_status" => Some((Method::ConnectStatus, json!({}))),
         "handoff" => Some((Method::HandoffGet, json!({"handoff_id": handoff_id(&arg["id"])?}))),
         // Spec 138b §2.3 C2: the proposed rules and the accepted lessons (`private`); it takes no parameter.
         "rules" => Some((Method::RulesList, json!({}))),
@@ -120,6 +123,109 @@ fn connect_params(arg: &Value) -> Option<(&'static [&'static str], Value)> {
     let (host, action) = connect_of(arg)?;
     let phrase = arg["phrase"].as_str().filter(|p| *p == format!("{action} {host}"))?;
     Some((&["act", "host", "action", "plan_blake3", "phrase"][..], json!({"host": host, "action": action, "plan_blake3": hash(&arg["plan_blake3"])?, "phrase": phrase})))
+}
+
+/// Spec 151 §18.2: `app.connect_status`'s answer as the window gets it. The method's text can hold paths and words from a tool's own files,
+/// so none of it passes here, a refusal's included: each host is one tag of six, with the needed parts that are missing or old.
+pub fn connect_status(answer: Result<Value, String>) -> Result<Value, String> {
+    let answer = answer.map_err(|_| "the status of the tools could not be read".to_string())?;
+    let rows = answer["hosts"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let hosts: Vec<Value> = CONNECT_HOSTS
+        .iter()
+        .map(|host| {
+            let mut mine = rows.iter().filter(|r| r["host"].as_str() == Some(host));
+            let text = match (mine.next(), mine.next()) {
+                (Some(r), None) if r["ok"] == true => r["output"].as_str(),
+                _ => None,
+            };
+            let (tag, missing, old) = text.and_then(|t| parts_of(host, t)).map_or(("unknown", vec![], vec![]), |p| tag_of(&p));
+            json!({"host": host, "tag": tag, "missing": missing, "old": old})
+        })
+        .collect();
+    Ok(json!({ "hosts": hosts }))
+}
+
+/// What a needed part is reported as.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Part {
+    Good,
+    Old,
+    Missing,
+    Incompatible,
+}
+
+/// The needed parts of one host, read from the lines `delphi connect <host> --status` prints (`crates/delphi/src/connect_cmd.rs`,
+/// `connect_files.rs`). `None` when a line or a word is not one this app knows, a needed part has no line or two, or the text does not say
+/// that a part is current: then nothing is claimed.
+fn parts_of(host: &str, text: &str) -> Option<Vec<(&'static str, Part)>> {
+    let plugin = matches!(host, "claude-code" | "copilot");
+    let needed: [&'static str; 2] = if plugin { ["plugin", "launch"] } else { ["server", "section"] };
+    let mut found: [Option<Part>; 2] = [None; 2];
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let Some(said) = line.strip_prefix(host).and_then(|l| l.strip_prefix(": ")) else {
+            // The lines of a plugin host that name no host: what to do next, and this folder's push check.
+            if plugin && ["next: ", "or: ", "pre-push label check: "].iter().any(|p| line.starts_with(p)) {
+                continue;
+            }
+            return None;
+        };
+        let (label, rest) = said.split_once(": ")?;
+        let (at, part) = if plugin {
+            match label {
+                "launch path" | "source" | "channel" => continue,
+                "hooks file" if host == "copilot" => continue,
+                "launchable" => (1, match rest.split(' ').next()? { "yes" => Part::Good, "no" => Part::Missing, _ => return None }),
+                // Copilot's installed copy may record no release: then the plugin is there, and nothing says that it is current.
+                "configured" if compared(rest) => (0, Part::Good),
+                "stale" => (0, Part::Old),
+                "missing" => (0, Part::Missing),
+                "incompatible" => (0, Part::Incompatible),
+                _ => return None,
+            }
+        } else {
+            let word = rest.split(':').next()?;
+            match (label, word) {
+                // Not needed parts; their words are the same four.
+                ("role files" | "hooks", "current" | "installed" | "stale" | "absent") => continue,
+                // `installed`: the server's entry is the tool's own and runs `delphi mcp`; it carries no release to compare.
+                ("server", "current" | "installed") => (0, Part::Good),
+                ("instruction section", "current") => (1, Part::Good),
+                ("server", "stale") => (0, Part::Old),
+                ("instruction section", "stale") => (1, Part::Old),
+                ("server", "absent") => (0, Part::Missing),
+                ("instruction section", "absent") => (1, Part::Missing),
+                _ => return None,
+            }
+        };
+        if found[at].replace(part).is_some() {
+            return None;
+        }
+    }
+    Some(vec![(needed[0], found[0]?), (needed[1], found[1]?)])
+}
+
+/// Whether a `configured` plugin was compared with this release: "plugin 1.2.3 is installed and enabled", whole.
+fn compared(detail: &str) -> bool {
+    detail.strip_prefix("plugin ").and_then(|d| d.strip_suffix(" is installed and enabled")).is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+}
+
+/// The tag of §18.2 item 1 for the parts found, with the names of the missing and the old ones. Being able to start Delphi is asked of a
+/// plugin that is there; with no plugin the tool is not connected, whatever else is on this computer.
+fn tag_of(parts: &[(&'static str, Part)]) -> (&'static str, Vec<&'static str>, Vec<&'static str>) {
+    let named = |p: Part| parts.iter().filter(|(_, x)| *x == p).map(|(n, _)| *n).collect::<Vec<_>>();
+    let (missing, old) = (named(Part::Missing), named(Part::Old));
+    let tag = if !named(Part::Incompatible).is_empty() {
+        "incompatible"
+    } else if missing.len() == parts.len() || missing.contains(&"plugin") {
+        "none"
+    } else if !missing.is_empty() {
+        "partly"
+    } else if !old.is_empty() {
+        "old"
+    } else {
+        "connected"
+    };
+    (tag, missing, old)
 }
 
 /// The parameters of the timeline read: `zoom` (`day`, `week` or `month`), `before` (an RFC 3339 time of at most 40 characters, digits,
@@ -448,5 +554,129 @@ mod tests {
         assert!(go(Some(n), t0 + Duration::from_secs(2)).is_err(), "used once");
         assert_eq!(sent.borrow().len(), 1);
         assert!(sent.borrow()[0].1.get("nonce").is_none());
+    }
+
+    const CONNECT_CMD: &str = include_str!("../../../crates/delphi/src/connect_cmd.rs");
+    const CONNECT_FILES: &str = include_str!("../../../crates/delphi/src/connect_files.rs");
+    const MCP_CHECK: &str = include_str!("../../../crates/delphi-engine/src/mcp_check.rs");
+    const HOST_INSTALL: &str = include_str!("../../../crates/delphi-engine/src/host_install.rs");
+
+    fn between<'a>(s: &'a str, from: &str, to: &str) -> &'a str {
+        let i = s.find(from).unwrap_or_else(|| panic!("the source no longer has {from}"));
+        &s[i..i + s[i..].find(to).unwrap_or_else(|| panic!("nothing closes {from}"))]
+    }
+    /// Every word an enum's `name()` gives, in order.
+    fn words(of: &str, prefix: &str) -> Vec<String> {
+        of.lines().filter_map(|l| l.trim().strip_prefix(prefix)?.split('"').nth(1).map(str::to_string)).collect()
+    }
+    /// One host's row of the reduced answer: its tag, and the missing and old parts.
+    fn row(host: &str, output: &str) -> (String, Vec<String>, Vec<String>) {
+        let v = connect_status(Ok(json!({"hosts": [{"host": host, "ok": true, "output": output}]}))).unwrap();
+        let r = v["hosts"].as_array().unwrap().iter().find(|r| r["host"] == host).unwrap().clone();
+        let list = |k: &str| r[k].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+        (r["tag"].as_str().unwrap().into(), list("missing"), list("old"))
+    }
+    fn plugin(host: &str, state: &str, launch: &str) -> String {
+        format!("{host}: {state}\n{host}: launchable: {launch}\n{host}: launch path: /made-up/.local/bin/delphi\n{host}: source: a/b\n{host}: channel: stable (x)\nnext: nothing to do\npre-push label check: installed in this project (x)")
+    }
+    fn files(host: &str, server: &str, section: &str) -> String {
+        format!("{host}: server: {server}: /made-up/x\n{host}: instruction section: {section}: /made-up/y\n{host}: role files: absent: none\n{host}: hooks: installed: /made-up/z")
+    }
+
+    /// Spec 151 AC-A6-19: the lines are read from the source that prints them, so a changed line or word fails here.
+    #[test]
+    fn spec_151_ac_a6_19_the_status_lines_are_the_ones_delphi_connect_prints() {
+        let status = between(CONNECT_CMD, "    if status {\n        println!", "return 0;");
+        let printed: Vec<&str> = status.split("println!(\"").skip(1).map(|p| &p[..p.find('"').unwrap()]).collect();
+        assert_eq!(printed, ["{}: {}: {}", "{}: launchable: {}", "{}: launch path: {}", "{}: source: {}", "{}: channel: {}", "copilot: hooks file: {}", "next: {}", "or:   {p} (the same update, run for you after you confirm its plan)"]);
+        assert!(status.contains("t.host, pre.state.name(), sanitize(&pre.detail)") && status.contains("print_hook_line();"));
+        let hook = between(include_str!("../../../crates/delphi/src/handling_cmd.rs"), "pub fn hook_line(", "\n}");
+        assert_eq!(hook.matches("=> \"pre-push label check: ").count(), hook.matches("=> \"").count());
+        assert!(CONNECT_FILES.contains("format!(\"{host}: {item}: {}: {}\", st.name(), sanitize(&d))"));
+        assert!(MCP_CHECK.contains("format!(\"{} ({})\", if self.ok { \"yes\" } else { \"no\" }, self.detail)"));
+        // The four parts of a host whose files Delphi writes, in their order.
+        let check = between(HOST_INSTALL, "pub fn check(host: &str", "\n}\n");
+        let items: Vec<&str> = check.split("out.push((\"").skip(1).map(|p| &p[..p.find('"').unwrap()]).collect();
+        assert_eq!(items, ["server", "instruction section", "role files", "hooks"]);
+        // What `configured` says when the release was compared, and what it says when it was not (Copilot).
+        for real in ["format!(\"plugin {release} is installed and enabled\")", "\"the Delphi plugin is installed and enabled (its installed copy records no release, so it is not compared)\""] {
+            assert!(MCP_CHECK.contains(real), "{real}");
+        }
+        let details: Vec<&str> = MCP_CHECK.split("state: State::Configured, detail: ").skip(1).map(|d| &d[..d.find(", fix").unwrap()]).collect();
+        assert_eq!(details.len(), 3, "each `configured` is known here: {details:?}");
+    }
+
+    /// Spec 151 AC-A6-19, §18.2 item 1: every state of each needed part, by the words the source gives them.
+    #[test]
+    fn spec_151_ac_a6_19_every_state_of_each_part_has_its_tag() {
+        let s = |t: &str, m: &[&str], o: &[&str]| (t.to_string(), m.iter().map(|x| x.to_string()).collect::<Vec<_>>(), o.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+        let states = words(MCP_CHECK, "State::");
+        assert_eq!(states, ["configured", "missing", "stale", "incompatible", "unknown", "unverified"]);
+        for host in ["claude-code", "copilot"] {
+            for state in &states {
+                let line = if state == "configured" { "configured: plugin 0.7.5 is installed and enabled".to_string() } else { format!("{state}: some words") };
+                let (yes, no) = match state.as_str() {
+                    "configured" => (s("connected", &[], &[]), s("partly", &["launch"], &[])),
+                    "missing" => (s("none", &["plugin"], &[]), s("none", &["plugin", "launch"], &[])),
+                    "stale" => (s("old", &[], &["plugin"]), s("partly", &["launch"], &["plugin"])),
+                    "incompatible" => (s("incompatible", &[], &[]), s("incompatible", &["launch"], &[])),
+                    _ => (s("unknown", &[], &[]), s("unknown", &[], &[])),
+                };
+                assert_eq!(row(host, &plugin(host, &line, "yes (it is this binary)")), yes, "{host} {state}");
+                assert_eq!(row(host, &plugin(host, &line, "no (nothing there)")), no, "{host} {state}");
+                assert_eq!(row(host, &plugin(host, &line, "perhaps (x)")).0, "unknown", "{host} {state}");
+            }
+        }
+        let uncompared = "configured: the Delphi plugin is installed and enabled (its installed copy records no release, so it is not compared)";
+        assert_eq!(row("copilot", &plugin("copilot", uncompared, "yes (x)")).0, "unknown", "nothing says that it is current");
+        assert_eq!(row("copilot", &format!("{}\ncopilot: hooks file: missing (x)\nor:   delphi connect copilot --update (x)", plugin("copilot", "stale: x", "yes (x)"))).0, "old");
+
+        let four = words(HOST_INSTALL, "Status::");
+        assert_eq!(four[..4], ["current", "stale", "installed", "absent"]);
+        for host in ["agy", "codex", "gemini"] {
+            for a in &four[..4] {
+                for b in &four[..4] {
+                    let want = match (a.as_str(), b.as_str()) {
+                        (_, "installed") => s("unknown", &[], &[]),
+                        ("current" | "installed", "current") => s("connected", &[], &[]),
+                        ("current" | "installed", "stale") => s("old", &[], &["section"]),
+                        ("current" | "installed", _) => s("partly", &["section"], &[]),
+                        ("stale", "current") => s("old", &[], &["server"]),
+                        ("stale", "stale") => s("old", &[], &["server", "section"]),
+                        ("stale", _) => s("partly", &["section"], &["server"]),
+                        (_, "current") => s("partly", &["server"], &[]),
+                        (_, "stale") => s("partly", &["server"], &["section"]),
+                        _ => s("none", &["server", "section"], &[]),
+                    };
+                    assert_eq!(row(host, &files(host, a, b)), want, "{host}: {a}, {b}");
+                }
+            }
+        }
+    }
+
+    /// Spec 151 AC-A6-19, §18.2 items 1 and 2: what is not known claims nothing, and no text of the method passes, whatever it holds.
+    #[test]
+    fn spec_151_ac_a6_19_an_unknown_answer_is_not_known_and_no_text_passes() {
+        let good = files("agy", "current", "current");
+        for bad in ["", "agy: server: current: x", &format!("{good}\nagy: server: current: x"), &format!("{good}\nsomething else"), &format!("{good}\nagy: a new part: current: x"), &format!("{good}\nagy: hooks: odd: x").replace("agy: hooks: installed: /made-up/z\n", ""), &good.replace("agy: ", "codex: "), &format!("{good}\nnext: x"), &good.replace("server: current", "server: currently")] {
+            assert_eq!(row("agy", bad), ("unknown".into(), vec![], vec![]), "{bad}");
+        }
+        let all_unknown = |v: &Value| v["hosts"].as_array().is_some_and(|h| h.len() == 5 && h.iter().all(|r| r["tag"] == "unknown"));
+        for odd in [json!(null), json!({}), json!({"hosts": "x"}), json!({"hosts": [{"host": "agy", "ok": false, "output": good}]}), json!({"hosts": [{"host": "agy", "output": good}]}), json!({"hosts": [{"host": "agy", "ok": true, "output": good}, {"host": "agy", "ok": true, "output": good}]})] {
+            assert!(all_unknown(&connect_status(Ok(odd.clone())).unwrap()), "{odd}");
+        }
+        let secret = "SECRET-/made-up/.codex/token";
+        let rows: Vec<Value> = CONNECT_HOSTS.iter().flat_map(|h| [json!({"host": h, "ok": true, "extra": secret, "output": format!("{}\n{secret}", files(h, "current", secret))})]).collect();
+        let mut fine = json!({"hosts": rows, "more": secret});
+        assert!(!connect_status(Ok(fine.clone())).unwrap().to_string().contains("SECRET"));
+        fine["hosts"][1]["output"] = json!(files("agy", "stale", "current").replace("/made-up/x", secret));
+        let said = connect_status(Ok(fine)).unwrap();
+        assert!(said["hosts"][1]["tag"] == "old" && !said.to_string().contains("SECRET"));
+        assert_eq!(connect_status(Err(secret.into())).unwrap_err(), "the status of the tools could not be read");
+        // The read takes nothing from the window, is the `read` grant's, and asks for no act.
+        assert_eq!(read_params("connect_status", &json!({"host": "vim"})), Some((Method::ConnectStatus, json!({}))));
+        assert!(Method::ConnectStatus.paired_only() && !Method::ConnectStatus.asks());
+        let lib = include_str!("lib.rs");
+        assert!(lib.contains("if what == \"connect_status\" {\n        return work::connect_status(bridge.work_read(&what, &arg));"), "reduced before the window or the app cache has it");
     }
 }

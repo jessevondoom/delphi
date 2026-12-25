@@ -2,11 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { useArmed } from '../armed.ts';
 import type { Bridge, ConnectAction } from '../bridge.ts';
 import { connectCommand, plainError, planOf, ranOf, updatesByConnect, type ConnectPlan, type Ran } from '../connect.ts';
+import { unanswered } from '../ended.ts';
 import type { Conn } from '../types.ts';
 
 /** A run sent and not answered, or answered with nothing that says how it ended (`unsure`); `''` otherwise. */
 export type RunState = '' | 'running' | 'unsure';
 const CHOICES: { action: ConnectAction; label: string }[] = [{ action: 'connect', label: 'Connect' }, { action: 'update', label: 'Update' }];
+
+/** How a run ended, and what it left to do: in its card, and under the title bar when its project was left before it ended. */
+export function RanSays({ ran }: { ran: Ran }) {
+  return (
+    <>
+      <div className="rel-time" role="status">{ran.words}{ran.command && !ran.left.length && <> <code className="settings-command">{ran.command}</code></>}</div>
+      {ran.left.length > 0 && (
+        <ul className="rel-time settings-left" aria-label="Still to do">
+          {ran.left.map((l, i) => <li key={i}>{l.words}{l.command && <> <code className="settings-command">{l.command}</code></>}</li>)}
+          {ran.command && <li>It printed more than this app knows. Check at a terminal: <code className="settings-command">{ran.command}</code></li>}
+        </ul>
+      )}
+    </>
+  );
+}
 
 /**
  * Connect a host tool (spec 152; spec 151 §17.2 item 6): the plan, as Delphi worked it out, with Connect or Update chosen here, and the
@@ -55,7 +71,7 @@ export function ConnectCard({ bridge, conn, host, name, onClose, onRun }: { brid
     const done = (r: Ran) => { setRan(r); setPlan(null); setPhrase(''); setRunning(false); onRun?.(r.unsure ? 'unsure' : ''); };
     bridge.connectRun!({ host: p.host, action: p.action, plan_blake3: p.plan_blake3, phrase: p.phrase, nonce }).then(
       (r) => done(ranOf(r, p)),
-      (e: unknown) => done({ ok: false, words: `Delphi did not say that it ran: ${plainError(e)}. Check at a terminal:`, output: '', command: `delphi connect ${p.host} --status`, left: [], unsure: true }),
+      (e: unknown) => done(unanswered(e, p.host)),
     );
   };
 
@@ -76,13 +92,7 @@ export function ConnectCard({ bridge, conn, host, name, onClose, onRun }: { brid
       {!ran && !plan && !again && <div className="rel-time" role="status">{failed ? `There is no plan for this: ${failed}` : 'Asking Delphi what this would do…'}</div>}
       {ran && (
         <>
-          <div className="rel-time" role="status">{ran.words}{ran.command && !ran.left.length && <> <code className="settings-command">{ran.command}</code></>}</div>
-          {ran.left.length > 0 && (
-            <ul className="rel-time settings-left" aria-label="Still to do">
-              {ran.left.map((l, i) => <li key={i}>{l.words}{l.command && <> <code className="settings-command">{l.command}</code></>}</li>)}
-              {ran.command && <li>It printed more than this app knows. Check at a terminal: <code className="settings-command">{ran.command}</code></li>}
-            </ul>
-          )}
+          <RanSays ran={ran} />
           {ran.output && <div className="diff-box settings-plan" tabIndex={0} aria-label="What it printed">{ran.output}</div>}
         </>
       )}

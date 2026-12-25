@@ -4,7 +4,7 @@ title: "153: A spec is approved only on a cross-family review, enforced in code 
 author: architect
 timestamp: "2026-12-11T10:00:00Z"
 status: approved
-approved_by: "operator (2026-12-11); amendment 153-A2 (§12): operator (2026-12-12, PR #1152, at e02f160deeeb609c03d0e7dd0db55b11f009c842, \"approve 1152 at e02f160deeeb; I waive the red-team and strategist reads for that revision\"); amendment 153-A4 (§14): operator (2026-12-18, PR #1305, at beab9d71baac, \"approve them once they're cleared by @[red-team]\")"   # "138a-A1 is approved as is 153"; OD-7 as recommended
+approved_by: "operator (2026-12-11); amendment 153-A2 (§12): operator (2026-12-12, PR #1152, at e02f160deeeb609c03d0e7dd0db55b11f009c842, \"approve 1152 at e02f160deeeb; I waive the red-team and strategist reads for that revision\"); amendment 153-A4 (§14): operator (2026-12-18, PR #1305, at beab9d71baac, \"approve them once they're cleared by @[red-team]\"); 153-A5 approved 2026-12-25, PR #1476, at dc6d5b68e, with no Council (two cross-family reads recorded): \"i approve 153-A5, 106-A10 and 141-E3. merge #1476, #1477 and #1482?\""   # "138a-A1 is approved as is 153"; OD-7 as recommended
 reviewed_by: []   # four cross-family reads by gemini-4-argon/gemini-4-carbon-medium via ask_family (strategist seat asked red-team questions; the fourth, of this text, accepts) and a host strategist read, recorded in the Review sections; no committed review record exists yet (slice R1 builds it), so none is cited
 source_type: internal_generated
 confidence: medium
@@ -15,6 +15,8 @@ tags: [governance, review, approval, families, red-team, council, panel, lint, h
 # Spec 153: A spec is approved only on a cross-family review, enforced in code and told to every host
 
 > **Amendment 153-A4 (approved 2026-12-18 by the operator, §14):** a family is the served model's lineage, never the CLI's; a second family carried by the same CLI counts.
+>
+> **Amendment 153-A5 (approved 2026-12-25, §15):** a stop rule for review reads, three kinds of spec change, and specs that hold only rules.
 
 ## 1. Scope & Objectives
 
@@ -568,6 +570,131 @@ Today the `ask_family` answer computes `cross_family` from the receipts' served 
 - What the Copilot harness does today on a launch-versus-stream mismatch (refuse, or record the stream's model). Item 4 fixes what the receipt must say; the slice adapts the harness if it differs.
 - Which events of a Copilot (or agy, or Claude) stream carry a model id. Item 4's binding rule needs every one of them; a missed one could hide a conflict.
 
+## 15. Amendment 153-A5 (approved 2026-12-25, drafted 2026-12-24): a stop rule for review reads, three kinds of spec change, and specs that hold only rules
+
+**Status: approved** by the operator on 2026-12-25 (PR #1476), at `dc6d5b68e`, in their words: "i approve 153-A5, 106-A10 and 141-E3. merge #1476, #1477 and #1482?". Drafted by the architect, with the orchestrator session as scribe, on the operator's words of 2026-12-24 approving the drafting: "yes to B and to all 4 of your questions". Drafting is not approval. This section binds nothing until the operator approves it in their own words. Sections 1 to 14 keep their text, except where §15.2 says how a later change is made. The rules agreed between the architect and the strategist are stated here. Every check named is a criterion for a later slice (§15.6): **none of it is built.**
+
+### 15.1 Problem
+
+The red-team seat almost never says `accept` (14 of 359 reads), so a read series ends only when the operator approves. A series has no stopping signal of its own, and specs grow with every round: this spec is about 13,000 words, and 058, 135 and 138b carry long amendment, review and decision histories that a builder must read past.
+
+The evidence is the Stage A count (`missions/2026-12-24-stage-a-review-yield/REPORT.md`, on branch `research/stage-a-findings`, PR #1475; an agent finding, not validated). It counted 359 cross-family red-team reads of 104 changes since this spec was approved:
+
+- Reads 4 and later are 40% of reads (142 of 359). They give about 14% of the estimated defect-preventing findings (27 of 194).
+- Estimated defect-preventing findings per read fall from 0.96 (read 1) to 0.76 (read 2), 0.40 (read 3) and 0.19 (reads 4 and later).
+- Code reads keep their value through read 2: 37% and 42% of coded code findings were defects, against 16% and 12% for spec text. At read 3 both fall to 14%.
+- The P0 share falls from 21% at read 1 to 15% at read 3 and later. This needs no coder's judgement.
+- Its limits: the defect call agrees only fairly with a blind OpenAI judge (kappa 0.17 to 0.37), and the blind subset alone does not show the fall. Gate-path changes had 14 reads, too few to judge apart. The report treats the fall after read 2 as likely, not proven.
+
+### 15.2 The change
+
+**1. The stop rule.** It applies to every series of cross-family red-team reads of one change in Delphi's own repository: a spec change under this spec, and a code pull request read under `specs/135` §20.
+
+1. **Two reads by default.** Read 1 reads the change. The author applies its findings or dispositions them. Read 2 reads the text as it then stands: a full read, or a delta read within §3.1's caps.
+2. **A third full read only for a gate-path or security-shaped change.** Gate-path: the change touches a path in `merge-gates.toml`. Security-shaped: the change touches the sandbox, an approval or authorization path, a credential or secret, taint or trust computation, or the review verifier itself (V0). The author states which applies in the change's record (item 4). When in doubt, the operator decides.
+3. **The scheduled last read.** The last read the schedule allows (read 2, or read 3 under item 2) is the *scheduled last read*, whether it is a full or a delta read.
+4. **One delta read after an applied P0, and it is the last.** The author may apply a P0 found by the scheduled last read. That gets exactly one delta read, limited to the lines the fix changed (§3.1's `since:`, within its caps). After it, no read is asked, and the operator decides: approve on §3's evidence, waive in their own words (§3.4), or order a new change. A fix that goes outside the lines a delta read may cover gets no further read: the text is left without a counting chain, so it is not approved on review evidence, only on a waiver.
+5. **Every P0 is dispositioned.** OD-1 applies to every P0, the delta read's included: each gets a disposition item under §3.1 (`applied`, `rejected` with a reason, or `forwarded`). A line on the open-issues list is not a disposition. A P0 of the delta read that is not dispositioned leaves the review not counting (§3.2), and the operator decides as in item 4.
+6. **Where the other findings go.** A P1 or P2 of the scheduled last read, and every P1 or P2 of the delta read, goes to the spec's open-issues list and is not applied to the current change. Applying it would change the text and need another read (§3.1). The list is `missions/2026-10-23-foundational-design/open-issues/<spec>.md`, one line per finding: the read id, the severity and one sentence. The next change to that spec takes the list up as a batch. Findings of earlier reads are applied or dispositioned as today.
+7. **What it does not change.** §3's evidence rules stand. A review counts only for the hash it read. A delta read is still needed after any edit to a counted text. Reaching the cap never supplies missing evidence, disposes of a P0 or carries an approval to changed text. The cap is on how many reads an agent asks for. The operator may ask for more reads in their own words; an agent may not.
+
+**2. Three kinds of change.** Every change to a spec is one of three. Its record says which.
+
+| Kind | What it may do | Reads (item 1) | Limits | Where its record lives |
+| :-- | :-- | :-- | :-- | :-- |
+| **Erratum** | Corrects text so that it says what the approved requirements already require, and nothing else: a wrong count, a stale path, a typo, a test name that does not exist where the criterion is unchanged. The test is equivalence to the approved text, never agreement with what was built. | One read; two on a gate path | At most 5 rules touched and 60 changed lines. Over either, it is a revision. The counted read must say the change is equivalent, on the final hash. A read that disputes it, or cannot tell, makes it a revision. | Edited in place. The commit carries the trailer `Spec-Change: erratum`. |
+| **Revision** | Changes behaviour in place | Two reads (item 1) | Below the new-version threshold | Edited in place. Its slices, its criteria-to-tests table and the operator's approval words are in a tracker file, `missions/2026-10-23-foundational-design/tracker/<spec>/<revision id>.md`, not in the spec. The commit carries `Spec-Change: revision`. |
+| **New version** | A new numbered spec whose frontmatter names `supersedes: specs/<old file>` | Two reads; three if gate-path or security-shaped | Required when the scope or the authority model changes, or when about a third or more of the old spec's rules would change | The new spec. The old one takes `status: superseded` and is not edited again. |
+
+The erratum's limits rest on two items the operator answered in the spec-rewrite decisions (`missions/2026-12-22-spec-rewrite/DECISIONS.md`, on branch `spec-rewrite`): **g5-d10**, what counts as software too small for a spec, and **g5-c04**, the charter, template and skill stating the current review rule. Both are listed there under "Waiting for a charter change". **The erratum rule takes effect only once the operator ratifies those charter changes at a terminal** (`GOVERNANCE.md` §5.7). Until then an erratum is reviewed as an amendment is today.
+
+**3. A converted spec holds only rules in force.** A spec is converted when it is written new after this amendment is approved, or when a revision converts an area of it (item 5).
+
+1. Its text holds the rules in force and what a reader needs to apply them: scope, the rules, the acceptance criteria, Authority where it applies, Simpler Alternative Considered and the Verification Plan (`delphi check spec`).
+2. It holds no amendment sections, review logs, decision tables, status prose, or "what changed" notes. Git holds the history. The tracker file of each revision holds its record, and the open-issues list holds the findings waiting.
+3. **Frontmatter.** One status word: `draft`, `approved` or `superseded`. `approved_by:`, `reviewed_by:` and `review_exception:` stay in the frontmatter, where `delphi merge`, §3 and §3.4 read them. `approved_by:` holds the latest approval only. It names the revision and the **approved commit**: the full id of the commit whose copy of this spec file the operator's words approve, and the git blob id of the file in that commit. The approved commit is never the commit that writes `approved_by:`; a commit cannot name itself. **Who writes the approval keys is unchanged.** Only the existing approval-recording path writes `status: approved`, `approved_by:` and `review_exception:`: the session whose turn holds the operator's own words (§3.4, `specs/094`, `specs/135` §20.3). No builder, no building pull request and no other session or agent writes them, and this amendment gives no one a new way to. That session's commit comes after the approved commit and changes, in this file, only the four frontmatter keys §3.1 item 1 leaves out of the review hash. An approval of other text does not approve this text: a revision on its branch still carries the last approval's `approved_by:`, `reviewed_by:` and `review_exception:`, and all three are stale until the operator's words for the revised text are written there, by the session that holds them. **Merge refuses stale approval (AC 153-A5-9, slice A5-M1; not built).** This is a freshness check: it shows that the text that would land is the text the approval names. It stands beside the operator's approval and §3's evidence and replaces neither. A matching commit, blob and hash are never evidence that the operator approved anything; that is still shown only by the operator's act on the merge (§3.4: a native merge, `delphi merge <PR>` at a terminal, or `--operator-said` with their words) and by keys written through the path above. When every hash matches and that act is missing, merge refuses. The check reads the spec file in the **candidate merge tree**: the tree the merge would land, the pull request's head merged into the target branch's tip at the time of the merge, never the pull request's head alone. For a spec that says `approved` in that tree, `delphi merge` refuses unless all of these hold: the approved commit is an ancestor of the head being merged; the file's blob in that commit has the blob id named; the review hash (§3.1) of that blob equals the review hash of the file in the candidate merge tree, so a merge that is clean for git still refuses when the target branch edited the same spec after the approval; and every record `reviewed_by:` cites, and a `review_exception:` with `covers_to`, ends at that same hash, as §3.1 and §3.4 already require. Until A5-M1 merges nothing refuses this, and the operator and the session that records the approval hold to it by hand. Earlier approvals are in the tracker files and in git (OD-D2).
+4. **Rule ids.** Each rule carries an id unique in its spec (`R<n>`), never reused after the rule is removed.
+5. **Build tags.** Each rule not yet built ends with "(not built)". The tag is spec text and is in the review hash: this amendment leaves nothing new out of §3.1's hash. Removing a tag is therefore an edit like any other. The architect makes it, after the slice's tracker file says `merged`, and it needs the delta read §3.1 requires; tags of several slices may be removed in one change. A builder never removes a tag (`GOVERNANCE.md` §1.4, and §2's bound commit, the one exception to it), and a building pull request makes no edit to the spec. Leaving the tag out of the hash, or letting the building pull request remove it, is not part of this amendment, because nothing that would make it safe exists. It would need all three of these in force first: the operator's ratification at a terminal of a change to both charter provisions (§1.4, and §2's statement that the bound commit is the one exception); a check at merge that refuses a tag's removal unless verified build evidence for that rule's slice exists, the slice's merged pull request and its named tests passing, not a tracker file's word alone; and a hash rule that leaves out only a parsed marker at the end of a rule, never that string wherever it appears. A later revision may propose it then, with its own review.
+
+**Converted areas.** Conversion is per section. The frontmatter key `converted:` lists the top-level sections already converted, or says `all`. Shape and rule-id checks judge only the listed sections. A file with sections not yet converted may keep its history in them.
+
+**4. Size.** A converted spec (`converted: all`) warns at 12,000 words and fails at 15,000. Words are counted as `wc -w` counts them, over the body without the frontmatter. A spec not converted, or converted only in part, gets the warning only; it is a candidate for conversion, never refused for its size. This spec, with this amendment, is about 15,500 words: under this rule it would warn (it is not converted), and it converts at its next revision.
+
+**5. Convert on touch.**
+
+1. A spec not converted takes errata only.
+2. Its next revision converts the area it changes first: the sections the revision touches are rewritten as rules in force, with their amendment, review and decision history removed to git. The rest of the spec waits for its own next revision.
+3. Conversion never blocks a fix. A bug fix that restores what an approved spec already says needs no conversion and no amendment (g5-d10, once ratified).
+4. For 058, 135 and 138b, which are long mostly because of history, the history and review records may move to an appendix file beside the spec (`specs/<file>.history.md`) in one change. That change rewords no rule and moves no rule in force: only review logs, answered decision tables and status prose move, and every acceptance criterion id and every section number that another spec or a tracker file cites still resolves in the spec. A review and approval record the spec's frontmatter cites stays where it resolves.
+5. Spec 153 (this file) is written in the old format because the rule it states is not in force yet. This amendment is the last of its kind here.
+
+**6. Ownership.**
+
+1. The architect owns the spec text: rules, rule ids and conversions.
+2. The building pull request does not edit the spec. Its body names the rules it builds. The architect removes their build tags afterwards (item 3.5).
+3. The orchestrator reports the open-issue count per spec at each release, in the release pull request's body, and names any spec whose list is older than two releases.
+
+### 15.3 Authority
+
+This amendment narrows how many reads an agent asks for. It never widens what counts as evidence, and it never lets an agent approve:
+
+- A cap on reads changes nothing in §3. A change that has not met §3's evidence still fails it, whatever the cap.
+- "The operator decides" means their own words, as §3.4 and `specs/094` require. An agent may not waive, order a fourth read or approve.
+- An erratum is still reviewed and approved by the operator. Its smaller read count takes effect only after the charter ratification of §15.2 item 2, and only when the counted read says the change is equivalent.
+- A building pull request makes no edit to a spec. A build tag is in the review hash, and only the architect removes one, as a reviewed edit (§15.2 item 3.5). This amendment asks for no charter exception for it.
+- `approved_by:` approves only the text of the approved commit it names (§15.2 item 3.3). Only the session whose turn holds the operator's own words writes the approval keys, and it may not name a commit those words do not cover. The check at merge is a freshness check, never evidence of approval: matching hashes approve nothing, and it is not built (A5-M1), so until then this is held by hand, and this amendment says so instead of claiming a check.
+- Moving history to an appendix file rewords no rule. A move that changes a rule is a revision.
+- Classifying a change as erratum, revision or new version is the author's claim. The read count follows that claim only when the counted read confirms an erratum is equivalent. The reviewer or the operator may reject the claim. A check (AC-153-A5-4) holds an erratum to its line and rule limits.
+
+### 15.4 Acceptance criteria (for later slices; none is built)
+
+| AC | Criterion | Test or check |
+| :-- | :-- | :-- |
+| 153-A5-1 | A converted section with a heading that names an amendment, a review, a decision table or a status section (for example `## Amendment`, `## Review of`, `## Decisions`, `**Status:`) fails `delphi lint` (`spec-shape`). A section not listed in `converted:` is not judged, in the same file too. | `spec_shape_refuses_history_headings_in_a_converted_section`, `spec_shape_judges_a_mixed_file_by_section`, `spec_shape_ignores_a_spec_not_converted` |
+| 153-A5-2 | A spec with `converted: all` over 15,000 words fails, and one over 12,000 warns. Any other spec over 12,000 warns only. | `spec_shape_word_cap` |
+| 153-A5-3 | Two rules with the same id in one converted spec fail. | `spec_shape_rule_ids_are_unique` |
+| 153-A5-4 | A commit that changes a spec carries `Spec-Change: erratum`, `revision` or `version`. An erratum over 5 rules or 60 changed lines fails `forge preflight`. A revision without its tracker file fails. | `preflight_spec_change_trailer`, `preflight_erratum_limits`, `preflight_revision_has_a_tracker_file` |
+| 153-A5-5 | A rule without the tag whose slice's tracker file says `not-built` fails. A rule tagged "(not built)" whose slice says `merged` warns, never fails: the architect's removal is due. The tag is in the review hash: removing it changes the hash. | `spec_shape_build_tags_match_the_tracker`, `build_tag_is_in_the_review_hash` |
+| 153-A5-6 | A rule without the tag that names no test warns, never fails. | `spec_shape_built_rule_names_its_test_warns` |
+| 153-A5-7 | `delphi lint` checks the format of an open-issues file (one line per finding, a read id, a severity). The release checklist prints the count per spec. | `open_issues_file_format`, the release checklist test |
+| 153-A5-8 | A history move for 058, 135 or 138b changes no line outside the moved blocks, and after it every acceptance criterion id, every section number cited by another spec or tracker file, and every record cited in the frontmatter still resolves. A move of an unchanged rule in force fails. | `history_move_rewords_no_rule`, `history_move_keeps_every_cited_id`, `history_move_refuses_a_rule_in_force` |
+| 153-A5-9 | A freshness check, run on the spec file in the candidate merge tree (the pull request's head merged into the target branch's tip, the tree that would land), never on the pull request's head alone. For a converted spec that says `approved` in that tree, `delphi merge` refuses when `approved_by:` names no approved commit and blob id; when that commit is not an ancestor of the head; when the file's blob in that commit is not the blob named; when the review hash of that blob differs from the review hash of the file in the candidate merge tree (a revision carrying the last approval, or a clean merge where the target branch edited the same spec after the approval); or when a record cited in `reviewed_by:`, or a `review_exception:` with `covers_to`, does not end at that tree's review hash. Passing the check is not approval: with every hash matching and no operator approval record for the merge (§3.4: no terminal, no `--operator-said`), merge still refuses. When only the four excluded frontmatter keys differ from the approved blob, the check finds the text fresh; it decides nothing about who may write those keys (§15.2 item 3.3). | `merge_refuses_a_revision_with_a_stale_approved_by`, `merge_refuses_stale_reviewed_by_or_review_exception`, `merge_refuses_an_approved_commit_that_is_not_an_ancestor`, `merge_refuses_a_blob_id_mismatch`, `merge_refuses_matching_hashes_without_an_operator_approval_record`, `merge_refuses_a_clean_merge_where_main_edited_the_spec_after_approval`, `freshness_check_passes_when_only_the_excluded_keys_differ` |
+
+The stop rule itself (item 1) is not checked in code in this cut. The orchestrator and the operator hold to it. A read counter is OD-D3.
+
+### 15.5 Simpler Alternative Considered
+
+Write only the stop rule into the spec-authoring skill and change nothing else. Rejected: the reads stop, but the open findings have nowhere to go except back into the change as repairs, and the specs keep growing by appended history. The rule and the shape rules are one change because each needs the other. A lighter version also rejected: a size cap alone. It would push history into appendices without stopping it from being written.
+
+### 15.6 Slices
+
+| Slice | Criteria closed | Files | Lines (est.) | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | :-- | :-- |
+| A5-S0 | (this amendment) | this file, `compiled/` | 200 | none | the operator's approval |
+| A5-K1 | 153-A5-1 to 153-A5-3, 153-A5-5, 153-A5-6 | `crates/delphi/src/lint.rs` (`spec-shape`) and the `converted:` frontmatter key | 300 | A5-S0 | none |
+| A5-K2 | 153-A5-4 | `crates/delphi/src/forge_preflight.rs` | 200 | A5-S0 | none |
+| A5-K3 | 153-A5-7 | `crates/delphi/src/lint.rs`, the release checklist, `skills/spec-authoring/` (skeleton and skill text) | 150 | A5-S0 | none |
+| A5-H1 | 153-A5-8 | `specs/058`, `specs/135`, `specs/138b` and their `.history.md` files | moves only | A5-K1 | the operator's approval of each move |
+| A5-M1 | 153-A5-9 | `crates/delphi/src/merge/check.rs` and its tests | 200 | A5-S0 | the operator at a terminal (`crates/delphi/src/merge/**` is a gate path) |
+| A5-C1 | (charter) | `GOVERNANCE.md` (g5-d10 and g5-c04) | 20 | none | the operator at a terminal |
+
+### 15.7 What is not verified
+
+- That the fall in defect-preventing findings after read 2 is real. Stage A calls it likely, not proven, and its blind check does not show the fall alone.
+- That gate-path changes need a third read. 14 gate-path reads are too few to say.
+- That "about a third of the rules" can be counted for an old spec, which has no rule ids.
+- That 60 lines and 5 rules separate errata from revisions well. These are the architect's and the strategist's estimates.
+- The word counts. They are from `wc -w` on 2026-12-24.
+
+### 15.8 Decisions for the operator
+
+| OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
+| :-- | :-- | :-- | :-- | :-- |
+| OD-D1 | Does the stop rule cover code pull-request reads under `specs/135` §20 as well as spec changes? | Yes, as a trial reviewed after two releases, reported apart from spec reads. Stage A shows code reads keep their value through read 2 and fall after it, on thin numbers. | yes | none |
+| OD-D2 | Keep `approved_by:` in the frontmatter of a converted spec, holding the latest approval, because `delphi merge` reads it there? | Yes, until a gate-path slice teaches `delphi merge` to read the tracker file. | yes | A5-K1 |
+| OD-D3 | Build a read counter that warns when a third read of a change is asked without a gate-path or security mark? | Not now. Measure first, for two releases, from the daemon's events: every read asked, zero-finding reads included, by kind of change, by gate or security mark, and whether it counted as evidence. Then decide. | yes | none |
+| OD-D4 | Where does the open-issues list live? | `missions/2026-10-23-foundational-design/open-issues/<spec>.md`, outside the tracker folder, whose files the lint reads as slices. | yes | A5-K3 |
+
 ## Review of 2026-12-11, first read
 
 A cross-family read (gemini-4-carbon-medium via `ask_family`, strategist seat asked red-team questions) returned `changes`; its context was truncated to little beyond the frontmatter, so it is advice, not §3 evidence. Its findings 1-8 are recorded as C1-C8.
@@ -619,3 +746,33 @@ A strategist scope read in the host (same family as the author, so `homogeneous`
 A fourth read by gemini-4-argon (strategist seat asked red-team questions) of this text returned `accept`, with no P0 or P1.
 
 - F1: forwarded (§3.1 item 2, V0): the parser matches the OD answer line on one line with a bounded quote of at most 200 characters and no inner double quote.
+
+## Review of 2026-12-24, 153-A5 first read
+
+Red-team read `t_0267` of 153-A5 at `ad2b0d1ab6fb`, through `ask_family` (seat `red-team`), served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; the receipt marks it not eligible as a required review (rubric drift, informational until A8-W1). Verdict `changes`: one P0, four P1, one P2.
+
+- t_0267-P0: applied (§15.2 item 3.5, §15.3, AC 153-A5-5, slice A5-C1): the tag is removed only as one string with the tracker in the same pull request, is left out of the review hash, and waits for a charter change; until then the architect removes tags.
+- t_0267-P1-1: applied (§15.2 item 1.3 to 1.6): the scheduled last read is defined whether full or delta; OD-1 covers every P0, the delta read's included; a list line is not a disposition; a fix outside the delta's reach is left to a waiver.
+- t_0267-P1-2: applied (§15.2 item 2, §15.3): an erratum is defined by equivalence to the approved text, never to what was built, and the counted read must confirm it on the final hash.
+- t_0267-P1-3: applied (§15.2 item 3.3): `reviewed_by` and `review_exception` stay in the frontmatter; `approved_by` names the revision and head it approves, and an approval of another head approves nothing.
+- t_0267-P1-4: applied (§15.2 "Converted areas", AC 153-A5-1, 153-A5-2, 153-A5-8): conversion is per section through `converted:`; a history move keeps every cited id and record resolvable and refuses a rule in force.
+- t_0267-P2: applied (OD-D1, OD-D3): code-read coverage is a trial reported apart; measurement counts every read asked, zero-finding reads included.
+
+## Review of 2026-12-24, 153-A5 second read
+
+Red-team read `t_0276` of 153-A5 at `0a5eab77642f`, the second and last read asked (the cap this draft proposes, applied by the architect to itself), served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; not eligible as a required review (rubric drift). Verdict `changes`: two P0, three P1, one P2. It found the fixes for the last-read definition, delta-read P0 dispositions and the erratum's equivalence standard hold. The operator then ordered the two P0 fixes and one delta read of them (§15.2 item 1.4); the P1 and P2 findings are not applied and go to the open-issues list.
+
+- t_0276-P0-1: applied (§15.2 item 3.5, item 6.2, §15.3, AC 153-A5-5, slices A5-K1 and A5-C1): the build tag stays in the review hash, only the architect removes one as a reviewed edit, and leaving it out waits for both charter provisions, a merge-time check against verified build evidence and a parsed marker, none of which this amendment claims.
+- t_0276-P0-2: applied (§15.2 item 3.3, §15.3, AC 153-A5-9, slice A5-M1): `approved_by` names the approved commit and its blob id, never the recording commit; merge refuses a stale `approved_by`, `reviewed_by` or `review_exception` by comparing review hashes, stated as not built.
+- t_0276-P1-1: forwarded to specs/153-A5 (§15.2 item 1): open; track scheduled reads apart from eligible evidence and report at the cap whether an eligible full anchor, a delta chain to the final hash and every P0 disposition exist.
+- t_0276-P1-2: forwarded to specs/153-A5 (§15.2 item 2): open; say which schedule wins for a security-shaped erratum off a gate path, and that a split or uncertain equivalence call on a two-read erratum makes it a revision.
+- t_0276-P1-3: forwarded to specs/153-A5 (§15.2 "Converted areas", §15.2 item 5.1, AC 153-A5-3): open; require each touched section to stay or become listed in `converted:`, check rule ids across all listed sections, and fix "takes errata only" against the converting revision.
+- t_0276-P2: forwarded to specs/153-A5 (OD-D3): open; define a two-release comparison by outcome (evidence at the cap, waivers, abandoned changes, late defects) before the trial.
+
+## Review of 2026-12-24, 153-A5 delta read
+
+Red-team read `t_0319` of 153-A5 at `8a9c0558c8cd`, the one delta read of the P0 fixes for `t_0276` and the last read (§15.2 item 1.4), through `ask_family` (seat `red-team`, the diff against `main` with only the changes since `474a10dc5` in scope), served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; not eligible as a required review (rubric drift, informational until A8-W1). Verdict `changes`: two P0, one P1. It found the build-tag fix holds and the approved-commit definition is not circular. Both P0 findings were then applied without a further read, on the operator's instruction; the P1 stays open.
+
+- t_0319-A5-RT-1: applied (§15.2 item 3.3, §15.3, AC 153-A5-9): only the existing approval-recording path, the session holding the operator's own words, writes the approval keys; the hash and blob match is a freshness check beside the operator's approval and §3's evidence, never evidence of approval; a test refuses matching hashes without an operator approval record.
+- t_0319-A5-RT-2: applied (§15.2 item 3.3, AC 153-A5-9): the check runs on the spec file in the candidate merge tree, the tree that would land, not on the pull request's head; a test refuses a clean merge where main edited the same spec after the approval.
+- t_0319-A5-RT-3: forwarded to specs/153-A5 (AC 153-A5-5, slice A5-K1): open, P1; an untagged rule with no tracker mapping, or conflicting ones, is not covered; require one slice record marked `merged` and test both cases.

@@ -21,6 +21,8 @@ import { Memory } from './screens/Memory.tsx';
 import { Output } from './screens/Output.tsx';
 import { Settings } from './screens/Settings.tsx';
 import { CopyButton, Start } from './screens/Start.tsx';
+import { RanSays } from './screens/Connect.tsx';
+import { watchedRuns, type Ended } from './ended.ts';
 import { UpdateBanner } from './UpdateBanner.tsx';
 import { Team } from './screens/Team.tsx';
 import { History } from './screens/History.tsx';
@@ -134,21 +136,25 @@ export function App() {
   // about to press (`inPlace`): on the start screen while the pointer or the keys are on it, in the menu from its first read until it closes.
   const drawnList = useRef<ProjectList | null>(null);
   const lineHeld = useRef(false);
-  const menuRead = useRef(false);
+  const menuRead = useRef<'' | 'opened' | 'read'>('');
   const [open, setOpenState] = useState<Open | null>(null);
   const openNow = useRef<Open | null>(null);
   const setOpen = (o: Open | null) => { openNow.current = o; setOpenState(o); };
   const [opening, setOpeningState] = useState<{ key: string; name: string } | null>(null);
   const openingNow = useRef(false);
   const setOpening = (o: { key: string; name: string } | null) => { openingNow.current = !!o; setOpeningState(o); };
-  const [failed, setFailed] = useState<{ key: string; name: string; why: Refused; n: number } | null>(null);
+  const [failed, setFailed] = useState<{ key: string; name: string; why: Refused; n: number; also?: string } | null>(null);
+  // The connect runs that ended after their project was left: their cards went with it (spec 151 §17.2 item 6).
+  const [ended, setEnded] = useState<Ended[]>([]);
   const [land, setLand] = useState<{ focus?: string; say?: string }>({});
   const picks = useRef(0);
-  // Grows with each pick and each shortcut a person makes, never with one the window makes itself: a shortcut waits for a read of the list, and
-  // opens nothing once something newer was asked for.
-  const asked = useRef(0);
+  // The shortcuts pressed and not opened yet, in the order they were pressed: each waits for a read of the list, and for the newer ones
+  // (`key`: the line it names, `null` when it names none). A pick a person makes drops them; one the window makes itself does not.
+  const presses = useRef<{ key?: string | null }[]>([]);
   // What was typed in each project and not sent: in this window's memory only, and gone when it closes.
   const drafts = useRef(new Map<string, string>());
+  // The box that is drawn for a project, told of a turn that comes back refused.
+  const boxes = useRef(new Map<string, (text: string, why: string) => void>());
   // Grows whenever the window shows another project, or none: a read begun before is of the one left behind, and is dropped.
   const shown = useRef(0);
   // Whether the open project may be read and worked in: not before its Delphi said it is open, nor after a lost connection until it says so again.
@@ -156,7 +162,7 @@ export function App() {
   // The project was just shown and nothing of it was read yet (`waiting`: the bridge has not said that it shows it).
   const fresh = useRef<'' | 'waiting' | 'shown'>('');
   const connNow = useRef<Conn>(NOT_CONNECTED);
-  const acts = useRef<{ pick(key: string, start: boolean, boot?: boolean): Promise<void>; opened(mission: string): void }>({ pick: () => Promise.resolve(), opened: () => {} });
+  const acts = useRef<{ pick(key: string, start: boolean, by?: 'boot' | 'paired'): Promise<void>; opened(mission: string): void }>({ pick: () => Promise.resolve(), opened: () => {} });
   const [switcher, setSwitcher] = useState(false);
   const whereRef = useRef<HTMLButtonElement>(null);
   // The connection's popover (spec 138b-A8 §19.3 item 2), opened by a click on the dot and its word, drawn outside the bar.
@@ -212,11 +218,14 @@ export function App() {
   const takeList = (l: ProjectList) => {
     projectsNow.current = l;
     const d = drawnList.current;
-    drawnList.current = d && (lineHeld.current || menuRead.current) ? inPlace(d, l) : l;
+    // The menu's first read is drawn as it is, also under the pointer.
+    drawnList.current = d && (menuRead.current ? menuRead.current === 'read' : lineHeld.current) ? inPlace(d, l) : l;
     setProjects(drawnList.current);
   };
   const holdLines = (busy: boolean) => { lineHeld.current = busy; };
-  const draftOf = (key: string): Draft => ({ read: () => drafts.current.get(key) ?? '', keep: (text) => { if (text) drafts.current.set(key, text); else drafts.current.delete(key); } });
+  const draftOf = (key: string): Draft => ({ read: () => drafts.current.get(key) ?? '', keep: (text) => { if (text) drafts.current.set(key, text); else drafts.current.delete(key); },
+    back: (text, why) => { if (drafts.current.get(key)) return; drafts.current.set(key, text); boxes.current.get(key)?.(text, why); },
+    box: (put) => { boxes.current.set(key, put); return () => { if (boxes.current.get(key) === put) boxes.current.delete(key); }; } });
 
   const update = useCallback((patch: Partial<Prefs>) => setPrefs((p) => { const n = { ...p, ...patch }; save(n); return n; }), []);
 
@@ -240,7 +249,7 @@ export function App() {
         throw e;
       };
       const b = guarded(inner, { ready: () => ready.current, inFlight, why, named: (l) => namedCards(l, projectsNow.current?.lines ?? [], chosen.current) });
-      setBridge(b);
+      setBridge(watchedRuns(b, () => { const at = openNow.current?.pick; return () => openNow.current?.pick !== at || openingNow.current; }, (e) => { if (!gone) setEnded((old) => [...old, e]); }));
       /** Everything the window holds of the project it shows is dropped, and whatever is still being read of it is not taken. */
       const leave = () => {
         shown.current += 1;
@@ -328,6 +337,15 @@ export function App() {
       // After a lost connection the project is opened again before anything of it is drawn or sent (spec 138b §21.2 item 2), and then the
       // mission that was on the screen is read. It starts nothing. `forget`: that mission is gone, so the project's own is drawn.
       let again = 0;
+      // The open project was refused when it was opened again, while another was opening: said if that one fails too.
+      let pickFails = 0;
+      let unsaid: { at: number; o: Open; r: Refused } | null = null;
+      /** The open project could not be opened again. `beside`: a pick failed meanwhile, and keeps its own words and Try again. */
+      const lost = (o: Open, r: Refused, beside: boolean) => {
+        if (r.refused !== 'not_running' && r.refused !== 'unreachable') toStart(o.key);
+        setFailed((f) => (!beside || !f ? { key: o.key, name: o.name, why: r, n: Date.now() }
+          : f.key === o.key ? f : { ...f, why: { ...f.why, detail: [f.why.detail, r.detail].filter(Boolean).join('\n') }, also: `${shownName(o.name)} couldn't be opened again. ${refusedWords(r)}` }));
+      };
       let lastGone: string | null = null;
       const reopen = async (forget = false): Promise<boolean> => {
         const o = openNow.current;
@@ -336,13 +354,12 @@ export function App() {
         if (forget && lastGone === drawn.current) return false;
         if (forget) lastGone = drawn.current;
         ready.current = false;
-        const [at, n, picked] = [shown.current, ++again, picks.current];
+        unsaid = null;
+        const [at, n, failedThen] = [shown.current, ++again, pickFails];
         const r: Opened | Refused = await b.openProject(o.key, false).catch((e: unknown) => ({ refused: 'refused', detail: refusalWords(e) }));
         if (gone || shown.current !== at || again !== n || !connNow.current.connected) return false;
         if (isRefused(r)) {
-          if (picks.current !== picked) return false;
-          if (r.refused !== 'not_running' && r.refused !== 'unreachable') toStart(o.key);
-          fail(o.key, o.name, r);
+          if (openingNow.current) unsaid = { at, o, r }; else lost(o, r, pickFails !== failedThen);
           return false;
         }
         if (r.cards_only && !o.cardsOnly) {
@@ -358,7 +375,7 @@ export function App() {
       // A project shown without a key is opened again when the connection has one: once for each connection, since an open that still says
       // it has none would ask for ever.
       let pairedAt: number | null = null;
-      const whenPaired = (o: Open) => { const [c, e] = [connNow.current, connNow.current.epoch ?? 0]; if (c.paired && pairedAt !== e && !openingNow.current) { pairedAt = e; void pick(o.key, false); } };
+      const whenPaired = (o: Open) => { const [c, e] = [connNow.current, connNow.current.epoch ?? 0]; if (c.paired && pairedAt !== e && !openingNow.current) { pairedAt = e; void pick(o.key, false, 'paired'); } };
       /** The project is shown and its Delphi answers: read it for the first time. */
       const begin = () => {
         const o = openNow.current;
@@ -369,11 +386,13 @@ export function App() {
         if (o.cardsOnly) { setState(NO_STATE); update({ screen: 'work' }); }
         void all();
       };
-      const pick = async (key: string, start: boolean, boot = false): Promise<void> => {
+      const pick = async (key: string, start: boolean, by?: 'boot' | 'paired'): Promise<void> => {
         const n = picks.current = Math.max(picks.current + 1, Date.now());
         const mine = () => !gone && picks.current === n;
         const name = nameOf(key);
-        setSwitcher(false); setConnOpen(false); setFailed(null);
+        setSwitcher(false); setConnOpen(false);
+        // Opening the project again now that the app is paired takes away no word about another one.
+        setFailed((f) => (by === 'paired' && f && f.key !== key ? f : null));
         // The one that is open: a pick that was opening another is dropped, and nothing else changes.
         if (openNow.current?.key === key && ready.current) { setOpening(null); return; }
         setOpening({ key, name });
@@ -382,7 +401,13 @@ export function App() {
         if (isRefused(r)) {
           setOpening(null);
           // The app opened, and the last project's Delphi has stopped meanwhile: the start screen, with the focus on its line.
-          if (boot && r.refused === 'not_running') setLand({ focus: key }); else fail(key, name, r);
+          if (by === 'boot' && r.refused === 'not_running') setLand({ focus: key }); else fail(key, name, r);
+          pickFails += 1;
+          const [o, u] = [openNow.current, unsaid];
+          unsaid = null;
+          if (u && u.at === shown.current) lost(u.o, u.r, true);
+          // The app was paired while this one was opening: the project the window stays on is opened with the key now.
+          else if (o?.unpaired && fresh.current === '') whenPaired(o);
           return;
         }
         // An act sent just before this pick reaches the Delphi it was drawn for before the bridge leaves it.
@@ -463,7 +488,7 @@ export function App() {
       void readList(false).then((l) => {
         if (gone || picks.current) return;
         const { open: first, ...rest } = landing(l);
-        if (first) void pick(first.key, false, true); else setLand(rest);
+        if (first) void pick(first.key, false, 'boot'); else setLand(rest);
       }).catch((e: unknown) => { if (!gone) { setProjects({ lines: [], more: 0, last: null, held: true, current: null }); setLand({ say: refusalWords(e) }); } });
     });
     return () => { gone = true; off(); gate.current.stop(); if (timer.current) clearTimeout(timer.current); };
@@ -480,13 +505,13 @@ export function App() {
   const startShown = !open;
   const listing = startShown || switcher;
   const listRead = useRef(0);
-  useEffect(() => { menuRead.current = false; }, [switcher]);
+  useEffect(() => { menuRead.current = switcher ? 'opened' : ''; }, [switcher]);
   useEffect(() => {
     if (!raw) return;
     let gone = false;
     const read = () => {
       const n = ++listRead.current;
-      void raw.projects(true, openNow.current?.key).then((l) => { if (gone || n !== listRead.current) return; takeList(l); if (switcher) menuRead.current = true; }).catch(() => {});
+      void raw.projects(true, openNow.current?.key).then((l) => { if (gone || n !== listRead.current) return; takeList(l); if (switcher) menuRead.current = 'read'; }).catch(() => {});
       void raw.daemons(false).then((l) => { if (!gone) setList(l); }).catch(() => {});
     };
     read();
@@ -496,7 +521,7 @@ export function App() {
   }, [raw, listing, switcher, conn.connected, open?.pick]);
   // A line of the start screen and the strip's own buttons go away once the project opens: the focus they had goes to the title's button.
   const pick = (key: string, start = true) => {
-    asked.current += 1;
+    presses.current = [];
     const had = document.activeElement;
     const opened = acts.current.pick(key, start);
     const n = picks.current;
@@ -528,7 +553,8 @@ export function App() {
   useEffect(() => { if (!conn.connected) setOldDaemon(false); }, [conn.connected]);
 
   // ⌘1 to ⌘9 (Ctrl elsewhere) pick the first nine lines (spec 151 §14.6 item 1). While the list is showing, a number opens the line drawn with
-  // it. Else the list is read again at the press, in an order no summary changes. A number that names no line does nothing.
+  // it. Else the list is read again at the press, in an order no summary changes; of several presses the last one that names a line counts. A
+  // number that names no line does nothing, and one whose list could not be read says so.
   useEffect(() => {
     if (!raw || typeof window === 'undefined') return;
     const on = (e: KeyboardEvent) => {
@@ -540,12 +566,26 @@ export function App() {
         if (line) { if (switcher) whereRef.current?.focus(); pick(line.key); }
         return;
       }
-      const mine = ++asked.current;
-      void raw.projects(false, openNow.current?.key).then((l) => {
-        if (asked.current !== mine) return;
+      const mine: { key?: string | null } = {};
+      presses.current.push(mine);
+      const found = (key: string | null) => {
+        mine.key = key;
+        // From the newest: one that names no line gives way to the one before it, and one still being read is waited for.
+        for (let last = presses.current.at(-1); last && last.key !== undefined; last = presses.current.at(-1)) {
+          if (last.key) { pick(last.key); return; }
+          presses.current.pop();
+        }
+      };
+      raw.projects(false, openNow.current?.key).then((l) => {
+        if (!presses.current.includes(mine)) return;
         const line = shortcutTarget(l.lines, n);
-        if (line) { takeList(l); pick(line.key); }
-      }).catch(() => {});
+        if (line) takeList(l);
+        found(line?.key ?? null);
+      }, (e: unknown) => {
+        if (!presses.current.includes(mine)) return;
+        setFailed({ key: '', name: '', why: { refused: 'list_unreadable', detail: refusalWords(e) }, n: Date.now() });
+        found(null);
+      });
     };
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
@@ -567,9 +607,10 @@ export function App() {
   const openLine = projects?.lines.find((l) => l.key === open?.key);
   const openName = shownName(openLine ? lineName(openLine) : open?.name ?? '');
   const strip: Strip | null = opening ? { kind: 'opening', name: shownName(opening.name) }
-    : failed ? { kind: 'failed', name: shownName(failed.name), key: failed.key, why: failed.why, n: failed.n }
+    : failed ? { kind: 'failed', name: shownName(failed.name), key: failed.key, why: failed.why, n: failed.n, also: failed.also }
       : open && conn.gone ? { kind: 'gone', name: openName, key: open.key, crashed: conn.gone === 'crashed' } : null;
-  const stripAt = stripText(strip);
+  // What a menu is drawn under: it is placed again when this changes.
+  const stripAt = [stripText(strip), failed?.also, ended.length].join();
   const stripView = strip && <OpenStrip strip={strip} onOpen={(key) => pick(key)} onDismiss={() => setFailed(null)} onList={open ? () => { setFailed(null); setSwitcher(true); } : undefined} onStopAll={raw?.stopEverything ? (key) => raw.stopEverything!(key) : undefined} />;
   const shownNow = opening ? shownName(opening.name) : openName;
   const total = needsLine(needs);
@@ -609,7 +650,10 @@ export function App() {
     <CardView key={card} bridge={bridge} info={info} conn={conn} state={state} events={cardEvents.length ? [...events, ...cardEvents] : events} light={light} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
   ) : null;
   const send = bridge?.kind === 'app' ? asker.send : undefined;
-  const onStopped = () => { const at = shown.current; void bridge?.state().then((s) => { if (shown.current !== at || (drawn.current && s.mission_id && s.mission_id !== drawn.current)) return; setState(s); setReadAt(Date.now()); }).catch(() => {}); };
+  // A turn, a stop or a batch answered after another pick is not this project's: it draws nothing here, and takes away no cite chosen since.
+  const here = () => openNow.current?.pick === open?.pick;
+  const uncite = (p: string | null) => { if (here()) cite.uncite(p); };
+  const onStopped = () => { if (!here()) return; const at = shown.current; void bridge?.state().then((s) => { if (shown.current !== at || (drawn.current && s.mission_id && s.mission_id !== drawn.current)) return; setState(s); setReadAt(Date.now()); }).catch(() => {}); };
   const onOpened = (mission: string) => acts.current.opened(mission);
   // The popover's Refresh: the reads of a reconnect, naming the mission on the screen. It asks for nothing else.
   const refresh = () => {
@@ -666,6 +710,13 @@ export function App() {
       )}
       {connOpen && <ConnPopover anchor={connRef} strip={stripAt} conn={conn} info={info} project={openName} fixture={fixture} stale={stale} refreshing={refreshing} onRefresh={refresh} onClose={() => setConnOpen(false)} />}
       {!startShown && stripView}
+      {ended.map((e) => (
+        <div key={e.n} className="open-strip" aria-label={`The setup of ${e.host}`}>
+          <b>{e.action === 'update' ? 'Update' : 'Connect'} {e.host}:</b>
+          <RanSays ran={e.ran} />
+          <button type="button" className="btn small" onClick={() => setEnded((old) => old.filter((x) => x !== e))}>Dismiss</button>
+        </div>
+      ))}
       {bridge?.kind === 'fixture' && <div className="fixture-banner" role="note">FIXTURE DATA · sample data in a browser, no daemon</div>}
       {/* Spec 138b K3: the one question before a link to a rejected host opens. */}
       <OpenAsk />
@@ -715,7 +766,7 @@ export function App() {
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} still={still.current} openCard={openCard} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
             work={<Work embedded bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openCard={openCard} openFetch={openFetch} openDecision={openDecision} conn={conn} now={readAt} send={send} events={events} live={liveShown} onStopped={onStopped} />}
-            composer={<Composer draft={draftOf(open.key)} bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} onCouncil={() => { setCouncilSheet(true); setCouncilView('front'); setCouncilOpened(null); update({ screen: 'council' }); }} />} />
+            composer={<Composer draft={draftOf(open.key)} bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={uncite} onCouncil={() => { setCouncilSheet(true); setCouncilView('front'); setCouncilOpened(null); update({ screen: 'council' }); }} />} />
         ) : prefs.screen === 'work' ? (
           <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision, mission: openIn }} detail={opened}
             openCard={openCard} openFetch={openFetch} openDecision={openDecision}

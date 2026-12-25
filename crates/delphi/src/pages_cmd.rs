@@ -59,11 +59,51 @@ fn report(findings: &[Finding]) {
 /// (on stderr) and must carry its visible line.
 fn printable(home: &Path, ws: Option<&Path>, markdown: &str) -> bool {
     use std::io::IsTerminal;
+    printable_to(home, ws, markdown, std::io::stdout().is_terminal(), delphi_engine::egress::Confirm::Terminal(&mut delphi_engine::egress::terminal_yes))
+}
+
+/// [`printable`] with the terminal test and the confirmation given, so the check a page meets on its way to a file can be tested.
+fn printable_to(home: &Path, ws: Option<&Path>, markdown: &str, terminal: bool, confirm: delphi_engine::egress::Confirm<'_>) -> bool {
     if let Err(e) = emit(home, markdown, &mut std::io::sink()) {
         eprintln!("delphi pages: the page is not printed: {}", e);
         return false;
     }
-    std::io::stdout().is_terminal() || to_file(home, ws, markdown, delphi_engine::egress::Confirm::Terminal(&mut delphi_engine::egress::terminal_yes))
+    terminal || to_file(home, ws, markdown, confirm)
+}
+
+/// `delphi pages topic <slug> [--version <v>] [--json]`: a topic's page, plain or as JSON, through the same sink check as `pages show`,
+/// `search` and `expand` (`specs/141` §2.4, the page-export row): nothing is written to `out` unless `may_print` lets the page leave.
+fn topic(lib: &Library, ws_dir: Option<&Path>, slug: &str, version: Option<&str>, as_json: bool, out: &mut dyn std::io::Write, may_print: &mut dyn FnMut(&str) -> bool) -> i32 {
+    let ctx = delphi_engine::library::topics::DueCtx { ws: ws_dir, now: now_unix(), index: true };
+    let Some((e, md)) = lib.topic_get(slug, version, &ctx) else {
+        eprintln!("delphi pages topic: no topic `{}`{}", slug, version.map(|v| format!(" with a version `{}`", v)).unwrap_or_default());
+        return 1;
+    };
+    if !may_print(&md) {
+        return 1;
+    }
+    let text = if as_json {
+        let mut v = e.to_json();
+        v["markdown"] = json!(md);
+        format!("{}\n", v)
+    } else {
+        let mut t = String::new();
+        if let Some(c) = &e.change {
+            t.push_str(&format!("changed: {}\n", c));
+        }
+        if md.is_empty() {
+            t.push_str(&format!("{} is not built yet\n", e.slug));
+        }
+        t.push_str(&md);
+        t
+    };
+    match out.write_all(text.as_bytes()) {
+        Ok(()) => 0,
+        Err(err) => {
+            eprintln!("delphi pages topic: {}", err);
+            1
+        }
+    }
 }
 
 /// The page-export check of a page printed to a file or a pipe.
@@ -681,25 +721,7 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
                     return 2;
                 }
             };
-            let ctx = delphi_engine::library::topics::DueCtx { ws: ws_dir, now: now_unix(), index: true };
-            let Some((e, md)) = lib.topic_get(pos[0], version.as_deref(), &ctx) else {
-                eprintln!("delphi pages topic: no topic `{}`{}", pos[0], version.map(|v| format!(" with a version `{}`", v)).unwrap_or_default());
-                return 1;
-            };
-            if rest.iter().any(|a| a == "--json") {
-                let mut v = e.to_json();
-                v["markdown"] = json!(md);
-                println!("{}", v);
-                return 0;
-            }
-            if let Some(c) = &e.change {
-                println!("changed: {}", c);
-            }
-            if md.is_empty() {
-                println!("{} is not built yet", e.slug);
-            }
-            print!("{}", md);
-            0
+            topic(&lib, ws_dir, pos[0], version.as_deref(), rest.iter().any(|a| a == "--json"), &mut std::io::stdout(), &mut |md| printable(home, ws_dir, md))
         }
         Some("versions") if pos.len() == 1 => {
             let Some(vs) = lib.topic_versions(pos[0]) else {
@@ -1009,6 +1031,55 @@ mod tests {
         assert_eq!(cli(&["topic".into(), "tidal-turning".into()], home.path(), None), 0);
         assert_eq!(cli(&["topic".into(), "how-do-tides-turn".into()], home.path(), None), 0, "the old slug is an alias");
         assert_eq!(cli(&["topic".into(), "no-such-topic".into()], home.path(), None), 1);
+    }
+
+    /// `specs/141` §2.4, the page-export row at `delphi pages topic` (plain, `--json` and `--version`) printed to a file or a pipe: a
+    /// topic page that carries a run of a private source's kept text is refused exactly as `pages show` refuses it, and nothing is
+    /// written; an unlabelled page is written out as `pages show` writes it. Before this, `pages topic` printed with no check at all.
+    #[test]
+    fn spec_141_pages_topic_refuses_or_labels_a_page_exactly_as_pages_show_does() {
+        use delphi_engine::egress::Confirm;
+        use delphi_engine::library::topics::Origin;
+        let home = tempfile::tempdir().unwrap();
+        let text: String = (0..60).map(|i| format!("Private sentence {i:03} of the harbour log. ")).collect();
+        let dir = home.path().join("library/sources/priv-a");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("meta.json"), json!({"type": "note", "title": "Log", "licence": "private", "private": true, "capture_level": "full", "status": "not validated"}).to_string()).unwrap();
+        std::fs::write(dir.join("source.md"), &text).unwrap();
+        let lib = Library::in_home(home.path());
+        lib.topic_create("Harbour", Origin::Operator, 1).unwrap();
+        let page = home.path().join("library/pages/harbour.md");
+        assert!(home.path().join("library/pages/harbour.json").exists(), "the topic lives where the test writes its page");
+        let private = format!("# Harbour\n\n{}\n", text.chars().take(400).collect::<String>());
+        let own = "# Harbour\n\nWords of our own.\n".to_string();
+        // The check `pages show` makes on a page printed to a file, with no person to ask.
+        let show = |md: &str| printable_to(home.path(), None, md, false, Confirm::Nobody);
+        for (md, leaves) in [(&private, false), (&own, true)] {
+            std::fs::write(&page, md).unwrap();
+            assert_eq!(show(md), leaves, "pages show's own verdict on this page");
+            for as_json in [false, true] {
+                let mut out = Vec::new();
+                let code = topic(&lib, None, "harbour", None, as_json, &mut out, &mut |m| show(m));
+                assert_eq!(code == 0, leaves, "pages topic (json: {as_json}) decides as pages show does");
+                if leaves {
+                    assert!(String::from_utf8(out).unwrap().contains("Words of our own."), "an unlabelled page is written whole");
+                } else {
+                    assert!(out.is_empty(), "nothing of a refused page is written (json: {as_json})");
+                }
+            }
+        }
+        // `--version` reads an earlier version's file and meets the same check: a private earlier version is refused, plain or JSON.
+        let versions = home.path().join("library/pages/versions/harbour");
+        std::fs::create_dir_all(&versions).unwrap();
+        std::fs::write(versions.join("20261201T120000Z.md"), &private).unwrap();
+        for as_json in [false, true] {
+            let mut out = Vec::new();
+            assert_eq!(topic(&lib, None, "harbour", Some("20261201T120000Z"), as_json, &mut out, &mut |m| show(m)), 1, "a private earlier version is refused");
+            assert!(out.is_empty());
+        }
+        let mut out = Vec::new();
+        assert_eq!(topic(&lib, None, "harbour", Some("not-a-stamp"), false, &mut out, &mut |m| show(m)), 1, "an unknown version is not found");
+        assert!(out.is_empty());
     }
 
     /// AC-A2: `replay-failed` prints each replayed draft's new outcome, its reasons, the skipped and the count.

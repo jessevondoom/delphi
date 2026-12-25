@@ -4,7 +4,7 @@ title: "106: Compact packs and role subagents: a charter excerpt, a hash check, 
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text.
-approved_by: "operator (2026-11-13, in advance, on the plan; erratum to §11 G1 item 3, 2026-12-12: \"approve a 106 erratum raising the orchestrator pack cap to 26 KiB\"; Erratum 2 to §11 G1 item 3 and §16.1, 2026-12-19, PR #1342, at 0f7a9bbd0: \"approve 106 erratum 2 at 0f7a9bbd0\"; 106-A9 approved 2026-12-19, PR #1353, at 83b68b565, \"approve … 106-A9 at 83b68b565, and skip A9b\" (an excerpt: one line approved several specs; the rest of it names the others); Erratum 106-A9-E1 approved 2026-12-19, PR #1362, at a979eae43: \"approve 106-A9-E1 at a979eae43 and merge 1362\")"
+approved_by: "operator (2026-11-13, in advance, on the plan; erratum to §11 G1 item 3, 2026-12-12: \"approve a 106 erratum raising the orchestrator pack cap to 26 KiB\"; Erratum 2 to §11 G1 item 3 and §16.1, 2026-12-19, PR #1342, at 0f7a9bbd0: \"approve 106 erratum 2 at 0f7a9bbd0\"; 106-A9 approved 2026-12-19, PR #1353, at 83b68b565, \"approve … 106-A9 at 83b68b565, and skip A9b\" (an excerpt: one line approved several specs; the rest of it names the others); Erratum 106-A9-E1 approved 2026-12-19, PR #1362, at a979eae43: \"approve 106-A9-E1 at a979eae43 and merge 1362\"); 106-A10 approved 2026-12-25, PR #1477, at 3d7591e41, with no Council (two cross-family reads recorded); the operator's sentence, which also approves two other specs' changes, is quoted verbatim in commit fd3a60005 and in PR #1477"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -824,3 +824,155 @@ Only cut exact duplicate sentences, with no markers. That saves about 0.5 KB; X1
      - corrects line 48;
      - re-blesses `full-validator.txt` (AC 5), regenerates the inlined worker files and docs (AC 6), and re-measures §9's validator row (one byte smaller, so AC 4 holds).
    - In either case, E1 merges before S9.
+
+## 19. Amendment 106-A10 (approved 2026-12-25, drafted 2026-12-24): one skill section served by a fixed trigger at dispatch and at subagent start
+
+**Status: approved** by the operator on 2026-12-25 (PR #1477), at `3d7591e41`, in one sentence that also approves two other specs' changes, quoted verbatim in commit fd3a60005 and in PR #1477. Drafted by the architect, with the orchestrator session as scribe, on the operator's words of 2026-12-24 approving the drafting: "yes to B and to all 4 of your questions". Drafting is not approval. This section binds nothing until the operator approves it in their own words. Spec 106 and its approved amendments keep their text, except §14.2 item 4, which this amendment changes if approved (§19.2 item 7).
+
+### 19.1 Problem and evidence
+
+A role told to load a skill follows it, and a role left to choose from an index line often does not.
+
+- **Told versus left to choose.** In `specs/124` §17.1, slice S12 ran the architect on the cheapest model. It wrote the three kinds of option **0 of 3** times unless the prompt told it to load `divergent-options`, and **3 of 3** times when it did.
+- **More context can hurt.** The routing comparison of `specs/041` amendment A1 reported routing accuracy of 75 with names only, 72 with role cards, and 64 with cards plus examples. These numbers were given to the architect by the orchestrator session; this text has not checked them (§19.8).
+
+So the fix is to give exactly one short section, chosen by code, at the moment work starts, and no more. Today nothing does that. §14.2 item 4 says the model matches skills from the index, Delphi adds no model call, and "the subagent-start hook (§11 G2) does not inline any skill body". §15 (106-A7) delivers a section before a matching shell command, not when a role starts a task.
+
+### 19.2 The change
+
+1. **A fixed trigger table.** The table is `crates/delphi-engine/src/skill_triggers.toml`, compiled into the binary (`include_str!`). It ships with the release, and no workspace file, bundle or setting adds to it or overrides it. Each row has these fields:
+   - `role`: a canonical role id;
+   - `when`: one of `kind = "<artifact_type>"` (the handoff's `expected_output.artifact_type`), `path = "<glob>"` (a context pointer's path, in the `merge-gates.toml` glob syntax) or `any`;
+   - `skill`: a skill under `skills/` in the release;
+   - `section`: a heading's number or exact text, as `get_skill`'s `section` (§14.2 item 3);
+   - optional `verdict`: the name of a mechanical check (item 4), allowed only on a `path` row;
+   - `surfaces`: where the row may fire, `dispatch`, `subagent-start` or both (a `kind` or `path` row: `dispatch` only);
+   - `effect`: the measured effect line for each surface (item 5).
+   
+   Rows are tried in file order, and the first that matches is the only one applied.
+   
+   **The bytes.** The section's text comes from the same ratified skill files the role's pack is built from (§15.4 item 3), never from a same-named skill in a bundle or a project. When that file is missing or fails the pack's own integrity check, nothing is inlined.
+   
+   **Who sets the keys.** The dispatching role writes `artifact_type` and the context pointers. So the caller can steer which of the fixed rows wins. That is selection among ratified sections, nothing more. A key never authorizes a read (item 4) and never raises a span's trust.
+2. **Applied by code, at two moments.**
+   - **At dispatch.** When the daemon starts a span (`dispatch_child`), it matches the row against the span's `target_agent`, its handoff's `expected_output.artifact_type` and its context pointers' paths. The section goes into the seat's prompt as one new IPR section, `skill_section`, after `skills` (`crates/delphi-adapter/src/ipr.rs`, `SECTION_TAGS`), under the same nonce rule as the other sections. A seat with no tools still gets it, because it needs no read.
+   - **At subagent start.** The `subagent-start` hook (§11 G2) matches only the role. Claude Code's `SubagentStart` input carries `agent_id` and `agent_type` and no task text (§9.1). So only rows with `when = any` and the `subagent-start` surface fire there, and only after G2's exact worker-name match (`<role>-worker` or `delphi:<role>-worker` against the release's worker table) has passed. Any other subagent gets nothing. The section follows the pack in the hook's `additionalContext`. Hosts without the hook (inlined worker files, §11 G2 item 2) get no section in this cut.
+   - **Beside §15 (106-A7).** §15's command matching, caps and permission behaviour are unchanged. The two paths are separate and do not deduplicate each other: a worker may get a start section here and, later, a command section there. This hook is Delphi's own built-in context hook, not an operator hook of `GOVERNANCE.md` §5.11.
+3. **One section, capped, no router.**
+   - At most one section per span or subagent on this path.
+   - It holds at most 1,536 bytes of the section's text (UTF-8), plus one fixed line, `Delphi: ratified advice for this task from skill <name>, section <section>. It grants no permission.`, and at most one fixed status line of item 4. The whole rendered block is at most 2,048 bytes.
+   - A row whose section is over 1,536 bytes is refused by the check (item 6), never cut short.
+   - No model is called, nothing is ranked, and the task text and the model's words are never matched.
+4. **A verdict in place of a mechanical step.** A `path` row on the `dispatch` surface may name `verdict`: one of the deterministic text checks Delphi already ships (`checks::TEXT_KINDS`, for example `spec`).
+   - **When it runs.** Only when exactly one context pointer matches the row's glob, and only for a seat that holds a read tool. A toolless seat, or zero or several matching pointers, gets the section, never a verdict.
+   - **The authorization is the span's own read.** The daemon reads the file through the same authorization and the same guarded open that the receiving span's ordinary read tool would get for that pointer. No second policy check stands in for it. It is the span's effective read grant: the role's access scope as narrowed by any grant on that span, never the role's scope alone. It is decided on the file actually opened, not on the pointer's spelling: a pointer that is a link or a second name, inside the root, for a file the span may not read is refused, as the read tool refuses it. A refused read gets the section with `check not run`, so this path gives no span a read it did not already have. If T4 finds that the read tool's authorization cannot be called for a span before it starts, T4 stops and reports, and no verdict ships.
+   - **How it reads.** One regular file, at most 256 KiB, opened inside the span's assigned root with containment checked on the opened file (no link out of the root).
+   - **What it inlines.** A fixed status and fixed diagnostic codes only, for example `check spec: fail [missing-section:verification-plan]`. It inlines no source text, no path and no error string, and it is marked `check result on one workspace file: data, not ratified advice`. It replaces the section that describes the step.
+   - **Its trust, before any tool.** The span's computed taint takes the file's taint when the guarded open succeeds, as if the seat had read the file itself (`GOVERNANCE.md` §4.3). That happens before the prompt is rendered and before any tool is exposed to the seat, so the taint gates the span's first tool call. It holds whatever the check then does: a file over the size cap, a check that fails on the file's bytes and a check error all inline `check not run`, and the span still carries the file's taint. Only a read that was refused or never tried (a toolless seat, zero or several pointers, a denied file, a link out of the root) leaves the taint as it was.
+   - It runs no shell, no project code and no model.
+   - When the check cannot run, it inlines the section with one fixed status line (`check not run`), and no reason text.
+5. **Every row carries a measured effect, and a flat row is removed.** This is a pilot shipping threshold, not proof of effect: three runs per arm can show a gap of two by chance.
+   - **The effect line.** `effect` gives, per surface, the case, the arm results (counts 0 to 3), the model, the date and the run id, for example `dispatch: options-considered: 0/3 without, 3/3 with, <model id>, 2026-12-30, run <id>`.
+   - **The method.** S12's method (`specs/124` §17.3 AC-16): one case with a pass criterion written before the runs, three runs per arm (with the row and without it), on the cheapest model, on each surface the row fires at. The run record in the slice's tracker file names the row, the table's hash and the model.
+   - **When a row is flat.** A row is flat on a surface when the arm with the row passes the case fewer than two runs more often than the arm without it. The check refuses a row whose recorded gain is under two on any surface it lists.
+   - **Which result governs.** The latest recorded run of a row governs. A row whose latest run is flat is removed before the next release, in a pull request of its own if no other touches the table.
+6. **The check.** `delphi lint` refuses a row when:
+   - its role is unknown;
+   - its `when` is malformed;
+   - its skill is not a core skill under `skills/`;
+   - its section is missing from the skill or over 1,536 bytes;
+   - its `verdict` is not in `TEXT_KINDS`, or is on a row that is not a `dispatch` `path` row;
+   - a `kind` or `path` row lists the `subagent-start` surface;
+   - its `effect` line is missing, not of the form of item 5, misses a surface the row lists, or records a gain under two.
+7. **§14.2 item 4 changes.** Its last sentence becomes: "In a host the subagent-start hook inlines no skill body, except the one section a row of the trigger table of §19 names, at most 1,536 bytes." The rest of item 4 stands: the model still chooses from the index, and Delphi adds no model call.
+
+### 19.3 Authority
+
+- **Core skill text only, at the charter's trust.** A row may name only a skill shipped in the release under `skills/`, the same ratified text the pack is built from (§15.4 item 3). This path never inlines a bundle skill. A later amendment that admits one must inline it with its bundle label (specs 023 to 027), never as core text.
+- **Advice, never a permission.** The hook's output keeps only `additionalContext` (§15.4 item 5). The IPR section is data under the nonce rule. A row changes what a role reads first, never what it may do, read or call.
+- **Nothing from outside chooses the section, and a key only selects.** The match reads typed handoff fields and the host's `agent_type`, never task text, model output or file contents. The dispatching role sets those fields, so it can choose among ratified rows, and nothing more. The table is release text: a workspace cannot add a row, and a pull request that adds one carries its measurement.
+- **A verdict is no new read and no ratified text.** It runs only on the authorization the span's own read tool would get for the file actually opened (the span's grant, not the role's wider scope), and inlines fixed codes only. Once the file is opened the span carries its taint, before any tool is exposed and also when the check does not complete. It is never shown as ratified advice and proves nothing about permission or merging.
+
+### 19.4 Acceptance criteria
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| A10-1 | A table with valid rows passes the check. Each of these fails it: an unknown role, a malformed `when`, a bundle or missing skill, a missing section, a section over 1,536 bytes, an unknown `verdict`, a `verdict` on a `kind` or `any` row, a `kind` or `path` row on `subagent-start`, no `effect` line, a surface without its effect, a recorded gain under two. | `skill_triggers_tests::rows_are_checked` |
+| A10-2 | At dispatch, a span whose role and `artifact_type` match a row gets one `skill_section` holding the fixed line and that section. A span matching two rows gets the first only. A span matching none gets no section. Content holding a delimiter-like string cannot close or forge the section, end to end through the rendered prompt. | `skill_triggers_tests::dispatch_inlines_the_first_matching_row`, `skill_triggers_tests::a_delimiter_in_content_cannot_close_the_section`, `ipr` tag-list test |
+| A10-3 | At subagent start, a Delphi worker that passes G2's exact name match and whose role has a `when = any` row on that surface gets the section after its pack. A row keyed on `kind` or `path` never fires there. A subagent with a role-like name that is not on the worker table gets nothing. The output keeps only `additionalContext`. | `host_hooks` tests: `subagent_start_inlines_only_any_rows`, `a_role_like_name_is_not_a_worker`, `the_subagent_start_hook_never_decides` |
+| A10-4 | A `path` row with `verdict = "spec"`, one matching pointer and a span whose own read tool may read it inlines fixed codes, not the section, and the span takes the file's taint. Each of these inlines the section with the fixed `check not run` line and no path or error text: a toolless seat; a file inside the root that the span may not read; a pointer that is a link or second name, inside the root, for such a file; a file the role's scope allows and the span's narrower grant does not; a link out of the root; a file over 256 KiB; two matching pointers; a check error. The taint is set before the prompt is rendered and before a tool is exposed: with a file at `federated_peer` or lower, the span's first host-run file or network call is refused, the same when the check errors on the file's bytes or the file is over the cap; after a refused read the taint is unchanged. A diagnostic holding instruction-like text appears only as a code. No process is started. | `skill_triggers_tests::a_verdict_replaces_the_mechanical_step`, `a_verdict_never_opens_a_file_the_seat_may_not_read`, `a_verdict_refuses_an_in_root_alias_of_a_denied_file`, `a_verdict_uses_the_span_grant_not_the_role_scope`, `a_verdict_renders_codes_only`, `a_verdict_carries_the_file_taint`, `a_verdict_taint_gates_the_first_tool_call`, `a_failed_check_still_carries_the_file_taint`, `a_refused_read_leaves_the_taint`, the `spawn_sites.toml` test unchanged |
+| A10-5 | The rendered block never passes 2,048 bytes, nor its section text 1,536, at either moment; a section of exactly 1,536 bytes with a status line fits. | `pack_size_tests.rs` (a row for the inlined block), `skill_triggers_tests::the_boundary_fits` |
+| A10-6 | Sections come from the ratified skill files the pack uses. A same-named bundle or project skill is never used, and a failed pack integrity check inlines nothing. | `skill_triggers_tests::a_shadowing_skill_is_never_inlined` |
+| A10-7 | Each shipped row's effect line is backed by a recorded run in its slice's tracker file, per surface: three runs per arm, cheapest model, the pass criterion stated before the runs, naming the row, the table hash and the model. | the tracker file of T5, checked by review; the lint checks the line's form and gain |
+
+### 19.5 Slices
+
+| Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | :-- | :-- |
+| T0 | (this amendment) | this file, `compiled/` | 2 | none | the operator's approval |
+| T1 | A10-1, A10-6 | `crates/delphi-engine/src/skill_triggers.rs` (new) and `skill_triggers.toml` (new, empty), the lint rule in `crates/delphi/src/lint.rs` | 3-4 | T0 | none |
+| T2 | A10-2, A10-5 | `crates/delphi-engine/src/engine.rs` (dispatch), `crates/delphi-adapter/src/ipr.rs` (`skill_section` in `SECTION_TAGS` and its test), `crates/delphi/src/pack_size_tests.rs` | 4-5 | T1 | none |
+| T3 | A10-3 | `crates/delphi-engine/src/host_hooks.rs` (`subagent-start`) | 2-3 | T1 | none |
+| T4 | A10-4 | `crates/delphi-engine/src/skill_triggers.rs` (the verdict path over `checks.rs`, calling the read tool's authorization and guarded open and the span's taint, none of them changed) | 3-4 | T2 | none |
+| T5 | A10-7 | the first rows in `skill_triggers.toml`, their tracker file with the runs | 2-3 | T2, T3 (and T4 for a verdict row) | the operator's yes to spend the runs' tokens |
+
+Total about 16 to 21 hours. **The first candidate row** is the architect with `kind = "spec"`, giving `divergent-options` § Steps (S12's case). That section measures 1,770 bytes on `main` today, over the cap. T5 either picks a section within the cap or waits for a skill change that splits it, which is a separate ratified change to `skills/`. It never cuts the text.
+
+### 19.6 Simpler Alternative Considered
+
+- **Name the skill in each role's charter** ("load `divergent-options` when writing a spec"). Rejected for the reason in `specs/124` §17.2 item 4 (C): it does not scale past a few skills. It also inlines nothing, so the model must still choose to read, and S12 shows it often does not.
+- **A router or a model call that picks the skill.** Rejected: it adds a model call and a ranking whose context can lower accuracy (§19.1), and its choice could be steered by task text.
+- **Inline the whole skill.** Rejected: the skills run up to 16 KB (§14.1), and more context can hurt. One capped section is the smallest dose S12's effect came from.
+
+### 19.7 Verification Plan
+
+A10-1 to A10-6 by the tests named in §19.4. A10-7 by the recorded runs of T5: three runs per arm on the cheapest model, with the case and its pass criterion written into the tracker file before the runs, and the result reported as it is. A row that comes out flat is not shipped.
+
+### 19.8 What is not verified
+
+- The routing figures (75, 72, 64). They were reported to the architect and not traced to a committed record on `main`.
+- That inlining a section works as well as telling the model to load the skill, which is what S12 measured. T5's runs are the first measure.
+- That a three-run arm separates an effect from noise. Three runs is S12's method and is cheap, and it detects only large effects.
+- That every useful row can be keyed on `artifact_type`, a path or the role alone. At subagent start only the role is known (§19.2 item 2).
+- The hour estimates.
+
+### 19.9 Decisions for the operator
+
+| OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
+| :-- | :-- | :-- | :-- | :-- |
+| OD-A10-1 | The cap: 1,536 bytes per inlined section? | Yes. About 1.5 KB matches the size of the instruction S12 showed works. The section text is 18.75% of §15's 8 KiB, and the whole 2,048-byte block is 25%. | yes | T1 |
+| OD-A10-2 | "Flat" means a gain of fewer than two runs of three, per surface? | Yes, as a pilot threshold. A smaller gain cannot be told from noise at three runs, and a gain of two can still be chance. | yes | T5 |
+| OD-A10-3 | At subagent start, match the role only (the host gives no task text), rather than reading the Agent tool's prompt in a `PreToolUse` hook? | The role only. Reading the prompt would let model text choose the section, which §15.9 rules out for command triggers. | yes | T3 |
+| OD-A10-4 | Hosts with inlined worker files (no subagent-start hook): inline a `when = any` row's section into the worker file at export? | Not in this cut. Add it if T5 shows an effect. | yes | none |
+
+## Review of 2026-12-24, 106-A10 first read
+
+Red-team read `t_0288` of 106-A10 at `a1f16b3d23ed`, through `ask_family` (seat `red-team`), served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; not eligible as a required review (rubric drift, informational until A8-W1). Verdict `changes`: two P0, four P1, one P2.
+
+- t_0288-P0-1: applied (§19.2 item 4, AC A10-4): a verdict runs only for a seat whose access scope already allows reading the file, checked before opening; one regular file of at most 256 KiB, contained on the opened file; otherwise the section with a fixed line.
+- t_0288-P0-2: applied (§19.2 item 4, §19.3, AC A10-4): fixed status and codes only, no source, path or error text, marked as data; the span takes the file's taint.
+- t_0288-P1-1: applied (§19.2 item 1 "Who sets the keys", item 2, §19.3, AC A10-3): the dispatcher's keys only select among ratified rows and authorize nothing; role-only rows fire only after G2's exact worker match.
+- t_0288-P1-2: applied (§19.2 item 1 "The bytes", item 2 "Beside §15", AC A10-2, A10-6): bytes from the pack's ratified files, no shadowing; §15 unchanged and not deduplicated; not a §5.11 hook; end-to-end nonce test.
+- t_0288-P1-3: applied (§19.2 items 1, 4, 6, AC A10-1, slice T5): `verdict` only on `dispatch` `path` rows with exactly one matching pointer; T5 depends on T4 for a verdict row.
+- t_0288-P1-4: applied (§19.2 items 5, 6, AC A10-1, A10-7, OD-A10-2): counts and gain checked, per surface, run record bound to row, table hash and model; latest run governs; flat rows removed before the next release; called a pilot threshold.
+- t_0288-P2: applied (§19.2 item 3, AC A10-5): the 1,536-byte cap is on section text; the rendered block is at most 2,048 bytes; the boundary is tested.
+
+## Review of 2026-12-24, 106-A10 second read
+
+Red-team read `t_0299` of 106-A10 at `37e660bec7d8`, the second and last read asked, served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; not eligible as a required review (rubric drift). Verdict `changes`: two P0, three P1, two P2. It found the verdict is no longer an unconditional read, the output is marked unratified, and the trigger restrictions and per-surface threshold reasonable. The operator then ordered the two P0 fixes and one delta read of them; the wrong ratio of P2-2 is corrected as a fact, and the other P1 and P2 findings are not applied and go to the open-issues list.
+
+- t_0299-P0-1: applied (§19.2 item 4, §19.3, AC A10-4, slice T4): the verdict reads through the receiving span's own read authorization and guarded open, on the span's grant and the file actually opened; tests for an in-root alias of a denied file and a span grant narrower than the role's.
+- t_0299-P0-2: applied (§19.2 item 4, §19.3, AC A10-4): the taint is set when the open succeeds, before rendering and before any tool is exposed, also when the check fails on the file's bytes; tests gate the first tool call.
+- t_0299-P1-1: forwarded to specs/106-A10 (§19.2 item 4): open; allow a verdict only for a check with a closed, release-owned mapping of every output token; unknown diagnostics render one fixed result.
+- t_0299-P1-2: forwarded to specs/106-A10 (§19.2 item 5): open; define a configuration digest that excludes measurement fields, reconcile each row and surface to its latest run at release, and show the treatment delivered the block and the control did not.
+- t_0299-P1-3: forwarded to specs/106-A10 (§19.2 item 3, AC A10-5, slices T2 and T3): open; measure the full rendered addition per surface, test the boundary in both T2 and T3, and state whether the block adds to G2's pack and §15's budgets.
+- t_0299-P2-1: forwarded to specs/106-A10 (§19.2 items 1 and 2, §19.3, AC A10-6): open; call both selectors steerable and non-authorizing, and test A10-6 on both surfaces.
+- t_0299-P2-2: applied (OD-A10-1): the ratio now reads 18.75% for the section text and 25% for the block.
+
+## Review of 2026-12-24, 106-A10 delta read
+
+Red-team read `t_0320` of 106-A10 at `7f361adaf9ee`, the one delta read of the P0 fixes for `t_0299` and the last read, through `ask_family` (seat `red-team`, the diff against `main` with only the changes since `917c8a418` in scope), served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; not eligible as a required review (rubric drift, informational until A8-W1). Verdict `changes`: no P0, two P1, one P2. It found both earlier P0s addressed as requirements, no widened grant and no tool window before the taint in the stated order, and the ratios and hour total correct. Nothing below is applied: the text stands as read, no further read is asked, and the operator decides.
+
+- t_0320-A10-DELTA-1: forwarded to specs/106-A10 (§19.2 item 4, slice T4): open, P1; that the read authorization can be called is not enough; T4 stops if any required property cannot be shown, with an integration test through the ordinary read and the verdict under one narrowed grant, both refusing the denied file and its in-root alias.
+- t_0320-A10-DELTA-2: forwarded to specs/106-A10 (§19.2 item 4, §19.3, AC A10-4): open, P1; say the span takes the lower of its own trust and the file's, never a raise; assert the taint before rendering and inspect the first exposed tool set, for over-cap and check-error outcomes too.
+- t_0320-A10-DELTA-3: forwarded to specs/106-A10 (§19.2 item 4, AC A10-4): open, P2; "fails on the file's bytes" can mean a negative verdict or a processing error; tell them apart and require the same taint for both.

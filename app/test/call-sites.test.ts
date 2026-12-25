@@ -228,7 +228,8 @@ test('spec 138b P4b a save is sent from its own buttons alone, a reply\'s with i
   // pointer form and the limit; App holds them and passes them on, and changes them nowhere else.
   const app = all.find((f) => f.name === 'App.tsx')!.text;
   assert.match(app, /onCite=\{cite\.onCite\}/);
-  assert.match(app, /cites=\{cite\.cites\} uncite=\{cite\.uncite\}/);
+  assert.match(app, /cites=\{cite\.cites\} uncite=\{uncite\}/);
+  assert.match(app, /const uncite = \(p: string \| null\) => \{ if \(here\(\)\) cite\.uncite\(p\); \};/, 'only while the project the turn was typed in is open');
   assert.ok(!/setCites|addCite\(/.test(app));
   const c = all.find((f) => f.name === 'cites.ts')!.text;
   assert.equal([...c.matchAll(/setCites\(/g)].length, 2, 'added after citeResult says so, removed by the chip, a sent turn or a switch');
