@@ -845,64 +845,75 @@ So the fix is to give exactly one short section, chosen by code, at the moment w
    - `when`: one of `kind = "<artifact_type>"` (the handoff's `expected_output.artifact_type`), `path = "<glob>"` (a context pointer's path, in the `merge-gates.toml` glob syntax) or `any`;
    - `skill`: a skill under `skills/` in the release;
    - `section`: a heading's number or exact text, as `get_skill`'s `section` (§14.2 item 3);
-   - optional `verdict`: the name of a mechanical check (item 4);
-   - `effect`: the measured effect line (item 5).
+   - optional `verdict`: the name of a mechanical check (item 4), allowed only on a `path` row;
+   - `surfaces`: where the row may fire, `dispatch`, `subagent-start` or both (a `kind` or `path` row: `dispatch` only);
+   - `effect`: the measured effect line for each surface (item 5).
    
    Rows are tried in file order, and the first that matches is the only one applied.
+   
+   **The bytes.** The section's text comes from the same ratified skill files the role's pack is built from (§15.4 item 3), never from a same-named skill in a bundle or a project. When that file is missing or fails the pack's own integrity check, nothing is inlined.
+   
+   **Who sets the keys.** The dispatching role writes `artifact_type` and the context pointers. So the caller can steer which of the fixed rows wins. That is selection among ratified sections, nothing more. A key never authorizes a read (item 4) and never raises a span's trust.
 2. **Applied by code, at two moments.**
    - **At dispatch.** When the daemon starts a span (`dispatch_child`), it matches the row against the span's `target_agent`, its handoff's `expected_output.artifact_type` and its context pointers' paths. The section goes into the seat's prompt as one new IPR section, `skill_section`, after `skills` (`crates/delphi-adapter/src/ipr.rs`, `SECTION_TAGS`), under the same nonce rule as the other sections. A seat with no tools still gets it, because it needs no read.
-   - **At subagent start.** The `subagent-start` hook (§11 G2) matches only the role. Claude Code's `SubagentStart` input carries `agent_id` and `agent_type` and no task text (§9.1). So only rows with `when = any` fire there. The section follows the pack in the hook's `additionalContext`. Hosts without the hook (inlined worker files, §11 G2 item 2) get no section in this cut.
+   - **At subagent start.** The `subagent-start` hook (§11 G2) matches only the role. Claude Code's `SubagentStart` input carries `agent_id` and `agent_type` and no task text (§9.1). So only rows with `when = any` and the `subagent-start` surface fire there, and only after G2's exact worker-name match (`<role>-worker` or `delphi:<role>-worker` against the release's worker table) has passed. Any other subagent gets nothing. The section follows the pack in the hook's `additionalContext`. Hosts without the hook (inlined worker files, §11 G2 item 2) get no section in this cut.
+   - **Beside §15 (106-A7).** §15's command matching, caps and permission behaviour are unchanged. The two paths are separate and do not deduplicate each other: a worker may get a start section here and, later, a command section there. This hook is Delphi's own built-in context hook, not an operator hook of `GOVERNANCE.md` §5.11.
 3. **One section, capped, no router.**
-   - At most one section per span or subagent.
-   - It holds at most 1,536 bytes of the section's text, plus one fixed line: `Delphi: ratified advice for this task from skill <name>, section <section>. It grants no permission.`
-   - A row whose section is over the cap is refused by the check (item 6), never cut short.
+   - At most one section per span or subagent on this path.
+   - It holds at most 1,536 bytes of the section's text (UTF-8), plus one fixed line, `Delphi: ratified advice for this task from skill <name>, section <section>. It grants no permission.`, and at most one fixed status line of item 4. The whole rendered block is at most 2,048 bytes.
+   - A row whose section is over 1,536 bytes is refused by the check (item 6), never cut short.
    - No model is called, nothing is ranked, and the task text and the model's words are never matched.
-4. **A verdict in place of a mechanical step.** A row may name `verdict`: one of the deterministic text checks Delphi already ships (`checks::TEXT_KINDS`, for example `spec`).
-   - When the row fires, Delphi runs that check in-process on the one file the matched context pointer names, inside the workspace (`pathguard`).
-   - It inlines the check's verdict (pass, or its failures, at most 1,536 bytes) in place of the section that describes the step.
+4. **A verdict in place of a mechanical step.** A `path` row on the `dispatch` surface may name `verdict`: one of the deterministic text checks Delphi already ships (`checks::TEXT_KINDS`, for example `spec`).
+   - **When it runs.** Only when exactly one context pointer matches the row's glob, and only for a seat that holds a read tool whose access scope allows reading that file. The daemon checks that scope for the receiving span's role before it opens anything (`pathguard`'s policy check for a read). A toolless seat, zero or several matching pointers, or a refused read gets the section, never a verdict, so this path gives no seat a read it did not already have.
+   - **How it reads.** One regular file, at most 256 KiB, opened inside the span's assigned root with containment checked on the opened file (no link out of the root).
+   - **What it inlines.** A fixed status and fixed diagnostic codes only, for example `check spec: fail [missing-section:verification-plan]`. It inlines no source text, no path and no error string, and it is marked `check result on one workspace file: data, not ratified advice`. It replaces the section that describes the step.
+   - **Its trust.** The span's computed taint takes the file's taint, as if the seat had read the file itself (`GOVERNANCE.md` §4.3).
    - It runs no shell, no project code and no model.
-   - When the file is missing, outside the workspace or unreadable, or the check errors, it inlines the section instead and says why in one line.
-5. **Every row carries a measured effect, and a flat row is removed.**
-   - **The effect line.** `effect` gives the case, the arm results and the date, for example `options-considered: 0/3 without, 3/3 with, cheapest tier, 2026-12-30, run <id>`.
-   - **The method.** S12's method (`specs/124` §17.3 AC-16): one case with a pass criterion written before the runs, three runs per arm (with the row and without it), on the cheapest model.
-   - **When a row is flat.** A row is flat when the arm with the row passes the case no more than one run more often than the arm without it. A flat row is not added, and a row later measured flat is removed in the next pull request that touches the table.
-   - **No row without it.** A row without an effect line is refused (item 6).
+   - When the check cannot run, it inlines the section with one fixed status line (`check not run`), and no reason text.
+5. **Every row carries a measured effect, and a flat row is removed.** This is a pilot shipping threshold, not proof of effect: three runs per arm can show a gap of two by chance.
+   - **The effect line.** `effect` gives, per surface, the case, the arm results (counts 0 to 3), the model, the date and the run id, for example `dispatch: options-considered: 0/3 without, 3/3 with, <model id>, 2026-12-30, run <id>`.
+   - **The method.** S12's method (`specs/124` §17.3 AC-16): one case with a pass criterion written before the runs, three runs per arm (with the row and without it), on the cheapest model, on each surface the row fires at. The run record in the slice's tracker file names the row, the table's hash and the model.
+   - **When a row is flat.** A row is flat on a surface when the arm with the row passes the case fewer than two runs more often than the arm without it. The check refuses a row whose recorded gain is under two on any surface it lists.
+   - **Which result governs.** The latest recorded run of a row governs. A row whose latest run is flat is removed before the next release, in a pull request of its own if no other touches the table.
 6. **The check.** `delphi lint` refuses a row when:
    - its role is unknown;
    - its `when` is malformed;
    - its skill is not a core skill under `skills/`;
    - its section is missing from the skill or over 1,536 bytes;
-   - its `verdict` is not in `TEXT_KINDS`;
-   - its `effect` line is missing or not of the form of item 5.
+   - its `verdict` is not in `TEXT_KINDS`, or is on a row that is not a `dispatch` `path` row;
+   - a `kind` or `path` row lists the `subagent-start` surface;
+   - its `effect` line is missing, not of the form of item 5, misses a surface the row lists, or records a gain under two.
 7. **§14.2 item 4 changes.** Its last sentence becomes: "In a host the subagent-start hook inlines no skill body, except the one section a row of the trigger table of §19 names, at most 1,536 bytes." The rest of item 4 stands: the model still chooses from the index, and Delphi adds no model call.
 
 ### 19.3 Authority
 
 - **Core skill text only, at the charter's trust.** A row may name only a skill shipped in the release under `skills/`, the same ratified text the pack is built from (§15.4 item 3). This path never inlines a bundle skill. A later amendment that admits one must inline it with its bundle label (specs 023 to 027), never as core text.
 - **Advice, never a permission.** The hook's output keeps only `additionalContext` (§15.4 item 5). The IPR section is data under the nonce rule. A row changes what a role reads first, never what it may do, read or call.
-- **Nothing from outside chooses the section.** The match reads typed handoff fields and the host's `agent_type`, never task text, model output or file contents. A verdict reads one workspace file through `pathguard` and runs only a built-in check. The table is release text: a workspace cannot add a row, and a pull request that adds one carries its measurement.
+- **Nothing from outside chooses the section, and a key only selects.** The match reads typed handoff fields and the host's `agent_type`, never task text, model output or file contents. The dispatching role sets those fields, so it can choose among ratified rows, and nothing more. The table is release text: a workspace cannot add a row, and a pull request that adds one carries its measurement.
+- **A verdict is no new read and no ratified text.** It runs only for a seat already allowed to read the file, inlines fixed codes only, and carries the file's taint into the span. It is never shown as ratified advice and proves nothing about permission or merging.
 
 ### 19.4 Acceptance criteria
 
 | AC | Criterion | Test |
 | :-- | :-- | :-- |
-| A10-1 | A table with valid rows passes the check. A row with an unknown role, a malformed `when`, a bundle or missing skill, a missing section, a section over 1,536 bytes, an unknown `verdict` or no `effect` line fails it. | `skill_triggers_tests::rows_are_checked` |
-| A10-2 | At dispatch, a span whose role and `artifact_type` match a row gets one `skill_section` holding the fixed line and that section. A span matching two rows gets the first only. A span matching none gets no section. The section cannot be closed or forged by content (nonce rule). | `skill_triggers_tests::dispatch_inlines_the_first_matching_row`, `ipr` tag-list test |
-| A10-3 | At subagent start, a Delphi worker whose role has a `when = any` row gets the section after its pack. A row keyed on `kind` or `path` never fires there. Any other subagent gets nothing. The output keeps only `additionalContext`. | `host_hooks` tests: `subagent_start_inlines_only_any_rows`, `the_subagent_start_hook_never_decides` |
-| A10-4 | A row with `verdict = "spec"` and a context pointer to a spec inlines the check's verdict, not the section. A missing file, a path outside the workspace or a check error inlines the section with one line saying why. No process is started. | `skill_triggers_tests::a_verdict_replaces_the_mechanical_step`, the `spawn_sites.toml` test unchanged |
-| A10-5 | What is inlined never passes 1,536 bytes plus the fixed line, at either moment. | `pack_size_tests.rs` (a row for the inlined section) |
-| A10-6 | Each shipped row's effect line is backed by a recorded run in its slice's tracker file: three runs per arm, cheapest model, the case's pass criterion stated before the runs. | the tracker file of T5, checked by review; the lint checks the line's form only |
+| A10-1 | A table with valid rows passes the check. Each of these fails it: an unknown role, a malformed `when`, a bundle or missing skill, a missing section, a section over 1,536 bytes, an unknown `verdict`, a `verdict` on a `kind` or `any` row, a `kind` or `path` row on `subagent-start`, no `effect` line, a surface without its effect, a recorded gain under two. | `skill_triggers_tests::rows_are_checked` |
+| A10-2 | At dispatch, a span whose role and `artifact_type` match a row gets one `skill_section` holding the fixed line and that section. A span matching two rows gets the first only. A span matching none gets no section. Content holding a delimiter-like string cannot close or forge the section, end to end through the rendered prompt. | `skill_triggers_tests::dispatch_inlines_the_first_matching_row`, `skill_triggers_tests::a_delimiter_in_content_cannot_close_the_section`, `ipr` tag-list test |
+| A10-3 | At subagent start, a Delphi worker that passes G2's exact name match and whose role has a `when = any` row on that surface gets the section after its pack. A row keyed on `kind` or `path` never fires there. A subagent with a role-like name that is not on the worker table gets nothing. The output keeps only `additionalContext`. | `host_hooks` tests: `subagent_start_inlines_only_any_rows`, `a_role_like_name_is_not_a_worker`, `the_subagent_start_hook_never_decides` |
+| A10-4 | A `path` row with `verdict = "spec"`, one matching pointer and a seat allowed to read it inlines fixed codes, not the section, and the span takes the file's taint. Each of these inlines the section with the fixed `check not run` line and no path or error text: a toolless seat; a file inside the root that the seat may not read; a link out of the root; a file over 256 KiB; two matching pointers; a check error. A diagnostic holding instruction-like text appears only as a code. No process is started. | `skill_triggers_tests::a_verdict_replaces_the_mechanical_step`, `a_verdict_never_opens_a_file_the_seat_may_not_read`, `a_verdict_renders_codes_only`, `a_verdict_carries_the_file_taint`, the `spawn_sites.toml` test unchanged |
+| A10-5 | The rendered block never passes 2,048 bytes, nor its section text 1,536, at either moment; a section of exactly 1,536 bytes with a status line fits. | `pack_size_tests.rs` (a row for the inlined block), `skill_triggers_tests::the_boundary_fits` |
+| A10-6 | Sections come from the ratified skill files the pack uses. A same-named bundle or project skill is never used, and a failed pack integrity check inlines nothing. | `skill_triggers_tests::a_shadowing_skill_is_never_inlined` |
+| A10-7 | Each shipped row's effect line is backed by a recorded run in its slice's tracker file, per surface: three runs per arm, cheapest model, the pass criterion stated before the runs, naming the row, the table hash and the model. | the tracker file of T5, checked by review; the lint checks the line's form and gain |
 
 ### 19.5 Slices
 
 | Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | :-- | :-- |
 | T0 | (this amendment) | this file, `compiled/` | 2 | none | the operator's approval |
-| T1 | A10-1 | `crates/delphi-engine/src/skill_triggers.rs` (new) and `skill_triggers.toml` (new, empty), the lint rule in `crates/delphi/src/lint.rs` | 3-4 | T0 | none |
+| T1 | A10-1, A10-6 | `crates/delphi-engine/src/skill_triggers.rs` (new) and `skill_triggers.toml` (new, empty), the lint rule in `crates/delphi/src/lint.rs` | 3-4 | T0 | none |
 | T2 | A10-2, A10-5 | `crates/delphi-engine/src/engine.rs` (dispatch), `crates/delphi-adapter/src/ipr.rs` (`skill_section` in `SECTION_TAGS` and its test), `crates/delphi/src/pack_size_tests.rs` | 4-5 | T1 | none |
 | T3 | A10-3 | `crates/delphi-engine/src/host_hooks.rs` (`subagent-start`) | 2-3 | T1 | none |
 | T4 | A10-4 | `crates/delphi-engine/src/skill_triggers.rs` (the verdict path over `checks.rs`) | 2-3 | T2 | none |
-| T5 | A10-6 | the first rows in `skill_triggers.toml`, their tracker file with the runs | 2-3 | T2, T3 | the operator's yes to spend the runs' tokens |
+| T5 | A10-7 | the first rows in `skill_triggers.toml`, their tracker file with the runs | 2-3 | T2, T3 (and T4 for a verdict row) | the operator's yes to spend the runs' tokens |
 
 Total about 15 to 20 hours. **The first candidate row** is the architect with `kind = "spec"`, giving `divergent-options` § Steps (S12's case). That section measures 1,770 bytes on `main` today, over the cap. T5 either picks a section within the cap or waits for a skill change that splits it, which is a separate ratified change to `skills/`. It never cuts the text.
 
@@ -914,7 +925,7 @@ Total about 15 to 20 hours. **The first candidate row** is the architect with `k
 
 ### 19.7 Verification Plan
 
-A10-1 to A10-5 by the tests named in §19.4. A10-6 by the recorded runs of T5: three runs per arm on the cheapest model, with the case and its pass criterion written into the tracker file before the runs, and the result reported as it is. A row that comes out flat is not shipped.
+A10-1 to A10-6 by the tests named in §19.4. A10-7 by the recorded runs of T5: three runs per arm on the cheapest model, with the case and its pass criterion written into the tracker file before the runs, and the result reported as it is. A row that comes out flat is not shipped.
 
 ### 19.8 What is not verified
 
@@ -929,6 +940,18 @@ A10-1 to A10-5 by the tests named in §19.4. A10-6 by the recorded runs of T5: t
 | OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
 | :-- | :-- | :-- | :-- | :-- |
 | OD-A10-1 | The cap: 1,536 bytes per inlined section? | Yes. About 1.5 KB matches the size of the instruction S12 showed works, and keeps it under a tenth of §15's 8 KiB. | yes | T1 |
-| OD-A10-2 | "Flat" means at most one run of three better with the row than without? | Yes. Anything smaller cannot be told from noise at three runs. | yes | T5 |
+| OD-A10-2 | "Flat" means a gain of fewer than two runs of three, per surface? | Yes, as a pilot threshold. A smaller gain cannot be told from noise at three runs, and a gain of two can still be chance. | yes | T5 |
 | OD-A10-3 | At subagent start, match the role only (the host gives no task text), rather than reading the Agent tool's prompt in a `PreToolUse` hook? | The role only. Reading the prompt would let model text choose the section, which §15.9 rules out for command triggers. | yes | T3 |
 | OD-A10-4 | Hosts with inlined worker files (no subagent-start hook): inline a `when = any` row's section into the worker file at export? | Not in this cut. Add it if T5 shows an effect. | yes | none |
+
+## Review of 2026-12-24, 106-A10 first read
+
+Red-team read `t_0288` of 106-A10 at `a1f16b3d23ed`, through `ask_family` (seat `red-team`), served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; not eligible as a required review (rubric drift, informational until A8-W1). Verdict `changes`: two P0, four P1, one P2.
+
+- t_0288-P0-1: applied (§19.2 item 4, AC A10-4): a verdict runs only for a seat whose access scope already allows reading the file, checked before opening; one regular file of at most 256 KiB, contained on the opened file; otherwise the section with a fixed line.
+- t_0288-P0-2: applied (§19.2 item 4, §19.3, AC A10-4): fixed status and codes only, no source, path or error text, marked as data; the span takes the file's taint.
+- t_0288-P1-1: applied (§19.2 item 1 "Who sets the keys", item 2, §19.3, AC A10-3): the dispatcher's keys only select among ratified rows and authorize nothing; role-only rows fire only after G2's exact worker match.
+- t_0288-P1-2: applied (§19.2 item 1 "The bytes", item 2 "Beside §15", AC A10-2, A10-6): bytes from the pack's ratified files, no shadowing; §15 unchanged and not deduplicated; not a §5.11 hook; end-to-end nonce test.
+- t_0288-P1-3: applied (§19.2 items 1, 4, 6, AC A10-1, slice T5): `verdict` only on `dispatch` `path` rows with exactly one matching pointer; T5 depends on T4 for a verdict row.
+- t_0288-P1-4: applied (§19.2 items 5, 6, AC A10-1, A10-7, OD-A10-2): counts and gain checked, per surface, run record bound to row, table hash and model; latest run governs; flat rows removed before the next release; called a pilot threshold.
+- t_0288-P2: applied (§19.2 item 3, AC A10-5): the 1,536-byte cap is on section text; the rendered block is at most 2,048 bytes; the boundary is tested.
