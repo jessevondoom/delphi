@@ -955,3 +955,15 @@ Red-team read `t_0288` of 106-A10 at `a1f16b3d23ed`, through `ask_family` (seat 
 - t_0288-P1-3: applied (§19.2 items 1, 4, 6, AC A10-1, slice T5): `verdict` only on `dispatch` `path` rows with exactly one matching pointer; T5 depends on T4 for a verdict row.
 - t_0288-P1-4: applied (§19.2 items 5, 6, AC A10-1, A10-7, OD-A10-2): counts and gain checked, per surface, run record bound to row, table hash and model; latest run governs; flat rows removed before the next release; called a pilot threshold.
 - t_0288-P2: applied (§19.2 item 3, AC A10-5): the 1,536-byte cap is on section text; the rendered block is at most 2,048 bytes; the boundary is tested.
+
+## Review of 2026-12-24, 106-A10 second read
+
+Red-team read `t_0299` of 106-A10 at `37e660bec7d8`, the second and last read asked, served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; not eligible as a required review (rubric drift). Verdict `changes`: two P0, three P1, two P2. It found the verdict is no longer an unconditional read, the output is marked unratified, and the trigger restrictions and per-surface threshold reasonable. Nothing below is applied: the text stands as read, and the operator decides whether to approve, waive, order a delta read for P0 fixes, or send them to the next revision.
+
+- t_0299-P0-1: forwarded to specs/106-A10 (§19.2 item 4, AC A10-4): open; use the ordinary read tool's effective authorization and guarded open for the receiving span, bound to the file actually opened; test an in-root denied alias and a span grant narrower than the role's.
+- t_0299-P0-2: forwarded to specs/106-A10 (§19.2 item 4, AC A10-4): open; apply the file's taint before rendering or exposing tools, also when the check fails on the file's bytes (`check not run`), and test actual tool gating.
+- t_0299-P1-1: forwarded to specs/106-A10 (§19.2 item 4): open; allow a verdict only for a check with a closed, release-owned mapping of every output token; unknown diagnostics render one fixed result.
+- t_0299-P1-2: forwarded to specs/106-A10 (§19.2 item 5): open; define a configuration digest that excludes measurement fields, reconcile each row and surface to its latest run at release, and show the treatment delivered the block and the control did not.
+- t_0299-P1-3: forwarded to specs/106-A10 (§19.2 item 3, AC A10-5, slices T2 and T3): open; measure the full rendered addition per surface, test the boundary in both T2 and T3, and state whether the block adds to G2's pack and §15's budgets.
+- t_0299-P2-1: forwarded to specs/106-A10 (§19.2 items 1 and 2, §19.3, AC A10-6): open; call both selectors steerable and non-authorizing, and test A10-6 on both surfaces.
+- t_0299-P2-2: forwarded to specs/106-A10 (OD-A10-1): open; the ratio is wrong as written: 1,536 bytes is 18.75% of §15's 8 KiB and the 2,048-byte block is 25%, not "under a tenth".
