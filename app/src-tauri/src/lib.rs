@@ -205,6 +205,10 @@ fn read_list(bridge: &Bridge, previews: &ratify::Previews, which: nonce::ListOf,
 #[tauri::command(async)]
 fn work_read(bridge: State<'_, Arc<Bridge>>, what: String, arg: Option<Value>) -> Result<Value, String> {
     let arg = arg.unwrap_or(Value::Null);
+    // Spec 151 §18.2: only the tags reach the window, and nothing of this read is kept in the app cache.
+    if what == "connect_status" {
+        return work::connect_status(bridge.work_read(&what, &arg));
+    }
     // The `private` grant's reads of the session (`handoff`, `context`) are private as a whole; the lists are the `read` grant's.
     let kind = if matches!(what.as_str(), "handoff" | "context" | "rules" | "held") { "private" } else { "read" };
     let key = cache::view_key(kind, &what, &arg);

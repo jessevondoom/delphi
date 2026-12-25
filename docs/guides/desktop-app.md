@@ -93,6 +93,19 @@ It is not signed with a developer certificate. An app you build yourself, or one
 
 An agent is always written the same way: its chip, its name in bold in its colour, then its role in grey. Names and colours are the ones your `delphi` sends, so they follow your theme; a `delphi` older than this app sends role ids as names, and the role is then written once. Documents and replies are drawn as Markdown, with tables, task lists and pictures; a picture or a link to a deck opens outside the window.
 
+**The Status column** on the first page of Settings says whether Delphi's tools are set up in each command-line program on this computer. It does not say whether you are signed in there or have quota left. It needs a paired app, writes nothing and starts none of the programs.
+
+| Status | What it means |
+| :-- | :-- |
+| Connected | Everything the program needs from Delphi is there and current |
+| Out of date | It is all there, and a part is from another release. **Connect…** brings it up to date |
+| Partly set up | One part is there and another is not |
+| Not connected | Nothing of Delphi's is set up there, or its plugin is turned off |
+| Not compatible | The Delphi plugin there is newer than this Delphi. Update Delphi |
+| Not known | The app could not tell. `delphi connect <program> --status` at a terminal gives the details |
+
+Rest the pointer on a status to see which part is missing or old. It is read when you open the page or come back to the window, after a new connection, when a Connect run ends, and with **Refresh**; never on a timer.
+
 ## What it can and cannot reach
 
 - It attaches to the daemon's read-only socket (the narrator scope). Once you have paired it (below), it attaches to the daemon's app socket instead, proving its key each time. It attaches to no other socket and is never given a console token.

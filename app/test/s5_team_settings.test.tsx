@@ -63,7 +63,7 @@ test('specs/151 AC-10 (S5-fix): Settings opens on Connectors & CLIs, the table i
   const draw = (tab?: 'toml' | 'routing') => renderToStaticMarkup(createElement(Settings, { bridge: null, info: null, conn: { connected: false, detail: 'offline' }, prefs: DEFAULTS, update: () => {}, tab }));
   const html = draw();
   assert.match(html, /aria-selected="true"[^>]*>Connectors &amp; CLIs/);
-  assert.ok(html.includes('This is what Delphi supports, not what is set up on this computer.') && html.includes('>Connect…<'));
+  assert.ok(html.includes('The ticks show what Delphi supports.') && html.includes('>Connect…<'));
   const toml = draw('toml');
   assert.ok(!/Source of truth|assignment = |enable_dynamic_scaling = /.test(toml), 'no fixed config.toml text');
   assert.match(toml, /<button[^>]*disabled=""[^>]*>Run delphi doctor<\/button>/);
