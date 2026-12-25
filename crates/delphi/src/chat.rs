@@ -126,7 +126,7 @@ pub fn parse_input(line: &str) -> Input {
             "pause" => Input::Pause,
             "build" => {
                 let text = cmd.trim_start().strip_prefix("build").unwrap_or("").trim();
-                if text.is_empty() { Input::Unknown("/build needs a request, for example `/build implement @specs/011-x.md in the project app`".into()) } else { Input::Build(text.to_string()) }
+                if text.is_empty() { Input::Unknown("/build needs a request, for example `/build implement @specs/011-x.md`".into()) } else { Input::Build(text.to_string()) }
             }
             // Retired with the terminal narrator (`specs/111` §10).
             "narrator" | "observe" | "visualize" => Input::Unknown("the terminal narrator is retired: the desktop app shows the team, a council, the knowledge base and what was produced (docs/guides/desktop-app.md)".into()),

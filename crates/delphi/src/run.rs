@@ -113,7 +113,7 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
         None => words.join(" "),
     };
     if input.trim().is_empty() {
-        return Err("give the task: delphi run \"/build implement @specs/011-x.md in the project app\"  (or --task <text>)".into());
+        return Err("give the task: delphi run \"/build implement @specs/011-x.md\"  (or --task <text>)".into());
     }
     // The authorization flag is exclusive: a second `--on-card` beside an `authorization:` value is refused, not resolved by order.
     // Other repeated values behave as before (the first wins). The `--on-card=authorization:x` form is refused, never ignored.

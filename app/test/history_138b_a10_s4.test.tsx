@@ -97,6 +97,7 @@ async function mounted(opts: { readOnly?: string | null; grants?: string[]; pass
     if (cmd === 'snapshot') return { events: [] };
     if (cmd === 'session') { const said = [...world.notices]; await gates.get(`session:${args.mission as string}`)?.wait; return { mission_id: args.mission, interactive_agents: [], notices: said }; }
     if (cmd === 'work_read') return read(args.what as string, args.arg as Record<string, unknown>);
+    if (cmd === 'work_act') { await gates.get('act')?.wait; return {}; }
     if (cmd === 'approvals') return [];
     if (cmd === 'daemons') return { held: false, current: null, app_version: '0.7.6', daemons: [] };
     if (cmd === 'needs') return { cards: 0, not_checked: 0 };
@@ -226,6 +227,26 @@ test('spec 138b §21.2 item 6: the missions are the project\'s, then those of no
   assert.deepEqual(ro.reads('handoff').at(-1), { id: 'ho_host_atlas000', project_id: A });
   assert.ok(ro.text().includes(NO_PROJECT_WORDS) && !find(ro.host, (e) => e.tagName === 'button' && e.textContent === 'Resume in this mission'));
   await ro.stop();
+});
+
+test('spec 138b §21.2 item 4: a conversation reopened just before another pick answers late, and the picked project keeps its own', async () => {
+  for (const late of [false, true]) {
+    const w = await mounted();
+    await w.screen('History');
+    await w.press('Mission details');
+    await w.press('Choose');
+    await w.settle(700);
+    const answer = w.hold('act');
+    await w.press('Reopen this mission here');
+    assert.equal(w.calls.filter((c) => c.cmd === 'work_act').length, 1);
+    if (late) await w.pick('beacon');
+    w.calls.length = 0;
+    answer.go();
+    await w.settle(100);
+    const asked = w.calls.filter((c) => c.cmd === 'state').map((c) => c.args.mission);
+    assert.equal(asked.includes('m-old'), !late, late ? 'the new project reads no conversation of the last one' : 'the window follows it');
+    await w.stop();
+  }
 });
 
 test('spec 138b §23.1 item 3 and §23.2: the notices are drawn, read again when a timer\'s wait begins or ends, and never the last project\'s', async () => {

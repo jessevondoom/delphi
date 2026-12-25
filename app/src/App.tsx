@@ -627,7 +627,8 @@ export function App() {
   ) : null;
   const send = bridge?.kind === 'app' ? asker.send : undefined;
   const onStopped = () => { const at = shown.current; void bridge?.state().then((s) => { if (shown.current !== at || (drawn.current && s.mission_id && s.mission_id !== drawn.current)) return; setState(s); setReadAt(Date.now()); }).catch(() => {}); };
-  const onOpened = (mission: string) => acts.current.opened(mission);
+  // An answer that comes after another pick opened moves nothing: that window is another project's.
+  const onOpened = (mission: string) => { if (openNow.current?.pick === open?.pick) acts.current.opened(mission); };
   const readOnlyNote = readOnly && open ? <ReadOnlyNote why={readOnly} keyName={open.noControl} onOpen={open.project ? () => pick(open.key, false) : undefined}
     onHistory={open.noControl !== null && navKeyOf(prefs.screen) !== 'history' ? () => openScreen('history') : undefined} /> : null;
   // The popover's Refresh: the reads of a reconnect, naming the mission on the screen. It asks for nothing else.
