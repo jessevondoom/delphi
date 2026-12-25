@@ -24,7 +24,7 @@ import type { Conn, Envelope, Info, OState } from './types.ts';
  * timer; `approvals`: the waiting cards it read while the window was out of sight (§2.4 item 6).
  */
 export type Listener = {
-  event(e: Envelope, from?: string): void; conn(c: Conn): void; resync(): void; focus?(): void; needs?(n: Needs): void; approvals?(list: unknown): void;
+  event(e: Envelope, from?: string): void; conn(c: Conn): void; resync(): void; focus?(): void; needs?(n: Needs): void; approvals?(list: unknown, from: string): void;
   /** Spec 138b P7: a `delta.frame` (text still being written), with the hash of the daemon it came from. Never persisted. Its text is
    * an agent's: `live.ts` keeps it and the Work view escapes it as it draws it, over the whole of what is shown. */
   frame?(params: unknown, from?: string): void;
@@ -561,7 +561,7 @@ export function inertBridge(b: Bridge): Bridge {
     // was out of sight (the same read as `approvals`, the cards' exception above) reach the window too.
     subscribe: (l) => b.subscribe({
       event: (e, from) => l.event(escapeDeep(e), from), conn: (c) => l.conn(escapeDeep(c)), resync: () => l.resync(),
-      focus: () => l.focus?.(), needs: (n) => l.needs?.(needsOf(n)), approvals: (list) => l.approvals?.(list),
+      focus: () => l.focus?.(), needs: (n) => l.needs?.(needsOf(n)), approvals: (list, from) => l.approvals?.(list, from),
       // Spec 138b P7: live text is escaped where it is drawn, over everything shown at once (`live.ts`, `LiveReply`), so a mark split
       // across two frames is still caught.
       frame: (f, from) => l.frame?.(f, from),

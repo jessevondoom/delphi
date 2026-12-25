@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureInfo, fixtureProjects } from '../src/bridge.ts';
 import { accepts, dotClass, landing, lastLine, lineDot, lineName, namedCards, refusedWords, shortcutNumber, shortcuts, shortcutTarget, type Line, type ProjectList } from '../src/projects.ts';
 import { ProjectLines } from '../src/screens/Projects.tsx';
-import { byText, click, dispatch, find, html, installDom } from './mount-dom.ts';
+import { all, byText, click, dispatch, find, html, installDom, pointerInto } from './mount-dom.ts';
 
 const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const line = (key: string, name: string, extra: Partial<Line> = {}): Line => ({ key, hash: key.split('/')[0]!, project: key.split('/')[1] || null, kind: 'project', name, under: null, waiting: 0, status: null, reason: null, running: true, ...extra });
@@ -112,7 +112,7 @@ const MISSION: Record<string, string> = { 'h1/p1': 'm-atlas', 'h1/p2': 'm-beacon
  * The window over projects of two workspaces. `world.shown` is what the bridge is attached to, as the real one: a read is answered by it.
  * `gates`: `open:<key>`, `state:<mission>`, `approvals:<hash>`, `show:<key>`, `act` wait until the test opens them.
  */
-async function mounted(opts: { lines?: Line[]; last?: string | null; open?: (key: string, start: boolean) => unknown; summary?: () => unknown } = {}) {
+async function mounted(opts: { lines?: Line[]; last?: string | null; open?: (key: string, start: boolean) => unknown; summary?: () => unknown; /** The answers of the list a press or the start asks for, one gate each, in the order they are asked. */ lists?: Gate[]; cached?: (mission: string) => unknown } = {}) {
   const doc = installDom();
   const g = globalThis as unknown as { window: Record<string, unknown> };
   const calls: Call[] = [];
@@ -120,7 +120,7 @@ async function mounted(opts: { lines?: Line[]; last?: string | null; open?: (key
   const callbacks = new Map<number, (e: { payload: unknown }) => void>();
   const gates = new Map<string, Gate>();
   const hold = (k: string) => { const x = new Gate(); gates.set(k, x); return x; };
-  const world = { shown: '', lines: opts.lines ?? PROJECTS, refuse: {} as Record<string, unknown>, pick: 0, conn: { connected: false, detail: 'No project is open' } as Record<string, unknown>, actFails: '' };
+  const world = { shown: '', lines: opts.lines ?? PROJECTS, refuse: {} as Record<string, unknown>, pick: 0, conn: { connected: false, detail: 'No project is open' } as Record<string, unknown>, actFails: '', lists: [...(opts.lists ?? [])] };
   const emit = (name: string, payload: unknown) => act(async () => { handlers.get(name)?.({ payload }); });
   const attached = { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'request', 'control', 'answer'], methods: ['task.submit', 'owed.list', 'missions.list', 'session.new'] };
   const of = (mission: string) => Object.keys(MISSION).find((k) => MISSION[k] === mission) ?? '';
@@ -131,6 +131,8 @@ async function mounted(opts: { lines?: Line[]; last?: string | null; open?: (key
     if (cmd === 'plugin:event|unlisten') return null;
     if (cmd === 'info') return { ...fixtureInfo(), version: '0.7.7' };
     if (cmd === 'conn') return world.conn;
+    if (cmd === 'cached' && opts.cached) return opts.cached(args.mission as string);
+    if (cmd === 'projects' && !args.summaries) await world.lists.shift()?.wait;
     if (cmd === 'projects') return { lines: world.lines, more: 0, last: opts.last === undefined ? { key: 'h1/p1', name: 'atlas' } : opts.last && { key: opts.last, name: 'atlas' }, held: !world.shown, current: from.split('/')[0] || null, program: { installed: true, bundled: null } };
     if (cmd === 'open_project') {
       const key = args.key as string;
@@ -180,16 +182,19 @@ async function mounted(opts: { lines?: Line[]; last?: string | null; open?: (key
   const row = (name: string) => find(host, (e) => e.className === 'ws-opt' && !!find(e, (x) => x.className === 'ws-name' && x.textContent === name))!;
   const openMenu = async () => { Object.assign(where(), { getBoundingClientRect: () => ({ bottom: 41, right: 1000 }) }); await act(async () => { click(where()); }); await settle(10); };
   const pick = async (name: string) => { if (!row(name)) await openMenu(); await act(async () => { click(row(name)); }); };
-  const type = async (text: string) => {
+  const box = () => find(host, (e) => e.tagName === 'textarea') as unknown as { value: string } | null;
+  const press = (n: number) => act(async () => { for (const metaKey of [true, false]) dispatch(g.window as never, 'keydown', { key: String(n), metaKey, ctrlKey: !metaKey, preventDefault() {} } as never); });
+  const names = () => all(host, (e) => e.className === 'ws-name').map((e) => e.textContent);
+  const type = async (text: string, enter = true) => {
     const box = find(host, (e) => e.tagName === 'textarea')!;
     assert.ok(box, html(host).slice(0, 1500));
     const props = () => Object.entries(box).find(([k]) => k.startsWith('__reactProps'))![1] as { onChange: (e: unknown) => void; onKeyDown: (e: unknown) => void };
     await act(async () => { props().onChange({ target: { value: text }, currentTarget: { value: text } }); });
-    await act(async () => { props().onKeyDown({ key: 'Enter', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, nativeEvent: { isComposing: false }, preventDefault() {}, stopPropagation() {} }); });
+    if (enter) await act(async () => { props().onKeyDown({ key: 'Enter', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, nativeEvent: { isComposing: false }, preventDefault() {}, stopPropagation() {} }); });
   };
   const sent = (cmd: string) => calls.filter((c) => c.cmd === cmd);
   const stop = async () => { for (const x of gates.values()) x.go(); await settle(10); await act(async () => { root.unmount(); }); await settle(10); host.parentNode?.removeChild(host); delete g.window.__TAURI_INTERNALS__; };
-  return { doc, host, calls, sent, world, emit, hold, settle, where, menu, strip, row, openMenu, pick, type, stop, attached };
+  return { doc, host, calls, sent, world, emit, hold, settle, where, menu, strip, row, openMenu, pick, type, box, press, names, stop, attached };
 }
 
 test('spec 151 AC-A6-5 the last project opens by itself when its Delphi runs, and a pick reads and sends in its own mission and project', async () => {
@@ -478,5 +483,164 @@ test('spec 151 §14.6 item 2: with no key the window says how to pair, and reads
   await w.emit('delphi://conn', { ...w.attached, epoch: 5 });
   await w.settle(80);
   assert.match(html(w.host), /prompt of m-atlas/);
+  await w.stop();
+});
+
+// ---- The review of #1473 ----
+
+test('spec 151 AC-A6-5 a shortcut whose list answers late never replaces a later pick, press or project', async () => {
+  const w = await mounted();
+  await w.settle(60);
+  // Pressed, then another line is clicked and something typed there: the press is dropped.
+  const slow = new Gate();
+  w.world.lists.push(slow);
+  await w.press(2);
+  await w.pick('cinder');
+  await w.settle(80);
+  await w.type('half a thought', false);
+  slow.go();
+  await w.settle(80);
+  assert.match(w.where().textContent, /^cinder/);
+  assert.equal(w.box()?.value, 'half a thought');
+  assert.equal(w.sent('open_project').filter((c) => c.args.key === 'h1/p2').length, 0);
+  // Two presses, the first answering last: the second is the one that counts.
+  const [one, two] = [new Gate(), new Gate()];
+  w.world.lists.push(one, two);
+  await w.press(1);
+  await w.press(2);
+  two.go();
+  await w.settle(80);
+  one.go();
+  await w.settle(80);
+  assert.match(w.where().textContent, /^beacon/);
+  assert.equal(w.sent('open_project').filter((c) => c.args.key === 'h1/p1').length, 1, 'only when the app opened');
+  await w.stop();
+});
+
+test('spec 151 AC-A6-5 the last project opening by itself neither cancels a waiting press nor takes its place', async () => {
+  for (const pressFirst of [true, false]) {
+    const [boot, press] = [new Gate(), new Gate()];
+    const w = await mounted({ lists: [boot, press] });
+    await w.press(2);
+    (pressFirst ? press : boot).go();
+    await w.settle(80);
+    (pressFirst ? boot : press).go();
+    await w.settle(100);
+    assert.match(w.where().textContent, /^beacon/, pressFirst ? 'the press answered first' : 'the last project opened first');
+    assert.match(html(w.host), /prompt of m-beacon/);
+    await w.stop();
+  }
+});
+
+test('spec 151 §14.6 item 2: the first draw leaves out what the cache holds of another conversation', async () => {
+  const ev = (mission: string, words: string) => ({ type: 'task.created', mission_id: mission, task_id: 't_0001', timestamp: '2026-12-23T10:00:00Z', payload: { prompt: words } });
+  const w = await mounted({ cached: (m) => ({ state: { mission_id: m, tasks: {}, agents: {}, nodes: {}, approvals: {}, councils: [], lines: [] }, snapshot: { events: [ev('m-atlas', 'SAID IN ATLAS'), ev(m, `kept of ${m}`)] }, approvals: [], cached: true }) });
+  await w.settle(60);
+  w.hold('state:m-beacon');
+  await w.pick('beacon');
+  await w.settle(80);
+  assert.match(html(w.host), /kept of m-beacon/);
+  assert.doesNotMatch(html(w.host), /SAID IN ATLAS/);
+  await w.stop();
+});
+
+test('spec 151 §14.6 item 1: the menu keeps its lines in place while it is open, and a number opens the line drawn with it', async () => {
+  const w = await mounted();
+  await w.settle(60);
+  await w.openMenu();
+  await w.settle(20);
+  assert.deepEqual(w.names(), ['atlas', 'beacon', 'cinder', 'dune']);
+  // One project comes, one goes, and one has a card: only the card is drawn while the menu is open.
+  w.world.lines = [line('h1/p0', 'aardvark'), PROJECTS[0]!, { ...PROJECTS[1]!, waiting: 4 }, PROJECTS[3]!];
+  const again = async () => { await w.emit('delphi://conn', { ...w.attached, connected: false }); await w.emit('delphi://conn', { ...w.attached, epoch: 9 }); await w.settle(60); };
+  await again();
+  assert.deepEqual(w.names(), ['atlas', 'beacon', 'cinder', 'dune']);
+  assert.match(html(w.row('beacon')), /4 waiting on you/);
+  await w.press(2);
+  await w.settle(80);
+  assert.equal(w.menu(), null);
+  assert.match(w.where().textContent, /^beacon/);
+  // At the next opening the list is as it is now, once the pointer is not on it.
+  await w.openMenu();
+  await w.settle(20);
+  assert.deepEqual(w.names(), ['aardvark', 'atlas', 'beacon', 'dune']);
+  await w.stop();
+});
+
+test('spec 151 §14.6 item 7: the start screen moves no line under the pointer or the keys', async () => {
+  const w = await mounted({ last: null });
+  await w.settle(20);
+  const more = [line('h1/p0', 'aardvark'), ...PROJECTS];
+  const again = async () => { await w.emit('delphi://conn', { ...w.attached, connected: false }); await w.settle(20); await w.emit('delphi://conn', { connected: false, detail: 'No project is open' }); await w.emit('delphi://conn', w.attached); await w.settle(40); };
+  pointerInto(w.row('beacon'), w.doc.body);
+  w.world.lines = more;
+  await again();
+  assert.deepEqual(w.names(), ['atlas', 'beacon', 'cinder', 'dune']);
+  await act(async () => { dispatch(w.row('beacon'), 'pointerout', { relatedTarget: w.doc.body }); });
+  await again();
+  assert.deepEqual(w.names(), ['aardvark', 'atlas', 'beacon', 'cinder', 'dune']);
+  // The keys: from the first arrow until the focus leaves the list.
+  await act(async () => { (w.row('atlas') as unknown as { focus(): void }).focus(); });
+  await act(async () => { dispatch(w.row('atlas'), 'keydown', { key: 'ArrowDown' }); });
+  w.world.lines = PROJECTS;
+  await again();
+  assert.deepEqual(w.names(), ['aardvark', 'atlas', 'beacon', 'cinder', 'dune']);
+  await w.stop();
+});
+
+test('spec 151 AC-A6-5 the cards read while the window was out of sight are drawn only for the Delphi they came from', async () => {
+  const w = await mounted();
+  await w.settle(60);
+  await w.pick('cinder');
+  await w.settle(80);
+  const badge = () => find(w.host, (e) => e.className === 'menu-badge')?.textContent ?? '';
+  const none = badge();
+  const cards = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ approval_id: `ap_${n}`, task_id: `t_${n}`, summary: `run it ${n}`, tier: 'yellow', role: 'builder' }));
+  await w.emit('delphi://approvals', { daemon: 'h1', cards });
+  assert.equal(badge(), none, 'a slow read of the one left behind');
+  await w.emit('delphi://approvals', cards);
+  assert.equal(badge(), none, 'one that does not say where it is from');
+  await w.emit('delphi://approvals', { daemon: 'h2', cards });
+  assert.notEqual(badge(), none);
+  await w.stop();
+});
+
+test('what was typed and not sent waits in its own project, in this window only', async () => {
+  const w = await mounted();
+  await w.settle(60);
+  await w.type('for atlas, later', false);
+  await w.pick('beacon');
+  await w.settle(80);
+  assert.equal(w.box()?.value, '', 'it is not carried into another project');
+  await w.type('for beacon', false);
+  await w.pick('atlas');
+  await w.settle(80);
+  assert.equal(w.box()?.value, 'for atlas, later');
+  assert.equal(w.sent('request').length, 0, 'nothing is sent by coming back');
+  // Sent, then left before the answer: it is not there to be sent a second time.
+  const act1 = w.hold('act');
+  await w.type('for atlas, now');
+  await w.pick('beacon');
+  await w.settle(80);
+  assert.equal(w.box()?.value, 'for beacon');
+  await w.pick('atlas');
+  await w.settle(80);
+  assert.equal(w.box()?.value, '');
+  act1.go();
+  await w.settle(40);
+  assert.deepEqual(w.sent('request').map((c) => (c.args.arg as Record<string, unknown>).prompt), ['for atlas, now']);
+  // One that was refused is back, unless something else was typed meanwhile.
+  w.world.actFails = 'no';
+  const act2 = w.hold('act');
+  await w.type('refused');
+  await w.pick('beacon');
+  await w.settle(80);
+  act2.go();
+  await w.settle(40);
+  await w.pick('atlas');
+  await w.settle(80);
+  assert.equal(w.box()?.value, 'refused');
+  // Kept in memory alone.
+  assert.ok(!/draft/i.test(src('prefs.ts')) && !/localStorage/.test(src('App.tsx')));
   await w.stop();
 });

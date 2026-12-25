@@ -275,6 +275,11 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Said while the bridge attaches again because a call got no answer.
 const CALLS_LOST: &str = "Delphi did not answer in time";
 
+/// The workspace a narrator socket is named with.
+fn hash_of_socket(sock: &Path) -> Option<String> {
+    sock.file_name()?.to_str()?.strip_suffix(".narrator.sock").filter(|h| locate::is_hash(h)).map(String::from)
+}
+
 pub struct Bridge {
     version: String,
     locate: Locator,
@@ -421,7 +426,7 @@ impl Bridge {
     /// the file, so a cold start draws what that key's cache holds.
     pub fn select_cache(&self) {
         let Some(cache) = self.cache() else { return };
-        let Some(ws) = self.current().or_else(|| cache.last()) else { return };
+        let Some(ws) = self.pointed().or_else(|| cache.last()) else { return };
         let conn = self.conn();
         let refused = matches!(*self.key.lock().unwrap(), Some(Err(_)));
         let key = if refused || (conn.connected && conn.paired.is_none()) { None } else { self.home_key().map(|k| crate::cache::key_id(&key::public_hex(k.seed()))) };
@@ -450,8 +455,7 @@ impl Bridge {
 
     /// The hash of the daemon the bridge is attached to or looking for, when it has one.
     pub fn current(&self) -> Option<String> {
-        let sock = self.current.lock().unwrap().clone()?;
-        sock.file_name()?.to_str()?.strip_suffix(".narrator.sock").filter(|h| locate::is_hash(h)).map(String::from)
+        hash_of_socket(self.current.lock().unwrap().as_deref()?)
     }
 
     /// The daemons of `home` (spec 130 §3.1), with a summary for each running one when `summaries` is asked for (§3.3: no
@@ -496,10 +500,14 @@ impl Bridge {
 
     fn point(&self, found: &Found, info: Value) {
         *self.target.lock().unwrap() = Some((info, found.narrator_socket.clone()));
-        self.switches.fetch_add(1, Ordering::SeqCst);
+        {
+            // Together, so no call that begins after the switch can still find the connection to the one before.
+            let mut calls = self.calls.lock().unwrap();
+            self.switches.fetch_add(1, Ordering::SeqCst);
+            *calls = Arc::default();
+        }
         // A key paired with one daemon is refused by another (spec 130 §3.2): what was learned about it is not carried over.
         *self.key.lock().unwrap() = None;
-        *self.calls.lock().unwrap() = Arc::default();
         *self.pairing.lock().unwrap() = None;
         self.pair_note.lock().unwrap().clear();
         self.pair_tried.store(false, Ordering::SeqCst);
@@ -589,6 +597,25 @@ impl Bridge {
 
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
+    }
+
+    /// What `read` brought, and the workspace of the Delphi it was read from: `None` when the window went to another one meanwhile, or
+    /// shows none.
+    pub fn read_at<T>(&self, read: impl FnOnce() -> T) -> (T, Option<String>) {
+        let (asked, of) = (self.switches.load(Ordering::SeqCst), self.pointed());
+        let got = read();
+        (got, of.filter(|_| self.switches.load(Ordering::SeqCst) == asked))
+    }
+
+    /// Whether the window still shows `ws`, which [`Bridge::read_at`] named.
+    pub fn shows(&self, ws: &str) -> bool {
+        self.pointed().as_deref() == Some(ws)
+    }
+
+    /// The workspace the window was last pointed at, from the moment it was; [`Bridge::current`] follows once the attach to it begins.
+    pub fn pointed(&self) -> Option<String> {
+        let target = self.target.lock().unwrap().as_ref().map(|(_, s)| s.clone());
+        target.or_else(|| self.current.lock().unwrap().clone()).as_deref().and_then(hash_of_socket)
     }
 
     /// One allowed read. A refusal from the daemon is an error the window shows; a lost connection also drops the call
@@ -1797,17 +1824,17 @@ mod tests {
         assert!(root.join(format!("{ws}.noindex")).exists());
         // Every read the window makes while the daemon is away falls back to its cached view, marked as the cache's; a private read the
         // cache holds only as a placeholder is said in the private words; a read never kept stays the error it was.
-        let state = crate::kept(&bridge, "read:state".into(), Err("not connected to Delphi".into())).unwrap();
+        let state = crate::kept(&bridge, "read:state".into(), || Err("not connected to Delphi".into())).unwrap();
         assert_eq!((state["from_cache"].clone(), state["tasks"]["t1"]["prompt"].clone()), (json!(true), json!("kept from the last run")));
         bridge.cache().unwrap().put("private:history", &json!({"records": [{"text": "a private record"}]}));
-        assert_eq!(crate::kept(&bridge, "private:history".into(), Err("x".into())).unwrap()["records"][0]["text"], "a private record", "in this process's memory");
+        assert_eq!(crate::kept(&bridge, "private:history".into(), || Err("x".into())).unwrap()["records"][0]["text"], "a private record", "in this process's memory");
         let fresh = crate::cache::AppCache::new(Some(root.clone()));
         fresh.select(ws, Some(&crate::cache::key_id(&key::public_hex(&seed))));
         assert_eq!(fresh.get("private:history").map(|v| v["private_ref"].is_string()), Some(true), "on disk, a placeholder only");
         drop(fresh);
         bridge.set_cache(Arc::new(crate::cache::AppCache::new(Some(root.clone()))));
-        assert_eq!(crate::kept(&bridge, "private:history".into(), Err("x".into())), Err(crate::cache::PRIVATE_WORDS.to_string()));
-        assert_eq!(crate::kept(&bridge, "read:owed".into(), Err("not connected to Delphi".into())), Err("not connected to Delphi".to_string()));
+        assert_eq!(crate::kept(&bridge, "private:history".into(), || Err("x".into())), Err(crate::cache::PRIVATE_WORDS.to_string()));
+        assert_eq!(crate::kept(&bridge, "read:owed".into(), || Err("not connected to Delphi".into())), Err("not connected to Delphi".to_string()));
 
         // The daemon comes up and refuses the key: the window reads, and keeps nothing of this workspace.
         daemon(&nsock, Arc::default(), vec![], false);

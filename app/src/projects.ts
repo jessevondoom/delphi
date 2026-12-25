@@ -56,6 +56,14 @@ export function shortcutTarget(lines: readonly Line[], n: number): Line | null {
   return null;
 }
 
+/**
+ * A later read of the list while its lines must stay where they are: each line drawn takes its new number, dot and words, one that went stays
+ * (picking it says that it went), and one that came waits for the next time the list may move.
+ */
+export function inPlace(drawn: ProjectList, now: ProjectList): ProjectList {
+  return { ...now, lines: drawn.lines.map((l) => now.lines.find((x) => x.key === l.key) ?? l) };
+}
+
 /** The list's one dim line, never a control: what it is doing, that it is empty, or how many it leaves out. '' for none. */
 export function lastLine(list: ProjectList | null): string {
   if (!list) return 'Reading the projects…';

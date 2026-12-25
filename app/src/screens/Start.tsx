@@ -28,7 +28,7 @@ export function CopyButton({ command, label = 'Copy command' }: { command: strin
  * page. `strip`: what the last pick is doing. `say`: why the last project was not opened again. With no project it says how to add one, and
  * how to get Delphi when there is none. `update`: a release that a running Delphi names, with the command to copy.
  */
-export function Start({ list, strip, say, focus, open, mac, update, onPick }: { list: ProjectList | null; strip: ReactNode; say: string; focus: string | null; open: string | null; mac: boolean; update: string | null; onPick: (key: string) => void }) {
+export function Start({ list, strip, say, focus, open, mac, update, onPick, held }: { list: ProjectList | null; strip: ReactNode; say: string; focus: string | null; open: string | null; mac: boolean; update: string | null; onPick: (key: string) => void; held?: (busy: boolean) => void }) {
   const none = !!list && list.lines.length === 0;
   const selfInstall = list ? selfInstallCommand(list.program) : null;
   const version = releaseVersion(update);
@@ -37,7 +37,7 @@ export function Start({ list, strip, say, focus, open, mac, update, onPick }: { 
       <h1 className="title">Projects</h1>
       {strip}
       {say && <div className="start-say" role="status"><Words s={say} /></div>}
-      <ProjectLines list={list} open={open} connected={false} mac={mac} focus={focus} onPick={onPick} />
+      <ProjectLines list={list} open={open} connected={false} mac={mac} focus={focus} onPick={onPick} held={held} />
       {none && (
         <div className="empty stack">
           <span>To add a project, run this in its folder, in a terminal:</span>

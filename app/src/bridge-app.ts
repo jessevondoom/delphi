@@ -110,7 +110,7 @@ export function appBridge(): Bridge {
         // Spec 138a §2.4: the window came to the front; the 30-second needs-you total; the cards read while it was out of sight.
         listen('delphi://focus', () => l.focus?.()),
         listen<unknown>('delphi://needs', (m) => l.needs?.(needsOf(m.payload))),
-        listen<unknown>('delphi://approvals', (m) => l.approvals?.(m.payload)),
+        listen<{ daemon?: unknown; cards?: unknown } | null>('delphi://approvals', (m) => { if (typeof m.payload?.daemon === 'string') l.approvals?.(m.payload.cards, m.payload.daemon); }),
         // Spec 138b P4b: what the bridge took from a native drop (tokens, names, sizes; never a path).
         listen<unknown>('delphi://drop', (m) => l.drop?.(m.payload)),
       ];

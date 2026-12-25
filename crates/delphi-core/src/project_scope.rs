@@ -250,6 +250,21 @@ fn read_list(path: &Path) -> std::io::Result<Vec<u8>> {
     if out.len() as u64 > LIST_MAX { Err(refused("it is too large")) } else { Ok(out) }
 }
 
+/// A list of projects that can be trusted, from its bytes: of a schema this build knows, each entry under its own id.
+fn trusted(bytes: &[u8]) -> Result<Registry, String> {
+    let reg: Registry = serde_json::from_slice(bytes).map_err(|e| format!("the project registry is corrupt: {}", e))?;
+    if reg.schema != 1 {
+        return Err(format!("the project registry has unsupported schema {}", reg.schema));
+    }
+    for (key, rec) in &reg.projects {
+        let id = ProjectId::parse(key).map_err(|e| format!("the project registry is corrupt: {}", e))?;
+        if &rec.project_id != key || id.as_str() == DEFAULT_PROJECT {
+            return Err("the project registry is corrupt: an entry's id does not match its key or is reserved".into());
+        }
+    }
+    Ok(reg)
+}
+
 fn registry(ws_dir: &Path) -> Result<Vec<(ProjectId, PathBuf)>, String> {
     let path = ws_dir.join("local/projects.json");
     let bytes = match read_list(&path) {
@@ -257,19 +272,7 @@ fn registry(ws_dir: &Path) -> Result<Vec<(ProjectId, PathBuf)>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(format!("the project registry cannot be read: {}", e)),
     };
-    let reg: Registry = serde_json::from_slice(&bytes).map_err(|e| format!("the project registry is corrupt: {}", e))?;
-    if reg.schema != 1 {
-        return Err(format!("the project registry has unsupported schema {}", reg.schema));
-    }
-    let mut out = Vec::new();
-    for (key, rec) in reg.projects {
-        let id = ProjectId::parse(&key).map_err(|e| format!("the project registry is corrupt: {}", e))?;
-        if rec.project_id != key || id.as_str() == DEFAULT_PROJECT {
-            return Err("the project registry is corrupt: an entry's id does not match its key or is reserved".into());
-        }
-        out.push((id, rec.root));
-    }
-    Ok(out)
+    trusted(&bytes)?.projects.into_iter().map(|(key, rec)| Ok((ProjectId::parse(&key)?, rec.root))).collect()
 }
 
 /// The registered project ids, or `Err` when the registry cannot be trusted.
@@ -315,11 +318,12 @@ pub fn project_list(ws_dir: &Path) -> Vec<(String, PathBuf)> {
 /// Every registered project with its flag, by name. Empty when the registry cannot be trusted, so nothing is shared from a list
 /// that cannot be read.
 pub fn project_entries(ws_dir: &Path) -> Vec<ProjectEntry> {
-    let Ok(text) = read_list(&ws_dir.join("local/projects.json")) else { return Vec::new() };
-    if registry(ws_dir).is_err() {
-        return Vec::new();
-    }
-    let Ok(reg) = serde_json::from_slice::<Registry>(&text) else { return Vec::new() };
+    read_list(&ws_dir.join("local/projects.json")).ok().and_then(|b| entries_of(&b).ok()).unwrap_or_default()
+}
+
+/// [`project_entries`] of a list whose bytes the caller read itself; `Err` when it cannot be trusted.
+pub fn entries_of(bytes: &[u8]) -> Result<Vec<ProjectEntry>, String> {
+    let reg = trusted(bytes)?;
     let mut out: Vec<ProjectEntry> = reg
         .projects
         .into_values()
@@ -330,7 +334,7 @@ pub fn project_entries(ws_dir: &Path) -> Vec<ProjectEntry> {
         })
         .collect();
     out.sort_by_key(|e| (e.name.to_lowercase(), e.id.clone()));
-    out
+    Ok(out)
 }
 
 /// What tells each registered project of one name from the others (`specs/151` §14.6 item 1), by its id: its parent folder's name, with the

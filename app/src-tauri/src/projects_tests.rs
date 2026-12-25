@@ -465,3 +465,82 @@ fn spec_151_ac_a6_5_a_late_pick_never_replaces_a_newer_one() {
     });
     assert_eq!(bridge.target_name().as_deref(), Some("bbbbbbbbbbbb"));
 }
+
+/// A Found the bridge can be pointed at.
+fn at(h: &Home, hash: &str) -> Found {
+    Found { narrator_socket: h.path().join("run").join(format!("{hash}.narrator.sock")), ..found(hash, locate::State::Running, json!(null)) }
+}
+
+/// A read that was asked of one Delphi and answered after the window went to another is kept for neither, and says nowhere it is from; what
+/// one workspace's cache holds is never given while the window is on its way to another.
+#[test]
+fn spec_151_a_read_that_outlives_a_pick_is_not_kept_as_the_new_ones() {
+    let h = Home::new();
+    h.pair();
+    let bridge = h.bridge();
+    let cache = Arc::new(crate::cache::AppCache::new(Some(h.path().join("cache"))));
+    bridge.set_cache(cache.clone());
+    let (a, b) = ("aaaaaaaaaaaa", "bbbbbbbbbbbb");
+    let view = json!([{"approval_id": "ap_1", "cache_private": false, "summary": "of a"}]);
+    assert!(bridge.adopt(1, &at(&h, a), |_| json!({})));
+    assert_eq!(bridge.read_at(|| 7), (7, Some(a.to_string())));
+    assert_eq!(crate::kept(&bridge, "read:approvals".into(), || Ok(view.clone())), Ok(view.clone()));
+    assert_eq!(cache.get("read:approvals"), Some(view.clone()), "one that stays is kept");
+    // Not connected: the cache answers, for the workspace the window shows.
+    assert_eq!(crate::kept(&bridge, "read:approvals".into(), || Err("not connected".into())), Ok(view.clone()));
+
+    let slow = || {
+        assert!(bridge.adopt(2, &at(&h, b), |_| json!({})));
+        Ok(view.clone())
+    };
+    assert_eq!(crate::kept(&bridge, "read:approvals".into(), slow), Ok(view.clone()));
+    bridge.select_cache();
+    assert_eq!(cache.get("read:approvals"), None, "it is not the new one's");
+    assert_eq!(crate::kept(&bridge, "read:approvals".into(), || Err("not connected".into())), Err("not connected".to_string()));
+    assert_eq!(bridge.read_at(|| bridge.adopt(3, &at(&h, a), |_| json!({}))), (true, None));
+}
+
+/// AC-A6-16: the project that is open, one that waits and the last pick are there however many folders the home has, and can be picked.
+#[test]
+fn spec_151_ac_a6_16_a_folder_past_the_limit_is_read_when_it_is_open_or_waits() {
+    let h = Home::new();
+    for i in 0..FOLDERS_MAX {
+        let dir = h.path().join(format!("workspaces/w{i:04}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.toml"), "").unwrap();
+    }
+    let one = |ws: &str, c: char| (h.workspace(ws, &[(&pid(c), ws, &h.folder(ws))]), pid(c));
+    let ((open, o), (waits, w), (_, _)) = (one("x-open", 'a'), one("y-waits", 'b'), one("z-rest", 'c'));
+    let key = format!("{open}/{o}");
+    let l = h.list(&[found(&waits, locate::State::Running, json!({"projects": {(w.clone()): 2}, "no_project": 0}))], 200, std::slice::from_ref(&key));
+    let names: Vec<&str> = l.lines.iter().map(|x| x.name.as_str()).collect();
+    assert!(names.contains(&"x-open") && names.contains(&"y-waits") && !names.contains(&"z-rest"), "{names:?}");
+    assert_eq!((l.lines.len(), l.more), (200, FOLDERS_MAX + 3 - 200));
+    assert_eq!(target(&h.path(), h.uid(), None, &key).map(|t| t.workspace), Ok("x-open".to_string()));
+}
+
+/// §14.6 item 1: the list is read from the file that was checked: a link put in its place between the two is never followed.
+#[test]
+fn spec_151_a_list_is_read_from_the_file_that_was_checked() {
+    let h = Home::new();
+    h.workspace("one", &[(&pid('a'), "mine", &h.folder("mine"))]);
+    let list = h.path().join("workspaces/one/local/projects.json");
+    let mine = std::fs::read(&list).unwrap();
+    let other = h.t.path().join("other.json");
+    std::fs::write(&other, json!({"schema": 1, "projects": {(pid('b')): {"project_id": pid('b'), "root": h.folder("theirs"), "display_name": "theirs"}}}).to_string()).unwrap();
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let (link, file) = (list.with_extension("link"), list.with_extension("file"));
+            while !stop.load(Ordering::SeqCst) {
+                std::fs::write(&file, &mine).unwrap();
+                std::fs::rename(&file, &list).unwrap();
+                std::os::unix::fs::symlink(&other, &link).unwrap();
+                std::fs::rename(&link, &list).unwrap();
+            }
+        });
+        let seen = (0..4000).map(|_| h.list(&[], 200, &[])).find(|l| l.lines.iter().any(|x| x.name == "theirs"));
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(seen.map(|l| shown(&l)), None);
+    });
+}

@@ -127,11 +127,11 @@ test('spec 138a AC-8 the inert bridge passes focus, the needs-you total and the 
   const raw = { kind: 'app', needs: async () => ({ cards: 2, not_checked: 1, role: 'x' }), subscribe: (l: Listener) => { inner = l; return () => {}; } } as unknown as Bridge;
   const b = inertBridge(raw);
   const got: unknown[] = [];
-  b.subscribe({ event: () => {}, conn: () => {}, resync: () => {}, focus: () => got.push('focus'), needs: (n) => got.push(n), approvals: (l) => got.push(l) });
+  b.subscribe({ event: () => {}, conn: () => {}, resync: () => {}, focus: () => got.push('focus'), needs: (n) => got.push(n), approvals: (l, from) => got.push(l, from) });
   inner!.focus!();
   inner!.needs!({ cards: 3, not_checked: 0, extra: 'text' } as never);
-  inner!.approvals!([{ approval_id: 'ap_1', task_id: 't_1' }]);
-  assert.deepEqual(got, ['focus', { cards: 3, not_checked: 0 }, [{ approval_id: 'ap_1', task_id: 't_1' }]]);
+  inner!.approvals!([{ approval_id: 'ap_1', task_id: 't_1' }], 'h1');
+  assert.deepEqual(got, ['focus', { cards: 3, not_checked: 0 }, [{ approval_id: 'ap_1', task_id: 't_1' }], 'h1']);
   assert.deepEqual(await b.needs(), { cards: 2, not_checked: 1 }, 'counts only, whatever else came with them');
 });
 

@@ -102,7 +102,7 @@ pub fn reduce_motion(var: impl Fn(&str) -> Option<String>) -> bool {
 /// A read of the `read` grant, and a narrator method, so a read-only window sees the cards too; only a key with `answer` answers them.
 #[tauri::command(async)]
 fn approvals(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    kept(&bridge, "read:approvals".into(), bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields))
+    kept(&bridge, "read:approvals".into(), || bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields))
 }
 
 /// `app.owed_list` (spec 138b §2.2 P1 item 1): what the operator owes besides the cards, as kinds, ids, fixed labels, ages and counts,
@@ -110,7 +110,7 @@ fn approvals(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
 #[tauri::command(async)]
 fn owed(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
     let params = bridge::mission_param(mission.as_deref())?;
-    kept_of(&bridge, "read:owed".into(), mission.as_deref(), bridge.call(Method::OwedList, params))
+    kept_of(&bridge, "read:owed".into(), mission.as_deref(), || bridge.call(Method::OwedList, params))
 }
 
 /// One of the `private` grant's reads (spec 138b §2.2 P1 items 4-6): `history` (`history.view`) or `notes` (`app.notes_get`), of the
@@ -123,7 +123,7 @@ fn private_read(bridge: State<'_, Arc<Bridge>>, read: String, mission: Option<St
         _ => return Err("that is not a private read this app makes".into()),
     };
     let key = cache::view_key("private", &read, &json!({ "mission": mission }));
-    kept(&bridge, key, bridge.private_read(method, mission.as_deref()))
+    kept(&bridge, key, || bridge.private_read(method, mission.as_deref()))
 }
 
 /// Answer one card (spec 138a §2.2): the card's id, its workspace, the hash of the action it showed, the answer and, for a denial,
@@ -208,7 +208,7 @@ fn work_read(bridge: State<'_, Arc<Bridge>>, what: String, arg: Option<Value>) -
     // The `private` grant's reads of the session (`handoff`, `context`) are private as a whole; the lists are the `read` grant's.
     let kind = if matches!(what.as_str(), "handoff" | "context" | "rules" | "held") { "private" } else { "read" };
     let key = cache::view_key(kind, &what, &arg);
-    kept(&bridge, key, bridge.work_read(&what, &arg))
+    kept(&bridge, key, || bridge.work_read(&what, &arg))
 }
 
 /// Spec 138b §2.2 P3: resume an opened host handoff, start a new session, or reopen a mission, `{act, handoff_id | mission_id,
@@ -228,7 +228,7 @@ fn work_act(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces
 #[tauri::command(async)]
 fn decision(bridge: State<'_, Arc<Bridge>>, id: String, mission: Option<String>) -> Result<Value, String> {
     let key = cache::view_key("private", "decision", &json!({ "id": id, "mission": mission }));
-    kept(&bridge, key, bridge.decision_read(&id, mission.as_deref()))
+    kept(&bridge, key, || bridge.decision_read(&id, mission.as_deref()))
 }
 
 /// Answer a decision from the generic decision card (spec 138b §2.2 P2 items 1-2): `{act, id, mission_id?, choice_id, payload_blake3,
@@ -390,16 +390,24 @@ fn conn(bridge: State<'_, Arc<Bridge>>) -> Conn {
 /// holds (an object marked `from_cache`), so each screen draws at once. A private read the cache holds only as a placeholder is said as [`cache::PRIVATE_WORDS`]. Only
 /// the window's reads come through here: no act reads the cache (the acts read the daemon again, `read_list`), so an act on a stale row
 /// is refused there (§14.2 item 5).
-fn kept(bridge: &Bridge, key: String, live: Result<Value, String>) -> Result<Value, String> {
+///
+/// A read that was answered after the window went to another Delphi is given back and kept nowhere, and its failure draws nothing from the
+/// new one's cache.
+fn kept(bridge: &Bridge, key: String, read: impl FnOnce() -> Result<Value, String>) -> Result<Value, String> {
+    let (live, from) = bridge.read_at(read);
     let Some(cache) = bridge.cache() else { return live };
+    let _turn = cache.turn();
+    bridge.select_cache();
+    // With no Delphi found at all, the cache is the one the window showed last (`select_cache`).
+    if from.map_or_else(|| bridge.pointed().is_some(), |ws| !bridge.shows(&ws)) {
+        return live;
+    }
     match live {
         Ok(v) => {
-            bridge.select_cache();
             cache.put(&key, &v);
             Ok(v)
         }
         Err(e) if !bridge.conn().connected => {
-            bridge.select_cache();
             match cache.get(&key) {
                 Some(v) if cache::policy(&key) == cache::Policy::Private && v.get("private_ref").is_some() => Err(cache::PRIVATE_WORDS.into()),
                 // An object says it is the cache's, so the window keeps saying "Updating…" (§14.2 item 4).
@@ -417,9 +425,9 @@ fn kept(bridge: &Bridge, key: String, live: Result<Value, String>) -> Result<Val
 
 /// [`kept`] for a read of the mission the window names: with the daemon not connected, a view the cache holds of another mission is not
 /// drawn as this one's (spec 138b §21.2 item 1).
-fn kept_of(bridge: &Bridge, key: String, mission: Option<&str>, live: Result<Value, String>) -> Result<Value, String> {
-    let failed = live.as_ref().err().cloned();
-    let v = kept(bridge, key, live)?;
+fn kept_of(bridge: &Bridge, key: String, mission: Option<&str>, read: impl FnOnce() -> Result<Value, String>) -> Result<Value, String> {
+    let mut failed = None;
+    let v = kept(bridge, key, || read().inspect_err(|e| failed = Some(e.clone())))?;
     match (failed, mission, v["mission_id"].as_str()) {
         (Some(e), Some(asked), Some(held)) if asked != held => Err(e),
         _ => Ok(v),
@@ -442,15 +450,19 @@ pub fn first_draw(bridge: &Bridge, wait: Duration, mission: Option<&str>) -> Val
     if bridge.held() {
         return Value::Null;
     }
-    bridge.select_cache();
     if !bridge.conn().connected {
+        let _turn = cache.turn();
+        bridge.select_cache();
         let kept = cache.first_draw(None);
         return if mission.is_none_or(|m| kept["state"]["mission_id"] == m) { kept } else { Value::Null };
     }
     // Connected: nothing is drawn from the cache before its epoch is checked; a failed read draws nothing here (the window reads again).
-    match bridge.state(mission) {
-        Ok(v) => cache.first_draw(Some(v)),
-        Err(_) => Value::Null,
+    let (live, from) = bridge.read_at(|| bridge.state(mission));
+    let _turn = cache.turn();
+    bridge.select_cache();
+    match live {
+        Ok(v) if from.is_some_and(|ws| bridge.shows(&ws)) => cache.first_draw(Some(v)),
+        _ => Value::Null,
     }
 }
 
@@ -463,21 +475,21 @@ fn cached(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Value {
 /// `observe.state`: the daemon's folded picture of the mission the window shows (`mission`; none before it has drawn one); its `app_seq` seeds the bridge's turn order (spec 138a §13.5).
 #[tauri::command(async)]
 fn state(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
-    kept_of(&bridge, "read:state".into(), mission.as_deref(), bridge.state(mission.as_deref()))
+    kept_of(&bridge, "read:state".into(), mission.as_deref(), || bridge.state(mission.as_deref()))
 }
 
 /// `observe.snapshot`: the newest persisted events of the kinds the daemon folds.
 #[tauri::command(async)]
 fn snapshot(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
     let params = bridge::mission_param(mission.as_deref())?;
-    kept_of(&bridge, "read:snapshot".into(), mission.as_deref(), bridge.call(Method::ObserveSnapshot, params))
+    kept_of(&bridge, "read:snapshot".into(), mission.as_deref(), || bridge.call(Method::ObserveSnapshot, params))
 }
 
 /// `session.snapshot`: the daemon's mode, budget and which agents are on.
 #[tauri::command(async)]
 fn session(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
     let params = bridge::mission_param(mission.as_deref())?;
-    kept_of(&bridge, "read:session".into(), mission.as_deref(), bridge.call(Method::SessionSnapshot, params))
+    kept_of(&bridge, "read:session".into(), mission.as_deref(), || bridge.call(Method::SessionSnapshot, params))
 }
 
 /// `usage.get` (a narrator read): the current mission's token use, grouped by mission. Settings draws its tokens and calls, never
@@ -486,7 +498,7 @@ fn session(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Va
 fn usage(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
     let mut params = bridge::mission_param(mission.as_deref())?;
     params["group"] = json!("mission");
-    kept_of(&bridge, "read:usage".into(), mission.as_deref(), bridge.call(Method::UsageGet, params))
+    kept_of(&bridge, "read:usage".into(), mission.as_deref(), || bridge.call(Method::UsageGet, params))
 }
 
 /// One knowledge base read (`kb.get`): search, a listing, a document or a picture beside one, and nothing else under
@@ -497,7 +509,7 @@ fn kb(bridge: State<'_, Arc<Bridge>>, target: String) -> Result<Value, String> {
         return Err("that is not a knowledge base read this app makes".into());
     };
     let key = cache::view_key("kb", &target, &Value::Null);
-    kept(&bridge, key, bridge.call(Method::KbGet, json!({ "target": target })))
+    kept(&bridge, key, || bridge.call(Method::KbGet, json!({ "target": target })))
 }
 
 /// One of the encyclopedia's eleven reads (spec 117 §3 item 1): topic pages, their versions and links, research topics,
@@ -511,7 +523,7 @@ fn encyclopedia(bridge: State<'_, Arc<Bridge>>, read: String, arg: Option<Value>
         return Err("that is not an encyclopedia read this app makes".into());
     };
     let key = cache::view_key("ency", &read, &arg);
-    kept(&bridge, key, bridge.call(method, params).map(|reply| ency::shown(method, &arg, reply)))
+    kept(&bridge, key, || bridge.call(method, params).map(|reply| ency::shown(method, &arg, reply)))
 }
 
 /// One of the four requests of the daemon's `request` grant (spec 120 §4.2, §6 item 1): continue a research topic, ask a
@@ -711,8 +723,9 @@ fn refresh_loop(app: tauri::AppHandle, bridge: Arc<Bridge>) {
         }
         if out_of_sight(&app) && bridge.conn().connected {
             // The same read, with the same fields, as the `approvals` command the window makes itself.
-            if let Ok(cards) = bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields) {
-                let _ = app.emit("delphi://approvals", cards);
+            // Tagged with the Delphi it was read from, as a batch of events is; one the window left meanwhile is not sent at all.
+            if let (Ok(cards), Some(daemon)) = bridge.read_at(|| bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields)) {
+                let _ = app.emit("delphi://approvals", json!({ "daemon": daemon, "cards": cards }));
             }
         }
     }

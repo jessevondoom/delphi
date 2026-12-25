@@ -15,7 +15,8 @@ function arrows(e: KeyboardEvent<HTMLDivElement>) {
 }
 
 /** `open`: the key of the project that is open. `focus`: the line that takes the focus when the list is first drawn with it. */
-export function ProjectLines({ list, open, connected, mac, focus = null, onPick }: { list: ProjectList | null; open: string | null; connected: boolean; mac: boolean; focus?: string | null; onPick: (key: string) => void }) {
+/** `held`: told that the pointer is on the list, or that it is being moved through with the keys, and when neither is so any more. */
+export function ProjectLines({ list, open, connected, mac, focus = null, onPick, held }: { held?: (busy: boolean) => void; list: ProjectList | null; open: string | null; connected: boolean; mac: boolean; focus?: string | null; onPick: (key: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const focused = useRef<string | null>(null);
   const keys = shortcuts(list?.lines ?? []);
@@ -26,9 +27,13 @@ export function ProjectLines({ list, open, connected, mac, focus = null, onPick 
     focused.current = focus;
     [...(box.current?.querySelectorAll?.<HTMLButtonElement>('button.ws-opt') ?? [])].find((b) => b.getAttribute('data-key') === focus)?.focus();
   }, [there, focus]);
+  const hold = useRef({ over: false, keys: false });
+  const tell = (now: Partial<{ over: boolean; keys: boolean }>) => { Object.assign(hold.current, now); held?.(hold.current.over || hold.current.keys); };
+  useEffect(() => () => held?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   const last = lastLine(list);
   return (
-    <div ref={box} className="ws-list" onKeyDown={arrows}>
+    <div ref={box} className="ws-list" onKeyDown={(e) => { tell({ keys: true }); arrows(e); }} onBlur={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) tell({ keys: false }); }}
+      onPointerEnter={() => tell({ over: true })} onPointerLeave={() => tell({ over: false })}>
       {(list?.lines ?? []).map((l) => {
         const n = keys.get(l.key);
         return (
@@ -54,8 +59,8 @@ export function ProjectLines({ list, open, connected, mac, focus = null, onPick 
  * the focus on the open project. A pick, Escape, a press outside and the button close it; Escape and a pick give the button the focus
  * back. `strip`: the strip that says what opens, which the menu is drawn under and never over (§17.1 item 5).
  */
-export function SwitcherPanel({ anchor, strip, list, open, connected, mac, onPick, onClose }: {
-  anchor: { current: Element | null }; strip: string; list: ProjectList | null; open: string | null; connected: boolean; mac: boolean; onPick: (key: string) => void; onClose: () => void;
+export function SwitcherPanel({ anchor, strip, list, open, connected, mac, onPick, onClose, held }: {
+  anchor: { current: Element | null }; strip: string; list: ProjectList | null; open: string | null; connected: boolean; mac: boolean; onPick: (key: string) => void; onClose: () => void; held?: (busy: boolean) => void;
 }) {
   const [at, setAt] = useState(() => anchorUnder(anchor.current, typeof window === 'undefined' ? 0 : window.innerWidth));
   const box = useRef<HTMLDivElement>(null);
@@ -80,7 +85,7 @@ export function SwitcherPanel({ anchor, strip, list, open, connected, mac, onPic
   const focus = lines.find((l) => l.key === open)?.key ?? lines[0]?.key ?? null;
   return (
     <div ref={box} className="switcher" role="dialog" aria-label="Projects" style={at}>
-      <ProjectLines list={list} open={open} connected={connected} mac={mac} focus={focus} onPick={(key) => { back(); onPick(key); }} />
+      <ProjectLines list={list} open={open} connected={connected} mac={mac} focus={focus} held={held} onPick={(key) => { back(); onPick(key); }} />
     </div>
   );
 }

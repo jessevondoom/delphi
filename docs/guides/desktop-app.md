@@ -181,6 +181,8 @@ The name in the title bar is a button that lists your projects, one line each, w
 - **A project that cannot be opened** stays in the list and says why: `on hold`, `folder not found`, `can't be read`, `not paired`. Picking it starts nothing and says what to do.
 - **A workspace with no project** is a line under its own name. One that has projects gets such a line only while an approval waits that belongs to none of them; it opens Decisions, and no new work can be started there.
 - **The start screen** is the same list. The app opens the project you picked last, if its daemon runs. Otherwise it starts here, with that project's line selected, and starts nothing until you pick.
+- **What you typed and did not send** stays with its project while the window is open: come back to the project and it is in the box again. It is kept in memory only.
+- **While the list is open its lines stay where they are**, and a number opens the line it is drawn on. A project added or removed meanwhile shows the next time you open the list.
 - **With `DELPHI_WORKSPACE` set**, the list holds that workspace's projects only. `delphi` and `delphi app` set it for the app they open, so an app opened from a terminal lists one workspace; opened from the Finder or the Dock it lists them all.
 - **If the daemon stops or crashes**, the strip says which, with "Open". The app starts nothing by itself.
 - **A daemon older than the app** cannot open a project: the strip says to run `delphi update`. "Stop all" there stops everything that daemon runs, in every project, and asks first.

@@ -612,15 +612,20 @@ fn entry_names(dir: &Path) -> Vec<String> {
     v
 }
 
-/// The workspaces of `<home>/workspaces/`: of the first `max` entries in name order, the directories (not symbolic links) owned by
-/// `uid` that hold a regular `config.toml`, as (name, path); and how many entries were past `max` and not looked at.
-pub fn scan_folders(home: &Path, uid: u32, max: usize) -> (Vec<(String, PathBuf)>, usize) {
+/// The workspaces of `<home>/workspaces/`: of the first `max` entries in name order, and of any entry past them whose hash is `wanted`, the
+/// directories (not symbolic links) owned by `uid` that hold a regular `config.toml`, as (name, path); and how many entries were not looked at.
+pub fn scan_folders(home: &Path, uid: u32, max: usize, wanted: &std::collections::BTreeSet<String>) -> (Vec<(String, PathBuf)>, usize) {
     let root = home.join("workspaces");
-    let all = entry_names(&root);
-    let cut = all.len().saturating_sub(max);
+    let mut all = entry_names(&root);
+    let past = all.split_off(max.min(all.len()));
+    let count = past.len();
+    // An entry that is no link has its folder's path for its own, so its hash needs no look at the entry itself.
+    let canon = std::fs::canonicalize(&root).ok().filter(|_| !wanted.is_empty());
+    let kept: Vec<String> = canon.map(|c| past.into_iter().filter(|n| wanted.contains(&hash_of(&c.join(n)))).collect()).unwrap_or_default();
+    let cut = count - kept.len();
     let found = all
         .into_iter()
-        .take(max)
+        .chain(kept)
         .filter_map(|name| {
             let path = root.join(&name);
             let meta = std::fs::symlink_metadata(&path).ok()?;
@@ -653,8 +658,11 @@ fn run_cut(home: &Path) -> std::collections::BTreeSet<String> {
 
 /// The hash `delphi_core::spawn::workspace_hash` names a workspace's files with.
 pub fn workspace_hash(path: &Path) -> Option<String> {
-    let canon = std::fs::canonicalize(path).ok()?;
-    Some(blake3::hash(canon.as_os_str().as_encoded_bytes()).to_hex()[..12].to_string())
+    Some(hash_of(&std::fs::canonicalize(path).ok()?))
+}
+
+fn hash_of(canon: &Path) -> String {
+    blake3::hash(canon.as_os_str().as_encoded_bytes()).to_hex()[..12].to_string()
 }
 
 /// One workspace of the list, with the fields `delphi workspaces --json` gives. Shown as text; nothing in it is run.
@@ -718,7 +726,7 @@ fn one_component(name: &str) -> bool {
 /// The list for `home` (spec 136 §3.4) from what [`discover_as`] found, with the summaries [`add_summaries`] added: a running daemon
 /// without one, or from before `waiting`, is `not checked`, never `idle`, and so is a folder whose daemon's files were past the run folder's limit.
 pub fn workspaces_from(home: &Path, default_home: Option<&Path>, uid: u32, found: &[Found]) -> WorkspaceList {
-    let (folders, folders_cut) = scan_folders(home, uid, WORKSPACES_MAX);
+    let (folders, folders_cut) = scan_folders(home, uid, WORKSPACES_MAX, &Default::default());
     let cut = run_cut(home);
     let ws_root = std::fs::canonicalize(home.join("workspaces")).ok();
     let mut by_hash: BTreeMap<String, (String, PathBuf)> = folders.into_iter().filter_map(|(n, p)| workspace_hash(&p).map(|h| (h, (n, p)))).collect();
@@ -1392,14 +1400,14 @@ mod workspaces_tests {
         let t = tempfile::tempdir().unwrap();
         let home = t.path().join("home");
         workspace(&home.join("workspaces"), "mine");
-        assert_eq!(scan_folders(&home, uid(), 64).0.len(), 1);
-        assert!(scan_folders(&home, uid().wrapping_add(1), 64).0.is_empty());
+        assert_eq!(scan_folders(&home, uid(), 64, &Default::default()).0.len(), 1);
+        assert!(scan_folders(&home, uid().wrapping_add(1), 64, &Default::default()).0.is_empty());
         if uid() == 0 {
             let theirs = workspace(&home.join("workspaces"), "theirs");
             std::os::unix::fs::chown(&theirs, Some(1), None).unwrap();
-            assert_eq!(scan_folders(&home, 0, 64).0.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["mine"]);
+            assert_eq!(scan_folders(&home, 0, 64, &Default::default()).0.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["mine"]);
         }
-        assert_eq!(scan_folders(&t.path().join("none"), uid(), 64), (Vec::new(), 0));
+        assert_eq!(scan_folders(&t.path().join("none"), uid(), 64, &Default::default()), (Vec::new(), 0));
     }
 
     #[test]

@@ -14,11 +14,12 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::locate::{self, Found, State};
-use crate::project_scope::{self, admit_project, clean_name, project_entries, registered_ids, told_apart, ProjectEntry, ProjectId, ProjectRefusal};
+use crate::project_scope::{self, admit_project, clean_name, entries_of, told_apart, ProjectEntry, ProjectId, ProjectRefusal};
 
 /// The most a workspace's list of projects may hold (§14.6 item 1).
 pub const LIST_BYTES_MAX: u64 = 1024 * 1024;
-/// At most this many folders of `<home>/workspaces/` are read for the list, in name order, as `delphi workspaces` reads at most.
+/// At most this many folders of `<home>/workspaces/` are read for the list, in name order, as `delphi workspaces` reads at most; past it only
+/// those of the open project, of the last pick and of one that waits.
 pub const FOLDERS_MAX: usize = 1024;
 /// At most this many lines are given to the window; the rest are counted (§17.1 item 6).
 pub const LINES_MAX: usize = 200;
@@ -81,34 +82,38 @@ enum Listed {
     Unreadable,
 }
 
-/// Whether `<ws>/local/projects.json` may be read: `Ok(false)` when there is none. `Err` for anything but a regular file of `uid`'s, at
-/// most [`LIST_BYTES_MAX`], reached through no link.
-fn readable(ws_dir: &Path, uid: u32) -> Result<bool, ()> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = |p: &Path| match std::fs::symlink_metadata(p) {
-        Ok(m) => Ok(Some(m)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err(()),
+/// The bytes of `<ws>/local/projects.json`; `Ok(None)` when there is none. `Err` for anything but a regular file of `uid`'s, at most
+/// [`LIST_BYTES_MAX`], reached through no link. The file is opened once, and what is read is the open file that was checked.
+fn read_list(ws_dir: &Path, uid: u32) -> Result<Option<Vec<u8>>, ()> {
+    use std::io::Read;
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let or_none = |e: std::io::Error| if e.kind() == std::io::ErrorKind::NotFound { Ok(None) } else { Err(()) };
+    let local = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC).open(ws_dir.join("local")) {
+        Ok(d) => d,
+        Err(e) => return or_none(e),
     };
-    let local = ws_dir.join("local");
-    match meta(&local)? {
-        None => return Ok(false),
-        Some(m) if m.file_type().is_dir() => {}
-        Some(_) => return Err(()),
+    // SAFETY: the folder's descriptor is open across the call, the name is NUL-terminated, and the descriptor returned is owned here alone.
+    let fd = unsafe { libc::openat(local.as_raw_fd(), c"projects.json".as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return or_none(std::io::Error::last_os_error());
     }
-    match meta(&local.join("projects.json"))? {
-        None => Ok(false),
-        Some(m) if m.file_type().is_file() && m.uid() == uid && m.len() <= LIST_BYTES_MAX => Ok(true),
-        Some(_) => Err(()),
+    // SAFETY: `fd` was just opened and nothing else holds it.
+    let file = unsafe { std::fs::File::from_raw_fd(fd) };
+    let meta = file.metadata().map_err(|_| ())?;
+    if !meta.is_file() || meta.uid() != uid {
+        return Err(());
     }
+    let mut out = Vec::new();
+    file.take(LIST_BYTES_MAX + 1).read_to_end(&mut out).map_err(|_| ())?;
+    if out.len() as u64 > LIST_BYTES_MAX { Err(()) } else { Ok(Some(out)) }
 }
 
 fn listed(ws_dir: &Path, uid: u32) -> Listed {
-    match readable(ws_dir, uid) {
-        Err(()) => Listed::Unreadable,
-        Ok(false) => Listed::Projects(Vec::new()),
-        Ok(true) if registered_ids(ws_dir).is_err() => Listed::Unreadable,
-        Ok(true) => Listed::Projects(project_entries(ws_dir)),
+    match read_list(ws_dir, uid).map(|b| b.map(|b| entries_of(&b))) {
+        Ok(None) => Listed::Projects(Vec::new()),
+        Ok(Some(Ok(entries))) => Listed::Projects(entries),
+        Ok(Some(Err(_))) | Err(()) => Listed::Unreadable,
     }
 }
 
@@ -191,7 +196,9 @@ pub struct With<'a> {
 /// The list for `home` (§14.6 items 1, 3 and 4; §17.1 item 6): in the order of name, then of what tells equal names apart, then of id,
 /// which no summary changes. Reads the home's files, and starts nothing.
 pub fn lines(home: &Path, uid: u32, with: &With) -> Lines {
-    let (folders, cut) = locate::scan_folders(home, uid, FOLDERS_MAX);
+    let waits = |f: &&Found| f.summary.as_ref().and_then(|s| s.approvals).is_some_and(|n| n > 0);
+    let wanted: BTreeSet<String> = with.keep.iter().filter_map(|k| k.split_once('/')).map(|(h, _)| h.to_string()).chain(with.found.iter().filter(waits).map(|f| f.hash.clone())).collect();
+    let (folders, cut) = locate::scan_folders(home, uid, FOLDERS_MAX, &wanted);
     let mut rows: Vec<Raw> = Vec::new();
     for (ws, dir) in folders.into_iter().filter(|(n, _)| with.only.is_none_or(|o| o == n)) {
         let Some(hash) = locate::workspace_hash(&dir) else { continue };
@@ -276,7 +283,7 @@ pub struct Target {
 pub fn target(home: &Path, uid: u32, only: Option<&str>, key: &str) -> Result<Target, &'static str> {
     let gone = ProjectRefusal::Unregistered.code();
     let (hash, rest) = key.split_once('/').filter(|(h, _)| locate::is_hash(h)).ok_or(gone)?;
-    let (folders, _) = locate::scan_folders(home, uid, FOLDERS_MAX);
+    let (folders, _) = locate::scan_folders(home, uid, FOLDERS_MAX, &BTreeSet::from([hash.to_string()]));
     let (workspace, dir) = folders.into_iter().filter(|(n, _)| only.is_none_or(|o| o == n)).find(|(_, d)| locate::workspace_hash(d).as_deref() == Some(hash)).ok_or(gone)?;
     let Listed::Projects(entries) = listed(&dir, uid) else { return Err(ProjectRefusal::ListUnreadable.code()) };
     let hash = hash.to_string();

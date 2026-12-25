@@ -32,7 +32,7 @@ import { LiveText, drawGate, type LiveEntry } from './live.ts';
 import { Chevron, FOOTER_ITEM, Lockup, NAV_GROUPS, NavButton, PanelIcon, navKeyOf } from './components/Chrome.tsx';
 import { ConnButton, ConnPopover, type Refreshing } from './components/Conn.tsx';
 import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
-import { Composer, Work } from './screens/Work.tsx';
+import { Composer, Work, type Draft } from './screens/Work.tsx';
 import { useCites } from './cites.ts';
 import { StillProvider } from './still.ts';
 import { dropsOf, withDrop, type DropItem } from './drop.ts';
@@ -44,7 +44,7 @@ import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, 
 import { SwitcherPanel } from './screens/Projects.tsx';
 import { OpenStrip, stripText, type Strip } from './components/OpenStrip.tsx';
 import { isMac, stopDoubleClick } from './titlebar.ts';
-import { accepts, dotClass, isRefused, landing, lineName, namedCards, NO_PROJECT_WORDS, PROJECT_REASONS, refusedWords, shortcutNumber, shortcutTarget, shownName, type Opened, type ProjectList, type Refused } from './projects.ts';
+import { accepts, dotClass, inPlace, isRefused, landing, lineName, namedCards, NO_PROJECT_WORDS, PROJECT_REASONS, refusedWords, shortcutNumber, shortcutTarget, shownName, type Opened, type ProjectList, type Refused } from './projects.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 import { defaultCouncil, isDecided, waiting } from './view.ts';
 import type { ReactNode } from 'react';
@@ -130,13 +130,25 @@ export function App() {
   // that only grows: whatever comes back for an earlier one changes nothing.
   const [projects, setProjects] = useState<ProjectList | null>(null);
   const projectsNow = useRef<ProjectList | null>(null);
+  // The list as it is drawn. While it is showing, a later read moves none of its lines under the pointer, the keys or the number a person is
+  // about to press (`inPlace`): on the start screen while the pointer or the keys are on it, in the menu from its first read until it closes.
+  const drawnList = useRef<ProjectList | null>(null);
+  const lineHeld = useRef(false);
+  const menuRead = useRef(false);
   const [open, setOpenState] = useState<Open | null>(null);
   const openNow = useRef<Open | null>(null);
   const setOpen = (o: Open | null) => { openNow.current = o; setOpenState(o); };
-  const [opening, setOpening] = useState<{ key: string; name: string } | null>(null);
+  const [opening, setOpeningState] = useState<{ key: string; name: string } | null>(null);
+  const openingNow = useRef(false);
+  const setOpening = (o: { key: string; name: string } | null) => { openingNow.current = !!o; setOpeningState(o); };
   const [failed, setFailed] = useState<{ key: string; name: string; why: Refused; n: number } | null>(null);
   const [land, setLand] = useState<{ focus?: string; say?: string }>({});
   const picks = useRef(0);
+  // Grows with each pick and each shortcut a person makes, never with one the window makes itself: a shortcut waits for a read of the list, and
+  // opens nothing once something newer was asked for.
+  const asked = useRef(0);
+  // What was typed in each project and not sent: in this window's memory only, and gone when it closes.
+  const drafts = useRef(new Map<string, string>());
   // Grows whenever the window shows another project, or none: a read begun before is of the one left behind, and is dropped.
   const shown = useRef(0);
   // Whether the open project may be read and worked in: not before its Delphi said it is open, nor after a lost connection until it says so again.
@@ -197,6 +209,14 @@ export function App() {
     now: () => Date.now(),
   }));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const takeList = (l: ProjectList) => {
+    projectsNow.current = l;
+    const d = drawnList.current;
+    drawnList.current = d && (lineHeld.current || menuRead.current) ? inPlace(d, l) : l;
+    setProjects(drawnList.current);
+  };
+  const holdLines = (busy: boolean) => { lineHeld.current = busy; };
+  const draftOf = (key: string): Draft => ({ read: () => drafts.current.get(key) ?? '', keep: (text) => { if (text) drafts.current.set(key, text); else drafts.current.delete(key); } });
 
   const update = useCallback((patch: Partial<Prefs>) => setPrefs((p) => { const n = { ...p, ...patch }; save(n); return n; }), []);
 
@@ -207,7 +227,7 @@ export function App() {
       if (gone) return;
       const inFlight = new Set<Promise<unknown>>();
       /** The name a sentence gives a project: the list's, or what it was called. */
-      const nameOf = (key: string): string => { const l = projectsNow.current; const line = l?.lines.find((x) => x.key === key); return line ? lineName(line) : openNow.current?.key === key ? openNow.current.name : l?.last?.key === key && l.last.name ? l.last.name : 'The project'; };
+      const nameOf = (key: string): string => { const l = projectsNow.current; const line = l?.lines.find((x) => x.key === key) ?? drawnList.current?.lines.find((x) => x.key === key); return line ? lineName(line) : openNow.current?.key === key ? openNow.current.name : l?.last?.key === key && l.last.name ? l.last.name : 'The project'; };
       const fail = (key: string, name: string, why: Refused) => setFailed({ key, name, why, n: Date.now() });
       // An act that starts work and was refused: when the project itself is why, it says so in the same words as a pick, and the list is
       // offered (§14.6 item 7). The daemon is asked again rather than its sentence read.
@@ -302,7 +322,7 @@ export function App() {
         return read;
       };
       reread.current = all;
-      const readList = async (summaries: boolean): Promise<ProjectList> => { const l = await b.projects(summaries, openNow.current?.key); if (!gone) { projectsNow.current = l; setProjects(l); } return l; };
+      const readList = async (summaries: boolean): Promise<ProjectList> => { const l = await b.projects(summaries, openNow.current?.key); if (!gone) takeList(l); return l; };
       /** The open project is shown no more, and the start screen is, with the focus on `at` when the list has it. */
       const toStart = (focus?: string) => { leave(); chosen.current = null; setOpen(null); setLand({ focus }); };
       // After a lost connection the project is opened again before anything of it is drawn or sent (spec 138b §21.2 item 2), and then the
@@ -338,7 +358,7 @@ export function App() {
       // A project shown without a key is opened again when the connection has one: once for each connection, since an open that still says
       // it has none would ask for ever.
       let pairedAt: number | null = null;
-      const whenPaired = (o: Open) => { const [c, e] = [connNow.current, connNow.current.epoch ?? 0]; if (c.paired && pairedAt !== e) { pairedAt = e; void pick(o.key, false); } };
+      const whenPaired = (o: Open) => { const [c, e] = [connNow.current, connNow.current.epoch ?? 0]; if (c.paired && pairedAt !== e && !openingNow.current) { pairedAt = e; void pick(o.key, false); } };
       /** The project is shown and its Delphi answers: read it for the first time. */
       const begin = () => {
         const o = openNow.current;
@@ -388,7 +408,8 @@ export function App() {
             const d = firstDrawOf(v);
             if (gone || !d || readLive.current || shown.current !== at || (r.mission && d.state.mission_id !== r.mission)) return;
             setState(d.state); setStale(d.cached);
-            setEvents((old) => (old.length ? old : d.events.slice(-MAX_EVENTS)));
+            // The cache keeps one log for a workspace, of whichever conversation was read last.
+            setEvents((old) => (old.length ? old : heldEvents([], d.events, d.state.mission_id || null).slice(-MAX_EVENTS)));
             if (d.approvals) setCards((old) => (old.length ? old : cardsOf(namedCards(d.approvals, projectsNow.current?.lines ?? [], chosen.current))));
           }).catch(() => {});
         }
@@ -431,7 +452,8 @@ export function App() {
         frame: (f, from) => { if (openNow.current && !openNow.current.cardsOnly && accepts(chosen.current, from) && liveText.current.frame(f)) gate.current.request(); },
         focus: () => { void all(); needsNow(); },
         needs: (n) => { if (!gone) setNeeds(n); },
-        approvals: (l) => { if (!gone && ready.current) setCards(cardsOf(namedCards(l, projectsNow.current?.lines ?? [], chosen.current))); },
+        // The cards are a workspace's, read by the bridge on its own beat: only those of the Delphi this window shows.
+        approvals: (l, from) => { if (!gone && ready.current && from === chosen.current) setCards(cardsOf(namedCards(l, projectsNow.current?.lines ?? [], chosen.current))); },
         // A drop shows its files in Knowledge, where each is saved on the operator's click; nothing is saved by the drop itself.
         // The Knowledge view is opened if it is not open, never drawn again from scratch: rows already listed keep their places.
         drop: (p) => { if (gone || !openNow.current) return; const got = dropsOf(p, Date.now()); if (got.length) { setDrops((old) => withDrop(old, got)); update({ screen: 'knowledge' }); } },
@@ -458,21 +480,23 @@ export function App() {
   const startShown = !open;
   const listing = startShown || switcher;
   const listRead = useRef(0);
+  useEffect(() => { menuRead.current = false; }, [switcher]);
   useEffect(() => {
     if (!raw) return;
     let gone = false;
     const read = () => {
       const n = ++listRead.current;
-      void raw.projects(true, openNow.current?.key).then((l) => { if (!gone && n === listRead.current) { projectsNow.current = l; setProjects(l); } }).catch(() => {});
+      void raw.projects(true, openNow.current?.key).then((l) => { if (gone || n !== listRead.current) return; takeList(l); if (switcher) menuRead.current = true; }).catch(() => {});
       void raw.daemons(false).then((l) => { if (!gone) setList(l); }).catch(() => {});
     };
     read();
     if (!listing) return () => { gone = true; };
     const every = setInterval(read, 5000);
     return () => { gone = true; clearInterval(every); };
-  }, [raw, listing, conn.connected, open?.pick]);
+  }, [raw, listing, switcher, conn.connected, open?.pick]);
   // A line of the start screen and the strip's own buttons go away once the project opens: the focus they had goes to the title's button.
   const pick = (key: string, start = true) => {
+    asked.current += 1;
     const had = document.activeElement;
     const opened = acts.current.pick(key, start);
     const n = picks.current;
@@ -503,19 +527,29 @@ export function App() {
   // A daemon that went away may come back updated: whether it answers cards is learned again from its reply.
   useEffect(() => { if (!conn.connected) setOldDaemon(false); }, [conn.connected]);
 
-  // ⌘1 to ⌘9 (Ctrl elsewhere) pick the first nine lines (spec 151 §14.6 item 1). The list is read again at the press, in an order no
-  // summary changes; a number that names no line does nothing.
+  // ⌘1 to ⌘9 (Ctrl elsewhere) pick the first nine lines (spec 151 §14.6 item 1). While the list is showing, a number opens the line drawn with
+  // it. Else the list is read again at the press, in an order no summary changes. A number that names no line does nothing.
   useEffect(() => {
     if (!raw || typeof window === 'undefined') return;
     const on = (e: KeyboardEvent) => {
       const n = shortcutNumber(e, MAC);
       if (n === null) return;
       e.preventDefault();
-      void raw.projects(false, openNow.current?.key).then((l) => { const line = shortcutTarget(l.lines, n); if (line) pick(line.key); }).catch(() => {});
+      if (listing && drawnList.current) {
+        const line = shortcutTarget(drawnList.current.lines, n);
+        if (line) { if (switcher) whereRef.current?.focus(); pick(line.key); }
+        return;
+      }
+      const mine = ++asked.current;
+      void raw.projects(false, openNow.current?.key).then((l) => {
+        if (asked.current !== mine) return;
+        const line = shortcutTarget(l.lines, n);
+        if (line) { takeList(l); pick(line.key); }
+      }).catch(() => {});
     };
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
-  }, [raw]);
+  }, [raw, listing, switcher]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const waits = state ? waiting(state).length : 0;
   const fixture = bridge?.kind === 'fixture';
@@ -628,7 +662,7 @@ export function App() {
       {/* The switcher's menu is drawn outside the title bar (spec 138a-A1): inside it, a press on the menu's padding, scrollbar or
           text would drag the window. It stays anchored under the button (`anchorUnder`). */}
       {switcher && (
-        <SwitcherPanel anchor={whereRef} strip={stripAt} list={projects} open={open?.key ?? null} connected={conn.connected} mac={MAC} onPick={(key) => pick(key)} onClose={() => setSwitcher(false)} />
+        <SwitcherPanel anchor={whereRef} strip={stripAt} list={projects} open={open?.key ?? null} connected={conn.connected} mac={MAC} onPick={(key) => pick(key)} onClose={() => setSwitcher(false)} held={holdLines} />
       )}
       {connOpen && <ConnPopover anchor={connRef} strip={stripAt} conn={conn} info={info} project={openName} fixture={fixture} stale={stale} refreshing={refreshing} onRefresh={refresh} onClose={() => setConnOpen(false)} />}
       {!startShown && stripView}
@@ -658,7 +692,7 @@ export function App() {
         </nav>
         <Fragment key={open?.pick ?? 'start'}>
         {startShown ? (
-          <Start list={projects} strip={stripView} say={land.say ?? ''} focus={land.focus ?? null} open={null} mac={MAC} update={list?.daemons.find((d) => d.state === 'running' && d.update_available)?.update_available ?? null} onPick={(key) => pick(key)} />
+          <Start list={projects} strip={stripView} say={land.say ?? ''} focus={land.focus ?? null} open={null} mac={MAC} update={list?.daemons.find((d) => d.state === 'running' && d.update_available)?.update_available ?? null} onPick={(key) => pick(key)} held={holdLines} />
         ) : open.unpaired ? (
           <main className="main">
             <h1 className="title">{openName}</h1>
@@ -681,7 +715,7 @@ export function App() {
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} still={still.current} openCard={openCard} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
             work={<Work embedded bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openCard={openCard} openFetch={openFetch} openDecision={openDecision} conn={conn} now={readAt} send={send} events={events} live={liveShown} onStopped={onStopped} />}
-            composer={<Composer bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} onCouncil={() => { setCouncilSheet(true); setCouncilView('front'); setCouncilOpened(null); update({ screen: 'council' }); }} />} />
+            composer={<Composer draft={draftOf(open.key)} bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} onCouncil={() => { setCouncilSheet(true); setCouncilView('front'); setCouncilOpened(null); update({ screen: 'council' }); }} />} />
         ) : prefs.screen === 'work' ? (
           <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision, mission: openIn }} detail={opened}
             openCard={openCard} openFetch={openFetch} openDecision={openDecision}
