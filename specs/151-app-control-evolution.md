@@ -1024,35 +1024,57 @@ Merged as #1463 and #1464. These belong to no new slice.
 
 **Review.** One outside red-team read of an earlier text (`t_0016`, at `ece5ceee1`), 2026-12-24, verdict "changes". The reader saw only this erratum, not the code. Its findings were then checked in the code. This revision has not been read again.
 
-## 18. Erratum 151-A6-E4 (draft, 2026-12-25): every project is listed, however the app was opened
+## 18. Erratum 151-A6-E4 (draft, 2026-12-24): the same project list however the app is opened, and the Status column
 
 **Status: draft.** A proposal for the operator; it binds nothing until approved.
 
-**Amends:** the last bullet of §14.6 item 7; §17.1 item 2; §17.2 items 4 and 6; OD-16's reason; §17.4's file list; AC-A6-6 and AC-A6-16.
+**Amends:** the last bullet of §14.6 item 7; §14.3 exception 10; §17.1 item 2; §17.2 items 1, 2, 4 and 6; OD-16's reason; §17.4.
+
+### 18.1 The list (S13)
 
 The operator, 2026-12-23: "the switcher should let you switch between projects — and if those projects are under multiple workspaces who cares? the user should see a list of projects, pick one, and that's the context". §14.6 item 7 lets `DELPHI_WORKSPACE` shorten the list to one workspace. `delphi` and `delphi app` always set it, so an app opened from a terminal would list only a part of the projects, with nothing on the screen that says so.
 
-### 18.1 The rule (S13)
+1. The list, its counts, and what opens or has the focus at launch are the same however the app was opened. `DELPHI_WORKSPACE` changes none of them, whatever it holds. The rest of §14.6 item 7 stands: the last pick opens when its Delphi runs, and otherwise has the focus.
+2. The variable is read for one thing: when the app was opened by `delphi app` to be paired, it names the workspace to pair with. Reading it opens no project, starts no process and gives no permission.
+3. So an app opened from one project's terminal may open on another, the last one picked. The title bar names it, as always.
+4. The guide for the app says that one Delphi home shows all its projects by name, and that names which must not be seen together, on a shared screen for example, need a home of their own (`DELPHI_HOME`).
 
-1. The list always holds every project of the Delphi home. `DELPHI_WORKSPACE` never shortens it, and never changes a count.
-2. The variable says only which workspace the app was opened for:
-   - When the last pick is in that workspace, or the variable is not set, §14.6 item 7 stands as it is.
-   - When the last pick is in another workspace, the app opens no project by itself. The start screen shows the whole list, with the focus on the first project of the named workspace that can be picked, or on the workspace's own line when it has none.
-   - A name that is no workspace of this home is ignored.
-3. It starts no process and gives no permission. Pairing by `delphi app` still goes to the workspace it names.
+### 18.2 The Status column (S12f)
 
-### 18.2 Corrections from S12e and S13
+Exception 10 said that nothing reports a status. That was wrong. `app.connect_status` (`specs/152` AC-1, the `read` grant) reports it for the five command-line tools, without running them or writing anything. The operator had been told that the app could not know it.
 
-1. **§17.1 item 2:** the folder text that tells equal names apart is shortened, with "…", only when the name has no room left to give. Its whole text is in the line's hint and its screen-reader name.
-2. **§17.2 item 4:** the rule also holds for settings whose name ends in `_credential`. A table given as a value is refused whole, for every setting, before anything is sent.
-3. **§17.2 item 6 and OD-16:** "it works today" was wrong. The installed app could neither read a plan nor run one; S12e adds both, with the methods and grants that `specs/152` has. The operator was told, and answered on 2026-12-24: "keep the connect work these screens look good". Some tools ask their question at a terminal only. For those the card says what was done and what was not, and gives the command. For a tool with no separate update, Connect also brings Delphi's files up to date, and the card says so.
-4. **§17.4:** S12e's files also include `app/src-tauri/src/work.rs`, `app/src/bridge.ts`, `bridge-app.ts`, `connect.ts` and the components for connecting.
-5. **AC-A6-6** covers the title bar, the menu, the popover, the start screen, the strip and Settings. Other screens keep the word "daemon" until S13b.
+1. The first Settings page has the prototype's Status column, between "Quota source" and "Connect". It shows what that method reports, as a tag: "Connected" (configured), "Out of date" (stale), "Not connected" (missing or absent), "Can't be used" (incompatible) or "Not known" (unknown, no answer, or a word this app does not know). The method's own sentence is in the tag's hint and its screen-reader text.
+2. It means Delphi's tools in that program, not that the program is signed in or has quota left. The line under the table says so.
+3. Endpoints and the local model have a dash: nothing reports theirs, and "Healthy" is not shown.
+4. It is read when the page opens, after a Connect run ends, and on Refresh; never on a timer. While it is read, the tag's place says "Checking…". An answer for an earlier connection is dropped.
+5. Exception 10 now reads: "Connect" is a column of its own after Status, and Status has a dash where nothing reports one.
 
-### 18.3 Acceptance
+- **OD-17: is the Status column built for 0.7.6?**
+  - (a) Yes (recommended). The data is there, the prototype has it, and it shows which tool needs an update.
+  - (b) Later. The page stays as S12e builds it, and the ledger gets an `owed` row.
 
-- **AC-A6-18 (S13):** with two workspaces and the variable naming either one, neither or an unknown name, the list and the total are the same. With the last pick in the other workspace, nothing opens and no process starts, and the focus is on the named workspace's first line that can be picked. AC-A6-16 holds in each case.
+### 18.3 Corrections from S12e and S13
 
-**Simpler Alternative Considered:** stop setting the variable in `delphi app`. Rejected: the app needs it to pair with the right workspace, and a variable set by hand would still shorten the list without saying so.
+1. **§17.1 item 2:** the folder text that tells equal names apart is shortened only when the name has no room left to give. "…" then stands in its middle, and the part that differs stays. Its whole text is in the line's hint and its screen-reader name.
+2. **§17.2 item 4:** the rule also holds for settings whose name ends in `_credential`, in any letter case. A table given as a value, also inside a list, is refused whole, for every setting, before anything is sent. The daemon goes on refusing tables too.
+3. **§17.2 item 6 and OD-16:** "it works today" was wrong. The installed app could neither read a plan nor run one. S12e adds both, by the two methods that `specs/152` (approved 2026-12-10) already has: `app.connect_plan` (`read`), and `app.connect_run` (`control`, the plan's hash and the typed phrase). It adds no grant and no method. The operator was told before the merge, and answered on 2026-12-24: "keep the connect work these screens look good".
+   - Some tools ask their question at a terminal only. For those the card says what was done and what was not, and gives the command.
+   - For Antigravity and Gemini, Connect is also the update: its plan lists each of Delphi's own files that it will replace, and it runs only after the phrase, like any other.
+4. **§17.4:** S12e's files are those of pull request #1471, listed in its tracker note.
 
-**Review.** No red-team read of this erratum has been made.
+### 18.4 Slice and acceptance
+
+| Slice | What | Files | Depends on |
+| :-- | :-- | :-- | :-- |
+| S12f | §18.2, only if OD-17 is (a) | `app/src/screens/Connectors.tsx`, `app/src/connect.ts`, `app/src/bridge.ts`, `app/src/bridge-app.ts`, `app/src-tauri/src/work.rs`, `app/src/theme.css`, `app/dev/visual-check.mjs`, `docs/guides/desktop-app.md`, tests, `conformance.md` | S12e |
+
+- **AC-A6-18 (S13):** with two workspaces, and `DELPHI_WORKSPACE` unset, empty, naming either one, or unknown, the list, the counts, the project that opens and the line with the focus are the same, and no process starts.
+- **AC-A6-19 (S12f):** each word the method can report gives its own tag, and any other gives "Not known". No answer, a failure and a late answer never show "Connected". Every table row is one line at 1,024 px. Opening the page sends one status read and nothing that writes.
+
+**Simpler Alternative Considered:** put the focus on the project of the terminal that opened the app. Rejected after the outside read: the variable names a workspace, not a project, so Enter could open one the operator did not choose.
+
+**Review.** One outside red-team read of an earlier text (`t_0017`, at `6e5826cb4`), 2026-12-24, verdict "changes". The reader saw only that text, not the spec or the code.
+
+- Accepted: the unsafe focus (the rule is gone), names on a shared screen, tables inside lists, letter case, the named methods and grants, the folder text's differing part, and an untestable criterion.
+- Not taken: refusing to open the last pick from another project's terminal, because a pick is the context until the next pick. A narrower AC-A6-6 was proposed in that text and is withdrawn.
+- §18.2 was written after that read and has not been read by another family.

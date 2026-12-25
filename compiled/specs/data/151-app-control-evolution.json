@@ -504,31 +504,37 @@
       "level": 2,
       "line": 1027,
       "number": "18",
-      "title": "Erratum 151-A6-E4 (draft, 2026-12-25): every project is listed, however the app was opened"
+      "title": "Erratum 151-A6-E4 (draft, 2026-12-24): the same project list however the app is opened, and the Status column"
     },
     {
       "level": 3,
-      "line": 1035,
+      "line": 1033,
       "number": "18.1",
-      "title": "The rule (S13)"
+      "title": "The list (S13)"
     },
     {
       "level": 3,
-      "line": 1044,
+      "line": 1042,
       "number": "18.2",
+      "title": "The Status column (S12f)"
+    },
+    {
+      "level": 3,
+      "line": 1056,
+      "number": "18.3",
       "title": "Corrections from S12e and S13"
     },
     {
       "level": 3,
-      "line": 1052,
-      "number": "18.3",
-      "title": "Acceptance"
+      "line": 1065,
+      "number": "18.4",
+      "title": "Slice and acceptance"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "cc013559e7f334e797460e5fde6009b143c733fe0ce15125291738ea36abb16b"
+    "sha256": "32b10fbed8edd6af542b0fde4afeeab7a1aacfdbb5227d2665563349cac99732"
   },
   "source_status_at_hash": {
     "line": {
@@ -541,7 +547,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "cc013559e7f334e797460e5fde6009b143c733fe0ce15125291738ea36abb16b",
+    "sha256": "32b10fbed8edd6af542b0fde4afeeab7a1aacfdbb5227d2665563349cac99732",
     "word": "approved"
   },
   "spec": {
