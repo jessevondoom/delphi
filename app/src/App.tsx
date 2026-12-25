@@ -22,6 +22,7 @@ import { Output } from './screens/Output.tsx';
 import { Settings } from './screens/Settings.tsx';
 import { CopyButton, Start } from './screens/Start.tsx';
 import { UpdateBanner } from './UpdateBanner.tsx';
+import { Notices, noticesOf, ReadOnlyNote } from './components/ReadOnly.tsx';
 import { Team } from './screens/Team.tsx';
 import { History } from './screens/History.tsx';
 import { Handoffs } from './screens/Handoff.tsx';
@@ -44,7 +45,7 @@ import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, 
 import { SwitcherPanel } from './screens/Projects.tsx';
 import { OpenStrip, stripText, type Strip } from './components/OpenStrip.tsx';
 import { isMac, stopDoubleClick } from './titlebar.ts';
-import { accepts, dotClass, inPlace, isRefused, landing, lineName, namedCards, NO_PROJECT_WORDS, PROJECT_REASONS, refusedWords, shortcutNumber, shortcutTarget, shownName, type Opened, type ProjectList, type Refused } from './projects.ts';
+import { accepts, dotClass, inPlace, isRefused, landing, lineName, namedCards, NO_PROJECT_WORDS, PROJECT_REASONS, readOnlyOf, refusedWords, shortcutNumber, shortcutTarget, shownName, type Opened, type ProjectList, type Refused } from './projects.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 import { defaultCouncil, isDecided, waiting } from './view.ts';
 import type { ReactNode } from 'react';
@@ -57,7 +58,10 @@ const REFETCH_MS = 300;
 const MAC = typeof navigator !== 'undefined' && isMac(navigator.userAgent ?? '');
 
 /** The project the window shows (spec 151 §14.6): what was picked, and what `openProject` said of it. `pick`: the window's number for it. */
-type Open = { key: string; name: string; pick: number; hash: string; project: string | null; mission: string | null; cardsOnly: boolean; unpaired: boolean };
+type Open = { key: string; name: string; pick: number; hash: string; project: string | null; mission: string | null; cardsOnly: boolean; unpaired: boolean;
+  /** This app's own name there, when it may only read the project: no conversation of it is open (spec 138b §21.2 item 2). */ noControl: string | null };
+/** Whether no conversation is drawn, so there is no state of one to read. */
+const bare = (o: Open): boolean => o.cardsOnly || o.noControl !== null;
 const NOT_CONNECTED: Conn = { connected: false, detail: 'Looking for Delphi' };
 /** What Decisions draws where only the approvals of no project are open: no mission's state, since the daemon's belongs to a project. */
 const NO_STATE = { mission_id: '', tasks: {}, agents: {}, nodes: {}, approvals: {}, councils: [], changes: [], lines: [] } as unknown as OState;
@@ -169,8 +173,11 @@ export function App() {
   const drawn = useRef<string | null>(null);
   // The last mission that was really drawn: where the window stays when one it was asked to show belongs to another project.
   const before = useRef<string | null>(null);
-  const readOnly = !!open && (open.cardsOnly || (!!open.project && state?.stop_all === null));
-  const bridge = useMemo(() => raw && inMission(heldTo(raw, () => openNow.current?.pick === open?.pick), state?.mission_id ?? '', { project: open?.project, readOnly }), [raw, state?.mission_id, open?.pick, readOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  const readOnly = !open ? null : open.noControl !== null ? 'no_control' : open.cardsOnly ? 'no_project' : readOnlyOf(state, open.project);
+  // A conversation that is only read: picking the project that is open leaves it for the project's own.
+  const reading = useRef(false);
+  reading.current = !!readOnly && !open?.cardsOnly;
+  const bridge = useMemo(() => raw && inMission(heldTo(raw, () => openNow.current?.pick === open?.pick), state?.mission_id ?? '', { project: open?.project, readOnly, key: open?.noControl }), [raw, state?.mission_id, open?.pick, readOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   // The approvals of other missions, for the card that is open: cards are the workspace's, the mission's events are not.
   const [cardEvents, setCardEvents] = useState<Envelope[]>([]);
   const reread = useRef<() => Promise<boolean>>(() => Promise.resolve(false));
@@ -199,6 +206,9 @@ export function App() {
   const [liveShown, setLiveShown] = useState<ReadonlyMap<string, LiveEntry>>(() => new Map());
   const still = useRef(false);
   const [workspaceStill, setWorkspaceStill] = useState(false);
+  // The daemon's notices, and that a newer conversation of the project could not be opened (spec 138b §23): of the Delphi and the pick shown.
+  const [notices, setNotices] = useState<string[]>([]);
+  const [passedOver, setPassedOver] = useState(false);
   // A change of the system's reduce-motion setting draws the window again, so the root's `still` class follows it.
   const [, setMotionTick] = useState(0);
   useEffect(() => watchMotion(typeof window !== 'undefined' && window.matchMedia ? (q) => window.matchMedia(q) : undefined, () => setMotionTick((n) => n + 1)), []);
@@ -255,13 +265,14 @@ export function App() {
         forgetBlocked();
         // Spec 138b P7: nothing of the last project's live text is kept or drawn again.
         liveText.current.clear(); gate.current.stop(); setLiveShown(new Map());
+        setNotices([]); setPassedOver(false);
         setState(null); setEvents([]); setCardEvents([]); setInfo(null); setStale(false); readLive.current = false;
       };
       // The daemon folds the state; the window asks for it again, at most every 300 ms, when something happened (spec 111 §3.3).
       // It names the mission the window shows; a reply for a mission or a project the window has since left is dropped.
       const refetch = (): Promise<boolean> => {
         const [asked, at, o] = [drawn.current, shown.current, openNow.current];
-        if (!ready.current || !o || o.cardsOnly) return Promise.resolve(false);
+        if (!ready.current || !o || bare(o)) return Promise.resolve(false);
         return b.state(asked ?? undefined).then((s) => {
           if (gone || shown.current !== at || drawn.current !== asked) return false;
           if (!fromCache(s) && s.mission_id) {
@@ -301,7 +312,7 @@ export function App() {
       // The workspace's `/reduce-motion` (a window started from the Dock never sees the shell's environment): read on each attach, on
       // focus and resync, and when the daemon says it changed (spec 138a AC-9). Only the newest read's reply counts.
       let motionRead = 0;
-      const motionNow = () => { const [n, at] = [++motionRead, shown.current]; void b.session(drawn.current ?? undefined).then((s) => { if (!gone && n === motionRead && shown.current === at) setWorkspaceStill(sessionStill(s)); }).catch(() => {}); };
+      const motionNow = () => { const [n, at] = [++motionRead, shown.current]; void b.session(drawn.current ?? undefined).then((s) => { if (!gone && n === motionRead && shown.current === at) { setWorkspaceStill(sessionStill(s)); setNotices(noticesOf(s)); } }).catch(() => {}); };
       const needsNow = () => { void b.needs().then((n) => { if (!gone) setNeeds(n); }).catch(() => {}); };
       // A reconnect, a resync and focus rebuild the view from `observe.state` and `approval.list`, never from the old fold alone
       // (spec 138a §2.4 item 2).
@@ -312,7 +323,7 @@ export function App() {
         // The state first: it says which mission the events are read for.
         const read = refetch().then((ok) => {
           const [asked, at] = [drawn.current, shown.current];
-          if (!ready.current || at !== now || openNow.current?.cardsOnly) return false;
+          if (!ready.current || at !== now || !openNow.current || bare(openNow.current)) return false;
           return b.snapshot(asked ?? undefined).then((ev) => { if (!gone && drawn.current === asked && shown.current === at) setEvents((old) => heldEvents(old, ev, asked).slice(-MAX_EVENTS)); return ok; });
         }).catch(() => false);
         if (!openNow.current?.cardsOnly) motionNow();
@@ -351,6 +362,9 @@ export function App() {
           setLand(await readList(false).then((l) => ({ focus: landing({ ...l, last: { key: o.key, name: o.name } }).focus })).catch(() => ({})));
           return false;
         }
+        // The permission was given or taken away meanwhile: the project is opened as one that may be worked in, or only read.
+        if ((r.no_control ?? null) !== o.noControl) { void pick(o.key, false); return false; }
+        if (r.passed_over) setPassedOver(true);
         if (forget || !drawn.current) drawn.current = before.current = r.mission;
         ready.current = true;
         return all();
@@ -366,7 +380,7 @@ export function App() {
         if (!o) return;
         if (o.unpaired) { whenPaired(o); return; }
         ready.current = true;
-        if (o.cardsOnly) { setState(NO_STATE); update({ screen: 'work' }); }
+        if (bare(o)) { setState(NO_STATE); update({ screen: o.cardsOnly ? 'work' : 'history' }); }
         void all();
       };
       const pick = async (key: string, start: boolean, boot = false): Promise<void> => {
@@ -375,7 +389,7 @@ export function App() {
         const name = nameOf(key);
         setSwitcher(false); setConnOpen(false); setFailed(null);
         // The one that is open: a pick that was opening another is dropped, and nothing else changes.
-        if (openNow.current?.key === key && ready.current) { setOpening(null); return; }
+        if (openNow.current?.key === key && ready.current && !reading.current) { setOpening(null); return; }
         setOpening({ key, name });
         const r: Opened | Refused = await b.openProject(key, start).catch((e: unknown) => ({ refused: 'refused', detail: refusalWords(e) }));
         if (!mine()) return;
@@ -393,7 +407,8 @@ export function App() {
         drawn.current = before.current = r.mission;
         fresh.current = 'waiting';
         lastGone = null;
-        setOpen({ key, name, pick: n, hash: r.hash, project: r.project, mission: r.mission, cardsOnly: r.cards_only, unpaired: r.unpaired });
+        setOpen({ key, name, pick: n, hash: r.hash, project: r.project, mission: r.mission, cardsOnly: r.cards_only, unpaired: r.unpaired, noControl: r.no_control ?? null });
+        setPassedOver(!!r.passed_over);
         setLand({});
         let refused = '';
         const ok = await b.showProject(key, name, n).catch((e: unknown) => { refused = refusalWords(e); return false; });
@@ -403,7 +418,7 @@ export function App() {
         fresh.current = 'shown';
         // Spec 138a §14.2 item 4 (slice K2): each screen draws from the app cache at once, unless a read of the daemon came first. Only a view
         // of the mission that was opened.
-        if (!r.cards_only && !r.unpaired) {
+        if (!r.cards_only && !r.unpaired && !r.no_control) {
           void b.cached?.(r.mission ?? undefined).then((v) => {
             const d = firstDrawOf(v);
             if (gone || !d || readLive.current || shown.current !== at || (r.mission && d.state.mission_id !== r.mission)) return;
@@ -429,8 +444,9 @@ export function App() {
           const card = e.type.startsWith('approval.') || e.type.startsWith('decision.');
           if (card) cardsToo = true;
           if (isSourceEvent(e)) blockedRead();
-          if (e.type === 'setting.changed' && e.payload?.key === 'reduce_motion') motionNow();
-          if (openNow.current.cardsOnly || !showsEvent(e, drawn.current)) { if (card) { setCardEvents((old) => [...old.slice(-MAX_CARD_EVENTS + 1), e]); soon(); } return; }
+          // A notice, or a timer that ended its wait: what the daemon says now is read with the settings (spec 138b §23.1 item 3).
+          if ((e.type === 'setting.changed' && e.payload?.key === 'reduce_motion') || e.type === 'daemon.notice' || e.type.startsWith('timer.')) motionNow();
+          if (bare(openNow.current) || !showsEvent(e, drawn.current)) { if (card) { setCardEvents((old) => [...old.slice(-MAX_CARD_EVENTS + 1), e]); soon(); } return; }
           if (liveText.current.event(e)) gate.current.request();
           setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e]));
           soon();
@@ -449,7 +465,7 @@ export function App() {
         },
         resync: () => { void all(); },
         // Spec 138b P7: a frame of another workspace than the one chosen is dropped, as its events are.
-        frame: (f, from) => { if (openNow.current && !openNow.current.cardsOnly && accepts(chosen.current, from) && liveText.current.frame(f)) gate.current.request(); },
+        frame: (f, from) => { if (openNow.current && !bare(openNow.current) && accepts(chosen.current, from) && liveText.current.frame(f)) gate.current.request(); },
         focus: () => { void all(); needsNow(); },
         needs: (n) => { if (!gone) setNeeds(n); },
         // The cards are a workspace's, read by the bridge on its own beat: only those of the Delphi this window shows.
@@ -509,6 +525,7 @@ export function App() {
     if (!bridge || !open || open.unpaired || !conn.connected || (bridge.kind === 'app' && !conn.paired)) { setOwed(null); setSnoozed(0); return; }
     // What is owed belongs to a mission's project; where only the approvals of no project are open there is none.
     if (open.cardsOnly) { setOwed([]); return; }
+    if (open.noControl !== null) { setOwed(null); return; }
     if (!state) return;
     let gone = false;
     bridge.owed().then((v) => { if (!gone) { setOwed(owedRows(v)); setSnoozed(owedSnoozed(v)); } }, () => { if (!gone) setOwed(null); });
@@ -611,11 +628,13 @@ export function App() {
   const send = bridge?.kind === 'app' ? asker.send : undefined;
   const onStopped = () => { const at = shown.current; void bridge?.state().then((s) => { if (shown.current !== at || (drawn.current && s.mission_id && s.mission_id !== drawn.current)) return; setState(s); setReadAt(Date.now()); }).catch(() => {}); };
   const onOpened = (mission: string) => acts.current.opened(mission);
+  const readOnlyNote = readOnly && open ? <ReadOnlyNote why={readOnly} keyName={open.noControl} onOpen={open.project ? () => pick(open.key, false) : undefined}
+    onHistory={open.noControl !== null && navKeyOf(prefs.screen) !== 'history' ? () => openScreen('history') : undefined} /> : null;
   // The popover's Refresh: the reads of a reconnect, naming the mission on the screen. It asks for nothing else.
   const refresh = () => {
     const at = shown.current;
     setRefreshing('reading');
-    void reread.current().then((ok) => { if (shown.current === at) setRefreshing(ok || openNow.current?.cardsOnly ? '' : 'failed'); });
+    void reread.current().then((ok) => { if (shown.current === at) setRefreshing(ok || (openNow.current && bare(openNow.current)) ? '' : 'failed'); });
   };
 
   return (
@@ -672,6 +691,7 @@ export function App() {
       {pairCodeOf(conn) && <PairCode code={pairCodeOf(conn) as string} />}
       {/* Spec 120 §13.2 item 12: the attached daemon's presence file says whether a newer release exists or a restart is due. */}
       {!startShown && attachedDaemon && <UpdateBanner d={attachedDaemon} attached={conn.connected} grants={conn.grants} paired={!!conn.paired} send={bridge?.kind === 'app' ? asker.send : undefined} events={events} />}
+      {!startShown && <Notices key={`notices:${where}`} notices={notices} passedOver={passedOver} />}
       {/* While another project opens, this one is not drawn, and takes no key and no click (§14.6 item 2); if the pick fails it is back as it was. */}
       <div className={opening && !startShown ? 'body opening' : 'body'} inert={opening && !startShown ? true : undefined}>
         {/* The sidebar stays drawn when hidden so its width can close to 0; it slides only when motion is allowed (the root's `still`). */}
@@ -707,6 +727,11 @@ export function App() {
             <h1 className="title">{openName}</h1>
             <div className="empty">{NO_PROJECT_WORDS}</div>
           </main>
+        ) : open.noControl !== null && navKeyOf(prefs.screen) !== 'history' && prefs.screen !== 'work' && prefs.screen !== 'settings' ? (
+          <main className="main">
+            <h1 className="title">{openName}</h1>
+            {readOnlyNote}
+          </main>
         ) : !conn.connected && !state ? (
           <main className="main">
             <h1 className="title">{openName}</h1>
@@ -715,7 +740,7 @@ export function App() {
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} still={still.current} openCard={openCard} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
             work={<Work embedded bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openCard={openCard} openFetch={openFetch} openDecision={openDecision} conn={conn} now={readAt} send={send} events={events} live={liveShown} onStopped={onStopped} />}
-            composer={<Composer draft={draftOf(open.key)} bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} onCouncil={() => { setCouncilSheet(true); setCouncilView('front'); setCouncilOpened(null); update({ screen: 'council' }); }} />} />
+            composer={readOnlyNote ?? <Composer draft={draftOf(open.key)} bridge={bridge} conn={conn} send={send} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} onCouncil={() => { setCouncilSheet(true); setCouncilView('front'); setCouncilOpened(null); update({ screen: 'council' }); }} />} />
         ) : prefs.screen === 'work' ? (
           <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision, mission: openIn }} detail={opened}
             openCard={openCard} openFetch={openFetch} openDecision={openDecision}
@@ -740,7 +765,7 @@ export function App() {
           // Spec 138b §19.7 (V5): History is the timeline. Missions are its chapters and handoffs its moments; a chapter's "Mission details"
           // and a handoff's "Open to resume" open the Missions and Handoffs views here, under History, with a way back to the timeline.
           prefs.screen === 'history' ? (
-            <History key={`${visit}:${where}`} bridge={bridge} conn={conn} where={where}
+            <History key={`${visit}:${where}`} bridge={bridge} conn={conn} where={where} project={open.project} why={readOnly} note={open.noControl !== null ? readOnlyNote : undefined}
               onMission={() => openScreen('missions')} onHandoff={(id) => { openScreen('handoffs'); setHandoffOpen(id); }} />
           ) : (
             <div className="history-area">
@@ -748,9 +773,9 @@ export function App() {
                 <button type="button" className="crumb-btn" onClick={() => openScreen('history')}>‹ History</button>
               </div>
               {prefs.screen === 'missions' ? (
-                <Missions key={`${visit}:${where}`} bridge={bridge} conn={conn} state={state} where={where} events={events} onOpened={onOpened} onChat={() => openScreen('activity')} />
+                <Missions key={`${visit}:${where}`} bridge={bridge} conn={conn} state={state} where={where} project={open.project} why={readOnly} events={events} onOpened={onOpened} onChat={() => openScreen('activity')} />
               ) : (
-                <Handoffs key={`${visit}:${where}`} bridge={bridge} conn={conn} where={where} initial={handoffOpen} />
+                <Handoffs key={`${visit}:${where}`} bridge={bridge} conn={conn} where={where} project={open.project} why={readOnly} initial={handoffOpen} />
               )}
             </div>
           )

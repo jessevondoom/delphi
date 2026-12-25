@@ -9,18 +9,24 @@
 // exports, copies, pins or saves, and nothing moves: the zoom changes the grouping, never an animation.
 import { Narrow, PageHead } from '../components/Page.tsx';
 import { Segmented } from '../components/Segmented.tsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { daemonLacks } from '../card.ts';
 import { escapeHidden } from '../inert.ts';
 import { privateWords } from '../owed.ts';
+import { type ReadOnly } from '../projects.ts';
 import type { HandoffRow } from '../sessions.ts';
-import { ZOOMS, chaptersOf, currentChapter, handoffsOf, mergePages, relTime, sessionsOf, tagOf, timelineOf, type Chapter, type ChapterGroup, type Milestone, type Session, type TimelinePage, type Zoom } from '../timeline.ts';
+import { ZOOMS, byProject, chaptersOf, currentChapter, handoffsOf, mergePages, pageOfProject, relTime, sessionsOf, tagOf, timelineOf, type Chapter, type ChapterGroup, type Milestone, type Session, type TimelinePage, type Zoom } from '../timeline.ts';
 import type { Conn } from '../types.ts';
 import { Inert } from './Card.tsx';
 
 /** What the view says in place of the session moments without `private`. */
 export const SESSIONS_PRIVATE = 'Session summaries and your prompts are private records (they can quote what you typed): this app reads them';
+
+/** A project's History from a Delphi that cannot list one project's. */
+export const NOT_BY_PROJECT = 'This daemon must be updated to show one project’s history: `delphi update`, then restart it.';
+/** Where no conversation is open, which the session summaries are read in. */
+export const SESSIONS_NEED_OPEN = 'Session summaries are shown once this app may open the project’s conversation.';
 
 const errorOf = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
 
@@ -87,7 +93,7 @@ function HandoffMoment({ h, now, onOpen }: { h: HandoffRow; now: number; onOpen?
         <div className="row" style={{ gap: 8 }}><span className="tag blue">HANDOFF</span> <strong>from <Inert s={h.host} letters /></strong></div>
         <span className="rel-time">{Number.isFinite(ms) ? relTime(ms, now) : <Inert s={h.at} />}</span>
       </div>
-      <div className="muted">A coding tool left this for the mission. Open it to read it, then resume it there.</div>
+      <div className="muted">A coding tool left this for the project. Open it to read it, then resume it there.</div>
       <div className="row" style={{ gap: 8 }}>
         {onOpen && <button type="button" className="btn primary sm" onClick={onOpen}>Open to resume</button>}
         <details className="item-details"><summary>Details</summary><span className="time mono"><Inert s={h.id} letters /></span></details>
@@ -108,7 +114,23 @@ export type TimelineBodyProps = {
  * moments under the zoom's period headings. Exported so the inert suite draws it. */
 export function TimelineBody({ groups, handoffs, now, onMission, onHandoff }: TimelineBodyProps) {
   if (groups.every((g) => g.periods.length === 0) && handoffs.length === 0) return <div className="empty">Nothing has happened here yet. Merges, Council rulings, decisions answered, lessons accepted and research completed appear here as they happen.</div>;
-  const pinnedIn = groups.find((g) => g.chapter.current)?.chapter.id ?? null;
+  // The handoffs are the open project's: never pinned in a conversation of no project.
+  const pinnedIn = groups.find((g) => g.chapter.current && g.chapter.project !== null)?.chapter.id ?? null;
+  const { own, none } = byProject(groups.filter((g) => g.periods.length > 0 || (g.chapter.id === pinnedIn && handoffs.length > 0)));
+  const section = (g: ChapterGroup) => (
+    <section key={g.chapter.id || '-'} className="timeline-chapter" aria-label={g.chapter.host ? 'A host session' : 'A mission'}>
+      <ChapterHead chapter={g.chapter} now={now} onMission={onMission ? () => onMission(g.chapter.id) : undefined} />
+      <div className="timeline-rail">
+        {g.chapter.id === pinnedIn && handoffs.map((h) => <HandoffMoment key={h.id} h={h} now={now} onOpen={onHandoff ? () => onHandoff(h.id) : undefined} />)}
+        {g.periods.map((p) => (
+          <div key={p.key} className="timeline-period">
+            <h3 className="caps period-head">{p.label}</h3>
+            {p.moments.map((m) => (m.type === 'milestone' ? <MilestoneMoment key={m.key} m={m.m} now={now} /> : <SessionMoment key={m.key} s={m.s} now={now} />))}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
   return (
     <div className="timeline">
       {handoffs.length > 0 && pinnedIn === null && (
@@ -117,20 +139,9 @@ export function TimelineBody({ groups, handoffs, now, onMission, onHandoff }: Ti
           <div className="timeline-rail">{handoffs.map((h) => <HandoffMoment key={h.id} h={h} now={now} onOpen={onHandoff ? () => onHandoff(h.id) : undefined} />)}</div>
         </section>
       )}
-      {groups.filter((g) => g.periods.length > 0 || (g.chapter.id === pinnedIn && handoffs.length > 0)).map((g) => (
-        <section key={g.chapter.id || '-'} className="timeline-chapter" aria-label={g.chapter.host ? 'A host session' : 'A mission'}>
-          <ChapterHead chapter={g.chapter} now={now} onMission={onMission ? () => onMission(g.chapter.id) : undefined} />
-          <div className="timeline-rail">
-            {g.chapter.id === pinnedIn && handoffs.map((h) => <HandoffMoment key={h.id} h={h} now={now} onOpen={onHandoff ? () => onHandoff(h.id) : undefined} />)}
-            {g.periods.map((p) => (
-              <div key={p.key} className="timeline-period">
-                <h3 className="caps period-head">{p.label}</h3>
-                {p.moments.map((m) => (m.type === 'milestone' ? <MilestoneMoment key={m.key} m={m.m} now={now} /> : <SessionMoment key={m.key} s={m.s} now={now} />))}
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
+      {own.map(section)}
+      {none.length > 0 && <h2 className="section-label no-project-head">No project</h2>}
+      {none.map(section)}
     </div>
   );
 }
@@ -146,9 +157,10 @@ export function timelineWords(conn: Conn, kind: 'fixture' | 'app' | null): strin
 
 /**
  * `where`: the attached workspace (its daemon's hash), so a switch clears what was shown and reads again. `onMission` opens a mission's
- * details, `onHandoff` a waiting handoff (to read it before it is resumed).
+ * details, `onHandoff` a waiting handoff (to read it before it is resumed). `project`: the one that is open; the lists are its own, then
+ * the conversations of no project (spec 138b §21.2 item 6). `why`: nothing new is started in what is drawn, and `note` says so here.
  */
-export function History({ bridge, conn, where = '', onMission, onHandoff }: { bridge: Bridge | null; conn: Conn; where?: string; onMission?: (id: string) => void; onHandoff?: (id: string) => void }) {
+export function History({ bridge, conn, where = '', project = null, why = null, note, onMission, onHandoff }: { bridge: Bridge | null; conn: Conn; where?: string; project?: string | null; why?: ReadOnly | null; note?: ReactNode; onMission?: (id: string) => void; onHandoff?: (id: string) => void }) {
   const [zoom, setZoom] = useState<Zoom>('day');
   const [page, setPage] = useState<TimelinePage | null>(null);
   const [said, setSaid] = useState('');
@@ -160,6 +172,9 @@ export function History({ bridge, conn, where = '', onMission, onHandoff }: { br
   const blocked = bridge ? timelineWords(conn, kind) : 'Not connected to the daemon.';
   const noPrivate = privateWords(conn, kind, 'notes.get', SESSIONS_PRIVATE);
 
+  // With no conversation open there is none whose sessions could be read: the daemon would answer for another project's.
+  const unopened = why === 'no_control';
+
   // The milestones: read when the view is shown, when the zoom changes and when the connection, the key or the workspace changes;
   // never on a timer. What was shown is cleared first, so another workspace's timeline is never drawn under this one.
   useEffect(() => {
@@ -167,11 +182,11 @@ export function History({ bridge, conn, where = '', onMission, onHandoff }: { br
     if (!bridge || blocked) return;
     let gone = false;
     bridge.workRead('timeline', { zoom }).then(
-      (v) => { if (!gone) { const p = timelineOf(v); if (p) setPage(p); else setSaid('The daemon answered in a shape this app does not read.'); } },
+      (v) => { if (!gone) { const p = timelineOf(v); if (p && project && !pageOfProject(p, project)) setSaid(NOT_BY_PROJECT); else if (p) setPage(p); else setSaid('The daemon answered in a shape this app does not read.'); } },
       (e: unknown) => { if (!gone) setSaid(errorOf(e)); },
     );
     return () => { gone = true; };
-  }, [bridge, blocked, zoom, conn.connected, conn.paired, where]);
+  }, [bridge, blocked, zoom, conn.connected, conn.paired, where, project]);
 
   // The handoffs waiting (`read`): a list with no body. A refusal leaves the list empty; the Handoffs view says why.
   useEffect(() => {
@@ -185,28 +200,33 @@ export function History({ bridge, conn, where = '', onMission, onHandoff }: { br
   // The session moments and the integrity mark (`private`).
   useEffect(() => {
     setHist(null); setHistSaid('');
-    if (!bridge || noPrivate) return;
+    if (!bridge || noPrivate || unopened) return;
     let gone = false;
     bridge.privy('history').then((v) => { if (!gone) setHist(sessionsOf(v)); }, (e: unknown) => { if (!gone) setHistSaid(errorOf(e)); });
     return () => { gone = true; };
-  }, [bridge, noPrivate, conn.connected, conn.paired, where]);
+  }, [bridge, noPrivate, unopened, conn.connected, conn.paired, where]);
 
   const earlier = () => {
     if (!bridge || !page?.nextBefore || older === 'busy') return;
     setOlder('busy');
     bridge.workRead('timeline', { zoom, before: page.nextBefore }).then(
-      (v) => { const p = timelineOf(v); if (p) { setPage((cur) => (cur ? mergePages(cur, p) : p)); setOlder('idle'); } else setOlder('The daemon answered in a shape this app does not read.'); },
+      (v) => { const p = timelineOf(v); if (p && !(project && !pageOfProject(p, project))) { setPage((cur) => (cur ? mergePages(cur, p) : p)); setOlder('idle'); } else setOlder('The daemon answered in a shape this app does not read.'); },
       (e: unknown) => setOlder(errorOf(e)),
     );
   };
 
   const now = Date.now();
-  const groups = page ? chaptersOf(page, hist?.sessions ?? [], zoom, now, handoffs.length > 0 ? currentChapter(page) : null) : [];
+  const current = currentChapter(page);
+  // A session of a conversation of no project is of none too, though the daemon lists no chapter for it.
+  const groups = (page ? chaptersOf(page, hist?.sessions ?? [], zoom, now, handoffs.length > 0 && current?.project !== null ? current : null) : [])
+    .map((g) => (why === 'no_project' && project && g.chapter.project === undefined ? { ...g, chapter: { ...g.chapter, project: null } } : g));
   const sub = [hist?.mark, 'Missions, milestones, sessions and handoffs on one timeline'].filter(Boolean).join(' · ');
   return (
     <main className="main">
       <PageHead title="History" sub={sub} right={<Segmented label="Zoom" segments={ZOOMS} value={zoom} onChange={setZoom} />} />
       <Narrow>
+        {note}
+        {unopened && !blocked && !noPrivate && <div className="daemon-line" role="note">{SESSIONS_NEED_OPEN}</div>}
         {noPrivate && !blocked && <div className="daemon-line" role="note"><Inert s={noPrivate} /></div>}
         {hist?.off && <div className="daemon-line" role="note"><Inert s={hist.off} /></div>}
         {histSaid && <div className="daemon-line" role="status"><Inert s={histSaid} /></div>}

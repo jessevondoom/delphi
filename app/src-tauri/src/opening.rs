@@ -31,6 +31,11 @@ pub struct Opened {
     pub mission: Option<String>,
     pub cards_only: bool,
     pub unpaired: bool,
+    /// This app's own name there when its permission `control` is off: no mission is opened, and the project's History is what it may read
+    /// (spec 138b §21.2 item 2).
+    pub no_control: Option<String>,
+    /// A newer conversation of the project could not be opened, so what waits in it cannot be shown (§23.2).
+    pub passed_over: bool,
 }
 
 /// A pick that was not opened: one word the window makes its sentence from, and the program's own message for Details. `key`: this
@@ -101,8 +106,8 @@ fn control(bridge: &Bridge, f: &Found) -> Result<(Client, bool), Refused> {
     Ok((c, hello.methods.is_some_and(|m| m.iter().any(|m| m == Method::ProjectOpen.name()))))
 }
 
-/// `app.project_open {project_id}` at `f`: the mission it names.
-fn ask(bridge: &Bridge, f: &Found, project: &str) -> Result<String, Refused> {
+/// `app.project_open {project_id}` at `f`: the mission it names, and whether it passed one over.
+fn ask(bridge: &Bridge, f: &Found, project: &str) -> Result<(String, bool), Refused> {
     let (mut c, has) = control(bridge, f)?;
     if !has {
         return Err(no("older", "it does not know app.project_open"));
@@ -110,7 +115,7 @@ fn ask(bridge: &Bridge, f: &Found, project: &str) -> Result<String, Refused> {
     match c.call(Method::ProjectOpen, json!({ "project_id": project })) {
         Ok(v) => {
             let mission = crate::work::mission_id(&v["mission_id"]).filter(|_| v["project_id"] == project);
-            mission.map(String::from).ok_or_else(|| no("refused", "the answer named no mission of this project"))
+            mission.map(|m| (m.to_string(), v["passed_over"] == true)).ok_or_else(|| no("refused", "the answer named no mission of this project"))
         }
         Err(e) => Err(match &e {
             Error::Rpc { code: NO_METHOD, .. } => no("older", e.to_string()),
@@ -128,12 +133,17 @@ fn ask(bridge: &Bridge, f: &Found, project: &str) -> Result<String, Refused> {
 pub fn open(bridge: &Bridge, at: &Place, key: &str, start: bool, starter: &dyn Fn(&str) -> Result<String, String>) -> Result<Opened, Refused> {
     let t = projects::target(at.home, at.uid, key).map_err(|w| no(w, ""))?;
     let f = running(bridge, at, &t, start, starter)?;
-    let opened = Opened { hash: t.hash.clone(), project: t.project.clone(), mission: None, cards_only: t.cards_only, unpaired: false };
+    let opened = Opened { hash: t.hash.clone(), project: t.project.clone(), mission: None, cards_only: t.cards_only, unpaired: false, no_control: None, passed_over: false };
     if !bridge.has_key() {
         return Ok(Opened { unpaired: true, ..opened });
     }
     match &t.project {
-        Some(p) => Ok(Opened { mission: Some(ask(bridge, &f, p)?), ..opened }),
+        Some(p) => match ask(bridge, &f, p) {
+            Ok((mission, passed_over)) => Ok(Opened { mission: Some(mission), passed_over, ..opened }),
+            // Reading a project takes no `control`: it is shown for reading, and nothing is opened.
+            Err(Refused { refused: "no_control", key: Some(key), .. }) => Ok(Opened { no_control: Some(key), ..opened }),
+            Err(why) => Err(why),
+        },
         None => Ok(opened),
     }
 }

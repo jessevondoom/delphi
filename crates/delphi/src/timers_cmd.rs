@@ -32,6 +32,9 @@ pub fn render(v: &Value) -> String {
     for t in &pending {
         let every = t["every_secs"].as_i64().map(|e| format!(" every {}s", e)).unwrap_or_default();
         out.push_str(&format!("  {:<8} {:<13} {:<11} {}{}  by {}: {}\n", t["id"].as_str().unwrap_or("?"), t["target"].as_str().unwrap_or("?"), t["relative"].as_str().unwrap_or("?"), t["due_at"].as_str().unwrap_or("?"), every, t["creator"].as_str().unwrap_or("?"), short(t["note"].as_str().unwrap_or(""), 70)));
+        if let Some(why) = t["waits"]["why"].as_str() {
+            out.push_str(&format!("           waits: {}\n", short(why, 200)));
+        }
     }
     let done: Vec<&Value> = all.iter().filter(|t| t["state"] != "pending").take(8).collect();
     if !done.is_empty() {
@@ -191,6 +194,15 @@ mod tests {
         assert!(out.starts_with("1 pending timer(s) · now 2027-01-15T08:00:00Z"), "{}", out);
         assert!(out.contains("tm_0002") && out.contains("in 4m 10s") && out.contains("every 600s") && out.contains("by orchestrator: check CI"), "{}", out);
         assert!(out.contains("fired 1×") && out.contains("cancelled by operator"), "{}", out);
+    }
+
+    /// `specs/138b` §23.1 item 3: a timer that is due and may not start work yet says why, under its own line.
+    #[test]
+    fn spec_138b_ac_a10_13_a_timer_that_waits_shows_the_reason_beside_it() {
+        let t = |id: &str, waits: Value| json!({"id": id, "target": "orchestrator", "state": "pending", "relative": "3m ago", "due_at": "2027-01-15T07:57:00Z", "creator": "operator", "note": "look again", "waits": waits});
+        let out = render(&json!({"now": "2027-01-15T08:00:00Z", "timers": [t("tm_0001", json!({"reason": "on_hold", "why": "this project is on hold: run `delphi doctor`"})), t("tm_0002", Value::Null)]}));
+        let lines: Vec<&str> = out.lines().collect();
+        assert!(lines[1].contains("tm_0001") && lines[2].trim() == "waits: this project is on hold: run `delphi doctor`" && lines[3].contains("tm_0002") && lines.len() == 4, "{out}");
     }
 
     #[test]

@@ -173,6 +173,10 @@ pub struct EngineService {
     /// When the scheduled golden-set run was last looked at (`specs/140` §2.6 item 4); 0 until the first look.
     eval_checked: std::sync::atomic::AtomicI64,
     research_jobs: crate::research_jobs::Jobs,
+    /// The timers a notice was written for since the daemon began, each with the reason it waits ([`Self::timer_held_back`]).
+    timers_waiting: Mutex<HashMap<String, &'static str>>,
+    /// Missions opened only for the app to read, whose session has not begun ([`Self::mission_at`]).
+    unbegun: Mutex<std::collections::HashSet<String>>,
     /// What each app key asked in the last hour, and what of it still runs (`specs/120` §4.2 item 3).
     app_asked: Mutex<app_requests::Tally>,
     /// What the daemon knows about updates and the one that waits for an operator (`specs/120` §13.2).
@@ -874,7 +878,7 @@ impl EngineService {
         let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), starters: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), raised: Default::default(), chains: Default::default(), #[cfg(test)]
             chain_gate: Default::default(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), project_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), #[cfg(test)]
             reconcile_pause: Mutex::new(None),
-            shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), retrieval_checked: Default::default(), eval_checked: Default::default(), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
+            shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), retrieval_checked: Default::default(), eval_checked: Default::default(), research_jobs: research_queue, timers_waiting: Default::default(), unbegun: Default::default(), app_asked: Default::default(), update: Default::default(),
             #[cfg(test)]
             research_web: Mutex::new(None),
             #[cfg(test)]
@@ -934,8 +938,14 @@ impl EngineService {
             return Err(err(code::INVALID_PARAMS, "mission ids are lowercase letters, digits and `-`"));
         }
         let _gate = self.open_gate.lock().await;
-        if let Some(m) = self.missions.lock().unwrap().get(id) {
-            return Ok(m.clone());
+        let reading = app_project::reading();
+        let known = self.missions.lock().unwrap().get(id).cloned();
+        if let Some(m) = known {
+            // First opened by the app only to be read; whoever comes now works in it, so its session begins now, as it always did.
+            if !reading && self.unbegun.lock().unwrap().remove(id) {
+                self.begin_restarted(&m).await;
+            }
+            return Ok(m);
         }
         let e = &self.engine;
         let mission_dir = delphi_core::sessions::dir(&e.ws.dir, id);
@@ -957,9 +967,11 @@ impl EngineService {
         m.set_learning(e.settings.learning.clone());
         m.set_provisional_notes(crate::provisional_notes::Tap::new(e.ws.dir.clone())); // specs/116 §2: dormant while `[memory] provisional` is off
         m.set_history(crate::history_record::Tap::new(e.ws.dir.clone(), e.settings.history.clone(), &crate::history_record::Tap::project_of(&mission_dir)));
-        // The daemon has restarted since this mission was last open, so what was said before it is a past session (`specs/030`).
-        if let Err(e) = self.begin_session(&m, "restart").await {
-            self.notices.lock().unwrap().push(format!("could not start a session for {}: {}", id, e));
+        // A mission the app may only read is not written to because the app looked at it (`specs/138b` §21.2 items 4 and 7).
+        if reading && app_project::read_only(&e.ws.dir, &mission_dir).is_some() {
+            self.unbegun.lock().unwrap().insert(id.to_string());
+        } else {
+            self.begin_restarted(&m).await;
         }
         // A mission with unfinished work is planned for recovery now; nothing resumes until the operator says so.
         if let Some(plan) = self.engine.recover_mission(&m).await.map_err(engine_err)? {
@@ -967,6 +979,13 @@ impl EngineService {
         }
         self.missions.lock().unwrap().insert(id.to_string(), m.clone());
         Ok(m)
+    }
+
+    /// The daemon has restarted since `m` was last open, so what was said before it is a past session (`specs/030`).
+    async fn begin_restarted(&self, m: &Arc<MissionState>) {
+        if let Err(e) = self.begin_session(m, "restart").await {
+            self.notices.lock().unwrap().push(format!("could not start a session for {}: {}", m.id, e));
+        }
     }
 
     /// `host.propose_note` and `host.record_session_summary` (`specs/062` §8): stage one untrusted note in the host
@@ -1485,7 +1504,7 @@ impl EngineService {
         let host_searches = crate::search_log::parse_declared(&p["host_searches"]);
         let web = self.run_web(RunWeb { list, engines, transport: Arc::new(transport), identifiers });
         let asked = offered.then(|| question.clone());
-        self.queue_run(RunAsk { question, depth, run_id: research_id.clone(), session: c.session.clone(), label, topic, project: project.map(|(name, _)| name), host_searches, mission, pictures: self.engine.settings.research_images, after: None, resume, known: Some(known), sources, marked, mark_key: Some(c.mission()), host, planned_with: Some(planned_with.clone()) }, web);
+        self.queue_run(RunAsk { question, depth, run_id: research_id.clone(), session: c.session.clone(), label, topic, project: project.map(|(name, _)| name), host_searches, mission, pictures: self.engine.settings.research_images, after: None, resume, known: Some(known), sources, marked, mark_key: Some(c.mission()), host, planned_with: Some(planned_with.clone()), check: None }, web);
         let mut reply = json!({"research_id": research_id, "status": "queued", "depth": depth, "sources": sources.as_str(), "note": "research runs in the background, trusted sources first: read it with research_status, then research_result. Everything it returns is not validated unless a claim says otherwise. The result carries a coverage report per rung; `coverage: thin` means the knowledge base and the trusted sources gave little, and your own tools and connectors can search further."});
         if sources == crate::research_run::Sources::Local {
             reply["sources_note"] = json!(crate::research_setup::local_note());
@@ -1595,7 +1614,7 @@ impl EngineService {
     /// record and the same claims in the library. The job waits for one of the running slots of the one queue.
     fn queue_run(&self, ask: RunAsk, web: RunWeb) {
         let ws = &self.engine.ws;
-        let RunAsk { question: q, depth, run_id: research_id, session, label, topic, project, host_searches, mission, pictures, after, resume, known, sources, marked, mark_key, host, planned_with } = ask;
+        let RunAsk { question: q, depth, run_id: research_id, session, label, topic, project, host_searches, mission, pictures, after, resume, known, sources, marked, mark_key, host, planned_with, check } = ask;
         let RunWeb { list, engines, transport, identifiers } = web;
         // A local run is handed no engine at all (`specs/119` §13.2): whatever the runner did, there is nobody to send a query to.
         // So is a host's run with no engine configured: the host's tools are its only web source.
@@ -1610,6 +1629,8 @@ impl EngineService {
         let rid = research_id.clone();
         let ended_rid = research_id.clone();
         let run = move |jc: Arc<crate::research_jobs::JobCtx>| async move {
+            // The run may have waited long: its project is admitted again before anything of it happens (`specs/138b` §23.1 item 3).
+            check.as_ref().map_or(Ok(()), app_project::RunCheck::late)?;
             // Spec 119 §2 item 7: the runner checks every query it sends against the workspace's privacy identifiers.
             jc.set_identifiers(identifiers);
             if let Some(r) = &recorder {
@@ -4217,8 +4238,15 @@ impl EngineService {
                 let _ = self.engine.timers.abandon(&t.id, "role not available");
                 continue;
             }
+            // `specs/138b` §23.1 item 3: a timer of the app's mission starts work in its project, so the project is admitted now. Taken out,
+            // it never fires; for any other reason it stays pending and says why (`timers_json`, `notices_json`).
+            if let Err(why) = app_project::begins(&self.engine.ws.dir, &m.dir, false) {
+                self.timer_held_back(&t, &m, why).await;
+                continue;
+            }
+            self.timers_waiting.lock().unwrap().remove(&t.id);
             let fired = Fired::of(&t, now);
-            let task_id = self.spawn_task(&m, &t.target, &timers::wake_prompt(&t, &fired), Some(Tier::parse(&t.ceiling).unwrap_or(Tier::L0)), Some(&t.id), false);
+            let task_id = self.spawn_task(&m, &t.target, &timers::wake_prompt(&t, &fired, crate::scope::app_marked(&m.dir)), Some(Tier::parse(&t.ceiling).unwrap_or(Tier::L0)), Some(&t.id), false);
             let mut ev = EventEnvelope::new(&m.id, "timer.fired", json!({"timer_id": t.id, "task_id": task_id, "target": t.target, "creator": t.creator, "note": t.note, "due_unix": t.due_unix, "late_by_secs": fired.late_by_secs, "missed": fired.missed, "every_secs": t.every_secs}));
             ev.task_id = Some(task_id);
             let _ = m.append(ev).await;
@@ -4226,6 +4254,26 @@ impl EngineService {
                 let _ = m.append(EventEnvelope::new(&m.id, "timer.failed", json!({"timer_id": t.id, "reason": e.0}))).await;
             }
         }
+    }
+
+    /// A due timer whose project may not be worked in: ended when the project is registered no more, else said once in its mission's log
+    /// for as long as the reason stays the same.
+    async fn timer_held_back(&self, t: &timers::Timer, m: &Arc<MissionState>, why: crate::scope::ProjectRefusal) {
+        if why == crate::scope::ProjectRefusal::Unregistered {
+            let _ = m.append(EventEnvelope::new(&m.id, "timer.failed", json!({"timer_id": t.id, "reason": why.line()}))).await;
+            let _ = self.engine.timers.abandon(&t.id, "project not registered");
+        } else if self.timers_waiting.lock().unwrap().insert(t.id.clone(), why.code()) != Some(why.code()) {
+            let _ = m.append(EventEnvelope::new(&m.id, "daemon.notice", json!({"cause": "timer_waits", "timer_id": t.id, "reason": why.code()}))).await;
+        }
+    }
+
+    /// Why a timer that is due waits, or `None`.
+    fn timer_waits(&self, t: &timers::Timer, now: i64) -> Option<crate::scope::ProjectRefusal> {
+        if t.state != timers::TimerState::Pending || t.due_unix > now {
+            return None;
+        }
+        let ws = &self.engine.ws.dir;
+        app_project::begins(ws, &delphi_core::sessions::dir(ws, &t.mission_id), false).err().filter(|why| *why != crate::scope::ProjectRefusal::Unregistered)
     }
 
     /// Start the once-a-second timer loop on the current runtime.
@@ -4874,10 +4922,21 @@ impl EngineService {
         }
     }
 
-    /// The console's notices: the daemon's own, then today's background failures, one line a cause with its count.
+    /// The daemon's notices: its own, today's background failures, one line a cause with its count, and the timers that wait for their
+    /// project, one line a project and a reason. A timer's note is never in one.
     pub(crate) fn notices_json(&self) -> Vec<String> {
+        let (ws, now) = (&self.engine.ws.dir, (self.engine.clock_unix)());
         let mut out = self.notices.lock().unwrap().clone();
-        out.extend(crate::daemon_notice::lines(&self.engine.ws.dir, (self.engine.clock_unix)()));
+        out.extend(crate::daemon_notice::lines(ws, now));
+        let mut waits: std::collections::BTreeMap<(String, &'static str), usize> = Default::default();
+        for t in self.engine.timers.due(now) {
+            if let Some(why) = self.timer_waits(&t, now) {
+                let id = crate::scope::stamped_project(&delphi_core::sessions::dir(ws, &t.mission_id));
+                let name = crate::scope::project_entries(ws).into_iter().find(|e| Some(&e.id) == id.as_ref()).map(|e| format!("“{}”", crate::scope::clean_name(&e.name)));
+                *waits.entry((name.unwrap_or_else(|| "a project".into()), why.line())).or_default() += 1;
+            }
+        }
+        out.extend(waits.into_iter().map(|((project, why), n)| format!("{} of {project} {}: {why}.", if n == 1 { "A timer".to_string() } else { format!("{n} timers") }, if n == 1 { "waits" } else { "wait" })));
         out
     }
 
@@ -4886,6 +4945,9 @@ impl EngineService {
         let one = |t: &timers::Timer| {
             let mut v = t.to_json();
             v["relative"] = json!(timers::relative(t.due_unix, now));
+            if let Some(why) = self.timer_waits(t, now) {
+                v["waits"] = json!({"reason": why.code(), "why": why.line()});
+            }
             v
         };
         json!({"now": delphi_core::time::format_unix_millis(now, 0).replace(".000Z", "Z"), "timers": self.engine.timers.list().iter().map(one).collect::<Vec<_>>()})
@@ -4995,7 +5057,18 @@ impl EngineService {
             done.extend(d);
             unsaid.extend(u);
         }
-        stopped(done, unsaid)
+        // Tasks that went on starting while these were stopped: said, so nobody takes the answer for "nothing runs".
+        let running: Vec<RunKey> = self.running.lock().unwrap().keys().cloned().collect();
+        let left = running.iter().filter(|(m, _)| of(m)).count();
+        let out = stopped(done, unsaid);
+        match (left, out) {
+            (0, out) => out,
+            (n, Ok(mut v)) => {
+                v["still_running"] = json!(n);
+                Ok(v)
+            }
+            (n, Err(e)) => Err(err(e.code, format!("{}. {n} still {}", e.message, if n == 1 { "runs" } else { "run" }))),
+        }
     }
 
     /// Cancel the running tasks `wanted`, each in its own mission, so its `task.cancelled` goes to that mission's log.
@@ -6581,6 +6654,8 @@ impl EngineService {
         // `specs/138b` §21.2 item 5: what waits in every project, whatever mission this is, and what Stop all stops from here.
         v["waiting"] = self.waiting_json().await;
         v["stop_all"] = self.stop_all_json(&m.dir);
+        // §21.2 items 4 and 7: why the app starts no work in this mission, or null.
+        v["read_only"] = json!(app_project::read_only(&self.engine.ws.dir, &m.dir));
         Ok(v)
     }
 
@@ -7228,12 +7303,9 @@ impl EngineService {
         };
         // Reading the lists and keys above can wait: the project is admitted again before the run's record is begun (`specs/138b` §21.2
         // item 3), for the app's request that named its mission and for an agent's. A call that names none goes on as it did.
-        if let Some(m) = mission.as_ref().filter(|_| in_mission || report_to.is_some()) {
-            self.may_begin(&m.dir, in_mission)?;
-        }
-        if let Some(root) = project.as_deref().filter(|_| in_mission) {
-            self.folder_may_begin(root)?;
-        }
+        // The run makes the same check when it leaves the queue.
+        let check = app_project::RunCheck { ws: ws.dir.clone(), mission: mission.as_ref().filter(|_| in_mission || report_to.is_some()).map(|m| m.dir.clone()), from_app: in_mission, folder: project.clone().filter(|_| in_mission) };
+        check.now()?;
         // An id of the daemon's own: the time and a count, so two runs of one topic are two entries of its record.
         static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let run_id = format!("r-c{:x}-{}", crate::host_rpc::now_ms(), RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
@@ -7292,7 +7364,7 @@ impl EngineService {
                 }
             }
         });
-        self.queue_run(RunAsk { question, depth, run_id: run_id.clone(), session: rc::SESSION.to_string(), label, topic: run.topic.clone(), project: project.map(|(name, _)| name), host_searches: Vec::new(), mission: observed_in, pictures: self.engine.settings.research_images, after: Some(after), resume, known: Some(known), sources, marked, mark_key, host: None, planned_with: Some(planned_with) }, web);
+        self.queue_run(RunAsk { question, depth, run_id: run_id.clone(), session: rc::SESSION.to_string(), label, topic: run.topic.clone(), project: project.map(|(name, _)| name), host_searches: Vec::new(), mission: observed_in, pictures: self.engine.settings.research_images, after: Some(after), resume, known: Some(known), sources, marked, mark_key, host: None, planned_with: Some(planned_with), check: Some(check) }, web);
         Ok(json!({"started": true, "research_id": run_id, "topic_id": topic_id, "topic": topic, "continued": again.is_some(), "offered": offered, "sources": sources.as_str()}))
     }
 
@@ -8023,6 +8095,10 @@ impl EngineService {
         if !again && events.iter().any(|e| e.kind == "council.followed" && e.payload["path"] == path.as_str() && e.payload["option"] == json!(option)) {
             return Err(err(code::INVALID_PARAMS, "those steps were already started (see the task list); `/follow again` starts them again"));
         }
+        // Waiting for the lock and reading the log took time: the app's follow looks at the project again before the choice is recorded.
+        if by.starts_with("app:") {
+            self.may_begin(&m.dir, true)?;
+        }
         let k = chosen.len();
         m.append(EventEnvelope::new(&m.id, "council.followed", json!({"path": path, "option": option, "steps": k, "by": by}))).await.map_err(engine_err)?;
         self.spawn_chain(m, chosen, n, path.clone(), decision, by.starts_with("app:"));
@@ -8155,6 +8231,8 @@ struct RunAsk {
     sources: crate::research_run::Sources,
     /// The session or task that asked is under the private-read mark (`specs/119` §15): the run is the same, and its result says so.
     marked: bool,
+    /// The project check of a run the app or an agent asked for, made again when the run leaves the queue; `None` for a coding tool's.
+    check: Option<app_project::RunCheck>,
     /// Whose mark to read again before an archive request (`specs/119` §18 item 3): the asking session's or task's mission. `None`
     /// for the operator's own console run, which has none.
     mark_key: Option<String>,
@@ -8363,7 +8441,7 @@ impl Extension for ServiceExt {
             let mut params = params;
             let writer = crate::host_writer::take(&mut params, method.starts_with("host.") && method != "host.messages_appended" && ctx.scope == Scope::Host);
             crate::host_writer::WRITER
-                .scope(writer, async move {
+                .scope(writer, app_project::READING.scope(matches!(ctx.scope, Scope::App | Scope::Narrator), async move {
             // Spec 098 §5, §12 item 1: nothing a host sends may be labelled a Council record. Every `host.*` payload is checked for the
             // structural labels; the methods that store a record body (a note, a KB entry, a summary, a handoff) are also scanned for
             // front-matter lines. The fixed answer echoes nothing of the payload.
@@ -8620,7 +8698,7 @@ impl Extension for ServiceExt {
             };
             // `specs/138a` §14.2 item 2 (slice K2): the app's replies to the narrator-scope reads it caches carry each row's private flag.
             Some(if crate::app_cache::FLAGGED_READS.contains(&method.as_str()) { svc.app_cache_flags(ctx.scope, out).await } else { out })
-        })
+        }))
                 .await
         })
     }

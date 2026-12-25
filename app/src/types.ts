@@ -71,6 +71,8 @@ export type OState = {
   sessions?: { id: string; reason: string; started_ms: number; turns: number }[];
   providers?: { endpoint: string; family: string; models: number; cooling: number; out: number; back_ms: number | null }[];
   pending_proposals?: number;
+  /** Why the app starts no work here (spec 138b §21.2 items 4 and 7; `readOnlyOf`): null where it does, absent from an older daemon. */
+  read_only?: 'no_project' | 'outside_app' | null;
   /** What Stop all stops from here (spec 138b §22.1 item 4; `stopAllOf`): null where it is not offered, absent from an older daemon. */
   stop_all?: { project_id: string | null; tasks: number; unplaced?: number } | null;
 };

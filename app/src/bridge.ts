@@ -14,7 +14,7 @@ import type { WorkAct } from './sessions.ts';
 import type { ReviewAct } from './lessons.ts';
 import type { C3Act } from './review.ts';
 import type { RestartAct } from './restart.ts';
-import { NO_PROJECT_WORDS, type Line, type Opened, type ProjectList, type Refused } from './projects.ts';
+import { readOnlyWords, type Line, type Opened, type ProjectList, type ReadOnly, type Refused } from './projects.ts';
 import { needsFromDaemons, needsOf, type Needs } from './work.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 
@@ -133,7 +133,7 @@ export interface Bridge {
    * timeline's milestones (`app.history_timeline`, `read`: a kind, a time, a chapter and a fixed title; no body), by a zoom word, an
    * optional time to page back from and an optional page size; drawn inert by History.
    */
-  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context' | 'timeline' | 'rules' | 'held', arg?: { /** The project it shows, for the three the daemon holds to it (`inMission` adds it). */ project_id?: string; /** The mission the window shows (§21.2 item 1); `inMission` adds it. */ mission?: string; id?: string; full?: boolean; project?: string; zoom?: 'day' | 'week' | 'month'; before?: string; limit?: number }): Promise<unknown>;
+  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context' | 'timeline' | 'rules' | 'held', arg?: { /** The project it shows, for those the daemon holds to it (`inMission` adds it). */ project_id?: string; /** The mission the window shows (§21.2 item 1); `inMission` adds it. */ mission?: string; id?: string; full?: boolean; project?: string; zoom?: 'day' | 'week' | 'month'; before?: string; limit?: number }): Promise<unknown>;
   /**
    * Spec 138b §2.2 P3: resume an opened handoff, start a new session, or reopen a mission: ids and the daemon's hash, with the item's
    * nonce; each needs `control` (no seat: spec 138a §13.2 item 3). Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
@@ -436,13 +436,13 @@ export async function fixtureBridge(): Promise<Bridge> {
     kbSave: async () => { throw new Error('sample data: there is no daemon to save to'); },
     // Spec 138b §19.7 (V5): sample milestones in `app.history_timeline`'s shape, so History draws its timeline from sample data; every
     // other work read has no daemon to answer it.
-    workRead: async (what) => {
+    workRead: async (what, arg) => {
       if (what !== 'timeline') throw new Error('sample data: there is no daemon to read handoffs, missions or sessions from');
       const at = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
       const m = sim.state.mission_id;
       return {
         zoom: 'day', more: false, next_before: null,
-        chapters: [{ id: m, kind: 'mission', started: at(80), last: at(1), current: true, open: true }, { id: 'host-abcdef0123456789', kind: 'host_session', started: at(30), last: at(26), current: false, open: false }],
+        chapters: [{ id: m, kind: 'mission', started: at(80), last: at(1), current: true, open: true, project_id: arg?.project_id }, { id: 'host-abcdef0123456789', kind: 'host_session', started: at(30), last: at(26), current: false, open: false, project_id: arg?.project_id }],
         milestones: [
           { kind: 'decision_answered', at: at(1), chapter: m, title: 'Decision answered', seq: 41, task_id: null },
           { kind: 'merge', at: at(3), chapter: m, title: 'Merge approved', seq: 37, task_id: 't_0007' },
@@ -585,11 +585,14 @@ const ITEM_OF_MISSION = /^(?:council|handoff|provisional):/;
 /** The acts of `workAct` that start work. */
 const WORK_ACTS: ReadonlySet<string> = new Set(['resume', 'new_session', 'recovery_resume']);
 /** The reads the daemon also holds to the project named (`src-tauri/src/work.rs`, `OF_PROJECT`). */
-const READS_OF_PROJECT: ReadonlySet<string> = new Set(['handoffs', 'handoff', 'context']);
+const READS_OF_PROJECT: ReadonlySet<string> = new Set(['handoffs', 'handoff', 'context', 'missions', 'timeline']);
+/** Those whose answer is the project's in every conversation: History, the missions, and the handoffs (spec 138b §21.2 item 6). */
+const LISTS_OF_PROJECT: ReadonlySet<string> = new Set(['missions', 'timeline']);
+const HANDOFF_READS: ReadonlySet<string> = new Set(['handoffs', 'handoff']);
 
-/** Where a screen was drawn: its project, when the mission has one, and whether the mission belongs to none while the workspace has some
- * (`readOnly`), so nothing new is started in it (spec 138b §21.2 item 7). */
-export type Place = { project?: string | null; readOnly?: boolean };
+/** Where a screen was drawn: the project that is open, and why nothing new is started there, if so (spec 138b §21.2 items 2, 4 and 7). A
+ * conversation of `no_project` is read beside the open project, which it does not belong to. `key`: this app's own name, for `no_control`. */
+export type Place = { project?: string | null; readOnly?: ReadOnly | null; key?: string | null };
 
 /**
  * `b` in `mission`, the mission drawn on the screen that holds it (spec 138b §21.2 item 1): every read and act that concerns a mission
@@ -597,16 +600,20 @@ export type Place = { project?: string | null; readOnly?: boolean };
  * opened still goes where it was drawn, or is refused; and another mission is another bridge, so what a screen read of the last one is read
  * again. An argument that names its own mission (a card's, a mission's row) keeps it. With nothing drawn there is nothing to name.
  */
-export function inMission(b: Bridge, mission: string, { project, readOnly }: Place = {}): Bridge {
+export function inMission(b: Bridge, mission: string, { project, readOnly, key }: Place = {}): Bridge {
   if (!mission && !readOnly) return b;
   const item = (i: NonceItem): NonceItem => ('id' in i && ITEM_OF_MISSION.test(i.id) ? { mission, ...i } : i);
   const of = project ? { project_id: project } : {};
-  const no = <T,>(): Promise<T> => Promise.reject(new Error(NO_PROJECT_WORDS));
+  const no = <T,>(): Promise<T> => Promise.reject(new Error(readOnlyWords(readOnly!, key)));
+  // The handoffs are the open project's, whatever conversation is read: named alone where the conversation is not one of its own.
+  const own = !!mission && readOnly !== 'no_project';
+  const place = (what: string) => (HANDOFF_READS.has(what) ? { ...(mission && (own || !project) ? { mission } : {}), ...of } : { ...(mission ? { mission } : {}), ...(LISTS_OF_PROJECT.has(what) || (own && READS_OF_PROJECT.has(what)) ? of : {}) });
+  const workRead: Bridge['workRead'] = (what, arg) => b.workRead(what, READS_OF_MISSION.has(what) ? { ...place(what), ...arg } : arg);
   const acts = {
     request: (what: AskWhat, arg: AskArg) => (readOnly && NEW_WORK.has(what) ? no<Asked>() : b.request(what, mission && ofMission(what, arg) ? { mission, ...(NEW_WORK.has(what) ? of : {}), ...arg } : arg)),
     workAct: (arg: Parameters<Bridge['workAct']>[0]) => (readOnly && WORK_ACTS.has(arg.act) ? no<unknown>() : b.workAct(mission ? { ...(arg.act === 'resume' || arg.act === 'decisions_review' ? { mission_id: mission } : {}), ...(WORK_ACTS.has(arg.act) ? of : {}), ...arg } : arg)),
   };
-  if (!mission) return { ...b, ...acts };
+  if (!mission) return { ...b, ...acts, workRead };
   return {
     ...b,
     ...acts,
@@ -618,7 +625,7 @@ export function inMission(b: Bridge, mission: string, { project, readOnly }: Pla
     settings: () => b.settings(mission),
     researchRunning: () => b.researchRunning(mission),
     councils: () => b.councils(mission),
-    workRead: (what, arg) => b.workRead(what, READS_OF_MISSION.has(what) ? { mission, ...(READS_OF_PROJECT.has(what) ? of : {}), ...arg } : arg),
+    workRead,
     privy: (read, m) => b.privy(read, m || mission),
     nonce: (i) => b.nonce(item(i)),
     guardRearm: (i) => b.guardRearm(item(i)),

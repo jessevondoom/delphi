@@ -302,7 +302,7 @@ fn spec_151_ac_a6_5_a_pick_starts_once_and_opens() {
         (x.join().unwrap().unwrap(), y.join().unwrap().unwrap())
     });
     assert_eq!(starts.load(Ordering::SeqCst), 1);
-    assert_eq!(one, Opened { hash: hash.clone(), project: Some(a.clone()), mission: Some("m-one".into()), cards_only: false, unpaired: false });
+    assert_eq!(one, Opened { hash: hash.clone(), project: Some(a.clone()), mission: Some("m-one".into()), cards_only: false, unpaired: false, no_control: None, passed_over: false });
     assert_eq!(one, two);
     assert_eq!(open(&bridge, &at, &key, true, &never).unwrap(), one, "it runs now");
     let seen = fake.lock().unwrap().as_ref().unwrap().seen.lock().unwrap().clone();
@@ -340,10 +340,10 @@ fn spec_151_ac_a6_5_a_refusal_says_its_word_and_changes_nothing() {
         let _f = Fake::start(&home, &hash, json!(["control"]), all_methods(), reply);
         assert_eq!(word(&fine, &never).refused, "refused");
     }
-    // Without `control`: the key's name, for the one command.
+    // Without `control`: the project to read, no mission, and the key's name for the one command (138b §21.2 item 2).
     let f = Fake::start(&home, &hash, json!(["read"]), all_methods(), opened(&a));
-    let got = word(&fine, &never);
-    assert_eq!((got.refused, got.key.as_deref()), ("no_control", Some(NAME)));
+    let got = open(&bridge, &at, &fine, true, &never).unwrap();
+    assert_eq!((got.project.as_deref(), got.mission, got.no_control.as_deref()), (Some(&*a), None, Some(NAME)));
     assert!(f.asked().is_empty());
     assert!(stop_everything(&bridge, &at, &fine).is_err());
     assert!(f.asked().is_empty());
@@ -368,6 +368,23 @@ fn spec_138b_22_1_an_older_delphi_opens_no_project_and_can_be_stopped() {
     let new = Fake::start(&home, &hash, json!(["read", "control"]), all_methods(), opened(&a));
     assert!(stop_everything(&bridge, &at, &key).is_err());
     assert!(new.asked().is_empty());
+}
+
+/// Spec 138b §23.2: the daemon's word that it passed over a conversation it could not read reaches the window.
+#[test]
+fn spec_138b_a10_a_conversation_that_was_passed_over_is_told() {
+    let h = Home::new();
+    h.pair();
+    let (home, uid, a) = (h.path(), h.uid(), pid('a'));
+    let hash = h.workspace("one", &[(&a, "harbour", &h.folder("harbour"))]);
+    let (at, bridge) = (Place { home: &home, uid }, h.bridge());
+    for (said, want) in [(json!(true), true), (json!(false), false), (Value::Null, false)] {
+        let mut reply = opened(&a);
+        reply["result"]["passed_over"] = said;
+        let _f = Fake::start(&home, &hash, json!(["read", "control"]), all_methods(), reply);
+        let got = open(&bridge, &at, &format!("{hash}/{a}"), true, &never).unwrap();
+        assert_eq!((got.mission.as_deref(), got.passed_over), (Some("m-one"), want));
+    }
 }
 
 /// Items 1 and 7: a workspace with no project is opened by itself; one that has projects only for its approvals; one this app has no key

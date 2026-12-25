@@ -643,6 +643,9 @@ pub(crate) struct Asker<'a> {
 }
 
 /// How long a harness pair that stalled twice in a row (no event at all) cools down while the family's next endpoint serves (`specs/089` §17).
+/// Work that needs a project and names none (`specs/138b` §21.2 item 8): no pointer is asked for.
+pub const NEEDS_PROJECT: &str = "This work needs a project. Open Delphi in the project's folder, or name the project in the task.";
+
 pub(crate) const STALL_COOLDOWN_SECS: i64 = 600;
 
 /// The reason when every API endpoint of a family has been tried.
@@ -3714,7 +3717,7 @@ impl Engine {
         match named {
             Some(n) => projects.iter().find(|(name, _)| name.to_lowercase() == n).cloned().ok_or_else(|| format!("`@project/{}` is not a registered project", n)),
             None if projects.len() == 1 => Ok(projects[0].clone()),
-            None => Err("this task needs a project: mention one with an @project/<name>/… pointer".into()),
+            None => Err(NEEDS_PROJECT.into()),
         }
     }
 
@@ -4172,7 +4175,7 @@ impl Engine {
             return Ok(Ok(Place::Investigate(g.inv.clone())));
         }
         let Some((mut name, mut project)) = sc.investigate_in.clone() else {
-            return Ok(Err("this task names no project to investigate: mention one with an @project/<name>/… pointer".into()));
+            return Ok(Err(NEEDS_PROJECT.into()));
         };
         if self.exec.sandbox.is_none() {
             return Ok(Err("an investigation's commands run only in the OS sandbox, and this machine has none (see `delphi doctor`)".into()));

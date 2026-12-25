@@ -32,11 +32,18 @@ struct Held {
 }
 
 #[derive(Default)]
-pub struct RaisedIndex(Mutex<BTreeMap<String, Held>>);
+pub struct RaisedIndex(Mutex<BTreeMap<String, Held>>, #[cfg(test)] std::sync::atomic::AtomicBool);
 
 impl RaisedIndex {
+    #[cfg(test)]
+    pub(crate) fn break_reads(&self, on: bool) {
+        self.1.store(on, std::sync::atomic::Ordering::SeqCst);
+    }
+
     /// Each mission of `missions` (its id and folder) with a decision open, in the order of their ids. Reads files: not for an async thread.
     pub fn open(&self, missions: &[(String, PathBuf)]) -> Vec<(String, Arc<Open>)> {
+        #[cfg(test)]
+        assert!(!self.1.load(std::sync::atomic::Ordering::SeqCst), "a test made the read fail");
         let mut held = self.0.lock().unwrap_or_else(|e| e.into_inner());
         held.retain(|id, _| missions.iter().any(|(m, _)| m == id));
         let mut out = Vec::new();

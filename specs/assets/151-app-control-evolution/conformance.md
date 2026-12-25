@@ -66,6 +66,8 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | CH-10 | "Pin to notebook" and Save are offered only on a task's finished output; part of a reply has Copy alone (138b V7). The prototype offers Pin on each reply | v2 12-13 | owed | |
 | CH-11 | A Council opened from Chat does not take the thread as an excerpt, and the sheet says so; the prototype's link is "Open Council with excerpt" (138b V3) | v2 12-13 | owed | |
 | CH-12 | The Work view, opened from Chat's strip, can draw a finished reply a second time (138b V7) | not drawn | owed | |
+| CH-13 | A conversation of no project, or one started outside the app, has in place of the composer a sentence that says it is read only and a button to this project's own conversation. 138b A10-S4 | not drawn | built | |
+| CH-14 | The daemon's notices (a timer that waits, a conversation that could not be opened) stand in a band under the title bar, each with Dismiss. 138b A10-S4 | not drawn | built | |
 
 ## Decisions
 
@@ -118,6 +120,8 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | HI-5 | "Mission details" opens the list of missions, not the mission (138b V5) | not drawn | owed | |
 | HI-6 | The mark in the page's head shows only with the permission to read private records (138b V5) | not drawn | owed | |
 | HI-7 | No "Rewind to here" (138b V5, R3 not built) | v2 12-13 | owed | |
+| HI-8 | History and Missions list the picked project's conversations, and under the heading "No project" those of no project; the prototype has one project and no such heading. 138b A10-S4 | not drawn | built | |
+| HI-9 | With the permission "Send, pause and stop work" off, History shows a note with the one command that gives it, above the project's timeline. 138b A10-S4 | not drawn | built | |
 
 ## Agents & Skills
 

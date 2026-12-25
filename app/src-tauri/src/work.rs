@@ -45,18 +45,20 @@ fn hash(v: &Value) -> Option<&str> {
 const OF_MISSION: [&str; 8] = ["handoffs", "handoff", "missions", "context", "settings", "research_running", "councils", "timeline"];
 
 /// Those of [`OF_MISSION`] that also name the project the window shows.
-const OF_PROJECT: [&str; 3] = ["handoffs", "handoff", "context"];
+const OF_PROJECT: [&str; 5] = ["handoffs", "handoff", "context", "missions", "timeline"];
+/// Those of [`OF_PROJECT`] that need no mission: History, the missions and the handoffs of a project (spec 138b §21.2 items 2 and 6).
+const OF_PROJECT_ALONE: [&str; 4] = ["handoffs", "handoff", "missions", "timeline"];
 
-/// The parameters of a read, with the window's `mission` when it names one. `None` for a read the bridge does not make, or a mission
-/// that is not of its form.
+/// The parameters of a read, with the window's `mission` and `project_id` when it names them. `None` for a read the bridge does not make,
+/// or a mission or a project that is not of its form.
 pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
     let (method, mut params) = read_named(what, arg)?;
     if OF_MISSION.contains(&what) && !arg["mission"].is_null() {
         params["mission_id"] = json!(mission_id(&arg["mission"])?);
-        // The three the daemon also holds to the project (spec 138b §21.2 item 1); History's lists by project are A10-S4's.
-        if OF_PROJECT.contains(&what) && !arg["project_id"].is_null() {
-            params["project_id"] = json!(crate::ask::project_id(&arg["project_id"])?);
-        }
+    }
+    let of_project = if arg["mission"].is_null() { &OF_PROJECT_ALONE[..] } else { &OF_PROJECT[..] };
+    if of_project.contains(&what) && !arg["project_id"].is_null() {
+        params["project_id"] = json!(crate::ask::project_id(&arg["project_id"])?);
     }
     Some((method, params))
 }
@@ -346,7 +348,7 @@ mod tests {
         assert_eq!(read_params("org", &json!({"mission": "m-tides"})).unwrap().1, json!({}));
     }
 
-    /// Spec 138b §21.2 item 1: the acts that start work, and the three reads the daemon holds to a project, carry the project they were
+    /// Spec 138b §21.2 item 1: the acts that start work, and the reads the daemon holds to a project, carry the project they were
     /// drawn in; one that is no project's id sends nothing, and an act that takes none is refused with one.
     #[test]
     fn spec_151_s13_an_act_and_a_read_name_the_project_they_were_drawn_in() {
@@ -366,9 +368,11 @@ mod tests {
             }
         }
         assert!(act_params(&with(&json!({"act": "recovery_pause", "mission_id": "m-tides"}), json!(p))).is_none());
-        for (what, arg) in [("handoffs", json!({})), ("handoff", json!({"id": "ho_host_abcdef0123456789"})), ("context", json!({}))] {
+        for (what, arg) in [("handoffs", json!({})), ("handoff", json!({"id": "ho_host_abcdef0123456789"})), ("context", json!({})), ("missions", json!({})), ("timeline", json!({"zoom": "day"}))] {
             let arg = with(&arg, json!(p));
-            assert!(read_params(what, &arg).unwrap().1.get("project_id").is_none(), "{what}: a project is never named alone");
+            // Spec 138b §21.2 items 2 and 6 (A10-S4): a list of a project, and one of its handoffs, need no mission.
+            let alone = read_params(what, &arg).unwrap().1;
+            assert_eq!((alone.get("project_id").is_some(), alone.get("mission_id")), (what != "context", None), "{what}");
             let mut arg = arg;
             arg["mission"] = json!("m-tides");
             assert_eq!(read_params(what, &arg).unwrap().1["project_id"], json!(p), "{what}");

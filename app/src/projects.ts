@@ -26,7 +26,9 @@ export type ProjectList = {
 
 /** What a pick that opened gives: the mission to draw; none for a workspace by itself, one opened only for its approvals, and one this app
  * has no key for yet. */
-export type Opened = { hash: string; project: string | null; mission: string | null; cards_only: boolean; unpaired: boolean };
+export type Opened = { hash: string; project: string | null; mission: string | null; cards_only: boolean; unpaired: boolean;
+  /** This app's own name there, when it may only read the project (spec 138b §21.2 item 2). */ no_control?: string | null;
+  /** A newer conversation of it could not be opened (§23.2). */ passed_over?: boolean };
 /** Why one did not: a fixed word, the program's own message (for Details), and the key's name where a permission is off. */
 export type Refused = { refused: string; detail: string; key?: string };
 export const isRefused = (r: Opened | Refused): r is Refused => 'refused' in r;
@@ -96,6 +98,20 @@ export function refusedWords(r: Refused): string {
 
 /** Said of a conversation of no project where the workspace has some (spec 138b §21.2 item 7): for reading, and for no new work. */
 export const NO_PROJECT_WORDS = 'This conversation belongs to no project, so it is read only. Pick a project to go on.';
+/** Said of a project's conversation this app did not start (spec 138b §21.2 item 4). */
+export const OUTSIDE_WORDS = 'This conversation was started outside the app, so it is read only here. Start a new one to go on.';
+/** Said when a project was opened and a newer conversation of it could not be (spec 138b §23.2). */
+export const PASSED_OVER = 'An earlier conversation in this project could not be opened. A question waiting in it cannot be shown.';
+
+/** Why nothing new is started in what the window shows: the daemon's word for the conversation (`observe.state`, `read_only`), or that the
+ * key may only read. */
+export type ReadOnly = 'no_project' | 'outside_app' | 'no_control';
+export const readOnlyWords = (why: ReadOnly, key?: string | null): string => (why === 'no_project' ? NO_PROJECT_WORDS : why === 'outside_app' ? OUTSIDE_WORDS : refusedWords({ refused: 'no_control', detail: '', key: key ?? undefined }));
+/** The daemon's word in a state it sent. One before A10-S4 sends none; its `stop_all` is null in a conversation of no project where there are some. */
+export function readOnlyOf(state: { read_only?: unknown; stop_all?: unknown } | null, project: string | null): ReadOnly | null {
+  if (state?.read_only === 'no_project' || state?.read_only === 'outside_app') return state.read_only;
+  return project && state && state.read_only === undefined && state.stop_all === null ? 'no_project' : null;
+}
 
 /** What the older Delphi's Stop all would do, said before it is asked for (spec 138b §22.1 item 4). */
 export const STOP_EVERYTHING = 'Stop everything Delphi is running there, in every project';
