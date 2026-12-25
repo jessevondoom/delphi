@@ -1183,6 +1183,9 @@ mod tests {
     #[derive(Debug, PartialEq)]
     enum Got {
         Conn(bool, String),
+        /// Why the window reads without a key, before the `Conn` that says it. A connection may last a few milliseconds, so a test waits
+        /// for this and never looks for it in [`Bridge::conn`].
+        Unpaired(String),
         Events(Vec<Value>),
         /// The daemon the next `Events` came from.
         From(String),
@@ -1192,7 +1195,11 @@ mod tests {
     struct Chan(Mutex<mpsc::Sender<Got>>);
     impl Sink for Chan {
         fn conn(&self, c: &Conn) {
-            let _ = self.0.lock().unwrap().send(Got::Conn(c.connected, c.detail.clone()));
+            let tx = self.0.lock().unwrap();
+            if !c.unpaired_because.is_empty() {
+                let _ = tx.send(Got::Unpaired(c.unpaired_because.clone()));
+            }
+            let _ = tx.send(Got::Conn(c.connected, c.detail.clone()));
         }
         fn events(&self, from: &str, batch: Vec<Value>) {
             let tx = self.0.lock().unwrap();
@@ -1999,15 +2006,9 @@ mod tests {
         daemon(&nsock, Arc::default(), vec![json!({"jsonrpc": "2.0", "method": "event", "params": {"seq": 1}})], true);
         let app = app_socket(&asock, None, vec![(PAIRED_NAME.to_string(), key::public_hex(&[9u8; 32]))]);
         let (bridge, rx) = start_with_keys(&home, nsock.clone(), &asock, None);
-        let first = wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
-        assert_eq!(first, Got::Conn(true, "Connected to Delphi, read-only".into()));
-        let until = std::time::Instant::now() + Duration::from_secs(8);
-        let mut why = bridge.conn().unpaired_because;
-        while why.is_empty() && std::time::Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(2));
-            why = bridge.conn().unpaired_because;
-        }
-        assert!(why.starts_with("this app's key was refused") && why.contains("delphi app"), "{why}");
+        let why = wait_for(&rx, |g| matches!(g, Got::Unpaired(_)));
+        assert!(matches!(&why, Got::Unpaired(w) if w.starts_with("this app's key was refused") && w.contains("delphi app")), "{why:?}");
+        assert_eq!(wait_for(&rx, |g| matches!(g, Got::Conn(true, _))), Got::Conn(true, "Connected to Delphi, read-only".into()));
         assert_eq!(bridge.conn().paired, None);
         wait_for(&rx, |g| matches!(g, Got::Conn(false, _)));
         wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
