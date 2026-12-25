@@ -1,0 +1,29 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-5282" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005d-full-screen-console.md#L86-L88" confidence="low" label="not validated" -->
+## 11. Open
+
+Looking at it on real terminals; Windows (not supported); an in-app Markdown/image viewer window (the egui idea of 005c §4 stays later work); the cost of 90 MB per platform and about 45 production packages, accepted in D-28.
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5358" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005f-console-redesign-build-plan.md#L136-L151" confidence="low" label="not validated" -->
+## 8. Slice 8: narrator chrome, six views, arrows only (8 h)
+
+> **Superseded by [`specs/111`](111-the-desktop-app-a-read-only-window-on-the-daemon.md) §10 (operator, 2026-11-14):** the terminal's narrator window, `delphi observe` and `/observe` are retired; the desktop app shows what this section describes. Read what follows as history.
+
+**Goal.** `005e` §9.2 chrome, keys, attention slot; classic Observer retired.
+
+**Do.**
+1. `ui/src/observe-screen.ts` `header()`/`footer()`: header is `[strip, …
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5359" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005f-console-redesign-build-plan.md#L153-L166" confidence="low" label="not validated" -->
+## 9. Slice 9: the epic rail and the council weave (12 h)
+
+> **Superseded by [`specs/111`](111-the-desktop-app-a-read-only-window-on-the-daemon.md) §10 (operator, 2026-11-14):** the terminal's narrator window, `delphi observe` and `/observe` are retired; the desktop app shows what this section describes. Read what follows as history.
+
+**Goal.** `005e` §9.2 epic and council.
+
+**Do.**
+1. `ui/src/observe-screen.ts` `epic()`: build rows exactly as `005e` §9.2: label column 22 cells (glyph + name), …
+<!-- delphi:rag:end -->

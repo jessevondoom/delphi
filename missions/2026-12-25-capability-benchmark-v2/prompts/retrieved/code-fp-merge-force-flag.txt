@@ -1,0 +1,21 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-6595" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/062-delphi-as-host-agent-mcp-server.md#L884-L887" confidence="low" label="not validated" -->
+S13b is larger than one usual pull request. If review asks, it splits at the grant boundary into the module-and-CLI part and the app part, with no change to the text above. S13b changes `app_grants.toml`, which the operator merges at a terminal under spec 094. It needs a `red-team` read of the diff before merge (about 1 hour, outside the slice hours) and a cross-family review under 153.
+
+
+**Estimate (one engineer):** about 41-50 working days; S0-S4 (read-only value) about three weeks.
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6034" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/036-signed-releases-and-start-time-refresh.md#L81-L83" confidence="low" label="not validated" -->
+### 9.1 The problem
+
+`CHANGELOG.md` was the one file that most pull requests of a busy day edited: 76 non-merge commits touched it between 2026-11-12 and 2026-11-22 (`git log --no-merges -- CHANGELOG.md`). Two pull requests that each add an entry near the top conflict; GitHub runs no CI on a conflicting pull request ("no checks"), so each conflict cost a hand merge or a refresh and a second CI run. The file is also not on the closed list `delphi merge refresh` settles (094 §11.3.2), so every su…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-7142" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/088-spec-compile-and-current-set.md#L432-L435" confidence="low" label="not validated" -->
+### 13.5 Simpler alternative considered
+
+- **Fix the count by hand each time** (what #806 did). It costs one line, but only after `main` has gone red for everyone, and it recurs on every pair of spec pull requests that merge close together, which on 2026-11-20 was several a day. Rejected: it repairs the symptom after the damage.
+- **Keep the count and rely on freshness alone.** Spec 094's amendment (094 §11.3) makes `delphi merge` refuse a pull request that is behind `main`, refresh it and reco…
+<!-- delphi:rag:end -->

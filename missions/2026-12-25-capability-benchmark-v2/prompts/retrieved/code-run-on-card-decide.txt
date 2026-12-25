@@ -1,0 +1,27 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-5622" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/016-headless-run.md#L39-L53" confidence="low" label="not validated" -->
+## 3. Cards
+Every approval card for the run's task is answered by `--on-card`:
+
+| Value | Behaviour |
+| :-- | :-- |
+| `deny` (default) | Every card is denied with a recorded reason. |
+| `policy:<file>` | Cards matching an `[[allow]]` rule are allowed (tool name, optional `*` pattern on the card's pattern). Everything else is denied. |
+| `relay` (alias `park`) | Answers nothing. The cards wait for a person, through `delphi relay` (`specs/014`) or an attached console, and the run waits with them,…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5618" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/016-headless-run.md#L17-L20" confidence="low" label="not validated" -->
+## 1. Scope & Objectives
+`delphi run "<task>"` runs one task with no terminal and ends with a summary and an exit code, so a script, a CI job or the benchmark runner can use Delphi without a person at the console. It drives the same daemon through the same input grammar as the console (`/build …`, `/council …`, `@role …`, or a plain prompt). It adds no new authority.
+
+Origin: [`gap-closure-plan-2026-10-25.md`](../missions/2026-10-23-foundational-design/gap-closure-plan-2026-10-25.md) §4.
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5621" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/016-headless-run.md#L30-L37" confidence="low" label="not validated" -->
+## 2. The daemon rule
+The daemon issues a console token only to the process that started it or to a peer with a controlling terminal (`specs/005` §2.1): a same-user script must not be able to take over the operator's session. `delphi run` follows that rule instead of working around it.
+
+- No daemon running for the workspace: `delphi run` starts its own, receives the token over the spawn pipe, and **stops it when the run ends** (`--keep-daemon` leaves it).
+- A daemon already running, and this pr…
+<!-- delphi:rag:end -->

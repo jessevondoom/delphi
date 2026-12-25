@@ -1,0 +1,38 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-5559" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/012-xenia-record-schema.md#L89-L114" confidence="low" label="not validated" -->
+## 3. Signing and the Sidecar
+For each record `records/<kind>/<id>.md` there is a sidecar `records/<kind>/<id>.sig.json`:
+
+```json
+{
+  "alg": "ed25519",
+  "kid": "did:key:z6Mk...",
+  "signed_at": "2026-10-24T09:00:03Z",
+  "roster_epoch": 7,
+  "hash": "blake3:...",
+  "sig": "base64url..."
+}
+```
+- `hash` = BLAKE3 of the **raw bytes** of the `.md` file. `sig` = Ed25519 over the UTF-8 string:
+  `xenia/1\n<org>\n<store>\n<kind>\n<id>\n<kid>\n<hash>\n<roster_epoch>\n<signed_at>`
+- **The verifier buil…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5565" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/012-xenia-record-schema.md#L196-L215" confidence="low" label="not validated" -->
+## 6. Limits & Validation
+Checked by `delphi-core`, in this order, failing closed into quarantine. **Steps 1–3 run on raw bytes, the path and the tiny sidecar; the YAML parser does not run until all three pass.**
+
+| # | Check | Limit |
+| :-: | :--- | :--- |
+| 1 | Raw size, sidecar parse | record file $\le$ 16 KiB, sidecar $\le$ 1 KiB, strict JSON with the fixed fields; body $\le$ 4 KiB (checked after step 5 parses) |
+| 2 | Path | `records/<kind>/<id>.md` where `kind` is a known kind directory a…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5556" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/012-xenia-record-schema.md#L33-L37" confidence="low" label="not validated" -->
+### 1.2 Simpler Alternative Considered
+- **Alternative:** one JSON blob per record with the signature inside it.
+- **Why Rejected:** a signature inside the signed document needs canonicalization, and canonicalization bugs are a classic way to forge records. Records are **Markdown with YAML frontmatter** (like every Delphi artifact, readable in a diff, editable by hand before approval) and the signature is a **detached sidecar over the raw bytes**, so there is nothing to canonicalize.
+
+---
+<!-- delphi:rag:end -->

@@ -1,0 +1,22 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-5171" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/004-memory-and-coaching.md#L96-L103" confidence="low" label="not validated" -->
+### 2.2 Hard Dual-Cap Invariant: The Rule of 25 + 6 KB Byte Ceiling
+To prevent long-rule prose inflation:
+- **Every** heuristics file (release, team, operator, workspace) and every lessons file (operator, workspace) is capped at:
+  1. **Max 25 active rules**, AND
+  2. **Max 6,144 bytes (6 KB / ~1,500 tokens)** total file size, with each individual rule $\le 350$ characters.
+- **Caps kept (D-09, ratified 2026-10-23):** rule bodies hold only Trigger / Directive / Falsification lines. Rationale an…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-4906" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/context/heuristics.md#L17-L19" confidence="low" label="not validated" -->
+# Systemic Heuristics (`context/heuristics.md`)
+
+> **Rule of 25:** at most 25 rules and 6 KB in this file, and at most 350 characters per rule body (T / D / F lines). Rationale and citations belong in `context/domains/`, not here. When the file is full: merge, demote, or promote the rule to a script (`[H-005]`).
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-4701" status="validated" source="context/heuristics.md#L17-L19" confidence="high" label="validated" -->
+# Systemic Heuristics (`context/heuristics.md`)
+
+> **Rule of 25:** at most 25 rules and 6 KB in this file, and at most 350 characters per rule body (T / D / F lines). Rationale and citations belong in `context/domains/`, not here. When the file is full: merge, demote, or promote the rule to a script (`[H-005]`).
+<!-- delphi:rag:end -->

@@ -1,0 +1,30 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-6776" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/072-host-cognitive-parity-and-external-orchestration.md#L115-L144" confidence="low" label="not validated" -->
+### 4.2 Tool: `spawn_agent_pack`
+
+For specialized domain tasks requiring personas beyond the default 13 roles, the `orchestrator` compiles an ephemeral agent pack:
+
+```json
+{
+  "name": "spawn_agent_pack",
+  "description": "Compile a specialized agent pack derived from a canonical Delphi archetype.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "base_role": {"type": "string", "enum": ["architect", "builder", "investigator", "scout", "red-team", "strategist", "writer", "vali…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6199" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/041-agent-registry-routing-and-role-extensions.md#L119-L125" confidence="low" label="not validated" -->
+### 5.4 Team
+A **team member** is a bundle agent (§5B) whose host role is the extended role and which `[extends.<role>] team` lists. Being on a role's team means:
+- it is shown under that role in `/org` and `delphi route`, and ranks with a small boost when the query already names that role;
+- it runs as a span of the role, with the role's scope, memory, taint and approvals, its `tools` intersected as today;
+- it is dispatched **by the orchestrator** (§6, I-1). A role cannot dispatch its own tea…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6211" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/041-agent-registry-routing-and-role-extensions.md#L238-L267" confidence="low" label="not validated" -->
+## 14. Amendment A1 (draft, 2026-12-23): role cards for the candidates, and learning from the operator's own corrections
+
+**Status: approved, revision 1a, at `1287c64b1`.** `approved_by: operator (2026-12-23)  # PR #1422, with the Council waiver, "i approve amendment 041-A1 at 1287c64b1 with the Council waiver, merge 1422 when ready"`. (Revision 1a answers red-team reads t_0190, t_0191 and t_0193: off until measured, text typed at a prompt, examples written by the operator only, no task text ca…
+<!-- delphi:rag:end -->

@@ -1,0 +1,23 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-5264" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005c-inline-console.md#L30-L38" confidence="low" label="not validated" -->
+### 2.1 In (the core)
+1. **Inline shell.** On start the console clears the screen once. Finished chat lines are printed above a pinned block (`ratatui` inline viewport with `insert_before`), so terminal scrollback, selection, search, tmux and screen readers keep working. The block holds, top to bottom: the **status header** (two lines), the **prompt**, and the **footer**.
+2. **Status header.** Line 1 is the priority line from 005b §3.1: the single active agent badge and what it is doing; the fu…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5351" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005f-console-redesign-build-plan.md#L40-L53" confidence="low" label="not validated" -->
+## 1. Slice 1: first run, the no-model state, attention cards (6 h)
+
+**Goal.** `005e` §6. Declining setup asks once; the console knows there is no model; escalations are cards, not replies.
+
+**Do.**
+1. `crates/delphi/src/start.rs` (`preflight`, around lines 203-212): after a declined `Setup`, pass `remedies()` without `Setup` to `apply`; the doctor's own `Setup` remedy is skipped in the same run. Test in `start.rs`.
+2. `crates/delphi-engine` router: a distinct error kind `no_model_configured` w…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5290" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005e-console-ux-review-and-redesign.md#L47-L51" confidence="low" label="not validated" -->
+### P0
+
+1. **The first run ends in a dead end with a misleading error.** Bare `delphi` with no model access asks "Run the guided setup now?"; decline, and it asks the **same question again** (`start.rs:203-212`: `apply(Setup)` runs, then the doctor's remedies offer `Setup` a second time). Decline again and the console opens as if ready. The first prompt then produces, as an ordinary reply from the orchestrator: `[escalated to the operator: every allowed endpoint is throttled or unavailable: no …
+<!-- delphi:rag:end -->

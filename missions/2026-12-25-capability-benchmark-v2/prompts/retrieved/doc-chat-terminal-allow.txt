@@ -1,0 +1,34 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-5233" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005a-terminal-avatar-system.md#L109-L116" confidence="low" label="not validated" -->
+### 5.2 Approval Cards (`specs/005` §3.1)
+When raising a HITL card (`[y] approve once, [a] allow similar, [n] reject`), render the 3-line mascot in the `WaitingApproval` state beside the card prompt:
+```rust
+let mascot = avatar::render_mascot(role, AgentActivity::WaitingApproval);
+// Mascot Line 1: Crown
+// Mascot Line 2: " x ? x " (solid chassis background)
+// Mascot Line 3: Chin
+```
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5269" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005c-inline-console.md#L81-L93" confidence="low" label="not validated" -->
+## 6. Verification
+1. **Scrollback.** Print 200 lines of chat; the terminal's scrollback holds all of them and the pinned block stays at the bottom (tested in a pseudo-terminal and under `tmux`).
+2. **Clear on start.** The first frame follows exactly one clear; later frames never clear.
+3. **No dropped keys.** Type into the prompt while 2,000 tokens stream; every keystroke arrives in order.
+4. **Brevity.** A 100-line reply prints 24 lines and a link; the file holds all 100; `/more` prints the r…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5248" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005b-deck-navigation-and-visual-interface.md#L240-L298" confidence="low" label="not validated" -->
+### 3.4 Right Deck: Decision Inbox (Focus Mode & List Mode)
+
+#### Visual Mockups (Rendered Artifacts):
+![Decision Inbox: Focus Mode](assets/delphi_approval_focus_mode.png)
+*Figure 3: Focus Mode (1-by-1 Approval Card) on borderless deep slate canvas with animated Red-Team attention badge.*
+
+![Decision Inbox: List Mode](assets/delphi_approval_list_mode.png)
+*Figure 4: List Mode (Pending Approvals Triage Table) with cursor selection and quick action keybindings.*
+
+#### Focus Mode (1-by-1 Review):
+…
+<!-- delphi:rag:end -->

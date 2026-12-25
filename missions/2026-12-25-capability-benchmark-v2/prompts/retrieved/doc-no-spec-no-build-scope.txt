@@ -1,0 +1,22 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-6743" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/070-spec-gate-scope-and-artifact-prompt-log.md#L472-L494" confidence="low" label="not validated" -->
+The rest of §1.3 is unchanged, so governed paths, the external spec location and the cited review stay as written.
+5. **`AGENTS.md`, first rule,** is updated to match in the build of this amendment. AGENTS.md merges on the operator's words in chat.
+6. **When it takes effect, and what it supersedes.** Nothing in this section is in force until both the operator's approval of this amendment and the ratification of item 4's text are in force. Each is read from one record:
+   - **Approval:** the sli…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6742" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/070-spec-gate-scope-and-artifact-prompt-log.md#L446-L470" confidence="low" label="not validated" -->
+**Change.**
+1. **Spec-gated work.** Before any guidance that specs are optional, the work target (the session's `cwd` for the brief; the root `specs_status` is given) is checked for Delphi's identity, apart from the registry (the first bullet below). Then the project is resolved by `specs/058` §3.2 from that target: the most specific registered root that contains it. The work is spec-gated when any of these holds:
+   - **Delphi's own repository, by the target's git repository, whatever the regi…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5397" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/006-installer-and-updater.md#L266-L301" confidence="low" label="not validated" -->
+### 7.2 The rules
+
+The charter sets the direction: "Learning starts in the narrowest scope and broadens only on evidence and ratification" (`GOVERNANCE.md` §4.1, Tier 1). So every lesson still starts in its workspace, and what changes is that broadening is no longer left to chance. A lesson that proves itself in a second project is put in front of the operator to follow them everywhere, and every role carries an operator lessons file in every project to receive it.
+
+1. **One list.** The roles w…
+<!-- delphi:rag:end -->

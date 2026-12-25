@@ -1,0 +1,29 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-4714" status="noted" source="context/invariant-enforcement.md#L13-L99" confidence="low" label="not validated" -->
+# Invariant → Enforcement Map
+
+GOVERNANCE §5.6: an invariant counts as enforced only when code enforces it. Each row names where the enforcement happens:
+- **Daemon:** `delphi-core` state-machine or runtime check. Agents cannot edit or bypass it (D-02).
+- **CI / doctor:** a deterministic check on files.
+- **Prompt-only:** an instruction to the agent with nothing mechanical behind it. Treat these as advisory.
+
+A row moves from ❌ to ✅ when its check ships with the test named in the spec. ◐ means …
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-4919" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/context/invariant-enforcement.md#L13-L99" confidence="low" label="not validated" -->
+# Invariant → Enforcement Map
+
+GOVERNANCE §5.6: an invariant counts as enforced only when code enforces it. Each row names where the enforcement happens:
+- **Daemon:** `delphi-core` state-machine or runtime check. Agents cannot edit or bypass it (D-02).
+- **CI / doctor:** a deterministic check on files.
+- **Prompt-only:** an instruction to the agent with nothing mechanical behind it. Treat these as advisory.
+
+A row moves from ❌ to ✅ when its check ships with the test named in the spec. ◐ means …
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-7351" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/094-core-repo-merge-flow.md#L809-L833" confidence="low" label="not validated" -->
+### 20.3 Pull request CI: Linux only, macOS on `main` and rollups, a fast path (S33)
+
+**macOS.** `build-macos` and `clippy-macos` (and with them the two `test-macos` halves) run on every push to `main`, and on a pull request only when its branch starts with `delphi-rollup/` (a rollup, §13.3), it is not a draft and it is not on the fast path. An ordinary pull request runs Linux only. The branch name is the author's to choose, so it can only add macOS runs to a pull request, never remove a rollup…
+<!-- delphi:rag:end -->

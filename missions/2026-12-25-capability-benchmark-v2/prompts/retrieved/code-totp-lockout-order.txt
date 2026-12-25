@@ -1,0 +1,24 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-5595" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/014-relay-and-away-mode.md#L130-L137" confidence="low" label="not validated" -->
+## 7.1 Step-up: approving a Red action by reply (TOTP)
+A stolen mailbox or chat account must not be able to approve a merge. With step-up, a Red approval **other than a merge, pull request or constitution/ratification change (014-A1)** needs something the mailbox does not hold: a six-digit code from the operator's authenticator app.
+
+- **Setup.** `delphi relay totp-enroll` makes a secret and shows it once, as a key and an `otpauth://` link, with the keychain command to store it. In `config.toml…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5599" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/014-relay-and-away-mode.md#L164-L175" confidence="low" label="not validated" -->
+## 9. Verification Plan
+Unit tests (`relay/`): verdict parsing; a card goes out with a token and, by default, only its summary; the token approves once and only once; strangers get no answer and no reply; the right address without authentication is refused and the operator told once, and the forgery does not use up the real code; a wrong token approves nothing and a duplicate message id is not processed twice; replies that are not a verdict or are auto-generated do nothing; a Red card can be de…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-4919" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/context/invariant-enforcement.md#L13-L99" confidence="low" label="not validated" -->
+# Invariant → Enforcement Map
+
+GOVERNANCE §5.6: an invariant counts as enforced only when code enforces it. Each row names where the enforcement happens:
+- **Daemon:** `delphi-core` state-machine or runtime check. Agents cannot edit or bypass it (D-02).
+- **CI / doctor:** a deterministic check on files.
+- **Prompt-only:** an instruction to the agent with nothing mechanical behind it. Treat these as advisory.
+
+A row moves from ❌ to ✅ when its check ships with the test named in the spec. ◐ means …
+<!-- delphi:rag:end -->

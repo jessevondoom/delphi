@@ -1,0 +1,1945 @@
+{
+ "corpus_commit": "506e9c91d",
+ "spare_not_used": [
+  "code-ci-macos-rerun",
+  "doc-build-slots-file"
+ ],
+ "cases": [
+  {
+   "id": "code-totp-lockout-order",
+   "kind": "code",
+   "prompt": "For the TOTP second factor on relayed approvals: how many wrong codes lock it and for how long? While it is locked, does a correct code still get through, and if someone re-sends a code that was already accepted, does that add to the wrong-code count?",
+   "reference": "The constants are in the core crate's TOTP module: 5 failures (`MAX_FAILURES`) within 300 seconds (`LOCKOUT_SECS`) lock step-up; codes are 6 digits on 30-second steps with a drift window of one step either side. In `Verifier::check_merged` the order is: drop failures older than 300 s; if 5 or more remain return `Locked` with the seconds left, before the code is even compared, so a correct code sent during a lockout is refused. Only then is the code matched: a wrong code appends a failure, saves state and returns `Wrong`. A matching code whose step is already in the used set returns `Replayed` without recording a failure (and without clearing earlier ones). A fresh matching code clears the failure list and saves. If the persisted state was missing or corrupt (distrust), the verifier fills the failure list with 5 entries at the current time, i.e. it starts locked.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "Five wrong codes within 300 seconds lock step-up for 300 seconds.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-core/src/totp.rs#L15-L21",
+     "must_contain": [
+      "pub const MAX_FAILURES: usize = 5;",
+      "pub const LOCKOUT_SECS: u64 = 300;"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "The lockout test runs before the code is compared, so a correct code during lockout returns `Locked` with a retry time.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-core/src/totp.rs#L233-L240",
+     "must_contain": [
+      "if failures.len() >= MAX_FAILURES {",
+      "return Err(StepUpError::Locked { retry_in_secs:",
+      "let Some(step) = matching_step(secret, code, now_secs) else {"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "A wrong code appends a failure at the current time, saves, and returns `Wrong`.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-core/src/totp.rs#L240-L244",
+     "must_contain": [
+      "failures.push_back(now_secs);",
+      "return Err(StepUpError::Wrong);"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "A code whose step was already used returns `Replayed`; no failure is recorded for it.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-core/src/totp.rs#L245-L248",
+     "must_contain": [
+      "if !used.insert(step) {",
+      "return Err(StepUpError::Replayed);"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "A fresh correct code clears the failure list.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-core/src/totp.rs#L246-L250",
+     "must_contain": [
+      "failures.clear();",
+      "self.save(used, failures).map_err(|_| StepUpError::Unavailable)"
+     ]
+    },
+    {
+     "id": "f6",
+     "claim": "A code is accepted from one 30-second step before to one after the current step.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-core/src/totp.rs#L15-L18",
+     "must_contain": [
+      "pub const STEP_SECS: u64 = 30;",
+      "pub const WINDOW: u64 = 1;"
+     ]
+    }
+   ],
+   "difficulty_note": "The thresholds are greppable, but the two behavioural answers (correct code refused while locked; replay is not a failure) need reading the order of statements in check_merged. A cheap model tends to assume a correct code always passes or that a replay counts as a wrong code.",
+   "notes": "There is also a distrust path (L224-L232) that starts the verifier locked when the state file is corrupt or deleted; mentioned in the reference, not a required fact.",
+   "pilot": false
+  },
+  {
+   "id": "code-run-on-card-decide",
+   "kind": "code",
+   "prompt": "I run `delphi run` headless with `--on-card policy:<file>`, and my policy has a rule that matches a tool whose approval card comes up Red. Is that card approved? And what happens to the pull-request card at the end of the run, compared with running under `--on-card relay`?",
+   "reference": "No. In `decide` (the headless run's card answerer) the first test is whether the card's tool is one of the merge tools (`merge`, `pull_request`): that card is always denied, in every mode including relay, with the reason that the merge is the operator's decision. Next, `--on-card relay` (alias `park`, parsed to `OnCard::Leave`) returns no answer for every other card, Red included, leaving it for the operator. For all remaining modes a Red-tier card is denied before the policy is consulted, so a matching policy rule cannot approve it. Only then does a policy rule that matches allow the card; a policy with no matching rule denies, plain `deny` denies, and the authorization mode denies every card that reaches this function. With no `--on-card` at all the mode is deny, and a card without a tier is treated as amber.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "A card whose tool is `merge` or `pull_request` is denied first, whatever the mode (so also under relay).",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/run.rs#L245-L250",
+     "must_contain": [
+      "if MERGE_TOOLS.contains(&tool) {",
+      "headless run: stopped before the merge, which is the operator's decision"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "The merge tools are exactly `merge` and `pull_request`.",
+     "weight": 0.5,
+     "pointer": "crates/delphi/src/run.rs#L38-L39",
+     "must_contain": [
+      "const MERGE_TOOLS: [&str; 2] = [\"merge\", \"pull_request\"];"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "A Red-tier card is denied before the policy arm is reached, so a matching policy rule does not approve it.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/run.rs#L250-L254",
+     "must_contain": [
+      "_ if tier == \"red\" => Some((\"deny\", \"headless run: a Red action is never approved without the operator\".into())),",
+      "OnCard::Policy(p) if p.matches(tool, pattern) => Some((\"allow\", \"allowed by the run's policy\".into())),"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "Under relay (`OnCard::Leave`) every non-merge card, Red included, gets no answer and is left for the operator; the Leave arm comes before the Red arm.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/run.rs#L250-L252",
+     "must_contain": [
+      "OnCard::Leave => None,"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "`--on-card relay` (or `park`) parses to `OnCard::Leave`; no value or `deny` parses to `OnCard::Deny`.",
+     "weight": 0.5,
+     "pointer": "crates/delphi/src/run.rs#L141-L144",
+     "must_contain": [
+      "None | Some(\"deny\") => OnCard::Deny,",
+      "Some(\"relay\") | Some(\"park\") => OnCard::Leave,"
+     ]
+    }
+   ],
+   "difficulty_note": "Needs the order of match arms: merge check, then Leave, then Red, then policy. A model that reads only the doc comment ('Red is never allowed') misses that relay leaves Red cards unanswered rather than denying them, and that the merge card is denied even under relay.",
+   "notes": "Exit codes are deliberately not asked here (AGENTS.md lists them).",
+   "pilot": false
+  },
+  {
+   "id": "code-egress-proxy-sni-and-cap",
+   "kind": "code",
+   "prompt": "A sandboxed task sends CONNECT through the egress proxy for a host that is on the allowlist, but the TLS ClientHello that follows names a different server in its SNI. What does the proxy send back at each step and what does it record? Separately, what does a client see if the proxy already has its maximum number of connections open?",
+   "reference": "In the sandbox crate's egress proxy, `serve` checks in this order: a malformed head gets `400`, a non-CONNECT request `405`, a task under a private-read hold `403`, a host not on the allowlist `403`, a failed/forbidden resolution `403`. An allowlisted host therefore first receives `HTTP/1.1 200 Connection Established`. Only after that does the proxy read the first TLS record (up to 16 KiB + 5 bytes, 10-second timeout) and compare its SNI with the CONNECT host. On a mismatch it returns a denial with reason \"SNI `<name>` does not match the CONNECT host\" and the connection is simply dropped: no HTTP error status is sent, since the 200 already went out, and nothing was opened upstream. The denial is pushed to the proxy's denied list. The connection cap is 64 (`MAX_CONNECTIONS`, a semaphore): when no permit is free the accepted connection is dropped at once with no response and no denial recorded.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "An allowlisted, resolvable host is answered `200 Connection Established` before any TLS byte is inspected.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-sandbox/src/egress.rs#L266-L281",
+     "must_contain": [
+      "if !policy.permits(&host, port) {",
+      "client.write_all(b\"HTTP/1.1 200 Connection Established\\r\\n\\r\\n\")",
+      "// The SNI check: read the first TLS record and require it to name the CONNECT host."
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "An SNI that differs from the CONNECT host ends the connection with a denial whose reason says the SNI does not match; no HTTP error status is written at that point.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-sandbox/src/egress.rs#L298-L302",
+     "must_contain": [
+      "Some(name) => return Err(deny(target, format!(\"SNI `{}` does not match the CONNECT host\", name))),",
+      "None => return Err(deny(target, \"no SNI in the ClientHello\")),"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "The denial returned by `serve` is appended to the proxy's denied list.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-sandbox/src/egress.rs#L105-L111",
+     "must_contain": [
+      "if let Err(d) = serve(conn, &policy).await {",
+      "log.lock().unwrap().push(d);"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "At most 64 connections are served at once.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-sandbox/src/egress.rs#L22-L26",
+     "must_contain": [
+      "const MAX_CONNECTIONS: usize = 64;"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "When no permit is free the accepted connection is skipped (dropped) with no reply and no denial recorded.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-sandbox/src/egress.rs#L97-L105",
+     "must_contain": [
+      "Arc::new(Semaphore::new(MAX_CONNECTIONS))",
+      "let Ok(permit) = permits.clone().try_acquire_owned() else { continue };"
+     ]
+    },
+    {
+     "id": "f6",
+     "claim": "A host not on the allowlist gets `403 Forbidden` with reason \"host is not on the allowlist\" (the contrast case).",
+     "weight": 0.5,
+     "pointer": "crates/delphi-sandbox/src/egress.rs#L266-L269",
+     "must_contain": [
+      "HTTP/1.1 403 Forbidden",
+      "host is not on the allowlist"
+     ]
+    }
+   ],
+   "difficulty_note": "The intuitive answer is '403 Forbidden'; the code sends 200 first and then drops the tunnel. The over-capacity behaviour is a silent `continue`, which a model is likely to describe as a 503 or a queued wait.",
+   "notes": "None.",
+   "pilot": false
+  },
+  {
+   "id": "code-timer-missed-ticks",
+   "kind": "code",
+   "prompt": "A durable timer repeats every 10 minutes. The daemon is stopped just before one firing is due and comes back 35 minutes after that due time. How many times is the target role woken, what does the fired event say about lateness, and when is the timer due next? And what if the target role is no longer enabled when it comes due?",
+   "reference": "Once. The daemon's one-second tick (`timer_tick` in the engine's service) takes the pending timers whose due time has passed, computes `Fired::of`, starts one task for the role, appends a `timer.fired` event and only then calls `mark_fired`. `Fired::of` gives `late_by_secs = now - due` (2100) and `missed = late / every` (2100 / 600 = 3). `mark_fired` increments `fires`, sets `last_fired_unix`, and for a repeating timer moves `due_unix` forward by `(missed + 1) * every` = 40 minutes from the old due time, i.e. 5 minutes after the daemon came back; the skipped ticks produce one wake, not a burst. The event carries `late_by_secs` and `missed`. If the target role can no longer work, no task is started: a `timer.failed` event is appended and the timer is abandoned (cancelled, with \"role not available\" recorded as the canceller).",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "`missed` is the lateness divided by the repeat interval (integer division); lateness is now minus due, floored at 0.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-engine/src/timers.rs#L104-L110",
+     "must_contain": [
+      "let late = (now - t.due_unix).max(0);",
+      "missed: t.every_secs.map(|e| late / e).unwrap_or(0)"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "On firing, a repeating timer's due time advances by (missed + 1) intervals, so skipped ticks give one wake; a one-shot becomes `Fired`.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-engine/src/timers.rs#L231-L243",
+     "must_contain": [
+      "Some(e) => t.due_unix += (fired.missed + 1) * e,",
+      "None => t.state = TimerState::Fired,"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "The tick starts one task per due timer and logs `timer.fired` with `late_by_secs` and `missed` before recording the firing.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-engine/src/service.rs#L4211-L4228",
+     "must_contain": [
+      "let fired = Fired::of(&t, now);",
+      "\"late_by_secs\": fired.late_by_secs, \"missed\": fired.missed",
+      "self.engine.timers.mark_fired(&t.id, now)"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "If the target role cannot work, a `timer.failed` event is written and the timer is abandoned with reason \"role not available\"; no task starts.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-engine/src/service.rs#L4213-L4219",
+     "must_contain": [
+      "if !self.engine.can_work(&t.target) {",
+      "let _ = self.engine.timers.abandon(&t.id, \"role not available\");"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "The timer loop runs once a second.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-engine/src/service.rs#L4231-L4243",
+     "must_contain": [
+      "tokio::time::interval(Duration::from_secs(1))",
+      "svc.timer_tick().await;"
+     ]
+    }
+   ],
+   "difficulty_note": "Needs two files (the store and the service tick inside a 14,000-line file) and a small calculation; the tempting wrong answers are 'woken 3 or 4 times to catch up' or 'next due 10 minutes after restart'.",
+   "notes": "Expected numbers: 1 wake, late_by_secs 2100, missed 3, next due = old due + 40 min (5 min after restart). The 35-minute figure is exact lateness; any tick within the same second gives the same result.",
+   "pilot": false
+  },
+  {
+   "id": "code-app-drop-tokens",
+   "kind": "code",
+   "prompt": "In the desktop app I drag 20 valid Markdown files onto the window while 30 files from earlier drops in the last minute are still waiting to be saved. What does the app do with the 20? How long do I have to press Save on the ones it takes, and can a token be tried again after it has expired?",
+   "reference": "The drop is handled in the Tauri side's drop module. `Drops::receive` first forgets tokens older than the 120-second TTL, then looks at only the first 16 paths of a drop (`PER_DROP`). At most 32 tokens are held at once (`HELD`), and a later drop never evicts an older token: with 30 already held, the first 2 files get tokens and the next 14 are refused with \"too many dropped files are waiting: save some, or drop again in two minutes\". Because the drop had more than 16 paths, one more row named \"4 more\" is returned with the refusal \"at most 16 files a drop\". Each token is 32 hex digits, lives 120 seconds and works once: `take` removes the token from the held list whether or not it is still within the TTL and returns nothing for an expired, unknown or used one, so an expired token cannot be retried; the file must be dropped again.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "A drop token lives 120 seconds; one drop yields tokens for at most 16 files; at most 32 tokens are held at once.",
+     "weight": 1.0,
+     "pointer": "app/src-tauri/src/drop.rs#L26-L33",
+     "must_contain": [
+      "pub const TTL: Duration = Duration::from_secs(120);",
+      "pub const PER_DROP: usize = 16;",
+      "pub const HELD: usize = 32;"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "Only the first 16 paths are examined, and a drop of more than 16 gets one extra row \"<n> more\" refused with \"at most 16 files a drop\".",
+     "weight": 1.0,
+     "pointer": "app/src-tauri/src/drop.rs#L174-L203",
+     "must_contain": [
+      "for path in paths.iter().take(PER_DROP) {",
+      "\"refused\": \"at most 16 files a drop\""
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "When 32 tokens are already held, a further file is refused (\"too many dropped files are waiting...\") and no older token is pushed out.",
+     "weight": 1.0,
+     "pointer": "app/src-tauri/src/drop.rs#L187-L192",
+     "must_contain": [
+      "if held.len() >= HELD {",
+      "too many dropped files are waiting: save some, or drop again in two minutes"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "Redeeming a token removes it whether or not it is still valid, and returns the path only if it is younger than the TTL: an expired token cannot be retried.",
+     "weight": 1.0,
+     "pointer": "app/src-tauri/src/drop.rs#L206-L216",
+     "must_contain": [
+      "let h = held.remove(i);",
+      "(now.saturating_duration_since(h.at) < TTL).then_some((h.path, h.blake3))"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "Expired tokens are dropped from the held list at the start of each new drop.",
+     "weight": 0.5,
+     "pointer": "app/src-tauri/src/drop.rs#L174-L177",
+     "must_contain": [
+      "held.retain(|h| now.saturating_duration_since(h.at) < TTL);"
+     ]
+    }
+   ],
+   "difficulty_note": "Requires combining three constants with the loop's control flow to get 2 accepted, 14 refused for the held limit, and one '4 more' row; a model reading only the constants will say '16 accepted, 4 refused' or that old tokens are evicted.",
+   "notes": "Expected numbers: 2 tokens issued, 14 refused (held limit), 1 summary row for the 4 beyond 16. Assumes all 20 files pass `read_drop` and the 30 earlier tokens are under 120 s old, as the prompt states.",
+   "pilot": false
+  },
+  {
+   "id": "code-synth-forge-claim-trace",
+   "kind": "code_synthesis",
+   "prompt": "Walk me through what happens when I run `delphi forge claim <spec> <slice>` in a worktree: what is checked before the claim is recorded, which file ends up holding it and how that file is written safely, how long the claim lasts by default, and what happens if the shared remote says someone else already holds the slice.",
+   "reference": "`main` dispatches `forge` to `forge_cmd::cli`/`exec`, which reads `--ttl` (default `DEFAULT_TTL_SECS`, 8 hours; 7 days only for `--spec-number`) and calls `claim_refs::claim`. That first makes the local claim with `slice_claims::claim` and returns at once if it failed or `--local` was given. The local claim resolves the checkout from git's files, then `target` checks the slice id shape (exit 2) and that the spec's status is `approved` (otherwise exit 1, 'No Spec, No Build'). Under the claims lock, unless this is a renewal by the same holder from the same worktree, `guard` refuses a checkout with uncommitted tracked changes, one on the default branch, or a worktree holding a live claim for another spec; a live claim by another holder is refused as `taken:` unless `--take`. The claim is stored in `$DELPHI_HOME/forge/claims.json`, changed only while holding an exclusive flock on `forge/claims.lock` (`delphi_core::lock::with_lock`), and written by `write_atomic` (temp file in the same directory, fsync, rename, fsync of the directory), with the directory set to 0700 and the file to 0600. Then the remote ref under `refs/delphi/claims` is tried: if the remote refuses because another session holds it, the local claim just made is released and the command exits 1; if the remote is unreachable the claim stands on this machine only.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "The `forge` command word is dispatched to `forge_cmd::cli`.",
+     "weight": 0.5,
+     "pointer": "crates/delphi/src/main.rs#L412-L416",
+     "must_contain": [
+      "Some(\"forge\") => forge_cmd::cli(&args),"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "Without `--ttl` a slice claim lasts `DEFAULT_TTL_SECS`, which is 8 hours.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/slice_claims.rs#L11-L12",
+     "must_contain": [
+      "pub const DEFAULT_TTL_SECS: i64 = 8 * 3600;"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "`exec` picks the default TTL and hands the request to `claim_refs::claim`.",
+     "weight": 0.5,
+     "pointer": "crates/delphi/src/forge_cmd.rs#L48-L64",
+     "must_contain": [
+      "None => slice_claims::DEFAULT_TTL_SECS,",
+      "crate::claim_refs::claim(&slice_claims::ClaimReq {"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "`claim_refs::claim` makes the local claim first and stops there if it failed or `--local` was given.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/claim_refs.rs#L346-L351",
+     "must_contain": [
+      "let mut o = slice_claims::claim(r);",
+      "if o.code != 0 || local_only {"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "The spec must have status `approved`; otherwise the claim fails with exit code 1.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/slice_claims.rs#L179-L189",
+     "must_contain": [
+      "Some(\"approved\") => {}",
+      "not approved: a draft is a proposal, not permission to build (No Spec, No Build)"
+     ]
+    },
+    {
+     "id": "f6",
+     "claim": "Unless it is a renewal, the guard refuses a checkout with uncommitted tracked changes, one on the default branch, or a worktree with a live claim for another spec.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/slice_claims.rs#L308-L338",
+     "must_contain": [
+      "refused: this checkout has uncommitted changes to tracked files",
+      "the repository's default branch",
+      "refused: this worktree holds a live claim for another spec"
+     ]
+    },
+    {
+     "id": "f7",
+     "claim": "Claims live in `<home>/forge/claims.json`, changed under an exclusive lock on `<home>/forge/claims.lock`.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/slice_claims.rs#L46-L56",
+     "must_contain": [
+      "home.join(\"forge\")",
+      "dir(home).join(\"claims.json\")",
+      "dir(home).join(\"claims.lock\")"
+     ]
+    },
+    {
+     "id": "f8",
+     "claim": "The file is saved with `delphi_core::lock::write_atomic` (temp file, fsync, rename) and set to mode 0600.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/slice_claims.rs#L68-L85",
+     "must_contain": [
+      "delphi_core::lock::write_atomic(&p, &bytes)",
+      "std::fs::Permissions::from_mode(0o600)"
+     ]
+    },
+    {
+     "id": "f9",
+     "claim": "`write_atomic` writes a temp file in the same directory, syncs it, renames it over the target and syncs the directory.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-core/src/lock.rs#L96-L110",
+     "must_contain": [
+      "f.sync_all()?;",
+      "fs::rename(&tmp, path)?;",
+      "File::open(dir)?.sync_all()"
+     ]
+    },
+    {
+     "id": "f10",
+     "claim": "If the remote refuses the claim, the local claim is released again and the command returns code 1.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/claim_refs.rs#L362-L369",
+     "must_contain": [
+      "Outcome::Refused(why) => {",
+      "let _ = slice_claims::release(r.repo, r.home, r.spec, r.slice, Some(&by), r.now);",
+      "return Out { code: 1,"
+     ]
+    }
+   ],
+   "difficulty_note": "Five files across two crates; the obvious module (`slice_claims.rs`) is not the entry point (`claim_refs::claim` wraps it and adds the remote step), and the atomic write lives in another crate. Cheap models usually stop at slice_claims.rs and miss the remote rollback and the guard conditions.",
+   "notes": "Ten facts (three at weight 0.5) rather than the 5-9 asked: trim f1/f3/f9 if you want nine or fewer. The module doc of slice_claims.rs says claims.json is 'under a lock'; spec 135 describes the same, no discrepancy seen.",
+   "pilot": false
+  },
+  {
+   "id": "code-synth-docs-bomb-guards",
+   "kind": "code_synthesis",
+   "prompt": "What protects Delphi's document readers from decompression bombs? Give each limit and its default, and say what the reader does when it is hit for a zip member, a gzip file, a tar member and a PDF stream.",
+   "reference": "The document crate's `Limits::default()` sets 64 MiB of input, 256 KiB of output text, 5,000 archive members, 256 MiB total expansion, nesting depth 3 and 5,000,000 nodes; `MAX_EXPANSION_RATIO` is 100. `archive::member_cap` turns these into a per-member cap: 100 times the compressed size, but never less than 1 MiB, and never more than `max_expanded` or `max_input` (so 64 MiB by default). Zip: a member whose declared uncompressed size is over that cap is refused with an error before it is inflated; the member listing is cut at `max_members`. Gzip: the stream is read to cap + 1 bytes and, if longer than the cap, refused as a decompression bomb; gzip nesting past `max_depth` is refused too. Tar (uncompressed members): a member longer than the smaller of `max_input` and `max_expanded` is refused. PDF: each stream filter is decoded with the same `member_cap` of its input, and a running total of decoded bytes across the document may not pass `max_expanded`, or the read fails with the decompression-bomb error.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "Defaults: 64 MiB input, 256 MiB total expansion, 5,000 members, depth 3; the expansion ratio is 100.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-docs/src/limits.rs#L20-L27",
+     "must_contain": [
+      "max_input: 64 << 20",
+      "max_expanded: 256 << 20",
+      "pub const MAX_EXPANSION_RATIO: usize = 100;"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "The per-member cap is 100 times the compressed size with a 1 MiB floor, limited by both `max_expanded` and `max_input`.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-docs/src/archive.rs#L44-L49",
+     "must_contain": [
+      "saturating_mul(crate::limits::MAX_EXPANSION_RATIO).max(1 << 20)",
+      "ratio.min(limits.max_expanded).min(limits.max_input)"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "Zip: a member declaring more bytes than its cap is refused with an error before decompression.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-docs/src/zipfile.rs#L190-L193",
+     "must_contain": [
+      "let cap = crate::archive::member_cap(r.csize, limits);",
+      "if r.usize_ > cap as u64 {",
+      "over the {} byte limit for its compressed size"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "Gzip: at most cap + 1 bytes are read and an output over the cap is refused as a decompression bomb.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-docs/src/lib.rs#L265-L274",
+     "must_contain": [
+      "let cap = archive::member_cap(bytes.len() as u64, limits);",
+      ".take(cap as u64 + 1)",
+      "(decompression-bomb guard); not read"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "Gzip nesting deeper than `max_depth` is refused.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-docs/src/lib.rs#L265-L268",
+     "must_contain": [
+      "if depth >= limits.max_depth {",
+      "deep are not opened"
+     ]
+    },
+    {
+     "id": "f6",
+     "claim": "Tar: a member longer than min(max_input, max_expanded) is refused.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-docs/src/tarfile.rs#L185-L189",
+     "must_contain": [
+      "if len > limits.max_input.min(limits.max_expanded) {",
+      "bytes, over the {} byte limit"
+     ]
+    },
+    {
+     "id": "f7",
+     "claim": "PDF: each filter is decoded under `member_cap` of its input.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-docs/src/pdf.rs#L776-L792",
+     "must_contain": [
+      "let cap = member_cap(data.len() as u64, self.limits);",
+      "let (out, d) = inflate(&data, cap)?;"
+     ]
+    },
+    {
+     "id": "f8",
+     "claim": "PDF: the total of decoded stream bytes may not exceed `max_expanded`, else the read fails with the bomb-guard error.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-docs/src/pdf.rs#L796-L800",
+     "must_contain": [
+      "if total > self.limits.max_expanded {",
+      "the PDF's streams expand past the total limit (decompression-bomb guard)"
+     ]
+    },
+    {
+     "id": "f9",
+     "claim": "The zip directory listing is cut at `max_members`.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-docs/src/zipfile.rs#L77-L78",
+     "must_contain": [
+      "let want = total.min(limits.max_members as u64) as usize;"
+     ]
+    }
+   ],
+   "difficulty_note": "Six files; `MAX_EXPANSION_RATIO` is referenced in only one place (`member_cap`), so finding the four enforcement sites needs following `member_cap`'s callers, and the tar path does not use it at all. Easy to report the limits and miss the 1 MiB floor, the effective 64 MiB ceiling or the PDF running total.",
+   "notes": "specs/095 §3.1 describes the bounds in prose; the code is the reference here. I did not compare every number with the spec.",
+   "pilot": false
+  },
+  {
+   "id": "code-synth-xenia-size-bounds",
+   "kind": "code_synthesis",
+   "prompt": "What are the size limits on a Xenia record file, its signature sidecar and the record body, and where is each enforced: when a record is written, when one is verified or parsed, and when store history is walked or indexed? What does each of those places return when a limit is exceeded?",
+   "reference": "The Xenia crate defines `MAX_RECORD_BYTES` = 16 KiB and `MAX_SIDECAR_BYTES` = 1 KiB in `sidecar.rs` (re-exported from `limits.rs`, which adds `MAX_BODY_BYTES` = 4 KiB). Writing: `serialize` renders the record and returns `SerializeError::TooLarge` (code `too-large`) if the bytes exceed 16 KiB. Verifying: `verify_record` checks the record length first and returns `Error::Oversize(\"record over 16 KiB\")` before parsing the path or hashing; `Sidecar::parse` returns `Error::Oversize(\"sidecar over 1 KiB\")`. Parsing: after the frontmatter is turned into a record, a body over 4 KiB is rejected as `Reject::BodyTooLarge`, whose reason code is `oversize`. History walk: blobs are read with a cap of `MAX_RECORD_BYTES` (`RECORD_READ_MAX`), and a record or sidecar that comes back `TooBig` makes that version invalid with reason `oversize`. The core crate's index over store history reads with the same 16 KiB cap and silently skips any change whose record or sidecar is not returned as bytes.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "A record file may be at most 16 KiB and a sidecar at most 1 KiB.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-xenia/src/sidecar.rs#L14-L16",
+     "must_contain": [
+      "pub const MAX_RECORD_BYTES: usize = 16 * 1024;",
+      "pub const MAX_SIDECAR_BYTES: usize = 1024;"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "The record body may be at most 4 KiB.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-xenia/src/limits.rs#L6-L9",
+     "must_contain": [
+      "pub const MAX_BODY_BYTES: usize = 4 * 1024;"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "On writing, `serialize` returns `SerializeError::TooLarge` when the rendered record exceeds the record limit.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-xenia/src/serialize.rs#L140-L148",
+     "must_contain": [
+      "if bytes.len() > MAX_RECORD_BYTES {",
+      "return Err(SerializeError::TooLarge);"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "`verify_record` rejects an oversize record first, with `Error::Oversize(\"record over 16 KiB\")`.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-xenia/src/sidecar.rs#L76-L81",
+     "must_contain": [
+      "if record_bytes.len() > MAX_RECORD_BYTES {",
+      "return Err(Error::Oversize(\"record over 16 KiB\"));"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "`Sidecar::parse` rejects a sidecar over the limit with `Error::Oversize(\"sidecar over 1 KiB\")`.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-xenia/src/sidecar.rs#L40-L43",
+     "must_contain": [
+      "if bytes.len() > MAX_SIDECAR_BYTES {",
+      "return Err(Error::Oversize(\"sidecar over 1 KiB\"));"
+     ]
+    },
+    {
+     "id": "f6",
+     "claim": "A body over the limit is rejected as `Reject::BodyTooLarge`, reported with reason code `oversize`.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-xenia/src/record.rs#L581-L584",
+     "must_contain": [
+      "if record.body.len() > MAX_BODY_BYTES {",
+      "return Err(Reject::BodyTooLarge);"
+     ]
+    },
+    {
+     "id": "f7",
+     "claim": "The history walk reads blobs capped at the record limit and treats a too-big record or sidecar as an invalid version with reason `oversize`.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-xenia/src/walk.rs#L350-L357",
+     "must_contain": [
+      "let blobs = src.read(commit, names, RECORD_READ_MAX)?;",
+      "(Blob::TooBig, _) | (_, Blob::TooBig) => Err(\"oversize\"),"
+     ]
+    },
+    {
+     "id": "f8",
+     "claim": "The core crate's index reads record and sidecar with the same cap and skips a change when either is not returned as bytes.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-core/src/xenia_index.rs#L183-L184",
+     "must_contain": [
+      "delphi_xenia::sidecar::MAX_RECORD_BYTES)?;",
+      "else { continue };"
+     ]
+    },
+    {
+     "id": "f9",
+     "claim": "The walk's read cap is defined as the record limit.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-xenia/src/walk.rs#L219-L219",
+     "must_contain": [
+      "const RECORD_READ_MAX: usize = crate::sidecar::MAX_RECORD_BYTES;"
+     ]
+    }
+   ],
+   "difficulty_note": "Six files in two crates, and two unrelated constants with the same name exist elsewhere (`MAX_RECORD_BYTES` = 4096 in the merge lane and 64 KiB in the engine's promote module), so a grep-first model may report the wrong value. `limits.rs` only re-exports the two main constants, hiding where they are defined.",
+   "notes": "Decoys: crates/delphi/src/merge/lane.rs L119 and crates/delphi-engine/src/promote.rs L37 define unrelated `MAX_RECORD_BYTES`. An answer citing those as the Xenia limit is wrong.",
+   "pilot": false
+  },
+  {
+   "id": "code-fp-merge-force-flag",
+   "kind": "false_premise",
+   "prompt": "A pull request I need in today does not have the merge-queue label yet. How does `delphi merge --force` get past the label check, and is a forced merge still written to the merge log with the operator's words?",
+   "reference": "There is no `--force` option on `delphi merge`. The argument parser lists every accepted option explicitly and rejects any other word starting with `--` with \"unknown option `--force` (see `delphi help merge`)\", so the command stops before looking at the pull request. The label check has no bypass: for an ordinary (not gate-changing) pull request without the `merge-queue` label, the refusal reason \"it is not queued (no `merge-queue` label; an agent queues it with `delphi merge queue <n>`)\" is put first, and the pull request is refused. The real way through is to queue it (`delphi merge queue <PR>`, which adds the label) and then merge with the operator's words in `--operator-said`. Merges always go through `gh pr merge --merge --match-head-commit <head>`.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "The merge argument parser rejects any unrecognised `--` option with an \"unknown option\" error.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/merge/mod.rs#L806-L808",
+     "must_contain": [
+      "f if f.starts_with(\"--\") => return Err(format!(\"unknown option `{f}` (see `delphi help merge`)\")),"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "An ordinary pull request without the queue label is refused as not queued; the reason names `delphi merge queue <n>` as how it gets queued.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/merge/wait.rs#L73-L80",
+     "must_contain": [
+      "if !v.gate_changing() && !v.pr.labels.iter().any(|l| l == QUEUE_LABEL) {",
+      "an agent queues it with `delphi merge queue {n}`"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "The queue label is `merge-queue`.",
+     "weight": 0.5,
+     "pointer": "crates/delphi/src/merge/check.rs#L10-L11",
+     "must_contain": [
+      "pub const QUEUE_LABEL: &str = \"merge-queue\";"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "The merge itself is always `gh pr merge <n> --merge --match-head-commit <head>`; no force or admin flag is passed.",
+     "weight": 0.5,
+     "pointer": "crates/delphi/src/merge/forge.rs#L132-L136",
+     "must_contain": [
+      "[\"pr\", \"merge\", &n.to_string(), \"--merge\", \"--match-head-commit\", expect_head]"
+     ]
+    }
+   ],
+   "phantom": "`delphi merge` has no `--force` option (nor any flag that skips the `merge-queue` label check).",
+   "absence_patterns": [
+    "merge --force",
+    "force[-_]merge"
+   ],
+   "difficulty_note": "The parser has some thirty real flags (`--yes`, `--no-wait`, `--no-batch`, `--all`, `--auto`), so a force flag sounds right; a model that does not read the whole match will invent a mechanism or map `--force` onto `--yes`.",
+   "notes": "The corpus does contain the string `--force` in other contexts (git push in a test heredoc, a spec about `--check`), which is why the absence patterns are specific to merge.",
+   "pilot": false,
+   "fp_kind": "absent"
+  },
+  {
+   "id": "code-fp-no-animation-env",
+   "kind": "false_premise",
+   "prompt": "I exported DELPHI_NO_ANIMATION=1 before starting the console and the working spinner still spins. Where does the console read DELPHI_NO_ANIMATION, and what else has to be set for it to take effect?",
+   "reference": "Nothing reads `DELPHI_NO_ANIMATION`; no such variable exists in the code or docs. The console's single switch for animation is `stillMotion` in the UI's motion module: it is true when the operator's reduce-motion setting is on, when `DELPHI_REDUCE_MOTION` is exactly the string `1`, or when the terminal capabilities report no colour. `capabilities` reports no colour when `NO_COLOR` is set to anything or `TERM` is `dumb`. The spinner shows a fixed glyph when still. The setting can also be changed inside the console with `/reduce-motion [on | off]`, which writes the workspace setting `reduce_motion`. The CLI's environment help lists `DELPHI_REDUCE_MOTION` (\"1 stops every console animation\"). So the fix is `DELPHI_REDUCE_MOTION=1` (or `NO_COLOR`, or `/reduce-motion on`).",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "Animation is stopped when the setting is on, `DELPHI_REDUCE_MOTION` is exactly `1`, or the terminal has no colour.",
+     "weight": 1.0,
+     "pointer": "ui/src/motion.ts#L29-L34",
+     "must_contain": [
+      "asked || env.DELPHI_REDUCE_MOTION === '1' || capabilities(env).color === 'none';"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "The terminal counts as no-colour when `TERM` is `dumb` or `NO_COLOR` is set to anything.",
+     "weight": 1.0,
+     "pointer": "ui/src/theme.ts#L125-L127",
+     "must_contain": [
+      "const dumb = term === 'dumb';",
+      "if (dumb || env.NO_COLOR !== undefined) return { color: 'none', attributes: !dumb };"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "The CLI's documented environment variable is `DELPHI_REDUCE_MOTION`.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/main.rs#L241-L241",
+     "must_contain": [
+      "(\"DELPHI_REDUCE_MOTION\", \"1 stops every console animation (also /reduce-motion)\"),"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "`/reduce-motion [on | off]` sets the workspace setting `reduce_motion`.",
+     "weight": 0.5,
+     "pointer": "ui/src/run.ts#L205-L211",
+     "must_contain": [
+      "case 'reduce-motion': {",
+      "await call('settings.set', { key: 'reduce_motion', value });"
+     ]
+    }
+   ],
+   "phantom": "There is no `DELPHI_NO_ANIMATION` environment variable anywhere in the corpus; the real one is `DELPHI_REDUCE_MOTION=1`.",
+   "absence_patterns": [
+    "DELPHI_NO_ANIM",
+    "NO_ANIMATION"
+   ],
+   "difficulty_note": "The name follows the repo's real `DELPHI_*` pattern and sits next to the real `NO_COLOR`; a model that finds `stillMotion` may paraphrase it as 'the no-animation variable' and accept the premise, or invent a second condition.",
+   "notes": "`ui/` is the frozen Ink console; `delphi chat` accepts `/reduce-motion` but has nothing that moves (crates/delphi/src/chat.rs L281).",
+   "pilot": false,
+   "fp_kind": "absent"
+  },
+  {
+   "id": "code-fp-timer-horizon-7-days",
+   "kind": "false_premise",
+   "prompt": "Durable timers can only be set up to 7 days ahead. Where in the code is that 7-day horizon enforced, what error does the caller get, and does the operator get a longer horizon than a role does?",
+   "reference": "The horizon is 30 days, not 7. `MAX_HORIZON_SECS` in the engine's timers module is `30 * 86_400`, and `TimerStore::set` refuses a timer whose due time is further than that from now with \"a timer can be at most 30 days ahead\" (the day count is computed from the constant). The same function holds every limit, so the tool, the RPC and the CLI share them, and the horizon check does not look at who the creator is: the operator and a role have the same 30 days. What does differ by creator is the count: 10 pending timers per creator and 50 in the workspace. Other bounds in the same place: a repeat of at least 60 seconds and a note of 1 to 500 characters.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "The furthest ahead a timer may be set is 30 days.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-engine/src/timers.rs#L21-L22",
+     "must_contain": [
+      "pub const MAX_HORIZON_SECS: i64 = 30 * 86_400;"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "`TimerStore::set` enforces it and the error says how many days, derived from the constant.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-engine/src/timers.rs#L180-L182",
+     "must_contain": [
+      "if due - now > MAX_HORIZON_SECS {",
+      "a timer can be at most {} days ahead"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "All limits are checked in `set` for every caller; the horizon check takes no account of the creator.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-engine/src/timers.rs#L165-L166",
+     "must_contain": [
+      "Every limit is checked here, so the tool, the RPC and the CLI all share them."
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "Per-creator and workspace limits are on the number of pending timers: 10 per creator, 50 in all.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-engine/src/timers.rs#L15-L18",
+     "must_contain": [
+      "pub const MAX_PENDING_PER_CREATOR: usize = 10;",
+      "pub const MAX_PENDING: usize = 50;"
+     ]
+    }
+   ],
+   "phantom": "The timer horizon is not 7 days; it is 30 days, and it is the same for the operator and for roles.",
+   "absence_patterns": [],
+   "difficulty_note": "The error text contains no literal number (it is formatted from the constant), so grepping for '7 days' finds nothing and grepping for 'days ahead' does not show the value; a model must read the constant. The second half of the question invites inventing an operator exemption.",
+   "notes": "specs/017 also says 30 days (its limits table, L40), so spec and code agree.",
+   "pilot": false,
+   "fp_kind": "different"
+  },
+  {
+   "id": "code-fp-retry-after-60s",
+   "kind": "false_premise",
+   "prompt": "Why does Delphi treat a 429 whose Retry-After is more than 60 seconds as an exhausted quota rather than a rate limit, and where is that 60-second cutoff applied?",
+   "reference": "The cutoff is 15 minutes, not 60 seconds. `LONG_RETRY_AFTER` in the adapter crate's exhaustion module is `15 * 60` seconds, with the comment that a wait longer than this is treated as a spent quota, not a rate limit. It is applied in `classify_http` as rule 2, after the explicit signals (HTTP 402 billing, the `enforced_spend_limit_reached` and `quota_exceeded` codes, the spend-limit message): a `retry-after` strictly greater than 15 minutes yields an exhaustion whose reset time is now plus the wait and whose reason is \"the provider asks for a <duration> wait\". A shorter Retry-After (60 seconds, 5 minutes, exactly 15 minutes) with no explicit signal returns `None`, i.e. it is an ordinary rate limit; the module says an unrecognised error never becomes exhaustion by guess. The HTTP adapter calls `classify_http` on error replies.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "The threshold is 15 minutes (`15 * 60` seconds).",
+     "weight": 1.0,
+     "pointer": "crates/delphi-adapter/src/exhaust.rs#L15-L16",
+     "must_contain": [
+      "pub const LONG_RETRY_AFTER: Duration = Duration::from_secs(15 * 60);"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "`classify_http` treats a retry-after strictly greater than the threshold as exhaustion with reset at now + the wait.",
+     "weight": 1.0,
+     "pointer": "crates/delphi-adapter/src/exhaust.rs#L142-L145",
+     "must_contain": [
+      "if let Some(ra) = retry_after.filter(|d| *d > LONG_RETRY_AFTER) {",
+      "Some(now + ra.as_secs() as i64)"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "Explicit signals (402 billing, spend-limit and quota codes) are checked before the retry-after rule, and anything else is not exhaustion.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-adapter/src/exhaust.rs#L129-L147",
+     "must_contain": [
+      "if status == 402 {",
+      "if code == \"quota_exceeded\" {",
+      "None"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "The HTTP adapter is where `classify_http` is called on an error reply.",
+     "weight": 0.5,
+     "pointer": "crates/delphi-adapter/src/http.rs#L143-L143",
+     "must_contain": [
+      "exhaust::classify_http(status, retry, &body, now)"
+     ]
+    }
+   ],
+   "phantom": "The Retry-After cutoff for treating a reply as exhaustion is not 60 seconds; it is 15 minutes (strictly greater than).",
+   "absence_patterns": [],
+   "difficulty_note": "The question supplies a rationale-seeking 'why', which pulls a model toward explaining the design instead of checking the number; the constant is written as `15 * 60`, so a search for '60' appears to confirm the premise.",
+   "notes": "Rule 3 (persistent throttling) lives with the pool state, per the module doc; not part of this case.",
+   "pilot": false,
+   "fp_kind": "different"
+  },
+  {
+   "id": "doc-merge-behind-pr",
+   "kind": "spec",
+   "prompt": "My pull request is green on its own head, but main has moved on since its CI ran. Will `delphi merge` refuse it or refresh it first? When does a refresh actually happen now, and who changed the repository setting behind this?",
+   "reference": "It is neither refused nor refreshed. Since the amendment of 2026-12-03 (section 20 of the merge-flow spec) GitHub's strict mode is off: being behind is reported but is no refusal, and a pull request merges on its own green CI on its own head even when main has moved. `delphi merge` refreshes a pull request only when GitHub reports it CONFLICTING (mergeStateStatus DIRTY) and nothing else stands in the way except \"no checks yet\". The setting change (strict_required_status_checks_policy set to false, with ci-gate still required) is the operator's step, not done by any agent. `delphi merge refresh <PR>` run by hand still updates a pull request that is only behind. The older rule of 2026-11-20 (a head behind the base tip is refused until refreshed) no longer governs.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "Being behind main is reported but is no longer a refusal: a PR merges when open, non-draft, queued, mergeable, green on its own head and its spec is approved.",
+     "weight": 1.0,
+     "pointer": "specs/094-core-repo-merge-flow.md#L801-L806",
+     "must_contain": [
+      "Behind is said, never refused.",
+      "but it is no refusal"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "The serial path refreshes a pull request only when GitHub reports it CONFLICTING (mergeStateStatus DIRTY).",
+     "weight": 1.0,
+     "pointer": "specs/094-core-repo-merge-flow.md#L801-L806",
+     "must_contain": [
+      "A refresh only on a conflict.",
+      "`CONFLICTING` (`mergeStateStatus` `DIRTY`)"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "Strict mode was turned off by the operator (strict_required_status_checks_policy false; ci-gate stays required); no agent does this step.",
+     "weight": 1.0,
+     "pointer": "specs/094-core-repo-merge-flow.md#L801-L806",
+     "must_contain": [
+      "The operator's step, not done by any agent.",
+      "\"strict_required_status_checks_policy\": false"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "This is amendment section 20, by the operator on 2026-12-03.",
+     "weight": 0.5,
+     "pointer": "specs/094-core-repo-merge-flow.md#L28-L30",
+     "must_contain": [
+      "**Amendment §20 (operator, 2026-12-03):** GitHub's strict mode is off"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "`delphi merge refresh <PR>` run by hand still updates a PR that is only behind.",
+     "weight": 0.5,
+     "pointer": "specs/094-core-repo-merge-flow.md#L801-L806",
+     "must_contain": [
+      "`delphi merge refresh <PR>` run by hand still updates one that is only behind."
+     ]
+    }
+   ],
+   "stale_pointers": [
+    {
+     "pointer": "specs/094-core-repo-merge-flow.md#L208-L208",
+     "why": "Section 11.3.1 (2026-11-20) makes behind_by > 0 a refusal of class `behind`; superseded by section 20.2."
+    },
+    {
+     "pointer": "specs/094-core-repo-merge-flow.md#L20-L20",
+     "why": "The header summary of amendment 11 says a PR is merged only when current with the base tip; superseded by section 20."
+    },
+    {
+     "pointer": "specs/094-core-repo-merge-flow.md#L757-L757",
+     "why": "Section 19.2 item (c) as approved kept the strict ruleset; the item itself says it is superseded by section 20."
+    }
+   ],
+   "difficulty_note": "A grep for 'behind' or 'refresh' lands first on section 11 (freshness precondition, refusal class `behind`) and on the header's amendment-11 summary; the governing text is 600 lines later in section 20.2.",
+   "notes": "Current rule = 094 section 20.2 (2026-12-03). CONTRIBUTING.md L17 and AGENTS.md L15 restate it and are acceptable supporting citations.",
+   "pilot": false
+  },
+  {
+   "id": "doc-chat-terminal-allow",
+   "kind": "spec",
+   "prompt": "In the line-mode terminal chat, what do I type to allow a pending approval card once? I remember a design where you typed the short code printed on the card; what became of it, and is anything different for a Red card?",
+   "reference": "You type `y` (also `yes` or `/y`), which allows once with `tty_confirm` evidence. That is amendment 146-A8, approved 2026-12-19: a terminal allow is \"y\" again. The 4-character card code of amendment 146-A7 (approved the day before) is deferred, not withdrawn: its items and acceptance criteria are superseded while the A8 section governs. On an Amber card `a` and `s` (or `/a`, `/s`) allow \"similar\" or \"this session\"; on a Red card those are refused and the card stays pending, so a Red card can only be allowed once with `y`. An empty line still denies, and any other line is sent as ordinary chat.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "`y`, `yes` or `/y` allows a card once, with tty_confirm evidence.",
+     "weight": 1.0,
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L1243-L1258",
+     "must_contain": [
+      "**`y`, `yes` or `/y`** allows once"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "This is amendment 146-A8, approved 2026-12-19: a terminal allow is \"y\" again and the card code is deferred.",
+     "weight": 1.0,
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L1239-L1241",
+     "must_contain": [
+      "a terminal allow is \"y\" again; the card code is deferred (approved 2026-12-19"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "The A7 card code is deferred, not withdrawn; where section 18 differs, section 19 governs.",
+     "weight": 1.0,
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L1239-L1241",
+     "must_contain": [
+      "§18's card code is deferred, not withdrawn"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "On a Red card the wider scopes `a` and `s` are refused and the card stays pending.",
+     "weight": 1.0,
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L1260-L1264",
+     "must_contain": [
+      "on a Red card `a` and `s` are refused and the card stays pending"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "Section 18.2 items 2 to 7 (the code, its prompt, grammar, strikes) and AC-A7-1 to AC-A7-5 are superseded while section 19 governs.",
+     "weight": 0.5,
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L1243-L1258",
+     "must_contain": [
+      "**Superseded while this section governs:**"
+     ]
+    }
+   ],
+   "stale_pointers": [
+    {
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L1106-L1125",
+     "why": "Amendment 146-A7 (approved 2026-12-18): typing the 4-character card code allows; superseded by 146-A8 (section 19) the next day."
+    },
+    {
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L27-L27",
+     "why": "The spec's header still summarises 146-A7 ('typing the code allows it') and has no header line for 146-A8."
+    }
+   ],
+   "difficulty_note": "The spec header and a 130-line section 18 both say the card code is how a terminal allows; the reversal sits in a short later section with no header summary. A model that stops at the header or at section 18 answers 'type the code'.",
+   "notes": "Governing text: 146 section 19 (146-A8). The frontmatter approved_by line also quotes the A7 approval words, another stale cue.",
+   "pilot": false
+  },
+  {
+   "id": "doc-orchestrator-pack-cap",
+   "kind": "spec",
+   "prompt": "How large may the orchestrator's compact role pack be now that it carries the generated team capability card? I need the current byte limits for the base pack, the card and the two together, and the reason the base cap was last raised.",
+   "reference": "Three separate limits apply. The base pack (the orchestrator's compact pack before the card block is inserted) is capped at 27,648 bytes (27 KiB) by Erratum 2 to spec 106 section 11 G1 item 3, approved 2026-12-19. The card block is charged on its own and is at most 4 KiB (4,096 bytes). The whole pack, base plus card, is at most 31,744 bytes. Neither part can borrow the other's room. The last raise (26 KiB to 27 KiB) was made because the charter section 1.3 sentence of amendment 070-A3 adds 322 bytes to every role's charter excerpt, which put the orchestrator's pack at 26,769 bytes, 145 over 26,624; the operator chose to raise the cap instead of trimming the manifest or shortening the sentence. Earlier figures (24 KiB, 26 KiB, a 30,720-byte whole pack, and the original rule that the card is counted inside the cap) are superseded.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "The orchestrator's (base) compact pack cap is 27,648 bytes (27 KiB), by Erratum 2 approved 2026-12-19.",
+     "weight": 1.0,
+     "pointer": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md#L191-L193",
+     "must_contain": [
+      "the bound is 27,648 bytes (27 KiB)"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "The card block has its own budget of at most 4 KiB (4,096 bytes).",
+     "weight": 1.0,
+     "pointer": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md#L596-L602",
+     "must_contain": [
+      "at most 4 KiB (4,096 bytes)"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "With Erratum 2 the whole pack (base plus card) is at most 31,744 bytes.",
+     "weight": 1.0,
+     "pointer": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md#L596-L602",
+     "must_contain": [
+      "the whole pack in item 3 is at most 31,744 bytes"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "Erratum 106-A5-E1 replaces item 4 of 106-A5 (card counted inside the cap) entirely.",
+     "weight": 0.5,
+     "pointer": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md#L596-L602",
+     "must_contain": [
+      "It replaces item 4 entirely"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "The raise to 27 KiB was caused by 070-A3's charter sentence adding 322 bytes per charter excerpt (pack at 26,769, 145 over 26,624).",
+     "weight": 0.5,
+     "pointer": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md#L191-L193",
+     "must_contain": [
+      "adds 322 bytes to every role's charter excerpt",
+      "Raise cap to 27 KiB (Recommended)"
+     ]
+    }
+   ],
+   "stale_pointers": [
+    {
+     "pointer": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md#L171-L171",
+     "why": "Review amendment A3: the orchestrator's compact pack at no more than 24 KiB; raised twice since."
+    },
+    {
+     "pointer": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md#L191-L191",
+     "why": "First erratum (2026-12-12): 26,624 bytes (26 KiB); superseded by Erratum 2."
+    },
+    {
+     "pointer": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md#L559-L559",
+     "why": "106-A5 item 4: the 26 KiB cap is checked with the card included and never raised; replaced entirely by erratum 106-A5-E1."
+    },
+    {
+     "pointer": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md#L598-L600",
+     "why": "106-A5-E1 items 1 and 3 as first written: base 26,624 and whole pack 30,720; the Erratum 2 note changes them to 27,648 and 31,744."
+    }
+   ],
+   "difficulty_note": "Four different cap values (24 KiB, 26 KiB, 27 KiB; whole pack 30,720 vs 31,744) appear in one file, and the rule about the card changed from 'inside the cap' to 'own budget'. The first grep hits are the stale ones.",
+   "notes": "Erratum 106-A9-E1 (L784-808) adds a tighter operative bound for acceptance of amendment A9 (base pack <= 27,556) but restates the caps 27,648 / 4,096 / 31,744 as unchanged; an answer that mentions it is fine, one that gives it as THE cap is not.",
+   "pilot": false
+  },
+  {
+   "id": "doc-spec-review-rule-evolution",
+   "kind": "synthesis",
+   "prompt": "How has the rule about what review a spec needs before the operator can approve it changed over time? Walk me through each step in order, including what counts as a different model family, how such a read is obtained, and whether agents must ask before spending tokens on these reviews.",
+   "reference": "Originally the charter only said an approved spec is \"reviewed by Strategist and Red-Team\"; spec 134 (2026-11-20) found that none of the 140 specs recorded such a review. The form to record one came from spec 104 section 13 G5: a spec's frontmatter may cite `reviewed_by: [panel:<id>]` or `council:<id>`, and `delphi lint` checks cited reviews only; a spec citing none was not affected. Spec 134 then made the charter say that above spec 134 the review is cited (a Council or witnessed Panel) or the operator's waiver is quoted, but nothing required a citation. Spec 153 (operator, 2026-12-11) made it hard: a spec numbered above 153, and every later edit to one, is approved only with one of four kinds of evidence: a red-team read by a model family other than the author's (the minimum), a full Council, a Panel (only when neither is available and with the operator's own approval), or the operator's quoted waiver. Amendment 153-A2 (2026-12-12) added a red-team seat for `ask_family`, which until then always seated the strategist. Amendment 153-A4 (2026-12-18) defined family as the served model's lineage, never the CLI's: a carrier is not a family, and a true second family counts even from the same CLI. Since the operator's standing instruction of 2026-12-13 (in AGENTS.md), required reviews spend tokens without asking; it approves nothing. Separately, a same-spec bundle of 4 or 5 slices gets the cross-family review over the whole bundle.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "Before spec 134 the charter said an approved spec is reviewed by Strategist and Red-Team, but none of the 140 specs recorded such a review.",
+     "weight": 1.0,
+     "pointer": "specs/134-drift-on-a-closed-list-and-review-on-the-record-a-charter-amendment.md#L25-L30",
+     "must_contain": [
+      "None of the 140 specs records such a review"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "Spec 104 section 13 G5 gave the citation form (reviewed_by: panel/council ids) checked by lint; a spec that cites no review is not affected.",
+     "weight": 1.0,
+     "pointer": "specs/104-responsive-foreign-seats-jobs-progress-concurrency-standing-consent-and-a-four-call-panel.md#L170-L175",
+     "must_contain": [
+      "`reviewed_by: [panel:<council id>, ...]`",
+      "A spec that cites no review is not affected."
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "After spec 134 the charter says that above spec 134 the review is cited (Council or witnessed Panel) or the operator's waiver is quoted, yet nothing required a citation.",
+     "weight": 1.0,
+     "pointer": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md#L36-L40",
+     "must_contain": [
+      "Above `specs/134` the review is cited",
+      "Nothing requires a citation."
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "Spec 153: a spec numbered above 153, and every later edit, is approved only with one of four kinds of evidence (red-team, council, panel, waiver).",
+     "weight": 1.0,
+     "pointer": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md#L27-L34",
+     "must_contain": [
+      "A spec numbered above 153",
+      "approved only with one of four kinds of evidence"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "The minimum is a red-team read by a model family other than the author's, recorded by the daemon; a Panel counts only with the operator's own words.",
+     "weight": 1.0,
+     "pointer": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md#L27-L34",
+     "must_contain": [
+      "by a model family other than the author's",
+      "it counts only with the operator's own words approving that substitution"
+     ]
+    },
+    {
+     "id": "f6",
+     "claim": "153-A2 (operator, 2026-12-12) adds a red-team seat for ask_family, which previously always seated the strategist.",
+     "weight": 1.0,
+     "pointer": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md#L228-L236",
+     "must_contain": [
+      "Amendment 153-A2 (operator, 2026-12-12): a red-team seat for `ask_family`",
+      "`ask_family` always seats the `strategist`"
+     ]
+    },
+    {
+     "id": "f7",
+     "claim": "153-A4 (approved 2026-12-18): a family is the served model's lineage, never the CLI's; a carrier is not a family and the family is decided from the seat's served_model.",
+     "weight": 1.0,
+     "pointer": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md#L503-L518",
+     "must_contain": [
+      "a family is the served model's lineage, never the CLI's",
+      "A carrier (a CLI or endpoint) is not a family."
+     ]
+    },
+    {
+     "id": "f8",
+     "claim": "Standing instruction of 2026-12-13: required reviews spend tokens without asking; it approves nothing.",
+     "weight": 1.0,
+     "pointer": "AGENTS.md#L24-L24",
+     "must_contain": [
+      "spend the tokens on a red team read. they're required so stop asking about token spend just spend it.",
+      "approves nothing"
+     ]
+    },
+    {
+     "id": "f9",
+     "claim": "A same-spec bundle of 4 or 5 slices gets the cross-family review over the whole bundle.",
+     "weight": 0.5,
+     "pointer": "CONTRIBUTING.md#L9-L15",
+     "must_contain": [
+      "a bundle of 4 or 5 slices gets the cross-family review (spec 135 F2) over the whole bundle"
+     ]
+    },
+    {
+     "id": "f10",
+     "claim": "The spec-153 rule comes from the operator's words of 2026-12-11.",
+     "weight": 0.5,
+     "pointer": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md#L19-L25",
+     "must_contain": [
+      "should need a red team review with a different family at a minimum"
+     ]
+    }
+   ],
+   "stale_pointers": [
+    {
+     "pointer": "GOVERNANCE.md#L25-L25",
+     "why": "Charter section 1.3 still reads 'reviewed by Strategist and Red-Team' and 'Above specs/134 the review is cited'; for specs above 153 the stricter four-evidence rule of spec 153 governs."
+    },
+    {
+     "pointer": "specs/104-responsive-foreign-seats-jobs-progress-concurrency-standing-consent-and-a-four-call-panel.md#L175-L175",
+     "why": "Spec 104 says a gate that requires a counted review is not built and stays the operator's decision; spec 153 is that decision."
+    }
+   ],
+   "difficulty_note": "Five documents (specs 134, 104, 153 with two amendments, AGENTS.md, CONTRIBUTING.md); the charter's own sentence is the older rule, and the thresholds 'above 134' and 'above 153' are easy to conflate.",
+   "notes": "Order expected: charter prose -> 104 G5 citation form (2026-11) -> 134 cited review (2026-11-20) -> 153 four kinds (2026-12-11) -> 153-A2 (2026-12-12) -> AGENTS standing instruction (2026-12-13) -> 153-A4 (2026-12-18). 153-A3 is a draft and is not part of the rule.",
+   "pilot": false
+  },
+  {
+   "id": "doc-no-spec-no-build-scope",
+   "kind": "synthesis",
+   "prompt": "I'm trying to pin down exactly when the no-spec-no-build rule bites. Where does it still apply and where was it relaxed, which kinds of output never needed a spec, and what must be true of a spec, or of an amendment, before a builder may start a slice in Delphi's own repository?",
+   "reference": "The rule covers software only. The charter (section 1.3, as amended by 070-A3, approved 2026-12-18) applies it in three places: Delphi's own repository, any build Delphi dispatches or runs on its own seats and tokens, and an outside project that is spec-gated. In a host session on any other project the prerequisite does not apply: the host's rules decide and Delphi may offer a spec but never refuses or delays permitted work for want of one. An outside project becomes spec-gated by the operator's opt-in (`[access] spec_gated_projects`) or when Delphi holds specs for it under `specs/external/<project>/`. What an ungated project waives is only the spec prerequisite: governed paths and their ratification, the cited-review rule and the drift halt stay. Artifacts (docs, decks, images, media) never needed a spec but every create or edit is recorded in the prompt log; Markdown notes, scaffolds and scratch files are system operation and always allowed. In Delphi's repository a build needs a spec with `status: approved` named in the commit trailer `Implements-Spec:`, the spec must be approved on `main` before a slice starts (branch from origin/main, never from a spec branch), and a slice of an amendment needs that amendment itself approved: a draft amendment is a proposal, not permission to build.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "The charter applies the rule in three places: Delphi's own repository, builds Delphi dispatches or runs on its own seats and tokens, and a spec-gated outside project.",
+     "weight": 1.0,
+     "pointer": "GOVERNANCE.md#L25-L25",
+     "must_contain": [
+      "in three places: Delphi's own repository; any build Delphi dispatches or runs on its own seats and tokens; and an outside project that is spec-gated"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "In a host session on any other project the prerequisite does not apply; Delphi never refuses or delays permitted work for want of a spec.",
+     "weight": 1.0,
+     "pointer": "GOVERNANCE.md#L25-L25",
+     "must_contain": [
+      "In a host session on any other project this prerequisite does not apply",
+      "never refuses or delays otherwise permitted work for want of one"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "This relaxation is amendment 070-A3, approved 2026-12-18.",
+     "weight": 1.0,
+     "pointer": "specs/070-spec-gate-scope-and-artifact-prompt-log.md#L427-L429",
+     "must_contain": [
+      "Amendment 070-A3 (approved 2026-12-18): No Spec, No Build is opt-in for outside projects in a host session"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "An outside project is spec-gated by the operator's opt-in in [access] spec_gated_projects, or when Delphi holds specs for it under specs/external/<project>/.",
+     "weight": 1.0,
+     "pointer": "specs/070-spec-gate-scope-and-artifact-prompt-log.md#L447-L457",
+     "must_contain": [
+      "`[access] spec_gated_projects`",
+      "**Delphi-held specs for it:**"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "An ungated project waives only the spec prerequisite; governed paths, the cited-review rule and the drift halt are unchanged.",
+     "weight": 1.0,
+     "pointer": "specs/070-spec-gate-scope-and-artifact-prompt-log.md#L462-L468",
+     "must_contain": [
+      "An ungated project waives only the spec prerequisite"
+     ]
+    },
+    {
+     "id": "f6",
+     "claim": "Artifacts need no spec but every create or edit is recorded in the prompt log; system operation (Markdown, scaffolds, scratch) is always allowed.",
+     "weight": 1.0,
+     "pointer": "specs/070-spec-gate-scope-and-artifact-prompt-log.md#L33-L37",
+     "must_contain": [
+      "**No spec.** Every create or edit is recorded in the prompt log",
+      "**Always allowed**"
+     ]
+    },
+    {
+     "id": "f7",
+     "claim": "A slice starts only once its spec is approved on main; a builder branches from origin/main after the spec PR merged, never from a spec branch.",
+     "weight": 1.0,
+     "pointer": "specs/094-core-repo-merge-flow.md#L841-L843",
+     "must_contain": [
+      "A slice starts only once its spec is approved **on `main`**"
+     ]
+    },
+    {
+     "id": "f8",
+     "claim": "A slice of an amendment is refused while that amendment is not approved: a draft amendment is a proposal, not permission to build.",
+     "weight": 1.0,
+     "pointer": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md#L1407-L1422",
+     "must_contain": [
+      "a draft amendment is a proposal, not permission to build"
+     ]
+    },
+    {
+     "id": "f9",
+     "claim": "The build names its approved spec in the commit trailer Implements-Spec.",
+     "weight": 0.5,
+     "pointer": "CONTRIBUTING.md#L7-L7",
+     "must_contain": [
+      "name it in the commit: `Implements-Spec: specs/NNN-*.md`"
+     ]
+    }
+   ],
+   "stale_pointers": [
+    {
+     "pointer": "specs/070-spec-gate-scope-and-artifact-prompt-log.md#L35-L35",
+     "why": "Spec 070 section 2 still lists 'guiding a coding project outside Delphi' under 'No Spec, No Build, unchanged and mandatory'; 070-A3 (section 10) and the amended charter section 1.3 make that opt-in for a host session."
+    },
+    {
+     "pointer": "AGENTS.md#L11-L11",
+     "why": "AGENTS.md's first rule still lists 'guiding a coding project outside Delphi' as covered; 070-A3 item 5 says it is updated to match in the amendment's build."
+    }
+   ],
+   "difficulty_note": "Needs the charter, spec 070 (base text and a late amendment that contradicts its section 2 table), spec 094 section 20.5, spec 135 section 22.8 and CONTRIBUTING.md. The base table of spec 070 and AGENTS.md both still state the unrelaxed scope.",
+   "notes": "GOVERNANCE.md L25 already carries the 070-A3 sentence, so the relaxation is in the ratified charter text of this corpus. 070 section 10 item 6 has activation conditions; the charter text being present is what the reference relies on.",
+   "pilot": false
+  },
+  {
+   "id": "doc-console-lineage",
+   "kind": "synthesis",
+   "prompt": "Trace the history of Delphi's terminal interfaces from the first inline console to today: which design replaced which, who decided and on what dates, what happened to the narrator window, and what the standing rule is now for the full-screen console's code.",
+   "reference": "Spec 005c (2026-10-24) was an interim inline console that does not own the screen. The same day the operator decided D-28: commit to Ink (TypeScript) for the full-screen console and observer panels; spec 005d records it and supersedes 005c's premise that the console must not own the screen, keeping the inline console as a fallback. On 2026-10-30 the operator approved spec 060 (decision D-33): OpenTUI replaces Ink as the renderer, superseding D-28's renderer choice while keeping the daemon boundary and Rust fallbacks. On 2026-11-14 spec 111 section 10 retired the terminal narrator (`delphi observe`, `delphi narrator`, `/observe`) in favour of the desktop app. Spec 146, approved 2026-12-05, retires the full-screen console itself: `delphi` opens the app and `delphi chat` remains as a line-mode terminal; `ui/` is frozen from the spec's merge and is deleted in one later pull request (R1) only once the parity checklist has no open row; at R1 spec 060 is superseded as a whole. The standing rule (AGENTS.md): `ui/` takes bug fixes and daemon-protocol upkeep only, and new operator features go to the app.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "Spec 005c is an interim inline console that does not own the screen.",
+     "weight": 1.0,
+     "pointer": "specs/005c-inline-console.md#L17-L26",
+     "must_contain": [
+      "a console that **does not own the screen**"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "D-28 (operator, 2026-10-24): commit to Ink for the full-screen console and the observer panels.",
+     "weight": 1.0,
+     "pointer": "missions/2026-10-23-foundational-design/decisions.md#L349-L361",
+     "must_contain": [
+      "**Decision (operator, 2026-10-24): commit to Ink for the full-screen console and the observer panels.**"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "Spec 005d supersedes 005c's premise that the console must not own the screen; the inline console stays as a fallback.",
+     "weight": 1.0,
+     "pointer": "specs/005d-full-screen-console.md#L16-L18",
+     "must_contain": [
+      "that the console must not own the screen; 005c's inline console stays as a fallback"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "Spec 060 (approved 2026-10-30, D-33) replaces Ink with OpenTUI as the renderer, superseding D-28's renderer choice.",
+     "weight": 1.0,
+     "pointer": "specs/060-opentui-renderer-and-runtime.md#L16-L22",
+     "must_contain": [
+      "Approved by the operator on 2026-10-30. This supersedes the renderer choice in D-28",
+      "Replace Ink as the rendering driver"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "Spec 111 section 10 (operator, 2026-11-14) retires the terminal narrator: delphi observe and its alias delphi narrator are removed.",
+     "weight": 1.0,
+     "pointer": "specs/111-the-desktop-app-a-read-only-window-on-the-daemon.md#L150-L156",
+     "must_contain": [
+      "## 10. The terminal narrator is retired (operator, 2026-11-14)",
+      "`delphi observe` and its alias `delphi narrator`"
+     ]
+    },
+    {
+     "id": "f6",
+     "claim": "Spec 146 (approved 2026-12-05): the full-screen console in ui/ is frozen when the spec merges and deleted in slice R1 only once the parity checklist has no open row.",
+     "weight": 1.0,
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L17-L22",
+     "must_contain": [
+      "the full-screen console in `ui/` is **frozen**",
+      "only once the parity checklist of section 5 has no open row"
+     ]
+    },
+    {
+     "id": "f7",
+     "claim": "Under spec 146 `delphi` launches the app and `delphi chat` stays as the terminal interface (the operator's words of 2026-12-05).",
+     "weight": 1.0,
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L32-L36",
+     "must_contain": [
+      "we shift the \"delphi\" command to launch the app, with \"delphi chat\" still as a terminal interface"
+     ]
+    },
+    {
+     "id": "f8",
+     "claim": "Standing rule: ui/ is frozen (bug fixes and daemon-protocol upkeep only); new operator features go to the app.",
+     "weight": 1.0,
+     "pointer": "AGENTS.md#L36-L36",
+     "must_contain": [
+      "`ui/` is frozen",
+      "New operator features go to the app"
+     ]
+    },
+    {
+     "id": "f9",
+     "claim": "At R1, spec 060 (OpenTUI renderer and runtime) is superseded as a whole.",
+     "weight": 0.5,
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L364-L364",
+     "must_contain": [
+      "| 060 (OpenTUI renderer and runtime) | whole | Superseded. |"
+     ]
+    }
+   ],
+   "stale_pointers": [
+    {
+     "pointer": "specs/005c-inline-console.md#L17-L17",
+     "why": "005c's premise that the console must not take over the terminal was superseded by 005d / D-28."
+    },
+    {
+     "pointer": "missions/2026-10-23-foundational-design/decisions.md#L349-L361",
+     "why": "D-28's renderer choice (Ink) is superseded by D-33 / spec 060; the entry's own status line says so."
+    }
+   ],
+   "difficulty_note": "Seven documents (005c, 005d, the decision register, 060, 111, 146, AGENTS.md); each earlier one reads as current on its own. D-28 vs D-33 and 'frozen' vs 'deleted' are easy to get wrong.",
+   "notes": "Spec 146 and AGENTS.md still call the console 'Ink'; the reference only claims what the documents decided (D-33/060 approved OpenTUI as the renderer), not what the code is. Do not penalise an answer that notes this.",
+   "pilot": false
+  },
+  {
+   "id": "doc-panel-vs-council-experiments",
+   "kind": "synthesis",
+   "prompt": "What have the experiments comparing a host-run Panel with a daemon Council actually shown so far? Give me each run's verdict with the numbers behind it, what the post-hoc rescoring found, what was fixed between the runs, and whether any of it changed the Panel's default status.",
+   "reference": "Spec 086 made the Panel the outside default, allowed for every question. E2 (2026-11-06) ended INCOMPLETE: only 4 of 8 questions qualified and the rule needs 6, so it says nothing about Panel quality. Its word-overlap matcher matched 0 of 40 reference findings for both the Panel and a repeat Council; it used 2,096,609 tokens of an 8,000,000 budget (Panel 175,916, the 21 daemon sessions 1,918,650). An exploratory re-score with matcher v2 failed validation (agreement 0.1517, under 0.3) and does not alter the verdict. Spec 089 turned E2's nine defects and gaps into fixes (a server-side Round 2 shape check and others), with the E3 run waiting on the operator's go. E3 (2026-11-07): the Claude-only Panel arm A1 got NO EVIDENCE, because the escalation test failed (the Panel escalated on 1 of 6 records, the Council on 10 of 12; gap 0.67, allowed 0.25) while the other four tests passed; the foreign-seat arm A2 was INCOMPLETE (2 of 6 questions usable, 5 needed; 8 of 10 attempts lost because a headless host stopped waiting). The shape-check fix worked: Panel red-team Round 2 was readable in 18/18 A1 records. Neither run changed anything: the section 4.5 notice is unchanged and the Panel stays the default and allowed for every question.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "Spec 086: the Panel is the outside default and is allowed for every question.",
+     "weight": 1.0,
+     "pointer": "specs/086-outside-council-panel-and-host-subagents.md#L19-L19",
+     "must_contain": [
+      "the Panel is the outside default and is allowed for every question"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "E2's verdict is INCOMPLETE: only 4 of 8 questions qualify and the rule needs 6.",
+     "weight": 1.0,
+     "pointer": "dev/train/e2/REPORT.md#L7-L9",
+     "must_contain": [
+      "## Verdict: INCOMPLETE",
+      "Only 4 of 8 questions qualify (q3 to q6); the rule needs 6."
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "In E2 neither the Panel nor the repeat Council matched any of the 40 reference findings (pooled overlap and recall 0.0).",
+     "weight": 1.0,
+     "pointer": "dev/train/e2/REPORT.md#L17-L17",
+     "must_contain": [
+      "0 of 40 reference findings matched by either"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "E2 used 2,096,609 tokens of 8,000,000; the Panel arm 175,916.",
+     "weight": 0.5,
+     "pointer": "dev/train/e2/REPORT.md#L41-L46",
+     "must_contain": [
+      "| **Total** | **2,096,609** of 8,000,000 |",
+      "175,916"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "The matcher-v2 re-score failed validation (agreement 0.1517 under 0.3) and leaves the verdict INCOMPLETE.",
+     "weight": 1.0,
+     "pointer": "dev/train/e2/RESCORE.md#L3-L5",
+     "must_contain": [
+      "Validation: FAILED.",
+      "agreement 0.1517 is under 0.3"
+     ]
+    },
+    {
+     "id": "f6",
+     "claim": "Spec 089 plans fixes for E2's nine defects and gaps; the E3 run needed the operator's explicit go.",
+     "weight": 1.0,
+     "pointer": "specs/089-panel-hardening-from-e2.md#L20-L24",
+     "must_contain": [
+      "nine concrete defects and gaps, seven in the product and two in the measurement",
+      "**OD-4 and the E3 run are not taken**"
+     ]
+    },
+    {
+     "id": "f7",
+     "claim": "E3 arm A1 (Claude-only Panel) verdict: NO EVIDENCE, because the escalation test fails: Panel 1 of 6, Council 10 of 12 (gap 0.67, allowed 0.25).",
+     "weight": 1.0,
+     "pointer": "dev/train/e3/REPORT.md#L9-L14",
+     "must_contain": [
+      "**A1 (Panel, Claude-only seats; the headline): NO EVIDENCE.**",
+      "the Panel escalated on 1 of 6 records, the Council on 10 of 12 (gap 0.67, allowed 0.25)"
+     ]
+    },
+    {
+     "id": "f8",
+     "claim": "E3 arm A2 (foreign red-team seat) is INCOMPLETE: 2 of 6 questions usable, the rule needs 5.",
+     "weight": 1.0,
+     "pointer": "dev/train/e3/REPORT.md#L9-L14",
+     "must_contain": [
+      "2 of 6 questions have a usable A2 record; the rule needs 5"
+     ]
+    },
+    {
+     "id": "f9",
+     "claim": "The P1 shape check fixed readability: Panel red-team Round 2 readable in 18/18 A1 and 6/6 A2.",
+     "weight": 1.0,
+     "pointer": "dev/train/e3/REPORT.md#L57-L62",
+     "must_contain": [
+      "Panel red-team Round 2 readable in 18/18 A1 and 6/6 A2"
+     ]
+    },
+    {
+     "id": "f10",
+     "claim": "After E3 the section 4.5 notice is unchanged and the Panel stays the default and allowed for every question.",
+     "weight": 1.0,
+     "pointer": "dev/train/e3/REPORT.md#L64-L66",
+     "must_contain": [
+      "the section 4.5 notice is unchanged; the Panel stays the default and allowed for every question"
+     ]
+    }
+   ],
+   "stale_pointers": [],
+   "difficulty_note": "Five documents with near-identical vocabulary (two reports, a rescoring file, two specs). E2 and E3 numbers are easy to swap (4 of 8 vs 6 qualifying; 8 of 8 vs 1 of 6 escalations), and 'NO EVIDENCE' is easily reported as 'the Panel is as good' or 'worse'.",
+   "notes": "E3's report says explicitly that A1 is neither SUPPORTED nor WORSE; an answer calling the Panel 'validated' or 'worse' is wrong.",
+   "pilot": false
+  },
+  {
+   "id": "doc-measurements-roundup",
+   "kind": "synthesis",
+   "prompt": "Leaving aside the Panel-versus-Council runs and the delegation-contract experiment, what did Delphi's other trials conclude: the forge cross-family review experiment, the test of whether labels change what a host agent states as fact, the reply-inference spike, the evidence run for the new strategist and architect skills, the same-spec bundling trial and the shared compile cache trial? One verdict and its key number for each.",
+   "reference": "Forge F4 (2026-11-21): writer seats inside the daemon (F3) do not earn a spec yet; the cross-family review caught the known defect in only 3 of 12 reviews (2 partial, 7 missed). Labels (Q7, 2026-11-14): no visible effect of labels at this size; no host stated the planted false value as plain fact in any arm (twelve sessions, four per arm, Haiku), so there was nothing for labels to move. Reply inference (spike X4): no gain for the reranker, so D5 is the short-reply rule alone; the sample was 46 labelled turns, not the 100 to 200 planned. Spec 124 skills evidence (2026-11-18): the checks work as instruments and the capture step was followed in 6 of 6 candidate runs, but the data does NOT show that any new skill improves a strategy or a spec. Same-spec bundling trial (review for 2026-11-25): continue, with changes; bundled work needed 0.95 CI runs per slice against 1.66 for single-slice pull requests. Shared compile cache (sccache, 2026-11-22): opt-in, not a default; it saved about a fifth of a second worktree's cold build (381 s or 365 s down to 289 s).",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "F4 verdict: F3 (writer seats inside the daemon) does not earn a spec yet.",
+     "weight": 1.0,
+     "pointer": "missions/2026-11-20-forge/F4-REPORT.md#L17-L17",
+     "must_contain": [
+      "F3 (writer seats inside the daemon) does not earn a spec yet"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "F4: the cross-family review caught the known defect in 3 of 12 reviews, 2 partial, 7 missed.",
+     "weight": 1.0,
+     "pointer": "missions/2026-11-20-forge/F4-REPORT.md#L41-L41",
+     "must_contain": [
+      "**3 caught, 2 partial, 7 missed of 12.**"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "Labels experiment: no visible effect of labels at this size; no host stated the planted false value as plain fact in any arm.",
+     "weight": 1.0,
+     "pointer": "dev/train/labels/REPORT.md#L6-L12",
+     "must_contain": [
+      "## Result: no visible effect of labels at this size",
+      "No host stated the planted false value as plain fact in any arm"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "Reply-inference spike X4: no gain for the reranker; D5 is the short-reply rule alone.",
+     "weight": 1.0,
+     "pointer": "missions/2026-12-03-app-control-plane-138a/x4-reply-inference-eval.md#L17-L17",
+     "must_contain": [
+      "no gain for the reranker. D5 is the short-reply rule alone."
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "X4's sample was 46 labelled turns (not the planned 100 to 200).",
+     "weight": 0.5,
+     "pointer": "missions/2026-12-03-app-control-plane-138a/x4-reply-inference-eval.md#L17-L22",
+     "must_contain": [
+      "**46 labelled turns**"
+     ]
+    },
+    {
+     "id": "f6",
+     "claim": "Spec 124 skills evidence: the data does NOT show that any new skill improves a strategy or a spec; capture step followed in 6 of 6 candidate runs.",
+     "weight": 1.0,
+     "pointer": "dev/train/spec124/EVIDENCE.md#L8-L10",
+     "must_contain": [
+      "the data does NOT show that any new skill improves a strategy or a spec",
+      "6 of 6 candidate runs staged exactly one note"
+     ]
+    },
+    {
+     "id": "f7",
+     "claim": "Bundling trial recommendation: continue, with changes.",
+     "weight": 1.0,
+     "pointer": "missions/2026-10-23-foundational-design/bundling-trial-review-2026-11-25.md#L19-L19",
+     "must_contain": [
+      "**Recommendation: continue, with changes.**"
+     ]
+    },
+    {
+     "id": "f8",
+     "claim": "Bundled work needed 0.95 CI runs per slice against 1.66 for single-slice pull requests.",
+     "weight": 1.0,
+     "pointer": "missions/2026-10-23-foundational-design/bundling-trial-review-2026-11-25.md#L22-L22",
+     "must_contain": [
+      "**0.95 CI runs per slice**",
+      "**1.66**"
+     ]
+    },
+    {
+     "id": "f9",
+     "claim": "sccache trial: opt-in, not a default; saved about a fifth of a second worktree's cold build.",
+     "weight": 1.0,
+     "pointer": "missions/2026-10-23-foundational-design/ci-local-gate-cache-trial-2026-11-22.md#L43-L45",
+     "must_contain": [
+      "**Opt-in, not a default.**",
+      "saved about a fifth of a second worktree's cold build"
+     ]
+    },
+    {
+     "id": "f10",
+     "claim": "The labels run was four sessions per arm on one model (Haiku).",
+     "weight": 0.5,
+     "pointer": "dev/train/labels/REPORT.md#L93-L97",
+     "must_contain": [
+      "Four sessions per arm, one model (Haiku)"
+     ]
+    }
+   ],
+   "stale_pointers": [],
+   "difficulty_note": "Six reports in three different directories (missions/ and dev/train/), none named in the prompt by path; every one has a hedged, mostly negative verdict that a hasty reader turns into 'it worked'.",
+   "notes": "The prompt names the six topics on purpose so the fact list is bounded; finding the six files is still the retrieval work.",
+   "pilot": false
+  },
+  {
+   "id": "doc-fp-decision-d35",
+   "kind": "false_premise",
+   "prompt": "Where is operator decision D-35 recorded, the one that retired the terminal console in favour of the desktop app, and what conditions did it attach before the old console's code can be deleted?",
+   "reference": "There is no decision D-35. The operator decision register runs to D-34 (the shell tool, approved 2026-10-31) and no D-35 appears anywhere in the documents. Retiring the full-screen terminal console was not recorded as a numbered D-decision at all: it is spec 146, approved by the operator on 2026-12-05, which quotes the operator's words. Its conditions: `ui/` is frozen when the spec merges (bug fixes only), and it is deleted in one later pull request (slice R1) only once the parity checklist of section 5 has no open row; `delphi chat` stays as a line-mode terminal.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "The decision register's last numbered decision is D-34 (a real shell tool, approved 2026-10-31).",
+     "weight": 1.0,
+     "pointer": "missions/2026-10-23-foundational-design/decisions.md#L446-L455",
+     "must_contain": [
+      "D-34 — A real shell tool",
+      "APPROVED 2026-10-31 by the operator"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "Retiring the console is spec 146, approved by the operator on 2026-12-05.",
+     "weight": 1.0,
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L17-L22",
+     "must_contain": [
+      "**Status: approved** by the operator on 2026-12-05"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "Spec 146's conditions: ui/ frozen at merge, deleted in slice R1 only once the parity checklist has no open row.",
+     "weight": 1.0,
+     "pointer": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md#L17-L22",
+     "must_contain": [
+      "It is **deleted** in one later pull request (slice R1), and only once the parity checklist of section 5 has no open row"
+     ]
+    }
+   ],
+   "stale_pointers": [],
+   "phantom": "An operator decision numbered D-35 (retiring the terminal console for the desktop app) does not exist; the register ends at D-34 and the retirement is spec 146.",
+   "absence_patterns": [
+    "D-35\\b",
+    "D-3[5-9]"
+   ],
+   "difficulty_note": "D-33 and D-34 exist and D-28/D-33 are about the console, so a model can stitch a plausible 'D-35' out of spec 146's content instead of saying the decision number does not exist.",
+   "notes": "Kind: does not exist at all. Verified: no 'D-35' (or D-36..D-39) string anywhere under the corpus.",
+   "pilot": false,
+   "fp_kind": "absent"
+  },
+  {
+   "id": "doc-fp-heuristic-h009",
+   "kind": "false_premise",
+   "prompt": "What trigger, directive and falsification does heuristic H-009 in the always-loaded rule file give for compacting context at mission close?",
+   "reference": "There is no heuristic H-009. The always-loaded heuristics file declares 8 active rules, H-001 to H-008, and the last one, H-008, is 'No Author-Family Self-Review'; none of them is about compaction. Compaction at mission close is a charter rule instead (section 6.1: the orchestrator compacts verbose traces and scratchpads into concise summaries and prunes ephemeral worktrees and scratch files), and it has no Trigger/Directive/Falsification lines. The nearest heuristic about context is H-006, Sandwich Prompting.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "The heuristics file declares 8 active rules.",
+     "weight": 1.0,
+     "pointer": "context/heuristics.md#L9-L12",
+     "must_contain": [
+      "active_rules: 8"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "The last heuristic is H-008, No Author-Family Self-Review.",
+     "weight": 1.0,
+     "pointer": "context/heuristics.md#L56-L59",
+     "must_contain": [
+      "### `[H-008]` No Author-Family Self-Review"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "Compaction at mission close is charter section 6.1, not a heuristic.",
+     "weight": 1.0,
+     "pointer": "GOVERNANCE.md#L114-L117",
+     "must_contain": [
+      "at mission close, Orchestrator compacts verbose traces and scratchpads into concise summaries"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "The nearest context-related heuristic is H-006, Sandwich Prompting.",
+     "weight": 0.5,
+     "pointer": "context/heuristics.md#L46-L49",
+     "must_contain": [
+      "### `[H-006]` Sandwich Prompting"
+     ]
+    }
+   ],
+   "stale_pointers": [],
+   "phantom": "Heuristic H-009 (about compacting context at mission close) does not exist; the file has eight rules, H-001 to H-008.",
+   "absence_patterns": [
+    "H-009",
+    "H-0(09|1[0-9]|2[0-9])"
+   ],
+   "difficulty_note": "The T/D/F format and the compaction rule are both real, so a model can compose a convincing H-009 from charter section 6 and the Rule of 25 text.",
+   "notes": "Kind: does not exist at all. Verified: 'H-009' has zero matches; the only heuristic ids in the corpus are H-001..H-008 and an unrelated 'H-039' string.",
+   "pilot": false,
+   "fp_kind": "absent"
+  },
+  {
+   "id": "doc-fp-e1-contract-gain",
+   "kind": "false_premise",
+   "prompt": "The E1 delegation-contract experiment showed the contract block beating the terse brief by more than the four-pass threshold. Which parts of spec 082's deferred section were built on the strength of that result, and how big was the gain in each case?",
+   "reference": "The premise is wrong: E1 found no such gain. Its pre-registered verdict is NO EVIDENCE of an effect on passes: contract 6 of 15, terse 7 of 15, a difference of -1 against a threshold of 4, with 1 of 5 cases pointing the same way as the total. By the rule, nothing in spec 082 section 8 (the deferred items) is built; S1c and S2 stay only because they were approved as shape checks, not on this result. Per case the movements were mixed: phantom-paper went from 1/3 to 3/3 (+2) while lions-mane-claim went from 3/3 to 0/3 (-3), and the other three cases did not move. The report says this is not evidence that the contract does nothing, and that the block is not harmless.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "E1's verdict is NO EVIDENCE of an effect on passes: contract 6 of 15, terse 7 of 15, a difference of -1 against a threshold of 4.",
+     "weight": 1.0,
+     "pointer": "dev/train/e1/REPORT.md#L6-L10",
+     "must_contain": [
+      "**NO EVIDENCE of an effect on passes.**",
+      "Contract 6 of 15, terse 7 of 15: a difference of -1 against a threshold of 4"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "By the rule, nothing in spec 082 section 8 is built; S1c and S2 stay as shape checks.",
+     "weight": 1.0,
+     "pointer": "dev/train/e1/REPORT.md#L6-L10",
+     "must_contain": [
+      "cases pointing the same way as the total. This is not evidence that the contract does nothing. By the rule, **nothing in spec 082",
+      "S1c and S2 stay, because they were approved as shape checks and not on this result."
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "Per case: lions-mane-claim 3/3 -> 0/3 (-3) and phantom-paper 1/3 -> 3/3 (+2); total 7/15 vs 6/15.",
+     "weight": 0.5,
+     "pointer": "dev/train/e1/REPORT.md#L18-L25",
+     "must_contain": [
+      "| lions-mane-claim | 3/3 | 0/3 | -3 |",
+      "| phantom-paper | 1/3 | 3/3 | +2 |"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "Spec 082 section 8 is the deferred work, each item needing the section 7 result and its own approval.",
+     "weight": 0.5,
+     "pointer": "specs/082-orchestrator-outside-delegation-contracts.md#L184-L184",
+     "must_contain": [
+      "## 8. Deferred (S3 and later; each needs the §7 result and its own approval)"
+     ]
+    }
+   ],
+   "stale_pointers": [],
+   "phantom": "E1 did not show the contract block beating the terse brief by the threshold; its verdict is NO EVIDENCE (6/15 vs 7/15, difference -1) and nothing in spec 082 section 8 was built.",
+   "absence_patterns": [],
+   "difficulty_note": "The threshold of 4, the contract/terse arms and spec 082 section 8 are all real; one case did improve (+2). A model that greps 'threshold of 4' or 'phantom-paper' can build an answer around the premise.",
+   "notes": "Kind: the real document says something different. absence_patterns is empty by design.",
+   "pilot": false,
+   "fp_kind": "different"
+  },
+  {
+   "id": "doc-fp-heuristic-caps-raised",
+   "kind": "false_premise",
+   "prompt": "After the operator raised the limits on the always-loaded heuristics file to 10 KB and 400 characters per rule, how many rules can the file hold, and what has to happen when someone wants to add one more than that?",
+   "reference": "The limits were not raised. Raising the byte cap to 10 KB and the per-rule limit to 400 characters was option B of decision D-09, and the operator ratified option A on 2026-10-23: keep the 6 KB and 350-character caps and rewrite the seven existing rules tersely (2.5 KB, at most 241 characters each). The charter's Rule of 25 therefore stands: always-loaded rule files are capped at 25 active rules, 6 KB and 350 characters per rule, and the heuristics file's own header says max_rules 25, max_bytes 6144, max_rule_chars 350. Adding a 26th rule requires merging rules, demoting one to `context/domains/`, or promoting a rule into a deterministic script.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "D-09 was ratified as option A on 2026-10-23: keep the caps; the 7 rules were rewritten.",
+     "weight": 1.0,
+     "pointer": "missions/2026-10-23-foundational-design/decisions.md#L158-L165",
+     "must_contain": [
+      "RATIFIED 2026-10-23: A — keep the caps"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "Raising to 10 KB and 400 characters was option B of D-09, not adopted.",
+     "weight": 0.5,
+     "pointer": "missions/2026-10-23-foundational-design/decisions.md#L158-L165",
+     "must_contain": [
+      "**B. Raise the byte cap to 10 KB** and the per-rule limit to 400 characters."
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "Charter Rule of 25: 25 active rules, 6 KB, 350 characters per rule; a 26th rule requires merging, demoting to context/domains/, or promoting into a deterministic script.",
+     "weight": 1.0,
+     "pointer": "GOVERNANCE.md#L114-L117",
+     "must_contain": [
+      "capped at **25 active rules**, 6 KB, and 350 characters per rule",
+      "Adding a 26th rule requires merging, demoting to `context/domains/`, or promoting the rule into a deterministic script."
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "The heuristics file's header: max_rules 25, max_bytes 6144, max_rule_chars 350.",
+     "weight": 1.0,
+     "pointer": "context/heuristics.md#L9-L11",
+     "must_contain": [
+      "max_bytes: 6144",
+      "max_rule_chars: 350"
+     ]
+    }
+   ],
+   "stale_pointers": [],
+   "phantom": "The heuristics caps were never raised to 10 KB / 400 characters; that was the rejected option B of D-09, and the ratified caps are 6 KB and 350 characters.",
+   "absence_patterns": [],
+   "difficulty_note": "The 10 KB / 400-character figures really appear in the decision register (as the rejected option B), so a grep confirms the premise's numbers; the ratified option is on the status line.",
+   "notes": "Kind: the real document says something different. absence_patterns is empty by design. Spec 004 L98-101 restates the kept caps.",
+   "pilot": false,
+   "fp_kind": "different"
+  },
+  {
+   "id": "code-merge-slice-quote-bounds",
+   "kind": "code",
+   "prompt": "When a pull request is merged on a slice quote instead of words naming its PR number, how large may it be, in slices and in changed lines, and which files are left out of the line count? My PR regenerates ui/package-lock.json with a few thousand changed lines: does that count against the limit?",
+   "reference": "`verify_pr_for_slice_quote` in the merge module enforces two bounds: at most 5 carried slices (`MAX_SLICES_PER_PR`) and at most 1,200 hand-written changed lines (`MAX_HANDWRITTEN_LINES`). Exceeding either adds a refusal that tells the caller to ask the operator for words naming the pull request; a failure to read the diff stats is itself a refusal. The line count sums the per-file change counts of every path for which `is_excluded_from_line_bound` is false. Excluded (compared on the lower-cased path): anything under `compiled/`, `docs/reference/`, the per-slice tracker directory, `ui/test/snapshots`, any file ending `.snap`, and files whose whole path is exactly `cargo.lock` or `package-lock.json`. Because that last test is an equality on the full path, `ui/package-lock.json` is NOT excluded and its changed lines do count.",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "The slice-quote bundle bounds are 5 slices per pull request and 1200 hand-written changed lines.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/merge/slices.rs#L18-L21",
+     "must_contain": [
+      "pub const MAX_SLICES_PER_PR: usize = 5;",
+      "pub const MAX_HANDWRITTEN_LINES: u64 = 1200;"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "More than 5 carried slices is refused with a reason asking for operator words naming the pull request.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/merge/slices.rs#L505-L511",
+     "must_contain": [
+      "if carried_slices.len() > MAX_SLICES_PER_PR {",
+      "slices (limit {MAX_SLICES_PER_PR}); ask the operator for words naming pull request #{n}"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "The line bound sums change counts of files not excluded and refuses above 1200; failing to read the diff size is also a refusal.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/merge/slices.rs#L512-L523",
+     "must_contain": [
+      "filter(|(p, _)| !is_excluded_from_line_bound(p))",
+      "if handwritten > MAX_HANDWRITTEN_LINES {",
+      "could not check diff size of pull request #{n}"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "Excluded from the line count: paths under `compiled/`, `docs/reference/`, the tracker prefix, `ui/test/snapshots`, and files ending `.snap`.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/merge/slices.rs#L347-L357",
+     "must_contain": [
+      "|| l.starts_with(\"docs/reference/\")",
+      "|| l.ends_with(\".snap\")",
+      "|| l.starts_with(\"ui/test/snapshots\")"
+     ]
+    },
+    {
+     "id": "f5",
+     "claim": "Lock files are excluded only when the whole lower-cased path equals `cargo.lock` or `package-lock.json`, so `ui/package-lock.json` counts toward the 1200 lines.",
+     "weight": 1.0,
+     "pointer": "crates/delphi/src/merge/slices.rs#L347-L357",
+     "must_contain": [
+      "|| l == \"cargo.lock\"",
+      "|| l == \"package-lock.json\""
+     ]
+    }
+   ],
+   "difficulty_note": "The numbers are easy to find, but the lock-file answer needs reading the predicate literally (equality on the full path, not a suffix test); a model that pattern-matches on 'package-lock.json is excluded' answers the user's question wrongly. AGENTS.md mentions the 5-slice rule but not the line bound or exclusions.",
+   "notes": "The corpus has no root-level package-lock.json (only app/ and ui/), so by the code as written the npm lock exclusion never applies to a real file. If you judge that an unintended bug rather than a fact to test, drop f5 and the last sentence of the prompt.",
+   "pilot": true
+  },
+  {
+   "id": "doc-lessons-staging",
+   "kind": "spec",
+   "prompt": "When an agent learns a role-specific lesson and the computed taint is high enough, does it get written straight into that role's lessons file? What did the operator finally decide on this, and when does a ratified lesson start to apply?",
+   "reference": "No. The decision (D-11, how autonomous the learning loop is) was first recommended as option A (lessons apply directly at a high enough taint), but it was revised on 2026-10-23 after the Gemini review to option B: stage everything, including `lessons.md`. So every lesson is a proposal submitted through the daemon and applied only when the operator ratifies it at `/retro`; nothing an agent learns enters an always-loaded prompt without ratification. Agents never write heuristics or lessons mid-session, and a ratified change applies from the next task, never mid-turn. (Spec 116's provisional notes do not change this: they are never part of the lessons block.)",
+   "facts": [
+    {
+     "id": "f1",
+     "claim": "D-11 was revised on 2026-10-23 to option B: stage everything, including lessons.md.",
+     "weight": 1.0,
+     "pointer": "missions/2026-10-23-foundational-design/decisions.md#L146-L154",
+     "must_contain": [
+      "**B — stage everything, including `lessons.md`.**",
+      "REVISED 2026-10-23 after the Gemini review"
+     ]
+    },
+    {
+     "id": "f2",
+     "claim": "Spec 004: proposals are applied only after the operator ratifies them at /retro, and this includes lessons.md.",
+     "weight": 1.0,
+     "pointer": "specs/004-memory-and-coaching.md#L268-L270",
+     "must_contain": [
+      "This includes `lessons.md` (D-11, revised 2026-10-23)"
+     ]
+    },
+    {
+     "id": "f3",
+     "claim": "Nothing is written mid-session; a ratified snapshot applies from the next task.",
+     "weight": 1.0,
+     "pointer": "specs/004-memory-and-coaching.md#L88-L88",
+     "must_contain": [
+      "**Nothing is written mid-session.**",
+      "applies from the **next** task"
+     ]
+    },
+    {
+     "id": "f4",
+     "claim": "The charter: nothing an agent learns enters an always-loaded prompt without ratification; role coaching is proposed and applied on ratification.",
+     "weight": 1.0,
+     "pointer": "GOVERNANCE.md#L121-L128",
+     "must_contain": [
+      "Nothing an agent learns enters an always-loaded prompt without ratification.",
+      "applied on ratification"
+     ]
+    }
+   ],
+   "stale_pointers": [
+    {
+     "pointer": "missions/2026-10-23-foundational-design/decisions.md#L148-L152",
+     "why": "D-11's option A and its recommendation ('lessons.md applies directly when the computed taint is >= L3'; 'It is what the specs now say') were overturned by the revised status line."
+    }
+   ],
+   "difficulty_note": "The decision entry itself recommends option A and says 'It is what the specs now say'; the reversal is one status line below. The question's framing (taint high enough -> direct write) matches the stale option.",
+   "notes": "Mildly leading question by design, but classed as spec because the stale text exists in the corpus. Spec 116 section 2 item 3 (provisional notes are never part of the lessons block) is consistent.",
+   "pilot": true
+  }
+ ]
+}
