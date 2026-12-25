@@ -1,0 +1,450 @@
+[
+ {
+  "bid": "B01",
+  "sid": "S369",
+  "bucket": 3,
+  "kind": "spec",
+  "text": " P1-MAJOR | confidence: high \u2014 P1-5: max_artifacts (20,000) cannot hold under 30-day capture immunity or uncapped pinned artifact counts - Rests on: \u00a79.3 item 4; AC-16 (unvalidated diff slice). - Failure scenario: \u00a79.3.4 states: \"The s"
+ },
+ {
+  "bid": "B02",
+  "sid": "S061",
+  "bucket": 1,
+  "kind": "spec",
+  "text": " 3. P1 (must fix) \u2014 confidence: high \u2014 Axes: (b) keeps theater, (d) conflicts with operator principle, \u00a720.11 OD-7 & GOVERNANCE.md \u00a75.13 Forcing permissionDecision: \"ask\" on every unrejected WebFetch when trusted-sources.toml fails to "
+ },
+ {
+  "bid": "B03",
+  "sid": "S076",
+  "bucket": 3,
+  "kind": "spec",
+  "text": "1. P1 \u00b7 confidence: high \u2014 Define exactly what the operator ratifies. The ratify module identifies config.tomlaccess as the pinned projection; \u00a74.2 describes the pin as if it covered the whole file. If [bridge.<cli>] is outside that pr"
+ },
+ {
+  "bid": "B04",
+  "sid": "S145",
+  "bucket": 2,
+  "kind": "spec",
+  "text": "P1 \u2014 The idle rule misses recent directory changes. Confidence: high. E1 \u00a72 uses only file mtimes. Moving an old file into a cache or removing its newest file can make a just-changed cache appear stale; an empty cache has no newest fil"
+ },
+ {
+  "bid": "B05",
+  "sid": "S185",
+  "bucket": 2,
+  "kind": "spec",
+  "text": "- P1 (high) \u2014 Rendering boundary and code claims (\u00a714.3.1, \u00a714.10 AC 7, S9). The boundary is clearer, but S9 promises fixtures without explicitly scheduling the renderer changes, and AC 7 names two renderers without showing that chat, "
+ },
+ {
+  "bid": "B06",
+  "sid": "S063",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "- P1 \u2014 Launch-time band handling is only partly fixed (high confidence). \u00a723.2.4 tells the recipe to stop on exit 3, but \u00a723.2.3 items 7 and 9 omit that outcome from the command contract. \u00a723.2.5 also leaves open what the finisher does"
+ },
+ {
+  "bid": "B07",
+  "sid": "S338",
+  "bucket": 4,
+  "kind": "code",
+  "text": "- P1 \u00b7 high confidence \u2014 6a accepts group/other-writable ancestors. crates/delphi-engine/src/exec.rs:1220\u20131255 exempts root-owned sticky directories from the write-bit check. A governed path beneath such a directory can therefore quali"
+ },
+ {
+  "bid": "B08",
+  "sid": "S399",
+  "bucket": 2,
+  "kind": "code",
+  "text": "- [P2-MINOR] crates/delphi-engine/src/embed.rsL84-L241, crates/delphi-engine/src/embed.rsL245-L292 \u2014 [REVIEW \u00a71] \u2014 confidence: high. If a file disappears between keying and File::open, NotFound becomes Failed and skips the promised ret"
+ },
+ {
+  "bid": "B09",
+  "sid": "S294",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "P1 \u2014 \u00a74.2\u20134, AC-12 \u2014 confidence: high. A response cap is not a resource cap. A wrapper could buffer unbounded stderr during ref resolution, then truncate the response and still pass AC-12. Apply one deadline across resolution and execu"
+ },
+ {
+  "bid": "B10",
+  "sid": "S331",
+  "bucket": 1,
+  "kind": "spec",
+  "text": "- [P1-MAJOR] specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.mdL1290-L1292 \u2014 [REV-ARCH-01] / GOVERNANCE.md \u00a72 (confidence: high) - Rests on (not validated diff slice): \u00a720.2 item 3 (L1290: "
+ },
+ {
+  "bid": "B11",
+  "sid": "S255",
+  "bucket": 4,
+  "kind": "code",
+  "text": "P1 (confidence: high) \u2014 session_messages/tools.rs::checked now checks other projects before waiting for its own store lock. A second-project registration can complete during that wait; once the lock is acquired, sessions rechecks only "
+ },
+ {
+  "bid": "B12",
+  "sid": "S072",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "P1 \u2014 Argument selection contradicts the read boundary (confidence: high; \u00a723.2.3 item 3a, \u00a723.3 item 3, AC-A9-7/39). With node --require x.js script.js, the rule selects the existing preload file. Nothing in the defined matcher tells i"
+ },
+ {
+  "bid": "B13",
+  "sid": "S111",
+  "bucket": 2,
+  "kind": "spec",
+  "text": "P1 (new, confidence: medium) \u2014 \u00a712.2 and AC-A1-2 leave the host handoff untested. A locator can pass the network-denied search test yet trigger a preview request if an app or adapter renders it as a previewable link. That request would"
+ },
+ {
+  "bid": "B14",
+  "sid": "S084",
+  "bucket": 1,
+  "kind": "spec",
+  "text": " 6. [P1] Narrowing specs/121 \u00a73 item 5 drops all traits on handling clear, loses IFC source_type, and AC-17 omits agent read and IPC paths - Severity: P1 (must fix) | Confidence: medium (specs/121 is unavailable in context) - Section: "
+ },
+ {
+  "bid": "B15",
+  "sid": "S258",
+  "bucket": 2,
+  "kind": "spec",
+  "text": " F2 \u2014 P1 (P1-MAJOR, confidence: high): Stranded-Council handover (council_take / council_waiting / second-stall cancel) has an unclosed store lifecycle, lacks daemon project/state guards against Council hijacking, and conflicts with \u00a76"
+ },
+ {
+  "bid": "B16",
+  "sid": "S164",
+  "bucket": 4,
+  "kind": "code",
+  "text": "- P2 \u2014 Mixed tombstones hide that the count is partial. Confidence: high. \u00a76H.6 and AC-H19 disclose removal only when all qualifying reads were tombstoned. If two messages qualified and the operator removed one before a later read, the"
+ },
+ {
+  "bid": "B17",
+  "sid": "S256",
+  "bucket": 2,
+  "kind": "spec",
+  "text": "P1 (confidence: high) \u2014 The new native-merge rule has no defined way to record approval without an extra step. \u00a718(1) and AC-5 assume an exact-byte ledger entry already exists; neither says how a plain operator merge creates it. If \u201cba"
+ },
+ {
+  "bid": "B18",
+  "sid": "S210",
+  "bucket": 2,
+  "kind": "spec",
+  "text": "- [P1-MAJOR] specs/159-working-on-one-project-together.mdL164-L166 (L220) \u2014 [REV-SEC-01] (confidence: high) - Exact text: - \u00a74.5 items 1\u20133: \"1. When Delphi first writes under <project>/research/topics/, it puts a .gitignore holding * t"
+ },
+ {
+  "bid": "B19",
+  "sid": "S110",
+  "bucket": 1,
+  "kind": "spec",
+  "text": "P1 \u2014 confidence: high \u2014 E4 removed a real input channel, not just friction. Display-only admission kept child prose out of the acting planner; typed extraction constrained what could cross for the fields it actually enforced (\u00a724.19.1\u2013"
+ },
+ {
+  "bid": "B20",
+  "sid": "S062",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "P1 \u2014 confidence: high in the spec conflict, unverified in code. \u00a724.20.2(1) requires the ordinary launcher to start the child at the plan\u2019s tier, but \u00a724.20.5 describes changing only its card predicate in E7 and defers using plan.start"
+ },
+ {
+  "bid": "B21",
+  "sid": "S160",
+  "bucket": 1,
+  "kind": "code",
+  "text": "P1 (confidence: high) \u2014 The Markdown renderer does not enforce the one-header boundary. In research.rs, shown_lines checks raw LF-delimited lines, but Markdown interprets blockquote and list prefixes, alternate emphasis, and additional"
+ },
+ {
+  "bid": "B22",
+  "sid": "S257",
+  "bucket": 3,
+  "kind": "spec",
+  "text": "6. P2 \u00b7 confidence: high \u2014 Make the remaining acceptance checks observable. The scripted UI and tree snapshots can falsify no/EOF/interruption only if the UI can return those outcomes distinctly and the snapshots capture path existence"
+ },
+ {
+  "bid": "B23",
+  "sid": "S088",
+  "bucket": 2,
+  "kind": "code",
+  "text": "P1 \u2014 confidence: high \u2014 Cross-project binding is still racy at commit. crates/delphi-engine/src/session_messages/tools.rs:114\u2013130,221\u2013232. keys_checked now propagates listing errors, but others_clear releases each other project's read "
+ },
+ {
+  "bid": "B24",
+  "sid": "S274",
+  "bucket": 1,
+  "kind": "spec",
+  "text": " 1. P0 (blocks) | confidence: high \u2014 Defaulting new lessons to operator scope violates Tier-1 GOVERNANCE.md \u00a74.1 and enables cross-project poisoning - Rests on: GOVERNANCE.md \u00a71.2 (Hierarchy of Truth: Tier 1 GOVERNANCE.md overrides Tie"
+ },
+ {
+  "bid": "B25",
+  "sid": "S318",
+  "bucket": 1,
+  "kind": "spec",
+  "text": "- [P0-BLOCKING] specs/158-agent-baseline-hygiene-and-routing-alignment.mdL7-L7 and L182-L200 \u2014 [REV-ARCH-01], GOVERNANCE.md \u00a71.1, \u00a71.3; confidence: medium. - Failure Mode: This E3 branch also adds E2 as approved, but the diff says the "
+ },
+ {
+  "bid": "B26",
+  "sid": "S286",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "P2 (high confidence) \u2014 OD-A9-15 explicitly applies the band first, but \u00a723.6 still says an unmatched host \u201ckeeps to API work.\u201d Read alone, that implies API work remains eligible above 30. Qualify the summary: an unmatched host cannot b"
+ },
+ {
+  "bid": "B27",
+  "sid": "S050",
+  "bucket": 2,
+  "kind": "code",
+  "text": "- [P1-MAJOR] crates/delphi/src/bundle_add.rsL390-L421, L610-L617 \u2014 spec 041 \u00a78 / AC-13; confidence: medium. - Failure Mode: The confirmation is conditional on a nonempty change list, but extends_lines replaces failed old/new manifest r"
+ },
+ {
+  "bid": "B28",
+  "sid": "S085",
+  "bucket": 3,
+  "kind": "spec",
+  "text": "P1 (must fix; confidence: high) \u2014 Rule 4 binds derived state to verified input hashes and a view ID, but does not require verification of the derived payload itself. A cached pack with altered contents and unchanged input metadata is n"
+ },
+ {
+  "bid": "B29",
+  "sid": "S293",
+  "bucket": 3,
+  "kind": "spec",
+  "text": "P0 (confidence: high) \u2014 A known multiplier is not necessarily a safe reservation. \u00a714 items 3 and 6 accept a cached or shipped zero, then settle to zero if the CLI has no usable meter. If a formerly free model becomes billable before D"
+ },
+ {
+  "bid": "B30",
+  "sid": "S235",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "P0 (confidence: high) \u2014 The no-final pause may disappear on restart. \u00a714.6 and AC 20 say to settle an unusable final to the reservation or checkpoint amount, but startup only restores the pause for entries still marked reserved. If a 1"
+ },
+ {
+  "bid": "B31",
+  "sid": "S024",
+  "bucket": 3,
+  "kind": "spec",
+  "text": "P1 (confidence: high) \u2014 Crash recovery can return headroom early. Under item 7, a launch that charges near the end of its 600-second lifetime and crashes before settlement expires 24 hours after reservation, not 24 hours after the char"
+ },
+ {
+  "bid": "B32",
+  "sid": "S315",
+  "bucket": 1,
+  "kind": "spec",
+  "text": "- [P2-MINOR] specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.mdL2302-L2307 (crates/delphi-engine/src/app_work.rsL351-L360) \u2014 [REV-TRAP-02] (confidence: high) - Rests on: \u00a721.2 item 3 (\"local/"
+ },
+ {
+  "bid": "B33",
+  "sid": "S148",
+  "bucket": 1,
+  "kind": "code",
+  "text": "- [P1-MAJOR] agents/orchestrator/AGENT.mdL42, specs/158-agent-baseline-hygiene-and-routing-alignment.mdL189 \u2014 [REV-TRAP-01] (confidence: medium) - Rests on: GOVERNANCE.md \u00a73.2 (*Blind Parallel a read*); REVIEW.md \u00a74 [REV-TRAP-01] (*Cou"
+ },
+ {
+  "bid": "B34",
+  "sid": "S303",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "- P1 \u2014 Mixed-version admission still has two interpretations (high confidence). \u00a723.2.7 item 7 says to add unmatched legacy lines, then says the larger count decides. At cap 2, one registered build plus one distinct legacy build fills "
+ },
+ {
+  "bid": "B35",
+  "sid": "S037",
+  "bucket": 3,
+  "kind": "spec",
+  "text": "- P1 | confidence: high \u2014 The filtering requirement has no proven enforcement point for native tool results. Item 3 promises redaction before send; item 2 describes pre-call authorization. A carrier could send an allowed native Read re"
+ },
+ {
+  "bid": "B36",
+  "sid": "S238",
+  "bucket": 3,
+  "kind": "code",
+  "text": "- [P0-BLOCKING] crates/delphi-engine/src/route_examples.rsL77-L225 \u2014 [REVIEW.md \u00a71; GOVERNANCE.md \u00a75.13] \u2014 confidence: medium - Failure Mode: The privacy checks inspect only owner and mode bits. On filesystems where extended ACLs grant"
+ },
+ {
+  "bid": "B37",
+  "sid": "S083",
+  "bucket": 3,
+  "kind": "code",
+  "text": "P1 \u2014 confidence: high \u2014 \u00a721 item 3 states the wrong isolation invariant. \u201cNot mounted\u201d describes a mount layout, not what a process can access, and does not establish a Seatbelt denial. Nor does excluding the source project\u2019s governed "
+ },
+ {
+  "bid": "B38",
+  "sid": "S026",
+  "bucket": 2,
+  "kind": "spec",
+  "text": "- [P1-MAJOR] specs/137-parity-with-the-host-agent-no-local-defence-beyond-it-a-clean-daemon-environment-and-a-service-manager-start.mdL293-L295 and L301 (with L262, L352) \u2014 Concurrency / Lock Deadlock & TOCTOU (confidence: high; relies"
+ },
+ {
+  "bid": "B39",
+  "sid": "S283",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "- P1 (must fix), confidence: high \u2014 Approval-delay expiry depends on who reads first. The advisory handoff is the right model, but \u00a723.2.3(4) and AC-A9-5 keep an expired entry if a tagged child is found, while AC-A9-32 expects the late"
+ },
+ {
+  "bid": "B40",
+  "sid": "S278",
+  "bucket": 2,
+  "kind": "code",
+  "text": "- P2 (confidence: high) \u2014 agent_registry.rs:334\u2013351: The cache clears *before* inserting all misses. A call with 4,097 distinct uncached texts leaves 4,097 resident vectors if that pool size is reachable. Bound what is retained globall"
+ },
+ {
+  "bid": "B41",
+  "sid": "S103",
+  "bucket": 2,
+  "kind": "spec",
+  "text": "- P1 \u00b7 confidence: high \u2014 Rule 2 does not establish complete accounting. \u201cNone where [the watchdog] runs\u201d and \u201cevery tool call the run reported\u201d do not cover a missing watchdog, an incomplete report, or a call without a matching decisi"
+ },
+ {
+  "bid": "B42",
+  "sid": "S381",
+  "bucket": 3,
+  "kind": "spec",
+  "text": "P1 (confidence: high) \u2014 An unrelated merge can be read as approving an earlier, unrecorded change. In the supplied, unvalidated diff, \u00a718 item 1 and AC-5 say the next delphi merge can record a manifest from an outside merge, but do not"
+ },
+ {
+  "bid": "B43",
+  "sid": "S188",
+  "bucket": 3,
+  "kind": "spec",
+  "text": " P1-MAJOR | confidence: high \u2014 P1-3: .writes concurrent drain race & 10,000-line saturation, .prompts unbounded byte size & non-expiring crash orphans, and unsanitized <tool>-<id> spool filenames - Rests on: \u00a79.2 item 2; \u00a79.5 item 3; A"
+ },
+ {
+  "bid": "B44",
+  "sid": "S250",
+  "bucket": 2,
+  "kind": "code",
+  "text": "- [P1-MAJOR] crates/delphi-engine/src/embed.rsL245-L292, crates/delphi-engine/src/embed.rsL327-L343 \u2014 [REVIEW \u00a71: feature regression] \u2014 confidence: high. - Failure Mode: Without local-embeddings, an installed file is still read into a "
+ },
+ {
+  "bid": "B45",
+  "sid": "S133",
+  "bucket": 1,
+  "kind": "code",
+  "text": " 7. P2 (P2-MINOR, confidence: high) \u2014 server.rs non-local peer check accepts Some(0) PIDs, runs before scope gating, and omits error.data.reason - Where: crates/delphi-core/src/server.rs:242-244, crates/delphi-core/src/server.rs:1668-1"
+ },
+ {
+  "bid": "B46",
+  "sid": "S112",
+  "bucket": 1,
+  "kind": "code",
+  "text": "- P2 \u00b7 high confidence \u2014 The policy matrix does not cover the validator entry points. library_topics.rs:1476\u20131484; library_page_validate.rs:1418\u20131424,1608\u20131620. Rebuild uses route-sensitive strips(); replay and idle marking also have g"
+ },
+ {
+  "bid": "B47",
+  "sid": "S136",
+  "bucket": 1,
+  "kind": "spec",
+  "text": " 5. [P1 / P1-MAJOR] (confidence: high) \u2014 Open decisions (OD-1..OD-5), unamended sibling specs (114 \u00a76, 138b \u00a719.8), and uncheckable/incomplete acceptance criteria break verification and Rule 7 isolation - Rests on: specs/006 frontmatte"
+ },
+ {
+  "bid": "B48",
+  "sid": "S181",
+  "bucket": 2,
+  "kind": "spec",
+  "text": "- [P1-MAJOR] scratch/review-a.mdL19, scratch/review-a.mdL21, scratch/review-a.mdL91-L100, scratch/review-a.mdL107-L108, scratch/review-a.mdL115-L116 \u2014 [REV-ARCH-01] (confidence: high; Parity test: deterministic hygiene on symlink_metad"
+ },
+ {
+  "bid": "B49",
+  "sid": "S295",
+  "bucket": 1,
+  "kind": "spec",
+  "text": "- [P0-BLOCKING] specs/151-app-control-evolution.mdL600-L677 (confidence: high) \u2014 [GOVERNANCE.md \u00a71.2, \u00a75.7] - Rests on (exact text, not validated diff slice): - L600: \"and specs/120 \u00a74's delphi app grant (its name may be left out).\" - "
+ },
+ {
+  "bid": "B50",
+  "sid": "S384",
+  "bucket": 3,
+  "kind": "spec",
+  "text": " P0-BLOCKING | confidence: high \u2014 P0-2: Prefix-signature table and literal PDF byte scan cannot satisfy AC-12, cannot derive media_type uniquely, and allow ZIP-smuggling and PDF script bypasses - Rests on: \u00a79.2 item 6; \u00a79.5 item 1; AC-"
+ },
+ {
+  "bid": "B51",
+  "sid": "S397",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "P2 (confidence: high) \u2014 \u00a724.20.2 item 10 and AC-E7-4 promise a new card on every fresh attempt; make that conditional on the new plan being launchable and decide(plan) requiring a card. The premise is sound for a genuinely new dispatch"
+ },
+ {
+  "bid": "B52",
+  "sid": "S269",
+  "bucket": 2,
+  "kind": "spec",
+  "text": "- P1 \u00b7 confidence: medium \u2014 The family table may let workspace edits change what counts as independent review. \u00a714 item 4 relies on the table, but \u201cNot verified\u201d defers checking whether overrides are ratified. If the approval verifier "
+ },
+ {
+  "bid": "B53",
+  "sid": "S031",
+  "bucket": 3,
+  "kind": "spec",
+  "text": "- P1 \u00b7 confidence: high \u2014 A valid snapshot can be stale (\u00a722.1 item 2; AC 5/14). A hook can read and enforce a newly added reject, time out acquiring the refresh lock, and leave the old snapshot intact. If the live file breaks before a"
+ },
+ {
+  "bid": "B54",
+  "sid": "S004",
+  "bucket": 1,
+  "kind": "spec",
+  "text": "- [P1-MAJOR] specs/137-parity-with-the-host-agent-no-local-defence-beyond-it-a-clean-daemon-environment-and-a-service-manager-start.mdL293 (L297, L317-L320, L345-L353) \u2014 [REVIEW.md \u00a71 P1 / GOVERNANCE \u00a75.6] (confidence: high) - Exact te"
+ },
+ {
+  "bid": "B55",
+  "sid": "S144",
+  "bucket": 1,
+  "kind": "code",
+  "text": "P0 | confidence: high | G3 lets a non-control key record operator acceptance. The supplied diff (part A, not validated) shows export_for_app calling accept_answer without a control check. Its export-only test explicitly grants read and"
+ },
+ {
+  "bid": "B56",
+  "sid": "S089",
+  "bucket": 3,
+  "kind": "spec",
+  "text": "P1 (high confidence) \u2014 The activation boundary has no acceptance test. Item 6 requires both amendment approval and charter ratification, but also acknowledges that a file-level approved status cannot distinguish draft \u00a710. A reader cou"
+ },
+ {
+  "bid": "B57",
+  "sid": "S351",
+  "bucket": 3,
+  "kind": "spec",
+  "text": "- P1, confidence high \u2014 Deletion loses matched holders (\u00a725.2.3, AC-A11-7). A live legacy line is matched on the last good read, so it is not remembered. If the file then disappears and the register lease expires before the legacy buil"
+ },
+ {
+  "bid": "B58",
+  "sid": "S080",
+  "bucket": 3,
+  "kind": "spec",
+  "text": "- P2 | confidence: high \u2014 Item 3 invites uncommitted work as diff or context_pointers, then rejects diffs not derived from pinned commits and does not specify how pointer bytes are frozen. An uncommitted patch could be rejected outrigh"
+ },
+ {
+  "bid": "B59",
+  "sid": "S189",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "- P0 \u00b7 confidence: high \u2014 Parallel launches defeat the one-launch limit. \u00a714 items 3 and 6 and AC11 allow two launches listed at 1\u00d7 to reserve 1 each before either finishes. If both cost 15 and emit no final, 30 requests are already sp"
+ },
+ {
+  "bid": "B60",
+  "sid": "S071",
+  "bucket": 2,
+  "kind": "code",
+  "text": "- [P1-MAJOR] crates/delphi-engine/src/route_examples.rsL77-L90 and crates/delphi-engine/src/route_examples.rsL126-L135 \u2014 REVIEW.md \u00a71, filesystem error handling; confidence: high. - Failure Mode: A FIFO at the data path can block the r"
+ },
+ {
+  "bid": "B61",
+  "sid": "S059",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "- P1 \u2014 Branch deletion is not bound to the removal (high confidence). \u00a724.3.4 prints an independent branch -d. If guarded removal refuses because the worktree changed branches, the old branch may no longer be checked out and -d can del"
+ },
+ {
+  "bid": "B62",
+  "sid": "S195",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "P1 \u00b7 confidence: medium \u2014 The ordinary launcher's legacy Red gate is not reconciled with the one-card rule. \u00a724.20.2(1) says decide(plan) is the sole card trigger below the acting threshold, but \u00a724.20.5 says the retained ordinary path"
+ },
+ {
+  "bid": "B63",
+  "sid": "S052",
+  "bucket": 4,
+  "kind": "spec",
+  "text": "P0 \u2014 Purge recovery can drop the reservation on an identity mismatch (confidence: high). \u00a724.8.2 sends *any* identity mismatch to unrepaired, but only purging through unregistered are reserved. A crash during tree-deleting after .git i"
+ },
+ {
+  "bid": "B64",
+  "sid": "S254",
+  "bucket": 1,
+  "kind": "spec",
+  "text": "- P1 \u2014 Scribe metadata is not proof of authorship or approval (confidence: high). \u00a74 and AC-5 derive the PR line from editable trailers and only warn about one mismatch. A copied draft can already contain approval text, and a specs/ wr"
+ }
+]
