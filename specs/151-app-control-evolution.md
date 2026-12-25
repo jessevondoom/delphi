@@ -1023,3 +1023,36 @@ Merged as #1463 and #1464. These belong to no new slice.
 **Not verified:** 360 px is a judgement from the prototype, not a measurement with real project names.
 
 **Review.** One outside red-team read of an earlier text (`t_0016`, at `ece5ceee1`), 2026-12-24, verdict "changes". The reader saw only this erratum, not the code. Its findings were then checked in the code. This revision has not been read again.
+
+## 18. Erratum 151-A6-E4 (draft, 2026-12-25): every project is listed, however the app was opened
+
+**Status: draft.** A proposal for the operator; it binds nothing until approved.
+
+**Amends:** the last bullet of §14.6 item 7; §17.1 item 2; §17.2 items 4 and 6; OD-16's reason; §17.4's file list; AC-A6-6 and AC-A6-16.
+
+The operator, 2026-12-23: "the switcher should let you switch between projects — and if those projects are under multiple workspaces who cares? the user should see a list of projects, pick one, and that's the context". §14.6 item 7 lets `DELPHI_WORKSPACE` shorten the list to one workspace. `delphi` and `delphi app` always set it, so an app opened from a terminal would list only a part of the projects, with nothing on the screen that says so.
+
+### 18.1 The rule (S13)
+
+1. The list always holds every project of the Delphi home. `DELPHI_WORKSPACE` never shortens it, and never changes a count.
+2. The variable says only which workspace the app was opened for:
+   - When the last pick is in that workspace, or the variable is not set, §14.6 item 7 stands as it is.
+   - When the last pick is in another workspace, the app opens no project by itself. The start screen shows the whole list, with the focus on the first project of the named workspace that can be picked, or on the workspace's own line when it has none.
+   - A name that is no workspace of this home is ignored.
+3. It starts no process and gives no permission. Pairing by `delphi app` still goes to the workspace it names.
+
+### 18.2 Corrections from S12e and S13
+
+1. **§17.1 item 2:** the folder text that tells equal names apart is shortened, with "…", only when the name has no room left to give. Its whole text is in the line's hint and its screen-reader name.
+2. **§17.2 item 4:** the rule also holds for settings whose name ends in `_credential`. A table given as a value is refused whole, for every setting, before anything is sent.
+3. **§17.2 item 6 and OD-16:** "it works today" was wrong. The installed app could neither read a plan nor run one; S12e adds both, with the methods and grants that `specs/152` has. The operator was told, and answered on 2026-12-24: "keep the connect work these screens look good". Some tools ask their question at a terminal only. For those the card says what was done and what was not, and gives the command. For a tool with no separate update, Connect also brings Delphi's files up to date, and the card says so.
+4. **§17.4:** S12e's files also include `app/src-tauri/src/work.rs`, `app/src/bridge.ts`, `bridge-app.ts`, `connect.ts` and the components for connecting.
+5. **AC-A6-6** covers the title bar, the menu, the popover, the start screen, the strip and Settings. Other screens keep the word "daemon" until S13b.
+
+### 18.3 Acceptance
+
+- **AC-A6-18 (S13):** with two workspaces and the variable naming either one, neither or an unknown name, the list and the total are the same. With the last pick in the other workspace, nothing opens and no process starts, and the focus is on the named workspace's first line that can be picked. AC-A6-16 holds in each case.
+
+**Simpler Alternative Considered:** stop setting the variable in `delphi app`. Rejected: the app needs it to pair with the right workspace, and a variable set by hand would still shorten the list without saying so.
+
+**Review.** No red-team read of this erratum has been made.
