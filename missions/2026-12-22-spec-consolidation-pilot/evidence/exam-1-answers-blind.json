@@ -1,0 +1,469 @@
+[
+ {
+  "id": "Q01",
+  "question": "A terminal client watching the daemon falls behind. How many frames may wait for it by default, and what does the daemon do to that client once the limit is passed?",
+  "required_facts": [
+   "The outbound queue default is 1,024 frames per client",
+   "On overflow the daemon drops that client's queued frames",
+   "It sends resync_required, and the client re-fetches the SessionSnapshot"
+  ],
+  "key_answer": "Each client's outbound queue is bounded at 1,024 frames by default. On overflow the daemon drops that client's queued frames and sends resync_required, and the client re-fetches SessionSnapshot.",
+  "answers": {
+   "A": "By default 1,024 frames may wait in each client's bounded outbound queue. On overflow the daemon drops that client's queued frames and sends `resync_required`; the client then re-fetches `SessionSnapshot`. It is not disconnected, and other clients are not slowed (005 §2.1 item 5).",
+   "B": "Each client has a bounded outbound queue of 1,024 frames by default. On overflow the daemon drops that client's queued frames and sends `resync_required`; the client then fetches `SessionSnapshot` again.",
+   "C": "1,024 frames per client by default (a bounded outbound queue). On overflow the daemon drops that client's queued frames and sends `resync_required`, and the client then re-fetches `SessionSnapshot`; other clients and daemon memory are unaffected (005 §2.1 item 5).",
+   "D": "1,024 frames by default (a bounded outbound queue per client). On overflow the daemon drops that client's queued frames and sends `resync_required`; the client then fetches `SessionSnapshot` again."
+  }
+ },
+ {
+  "id": "Q02",
+  "question": "Where is the shared error log file, what permissions do the file and its folder have, and at what default size and file count does it rotate?",
+  "required_facts": [
+   "Path is $DELPHI_HOME/logs/delphi.log.jsonl",
+   "Folder mode 0700 and file mode 0600",
+   "Rotates at 10 MB by default (max_mb)",
+   "Keeps 3 files by default"
+  ],
+  "key_answer": "It is $DELPHI_HOME/logs/delphi.log.jsonl, in a 0700 folder with a 0600 file. By default it rotates at 10 MB and keeps 3 files (the current one, .1 and .2).",
+  "answers": {
+   "A": "It is `<home>/logs/delphi.log.jsonl` (home is `DELPHI_HOME`, else `~/.delphi`), with the directory at 0700 and the file at 0600. It rotates at `max_mb` = 10 (10 MB) and keeps `files` = 3: `delphi.log.jsonl`, `.1` and `.2`.",
+   "B": "`$DELPHI_HOME/logs/delphi.log.jsonl`; the directory is 0700 and the file 0600. It rotates at 10 MB (`max_mb`) and keeps 3 files (`files`): `delphi.log.jsonl`, `.1` and `.2` (039 §2).",
+   "C": "`<home>/logs/delphi.log.jsonl`, where `<home>` is `DELPHI_HOME`, else `~/.delphi`; the directory is 0700 and the file 0600. It rotates at `max_mb` = 10 (MB) and keeps `files` = 3: `delphi.log.jsonl`, `.1` and `.2`.",
+   "D": "`$DELPHI_HOME/logs/delphi.log.jsonl`; the directory is `0700` and the file `0600`. It rotates at `max_mb` = 10 (MB), keeping `files` = 3 files: `delphi.log.jsonl`, `.1` and `.2` (039 §2)."
+  }
+ },
+ {
+  "id": "Q03",
+  "question": "When an agent's tool call fails and the failure is written to the error log, which fixed words can classify the kind of failure, and which one is used when the text matches none of the others?",
+  "required_facts": [
+   "The words are timeout, denied, invalid_args and tool_error, and no others",
+   "tool_error is the fallback"
+  ],
+  "key_answer": "The kind is one of timeout, denied, invalid_args or tool_error. tool_error is used when the call ran and failed, or when the text matched none of the others.",
+  "answers": {
+   "A": "`kind` is one of `timeout`, `denied`, `invalid_args` or `tool_error`. `tool_error` is used when the call ran and failed or when the text matched none of the others; the kind is read from the first line of the result (for a command's timeout, the marker is on the second line) (039 §3).",
+   "B": "`kind` is one of `timeout`, `denied`, `invalid_args` or `tool_error`. `tool_error` is used when the tool ran and failed or when nothing else matched, so an unrecognized refusal is also logged as `tool_error`.",
+   "C": "The `kind` of a `tool_failed` record is one of `timeout`, `denied`, `invalid_args` or `tool_error`. `tool_error` is used when the call ran and failed, or when the text matched none of the others (039 §3).",
+   "D": "`kind` is `timeout`, `denied`, `invalid_args` or `tool_error`. `tool_error` is used when the tool ran and failed or when nothing else matched."
+  }
+ },
+ {
+  "id": "Q04",
+  "question": "How many tool calls can the MCP server run at the same time, what happens to one more than that, and how long does the server wait for running calls when its input closes?",
+  "required_facts": [
+   "At most 8 at once",
+   "The ninth waits its turn (it is not refused)",
+   "At most 2 seconds when the input closes, then it exits"
+  ],
+  "key_answer": "At most 8 run at once and a ninth waits its turn. When the input closes, the server waits at most 2 seconds for the workers and then exits.",
+  "answers": {
+   "A": "At most 8 at once (`tools/call`, `resources/read` and `prompts/get` share the workers); a ninth waits its turn until one ends. When the input closes the server waits at most 2 s for workers, then exits, after first stopping any in-flight `ask_family` whose id the host never received (104 §4, §12 A1).",
+   "B": "At most 8 calls (`tools/call`, `resources/read`, `prompts/get`) run at once on workers; a ninth waits its turn. When the input closes the server waits at most 2 s for workers, then exits; an `ask_family` still in flight whose id the host never received is stopped first (104 §4, §12 A1).",
+   "C": "At most 8 at once (each `tools/call`, `resources/read` and `prompts/get` runs on a worker); a ninth waits. When the input closes, the server waits at most 2 s for workers, then exits.",
+   "D": "At most 8 worker calls (`tools/call`, `resources/read`, `prompts/get`) run at once; a ninth waits. When the input closes, the server waits at most 2 s for workers and then exits."
+  }
+ },
+ {
+  "id": "Q05",
+  "question": "When the desktop app summarizes what running daemons are doing, how many daemons does it cover, how often may it read each one, and how long does it wait for a reply before showing the daemon without a summary?",
+  "required_facts": [
+   "At most 8 daemons",
+   "At most one read per daemon every 5 seconds",
+   "2 seconds without an answer"
+  ],
+  "key_answer": "It summarizes at most 8 daemons, reads each at most once every 5 seconds, and shows a daemon without a summary if it does not answer within 2 seconds.",
+  "answers": {
+   "A": "At most 8 daemons are summarized, at most one read each every 5 seconds, and only while the start screen or switcher is showing. A daemon that does not answer within 2 seconds is shown without a summary (130 §3.3); spec 136 §3.4 item 6 adds that an unsummarized or unanswered running daemon is shown as `not checked`, never `idle`.",
+   "B": "It summarizes at most 8 daemons, with at most one read of each every 5 seconds, and only while the start screen or switcher shows. A daemon that does not answer within the 2-second probe is shown as `not checked`, never `idle`.",
+   "C": "At most 8 daemons are summarized, with at most one read each every 5 seconds, and only while the start screen or switcher is showing. A daemon that does not answer within 2 seconds is shown without a summary (130 §3.3); 136 §3.4 item 6 adds that an unsummarized or unanswering running daemon is shown as `not checked`, never `idle`.",
+   "D": "It summarizes at most 8 daemons, reading each at most once every 5 seconds, and only while the start screen or switcher shows. A daemon that does not answer within the 2-second probe is shown as `not checked`, never `idle`."
+  }
+ },
+ {
+  "id": "Q06",
+  "question": "How many workspace folders does the app's scan for workspaces that are not running read, and how many folders and run entries does the terminal command that lists workspaces read before it says some were left out?",
+  "required_facts": [
+   "The app's scan reads at most 64 folders",
+   "The terminal command (delphi workspaces) reads up to 1,024 folders and run entries"
+  ],
+  "key_answer": "The app's scan reads at most 64 folders. `delphi workspaces` reads up to 1,024 folders and run entries, and prints an overflow line past that.",
+  "answers": {
+   "A": "The app's scan of `<home>/workspaces/*` reads at most 64 entries, in name order. `delphi workspaces` reads up to 1,024 folders and run entries, and past that prints the line saying how many were not shown.",
+   "B": "The app's scan reads at most 64 entries of `<home>/workspaces/*`, in name order. `delphi workspaces` reads up to 1,024 folders and run entries, and past that prints the line saying how many were not shown.",
+   "C": "The app's scan of `<home>/workspaces/*` reads at most 64 folders, in name order. `delphi workspaces` reads up to 1,024 folders and run entries, and past that prints the overflow line saying how many were not shown (136 §3.4).",
+   "D": "The app's scan of `<home>/workspaces/*` reads at most 64 folders, in name order. `delphi workspaces` reads up to 1,024 folders and run entries, and past that prints the overflow line saying how many were not shown (136 §3.4 items 1 and 6)."
+  }
+ },
+ {
+  "id": "Q07",
+  "question": "Which values may the daemon's record of how it was started hold, and what does a reader display for a missing value or one outside that set?",
+  "required_facts": [
+   "The values are launchd, systemd, setsid and direct-authorized",
+   "A missing or unrecognized value is displayed as unknown"
+  ],
+  "key_answer": "The recorded value is launchd, systemd, setsid or direct-authorized. A reader shows unknown for a missing value or any other value.",
+  "answers": {
+   "A": "`started_from` may be `launchd`, `systemd`, `setsid` or `direct-authorized`. A missing value or one off that list (also one longer than 64 characters or with control characters) is shown as `unknown`.",
+   "B": "`started_from` may be `launchd`, `systemd`, `setsid` or `direct-authorized`. A missing value or any value outside that list is displayed as `unknown` (136 §3.1 item 5 and AC-10; 137 §4.2 item 7). 155 keeps this list closed and records a login start separately as `origin: login`.",
+   "C": "`started_from` is `launchd`, `systemd`, `setsid` or `direct-authorized`. A reader shows `unknown` for a missing value or one off that list, and also for one longer than 64 characters or with control characters.",
+   "D": "`started_from` may be `launchd`, `systemd`, `setsid` or `direct-authorized`. A reader shows `unknown` for a missing value (such as a pre-137 daemon) or any value outside the list, including one over 64 characters or with control characters (137 §4.2 item 7; 136 §3.1 item 5, AC-10). A login start does not add a value: its origin (`login` or `terminal`) is recorded separately (155 §3.1 item 9)."
+  }
+ },
+ {
+  "id": "Q08",
+  "question": "Which values can the per-harness setting for a carrier's own sandbox take, which is the default, and under that default which seat does not get the sandbox switched on?",
+  "required_facts": [
+   "The values are unattended, always and never",
+   "The default is unattended",
+   "The interactive session's own turn-by-turn seat is the exception"
+  ],
+  "key_answer": "The setting (native_sandbox) takes unattended, always or never, and defaults to unattended. Under the default, every seat except the interactive session's own turn-by-turn seat starts with it on, where the carrier has one.",
+  "answers": {
+   "A": "`[harness.<cli>] native_sandbox` takes `\"unattended\"`, `\"always\"` or `\"never\"`; the default is `\"unattended\"`. Under it every seat gets the carrier's sandbox switched on, where the carrier has one, except the interactive session's own turn-by-turn seat; whether a client is attached is not consulted (137 §4.3).",
+   "B": "`[harness.<cli>] native_sandbox` takes `\"unattended\"` (default), `\"always\"` or `\"never\"`, and is ratified. Under `\"unattended\"` every seat starts with the carrier's sandbox on, where the carrier has one, except the interactive session's own turn-by-turn seat; whether a client is attached is not consulted.",
+   "C": "`[harness.<cli>] native_sandbox` takes `\"unattended\"` (default), `\"always\"` or `\"never\"`, and is ratified. Under `\"unattended\"`, the interactive session's own turn-by-turn seat is the one that does not get the carrier's sandbox switched on; every other seat does, where the carrier has a sandbox.",
+   "D": "`[harness.<cli>] native_sandbox` takes `\"unattended\"`, `\"always\"` or `\"never\"`; the default is `\"unattended\"`. Under it every seat starts with the carrier's own sandbox on, where the carrier has one, except the interactive session's own turn-by-turn seat; whether a client is attached is not consulted (137 §4.3 item 1)."
+  }
+ },
+ {
+  "id": "Q09",
+  "question": "When the MCP process cannot complete its connection to a daemon that seems to be running, how many attempts does it make in total, how long does it pause between them, and what read timeout applies to the stages before the request is sent?",
+  "required_facts": [
+   "At most three attempts in total",
+   "Pauses of 250 ms and then 1 s",
+   "A 5-second read timeout for the stages before the write"
+  ],
+  "key_answer": "It makes at most three attempts in total, 250 ms and then 1 s apart. The stages before the request is written each use a 5-second read timeout.",
+  "answers": {
+   "A": "At most three attempts in total, pausing 250 ms and then 1 s, with a 5 s read timeout for the stages before the request write (connect, `auth.issue`, `hello`). Only `daemon_unreachable` failures, before any byte of the method's request is written, are retried; `daemon_not_running` answers at once, and nothing is retried once the write has begun (154 §5.2).",
+   "B": "At most three attempts in total, with pauses of 250 ms and then 1 s, and a 5 s read timeout for the stages before the write (connect, `auth.issue`, `hello`). Only `daemon_unreachable` failures are retried, before any byte of the method's request is written; `daemon_not_running` answers at once without retrying (154 §5.2).",
+   "C": "At most three attempts in total, with pauses of 250 ms and then 1 s, retrying only `daemon_unreachable`. The stages before the write use a read timeout of 5 s; once the write has begun nothing is retried.",
+   "D": "At most three attempts in total, pausing 250 ms and then 1 s, and only for `daemon_unreachable`. The stages before the write use a 5 s read timeout; once the write has begun nothing is retried."
+  }
+ },
+ {
+  "id": "Q10",
+  "question": "For the macOS item that starts the daemon at login, which folder holds the file, what is its mode, and what are its run-at-load and keep-alive settings?",
+  "required_facts": [
+   "Folder is ~/Library/LaunchAgents/",
+   "Mode 0600",
+   "RunAtLoad is true",
+   "KeepAlive is false"
+  ],
+  "key_answer": "The plist is in ~/Library/LaunchAgents/ with mode 0600. RunAtLoad is true and KeepAlive is false.",
+  "answers": {
+   "A": "The plist is in `~/Library/LaunchAgents/` (labelled `<starter label>.login`), mode `0600`, with `RunAtLoad` true and `KeepAlive` false (155 §3.1 item 3).",
+   "B": "The login item is a plist in `~/Library/LaunchAgents/`, mode 0600, with `RunAtLoad` true and `KeepAlive` false (155 §3.1 item 3). This is separate from the per-start launchd job, whose plist stays in `<home>/run/`.",
+   "C": "A plist in `~/Library/LaunchAgents/` (labelled `<starter label>.login`), mode 0600, with `RunAtLoad` true and `KeepAlive` false. This is approved but not built.",
+   "D": "The plist is in `~/Library/LaunchAgents/`, mode 0600, with `RunAtLoad` true and `KeepAlive` false. This is approved but not built."
+  }
+ },
+ {
+  "id": "Q11",
+  "question": "The daemon crashes after recording that it was about to open a pull request but before recording the result. What does it do on recovery, and what if it cannot establish whether the action happened?",
+  "required_facts": [
+   "The outcome is treated as unknown and an idempotency or post-hoc check runs where one exists (for example, look up the PR by branch)",
+   "If the check confirms it, a synthetic action.result (verified_by: check) is appended",
+   "If it cannot verify, the node waits for the operator",
+   "It is never retried blindly"
+  ],
+  "key_answer": "The outcome is unknown, so the daemon runs the action's check, such as looking up the PR by branch, and appends a synthetic action.result if it confirms the action happened. If it cannot verify, the node waits for the operator; it is never retried blindly.",
+  "answers": {
+   "A": "An `action.intent` without an `action.result` means outcome unknown: the daemon runs the action's idempotency check (for a PR, look it up by branch), and if that confirms it happened, appends and fsyncs a synthetic `action.result {verified_by: check}`. If it cannot verify, the node waits for the operator (\"did this happen?\"); it is never retried blindly (005 §2.5).",
+   "B": "The outcome is treated as unknown, so the daemon runs the action's check, for a pull request a lookup by branch. If confirmed, it appends and fsyncs `action.result {verified_by: check}`; if it cannot confirm, the node waits for the operator, and the action is never retried blindly.",
+   "C": "An `action.intent` without an `action.result` means the outcome is unknown, so the daemon runs the action's check, for a pull request a lookup by branch. If confirmed, it appends and fsyncs `action.result {verified_by: check}`; if it cannot confirm, the node waits for the operator, and the action is never retried blindly.",
+   "D": "An `action.intent` without an `action.result` is treated as outcome unknown: the daemon runs the idempotency check, here looking up the PR by branch, and if it confirms the action happened it appends and fsyncs a synthetic `action.result {verified_by: check}`. If it cannot verify, the node waits for the operator (\"did this happen?\"); the action is never retried blindly (005 §2.5)."
+  }
+ },
+ {
+  "id": "Q12",
+  "question": "The operator approved a Red (high-risk) action, but the daemon restarted before the action began. Does the approval still count after the restart?",
+  "required_facts": [
+   "No: the grant expires",
+   "The approval is raised again"
+  ],
+  "key_answer": "No. A Red approval that was granted with no action.intent recorded expires, and the approval is raised again, so a stale grant is never acted on.",
+  "answers": {
+   "A": "No. A Red approval that was granted but has no `action.intent` yet expires on restart, and the approval is raised again, so a stale grant is never acted on (005 §2.5).",
+   "B": "No. If a Red approval was granted but no `action.intent` was recorded yet, the grant expires on recovery and the approval is raised again.",
+   "C": "No. If the Red approval was granted but no `action.intent` was recorded yet, the grant expires on recovery and the approval is raised again.",
+   "D": "No. A Red approval that was granted but has no `action.intent` yet expires on restart, and the approval is raised again, so a stale grant is never acted on (005 §2.5)."
+  }
+ },
+ {
+  "id": "Q13",
+  "question": "The disk is full when a command tries to write to the error log. What does the operator see from that command, what happens to its exit code, and how is the lost record made known later?",
+  "required_facts": [
+   "Nothing is printed and no error is returned by the logger",
+   "The exit code does not change",
+   "The record is dropped and counted, and the next record written carries the count"
+  ],
+  "key_answer": "The logger prints nothing, returns no error and never changes the exit code. The record is dropped and counted, and the next record that is written carries the number dropped.",
+  "answers": {
+   "A": "The operator sees nothing about the logging failure: the logger never prints, never returns an error and never changes the command's exit code. The record is dropped and counted, and the next record that process manages to write carries the count in `dropped`, which `delphi doctor` check 14 reports; if the process dies before writing again, the count is lost (039 §2, §5).",
+   "B": "The operator sees nothing about it: logging never prints, never returns an error and never changes the exit code. The record is dropped and counted, and the next record written carries the count in `dropped` (`delphi doctor` also warns of recorded drops); if the process dies first, its count is lost.",
+   "C": "The operator sees nothing about the logging failure: logging never prints, never returns an error and never changes an exit code. The record is dropped and counted, and the next record written carries the count (`dropped`); `delphi doctor` also warns about recorded drops. If the process dies before writing another record, its count is lost.",
+   "D": "The operator sees nothing about it from the logger: it never prints, never returns an error and never changes the exit code. The record is dropped and counted, and the next record that process manages to write carries the count in `dropped`, which `delphi doctor` check 14 reports and warns on; if the process dies before writing again, the count is lost (039 §2, §5)."
+  }
+ },
+ {
+  "id": "Q14",
+  "question": "A moderator submits several seats' answers for a Panel round in one call, and one of the entries was already submitted earlier. What is stored?",
+  "required_facts": [
+   "Nothing from the batch is stored",
+   "The whole batch is checked before anything is stored"
+  ],
+  "key_answer": "Nothing from that batch is stored. The batch is checked completely first, including that no seat has already submitted, and the entries are put only if all of them pass.",
+  "answers": {
+   "A": "Nothing from that call is stored. The batch is checked completely before anything is stored, and a seat already submitted makes it fail that check; the earlier submission is not affected.",
+   "B": "Nothing from that call is stored. The whole batch is checked before anything is put, including that no seat was already submitted, so one bad entry refuses it all; the earlier submission stands (104 §6 item 2, §12 A6).",
+   "C": "Nothing from that call is stored. A batch is checked completely before anything is stored, and one check is that no seat was already submitted; the earlier submission is not described as changed.",
+   "D": "Nothing from the batch is stored. A batch is checked completely before anything is put, including that no seat was already submitted, so one bad entry refuses the whole batch; the earlier submission stays as it was (104 §6 item 2, §12 A6)."
+  }
+ },
+ {
+  "id": "Q15",
+  "question": "A daemon crashed and left its presence file behind, and its socket now refuses connections. How does the app show that daemon, and what does the app do with the file?",
+  "required_facts": [
+   "It is shown as stopped",
+   "The app (a reader) never deletes the file",
+   "The daemon's own restart overwrites it"
+  ],
+  "key_answer": "The daemon is shown as stopped, because the file is stale. A reader never deletes a presence file; the daemon's own restart overwrites it.",
+  "answers": {
+   "A": "The app shows it as `stopped` (the file is stale because the narrator socket does not accept and answer `hello`), with the command to start it and a copy button. The app never deletes the presence file; the daemon's own restart overwrites it (130 §2 item 3, §4 item 3).",
+   "B": "The daemon is shown as `stopped` (the file is stale, since its narrator socket does not accept and answer `hello`), with the command to start it and a copy button. The app never deletes the presence file; the daemon's own restart overwrites it (130 §2 item 3, §4 item 3).",
+   "C": "The app shows it as `stopped`, because its narrator socket does not accept a connection. The app never deletes the presence file; only the holder of the workspace lock removes stale sockets and presence files.",
+   "D": "The app shows it as `stopped`, because its socket does not accept a connection and answer. The app never deletes (or trusts) the presence file; only the holder of the workspace lock removes stale ones."
+  }
+ },
+ {
+  "id": "Q16",
+  "question": "An operator answers an approval card in one console, but before the answer is applied another console takes over the driving role. What happens to the answer and to the card?",
+  "required_facts": [
+   "The answer is rejected with driver_seat_lost",
+   "The card stays open for the new driver"
+  ],
+  "key_answer": "The late answer is rejected with driver_seat_lost, and the card stays open for the new driver to answer.",
+  "answers": {
+   "A": "The answer is refused with `driver_seat_lost` and never commits under the new generation. The card stays open for the new driver. (Only an answer that committed before the take stands.)",
+   "B": "The answer is rejected with `driver_seat_lost`, because the seat's generation is checked at commit, in one critical section with the take, not on arrival. The card stays open with its identity, payload and deadline, and the new driver can answer it; only an answer that committed before the take stands (136 §3.2 items 6 and 7, AC-14, AC-19).",
+   "C": "If the answer had not committed before the take, it is rejected with `driver_seat_lost`, because the seat's generation is checked at commit, in one critical section with the take. The card stays open with its identity, payload and deadline, and the new driver sees and can answer it; an answer that committed before the take stands (136 §3.2 items 6-7, AC-14, AC-19).",
+   "D": "The answer is refused with `driver_seat_lost` and never commits under the new generation, because it had not committed before the take. The card stays open for the new driver to answer."
+  }
+ },
+ {
+  "id": "Q17",
+  "question": "An operator installs Delphi while signed in to the GitHub command-line tool. A build record exists for the download, but its verification fails. What happens, and does setting the variable that skips the check change it?",
+  "required_facts": [
+   "The install stops",
+   "It still stops with DELPHI_SKIP_ATTESTATION=1 set"
+  ],
+  "key_answer": "The install stops. Setting DELPHI_SKIP_ATTESTATION=1 does not change that when records were found and verification failed.",
+  "answers": {
+   "A": "The install stops and nothing is installed; it never falls through to another check, and the downloaded program is not run. `DELPHI_SKIP_ATTESTATION=1` does not change this: it cannot bypass a found record whose `gh attestation verify` failed, and the refusal does not mention it (154 §2.1 item 2, §2.2, AC-I1f).",
+   "B": "Not specified: this spec leaves `install.sh` and build-record behaviour to another spec and mentions only the variable name `DELPHI_SKIP_ATTESTATION`, without its effect.",
+   "C": "Not specified. This spec leaves `install.sh` and build-record rules to another spec; it only mentions that the name `DELPHI_SKIP_ATTESTATION` exists, not what it does.",
+   "D": "The install stops and nothing is installed: with `gh` signed in and a record found, `gh attestation verify` must pass, and a failure never falls through to another check. `DELPHI_SKIP_ATTESTATION=1` does not change this, and the refusal does not mention it on this path (154 §2.1 item 2, §2.2, AC-I1f)."
+  }
+ },
+ {
+  "id": "Q18",
+  "question": "The operator turns off starting the daemon at login, but the file at the expected location was not written by Delphi. What does the command do to the file and to the system's service manager?",
+  "required_facts": [
+   "It refuses and names the path",
+   "The file is not changed or removed",
+   "No launchctl or systemctl call is made, not even an unload"
+  ],
+  "key_answer": "The command refuses and names the path. It leaves the file unchanged and makes no launchctl or systemctl call at all, including no unload.",
+  "answers": {
+   "A": "Nothing to either: without Delphi's marker comment on the file's first line, `disable` makes no `launchctl` or `systemctl` call, changes no file, and refuses, naming the path. This is approved but not built.",
+   "B": "Without Delphi's marker comment on the file's first line, `disable` changes no file and makes no `launchctl` or `systemctl` call. It refuses and names the path. This is approved but not built.",
+   "C": "`delphi daemon login disable` first checks for Delphi's marker comment on the file's first line; without it the item is foreign, so the command refuses and names the path. It changes no file and makes no `launchctl` or `systemctl` call at all, not even an unload (155 §3.1 item 7, AC-4).",
+   "D": "`delphi daemon login disable` checks for Delphi's marker comment on the file's first line; without it the item is foreign, so the command refuses, naming the path. It leaves the file unchanged and makes no `launchctl` or `systemctl` call at all, not even an unload (155 §3.1 item 7, AC-4)."
+  }
+ },
+ {
+  "id": "Q19",
+  "question": "Which socket wait should the MCP process use for the call that starts a question to another model family: the quick one or the slow one, and why?",
+  "required_facts": [
+   "The slow wait (80 s)",
+   "The daemon reads and batches the diff before it hands back the id, and the socket must outlast that work"
+  ],
+  "key_answer": "The slow wait (80 s). Before it returns the id the daemon reads the diff and batches it, so the socket must outlast that work; this replaces the earlier 20-second quick wait.",
+  "answers": {
+   "A": "The slow wait, 80 s (the quick one is 20 s), for `host.ask_family`. The daemon reads and batches the diff before it hands back the id, and the socket must outlast that work.",
+   "B": "The specs conflict. Spec 104 §2 item 6 as amended by §12 A1 says `host.ask_family` takes the quick wait (20 s), because the daemon returns the `ask_id` at once and the MCP process polls `host.ask_result`. The later spec 154 §5.1 and AC-A1a say the slow wait (80 s in 104), because the daemon reads and batches the diff before handing back the id and the socket must outlast that work; 154 is newer and is the fix for the timeouts, but does not list 104 among the specs it amends.",
+   "C": "The slow wait (80 s). The specs conflict in text: 104 §2 item 6 as amended by A1 gives `host.ask_family` the quick wait (20 s) because it was to return the `ask_id` at once, but the later 154 §5.1 puts it (and `host.review`) on the slow wait, because the daemon reads and batches the diff before it returns the id and the socket must outlast that work. 154, the later spec, is the one to follow, although it does not list 104 as amended.",
+   "D": "The slow wait, 80 s (the quick one is 20 s), for `host.ask_family`. The daemon reads and batches the diff before it hands back the id, and the socket must outlast that work."
+  }
+ },
+ {
+  "id": "Q20",
+  "question": "May Delphi ever place a file in the macOS user LaunchAgents folder? State the rule for an ordinary daemon start and any exception.",
+  "required_facts": [
+   "An ordinary (per-start) daemon start never writes there; its plist is in <home>/run/",
+   "The one exception is the opt-in login item that the operator enables"
+  ],
+  "key_answer": "Ordinary starts never write there; their plist stays in <home>/run/. The one exception is the opt-in login item the operator turns on with `delphi daemon login enable`.",
+  "answers": {
+   "A": "An ordinary daemon start may not: its plist lives in `<home>/run/`, never in `~/Library/LaunchAgents` (137 §4.2, AC-11). The one exception, by spec 155's approved amendment, is a single opt-in login item per workspace, written only by the operator's explicit `delphi daemon login enable`.",
+   "B": "An ordinary daemon start never writes to `~/Library/LaunchAgents`; its plist goes in `<home>/run/`. The one exception is the opt-in login item, one per workspace, written there when the operator runs `delphi daemon login enable` at a terminal (approved, not built). Agents get no way to install it, and a seat's file tool is refused writes to that folder.",
+   "C": "An ordinary (per-start) daemon start never writes there: its plist lives in `<home>/run/`, never in `~/Library/LaunchAgents` (137 §4.2, AC-11). The one exception, from 155's operator-approved amendment of 137, is a single opt-in login item per workspace, written only by the operator's explicit `delphi daemon login enable` command.",
+   "D": "No start writes there: an ordinary start's plist goes in `<home>/run/<h>.plist`. The one exception is the opt-in login item, one per workspace, which the operator installs with `delphi daemon login enable` and which puts a plist in `~/Library/LaunchAgents/`; it is approved but not built."
+  }
+ },
+ {
+  "id": "Q21",
+  "question": "The operator paired the desktop app at one workspace's daemon. Does that key work at another workspace's daemon in the same Delphi home and in a different home, and what is the reach of revoking it?",
+  "required_facts": [
+   "It works at every daemon of the same home, with the same grants",
+   "A daemon of another home refuses it",
+   "Revoking it at any daemon ends it at every daemon of that home"
+  ],
+  "key_answer": "The key is per home: it works at every daemon of that home with the same grants, and a daemon of another home refuses it. Revoking it at any one daemon ends it at all daemons of the home.",
+  "answers": {
+   "A": "Yes in the same home: the key is per home (`<home>/operator/app-keys.json`) and works at every daemon of that home with the same grants; a daemon of a different home refuses it. Revoking at any daemon ends the key across the whole home: the revoking daemon closes its connections, others refuse the key at its next call, and a stream already open elsewhere closes at that daemon's next call or event delivery, whichever is first (130 §3.2 as corrected; 136 §3.5).",
+   "B": "Yes in the same home: the key is per home and opens a session at every daemon of that home with the same recorded grants. A daemon of a different home refuses it. `delphi app revoke` at any daemon ends the key everywhere in that home: the daemon running it closes its own connections, and the others refuse the key at its next call and close an open stream at its next call or event delivery, whichever comes first.",
+   "C": "The key is per home: it works at every daemon of the same Delphi home with the grants in its record, and a daemon of a different home refuses it. `delphi app revoke` at any daemon ends the key everywhere in that home: the daemon that runs it closes its own connections, and the others refuse the key at its next call and close an open stream at its next call or next event delivery, whichever comes first.",
+   "D": "Yes at another workspace's daemon in the same home, with the same grants, because the key record is per home; no in a different home, whose daemon refuses it. Revoking at any daemon ends the key at every daemon of that home: the revoking daemon closes its own connections, and the others refuse the key at its next call and close an open stream at their next call or event delivery, whichever is first (130 §3.2 as corrected; 136 §3.5). 130's earlier \"key is per daemon\" text is superseded."
+  }
+ },
+ {
+  "id": "Q22",
+  "question": "A Panel's first-round answers all came in batches, and the moderator attested that the seats ran independently. All the seats used models from one family. Does the Panel count as an independent review, and what reason is recorded?",
+  "required_facts": [
+   "No: counts_as_independent_review is false",
+   "The recorded reason is single family (in not_independent_because)"
+  ],
+  "key_answer": "No. The attestation is not enough: fewer than two known model families gave stances, so counts_as_independent_review is false and not_independent_because says single family.",
+  "answers": {
+   "A": "No. `counts_as_independent_review` is true only when no Round 1 batch lacks a witness and at least two known model families gave stances. With every batch witnessed, `not_independent_because` lists `single family`, and the Panel is labelled `homogeneous`.",
+   "B": "No. `counts_as_independent_review` is false, because it needs both the witness and stances from at least two known model families; `not_independent_because` records `single family` (not `not witnessed`, provided every Round 1 batch carried the witness) (104 §12 A8 as amended 2026-11-21).",
+   "C": "No. `counts_as_independent_review` is true only if every Round 1 batch was witnessed and the Panel is not homogeneous (at least two known model families gave stances). Here it is false, and `not_independent_because` records `single family` (104 §12 A8 as amended 2026-11-21).",
+   "D": "No. `counts_as_independent_review` needs a witness on every Round 1 batch and at least two known model families giving stances; with one family it is false. `not_independent_because` lists `single family` (not `not witnessed`, if every batch carried the witness), and the Panel is labelled `homogeneous`."
+  }
+ },
+ {
+  "id": "Q23",
+  "question": "Does the sandbox rule that blocks all access to the folder holding the daemon's sockets also stop a coding agent that uses its carrier's own native shell? Explain.",
+  "required_facts": [
+   "No",
+   "The rule holds only for Delphi's own sandbox (its shell tool and sandboxed commands)",
+   "A harness seat's native shell and file tools do not run in Delphi's sandbox"
+  ],
+  "key_answer": "No. That denial holds for Delphi's own sandbox, meaning its shell tool and sandboxed commands. A harness seat's own shell and file tools do not run in that sandbox.",
+  "answers": {
+   "A": "No. Delphi's own sandbox denies `<home>/run/**` entirely (read, write, socket connect), but it covers only Delphi's `shell` tool and its sandboxed commands, not a carrier's own shell or file tools. A seat with a native shell is a stated gap; the carrier's own sandbox, where it is on, is separate, and its receipt says `on` only if a check showed a read of `<home>/run/` was refused.",
+   "B": "No. The denial of `$DELPHI_HOME/run/**` holds for Delphi's own sandbox (its `shell` tool and sandboxed commands); a carrier's own shell and file tools do not run in that sandbox (005 §2.1 as corrected by 137 §5.1). The carrier's own sandbox, where 137 §4.3 turns it on, may separately refuse reads of `<home>/run/`, and the receipt says `on` only if a denial check passed, but that is defence in depth and not this rule.",
+   "C": "No. The denial of `$DELPHI_HOME/run/**` holds for Delphi's own sandbox (its `shell` tool and sandboxed commands), not for a harness seat, whose carrier's native shell and file tools do not run in it (005 §2.1 as corrected by 137 §5.1). The carrier's own sandbox, where switched on, may refuse reads of `<home>/run/`, but only a receipt of `on` shows that was checked, and it is defence in depth (137 §4.3).",
+   "D": "No. Delphi's sandbox denial of `<home>/run/**` (no read, write or socket connect) covers only Delphi's own `shell` tool and its sandboxed commands, not a carrier's own shell or file tools. A seat with a native shell is a stated gap; the carrier's own sandbox, where it is on, is a separate mechanism."
+  }
+ },
+ {
+  "id": "Q24",
+  "question": "macOS may show keychain prompts again after the daemon's binary is updated. May a builder plan to solve this by having Apple sign or notarize Delphi?",
+  "required_facts": [
+   "No",
+   "Apple code signing and notarization are ruled out permanently by the operator (never)"
+  ],
+  "key_answer": "No. Apple code signing and notarization are an explicit non-goal; the operator's decision was never.",
+  "answers": {
+   "A": "No. Delphi's Mac app is not signed or notarized by Apple. New keychain prompts after an unsigned binary is updated are an accepted possible loss of a service start, which must end in a defined fallback or in a refusal that names the cause and the fix.",
+   "B": "No. Delphi's Mac app is not signed or notarized by Apple. New keychain prompts after an unsigned binary is updated are an accepted possible loss of a service start, which must end in a defined fallback or in a refusal that names the cause and the fix.",
+   "C": "No. Apple code signing or notarization is an explicit non-goal (operator, 2026-11-21: never) (137 §1.2). The possible keychain prompts after an update are to be handled through probe P16, with a defined fallback or a refusal naming the cause and fix (137 §4.2 item 9); P16 is still open.",
+   "D": "No. Apple code signing or notarization is a non-goal of 137 (operator, 2026-11-21: \"never\"). The possible keychain prompts are part of probe P16, which is still open and must end in a defined fallback or a refusal that names the cause and the fix (137 §1.2, §4.2 item 9)."
+  }
+ },
+ {
+  "id": "Q25",
+  "question": "In a chat inside a host such as Claude Code, the operator says they accept a lesson that the host has drafted. May the host record it as accepted, and where must acceptance happen?",
+  "required_facts": [
+   "No: a host may not accept a lesson in its chat, only draft the card",
+   "The operator accepts it in the app or the console"
+  ],
+  "key_answer": "No. A host can only draft the card, because letting it accept would let it declare its own reported text ratified. The operator accepts it with one click in the app or console.",
+  "answers": {
+   "A": "No. Accepting in a host's chat was cut (137 §5.2 trim 2, D11): the host may only draft the card, and no host call may create an accepted lesson. The operator accepts it with one click in the paired app or the console; separately, a lesson the operator types with `/teach` or `delphi learn teach` is accepted on creation.",
+   "B": "No. No host call creates an accepted lesson and there is no accept in a host's chat; the host's draft only makes a card that needs the operator's accept. The operator accepts it on that card in Delphi, for example with one click in the paired app; separately, a lesson the operator types through `/teach <role> <text>` or `delphi learn teach` is created already accepted.",
+   "C": "No. Accepting in a host's chat was cut (137 §5.2 trim 2, D11): the host may only draft the card, and the operator accepts it with one click in the paired app or the console. The separate accepted-on-creation route covers only a lesson the operator types through an explicit daemon command (`/teach` or `delphi learn teach`), not one a host drafted.",
+   "D": "No. No host call creates an accepted lesson and there is no accept in a host's chat; the host's draft only makes a card that needs the operator's accept. The operator accepts the card on Delphi's own surface, such as one click in the paired app; separately, a lesson the operator types through `/teach <role> <text>` or `delphi learn teach` is created already accepted."
+  }
+ },
+ {
+  "id": "Q26",
+  "question": "A builder wants to add a daemon RPC method that returns recent error-log entries, so agents can debug their own failures. Do the current rules allow it, and why?",
+  "required_facts": [
+   "No: no RPC method returns log contents, and agents are denied reading the logs",
+   "The log holds text echoed from tools, stores and CLIs, so it is a prompt-injection and leak channel"
+  ],
+  "key_answer": "No. No RPC method returns log contents, and the path guard denies agents the logs folder. The log holds echoed text from tools, stores and CLIs, which makes it a prompt-injection and leak channel.",
+  "answers": {
+   "A": "No. No RPC method may return log contents, and the path guard denies `logs/` to agents for reading and writing. This is a broker boundary for agents using Delphi's tools; the operator reads the log with `delphi logs`, and a process with the operator's own reach can still read the file.",
+   "B": "No. No RPC method returns log contents, and `pathguard` denies agents reading and writing `logs/` under any spelling of the path; this is a broker boundary. The log is read with the read-only, offline `delphi logs` command.",
+   "C": "No. Spec 039 §2 says no RPC method returns log contents; the operator and their own tools read the file. The log holds text echoed from tools, stores and CLIs, so it is a prompt-injection and leak channel, and `pathguard` denies agents `logs/` for reading and writing (a broker boundary, not a defence against a process with the operator's own reach).",
+   "D": "No. 039 §2 states that no RPC method returns log contents, and `pathguard` denies agents `logs/` for reading and writing, because the log holds text echoed from tools, stores and CLIs and is a prompt-injection and leak channel. The operator and their own tools read the file (137 keeps this as a broker boundary for agents that have only Delphi's tools)."
+  }
+ },
+ {
+  "id": "Q27",
+  "question": "A builder wants to let the desktop app turn on starting the daemon at login with a button, and to add a flag that skips confirmation for scripts. Is either allowed in the current design?",
+  "required_facts": [
+   "No app button installs the login item in this design",
+   "No --yes (skip-confirmation) path installs it"
+  ],
+  "key_answer": "Neither is allowed. No app button and no --yes path installs a login item in this design; an app button is only recommended for later, as a separate open decision.",
+  "answers": {
+   "A": "Neither is allowed. The login-start design gives agents no way to install the item: no MCP tool, no hook, no `--yes` and no app button; the command also refuses a call without a terminal. The design is approved but not built.",
+   "B": "Neither is allowed in the current design: 155 §2 says no app button, `--yes`, MCP tool or hook installs a login item, and `enable` refuses without a terminal. OD-3 recommends the app button for later, behind its own confirm and under spec 120's grants; no such later plan is given for a skip-confirmation flag.",
+   "C": "Neither is allowed. Delphi gives an agent no way to install the login item: no MCP tool, no hook, no `--yes` and no app button; the command also refuses a call without a terminal. The login-start feature itself is approved but not built.",
+   "D": "Neither is allowed in the current design. Spec 155 §2 rules out any app button, `--yes`, MCP tool or hook that installs the login item, and `enable` refuses without a terminal. OD-3 recommends that the app might offer `enable` behind its own confirm button later, under spec 120's grants; that is not part of this spec."
+  }
+ },
+ {
+  "id": "Q28",
+  "question": "When a host calls a tool that needs the daemon and none is running, what do the documents say about whether the MCP server may start one?",
+  "required_facts": [
+   "The documents conflict",
+   "One text describes the MCP server auto-starting a daemon through the shared starter",
+   "Other texts say the MCP server never starts a daemon (the tool answers daemon_not_running and the operator starts it)"
+  ],
+  "key_answer": "The documents conflict. The host-parity text lists `delphi mcp`'s auto-start as a user of the shared starter, while the later texts on error answers and login start say `delphi mcp` never starts a daemon and answers daemon_not_running for the operator to act on.",
+  "answers": {
+   "A": "The documents conflict. Spec 137 lists `delphi mcp`'s auto-start as a user of the single starter, while spec 154 says the MCP server never starts a daemon. The code never starts one, and this text follows 154 (recommending that the auto-start be struck from 137): the host gets `daemon_not_running` and is told to ask the operator to run `delphi daemon start`.",
+   "B": "The documents conflict. Spec 137 lists `delphi mcp`'s auto-start as a user of the one starter, while spec 154 says the MCP server never starts a daemon. The code never starts one, and this text follows 154 and recommends striking the auto-start from 137, so the host gets `daemon_not_running` with a command for the operator to run; the conflict is listed for the operator.",
+   "C": "The specs conflict. Spec 137 §4.2 items 2 and 4, AC-12 and AC-18 describe a `delphi mcp` auto-start that uses the common starter and gets no console token. The later specs 154 (§3.3, OD-2, AC-D1d) and 155 (§1 item 3, §6) say the MCP server never starts a daemon: it answers `daemon_not_running` with a `next` line asking the operator to run `delphi daemon start`. The later rule is explicit, but 137's text is not marked as amended on this point.",
+   "D": "They conflict. 137 §4.2 (items 2 and 4, AC-12, AC-18) describes `delphi mcp`'s auto-start going through the starter, while the later 154 (§3.3, OD-2) says the MCP server never starts the daemon and answers `daemon_not_running` with a command for the operator, and 155 (§1 item 3, §6) repeats that `delphi mcp` never starts one. The later specs' rule is no, but 137's auto-start text was not marked as withdrawn."
+  }
+ },
+ {
+  "id": "Q29",
+  "question": "What numeric exit code does the command that turns on starting the daemon at login return when it refuses, for example without a terminal or for a scratch home?",
+  "required_facts": [
+   "The specs do not state an exit code for this refusal"
+  ],
+  "key_answer": "The specs do not say. They require the refusal to name its cause, but give no numeric exit code for it.",
+  "answers": {
+   "A": "Not specified. Spec 155 says `delphi daemon login enable` refuses and names the cause (scratch home, no terminal, inside an agent seat, missing stable path), but gives no numeric exit code.",
+   "B": "Not specified. 155 says `delphi daemon login enable` refuses and names the cause, but gives no numeric exit code.",
+   "C": "Not specified. The spec says the command refuses and names the cause, but gives no numeric exit code.",
+   "D": "Not specified. The spec says the command refuses and names the cause, but gives no numeric exit code."
+  }
+ },
+ {
+  "id": "Q30",
+  "question": "With several daemons running and no workspace named, should the desktop app reopen the workspace it used last? Is that settled?",
+  "required_facts": [
+   "It is not settled: no operator decision is recorded",
+   "One text's default is that the app does not remember and asks (shows the start screen)",
+   "A later text recommends yes, reattach to the last workspace, as an open decision for the operator"
+  ],
+  "key_answer": "It is not settled. The default in the earlier text is that the app does not remember and shows the start screen; a later text recommends reattaching to the last workspace, but only as an open decision with no recorded operator answer.",
+  "answers": {
+   "A": "Not settled. Spec 130 says the switcher does not remember the last daemon, while spec 136 recommends reattaching to the last workspace and calls it the operator's decision; no answer is recorded. Until then the text states 130's default: with several daemons running and no workspace named, the app shows the start screen.",
+   "B": "Not settled; there is a conflict. Spec 130 says the switcher does not remember the last daemon, so with several running and no name the app shows the start screen; spec 136 recommends reattaching to the last workspace but calls it the operator's decision. No answer is recorded, and the current text states 130's default, the start screen.",
+   "C": "Not settled. 130 says no by default: with several daemons and no `DELPHI_WORKSPACE` the app shows the start screen and does not remember the last one (§3.2, §9 Q2, an open question). 136 OD-5 recommends yes, reattach to the last workspace, in slice S5, but it is an operator decision with no recorded answer and no acceptance criterion, so 130's start screen remains the stated behaviour.",
+   "D": "Not settled; the specs differ. Spec 130 (§3.2, §9 Q2) defaults to not remembering: with several daemons and no `DELPHI_WORKSPACE` the app shows the start screen and asks. Spec 136 OD-5 recommends yes, reattach to the last workspace at start (in S5, adding one acceptance criterion), but it is listed as a decision for the operator with no answer recorded, so 130's default is the stated behaviour."
+  }
+ }
+]

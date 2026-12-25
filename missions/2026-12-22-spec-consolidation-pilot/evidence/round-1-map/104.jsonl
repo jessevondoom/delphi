@@ -1,0 +1,34 @@
+{"unit": "104/2#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "104/2#2", "verdict": "kept", "rules": ["D-93"], "note": ""}
+{"unit": "104/2#3", "verdict": "kept", "rules": ["D-94"], "note": ""}
+{"unit": "104/2#4", "verdict": "kept", "rules": ["D-95"], "note": ""}
+{"unit": "104/2#5", "verdict": "kept", "rules": ["D-96"], "note": ""}
+{"unit": "104/2#6", "verdict": "kept", "rules": ["D-96"], "note": ""}
+{"unit": "104/2#7", "verdict": "kept", "rules": ["D-91"], "note": "ask_result keeps the slow wait; the quick wait for host.ask_family is retired by 154/5.1#2"}
+{"unit": "104/2#8", "verdict": "kept", "rules": ["D-93", "D-94", "D-95", "D-96"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "104/3#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "104/3#2", "verdict": "kept", "rules": ["D-99"], "note": ""}
+{"unit": "104/3#3", "verdict": "kept", "rules": ["D-100"], "note": ""}
+{"unit": "104/3#4", "verdict": "kept", "rules": ["D-99"], "note": ""}
+{"unit": "104/3#5", "verdict": "kept", "rules": ["D-101", "D-99"], "note": "polling text retired by 104/12#5"}
+{"unit": "104/3#6", "verdict": "kept", "rules": ["D-99"], "note": ""}
+{"unit": "104/3#7", "verdict": "kept", "rules": ["D-99", "D-100"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "104/4#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "104/4#2", "verdict": "kept", "rules": ["D-102"], "note": ""}
+{"unit": "104/4#3", "verdict": "kept", "rules": ["D-103"], "note": ""}
+{"unit": "104/4#4", "verdict": "kept", "rules": ["D-98", "D-97"], "note": ""}
+{"unit": "104/4#5", "verdict": "lost", "rules": ["D-103"], "note": "The order-independence rule and the atomic pack cap are kept; only the shared-state clause is missing.", "severity": "low", "clause": "The session's state (the pack ledger, the agent-name pool, the client name, the project) is shared under locks", "fix": "The pack ledger, agent-name pool, client name and project are one session state shared by all workers under locks."}
+{"unit": "104/4#6", "verdict": "kept", "rules": ["D-104"], "note": ""}
+{"unit": "104/4#7", "verdict": "kept", "rules": ["D-104", "D-97"], "note": ""}
+{"unit": "104/4#8", "verdict": "kept", "rules": ["D-98", "D-102", "D-103"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "104/12#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "104/12#2", "verdict": "record", "rules": [], "note": "provenance of the amendments"}
+{"unit": "104/12#3", "verdict": "kept", "rules": ["D-93", "D-97", "D-98"], "note": ""}
+{"unit": "104/12#4", "verdict": "record", "rules": [], "note": "correction to a historical fact in section 1"}
+{"unit": "104/12#5", "verdict": "kept", "rules": ["D-101", "D-100"], "note": ""}
+{"unit": "104/12#6", "verdict": "kept", "rules": ["D-150"], "note": "test in section 16"}
+{"unit": "104/12#7", "verdict": "kept", "rules": ["D-150"], "note": ""}
+{"unit": "104/12#8", "verdict": "kept", "rules": ["D-151"], "note": ""}
+{"unit": "104/12#9", "verdict": "kept", "rules": ["D-151"], "note": ""}
+{"unit": "104/12#10", "verdict": "lost", "rules": ["D-152"], "note": "D-152 gives no label rule for a Panel with no Round 1 batch, so it could be shown as 'not witnessed'. The counting rule for that case is kept.", "severity": "low", "clause": "single submissions are as before and need none", "fix": "The independence line applies only when a Round 1 batch exists; single submissions need no witness and are recorded as before."}
+{"unit": "104/12#11", "verdict": "lost", "rules": ["D-152"], "note": "All other clauses are in D-152.", "severity": "low", "clause": "the families are counted as the Panel's `families` line counts them", "fix": "Families are counted as the Panel's `families` line counts them, and a Panel with fewer than two is the one labelled `homogeneous`."}

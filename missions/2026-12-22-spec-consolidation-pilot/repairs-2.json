@@ -1,0 +1,919 @@
+{
+ "edits": [
+  {
+   "units": [
+    "136/3.1#2"
+   ],
+   "old": "before it touches any socket. It holds the lock for its life.",
+   "new": "before it touches any socket, so a daemon that cannot lock never removes a live daemon's sockets or presence file. It holds the lock for its life."
+  },
+  {
+   "units": [
+    "005/2.1#4"
+   ],
+   "old": "A launcher that waited tries the connect again before it starts anything.",
+   "new": "A launcher that waited tries the connect again before it starts anything, because a daemon may have started meanwhile."
+  },
+  {
+   "units": [
+    "005/2.1#5"
+   ],
+   "old": "Only the holder of the workspace lock removes stale sockets and presence files. A pid is informational and never proves that a daemon lives.",
+   "new": "Only the holder of the workspace lock removes stale sockets and presence files, because a live daemon holds that lock and so none is live. A pid is informational and never proves that a daemon lives, so a recycled pid cannot block a start."
+  },
+  {
+   "units": [
+    "136/3.1#3"
+   ],
+   "old": "It is not a defence against a local agent.",
+   "new": "It is not a defence against a local agent, which runs as the operator and can stop or replace the daemon in other ways."
+  },
+  {
+   "units": [
+    "136/3.1#4"
+   ],
+   "old": "because agents could write it.",
+   "new": "because agents could write it, and the case needs one path under two homes. Revisit it if the case is seen."
+  },
+  {
+   "units": [
+    "005/2.1#7"
+   ],
+   "old": "(`SO_PEERCRED` or `getpeereid`).",
+   "new": "(`SO_PEERCRED` or `getpeereid`). So no other OS user and no browser process can connect."
+  },
+  {
+   "units": [
+    "005/2.1#8"
+   ],
+   "old": "no snapshot and no Round 1 stream.",
+   "new": "no snapshot and no Round 1 stream. A user-id check alone is not enough, because the operator's own scripts, harnesses and unsandboxed test runs share that id."
+  },
+  {
+   "units": [
+    "005/2.1#14"
+   ],
+   "old": "`auth.issue` on a socket issues only that socket's kind of token.",
+   "new": "`auth.issue` on a socket issues only that socket's kind of token. The split stops accidental and UI-level escalation: a bug or a keybinding in a watching window cannot approve or start anything. It does not stop a hostile process of the same OS user."
+  },
+  {
+   "units": [
+    "005/2.1#13"
+   ],
+   "old": "It refuses every other name with `FORBIDDEN`.",
+   "new": "It refuses every other name with `FORBIDDEN`, so a new mutating method is unreachable from it until someone adds it to the list on purpose."
+  },
+  {
+   "units": [
+    "137/4.2#9"
+   ],
+   "old": "within the start timeout, and answers with a console token.",
+   "new": "within the start timeout, and answers with a console token. The authority is the same as the old readiness pipe's, because only the operator's user can read the file."
+  },
+  {
+   "units": [
+    "137/4.2#14",
+    "137/1.2#3"
+   ],
+   "old": "A service start may lose three things: access to a project in `~/Documents`, `~/Desktop` or `~/Downloads`; keychain access without new prompts after an unsigned binary is updated;",
+   "new": "A service start may lose three things: access to a project in `~/Documents`, `~/Desktop` or `~/Downloads`, because a launchd job is not attributed to the terminal and macOS may refuse it; keychain access without new prompts, because Delphi's binary is unsigned (D-142) and an updated one may raise them again;"
+  },
+  {
+   "units": [
+    "137/4.1#3"
+   ],
+   "old": "If none is ratified, it is the starting process's `PATH` plus the `[harness.<cli>] path` directories.",
+   "new": "If none is ratified, it is the starting process's `PATH` plus the `[harness.<cli>] path` directories, because a `PATH` is not a secret and an upgrade must not leave seats unable to find `claude` or `agy`."
+  },
+  {
+   "units": [
+    "137/4.1#9"
+   ],
+   "old": "The cleared environment is hygiene.",
+   "new": "The cleared environment is hygiene: it keeps keys out of seats, transcripts and logs that do not need them."
+  },
+  {
+   "units": [
+    "155/2#4"
+   ],
+   "old": "There is no Windows design [155/2#4].",
+   "new": "There is no Windows design, because Delphi's daemon code is Unix-only [155/2#4]."
+  },
+  {
+   "units": [
+    "155/3.1#2"
+   ],
+   "old": "with `--home=<dir>` when the home is not the default.",
+   "new": "with `--home=<dir>` when the home is not the default. The `=` form is used so that a name beginning with `-` is never read as a flag. There is still one start path."
+  },
+  {
+   "units": [
+    "155/3.1#3",
+    "155/5#2"
+   ],
+   "old": "A versioned or build-tree path is never written.",
+   "new": "The stable path is used because `delphi update` replaces the binary behind it. A versioned or build-tree path is never written, because the next update removes a versioned one."
+  },
+  {
+   "units": [
+    "155/3.1#4"
+   ],
+   "old": "`ProgramArguments` holds each argument as its own string. There is no environment block. `enable` loads nothing now.",
+   "new": "`ProgramArguments` holds each argument as its own string, so no shell reads it and a space needs no quoting. There is no environment block. `enable` loads nothing now; the item runs at the next login."
+  },
+  {
+   "units": [
+    "155/3.1#5"
+   ],
+   "old": "writes `%` as `%%` and `$` as `$$`.",
+   "new": "writes `%` as `%%` and `$` as `$$`, so specifier and variable expansion cannot change it."
+  },
+  {
+   "units": [
+    "155/3.1#10"
+   ],
+   "old": "`enable` writes only if nothing is there or the file carries the marker.",
+   "new": "`enable` writes only if nothing is there or the file carries the marker; a marked file is rewritten."
+  },
+  {
+   "units": [
+    "155/3.1#14",
+    "155/1#8"
+   ],
+   "old": "It promises nothing about the login environment.",
+   "new": "It promises nothing about the login environment, which is launchd's or systemd's user environment and not a terminal's, because the operator may have set variables there."
+  },
+  {
+   "units": [
+    "155/3.1#15"
+   ],
+   "old": "- Without a ratified `[daemon] path`, it warns and shows the doctor's proposal.",
+   "new": "- Without a ratified `[daemon] path`, it warns and shows the doctor's proposal, because a launchd login job gets a minimal `PATH`."
+  },
+  {
+   "units": [
+    "155/3.1#18"
+   ],
+   "old": "`started_from` keeps its closed list.",
+   "new": "`started_from` keeps its closed list; a login start still reports `launchd` or `systemd`."
+  },
+  {
+   "units": [
+    "155/3.1#18"
+   ],
+   "old": "The origin is an argument, never an environment variable.",
+   "new": "The origin is an argument, never an environment variable, so nothing in the login environment can supply or remove it."
+  },
+  {
+   "units": [
+    "155/10#5"
+   ],
+   "old": "no `--yes`, no app button.",
+   "new": "no `--yes`, no app button. An app button behind its own confirm, under the grants of `specs/120`, is left for later."
+  },
+  {
+   "units": [
+    "155/6#3"
+   ],
+   "old": "It has no `KeepAlive` and no restart after a crash.",
+   "new": "It has no `KeepAlive` and no restart after a crash. A per-start plist in LaunchAgents with `KeepAlive` is not used, because it would turn every start into an install."
+  },
+  {
+   "units": [
+    "130/2#3"
+   ],
+   "old": "`started`, `narrator_socket` and `app_socket`, plus the two of D-30.",
+   "new": "`started` (RFC 3339 UTC, such as `2026-11-19T10:00:00Z`), `narrator_socket` and `app_socket`, plus the two of D-30. `workspace`, `home` and both sockets are absolute paths."
+  },
+  {
+   "units": [
+    "130/2#6"
+   ],
+   "old": "A reader never trusts or deletes a presence file.",
+   "new": "A reader never trusts a presence file, because a crash leaves a stale one. A reader never deletes one, because the daemon's own restart overwrites it."
+  },
+  {
+   "units": [
+    "130/5#3"
+   ],
+   "old": "It is never used as a command, a URL or a file to open.",
+   "new": "It is never used as a command, a URL or a file to open. A forged file can only make a card that shows as stopped, or point at a socket the app could connect to anyway. It cannot raise trust, because the app signs a challenge that names the socket it connected to."
+  },
+  {
+   "units": [
+    "136/3.1#11"
+   ],
+   "old": "Every reader treats `started_from` as untrusted text: at most 64 characters, no control characters.",
+   "new": "Every reader treats `started_from` as untrusted text, used as nothing but text: at most 64 characters, no control characters. It holds no secret."
+  },
+  {
+   "units": [
+    "136/3.3#3"
+   ],
+   "old": "and the title row shows the path only then.",
+   "new": "and the title row shows the path only then. Within one home this happens only for a daemon whose workspace is not `<home>/workspaces/<name>`."
+  },
+  {
+   "units": [
+    "136/3.3#8"
+   ],
+   "old": "gets no command, only its path.",
+   "new": "gets no command, only its path, because no `--workspace` value reaches it."
+  },
+  {
+   "units": [
+    "136/3.4#4"
+   ],
+   "old": "needs-you count and `started_from`. [",
+   "new": "needs-you count and `started_from`. The app never knows something the terminal cannot show. ["
+  },
+  {
+   "units": [
+    "130/3.1#2"
+   ],
+   "old": "It skips what it cannot parse.",
+   "new": "It skips what it cannot parse; that is not an error."
+  },
+  {
+   "units": [
+    "130/1.2#5"
+   ],
+   "old": "Discovery is local: same machine, same user, same home. [",
+   "new": "Discovery is local: same machine, same user, same home. There is no registry daemon and no shared database of daemons, because either would be a new long-lived process and a new authority. [130/1.2#5, "
+  },
+  {
+   "units": [
+    "130/3.3#2"
+   ],
+   "old": "narrator connection with its own token and calls only `observe.state`.",
+   "new": "narrator connection with its own token, closed after the read, and calls only `observe.state`."
+  },
+  {
+   "units": [
+    "136/3.4#10"
+   ],
+   "old": "is `not checked`, never `idle`.",
+   "new": "is `not checked`, never `idle`. Waiting work can be unknown, but it is never shown as absent."
+  },
+  {
+   "units": [
+    "136/3.4#5"
+   ],
+   "old": "are two implementations held equal by one fixture home.",
+   "new": "are two implementations, because the app and `delphi` share no code. One fixture home holds them equal."
+  },
+  {
+   "units": [
+    "155/3.2#3",
+    "155/1#10"
+   ],
+   "old": "- With a live pid, or a file it cannot read or parse, it says nothing about the daemon.",
+   "new": "- With a live pid, it says nothing about the daemon rather than claim it is up: the check counts `EPERM` as alive, and a pid can be reused after a crash. With a file it cannot read or parse, it says nothing, because it cannot tell."
+  },
+  {
+   "units": [
+    "136/3.5#5"
+   ],
+   "old": "Every other daemon refuses the key at its next call, and closes",
+   "new": "Every other daemon refuses the key at its next call, because the record is read on each call, and closes"
+  },
+  {
+   "units": [
+    "136/3.5#2",
+    "136/4#7",
+    "136/4#8"
+   ],
+   "old": "The handshake's binding would stay, and the change would need the operator's acceptance as a named amendment.",
+   "new": "The handshake's binding to the socket and instance would stay, because it stops a recorded exchange being replayed at another daemon. The key would carry only the grants the operator gave it. The signature, the grants table and `app_grants.toml` would not change. The change would need the operator's acceptance as a named amendment."
+  },
+  {
+   "units": [
+    "136/3.5#10"
+   ],
+   "old": "the key check guards against mistakes.",
+   "new": "the key check guards against mistakes, such as an unpaired copy of the app acting. It does not stop such a process, which can read the key file as the operator can."
+  },
+  {
+   "units": [
+    "136/1.3#7",
+    "136/1.3#5"
+   ],
+   "old": "A console's connections share it, with at most one bound per role.",
+   "new": "A console's connections share it, with at most one bound per role. The daemon keeps the seat, not a file the clients check, because a file check races, survives a crash and can be skipped."
+  },
+  {
+   "units": [
+    "136/10.3#5"
+   ],
+   "old": "The old console gets no notice.",
+   "new": "The old console gets no notice, because it could not tell a take from a crash by its connections closing; a closed connection always means reconnect."
+  },
+  {
+   "units": [
+    "136/6#18"
+   ],
+   "old": "even before the daemon has seen the old connection close.",
+   "new": "even before the daemon has seen the old connection close; the old one is then closed."
+  },
+  {
+   "units": [
+    "136/6#22"
+   ],
+   "old": "is a fresh claim without `take`.",
+   "new": "is a fresh claim without `take`: it gets a free seat, and is refused when another live instance holds the seat."
+  },
+  {
+   "units": [
+    "136/6#45"
+   ],
+   "old": "are admitted at the same generation.",
+   "new": "are admitted at the same generation. A console displaced by the take is still refused `driver_seat_held`."
+  },
+  {
+   "units": [
+    "136/6#47"
+   ],
+   "old": "A state-changing request on a driver connection commits before a take, or is refused `driver_seat_lost` after it.",
+   "new": "A state-changing request on a driver connection commits before a take, and the take waits for it, or it is refused `driver_seat_lost` after the take. This holds even when the request stalls between its generation check and its write."
+  },
+  {
+   "units": [
+    "136/10.3#7"
+   ],
+   "old": "App answers and non-driver console commands need no seat and are not fenced.",
+   "new": "App answers and non-driver console commands need no seat and are not fenced. Card checks still apply to them, and only one answer commits."
+  },
+  {
+   "units": [
+    "136/6#53"
+   ],
+   "old": "holds a console token and sends no `driver`.",
+   "new": "holds a console token and sends no `driver`. The daemon cannot refuse it by scope, so a test checks the client side."
+  },
+  {
+   "units": [
+    "136/1.2#3"
+   ],
+   "old": "The seat is a coordination rule, not a boundary.",
+   "new": "The seat is a coordination rule, not a boundary. It removes the confusion of two consoles typing into one session and two screens answering one card."
+  },
+  {
+   "units": [
+    "136/6#47"
+   ],
+   "old": "A request stalled across a take, run 100 times",
+   "new": "A state-changing request stalled between its generation check and its write while a take runs, repeated 100 times"
+  },
+  {
+   "units": [
+    "154/3.2#2"
+   ],
+   "old": "line 1 is instead the older sentence, byte for byte (`not_running_sentence`, `crates/delphi-engine/src/mcp_daemon.rs:183-186`).",
+   "new": "line 1 is instead the older sentence, byte for byte (`not_running_sentence`, `crates/delphi-engine/src/mcp_daemon.rs:183-186`), so hosts that match it whole or by prefix keep working."
+  },
+  {
+   "units": [
+    "154/3.2#8"
+   ],
+   "old": "  - A read-only method on a fixed list in `mcp_daemon.rs` (such as",
+   "new": "  - A read-only method on a fixed list in `mcp_daemon.rs`, built from the daemon's handlers (such as"
+  },
+  {
+   "units": [
+    "154/5.2#2"
+   ],
+   "old": "It retries only `daemon_unreachable`. The stages before the write use a read timeout of 5 s.",
+   "new": "It retries only `daemon_unreachable`, because the stages before the write start no job. Those stages use a read timeout of 5 s, so three attempts cannot stack three long waits."
+  },
+  {
+   "units": [
+    "154/5.2#2"
+   ],
+   "old": "Once the write has begun, nothing is retried.",
+   "new": "Once the write has begun, nothing is retried, because the daemon may already be preparing the work."
+  },
+  {
+   "units": [
+    "154/3.3#2",
+    "154/10#9",
+    "154/10#10",
+    "154/10#11"
+   ],
+   "old": "The MCP server never starts the daemon.",
+   "new": "The MCP server never starts the daemon. The daemon acts with the operator's authority (their endpoints and tokens, auto-approved sandboxed commands, relay answers), and a start would let any tool call bring that authority into being without the operator's act. A daemon started from an agent's shell would also inherit that host's environment and process tree. `run_by: \"operator\"` and `starts_daemon: false` only describe this rule."
+  },
+  {
+   "units": [
+    "104/12#3"
+   ],
+   "old": "No seat is orphaned.",
+   "new": "No seat is orphaned: the host must always be able to stop a seat it started."
+  },
+  {
+   "units": [
+    "104/4#4"
+   ],
+   "old": "Only `cancel_job` does.",
+   "new": "Only `cancel_job` does, and the working answer says so."
+  },
+  {
+   "units": [
+    "104/3#6"
+   ],
+   "old": "`initialize` declares nothing new.",
+   "new": "`initialize` declares nothing new, because progress is a base-protocol utility keyed by the client's token."
+  },
+  {
+   "units": [
+    "104/12#5"
+   ],
+   "old": "The one long daemon call stays while a second thread asks a read-only status every 5 s:",
+   "new": "The one long daemon call is not replaced by polling, because most waiting tools have no short status call and `council_submit` is a write that cannot be sent again. While it is outstanding, a second thread asks a read-only status every 5 s:"
+  },
+  {
+   "units": [
+    "104/12#5"
+   ],
+   "old": "which does not take the answer.",
+   "new": "which does not take the answer, because an ask answer is read once."
+  },
+  {
+   "units": [
+    "104/4#3"
+   ],
+   "old": "Reply order is completion order.",
+   "new": "Reply order is completion order; the JSON-RPC `id` pairs replies with requests."
+  },
+  {
+   "units": [
+    "104/4#6"
+   ],
+   "old": "`delphi bundle serve` stays sequential.",
+   "new": "`delphi bundle serve` shares the wire and stays sequential."
+  },
+  {
+   "units": [
+    "005/2.1#21"
+   ],
+   "old": "The durable `seq` is assigned only on append.",
+   "new": "The durable `seq` is assigned only on append, so the two numberings cannot interleave or reorder. Coalescing keeps concurrent streams from saturating the terminal."
+  },
+  {
+   "units": [
+    "005/2.1#22"
+   ],
+   "old": "The client then fetches `SessionSnapshot` again.",
+   "new": "The client then fetches `SessionSnapshot` again. A stalled client never grows daemon memory or slows other clients."
+  },
+  {
+   "units": [
+    "005/2#2",
+    "005/2.3#2"
+   ],
+   "old": "rotated at 64 MB. `local/state.db` is a derived index that can be rebuilt.",
+   "new": "rotated at 64 MB. `missions/<id>/events.jsonl` means the whole segmented log. `local/state.db` is a derived index that can be rebuilt: SQLite in WAL mode, holding the FTS5 and vector indexes."
+  },
+  {
+   "units": [
+    "005/2.3#3"
+   ],
+   "old": "Only narration text may be batched, within 250 ms.",
+   "new": "Every event is fsync'd before anything depends on it. Only narration text may be batched, within 250 ms, because nothing depends on it until the mission closes."
+  },
+  {
+   "units": [
+    "005/2.3#4"
+   ],
+   "old": "and a per-span memory ring buffer.",
+   "new": "and a per-span memory ring buffer for reconnects."
+  },
+  {
+   "units": [
+    "005/2.3#6"
+   ],
+   "old": "is matched only in key/value context.",
+   "new": "is matched only in key/value context, to avoid false positives."
+  },
+  {
+   "units": [
+    "005/2.3#8"
+   ],
+   "old": "A live tool loop replays the exact signed blocks from memory.",
+   "new": "A live tool loop replays the exact signed blocks from memory, and only those."
+  },
+  {
+   "units": [
+    "005/2.3#10"
+   ],
+   "old": "Provider-redacted reasoning is kept and echoed byte for byte.",
+   "new": "Provider-redacted reasoning (opaque `data`) holds no plaintext, so it is persisted and echoed byte for byte."
+  },
+  {
+   "units": [
+    "005/2.3#11"
+   ],
+   "old": "become `{compacted: true, thought_blake3}`.",
+   "new": "become `{compacted: true, thought_blake3}`, without text or signature."
+  },
+  {
+   "units": [
+    "005/2.5#1"
+   ],
+   "old": "After any interruption, Delphi rebuilds",
+   "new": "After any interruption (a closed terminal, a daemon crash, `SIGKILL`, a reboot, power loss), Delphi rebuilds"
+  },
+  {
+   "units": [
+    "005/2.5#5"
+   ],
+   "old": "- `handoff.sent`: the full `HandoffEnvelope`;",
+   "new": "- `handoff.sent`: the full `HandoffEnvelope` (pointers, constraints, routing directive);"
+  },
+  {
+   "units": [
+    "005/2.5#6"
+   ],
+   "old": "each completed block, signatures included;",
+   "new": "each completed block, signatures included, enough to rebuild an agent's turn history;"
+  },
+  {
+   "units": [
+    "005/2.5#21"
+   ],
+   "old": "the whole interrupted turn is discarded and retried from the last completed turn with the same routing directive. The call is charged its full reservation (`outcome = cancelled`, `estimated`).",
+   "new": "the whole interrupted turn is discarded, its completed blocks included, because reasoning providers reject partial assistant turns. It is retried from the last completed turn with the same routing directive. The call is charged its full reservation (`outcome = cancelled`, `estimated`), because providers cannot report its usage afterwards."
+  },
+  {
+   "units": [
+    "005/2.5#22"
+   ],
+   "old": "Keep: every path passes the path guard, files are stamped `min(L3, external_ceiling)`, a new checkpoint is written. Discard: rewind |",
+   "new": "Keep: every changed path passes the path guard of `specs/001` §2.2 (no `.git`, links or protected inodes), files are stamped `min(L3, external_ceiling)` (unverified), a new checkpoint is written. Discard: rewind to the last checkpoint |"
+  },
+  {
+   "units": [
+    "005/2.5#24"
+   ],
+   "old": "the grant expires and the approval is raised again |",
+   "new": "the grant expires and the approval is raised again, so a stale grant is never acted on after a restart |"
+  },
+  {
+   "units": [
+    "005/2.5#25"
+   ],
+   "old": "Round 1 reruns for all seats.",
+   "new": "Round 1 reruns for all seats, which is safe because no seat saw another."
+  },
+  {
+   "units": [
+    "005/2.5#26"
+   ],
+   "old": "only unfinished seats rerun, against the same Round 1 |",
+   "new": "only unfinished seats rerun, against the same Round 1, so Round 2 never critiques stances that were discarded |"
+  },
+  {
+   "units": [
+    "005/2.5#27"
+   ],
+   "old": "it appends and fsyncs `action.result {verified_by: check}`. If not, the node waits for the operator.",
+   "new": "it appends and fsyncs a synthetic `action.result {verified_by: check}`, so `/rewind` and the audit trail see the side effect. If not, the node asks the operator \"did this happen?\" and waits."
+  },
+  {
+   "units": [
+    "005/2.5#31"
+   ],
+   "old": "Delphi never reads it back as truth.",
+   "new": "It is a projection, so that a person can see where a mission stands without a running daemon. Delphi never reads it back as truth."
+  },
+  {
+   "units": [
+    "039/2#2"
+   ],
+   "old": "one write per record of at most 16 KB, with no lock.",
+   "new": "one write per record of at most 16 KB, so concurrent processes cannot interleave inside a line and no lock is held to write."
+  },
+  {
+   "units": [
+    "039/2#2"
+   ],
+   "old": "A non-blocking `flock` on a side file lets one process rotate.",
+   "new": "A non-blocking `flock` on a side file lets one process rotate while the rest keep appending."
+  },
+  {
+   "units": [
+    "039/2#3"
+   ],
+   "old": "`os`, `slug`, `message`, optional",
+   "new": "`os`, `slug` (a stable kind), `message`, optional"
+  },
+  {
+   "units": [
+    "039/2#3"
+   ],
+   "old": "(debug only), and `dropped`.",
+   "new": "(debug only), and `dropped` (how many records this process lost before this one)."
+  },
+  {
+   "units": [
+    "039/2#4"
+   ],
+   "old": "No key exists for a body, a prompt, file contents, an environment value or a key.",
+   "new": "Any other key is dropped, whatever the caller passes. No key exists for a body, a prompt, file contents, an environment value or a key, so none can be logged by accident."
+  },
+  {
+   "units": [
+    "039/2#5"
+   ],
+   "old": "1. Control, bidi, zero-width and line-separator characters are replaced.",
+   "new": "1. Control, bidi, zero-width and line-separator characters are replaced, so one record is one line."
+  },
+  {
+   "units": [
+    "039/2#5"
+   ],
+   "old": "2. The secret redactor runs, with every credential the daemon resolved.",
+   "new": "2. The secret redactor runs, with every credential the daemon resolved at run time (`SecretRegistry::register` also registers it with the log)."
+  },
+  {
+   "units": [
+    "039/2#6"
+   ],
+   "old": "Logging never prints, returns an error or changes an exit code. Any failure, including a panic inside the logger, which is caught,",
+   "new": "Logging is best-effort and synchronous but cheap: one small write. It never prints, returns an error or changes an exit code. Any failure (an unwritable or missing directory, a full disk, a symlink in the way), including a panic inside the logger, which is caught,"
+  },
+  {
+   "units": [
+    "039/5#4"
+   ],
+   "old": "and the next record written carries the count.",
+   "new": "and the next record written carries the count. The count is not kept in a side file, so the doctor reads it from the log."
+  },
+  {
+   "units": [
+    "039/2#7"
+   ],
+   "old": "An agent cannot propose changes to that file.",
+   "new": "An agent cannot propose changes to that file, because it is in the operator's scope and is not one of the ratified workspace files."
+  },
+  {
+   "units": [
+    "039/2#8"
+   ],
+   "old": "No RPC method returns log contents.",
+   "new": "The reason is that the log holds text echoed from tools, stores and CLIs, which makes it a prompt-injection and leak channel. The denial is written in policy and does not rest on no zone mapping the path. No RPC method returns log contents; the operator and their own tools read the file."
+  },
+  {
+   "units": [
+    "039/3#6"
+   ],
+   "old": "| task ended in an error |",
+   "new": "| task ended in an error (all six sites that write `task.failed`) |"
+  },
+  {
+   "units": [
+    "039/5#7"
+   ],
+   "old": "never the body or the provider's message) |",
+   "new": "never the body or the provider's message, because they can echo request text) |"
+  },
+  {
+   "units": [
+    "039/3#11"
+   ],
+   "old": "| model marked exhausted |",
+   "new": "| model marked exhausted (failover decision) |"
+  },
+  {
+   "units": [
+    "039/3#22"
+   ],
+   "old": "- `denied`: policy refused the call, or the operator denied its card.",
+   "new": "- `denied`: policy refused the call (a path outside the role's zones, a role without the permission, a read-only span), or the operator denied its card."
+  },
+  {
+   "units": [
+    "039/3#22"
+   ],
+   "old": "`kind` is read from the first line of the result; a command's timeout marker is on the second line.",
+   "new": "`kind` is read from the first line of the result, because a command's output may say anything and begins with `$ <command>`; a command's timeout marker is on the second line."
+  },
+  {
+   "units": [
+    "039/3#22"
+   ],
+   "old": "each at most 32 characters of letters, digits, `_` and `-`. Neither a value nor a hash of one is logged.",
+   "new": "each at most 32 characters of letters, digits, `_` and `-`; anything else is left out, because a model chooses these names. Neither a value nor a hash of one is logged, because a hash of a low-entropy value can be guessed back from the log. Repeats are therefore not detected by hashing; they stay with the loop nudge (`specs/045` T1)."
+  },
+  {
+   "units": [
+    "039/3#22",
+    "039/5#2"
+   ],
+   "old": "store the same word as `failure`, not on a success.",
+   "new": "store the same word as `failure`, not on a success, so `specs/033` can count it. The level is `warn` because an agent's failing tool call is routine and would drown the default log at `error`; real engine failures surface as `task_failed`."
+  },
+  {
+   "units": [
+    "039/4#2"
+   ],
+   "old": "It sanitizes text again when it prints.",
+   "new": "It sanitizes text again when it prints, because the file could have been edited and a terminal is not a safe place for escape sequences."
+  },
+  {
+   "units": [
+    "137/2#3"
+   ],
+   "old": "approval cards and taint gates. A seat with a native shell",
+   "new": "approval cards and taint gates. It is real security for any agent that has only those: a seat without a native shell, a Council seat, a toolless reader. A seat with a native shell"
+  },
+  {
+   "units": [
+    "137/2#4"
+   ],
+   "old": "(a typed `yes`, a console-scope method, an app's confirm button) is a confirmation.",
+   "new": "(a typed `yes`, a console-scope method, an app's confirm button) is a confirmation when what it guards is reachable by a same-user process anyway."
+  },
+  {
+   "units": [
+    "137/2#5"
+   ],
+   "old": "An answer is refused when the card has expired, was already answered, belongs",
+   "new": "An answer is refused when it is replayed, or when the card has expired, was already answered, belongs"
+  },
+  {
+   "units": [
+    "137/2#8"
+   ],
+   "old": "Host and Origin checks on a loopback listener, socket and file modes against other OS users, checks on imported bundles.",
+   "new": "Host and Origin checks on a loopback listener against DNS rebinding, socket and file modes against other OS users, checks on imported bundles. A browser runs as the operator, but the page inside it does not have the operator's reach."
+  },
+  {
+   "units": [
+    "137/2#11"
+   ],
+   "old": "5. Unattended work has budgets, the audit trail and the carrier's own sandbox where it has one.",
+   "new": "5. Unattended work has budgets, the audit trail and the carrier's own sandbox where it has one, because it reads untrusted text with no one watching."
+  },
+  {
+   "units": [
+    "137/2#13"
+   ],
+   "old": "and signing stays behind its existing confirmation.",
+   "new": "and signing stays behind its existing confirmation, as delegated authority. The confirmation guards the operator's intent; the signature's recipients are covered by Xenia's own trust rules."
+  },
+  {
+   "units": [
+    "137/1.2#3"
+   ],
+   "old": "Delphi's Mac app is not signed or notarized by Apple.",
+   "new": "Delphi never uses Apple code signing or notarization. This is the operator's standing decision (\"never\"). It covers all of Delphi, the `delphi` binary and the Mac app included."
+  },
+  {
+   "units": [
+    "137/4.3#2"
+   ],
+   "old": "Whether a client is attached is not consulted.",
+   "new": "The interactive seat is sandboxed only under `\"always\"`. Whether a client is attached is not consulted, because a read-only app watching is not supervision."
+  },
+  {
+   "units": [
+    "137/6#5"
+   ],
+   "old": "with `failIfUnavailable`, `autoAllowBashIfSandboxed = false` and `allowUnsandboxedCommands = false`.",
+   "new": "with `failIfUnavailable` (it refuses to start rather than run unsandboxed), `autoAllowBashIfSandboxed = false` (every command still reaches Delphi's gate) and `allowUnsandboxedCommands = false` (a command cannot ask to leave the sandbox)."
+  },
+  {
+   "units": [
+    "137/6#5"
+   ],
+   "old": "The network policy is the carrier's default.",
+   "new": "The CLI starts Delphi's bridge outside the `Bash` sandbox, so the bridge stays reachable. The network policy is the carrier's default, not set by Delphi. The denial check of D-145 is built for this carrier only."
+  },
+  {
+   "units": [
+    "137/6#5"
+   ],
+   "old": "- **agy:** `--sandbox`, shell only; `requested` at best.",
+   "new": "- **agy:** `--sandbox`, shell only; `requested` at best, because its read and write limits and its fallback are not documented and cannot name `<home>/run/`."
+  },
+  {
+   "units": [
+    "137/6#5"
+   ],
+   "old": "with its shell off (`specs/047`); `requested`, never widened.",
+   "new": "with its shell off (`specs/047`), whatever the setting; `requested`, never widened."
+  },
+  {
+   "units": [
+    "137/6#5"
+   ],
+   "old": "- **Copilot:** `none`.",
+   "new": "- **Copilot:** `none`, because its sandbox is set only interactively (`/sandbox`) and Delphi's Copilot seats have no shell tool for it to cover."
+  },
+  {
+   "units": [
+    "137/4.3#6"
+   ],
+   "old": "A carrier's sandbox satisfies nothing in the charter.",
+   "new": "A carrier's sandbox is defence in depth for unattended seats and satisfies nothing in the charter."
+  },
+  {
+   "units": [
+    "137/4.4#2"
+   ],
+   "old": "It never claims the sandbox for a harness seat's own shell.",
+   "new": "It never claims the sandbox for a harness seat's own shell, because that shell does not run in Delphi's sandbox."
+  },
+  {
+   "units": [
+    "137/5.2#2"
+   ],
+   "old": "Arming is retired everywhere in spec 129, with the presence proof and the hourly accept limit.",
+   "new": "Arming is retired everywhere in spec 129, with the presence proof and the hourly accept limit, which existed only to ration an armed session. What protects later agents is the taint and review of GOVERNANCE §4, unchanged."
+  },
+  {
+   "units": [
+    "137/5.2#2",
+    "137/5.2#3",
+    "137/5.2#4"
+   ],
+   "old": "Accepting a lesson in the paired app is one click.",
+   "new": "A lesson can be accepted in three places only: with one click in the paired app, with one click in the console, or on creation through the explicit commands named next."
+  },
+  {
+   "units": [
+    "137/5.2#3"
+   ],
+   "old": "is stored as the exact typed bytes and created accepted",
+   "new": "is stored as the exact typed bytes, with no model rewriting, and created accepted"
+  },
+  {
+   "units": [
+    "137/5.2#3",
+    "137/5.2#4",
+    "137/8#20",
+    "137/11#12"
+   ],
+   "old": "Anything else makes a card that needs the operator's accept. No host call creates an accepted lesson, and there is no accept in a host's chat. No app composer for typed lessons is added.",
+   "new": "Anything else (free chat that asks a role to remember something, an agent's draft, research, a page, a bundle) makes a card that needs the operator's one accept. A host may draft the card. No host call creates an accepted lesson, and there is no accept in a host's chat. The reason: the accept goes through Delphi's broker, so a host, even one with no shell, would declare its own reported text `user_ratified`, and taint is computed, never declared (GOVERNANCE §4.3). Parity does not cover this, because the grant is Delphi's and not the host's own reach. The daemon cannot check that a text came from the operator's turn, and probation only counts uses. No app composer for typed lessons is added: it would reverse 129 OD-8, needs its own method and grant, and belongs to `specs/138a`."
+  },
+  {
+   "units": [
+    "104/12#7"
+   ],
+   "old": "(default 0), read only from the ratified copy.",
+   "new": "(default 0), read only from the ratified copy, so a change takes effect only after the operator ratifies it. It is not in `[seats]`, because that is read from the live `config.toml`, which a host agent with a shell can edit."
+  },
+  {
+   "units": [
+    "104/12#7",
+    "104/12#6"
+   ],
+   "old": "Standing consent is refused for a session with a live private-read mark; the call then needs `operator_confirmed`, which is host-reported.",
+   "new": "Standing consent is refused for a session with a live private-read mark, because it would send host-supplied text to another vendor with no per-call yes. The call then needs `operator_confirmed`, which is host-reported; the caps bound a seat either way."
+  },
+  {
+   "units": [
+    "104/12#9"
+   ],
+   "old": "the round correct, the Round 2 shape.",
+   "new": "the round correct, the Round 2 shape. The check comes first because `barrier.put` cannot be undone."
+  },
+  {
+   "units": [
+    "104/12#9"
+   ],
+   "old": "Each stance carries `submission: \"single\" | \"batch\"`.",
+   "new": "Each stance carries `submission: \"single\" | \"batch\"`, and not who submitted it, because the server cannot tell a seat from the moderator."
+  },
+  {
+   "units": [
+    "104/12#10"
+   ],
+   "old": "Single submissions are as before and need no witness.",
+   "new": "Single submissions are as before and need no witness. The witness is a recorded attestation, not a new trust level."
+  },
+  {
+   "units": [
+    "104/12#11"
+   ],
+   "old": "at least two known model families gave stances.",
+   "new": "at least two known model families gave stances, because a witness says the seats ran apart, not that they differ."
+  },
+  {
+   "units": [
+    "039/6#2"
+   ],
+   "old": "The harness stderr tail is the main exposure [039/6#2].",
+   "new": "The harness stderr tail is the one place where text written by a third-party program reaches the log at the default level. It is capped at 4 KB, redacted and escaped, and the log is outside agent reach (D-128) [039/6#2]."
+  },
+  {
+   "units": [
+    "039/6#3"
+   ],
+   "old": "and silent `let _ =` sites do not reach the log [039/6#3, 039/5#3].",
+   "new": "and silent `let _ =` sites do not reach the log [039/6#3, 039/5#3].\n- Deferred for the log: recording the time a hot path waits on a lock, `delphi logs --grep`, shipping records to a collector, and a console view of the log [039/6#3]."
+  }
+ ],
+ "disputed": []
+}

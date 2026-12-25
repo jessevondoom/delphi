@@ -1,0 +1,89 @@
+{"unit": "005/2#2", "verdict": "kept", "rules": ["D-2", "D-12", "D-13", "D-105", "D-107"], "note": ""}
+{"unit": "005/2.1#4", "verdict": "kept", "rules": ["D-5"], "note": ""}
+{"unit": "005/2.1#5", "verdict": "kept", "rules": ["D-6"], "note": ""}
+{"unit": "005/2.1#6", "verdict": "retired", "rules": ["D-3", "D-28", "D-29"], "note": "Passed descriptor, readiness pipe and client-held lock replaced by 137/4.2#8, #9, #11; the 5 s value is held in C-5; lifetime lock and bind/migrations/manifest readiness are kept."}
+{"unit": "005/2.1#7", "verdict": "kept", "rules": ["D-12"], "note": ""}
+{"unit": "005/2.1#8", "verdict": "kept", "rules": ["D-14"], "note": ""}
+{"unit": "005/2.1#13", "verdict": "kept", "rules": ["D-2", "D-17", "D-18"], "note": ""}
+{"unit": "005/2.1#14", "verdict": "kept", "rules": ["D-17", "D-14", "D-15", "D-134"], "note": "\"Token check plus TTY rule make that hard\" is overridden by 005/2.1#17: a confirmation against such a process."}
+{"unit": "005/2.1#21", "verdict": "kept", "rules": ["D-105"], "note": ""}
+{"unit": "005/2.1#22", "verdict": "kept", "rules": ["D-106"], "note": ""}
+{"unit": "005/2.3#2", "verdict": "kept", "rules": ["D-107"], "note": ""}
+{"unit": "005/2.3#3", "verdict": "kept", "rules": ["D-108"], "note": ""}
+{"unit": "005/2.3#4", "verdict": "kept", "rules": ["D-109"], "note": "The four block kinds are not enumerated; \"each completed block\" covers them."}
+{"unit": "005/2.3#5", "verdict": "kept", "rules": ["D-110"], "note": "\"Agents can't read the log at all\" narrowed to agents with only Delphi's tools; justified by 137/2#2, 137/2#3."}
+{"unit": "005/2.3#6", "verdict": "kept", "rules": ["D-111"], "note": "The word \"deterministic\" is dropped; the listed formats and literals imply it."}
+{"unit": "005/2.3#8", "verdict": "kept", "rules": ["D-112"], "note": ""}
+{"unit": "005/2.3#9", "verdict": "kept", "rules": ["D-112"], "note": ""}
+{"unit": "005/2.3#10", "verdict": "kept", "rules": ["D-112"], "note": ""}
+{"unit": "005/2.3#11", "verdict": "kept", "rules": ["D-113"], "note": ""}
+{"unit": "005/2.5#1", "verdict": "kept", "rules": ["D-114"], "note": ""}
+{"unit": "005/2.5#5", "verdict": "kept", "rules": ["D-115"], "note": ""}
+{"unit": "005/2.5#6", "verdict": "kept", "rules": ["D-115"], "note": ""}
+{"unit": "005/2.5#21", "verdict": "kept", "rules": ["D-117"], "note": ""}
+{"unit": "005/2.5#22", "verdict": "kept", "rules": ["D-117"], "note": ""}
+{"unit": "005/2.5#24", "verdict": "kept", "rules": ["D-117"], "note": ""}
+{"unit": "005/2.5#25", "verdict": "kept", "rules": ["D-117"], "note": ""}
+{"unit": "005/2.5#26", "verdict": "kept", "rules": ["D-117"], "note": ""}
+{"unit": "005/2.5#27", "verdict": "kept", "rules": ["D-117"], "note": ""}
+{"unit": "005/2.5#31", "verdict": "kept", "rules": ["D-119"], "note": ""}
+{"unit": "039/2#2", "verdict": "kept", "rules": ["D-122"], "note": ""}
+{"unit": "039/2#3", "verdict": "kept", "rules": ["D-123"], "note": ""}
+{"unit": "039/2#4", "verdict": "kept", "rules": ["D-124"], "note": ""}
+{"unit": "039/2#5", "verdict": "kept", "rules": ["D-125"], "note": ""}
+{"unit": "039/2#6", "verdict": "kept", "rules": ["D-126"], "note": ""}
+{"unit": "039/2#7", "verdict": "kept", "rules": ["D-127", "D-128"], "note": ""}
+{"unit": "039/2#8", "verdict": "kept", "rules": ["D-128", "D-134", "D-135"], "note": ""}
+{"unit": "039/3#6", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#7", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#11", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#12", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#13", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#14", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#22", "verdict": "kept", "rules": ["D-130"], "note": ""}
+{"unit": "039/4#2", "verdict": "kept", "rules": ["D-132"], "note": ""}
+{"unit": "039/4#3", "verdict": "lost", "rules": ["D-133"], "note": "", "severity": "low", "clause": "`events.jsonl` (the last 200 events of the mission", "fix": "D-133 should state that events.jsonl holds the last 200 events of the mission."}
+{"unit": "039/5#2", "verdict": "kept", "rules": ["D-130"], "note": ""}
+{"unit": "039/5#4", "verdict": "kept", "rules": ["D-126"], "note": ""}
+{"unit": "039/5#7", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/6#2", "verdict": "kept", "rules": ["D-128"], "note": "Carried by section 18."}
+{"unit": "039/6#3", "verdict": "kept", "rules": ["D-129"], "note": "Carried by section 18."}
+{"unit": "104/3#5", "verdict": "kept", "rules": ["D-99", "D-101"], "note": "Short-call polling replaced by 104/12#5."}
+{"unit": "104/3#6", "verdict": "kept", "rules": ["D-99"], "note": ""}
+{"unit": "104/4#3", "verdict": "kept", "rules": ["D-103"], "note": ""}
+{"unit": "104/4#4", "verdict": "kept", "rules": ["D-97", "D-98"], "note": "D-98's \"in every other case\" reads as if the no-reply rule excludes the A1 case; the section 16 check \"a cancelled request gets no reply\" keeps it general."}
+{"unit": "104/4#5", "verdict": "kept", "rules": ["D-103"], "note": ""}
+{"unit": "104/4#6", "verdict": "kept", "rules": ["D-104"], "note": ""}
+{"unit": "104/12#3", "verdict": "kept", "rules": ["D-93", "D-97", "D-98"], "note": "\"Must always\" is qualified by D-92, justified by 154/5.3#2; tests in section 16."}
+{"unit": "104/12#5", "verdict": "kept", "rules": ["D-100", "D-101"], "note": ""}
+{"unit": "104/12#6", "verdict": "kept", "rules": ["D-150"], "note": ""}
+{"unit": "104/12#7", "verdict": "kept", "rules": ["D-150"], "note": ""}
+{"unit": "104/12#9", "verdict": "kept", "rules": ["D-151"], "note": ""}
+{"unit": "104/12#10", "verdict": "kept", "rules": ["D-152"], "note": ""}
+{"unit": "104/12#11", "verdict": "kept", "rules": ["D-152"], "note": ""}
+{"unit": "130/1.1#4", "verdict": "kept", "rules": ["D-65a"], "note": "The spec 111 section 2 amendment is in C-10."}
+{"unit": "130/1.2#5", "verdict": "kept", "rules": ["D-54"], "note": ""}
+{"unit": "130/2#3", "verdict": "kept", "rules": ["D-46"], "note": ""}
+{"unit": "130/2#5", "verdict": "kept", "rules": ["D-47"], "note": ""}
+{"unit": "130/2#6", "verdict": "kept", "rules": ["D-48"], "note": "The recycled-pid limit is in section 18."}
+{"unit": "130/3.1#2", "verdict": "kept", "rules": ["D-54", "D-48", "D-49"], "note": ""}
+{"unit": "130/3.2#2", "verdict": "kept", "rules": ["D-58", "D-69", "D-70"], "note": ""}
+{"unit": "130/3.3#2", "verdict": "kept", "rules": ["D-56"], "note": ""}
+{"unit": "130/3.3#7", "verdict": "kept", "rules": ["D-56", "D-57"], "note": "\"Shown without a summary\" became `not checked` by 136/3.4#8."}
+{"unit": "130/3.3#8", "verdict": "kept", "rules": ["D-56"], "note": ""}
+{"unit": "130/4#3", "verdict": "kept", "rules": ["D-55", "D-62"], "note": "\"The app never answers\" limited to the list by 137/2#5; see C-7."}
+{"unit": "130/4#6", "verdict": "kept", "rules": ["D-60"], "note": ""}
+{"unit": "130/5#3", "verdict": "kept", "rules": ["D-49"], "note": ""}
+{"unit": "130/5#5", "verdict": "kept", "rules": ["D-12"], "note": ""}
+{"unit": "130/7#4", "verdict": "kept", "rules": ["D-60"], "note": "Carried by the section 16 by-hand check."}
+{"unit": "130/9#2", "verdict": "kept", "rules": ["D-65a"], "note": "Carried by C-10."}
+{"unit": "136/1#2", "verdict": "kept", "rules": ["D-3", "D-10", "D-53", "D-58", "D-63", "D-73"], "note": ""}
+{"unit": "136/1#8", "verdict": "kept", "rules": ["D-63"], "note": ""}
+{"unit": "136/1#9", "verdict": "kept", "rules": ["D-65d"], "note": "Scoped to the list and switcher; justified by 137/2#5."}
+{"unit": "136/1.1#6", "verdict": "kept", "rules": ["D-51", "D-65b"], "note": ""}
+{"unit": "136/1.1#7", "verdict": "kept", "rules": ["D-65a", "D-65c"], "note": ""}
+{"unit": "136/1.2#3", "verdict": "kept", "rules": ["D-73", "D-81"], "note": "The slice cut line is history."}
+{"unit": "136/1.3#5", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "136/1.3#7", "verdict": "kept", "rules": ["D-73", "D-74"], "note": ""}
+{"unit": "136/3.1#2", "verdict": "kept", "rules": ["D-3", "D-4", "D-24", "D-28", "D-31"], "note": ""}
+{"unit": "136/3.1#3", "verdict": "kept", "rules": ["D-4", "D-8"], "note": ""}

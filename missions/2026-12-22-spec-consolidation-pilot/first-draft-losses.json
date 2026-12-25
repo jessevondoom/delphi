@@ -1,0 +1,427 @@
+[
+ {
+  "unit": "005/2.1#6",
+  "verdict": "lost",
+  "rules": [
+   "D-3",
+   "D-28",
+   "D-29",
+   "D-46"
+  ],
+  "note": "Lock passing and the readiness pipe are retired by 137/4.2#8 and #9, and 5 s is listed as C-5; the definition of ready was not overridden, and D-46 says only \"ready to serve\"",
+  "severity": "medium",
+  "clause": "(after bind, migrations and manifest load)",
+  "fix": "A daemon is ready, and writes its presence file, only after its sockets are bound, migrations have run and the manifest is loaded."
+ },
+ {
+  "unit": "005/2.3#9",
+  "verdict": "lost",
+  "rules": [
+   "D-112",
+   "D-117"
+  ],
+  "note": "D-117 gives only \"retried from the last completed turn\", which is the wrong restart point for this case",
+  "severity": "medium",
+  "clause": "Recovery restarts any open tool loop whose persisted signed blocks aren't replayable from the user turn that opened it (§2.5).",
+  "fix": "On recovery, an open tool loop whose persisted signed blocks are not replayable restarts from the user turn that opened it, not from the last completed turn."
+ },
+ {
+  "unit": "005/2.5#25",
+  "verdict": "lost",
+  "rules": [
+   "D-117",
+   "D-110"
+  ],
+  "note": "behaviour is kept; only the fixed event shape is missing",
+  "severity": "low",
+  "clause": "no `council.round {round: 1, state: released}` event yet",
+  "fix": "Name the release event: `council.round {round: 1, state: released}`."
+ },
+ {
+  "unit": "039/2#6",
+  "verdict": "lost",
+  "rules": [
+   "D-126"
+  ],
+  "note": "\"any failure\" does not tell a builder to catch a panic",
+  "severity": "low",
+  "clause": "a panic inside the logger, caught",
+  "fix": "A panic inside the logger is caught and counts as a dropped record."
+ },
+ {
+  "unit": "039/3#7",
+  "verdict": "lost",
+  "rules": [
+   "D-129",
+   "D-130"
+  ],
+  "note": "D-130 excludes argument values only; nothing in NEW stops the result text going into `message`",
+  "severity": "medium",
+  "clause": "(tool, role, span, why it failed and the names of its arguments; not the text and not a value)",
+  "fix": "A `tool_failed` record carries tool, role, span, `kind` and `arg_keys`, and never the text of the tool's error."
+ },
+ {
+  "unit": "039/3#12",
+  "verdict": "lost",
+  "rules": [
+   "D-129"
+  ],
+  "note": "",
+  "severity": "low",
+  "clause": "(in the daemon, and in the launcher with the tail of the per-daemon file)",
+  "fix": "A failed start is logged both by the daemon and by the launcher, whose record includes the tail of the per-daemon log."
+ },
+ {
+  "unit": "039/3#13",
+  "verdict": "lost",
+  "rules": [
+   "D-129"
+  ],
+  "note": "",
+  "severity": "low",
+  "clause": "a panic in the CLI, the daemon or a worker thread (message, location, thread; backtrace at debug)",
+  "fix": "The `panic` record covers the CLI, the daemon and worker threads and carries message, location and thread."
+ },
+ {
+  "unit": "039/3#14",
+  "verdict": "lost",
+  "rules": [
+   "D-129"
+  ],
+  "note": "\"argument shape\" is not defined in NEW, so a builder could log values",
+  "severity": "medium",
+  "clause": "the shape of its arguments (flag names, word count)",
+  "fix": "`args_shape` holds only flag names and a word count, never an argument value."
+ },
+ {
+  "unit": "039/4#3",
+  "verdict": "lost",
+  "rules": [
+   "D-133"
+  ],
+  "note": "NEW does not say whose key paths",
+  "severity": "low",
+  "clause": "the key paths of the operator and workspace config",
+  "fix": "`config.txt` holds the key paths of both the operator and the workspace config."
+ },
+ {
+  "unit": "104/4#5",
+  "verdict": "lost",
+  "rules": [
+   "D-103"
+  ],
+  "note": "The order-independence rule and the atomic pack cap are kept; only the shared-state clause is missing.",
+  "severity": "low",
+  "clause": "The session's state (the pack ledger, the agent-name pool, the client name, the project) is shared under locks",
+  "fix": "The pack ledger, agent-name pool, client name and project are one session state shared by all workers under locks."
+ },
+ {
+  "unit": "104/12#10",
+  "verdict": "lost",
+  "rules": [
+   "D-152"
+  ],
+  "note": "D-152 gives no label rule for a Panel with no Round 1 batch, so it could be shown as 'not witnessed'. The counting rule for that case is kept.",
+  "severity": "low",
+  "clause": "single submissions are as before and need none",
+  "fix": "The independence line applies only when a Round 1 batch exists; single submissions need no witness and are recorded as before."
+ },
+ {
+  "unit": "104/12#11",
+  "verdict": "lost",
+  "rules": [
+   "D-152"
+  ],
+  "note": "All other clauses are in D-152.",
+  "severity": "low",
+  "clause": "the families are counted as the Panel's `families` line counts them",
+  "fix": "Families are counted as the Panel's `families` line counts them, and a Panel with fewer than two is the one labelled `homogeneous`."
+ },
+ {
+  "unit": "130/1.1#4",
+  "verdict": "lost",
+  "rules": [
+   "D-65"
+  ],
+  "note": "Nothing in NEW excludes them or names the gate.",
+  "severity": "medium",
+  "clause": "Notifications, a Dock badge, a menu-bar item.** Each needs a Tauri plugin, which the dependency gate refuses (`app/dev/check-deps.mjs`, at most 10 production packages, an allowlist)",
+  "fix": "The app has no notifications, Dock badge or menu-bar item; each needs its own amendment, because the dependency gate allows at most 10 allowlisted production packages."
+ },
+ {
+  "unit": "130/3.2#2",
+  "verdict": "lost",
+  "rules": [
+   "D-58",
+   "D-69"
+  ],
+  "note": "The hash limit, the per-home key, revocation and the narrator fallback are kept; what attach does is not stated.",
+  "severity": "medium",
+  "clause": "`attach(hash)` re-points it at that daemon's sockets and re-attaches (both connections, as a lost connection does)",
+  "fix": "attach re-points the bridge at that daemon's narrator and app sockets and re-attaches both connections, as after a lost connection."
+ },
+ {
+  "unit": "130/4#3",
+  "verdict": "lost",
+  "rules": [
+   "D-55",
+   "D-62"
+  ],
+  "note": "Sorting, the fixed words and no-answer are kept (C-7); the state's definition is missing, so a builder could count approvals only.",
+  "severity": "medium",
+  "clause": "`needs you`** (an approval or an agent `waiting on you`)",
+  "fix": "A daemon is `needs you` when an approval waits or an agent is `waiting on you`."
+ },
+ {
+  "unit": "130/4#6",
+  "verdict": "lost",
+  "rules": [
+   "D-60"
+  ],
+  "note": "The rest of the empty state is kept; the source of the install text is missing.",
+  "severity": "low",
+  "clause": "it says how to install (the one-liner of spec 122 §3)",
+  "fix": "When no `delphi` is found, the start screen shows the install one-liner of specs/122 §3."
+ },
+ {
+  "unit": "130/7#4",
+  "verdict": "lost",
+  "rules": [
+   "D-60"
+  ],
+  "note": "No by-hand app check in section 16. If it was already done, this is a record.",
+  "severity": "low",
+  "clause": "By hand, once: two scratch homes' worth of workspaces (`delphi init --home <tmp>`; never the real `~/.delphi`), both daemons up, the built app started with `DELPHI_HOME` set, the screen read, one card clicked, the title row's switcher used.",
+  "fix": "Check the built app once by hand with two daemons in a scratch home, never the real ~/.delphi: read the start screen, click a card, use the switcher."
+ },
+ {
+  "unit": "136/1#2",
+  "verdict": "lost",
+  "rules": [
+   "D-3",
+   "D-10",
+   "D-53",
+   "D-58",
+   "D-63",
+   "D-73"
+  ],
+  "note": "All other clauses kept.",
+  "severity": "low",
+  "clause": "the title row shows its name beside the connection dot",
+  "fix": "D-63 should say the workspace name button sits next to the connection dot in the title row."
+ },
+ {
+  "unit": "136/1#8",
+  "verdict": "lost",
+  "rules": [
+   "D-63"
+  ],
+  "note": "",
+  "severity": "low",
+  "clause": "the workspace name is a button next to the dot",
+  "fix": "D-63 should say the workspace name button sits next to the connection dot in the title row."
+ },
+ {
+  "unit": "136/1#9",
+  "verdict": "lost",
+  "rules": [
+   "D-62",
+   "D-66",
+   "D-140"
+  ],
+  "note": "The answering part is superseded by 137 (D-140); the other three powers are not named anywhere in NEW.",
+  "severity": "medium",
+  "clause": "Nothing that answers, approves, edits governed files, merges or changes settings moves to the app.",
+  "fix": "The app does not edit governed files, merge or change settings; answering cards is specs/138a's, and the console keeps everything it does today."
+ },
+ {
+  "unit": "136/1.1#6",
+  "verdict": "lost",
+  "rules": [
+   "D-51",
+   "D-65"
+  ],
+  "note": "Display names are kept in D-51.",
+  "severity": "medium",
+  "clause": "Stopping a workspace from the app (OD-3), a `/workspace` command in the console (OD-4)",
+  "fix": "The app offers no way to stop a workspace (a Stop is specs/138a's to decide), and the console has no `/workspace` command."
+ },
+ {
+  "unit": "136/1.1#7",
+  "verdict": "lost",
+  "rules": [],
+  "note": "",
+  "severity": "low",
+  "clause": "needs-you across workspaces in the dot, \"open a console here\", restart when idle, the seat holder shown on a card, a Dock badge. Each is its own amendment.",
+  "fix": "List these five as not included, each needing its own amendment."
+ },
+ {
+  "unit": "136/3.3#9",
+  "verdict": "lost",
+  "rules": [
+   "D-52"
+  ],
+  "note": "NEW says only \"hostile names\"; the leading `-` appears only in passing in C-8.",
+  "severity": "low",
+  "clause": "a fixture of shell-hostile names: spaces, quotes, `$`, a leading `-`",
+  "fix": "The shared fixture of hostile names includes spaces, quotes, `$` and a leading `-`."
+ },
+ {
+  "unit": "136/3.8#2",
+  "verdict": "lost",
+  "rules": [
+   "D-65"
+  ],
+  "note": "The scan, the four sites and \"nothing else\" are kept.",
+  "severity": "medium",
+  "clause": "Both files are gate paths: the operator merges at a terminal (spec 094).",
+  "fix": "`spawn_sites.rs` and `spawn_sites.toml` are gate paths: a change to either is merged by the operator at a terminal (specs/094)."
+ },
+ {
+  "unit": "136/6#5",
+  "verdict": "lost",
+  "rules": [
+   "D-74"
+  ],
+  "note": "NEW's table names both consoles only for the refusal test.",
+  "severity": "low",
+  "clause": "for both consoles:",
+  "fix": "The seat-sharing, single-connection-loss and SIGKILL tests run against both the full-screen and the plain console."
+ },
+ {
+  "unit": "136/6#39",
+  "verdict": "lost",
+  "rules": [
+   "D-80"
+  ],
+  "note": "Only implied by \"admitted without driving\".",
+  "severity": "low",
+  "clause": "a new console beside it is not refused",
+  "fix": "A new console started beside an old console that sent no `driver` is not refused."
+ },
+ {
+  "unit": "136/6#41",
+  "verdict": "lost",
+  "rules": [
+   "D-52"
+  ],
+  "note": "The `sh -c` check, non-default home and no-command case are kept.",
+  "severity": "low",
+  "clause": "a fixture of shell-hostile names (spaces, quotes, `$`, a leading `-`)",
+  "fix": "The shared fixture of hostile names includes spaces, quotes, `$` and a leading `-`."
+ },
+ {
+  "unit": "136/8#6",
+  "verdict": "lost",
+  "rules": [
+   "D-78"
+  ],
+  "note": "D-78 says \"a state-changing request\" with no list and no per-method test.",
+  "severity": "medium",
+  "clause": "S2 writes the method list and tests each",
+  "fix": "The daemon keeps an explicit list of the state-changing methods that are fenced, and a test covers each one."
+ },
+ {
+  "unit": "136/9#6",
+  "verdict": "lost",
+  "rules": [
+   "D-65"
+  ],
+  "note": "Same gap as 136/1.1#6.",
+  "severity": "medium",
+  "clause": "No, not in this spec. `delphi daemon stop` stays at the terminal; a Stop is a power for 138a's action table",
+  "fix": "The app's list has no Stop; `delphi daemon stop` stays at the terminal and any Stop belongs to specs/138a."
+ },
+ {
+  "unit": "136/9#7",
+  "verdict": "lost",
+  "rules": [],
+  "note": "Same gap as 136/1.1#6.",
+  "severity": "low",
+  "clause": "No for now. `delphi --workspace <name>` from the shell is enough",
+  "fix": "The console has no `/workspace <name>` command."
+ },
+ {
+  "unit": "136/10.1#13",
+  "verdict": "lost",
+  "rules": [
+   "D-73",
+   "D-75"
+  ],
+  "note": "D-73 excludes the fallback; D-4 and D-73 both use 4 with nothing about telling them apart.",
+  "severity": "low",
+  "clause": "exit 4 distinct from the fallback and the lock refusal",
+  "fix": "A launcher must tell the seat refusal's exit 4 apart from the inline fallback and from the lock refusal's exit 4."
+ },
+ {
+  "unit": "136/10.1#14",
+  "verdict": "lost",
+  "rules": [
+   "D-74",
+   "D-76",
+   "D-80"
+  ],
+  "note": "Same gap as 136/6#5; the cases themselves are in section 16.",
+  "severity": "low",
+  "clause": "Tests with both real consoles",
+  "fix": "The seat tests (dropped connection, concurrent claim and take, stale disconnect, queued answer, restart, lost reply, version skew) use both real consoles."
+ },
+ {
+  "unit": "136/11#5",
+  "verdict": "lost",
+  "rules": [
+   "D-74",
+   "D-76"
+  ],
+  "note": "D-74 says only that the seat frees when the console dies.",
+  "severity": "medium",
+  "clause": "free at once; reclaim; no timer",
+  "fix": "The seat frees at once when the console's connections are gone, with no grace timer."
+ },
+ {
+  "unit": "137/3#3",
+  "verdict": "lost",
+  "rules": [
+   "D-137",
+   "D-139",
+   "D-140"
+  ],
+  "note": "The rest of the clause is kept.",
+  "severity": "medium",
+  "clause": "(§5.12 is an answer given in advance, never an answer to a timeout.)",
+  "fix": "D-139 should add: a §5.12 (spec 092) authorization is an answer given in advance and never answers a card that has timed out."
+ },
+ {
+  "unit": "137/5.1#2",
+  "verdict": "lost",
+  "rules": [
+   "D-138"
+  ],
+  "note": "Section 19 names 5.1#3 to 5.1#7 as staying, not 5.1#2.",
+  "severity": "low",
+  "clause": "Most checks below face both (a) and (b): the note then says it is a boundary for Delphi-mediated agents and a confirmation against the operator's own reach.",
+  "fix": "D-138 should add: a check that faces both is named as both, a boundary for agents with only Delphi's tools and a confirmation against the operator's own reach, in a short note in place, never a blanket note or a rewrite."
+ },
+ {
+  "unit": "137/8#3",
+  "verdict": "lost",
+  "rules": [
+   "D-138"
+  ],
+  "note": "The note itself is in the section 16 row.",
+  "severity": "low",
+  "clause": "the four corrected facts of 5.1 item 4 match the code they describe",
+  "fix": "The section 16 row on wording notes should add: delphi lint passes and the corrected facts match the code they describe."
+ },
+ {
+  "unit": "155/9#7",
+  "verdict": "lost",
+  "rules": [
+   "D-45a"
+  ],
+  "note": "A deliverable stated only in the slice table; not built, and no rule in NEW mentions it.",
+  "severity": "low",
+  "clause": "a doctor hint",
+  "fix": "`delphi doctor` gives a hint about the login item, and the command is in CMDS, the generated reference and docs/reference/config.md."
+ }
+]

@@ -1,0 +1,34 @@
+{"unit": "104/2#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "104/2#2", "verdict": "kept", "rules": ["D-93"], "note": ""}
+{"unit": "104/2#3", "verdict": "kept", "rules": ["D-94"], "note": ""}
+{"unit": "104/2#4", "verdict": "kept", "rules": ["D-95"], "note": ""}
+{"unit": "104/2#5", "verdict": "kept", "rules": ["D-96"], "note": ""}
+{"unit": "104/2#6", "verdict": "kept", "rules": ["D-96"], "note": ""}
+{"unit": "104/2#7", "verdict": "kept", "rules": ["D-91"], "note": "host.ask_result slow wait kept; the quick wait for host.ask_family is retired by 154/5.1#2"}
+{"unit": "104/2#8", "verdict": "kept", "rules": ["D-93", "D-94", "D-95", "D-96"], "note": "carried by the section 16 acceptance row; nearest rules listed"}
+{"unit": "104/3#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "104/3#2", "verdict": "kept", "rules": ["D-99"], "note": ""}
+{"unit": "104/3#3", "verdict": "kept", "rules": ["D-100"], "note": ""}
+{"unit": "104/3#4", "verdict": "kept", "rules": ["D-99"], "note": ""}
+{"unit": "104/3#5", "verdict": "kept", "rules": ["D-99", "D-101"], "note": "Short-call polling replaced by 104/12#5."}
+{"unit": "104/3#6", "verdict": "kept", "rules": ["D-99"], "note": ""}
+{"unit": "104/3#7", "verdict": "kept", "rules": ["D-99", "D-100"], "note": "carried by the section 16 acceptance row; nearest rules listed"}
+{"unit": "104/4#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "104/4#2", "verdict": "kept", "rules": ["D-102"], "note": ""}
+{"unit": "104/4#3", "verdict": "kept", "rules": ["D-103"], "note": ""}
+{"unit": "104/4#4", "verdict": "kept", "rules": ["D-97", "D-98"], "note": "D-98's \"in every other case\" reads as if the no-reply rule excludes the A1 case; the section 16 check \"a cancelled request gets no reply\" keeps it general."}
+{"unit": "104/4#5", "verdict": "kept", "rules": ["D-103"], "note": ""}
+{"unit": "104/4#6", "verdict": "kept", "rules": ["D-104"], "note": ""}
+{"unit": "104/4#7", "verdict": "kept", "rules": ["D-97", "D-104"], "note": ""}
+{"unit": "104/4#8", "verdict": "kept", "rules": ["D-98", "D-102", "D-103"], "note": "carried by the section 16 acceptance row; nearest rules listed"}
+{"unit": "104/12#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "104/12#2", "verdict": "record", "rules": [], "note": "origin of the review"}
+{"unit": "104/12#3", "verdict": "kept", "rules": ["D-93", "D-97", "D-98"], "note": "\"Must always\" is qualified by D-92, justified by 154/5.3#2; tests in section 16."}
+{"unit": "104/12#4", "verdict": "record", "rules": [], "note": "correction of a fact about old code"}
+{"unit": "104/12#5", "verdict": "kept", "rules": ["D-100", "D-101"], "note": ""}
+{"unit": "104/12#6", "verdict": "kept", "rules": ["D-150"], "note": ""}
+{"unit": "104/12#7", "verdict": "kept", "rules": ["D-150"], "note": ""}
+{"unit": "104/12#8", "verdict": "kept", "rules": ["D-151"], "note": ""}
+{"unit": "104/12#9", "verdict": "kept", "rules": ["D-151"], "note": ""}
+{"unit": "104/12#10", "verdict": "kept", "rules": ["D-152"], "note": ""}
+{"unit": "104/12#11", "verdict": "kept", "rules": ["D-152"], "note": ""}

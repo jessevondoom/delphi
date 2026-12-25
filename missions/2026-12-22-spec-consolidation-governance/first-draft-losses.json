@@ -1,0 +1,247 @@
+[
+ {
+  "unit": "001/6.2#1",
+  "verdict": "lost",
+  "rules": [
+   "G-72",
+   "G-73",
+   "G-74"
+  ],
+  "note": "G-72, G-73 and G-79 keep the 80-character cap and the lint, but not what a voice may contain",
+  "clause": "voice: ≤ 80 chars, descriptors only",
+  "severity": "low",
+  "fix": "State that a voice is a phrase of descriptors only, such as \"blunt and relentless, a stormer of walls\", never a sentence or an instruction."
+ },
+ {
+  "unit": "001/6G.1#6",
+  "verdict": "lost",
+  "rules": [
+   "G-72",
+   "G-73"
+  ],
+  "note": "G-72, G-73 and G-79 keep the 80-character cap and the lint, but not what a voice may contain",
+  "clause": "a phrase of descriptors, such as \"blunt and relentless, a stormer of walls\"",
+  "severity": "low",
+  "fix": "State that a voice is a phrase of descriptors only, such as \"blunt and relentless, a stormer of walls\", never a sentence or an instruction."
+ },
+ {
+  "unit": "001/6G.1#14",
+  "verdict": "lost",
+  "rules": [
+   "G-72",
+   "G-73",
+   "G-82"
+  ],
+  "note": "G-72, G-73 and G-79 keep the 80-character cap and the lint, but not what a voice may contain; the 13-id clause is in C-1 and the voice-per-figure clause in G-82",
+  "clause": "voice: string   # ≤ 80 chars, descriptors only",
+  "severity": "low",
+  "fix": "State that a voice is a phrase of descriptors only, such as \"blunt and relentless, a stormer of walls\", never a sentence or an instruction."
+ },
+ {
+  "unit": "001/6G.7#9",
+  "verdict": "lost",
+  "rules": [
+   "G-98"
+  ],
+  "note": "the two voice changes are kept",
+  "severity": "low",
+  "clause": "Keep the rest of greek's voices.",
+  "fix": "Add to G-98 that the rest of the greek pack's voices stay as they are."
+ },
+ {
+  "unit": "070/7a#2",
+  "verdict": "changed",
+  "rules": [
+   "G-136",
+   "G-110",
+   "G-111"
+  ],
+  "note": "G-136 is unmarked (so in force) yet limited to 'where G-119 applies'. 070/10#41 says 2 AND 7a govern as written until activation; NEW's State text keeps only section 8.1 in force, not the review rule in 8.3.",
+  "severity": "medium",
+  "clause": "Builder may not implement non-trivial software (building Delphi, writing code, tests or scripts, or guiding a coding project outside Delphi) without an `approved` spec authored by Architect, reviewed by Strategist and Red-Team",
+  "fix": "Until the activation of G-131, G-136's authorship and review requirement applies to every outside coding project too, as specs/070 7a is written; the G-119 scope applies only after activation."
+ },
+ {
+  "unit": "070/8#4",
+  "verdict": "lost",
+  "rules": [
+   "G-152"
+  ],
+  "note": "The scrubbing rule is kept; the only redaction test in NEW is 070-AC-25, which belongs to HB5's prompt link.",
+  "severity": "low",
+  "clause": "fixture tests",
+  "fix": "Fixture tests show that the existing scrubber redacts secrets before any prompt-log entry is written, for daemon-task artifacts as well as host ones."
+ },
+ {
+  "unit": "070/9.8#8",
+  "verdict": "lost",
+  "rules": [
+   "G-200"
+  ],
+  "note": "The mis-tagging limit is kept; the rule that sets the tag is not.",
+  "severity": "low",
+  "clause": "A file is tagged with the session whose end, or whose write report, brought it in.",
+  "fix": "A captured file is tagged with the session whose end marker or write report brought it in."
+ },
+ {
+  "unit": "070/9.10#8",
+  "verdict": "lost",
+  "rules": [
+   "G-197"
+  ],
+  "note": "G-197 keeps the tombstone and its fields but not where it lives.",
+  "severity": "low",
+  "clause": "in the audit log",
+  "fix": "The artifact.purged tombstone is written to the daemon audit log."
+ },
+ {
+  "unit": "070/9.13#9",
+  "verdict": "lost",
+  "rules": [
+   "G-206",
+   "G-200"
+  ],
+  "note": "G-206 has the exit marker, the reason and the unless-condition, but not the marker shape or where its session id comes from",
+  "severity": "medium",
+  "clause": "it writes a marker of 105 §5's shape with `reason: mcp_exit` and the session id the daemon named for it",
+  "fix": "The mcp_exit marker has the shape of the session-end marker of specs/105 §5 and carries the session id the daemon named for that server."
+ },
+ {
+  "unit": "070/9.14#5",
+  "verdict": "lost",
+  "rules": [
+   "G-208"
+  ],
+  "note": "the comparison and the single reopen are kept",
+  "severity": "low",
+  "clause": "(`fstatat`, no follow)",
+  "fix": "The inode comparison reads the name with fstatat and no follow."
+ },
+ {
+  "unit": "070/9.16#2",
+  "verdict": "lost",
+  "rules": [
+   "G-215"
+  ],
+  "note": "all other clauses kept",
+  "severity": "low",
+  "clause": "(for Claude Code, `prompt_id` on `PostToolUse` and on `UserPromptSubmit`)",
+  "fix": "For Claude Code the probe compares prompt_id on PostToolUse with prompt_id on UserPromptSubmit."
+ },
+ {
+  "unit": "070/10#22",
+  "verdict": "lost",
+  "rules": [
+   "G-127"
+  ],
+  "note": "the note text and the never-on-or-off rule are kept",
+  "severity": "low",
+  "clause": "(a `specs/` folder with a `status:` line)",
+  "fix": "Delphi-style specs means a specs/ folder at the project root whose files have a status: line."
+ },
+ {
+  "unit": "070/10#57",
+  "verdict": "changed",
+  "rules": [
+   "G-134"
+  ],
+  "note": "G-134 opens by stating the invariant is unmet as fact; the read-the-dispatch-path-first step is kept",
+  "severity": "low",
+  "clause": "I did not read the dispatch code. The finding that the daemon gate is missing comes from `context/invariant-enforcement.md` ... which may be stale",
+  "fix": "That the dispatch guard is missing rests on context/invariant-enforcement.md, which may be stale; the dispatch code was not read, so AC-7 is not shown to hold."
+ },
+ {
+  "unit": "093/1#2",
+  "verdict": "changed",
+  "rules": [
+   "G-2",
+   "G-3"
+  ],
+  "note": "G-3 limits the statement to section 12 (dependency policy); most of spec 093 is now section 11",
+  "severity": "low",
+  "clause": "It adds no feature and gives no actor new power.",
+  "fix": "G-3 should say 'The rules of sections 11 and 12 narrow or verify'."
+ },
+ {
+  "unit": "093/3#2",
+  "verdict": "changed",
+  "rules": [
+   "G-3"
+  ],
+  "note": "scope cut to section 12, so the authority-invariant tests of section 11 fall outside it; the clause 'is a file the host executes (GOVERNANCE §5.5) and is flagged Red at merge by design' is also missing",
+  "severity": "medium",
+  "clause": "Every item here **narrows or verifies**. None adds a code path that acts outside the sandbox, approves its own action, or raises trust.",
+  "fix": "G-3 should cover sections 11 and 12, and add that a `.github/workflows` change is a file the host executes (charter §5.5) and is flagged Red at merge."
+ },
+ {
+  "unit": "093/9#6",
+  "verdict": "lost",
+  "rules": [
+   "G-230",
+   "G-231",
+   "G-232",
+   "G-233"
+  ],
+  "note": "G-224 states the cut only for the spawn-site scan; '15 are reviewed getters' is also missing; the rest of the unit is kept",
+  "severity": "medium",
+  "clause": "The RPC scan treats production code as ending at a `#[cfg(test)] mod`, not at the first `#[cfg(test)]`",
+  "fix": "G-230 should state that the RPC scope scan ends production code at a `#[cfg(test)] mod`, never at the first `#[cfg(test)]`, and that every method without a scope check is a reviewed getter."
+ },
+ {
+  "unit": "093/9#9",
+  "verdict": "lost",
+  "rules": [
+   "G-237",
+   "G-238"
+  ],
+  "note": "the rest of the unit is kept",
+  "severity": "low",
+  "clause": "the observer folds it",
+  "fix": "G-238 should add that the observer folds the previous-release fixture."
+ },
+ {
+  "unit": "093/11.3#2",
+  "verdict": "lost",
+  "rules": [
+   "G-249",
+   "G-246"
+  ],
+  "note": "the rest of the unit is kept",
+  "severity": "low",
+  "clause": "a fix is its own pull request",
+  "fix": "G-249 should add that the fix for a new advisory or a passed review date is its own pull request."
+ },
+ {
+  "unit": "093/11.4#4",
+  "verdict": "lost",
+  "rules": [
+   "G-246"
+  ],
+  "note": "a diff on another base can miss a lockfile change and skip the advisory check",
+  "severity": "medium",
+  "clause": "between the test merge commit and its first parent, the base",
+  "fix": "G-246 should state that the diff is between the test merge commit and its first parent (the base)."
+ },
+ {
+  "unit": "134/1.1#3",
+  "verdict": "lost",
+  "rules": [
+   "G-145"
+  ],
+  "note": "G-147 covers only the routing of the Deviations list; section 15 does not name the halt routing",
+  "severity": "low",
+  "clause": "the orchestrator's routing of a drift halt (`specs/003` §3.1) stay as designed",
+  "fix": "G-145 should add that the orchestrator routes a drift halt as `specs/003` §3.1 designs."
+ },
+ {
+  "unit": "134/7#5",
+  "verdict": "lost",
+  "rules": [
+   "G-148"
+  ],
+  "note": "the rest of the unit is kept",
+  "severity": "low",
+  "clause": "(a gate-file change under spec 094)",
+  "fix": "G-148 should say that adding the merge-time check is a gate-file change under `specs/094`."
+ }
+]

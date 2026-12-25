@@ -1,0 +1,38 @@
+[
+ {
+  "units": [
+   "093/4#6"
+  ],
+  "problem": "Edit 66 (tighten): the row now says only that G-227's CI check holds. G-227 speaks of registered families; the source criterion covers every family the helper uses. A family used by the helper but never registered is not caught by G-227 as stated, so that case is lost.",
+  "source_words": "a test asserts that every family used by the helper is required by at least one job in `ci.yml` (parsed), so a gate nobody enforces fails.",
+  "severity": "medium",
+  "fix": {
+   "old": "G-227's CI check holds, with `ci.yml` parsed.",
+   "new": "Every family the helper uses is required by at least one job in `ci.yml` (parsed), and G-227's CI check holds."
+  }
+ },
+ {
+  "units": [
+   "001/6D#3"
+  ],
+  "problem": "Edit 27 (tighten): the ban on migrating stored records by rewriting was dropped. What remains in G-10 bans rewriting signed bytes only, which is narrower than stored records in general.",
+  "source_words": "It is never migrated by rewriting stored records.",
+  "severity": "low",
+  "fix": {
+   "old": "for display and routing, in a derived view.",
+   "new": "for display and routing, in a derived view. It is never migrated by rewriting stored records."
+  }
+ },
+ {
+  "units": [
+   "070/10#53"
+  ],
+  "problem": "Edit 64 (tighten): the test condition that the three missing-state cases run on an opted-in project was dropped, and G-125 does not state it. That condition is what shows a lost copy does not silently drop an existing opt-in.",
+  "source_words": "For an opted-in project, each of these shows the rule",
+  "severity": "low",
+  "fix": {
+   "old": "G-125 holds for no entry and no copy, and for each of its three missing-state cases.",
+   "new": "G-125 holds for no entry and no copy, and, for an opted-in project, for each of its three missing-state cases."
+  }
+ }
+]

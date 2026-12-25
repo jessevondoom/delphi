@@ -1,0 +1,595 @@
+{
+ "edits": [
+  {
+   "kind": "repair",
+   "units": [
+    "001/6.2#1",
+    "001/6G.1#6",
+    "001/6G.1#14"
+   ],
+   "old": "characters; `voice` is at most 80.",
+   "new": "characters. `voice` is at most 80 and holds descriptors only, such as \"blunt and relentless, a stormer of walls\". [001/6G.1#14]"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "001/6G.7#9"
+   ],
+   "old": "because of sycophancy risk.",
+   "new": "because of sycophancy risk. The rest of the greek pack's voices stay."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/7a#2",
+    "070/10#41"
+   ],
+   "old": "Until activation (G-131), section 8.1 governs as written.",
+   "new": "Until activation (G-131), `specs/070` §2 and §7a govern as written: see G-110 and G-136."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/7a#2",
+    "070/10#41"
+   ],
+   "old": "mandatory (G-119 to G-133 narrow this for outside projects)",
+   "new": "mandatory (G-119 narrows this for outside projects, only after activation)"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/7a#2",
+    "070/10#41"
+   ],
+   "old": "The spec requirement applies in three places:",
+   "new": "After activation, the spec requirement applies in three places:"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/7a#2"
+   ],
+   "old": "non-trivial software where G-119 applies without an",
+   "new": "non-trivial software (building Delphi, writing code, tests or scripts, or guiding a coding project outside Delphi) without an"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/7a#2",
+    "070/10#41"
+   ],
+   "old": "(`Implements-Spec: specs/NNN-*.md`). [070/7a#2, 070/10#35, 134/2.1#2]",
+   "new": "(`Implements-Spec: specs/NNN-*.md`). After activation (G-131), a host session on an outside project that is not spec-gated is exempt (G-119). [070/7a#2, 070/10#35, 070/10#41, 134/2.1#2]"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/8#4"
+   ],
+   "old": "after the existing secret scrubber has run on it.",
+   "new": "after the existing secret scrubber has run on it; fixture tests cover the scrubbing."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/9.8#8"
+   ],
+   "old": "  - two sessions in one folder at once, or the operator's own edits, may be tagged to the wrong session;",
+   "new": "  - a file is tagged with the session whose end, or whose write report, brought it in, so two sessions in one folder at once, or the operator's own edits, may be tagged to the wrong session;"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/9.10#8"
+   ],
+   "old": "tombstone (id, date, count of versions, no path)",
+   "new": "tombstone in the audit log (id, date, count of versions, no path)"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/9.13#9"
+   ],
+   "old": "writes a marker at exit with `reason: mcp_exit`, unless",
+   "new": "writes at exit a marker of `specs/105` §5's shape, with `reason: mcp_exit` and the session id the daemon named for it, unless"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/9.14#5"
+   ],
+   "old": "Compare the descriptor's inode with the name's; if they differ",
+   "new": "Compare the descriptor's inode with the name's (`fstatat`, no follow); if they differ"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/9.16#2"
+   ],
+   "old": "its prompt-hook input carry the same turn id.",
+   "new": "its prompt-hook input carry the same turn id (for Claude Code, `prompt_id` on `PostToolUse` and on `UserPromptSubmit`)."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/10#22"
+   ],
+   "old": "whose root holds Delphi-style specs gets one line",
+   "new": "whose root holds Delphi-style specs (a `specs/` folder with a `status:` line) gets one line"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/10#57"
+   ],
+   "old": "at the dispatch boundary is an unmet invariant.",
+   "new": "at the dispatch boundary is not shown to hold."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/10#57"
+   ],
+   "old": "is marked ❌ in `context/invariant-enforcement.md`. The slice reads the dispatch path first.",
+   "new": "is marked ❌ in `context/invariant-enforcement.md`, which may be stale; the dispatch code was not read. The slice reads the dispatch path first."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "093/1#2",
+    "093/3#2"
+   ],
+   "old": "The rules of section 12 narrow or verify.",
+   "new": "The rules of sections 11 and 12 narrow or verify."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "093/3#2"
+   ],
+   "old": "approves its own action or raises trust. [093/1#2, 093/3#2]",
+   "new": "approves its own action or raises trust. The dependency gate's `.github/workflows` change is a file the host executes (charter §5.5), so it is flagged Red at merge by design. [093/1#2, 093/3#2]"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "093/9#6"
+   ],
+   "old": "`service_gates_tests.rs` pins the scope checks on the RPC methods.",
+   "new": "`service_gates_tests.rs` pins the scope checks on the RPC methods: as built, 97 of 112 check scope and 15 are reviewed getters. Its scan treats production code as ending at a `#[cfg(test)] mod`, not at the first `#[cfg(test)]`, because a test-only constant once cut it short."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "093/9#9"
+   ],
+   "old": "its chain verified, reopened and appended to.",
+   "new": "its chain verified, reopened and appended to, and the observer folds it."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "093/11.3#2"
+   ],
+   "old": "`main` still goes red on its next push, and the daily run goes red.",
+   "new": "`main` still goes red on its next push, and the daily run goes red; a fix is its own pull request."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "093/11.4#4"
+   ],
+   "old": "found with `git diff --name-only` in plain shell, with no path-filter action.",
+   "new": "found with `git diff --name-only` between the test merge commit and its first parent, the base, in plain shell with no path-filter action."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "134/1.1#3"
+   ],
+   "old": "The field stays the stop signal, because specs 001 and 003 design it.",
+   "new": "The field stays the stop signal, because specs 001 and 003 design it. The orchestrator's routing of a drift halt stays as `specs/003` §3.1 designs it."
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "134/7#5"
+   ],
+   "old": "builder-authored commits touch `specs/**`. It is specified when",
+   "new": "builder-authored commits touch `specs/**` (a gate-file change under `specs/094`). It is specified when"
+  },
+  {
+   "kind": "repair",
+   "units": [
+    "070/9.19#4",
+    "070/9.19#5",
+    "070/9.19#6",
+    "070/9.19#7",
+    "070/9.19#8",
+    "070/9.19#9"
+   ],
+   "old": "HB1, HB2 and HB3 follow HA2; HB4 follows HB3; HB5 follows HA1 and HB1; HB6 follows HA3 and HB3.",
+   "new": "HB1 (the `after-write` event, the hooks file, the `.writes` spool and its drain), HB2 (the exit marker) and HB3 (the ZIP rule, every row of G-212 but the lexer, the event-handler scan fix) follow HA2. HB4 (the PDF lexer) follows HB3. HB5 (the probe, then the prompt file, the match, the log entry and \"Made for\") follows HA1 and HB1. HB6 (the previews of G-220) follows HA3 and HB3."
+  },
+  {
+   "kind": "tighten",
+   "units": [],
+   "old": "State words used below:\n\n- **In force**: no mark.\n- **Approved, not found in the code**: approved text that the files read here do not implement. See section 13.\n- **Prompt-only**: an instruction with no mechanical check behind it.",
+   "new": "Unmarked rules are in force; section 13 lists approved text not found in the code. \"Prompt-only\" means an instruction with no mechanical check."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/1#1",
+    "001/1#2",
+    "001/1#3",
+    "001/1#4",
+    "001/1#5",
+    "001/1#6"
+   ],
+   "old": "This spec defines the machine-checked schemas and runtime contracts that enforce the charter: agent manifests, skill packages, the handoff envelope, provenance and information-flow frontmatter, canonical role ids and theme packs.",
+   "new": "Sections 2 to 6 define the machine-checked schemas and runtime contracts that enforce the charter."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6D#3"
+   ],
+   "old": " for display and routing, in a derived view. Stored records are never migrated by rewriting.",
+   "new": " for display and routing, in a derived view."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6J.1#2"
+   ],
+   "old": "It may appear without a relay line. It carries its provenance inline:",
+   "new": "It needs no relay line but carries its provenance inline:"
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6J.1#10"
+   ],
+   "old": "A result from the host's own subagent that the host chooses as the substance is shown the same way, under that role's display line, with no relay line.",
+   "new": "So is a result of the host's own subagent that the host chooses as the substance: under that role's display line, with no relay line."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6C#1",
+    "001/5.1#7"
+   ],
+   "old": "In a later mission, a file with no stamp for its hash takes its origin default. [001/6C#1]",
+   "new": "A file with no entry for its current hash (in a later mission, or after a raw `git pull`, a hand edit or an external tool) takes its origin default. [001/6C#1, 001/5.1#7]"
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/5.1#7"
+   ],
+   "old": "- **G-64.** A file with no entry for its current hash (a raw `git pull`, a hand edit, an external tool) takes its origin default. [001/5.1#7]\n",
+   "new": ""
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6C#1"
+   ],
+   "old": "other mission paths and `@worktree/**`. It grants no new write scope. See C-2 for `@worktree/**`.",
+   "new": "other mission paths and `@worktree/**` (see C-2). It grants no new write scope."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6I#6",
+    "001/6I#7"
+   ],
+   "old": "This test is a core trait of the red-team, carried in its manifest (§2 item 4 and §3), not in a lesson. A lesson may never be ratified, and a seat of another model family may not load it. The reason for the test: security stricter than the host's own tools costs the operator and protects nothing, because the work moves to those tools.",
+   "new": "This test is a core trait in the red-team's manifest (§2 item 4 and §3), not a lesson, which may never be ratified and which a seat of another model family may not load. The reason: security stricter than the host's own tools costs the operator and protects nothing, because the work moves to those tools."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6I#9"
+   ],
+   "old": "does not ask where the host allows, asks where the host prompts, and refuses where the host denies.",
+   "new": "asks where the host prompts, refuses where it denies, and does not ask where it allows."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/10#9",
+    "070/10#11"
+   ],
+   "old": "The reason: in Delphi's own repository the rule is enforced by lint, the trailer and the merge flow. In a host session on another project it is only advice, and its one effect is that a Delphi-equipped agent refuses or detours where the plain CLI would not.",
+   "new": "The reason: lint, the trailer and the merge flow enforce the rule in Delphi's own repository. In a host session elsewhere it is only advice, whose one effect is that a Delphi-equipped agent refuses or detours where the plain CLI would not."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/3#7",
+    "070/8#6"
+   ],
+   "old": "access controls and a retention rule apply. The retention policy itself is deferred (G-251).",
+   "new": "access controls and a retention rule (policy deferred, G-251) apply."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9#3",
+    "070/9.16#2"
+   ],
+   "old": " HB5's prompt link also waits for its probe. If the read finds",
+   "new": " HB5 also waits for its probe (G-215). If the read finds"
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.1#2"
+   ],
+   "old": "Nobody is asked and no card is raised. Each capture is logged in the daemon audit log. [070/9.1#2]",
+   "new": "Nobody is asked and no card is raised. [070/9.1#2]"
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.1#2",
+    "070/9.5#4"
+   ],
+   "old": "Every capture, refusal and skip writes `artifact.captured`: session,",
+   "new": "Every capture, refusal and skip writes `artifact.captured` to the daemon audit log: session,"
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.1#2",
+    "070/9.5#4"
+   ],
+   "old": "The path is not in the line. [070/9.5#4]",
+   "new": "The path is not in the line. [070/9.1#2, 070/9.5#4]"
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.8#10"
+   ],
+   "old": "  - every host artifact starts Private until cleared;\n",
+   "new": ""
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.8#10"
+   ],
+   "old": "070/9.8#9, 070/9.8#10, 070/9.8#11",
+   "new": "070/9.8#9, 070/9.8#11"
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.8#10"
+   ],
+   "old": "Every host artifact starts with every mark (Private).",
+   "new": "Every host artifact starts with every mark (Private) until the operator clears it."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.8#10"
+   ],
+   "old": "[070/9.4#3, 070/9.10#9]",
+   "new": "[070/9.4#3, 070/9.8#10, 070/9.10#9]"
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.12#6"
+   ],
+   "old": "Part B changes nothing Part A built. Part A's store, read rule, label, caps, audit log and app rules apply to every Part B capture.",
+   "new": "Part B changes nothing Part A built: its store, read rule, label, caps, audit log and app rules apply to every Part B capture."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.15#2",
+    "070/9.10#10"
+   ],
+   "old": "Each type has one row. `classify` must give `Artifact`, the bytes must pass, and `media_type` comes from the row. A file that fails is recorded `body: refused` with the rule, and no copy. The rows refuse rather than strip.",
+   "new": "Each type has one row, under the tests, record and `media_type` rule of G-173 and G-174. The rows refuse rather than strip."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6G.6#3"
+   ],
+   "old": "With the persona key absent or `off`, a daemon seat's prompt is byte-identical to the golden.",
+   "new": "G-92 holds for a daemon seat, against a golden."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6G.6#4"
+   ],
+   "old": "With `off`, a host pack's body and `pack_hash` are unchanged.",
+   "new": "G-92 holds for a host pack."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6G.6#5"
+   ],
+   "old": "`true` maps to `theme`, `false` to `off`; an unknown value is refused at load, naming the key.",
+   "new": "G-88's booleans and G-89 hold."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6G.6#6"
+   ],
+   "old": "With `theme`, the persona section follows governance, role and skills and precedes guidance, on both paths.",
+   "new": "With `theme`, G-87's order holds on both paths, and the persona precedes guidance."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6G.6#9"
+   ],
+   "old": "All 13 manifests carry a `persona_core` of at most 240 characters that passes `DIRECTIVE_PATTERNS`; every assembled built-in slot is at most 400.",
+   "new": "All 13 manifests meet G-83's cap and G-84's patterns; every assembled built-in slot meets G-86's cap."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "001/6G.6#12"
+   ],
+   "old": "`[arm.theme]` writes into the arm's copy only; the operator's `config.toml` is unchanged.",
+   "new": "G-96 holds."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/6#10"
+   ],
+   "old": "A spec supplied by an external repo's own branch does not authorize a build.",
+   "new": "G-111's last sentence holds."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.9#10",
+    "070/9.9#11",
+    "070/9.9#12",
+    "070/9.9#13",
+    "070/9.9#14",
+    "070/9.9#15"
+   ],
+   "old": "Labels: every host capture has the strictest label; `label_reason` lists `inputs_unknown`, plus `internal` after an `internal` input, plus the private-read mark when set; a host report that removes a trait changes nothing; `handling clear` clears exactly the mark named, writes `handling.cleared` and prints `label_reason` first; clearing `library_private` is refused when a Delphi-recorded source is named and allowed when `inputs_unknown` stands alone; after",
+   "new": "G-183 to G-186 hold, whether or not the session read anything through Delphi's tools: `label_reason` always lists `inputs_unknown`, plus `internal` after an `internal` input, plus the private-read mark when set; a host report that removes a trait changes nothing; clearing `library_private` is tested both with a Delphi-recorded source and with `inputs_unknown` alone; after"
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.9#20",
+    "070/9.9#21"
+   ],
+   "old": "For a label beyond `internal`, a key without `private` gets no body, title, path, file name or preview from `app.outputs_list`, `app.history_timeline` or \"Made for\", checked with canaries in the bridge's traffic and as a function in `delphi-core`. Export under the strictest label is refused.",
+   "new": "G-188 holds for `app.outputs_list`, `app.history_timeline` and \"Made for\", checked by looking for body, title and file-name canaries in the bridge's traffic, and as a function in `delphi-core`. G-190's export refusal holds."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.9#24"
+   ],
+   "old": "A process with the operator's reach can; that is not tested as a boundary.",
+   "new": "The operator's reach (G-198) is not tested as a boundary."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.9#32"
+   ],
+   "old": "A marker whose name fails the pattern starts no sweep; a `cwd` under no registered project sweeps the handover folder only; nothing in a marker is opened as a path.",
+   "new": "G-164's pattern and G-165 hold."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.18#5",
+    "070/9.18#6",
+    "070/9.18#7"
+   ],
+   "old": "A bad session id writes nothing. A relative path is joined to `cwd`; a path with `..` is dropped. The hook exits 0 within 150 ms and is silent when `session_hooks` is off.",
+   "new": "G-203 holds for a bad session id, a relative path and a path with `..`. G-204's time, exit code and switch hold."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.18#10",
+    "070/9.18#11"
+   ],
+   "old": "Both caps hold and `delphi doctor` reports a full spool. The hourly pass drains old `.writes` and deletes old `.prompts`.",
+   "new": "G-209's caps and report, and G-210's hourly pass, hold."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.18#13"
+   ],
+   "old": "For a host with no session-end hook, the server's exit writes an `mcp_exit` marker and the sweep runs.",
+   "new": "G-206 holds and the sweep runs."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/9.18#34",
+    "070/9.18#35",
+    "070/9.18#36",
+    "070/9.18#37",
+    "070/9.18#38",
+    "070/9.18#39"
+   ],
+   "old": "The probe is recorded before HB5's code. A matched capture writes one entry naming the artifact id and no path, and `verify` passes. A `ghp_` token is redacted in the prompt file and the log. A sweep capture, and a turn with no stored prompt, write no entry. A host whose probe failed never gets a `.prompts` file. A prompt over 16 KiB is not stored.",
+   "new": "G-215 to G-217 hold for the probe's order, a failed probe, a matched capture, a sweep capture, a turn with no stored prompt and a prompt over 16 KiB. `PromptLog::verify` passes. A `ghp_` token is redacted in the prompt file and the log."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/10#47"
+   ],
+   "old": "Through the real loader: an absent key is an empty list; an unreadable or hash-failing copy, a `specs/058` §3.2 item 6 failure and a record without `repo_root_commit` show the rule; nested roots resolve to the most specific; a `cwd` under no root and in no Delphi repository is not gated.",
+   "new": "Through the real loader: G-125's absent key is an empty list; an unreadable or hash-failing copy and G-126's other failures show the rule; nested roots resolve to the most specific; a `cwd` under no root and in no Delphi repository is not gated."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/10#52"
+   ],
+   "old": "When the ratified charter lacks the text, is missing, is unreadable or fails its hash, every project gets the old strings and no note.",
+   "new": "In each of G-131's four failure cases every project (registered outside, unregistered, opted out) gets the old strings and no note."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/10#53"
+   ],
+   "old": "No lock entry and no copy gives no opt-ins. For an opted-in project, a lock entry with the copy deleted, a copy with no lock entry, and an unreadable lock each show the rule.",
+   "new": "Through the real loader, G-125 holds for no entry and no copy, and for each of its three missing-state cases."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "070/10#54"
+   ],
+   "old": "A Builder dispatch with no approved spec starts no task. If no guard exists, the tracker records AC-7 as unmet and the map row stays ❌.",
+   "new": "A Builder dispatch with no approved spec starts no task. If no guard exists, G-134 applies."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "093/4#6"
+   ],
+   "old": "Every family the helper uses is required by at least one job in `ci.yml`.",
+   "new": "G-227's CI check holds, with `ci.yml` parsed."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "134/5#4"
+   ],
+   "old": "The architect manifest §3 says how to cite reviews and never to cite one that did not happen; frontmatter unchanged.",
+   "new": "The architect manifest §3 carries G-139's citing rules; frontmatter unchanged."
+  },
+  {
+   "kind": "tighten",
+   "units": [
+    "134/5#6"
+   ],
+   "old": "The invariant map's drift row names the closed list (prompt-only), and a `reviewed_by` row exists (◐).",
+   "new": "G-149 holds."
+  }
+ ],
+ "disputed": [],
+ "note": "The limit is not reached. What remains is mostly distinct values: type rows, ZIP and PDF bounds, spool rules, identity cases, fixed strings, reasons and named test cases. Word count was not measured. G-64 is retired; nothing referred to it."
+}

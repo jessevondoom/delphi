@@ -1,0 +1,110 @@
+{"unit": "154/3#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/3.1#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/3.1#2", "verdict": "kept", "rules": ["D-83"], "note": ""}
+{"unit": "154/3.1#3", "verdict": "record", "rules": [], "note": "table header"}
+{"unit": "154/3.1#4", "verdict": "kept", "rules": ["D-83"], "note": ""}
+{"unit": "154/3.1#5", "verdict": "kept", "rules": ["D-83"], "note": ""}
+{"unit": "154/3.1#6", "verdict": "kept", "rules": ["D-83"], "note": ""}
+{"unit": "154/3.1#7", "verdict": "kept", "rules": ["D-83"], "note": ""}
+{"unit": "154/3.2#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/3.2#2", "verdict": "kept", "rules": ["D-84"], "note": ""}
+{"unit": "154/3.2#3", "verdict": "kept", "rules": ["D-84"], "note": ""}
+{"unit": "154/3.2#4", "verdict": "kept", "rules": ["D-85"], "note": ""}
+{"unit": "154/3.2#5", "verdict": "kept", "rules": ["D-85"], "note": ""}
+{"unit": "154/3.2#6", "verdict": "kept", "rules": ["D-85"], "note": ""}
+{"unit": "154/3.2#7", "verdict": "kept", "rules": ["D-85"], "note": ""}
+{"unit": "154/3.2#8", "verdict": "kept", "rules": ["D-85"], "note": ""}
+{"unit": "154/3.2#9", "verdict": "kept", "rules": ["D-85"], "note": ""}
+{"unit": "154/3.2#10", "verdict": "kept", "rules": ["D-86"], "note": ""}
+{"unit": "154/3.2#11", "verdict": "kept", "rules": ["D-90"], "note": ""}
+{"unit": "154/3.3#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/3.3#2", "verdict": "kept", "rules": ["D-89", "D-84"], "note": ""}
+{"unit": "154/5#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/5.1#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/5.1#2", "verdict": "kept", "rules": ["D-91"], "note": ""}
+{"unit": "154/5.2#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/5.2#2", "verdict": "kept", "rules": ["D-87"], "note": ""}
+{"unit": "154/5.2#3", "verdict": "kept", "rules": ["D-85"], "note": ""}
+{"unit": "154/5.2#4", "verdict": "kept", "rules": ["D-85"], "note": ""}
+{"unit": "154/5.2#5", "verdict": "kept", "rules": ["D-85"], "note": ""}
+{"unit": "154/5.2#6", "verdict": "kept", "rules": ["D-88"], "note": ""}
+{"unit": "154/5.3#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/5.3#2", "verdict": "kept", "rules": ["D-92"], "note": "follow-up is in section 18"}
+{"unit": "154/9#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/9#2", "verdict": "kept", "rules": ["D-84", "D-85"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "154/9#3", "verdict": "kept", "rules": ["D-83"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "154/9#4", "verdict": "kept", "rules": ["D-85", "D-89"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "154/9#5", "verdict": "kept", "rules": ["D-89"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "154/9#6", "verdict": "kept", "rules": ["D-84", "D-86"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "154/9#7", "verdict": "kept", "rules": ["D-85"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "154/9#8", "verdict": "kept", "rules": ["D-91"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "154/9#9", "verdict": "kept", "rules": ["D-87", "D-88"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "154/9#10", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#11", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#12", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#13", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#14", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#15", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#16", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#17", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#18", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#19", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#20", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#21", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#22", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#23", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#24", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#25", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#26", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#27", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#28", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#29", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#30", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#31", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4; it also fixes which bridge values the daemon serves (the ratified ones), so section 19's 'no daemon rule' is loose here"}
+{"unit": "154/9#32", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#33", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#34", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#35", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#36", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/9#37", "verdict": "elsewhere", "rules": [], "note": "section 19: help text, specs/154 §6"}
+{"unit": "154/9#38", "verdict": "elsewhere", "rules": [], "note": "section 19: help text, specs/154 §6"}
+{"unit": "154/9#39", "verdict": "elsewhere", "rules": [], "note": "section 19: help text, specs/154 §6"}
+{"unit": "154/9#40", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/9#41", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/9#42", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/9#43", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/9#44", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/9#45", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/9#46", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/9#47", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/9#48", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/9#49", "verdict": "kept", "rules": ["D-85"], "note": "carried by the section 16 row citing this unit"}
+{"unit": "154/10#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/10#2", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/10#3", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/10#4", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/10#5", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/10#6", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/10#7", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/10#8", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/10#9", "verdict": "record", "rules": [], "note": "reasoning for OD-2; the rule itself is D-89"}
+{"unit": "154/10#10", "verdict": "record", "rules": [], "note": "reasoning for OD-2; the rule itself is D-89"}
+{"unit": "154/10#11", "verdict": "record", "rules": [], "note": "reasoning for OD-2; the rule itself is D-89"}
+{"unit": "154/10#12", "verdict": "kept", "rules": ["D-89"], "note": "C-1 records the conflict with 137 and follows this unit"}
+{"unit": "154/10#13", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/10#14", "verdict": "kept", "rules": ["D-92"], "note": "carried by section 18's last bullet"}
+{"unit": "154/10#15", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/10#16", "verdict": "record", "rules": [], "note": "where the spec is filed"}
+{"unit": "154/10#17", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/10#18", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/12#1", "verdict": "record", "rules": [], "note": "heading"}
+{"unit": "154/12#2", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/12#3", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/12#4", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/12#5", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/12#6", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/12#7", "verdict": "elsewhere", "rules": [], "note": "section 19: install.sh and build records, specs/154 §2"}
+{"unit": "154/12#8", "verdict": "kept", "rules": ["D-90"], "note": ""}
+{"unit": "154/12#9", "verdict": "kept", "rules": ["D-92", "D-85"], "note": ""}
+{"unit": "154/12#10", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}
+{"unit": "154/12#11", "verdict": "elsewhere", "rules": [], "note": "section 19: Claude bridge offer, specs/154 §4"}

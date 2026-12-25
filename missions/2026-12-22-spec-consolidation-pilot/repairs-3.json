@@ -1,0 +1,79 @@
+{
+ "edits": [
+  {
+   "units": [
+    "104/12#3"
+   ],
+   "problem": "D-97 now states as an absolute that the host can always stop a seat it started. D-92 and D-85 (from 154 §5, the later text) say a job can start whose id the host never sees and that nothing can stop it without its id. The aim is given without that exception, so two rules in daemon.md contradict.",
+   "severity": "medium",
+   "old": "No seat is orphaned: the host must always be able to stop a seat it started. If",
+   "new": "The aim is that no seat is orphaned: the host must always be able to stop a seat it started. D-92 states the case that stays possible. If"
+  },
+  {
+   "units": [
+    "137/5.2#2",
+    "137/5.2#3",
+    "137/5.2#4"
+   ],
+   "problem": "D-149 adds a closed list, 'in three places only'. No unit counts places or says 'only'. It also shuts out the plain terminal accept: specs/129 (source of the pipeline, amended by 137) keeps `delphi teach` with a typed yes and `delphi learn keep` at a terminal.",
+   "severity": "medium",
+   "old": "A lesson can be accepted in three places only: with one click in the paired app, with one click in the console, or on creation through the explicit commands named next.",
+   "new": "The operator accepts a lesson card with one click in the paired app or in the console. The explicit commands named next create a lesson already accepted."
+  },
+  {
+   "units": [
+    "136/10.1#14"
+   ],
+   "problem": "The acceptance row now requires every listed case to be tested with both real consoles. The source list does not name self-lockout, and specs/136 §7 gives AC-18 daemon tests plus a pty test for the full-screen console only.",
+   "severity": "medium",
+   "old": "self-lockout and version-skew cases behave as stated, tested with both real consoles |",
+   "new": "self-lockout and version-skew cases behave as stated. Dropped connections, restart, lost reply and version skew are tested with both real consoles |"
+  },
+  {
+   "units": [
+    "136/10.1#14"
+   ],
+   "problem": "'With both real consoles' is applied to two concurrent takes and two concurrent claims. The source names only a concurrent claim and take, a stale disconnect and a queued answer; specs/136 §7 makes AC-14 daemon tests from threads.",
+   "severity": "low",
+   "old": "With both real consoles: queued answer after a take, late close, two concurrent takes, two concurrent claims, a concurrent claim and take.",
+   "new": "With both real consoles: queued answer after a take, late close, a concurrent claim and take. Also two concurrent takes and two concurrent claims."
+  },
+  {
+   "units": [
+    "137/1.2#3"
+   ],
+   "problem": "D-142 adds a scope, all of Delphi with the binary and the Mac app named. The unit is one unscoped non-goal line. The scope is a fair inference (137/4.2#14 speaks of an 'unsigned binary') but no source states it.",
+   "severity": "low",
+   "old": "This is the operator's standing decision (\"never\"). It covers all of Delphi, the `delphi` binary and the Mac app included.",
+   "new": "This is the operator's decision of 2026-11-21 (\"never\")."
+  },
+  {
+   "units": [
+    "130/9#2"
+   ],
+   "problem": "C-10 cites a code fact, line 7 of the dependency gate and what its allowlist lacks, that no unit gives. The units say only that the gate refuses the plugin. Not checked against code here.",
+   "severity": "low",
+   "old": "The gate's allowlist (`app/dev/check-deps.mjs:7`) names no notification plugin.",
+   "new": "The dependency gate (`app/dev/check-deps.mjs`) refuses such a plugin."
+  },
+  {
+   "units": [
+    "136/9#6",
+    "136/9#7"
+   ],
+   "problem": "The non-goals are settled (136/1.1#6), but the reasons come from the Recommendation column of OD-3 and OD-4, with no operator answer in the units, and the limits 'not in this spec' and 'for now' are dropped. C-6 treats OD-5 in the same table as unanswered.",
+   "severity": "low",
+   "old": "The workspace list has no Stop. `delphi daemon stop` stays at the terminal, and a Stop is a power for the action table of `specs/138a`. The console has no `/workspace <name>` command; `delphi --workspace <name>` from the shell is enough.",
+   "new": "The workspace list has no Stop and the console has no `/workspace <name>` command. 136 recommends both limits for now (OD-3, OD-4): `delphi daemon stop` stays at the terminal, a Stop is a power for the action table of `specs/138a`, and `delphi --workspace <name>` from the shell is enough. No operator answer is recorded in the units."
+  },
+  {
+   "units": [
+    "155/10#5"
+   ],
+   "problem": "The deferral of the app button is a recommendation in 155's open-decisions table (OD-3) with no operator answer recorded; the edit states it as decided. That there is no app button now is settled by 155/2#3.",
+   "severity": "low",
+   "old": "An app button behind its own confirm, under the grants of `specs/120`, is left for later.",
+   "new": "155 OD-3 recommends an app button later, behind its own confirm and under the grants of `specs/120`; no answer is recorded in the units."
+  }
+ ]
+}

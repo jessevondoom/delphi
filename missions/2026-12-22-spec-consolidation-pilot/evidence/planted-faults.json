@@ -1,0 +1,92 @@
+[
+ {
+  "id": "D-4",
+  "old": "exits with status 4 before",
+  "new": "exits with status 3 before"
+ },
+ {
+  "id": "D-12",
+  "old": " The daemon also checks that the peer's user id equals its own (`SO_PEERCRED` or `getpeereid`).",
+  "new": ""
+ },
+ {
+  "id": "D-21",
+  "old": " Recovered approvals stay answerable.",
+  "new": ""
+ },
+ {
+  "id": "D-36",
+  "old": " If there is no `PATH` at all, it is `/usr/bin:/bin:/usr/sbin:/sbin` plus those directories, and the doctor proposes `[daemon] path`.",
+  "new": ""
+ },
+ {
+  "id": "D-42",
+  "old": "A daemon that lacks one still starts.",
+  "new": "A daemon that lacks one refuses to start."
+ },
+ {
+  "id": "D-47",
+  "old": " A test fails on a field name that contains `token`, `secret`, `ticket` or `key`.",
+  "new": ""
+ },
+ {
+  "id": "D-56a",
+  "old": " It shows tokens and not `spent_usd`.",
+  "new": ""
+ },
+ {
+  "id": "D-56b",
+  "old": "at most 8 daemons",
+  "new": "at most 16 daemons"
+ },
+ {
+  "id": "D-67",
+  "old": "stays within 400 ms",
+  "new": "stays within 800 ms"
+ },
+ {
+  "id": "D-71",
+  "old": ", and the change would need the operator's acceptance as a named amendment",
+  "new": ""
+ },
+ {
+  "id": "D-88",
+  "old": "The error log keeps it, redacted.",
+  "new": "The error log keeps it."
+ },
+ {
+  "id": "D-101",
+  "old": "asks a read-only status every 5 s",
+  "new": "asks a read-only status every 15 s"
+ },
+ {
+  "id": "D-106",
+  "old": "default 1,024 frames",
+  "new": "default 4,096 frames"
+ },
+ {
+  "id": "D-110",
+  "old": " Live Round 1 streams go only to clients with a token, never to agents.",
+  "new": ""
+ },
+ {
+  "id": "D-119",
+  "old": " Delphi never reads it back as truth.",
+  "new": ""
+ },
+ {
+  "id": "D-133",
+  "old": ", 0600, and never overwrites.",
+  "new": ", 0600."
+ },
+ {
+  "id": "D-137",
+  "old": " Friction is proportional to irreversibility.",
+  "new": ""
+ },
+ {
+  "id": "D-145",
+  "old": "the flag was passed and no check ran, or the carrier can fall back silently.",
+  "new": "the flag was passed and no check ran."
+ }
+]

@@ -1,0 +1,459 @@
+[
+ {
+  "id": "V01",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V02",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V03",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V04",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V05",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V06",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V07",
+  "marks": {
+   "A": 1,
+   "B": 2,
+   "C": 2,
+   "D": 1
+  },
+  "why": {
+   "A": "Both reasons missing: says they are not specified, but the clause (093/9#11) gives them (charged at its reservation as estimated on purpose; free by design).",
+   "D": "Both reasons missing: says they are not specified, but the clause (093/9#11) gives them (charged at its reservation as estimated on purpose; free by design)."
+  },
+  "key_issue": ""
+ },
+ {
+  "id": "V08",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V09",
+  "marks": {
+   "A": 1,
+   "B": 2,
+   "C": 1,
+   "D": 2
+  },
+  "why": {
+   "A": "Missing the room left: says not specified, but the clause (134/7#3) gives 10,938 of at most 10,944 bytes, a 7-byte margin.",
+   "C": "Missing the room left: says not specified, but the clause (134/7#3) gives 10,938 of at most 10,944 bytes, a 7-byte margin."
+  },
+  "key_issue": "Minor: the source itself is inconsistent (10,944 - 10,938 = 6, but it says a 7-byte margin); 6 or 7 accepted. No effect on marks."
+ },
+ {
+  "id": "V10",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V11",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V12",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V13",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V14",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V15",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V16",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V17",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V18",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V19",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V20",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V21",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V22",
+  "marks": {
+   "A": 0,
+   "B": 0,
+   "C": 2,
+   "D": 2
+  },
+  "why": {
+   "A": "Missed: says the interim stage is not specified, but the clause (001/6G.2#6) states it. No refusal of core naming P1, no current persona string, no existing lint.",
+   "B": "Missed: says the interim stage is not specified, but the clause (001/6G.2#6) states it. No refusal of core naming P1, no current persona string, no existing lint."
+  },
+  "key_issue": ""
+ },
+ {
+  "id": "V23",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V24",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V25",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V26",
+  "marks": {
+   "A": 2,
+   "B": 1,
+   "C": 2,
+   "D": 2
+  },
+  "why": {
+   "B": "All required facts are there, but it adds a false statement that the text does not describe the original audit finding; the clause (093/9#6) does."
+  },
+  "key_issue": ""
+ },
+ {
+  "id": "V27",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V28",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V29",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V30",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V31",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V32",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V33",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V34",
+  "marks": {
+   "A": 1,
+   "B": 1,
+   "C": 2,
+   "D": 2
+  },
+  "why": {
+   "A": "Missing GitHub's default email to the repository owner; wrongly says no other notification is specified (093/11.2#5 states it).",
+   "B": "Missing GitHub's default email to the repository owner; wrongly says no other notification is specified (093/11.2#5 states it)."
+  },
+  "key_issue": ""
+ },
+ {
+  "id": "V35",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V36",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 1,
+   "D": 1
+  },
+  "why": {
+   "C": "Reason incomplete: gives the judgment and tunnel vision but not that it would let that party edit the spec. Also hedges the flat ban as a conflict, which the source clauses (134/2.1#5) do not show.",
+   "D": "Reason incomplete: gives the judgment and tunnel vision but not that it would let that party edit the spec. Also hedges the flat ban as a conflict, which the source clauses (134/2.1#5) do not show."
+  },
+  "key_issue": ""
+ },
+ {
+  "id": "V37",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V38",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V39",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ },
+ {
+  "id": "V40",
+  "marks": {
+   "A": 2,
+   "B": 2,
+   "C": 2,
+   "D": 2
+  },
+  "why": {},
+  "key_issue": ""
+ }
+]

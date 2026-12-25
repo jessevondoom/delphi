@@ -1,0 +1,92 @@
+[
+ {
+  "id": "G-32",
+  "old": "`state.db*` (it indexes every role's private memory), ",
+  "new": ""
+ },
+ {
+  "id": "G-41",
+  "old": "An envelope holds at most 2,000 tokens",
+  "new": "An envelope holds at most 4,000 tokens"
+ },
+ {
+  "id": "G-57",
+  "old": ", by a typed confirmation at a terminal or the console",
+  "new": ""
+ },
+ {
+  "id": "G-58",
+  "old": " A child span inherits its parent's ceiling.",
+  "new": ""
+ },
+ {
+  "id": "G-70",
+  "old": " and is never refused outright, because a span that read an outside thread must still be able to propose a reply",
+  "new": ""
+ },
+ {
+  "id": "G-79",
+  "old": "more than 10 words",
+  "new": "more than 15 words"
+ },
+ {
+  "id": "G-101",
+  "old": " The gated action is never run to learn its policy.",
+  "new": ""
+ },
+ {
+  "id": "G-111",
+  "old": " A mirror in the project's repo is allowed and has no authority.",
+  "new": ""
+ },
+ {
+  "id": "G-122",
+  "old": "At most 8 repositories are checked.",
+  "new": "At most 16 repositories are checked."
+ },
+ {
+  "id": "G-123",
+  "old": "the clone is shallow, so its root commit is not the real one; ",
+  "new": ""
+ },
+ {
+  "id": "G-167",
+  "old": "the watermark minus 2 s",
+  "new": "the watermark minus 5 s"
+ },
+ {
+  "id": "G-178",
+  "old": "| `max_versions` | 100 per artifact |",
+  "new": "| `max_versions` | 50 per artifact |"
+ },
+ {
+  "id": "G-186",
+  "old": "Otherwise the command refuses and names the source, where the operator clears it.",
+  "new": "Otherwise the command warns and names the source."
+ },
+ {
+  "id": "G-204",
+  "old": "always exits 0, ",
+  "new": ""
+ },
+ {
+  "id": "G-233",
+  "old": " A seat's stdin is written only in `start`, `settle_connectors` and `decide`.",
+  "new": ""
+ },
+ {
+  "id": "G-237",
+  "old": " and leave the segment byte for byte unchanged",
+  "new": ""
+ },
+ {
+  "id": "G-142",
+  "old": "interface, data shape, behaviour",
+  "new": "interface, behaviour"
+ },
+ {
+  "id": "G-138",
+  "old": " An agent never writes one.",
+  "new": ""
+ }
+]

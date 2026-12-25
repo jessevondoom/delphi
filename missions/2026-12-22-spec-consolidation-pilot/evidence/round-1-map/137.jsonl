@@ -1,0 +1,178 @@
+{"unit": "137/0#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/0#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#7", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#9", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.1#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.2#2", "verdict": "kept", "rules": ["D-134"], "note": ""}
+{"unit": "137/1.2#3", "verdict": "kept", "rules": ["D-142"], "note": ""}
+{"unit": "137/1.2#4", "verdict": "kept", "rules": ["D-135", "D-141"], "note": ""}
+{"unit": "137/1.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.3#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.3#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.3#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.3#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/1.3#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/2#2", "verdict": "kept", "rules": ["D-134"], "note": ""}
+{"unit": "137/2#3", "verdict": "kept", "rules": ["D-135", "D-136"], "note": ""}
+{"unit": "137/2#4", "verdict": "kept", "rules": ["D-137"], "note": ""}
+{"unit": "137/2#5", "verdict": "kept", "rules": ["D-72", "D-139", "D-140"], "note": ""}
+{"unit": "137/2#6", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/2#7", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/2#8", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/2#9", "verdict": "kept", "rules": ["D-121", "D-136", "D-141"], "note": ""}
+{"unit": "137/2#10", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/2#11", "verdict": "kept", "rules": ["D-141", "D-143"], "note": ""}
+{"unit": "137/2#12", "verdict": "kept", "rules": ["D-38", "D-41", "D-141"], "note": ""}
+{"unit": "137/2#13", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/2#14", "verdict": "kept", "rules": ["D-134", "D-135"], "note": ""}
+{"unit": "137/3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/3#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/3#3", "verdict": "lost", "rules": ["D-137", "D-139", "D-140"], "note": "The rest of the clause is kept.", "severity": "medium", "clause": "(§5.12 is an answer given in advance, never an answer to a timeout.)", "fix": "D-139 should add: a §5.12 (spec 092) authorization is an answer given in advance and never answers a card that has timed out."}
+{"unit": "137/3#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/3#5", "verdict": "kept", "rules": ["D-134", "D-135", "D-137", "D-138", "D-141"], "note": "The parenthesis on §4 (taint computed, never declared; promotion needs internal_empirical or ratification) is carried only as '§4 unchanged' in D-135."}
+{"unit": "137/4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.1#2", "verdict": "kept", "rules": ["D-34", "D-35"], "note": ""}
+{"unit": "137/4.1#3", "verdict": "kept", "rules": ["D-36", "D-37"], "note": ""}
+{"unit": "137/4.1#4", "verdict": "kept", "rules": ["D-38", "D-39"], "note": ""}
+{"unit": "137/4.1#5", "verdict": "kept", "rules": ["D-40"], "note": ""}
+{"unit": "137/4.1#6", "verdict": "kept", "rules": ["D-41"], "note": ""}
+{"unit": "137/4.1#7", "verdict": "kept", "rules": ["D-42"], "note": "The delphi mcp auto-start part is retired by 154/3.3#2 (NEW C-1); everything else is kept."}
+{"unit": "137/4.1#8", "verdict": "kept", "rules": ["D-43"], "note": ""}
+{"unit": "137/4.1#9", "verdict": "kept", "rules": ["D-44"], "note": ""}
+{"unit": "137/4.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.2#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.2#3", "verdict": "kept", "rules": ["D-25"], "note": ""}
+{"unit": "137/4.2#4", "verdict": "kept", "rules": ["D-25"], "note": ""}
+{"unit": "137/4.2#5", "verdict": "kept", "rules": ["D-25"], "note": ""}
+{"unit": "137/4.2#6", "verdict": "kept", "rules": ["D-24", "D-25"], "note": "Starting from the app is left to specs/138a (D-65)."}
+{"unit": "137/4.2#7", "verdict": "kept", "rules": ["D-24"], "note": "The delphi mcp auto-start part is retired by 154/3.3#2 (NEW C-1); everything else is kept."}
+{"unit": "137/4.2#8", "verdict": "kept", "rules": ["D-3", "D-4", "D-5", "D-6", "D-7", "D-28"], "note": ""}
+{"unit": "137/4.2#9", "verdict": "kept", "rules": ["D-15", "D-27", "D-28", "D-41", "D-82"], "note": "The delphi mcp auto-start part is retired by 154/3.3#2 (NEW C-1); everything else is kept."}
+{"unit": "137/4.2#10", "verdict": "kept", "rules": ["D-28", "D-29"], "note": ""}
+{"unit": "137/4.2#11", "verdict": "kept", "rules": ["D-29"], "note": ""}
+{"unit": "137/4.2#12", "verdict": "kept", "rules": ["D-30"], "note": ""}
+{"unit": "137/4.2#13", "verdict": "kept", "rules": ["D-31"], "note": ""}
+{"unit": "137/4.2#14", "verdict": "kept", "rules": ["D-32"], "note": "P16 is listed as unverified in NEW section 18."}
+{"unit": "137/4.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.3#2", "verdict": "kept", "rules": ["D-143"], "note": ""}
+{"unit": "137/4.3#3", "verdict": "retired", "rules": ["D-144"], "note": "Overridden by 137/6#5: the probe result fixes each carrier's behaviour, with Codex read-only and not workspace-write."}
+{"unit": "137/4.3#4", "verdict": "kept", "rules": ["D-145"], "note": ""}
+{"unit": "137/4.3#5", "verdict": "kept", "rules": ["D-146"], "note": ""}
+{"unit": "137/4.3#6", "verdict": "kept", "rules": ["D-147"], "note": ""}
+{"unit": "137/4.4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/4.4#2", "verdict": "kept", "rules": ["D-148"], "note": ""}
+{"unit": "137/5#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/5.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/5.1#2", "verdict": "lost", "rules": ["D-138"], "note": "Section 19 names 5.1#3 to 5.1#7 as staying, not 5.1#2.", "severity": "low", "clause": "Most checks below face both (a) and (b): the note then says it is a boundary for Delphi-mediated agents and a confirmation against the operator's own reach.", "fix": "D-138 should add: a check that faces both is named as both, a boundary for agents with only Delphi's tools and a confirmation against the operator's own reach, in a short note in place, never a blanket note or a rewrite."}
+{"unit": "137/5.1#3", "verdict": "elsewhere", "rules": ["D-138"], "note": "Named in NEW section 19 as staying in specs/137 section 5."}
+{"unit": "137/5.1#4", "verdict": "elsewhere", "rules": ["D-138"], "note": "Named in NEW section 19 as staying in specs/137 section 5."}
+{"unit": "137/5.1#5", "verdict": "elsewhere", "rules": ["D-138"], "note": "Named in NEW section 19 as staying in specs/137 section 5."}
+{"unit": "137/5.1#6", "verdict": "elsewhere", "rules": [], "note": "Named in NEW section 19 as staying in specs/137 section 5."}
+{"unit": "137/5.1#7", "verdict": "elsewhere", "rules": [], "note": "Named in NEW section 19 as staying in specs/137 section 5."}
+{"unit": "137/5.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/5.2#2", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/5.2#3", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/5.2#4", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/5.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/5.3#2", "verdict": "elsewhere", "rules": [], "note": "Named in NEW section 19 as staying in specs/137 section 5."}
+{"unit": "137/6#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/6#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/6#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/6#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/6#5", "verdict": "kept", "rules": ["D-144", "D-145", "D-146"], "note": ""}
+{"unit": "137/6#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/6#7", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/6#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#7", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#9", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#11", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#12", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#13", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/7#14", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/8#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/8#2", "verdict": "kept", "rules": ["D-139"], "note": "Carried by the section 16 GOVERNANCE row."}
+{"unit": "137/8#3", "verdict": "lost", "rules": ["D-138"], "note": "The note itself is in the section 16 row.", "severity": "low", "clause": "the four corrected facts of 5.1 item 4 match the code they describe", "fix": "The section 16 row on wording notes should add: delphi lint passes and the corrected facts match the code they describe."}
+{"unit": "137/8#4", "verdict": "kept", "rules": ["D-149"], "note": "The tracker state 'superseded' for S4a is not repeated; it is one-time bookkeeping."}
+{"unit": "137/8#5", "verdict": "kept", "rules": ["D-148"], "note": ""}
+{"unit": "137/8#6", "verdict": "kept", "rules": ["D-34", "D-35", "D-38", "D-40", "D-42"], "note": ""}
+{"unit": "137/8#7", "verdict": "kept", "rules": ["D-38"], "note": ""}
+{"unit": "137/8#8", "verdict": "kept", "rules": ["D-36", "D-37", "D-38", "D-39"], "note": ""}
+{"unit": "137/8#9", "verdict": "kept", "rules": ["D-41"], "note": ""}
+{"unit": "137/8#10", "verdict": "kept", "rules": ["D-3", "D-4"], "note": ""}
+{"unit": "137/8#11", "verdict": "kept", "rules": ["D-28"], "note": ""}
+{"unit": "137/8#12", "verdict": "kept", "rules": ["D-25", "D-32"], "note": ""}
+{"unit": "137/8#13", "verdict": "kept", "rules": ["D-24", "D-31"], "note": "The delphi mcp auto-start part is retired by 154/3.3#2 (NEW C-1); everything else is kept."}
+{"unit": "137/8#14", "verdict": "kept", "rules": ["D-7", "D-29"], "note": ""}
+{"unit": "137/8#15", "verdict": "kept", "rules": ["D-30"], "note": ""}
+{"unit": "137/8#16", "verdict": "kept", "rules": ["D-143", "D-145"], "note": ""}
+{"unit": "137/8#17", "verdict": "kept", "rules": ["D-145", "D-146"], "note": ""}
+{"unit": "137/8#18", "verdict": "kept", "rules": ["D-121", "D-136"], "note": ""}
+{"unit": "137/8#19", "verdict": "kept", "rules": ["D-15", "D-27", "D-82"], "note": "The delphi mcp auto-start part is retired by 154/3.3#2 (NEW C-1); everything else is kept."}
+{"unit": "137/8#20", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/8#21", "verdict": "kept", "rules": ["D-140"], "note": ""}
+{"unit": "137/9#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/9#5", "verdict": "kept", "rules": ["D-148"], "note": "Carried by section 16."}
+{"unit": "137/9#6", "verdict": "kept", "rules": ["D-34", "D-36", "D-38", "D-41"], "note": "Carried by section 16."}
+{"unit": "137/9#7", "verdict": "kept", "rules": ["D-3", "D-4", "D-28", "D-29"], "note": "Carried by section 16."}
+{"unit": "137/9#8", "verdict": "kept", "rules": ["D-25"], "note": "Carried by section 16. The CI placement of each backend is not repeated; the per-backend tests are."}
+{"unit": "137/9#9", "verdict": "kept", "rules": ["D-24", "D-31"], "note": "Carried by section 16."}
+{"unit": "137/9#10", "verdict": "kept", "rules": ["D-30"], "note": "Carried by section 16."}
+{"unit": "137/9#11", "verdict": "kept", "rules": ["D-143", "D-145", "D-146"], "note": "Carried by section 16."}
+{"unit": "137/9#12", "verdict": "kept", "rules": ["D-121", "D-136"], "note": "Carried by section 16."}
+{"unit": "137/9#13", "verdict": "kept", "rules": ["D-15", "D-27", "D-82"], "note": "Carried by section 16."}
+{"unit": "137/9#14", "verdict": "kept", "rules": ["D-149"], "note": "Carried by section 16."}
+{"unit": "137/9#15", "verdict": "kept", "rules": ["D-140"], "note": "Carried by section 16."}
+{"unit": "137/9#16", "verdict": "kept", "rules": ["D-140"], "note": ""}
+{"unit": "137/10#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/10#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/10#3", "verdict": "kept", "rules": ["D-137"], "note": "Carried by section 18."}
+{"unit": "137/10#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/10#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/11#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/11#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/11#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/11#4", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/11#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/11#6", "verdict": "kept", "rules": ["D-141"], "note": ""}
+{"unit": "137/11#7", "verdict": "kept", "rules": ["D-143"], "note": ""}
+{"unit": "137/11#8", "verdict": "elsewhere", "rules": [], "note": "Same rule as 137/5.1#4, which NEW section 19 names as staying in specs/137 section 5."}
+{"unit": "137/11#9", "verdict": "kept", "rules": ["D-143"], "note": ""}
+{"unit": "137/11#10", "verdict": "kept", "rules": ["D-38"], "note": ""}
+{"unit": "137/11#11", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/11#12", "verdict": "kept", "rules": ["D-149"], "note": ""}
+{"unit": "137/11#13", "verdict": "kept", "rules": ["D-36", "D-38", "D-39"], "note": ""}
+{"unit": "137/11#14", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "137/11#15", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/12#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/12#2", "verdict": "kept", "rules": ["D-28", "D-29", "D-40", "D-41", "D-143"], "note": ""}
+{"unit": "137/12#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "137/12#4", "verdict": "kept", "rules": ["D-134", "D-135", "D-136", "D-137", "D-138"], "note": ""}
+{"unit": "137/12#5", "verdict": "kept", "rules": ["D-139", "D-140"], "note": ""}
+{"unit": "137/12#6", "verdict": "kept", "rules": ["D-27"], "note": ""}
+{"unit": "137/12#7", "verdict": "kept", "rules": ["D-143", "D-145", "D-146", "D-147"], "note": ""}
+{"unit": "137/12#8", "verdict": "kept", "rules": ["D-135"], "note": ""}
+{"unit": "137/12#9", "verdict": "kept", "rules": ["D-5", "D-7", "D-25", "D-29", "D-32", "D-34", "D-35", "D-36", "D-37", "D-40", "D-41", "D-141"], "note": ""}
+{"unit": "137/12#10", "verdict": "kept", "rules": ["D-4", "D-27", "D-34", "D-41", "D-42", "D-82", "D-140", "D-143", "D-149"], "note": "The delphi mcp auto-start part is retired by 154/3.3#2 (NEW C-1); everything else is kept."}
+{"unit": "137/12#11", "verdict": "record", "rules": [], "note": ""}

@@ -1,0 +1,278 @@
+{"unit": "001/1#1", "verdict": "kept", "rules": ["G-1"], "note": ""}
+{"unit": "001/1#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/1#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/1#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/1#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/1#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/1.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/1.1#2", "verdict": "elsewhere", "rules": [], "note": "named in NEW section 15"}
+{"unit": "001/1.1#3", "verdict": "elsewhere", "rules": [], "note": "named in NEW section 15"}
+{"unit": "001/1.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/1.2#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/1.2#3", "verdict": "record", "rules": [], "note": "build phase"}
+{"unit": "001/1.2#4", "verdict": "record", "rules": [], "note": "build phase"}
+{"unit": "001/1.2#5", "verdict": "record", "rules": [], "note": "build phase"}
+{"unit": "001/1.2#6", "verdict": "kept", "rules": ["G-82"], "note": ""}
+{"unit": "001/1.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/1.3#2", "verdict": "kept", "rules": ["G-4"], "note": ""}
+{"unit": "001/1.3#3", "verdict": "kept", "rules": ["G-4"], "note": ""}
+{"unit": "001/2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/2#2", "verdict": "kept", "rules": ["G-16"], "note": ""}
+{"unit": "001/2.1#1", "verdict": "kept", "rules": ["G-14", "G-7"], "note": "nine-id list recorded in C-1"}
+{"unit": "001/2.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/2.2#2", "verdict": "kept", "rules": ["G-24"], "note": ""}
+{"unit": "001/2.2#3", "verdict": "kept", "rules": ["G-25"], "note": ""}
+{"unit": "001/2.2#4", "verdict": "kept", "rules": ["G-26"], "note": ""}
+{"unit": "001/2.2#5", "verdict": "kept", "rules": ["G-26"], "note": ""}
+{"unit": "001/2.2#6", "verdict": "kept", "rules": ["G-26"], "note": ""}
+{"unit": "001/2.2#7", "verdict": "kept", "rules": ["G-26"], "note": "C-4 records the conflict with ratification-only paths"}
+{"unit": "001/2.2#8", "verdict": "kept", "rules": ["G-26"], "note": ""}
+{"unit": "001/2.2#9", "verdict": "kept", "rules": ["G-26"], "note": ""}
+{"unit": "001/2.2#10", "verdict": "kept", "rules": ["G-29", "G-30"], "note": ""}
+{"unit": "001/2.2#11", "verdict": "kept", "rules": ["G-31"], "note": ""}
+{"unit": "001/2.2#12", "verdict": "lost", "rules": ["G-32", "G-33"], "note": "G-31 only bars writing it; G-32 omits it from the never-readable list", "severity": "high", "clause": "`state.db*` (it indexes every role's private memory)", "fix": "No agent may ever read `state.db*`, because it indexes every role's private memory."}
+{"unit": "001/2.2#13", "verdict": "kept", "rules": ["G-35"], "note": ""}
+{"unit": "001/2.2#14", "verdict": "kept", "rules": ["G-38"], "note": ""}
+{"unit": "001/2.2#15", "verdict": "kept", "rules": ["G-37"], "note": ""}
+{"unit": "001/2.2#16", "verdict": "kept", "rules": ["G-36"], "note": ""}
+{"unit": "001/2.2#17", "verdict": "kept", "rules": ["G-15"], "note": ""}
+{"unit": "001/2.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/2.3#2", "verdict": "kept", "rules": ["G-16"], "note": ""}
+{"unit": "001/2.3#3", "verdict": "kept", "rules": ["G-17"], "note": ""}
+{"unit": "001/2.3#4", "verdict": "kept", "rules": ["G-19", "G-20"], "note": "authorized_skills subset refined by 001/6A#1"}
+{"unit": "001/2.3#5", "verdict": "kept", "rules": ["G-21"], "note": ""}
+{"unit": "001/3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/3#2", "verdict": "kept", "rules": ["G-22"], "note": ""}
+{"unit": "001/3#3", "verdict": "kept", "rules": ["G-22"], "note": ""}
+{"unit": "001/3.1#1", "verdict": "kept", "rules": ["G-23"], "note": ""}
+{"unit": "001/4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/4#2", "verdict": "kept", "rules": ["G-40"], "note": ""}
+{"unit": "001/4#3", "verdict": "changed", "rules": ["G-40", "G-41", "G-42", "G-43"], "note": "G-41 says 4,000; NEW check 001-T2 still says 2,000", "severity": "high", "clause": "max 2,000 tokens in envelope", "fix": "An envelope holds at most 2,000 tokens, counted as bytes / 4."}
+{"unit": "001/5#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/5#2", "verdict": "kept", "rules": ["G-53"], "note": ""}
+{"unit": "001/5#3", "verdict": "kept", "rules": ["G-54"], "note": ""}
+{"unit": "001/5#4", "verdict": "lost", "rules": ["G-55", "G-56", "G-57"], "note": "G-57 drops how the raise is confirmed", "severity": "high", "clause": "by a typed confirmation on a terminal or the console", "fix": "Only the operator can raise one bundle to L5, by a typed confirmation on a terminal or the console."}
+{"unit": "001/5.1#1", "verdict": "lost", "rules": ["G-58"], "note": "G-68 says a dispatched child inherits the tier or taint in two rows; the general rule for every child span is absent from G-58", "severity": "high", "clause": "a child span inherits its parent's ceiling", "fix": "A child span inherits its parent's external_ceiling."}
+{"unit": "001/5.1#2", "verdict": "kept", "rules": ["G-59"], "note": ""}
+{"unit": "001/5.1#3", "verdict": "kept", "rules": ["G-59"], "note": ""}
+{"unit": "001/5.1#4", "verdict": "kept", "rules": ["G-59"], "note": ""}
+{"unit": "001/5.1#5", "verdict": "kept", "rules": ["G-60"], "note": ""}
+{"unit": "001/5.1#6", "verdict": "kept", "rules": ["G-61"], "note": ""}
+{"unit": "001/5.1#7", "verdict": "kept", "rules": ["G-62"], "note": ""}
+{"unit": "001/5.1#8", "verdict": "kept", "rules": ["G-65"], "note": ""}
+{"unit": "001/5.1#9", "verdict": "kept", "rules": ["G-65"], "note": ""}
+{"unit": "001/5.1#10", "verdict": "kept", "rules": ["G-65"], "note": ""}
+{"unit": "001/5.1#11", "verdict": "kept", "rules": ["G-65"], "note": "research, reports and artifacts lowered by 001/6C#1"}
+{"unit": "001/5.1#12", "verdict": "kept", "rules": ["G-65"], "note": ""}
+{"unit": "001/5.1#13", "verdict": "kept", "rules": ["G-63"], "note": ""}
+{"unit": "001/5.1#14", "verdict": "kept", "rules": ["G-67"], "note": ""}
+{"unit": "001/5.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/5.2#2", "verdict": "kept", "rules": ["G-68"], "note": ""}
+{"unit": "001/5.2#3", "verdict": "kept", "rules": ["G-68"], "note": ""}
+{"unit": "001/5.2#4", "verdict": "kept", "rules": ["G-68"], "note": ""}
+{"unit": "001/5.2#5", "verdict": "kept", "rules": ["G-68"], "note": "C-2"}
+{"unit": "001/5.2#6", "verdict": "kept", "rules": ["G-70", "G-68"], "note": ""}
+{"unit": "001/5.2#7", "verdict": "kept", "rules": ["G-69"], "note": ""}
+{"unit": "001/6#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6.1#1", "verdict": "kept", "rules": ["G-5", "G-6"], "note": "nine-id count in C-1"}
+{"unit": "001/6.2#1", "verdict": "kept", "rules": ["G-72", "G-73", "G-74"], "note": "nine-name count in C-1"}
+{"unit": "001/6.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6.3#2", "verdict": "kept", "rules": ["G-75"], "note": ""}
+{"unit": "001/6.3#3", "verdict": "kept", "rules": ["G-86", "G-87"], "note": ""}
+{"unit": "001/6.4#1", "verdict": "kept", "rules": ["G-76"], "note": ""}
+{"unit": "001/6.4#2", "verdict": "kept", "rules": ["G-76"], "note": ""}
+{"unit": "001/6.4#3", "verdict": "kept", "rules": ["G-77"], "note": "nine roles in C-1"}
+{"unit": "001/6.4#4", "verdict": "kept", "rules": ["G-78"], "note": ""}
+{"unit": "001/6.5#1", "verdict": "kept", "rules": ["G-82"], "note": ""}
+{"unit": "001/6.5#2", "verdict": "kept", "rules": ["G-82"], "note": ""}
+{"unit": "001/6.5#3", "verdict": "kept", "rules": ["G-82"], "note": ""}
+{"unit": "001/6.5#4", "verdict": "kept", "rules": ["G-82"], "note": ""}
+{"unit": "001/6.5#5", "verdict": "kept", "rules": ["G-82"], "note": ""}
+{"unit": "001/6A#1", "verdict": "kept", "rules": ["G-16", "G-18", "G-19", "G-20", "G-31", "G-32", "G-34"], "note": ""}
+{"unit": "001/6B#1", "verdict": "kept", "rules": ["G-26", "G-27", "G-28", "G-39"], "note": ""}
+{"unit": "001/6C#1", "verdict": "kept", "rules": ["G-62", "G-65", "G-66", "G-67", "G-71"], "note": "outbound clause carried in C-2"}
+{"unit": "001/6D#1", "verdict": "kept", "rules": ["G-8"], "note": ""}
+{"unit": "001/6D#2", "verdict": "kept", "rules": ["G-9"], "note": ""}
+{"unit": "001/6D#3", "verdict": "kept", "rules": ["G-10"], "note": ""}
+{"unit": "001/6D#4", "verdict": "kept", "rules": ["G-9", "G-11"], "note": ""}
+{"unit": "001/6D#5", "verdict": "kept", "rules": ["G-11"], "note": ""}
+{"unit": "001/6D#6", "verdict": "kept", "rules": ["G-13"], "note": ""}
+{"unit": "001/6D#7", "verdict": "kept", "rules": ["G-12"], "note": ""}
+{"unit": "001/6G#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G#2", "verdict": "record", "rules": [], "note": "approval record; NEW treats 6G as in force and its recommendations as approved"}
+{"unit": "001/6G#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G#7", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.1#2", "verdict": "kept", "rules": ["G-14", "G-83"], "note": ""}
+{"unit": "001/6G.1#3", "verdict": "kept", "rules": ["G-83"], "note": ""}
+{"unit": "001/6G.1#4", "verdict": "kept", "rules": ["G-83"], "note": ""}
+{"unit": "001/6G.1#5", "verdict": "kept", "rules": ["G-83"], "note": ""}
+{"unit": "001/6G.1#6", "verdict": "kept", "rules": ["G-72", "G-73"], "note": ""}
+{"unit": "001/6G.1#7", "verdict": "kept", "rules": ["G-86"], "note": ""}
+{"unit": "001/6G.1#8", "verdict": "kept", "rules": ["G-79", "G-77"], "note": ""}
+{"unit": "001/6G.1#9", "verdict": "changed", "rules": ["G-79"], "note": "G-79 says 15", "severity": "high", "clause": "more than 10 words", "fix": "A voice is rejected when it holds more than 10 words."}
+{"unit": "001/6G.1#10", "verdict": "kept", "rules": ["G-79"], "note": ""}
+{"unit": "001/6G.1#11", "verdict": "kept", "rules": ["G-79", "G-80", "G-84"], "note": ""}
+{"unit": "001/6G.1#12", "verdict": "kept", "rules": ["G-81", "G-85"], "note": ""}
+{"unit": "001/6G.1#13", "verdict": "kept", "rules": ["G-76"], "note": "the P1 commit instruction is a finished build step"}
+{"unit": "001/6G.1#14", "verdict": "kept", "rules": ["G-7", "G-73", "G-82"], "note": "C-1"}
+{"unit": "001/6G.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.2#2", "verdict": "kept", "rules": ["G-88"], "note": ""}
+{"unit": "001/6G.2#3", "verdict": "kept", "rules": ["G-88"], "note": ""}
+{"unit": "001/6G.2#4", "verdict": "kept", "rules": ["G-88"], "note": ""}
+{"unit": "001/6G.2#5", "verdict": "kept", "rules": ["G-88"], "note": ""}
+{"unit": "001/6G.2#6", "verdict": "record", "rules": [], "note": "interim rule that ends when P1 lands; it has landed (13 manifests carry persona_core, built-in packs are schema 2)"}
+{"unit": "001/6G.2#7", "verdict": "kept", "rules": ["G-88"], "note": ""}
+{"unit": "001/6G.2#8", "verdict": "kept", "rules": ["G-89"], "note": ""}
+{"unit": "001/6G.2#9", "verdict": "kept", "rules": ["G-90"], "note": ""}
+{"unit": "001/6G.2#10", "verdict": "kept", "rules": ["G-90"], "note": ""}
+{"unit": "001/6G.2#11", "verdict": "kept", "rules": ["G-90"], "note": ""}
+{"unit": "001/6G.2#12", "verdict": "kept", "rules": ["G-91"], "note": ""}
+{"unit": "001/6G.2#13", "verdict": "kept", "rules": ["G-96", "G-93"], "note": ""}
+{"unit": "001/6G.2#14", "verdict": "kept", "rules": ["G-92"], "note": ""}
+{"unit": "001/6G.2#15", "verdict": "kept", "rules": ["G-92"], "note": ""}
+{"unit": "001/6G.2#16", "verdict": "kept", "rules": ["G-92"], "note": "check AC-P2"}
+{"unit": "001/6G.2#17", "verdict": "kept", "rules": ["G-92"], "note": "carried by check AC-P12"}
+{"unit": "001/6G.2#18", "verdict": "kept", "rules": ["G-92"], "note": "carried by check AC-P12"}
+{"unit": "001/6G.2#19", "verdict": "kept", "rules": ["G-92"], "note": "carried by check AC-P12"}
+{"unit": "001/6G.2#20", "verdict": "kept", "rules": ["G-92"], "note": "carried by check AC-P12"}
+{"unit": "001/6G.2#21", "verdict": "kept", "rules": ["G-95"], "note": ""}
+{"unit": "001/6G.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.3#2", "verdict": "kept", "rules": ["G-97"], "note": "carried by checks 001-T10, AC-P8, AC-P9"}
+{"unit": "001/6G.3#3", "verdict": "kept", "rules": ["G-86"], "note": "check AC-P8"}
+{"unit": "001/6G.3#4", "verdict": "kept", "rules": ["G-92"], "note": "carried by checks AC-P9 and 001-T10"}
+{"unit": "001/6G.3#5", "verdict": "kept", "rules": ["G-97"], "note": ""}
+{"unit": "001/6G.4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.4#2", "verdict": "kept", "rules": ["G-91", "G-93"], "note": ""}
+{"unit": "001/6G.4#3", "verdict": "kept", "rules": ["G-87"], "note": ""}
+{"unit": "001/6G.4#4", "verdict": "kept", "rules": ["G-76", "G-77", "G-84", "G-86"], "note": ""}
+{"unit": "001/6G.4#5", "verdict": "kept", "rules": ["G-94"], "note": ""}
+{"unit": "001/6G.5#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.5#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.5#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.5#4", "verdict": "record", "rules": [], "note": "slice row; its rules are in G-88, G-90, G-96"}
+{"unit": "001/6G.5#5", "verdict": "record", "rules": [], "note": "slice row"}
+{"unit": "001/6G.5#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.5#7", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.5#8", "verdict": "kept", "rules": ["G-97"], "note": ""}
+{"unit": "001/6G.6#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.6#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.6#3", "verdict": "kept", "rules": ["G-92"], "note": "AC-P1"}
+{"unit": "001/6G.6#4", "verdict": "kept", "rules": ["G-92"], "note": "AC-P2"}
+{"unit": "001/6G.6#5", "verdict": "kept", "rules": ["G-88", "G-89"], "note": "AC-P3"}
+{"unit": "001/6G.6#6", "verdict": "kept", "rules": ["G-87"], "note": "AC-P4 states the guidance clause"}
+{"unit": "001/6G.6#7", "verdict": "record", "rules": [], "note": "AC-P5 tests the pre-P1 interim state, which has ended; NEW omits it without saying so"}
+{"unit": "001/6G.6#8", "verdict": "kept", "rules": ["G-79"], "note": "AC-P6 and 001-T9"}
+{"unit": "001/6G.6#9", "verdict": "kept", "rules": ["G-83", "G-84", "G-86"], "note": "AC-P7"}
+{"unit": "001/6G.6#10", "verdict": "kept", "rules": ["G-83"], "note": "AC-P8"}
+{"unit": "001/6G.6#11", "verdict": "kept", "rules": ["G-97"], "note": "AC-P9"}
+{"unit": "001/6G.6#12", "verdict": "kept", "rules": ["G-96"], "note": "AC-P10"}
+{"unit": "001/6G.6#13", "verdict": "kept", "rules": ["G-6"], "note": "carried by check AC-P11"}
+{"unit": "001/6G.6#14", "verdict": "kept", "rules": ["G-88"], "note": "carried by check AC-P12"}
+{"unit": "001/6G.7#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.7#2", "verdict": "kept", "rules": ["G-88"], "note": ""}
+{"unit": "001/6G.7#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.7#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.7#5", "verdict": "kept", "rules": ["G-83"], "note": ""}
+{"unit": "001/6G.7#6", "verdict": "kept", "rules": ["G-90", "G-98"], "note": ""}
+{"unit": "001/6G.7#7", "verdict": "kept", "rules": ["G-81"], "note": ""}
+{"unit": "001/6G.7#8", "verdict": "kept", "rules": ["G-95"], "note": ""}
+{"unit": "001/6G.7#9", "verdict": "kept", "rules": ["G-98"], "note": ""}
+{"unit": "001/6G.7#10", "verdict": "kept", "rules": ["G-91"], "note": ""}
+{"unit": "001/6G.8#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.8#2", "verdict": "record", "rules": [], "note": "rejected or interim option"}
+{"unit": "001/6G.8#3", "verdict": "kept", "rules": ["G-93"], "note": ""}
+{"unit": "001/6G.8#4", "verdict": "kept", "rules": ["G-93"], "note": ""}
+{"unit": "001/6G.8#5", "verdict": "kept", "rules": ["G-97"], "note": ""}
+{"unit": "001/6G.9#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.9#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.9#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6G.9#4", "verdict": "record", "rules": [], "note": "open point, carried in section 13.3"}
+{"unit": "001/6G.9#5", "verdict": "record", "rules": [], "note": "open point, carried in section 13.3"}
+{"unit": "001/6G.9#6", "verdict": "kept", "rules": ["G-80"], "note": "also section 13.3"}
+{"unit": "001/6G.9#7", "verdict": "record", "rules": [], "note": "open point, carried in section 13.3"}
+{"unit": "001/6I#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6I#2", "verdict": "record", "rules": [], "note": "approval record; gate-path clause carried in G-108"}
+{"unit": "001/6I#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6I#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6I#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6I#6", "verdict": "kept", "rules": ["G-105"], "note": "reason stated in section 7 introduction"}
+{"unit": "001/6I#7", "verdict": "kept", "rules": ["G-99"], "note": "section 7 introduction"}
+{"unit": "001/6I#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6I#9", "verdict": "lost", "rules": ["G-99", "G-100", "G-101", "G-102", "G-103", "G-104", "G-105", "G-106"], "note": "every other clause of the item is present", "severity": "high", "clause": "the gated action is never run to learn its policy", "fix": "The gated action is never run to learn the host's policy for it."}
+{"unit": "001/6I#10", "verdict": "kept", "rules": ["G-107", "G-102"], "note": ""}
+{"unit": "001/6I#11", "verdict": "kept", "rules": ["G-108", "G-101", "G-102", "G-104"], "note": ""}
+{"unit": "001/6I#12", "verdict": "kept", "rules": ["G-108", "G-102", "G-107"], "note": ""}
+{"unit": "001/6I#13", "verdict": "kept", "rules": ["G-109"], "note": ""}
+{"unit": "001/6I#14", "verdict": "kept", "rules": ["G-109"], "note": ""}
+{"unit": "001/6I#15", "verdict": "kept", "rules": ["G-109"], "note": ""}
+{"unit": "001/6I#16", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6I#17", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6I#18", "verdict": "kept", "rules": ["G-107"], "note": "carried by check 001-A10-1"}
+{"unit": "001/6I#19", "verdict": "kept", "rules": ["G-109"], "note": "carried by check 001-A10-2"}
+{"unit": "001/6I#20", "verdict": "kept", "rules": ["G-109"], "note": "carried by check 001-A10-3"}
+{"unit": "001/6I#21", "verdict": "kept", "rules": ["G-109"], "note": "carried by check 001-A10-4"}
+{"unit": "001/6I#22", "verdict": "kept", "rules": ["G-102", "G-104"], "note": "check 001-A10-5"}
+{"unit": "001/6I#23", "verdict": "kept", "rules": ["G-102"], "note": "carried by check 001-A10-6"}
+{"unit": "001/6I#24", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6I#25", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6I#26", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6I#27", "verdict": "record", "rules": [], "note": "unverified points; the live ones are in section 13.3"}
+{"unit": "001/6J#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6J#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6J#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6J#4", "verdict": "kept", "rules": ["G-44"], "note": "section 4.2 introduction"}
+{"unit": "001/6J#5", "verdict": "kept", "rules": ["G-44"], "note": "section 4.2 introduction"}
+{"unit": "001/6J.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6J.1#2", "verdict": "kept", "rules": ["G-44", "G-45"], "note": ""}
+{"unit": "001/6J.1#3", "verdict": "kept", "rules": ["G-46"], "note": ""}
+{"unit": "001/6J.1#4", "verdict": "kept", "rules": ["G-47", "G-48"], "note": ""}
+{"unit": "001/6J.1#5", "verdict": "kept", "rules": ["G-50"], "note": ""}
+{"unit": "001/6J.1#6", "verdict": "kept", "rules": ["G-50"], "note": ""}
+{"unit": "001/6J.1#7", "verdict": "kept", "rules": ["G-50"], "note": ""}
+{"unit": "001/6J.1#8", "verdict": "kept", "rules": ["G-50"], "note": ""}
+{"unit": "001/6J.1#9", "verdict": "kept", "rules": ["G-51", "G-46"], "note": ""}
+{"unit": "001/6J.1#10", "verdict": "kept", "rules": ["G-47"], "note": ""}
+{"unit": "001/6J.1#11", "verdict": "elsewhere", "rules": [], "note": "named in NEW section 15"}
+{"unit": "001/6J.1#12", "verdict": "kept", "rules": ["G-47", "G-48", "G-49"], "note": ""}
+{"unit": "001/6J.1#13", "verdict": "kept", "rules": ["G-47"], "note": "exact text elsewhere: section 15 names specs/087 section 14"}
+{"unit": "001/6J.1#14", "verdict": "kept", "rules": ["G-51", "G-50"], "note": ""}
+{"unit": "001/6J.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6J.2#2", "verdict": "kept", "rules": ["G-52"], "note": ""}
+{"unit": "001/6J.2#3", "verdict": "kept", "rules": ["G-52", "G-46"], "note": ""}
+{"unit": "001/6J.2#4", "verdict": "kept", "rules": ["G-52"], "note": ""}
+{"unit": "001/6J.2#5", "verdict": "kept", "rules": ["G-52"], "note": ""}
+{"unit": "001/6J.2#6", "verdict": "kept", "rules": ["G-52"], "note": ""}
+{"unit": "001/6J.2#7", "verdict": "kept", "rules": ["G-52"], "note": ""}
+{"unit": "001/6J.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6J.3#2", "verdict": "kept", "rules": ["G-51"], "note": "carried by check 001-A11-1"}
+{"unit": "001/6J.3#3", "verdict": "kept", "rules": ["G-50"], "note": "carried by check 001-A11-2"}
+{"unit": "001/6J.3#4", "verdict": "kept", "rules": ["G-45"], "note": "check 001-A11-3"}
+{"unit": "001/6J.3#5", "verdict": "kept", "rules": ["G-44"], "note": "check 001-A11-3"}
+{"unit": "001/6J.3#6", "verdict": "kept", "rules": ["G-45"], "note": "check 001-A11-3"}
+{"unit": "001/6J.3#7", "verdict": "kept", "rules": ["G-45"], "note": "check 001-A11-3"}
+{"unit": "001/6J.3#8", "verdict": "record", "rules": [], "note": "limit of verification, carried in section 13.3"}
+{"unit": "001/6J.3#9", "verdict": "kept", "rules": ["G-52"], "note": "carried by check 001-A11-4"}
+{"unit": "001/6J.3#10", "verdict": "kept", "rules": ["G-52"], "note": "carried by check 001-A11-5"}
+{"unit": "001/6J.4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/6J.4#2", "verdict": "elsewhere", "rules": [], "note": "named in NEW section 15"}
+{"unit": "001/7#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "001/7#2", "verdict": "kept", "rules": ["G-21", "G-19", "G-5"], "note": "001-T1"}
+{"unit": "001/7#3", "verdict": "kept", "rules": ["G-41"], "note": "001-T2 keeps 2,000 tokens; G-41 contradicts it (see 001/4#3)"}
+{"unit": "001/7#4", "verdict": "kept", "rules": ["G-56", "G-67"], "note": "001-T3"}
+{"unit": "001/7#5", "verdict": "kept", "rules": ["G-59", "G-61"], "note": "001-T4"}
+{"unit": "001/7#6", "verdict": "kept", "rules": ["G-68"], "note": "001-T5; C-2"}
+{"unit": "001/7#7", "verdict": "kept", "rules": ["G-29", "G-31"], "note": "001-T6"}
+{"unit": "001/7#8", "verdict": "kept", "rules": ["G-32"], "note": "001-T7"}
+{"unit": "001/7#9", "verdict": "kept", "rules": ["G-61"], "note": "001-T8"}
+{"unit": "001/7#10", "verdict": "kept", "rules": ["G-76", "G-77"], "note": "001-T9"}
+{"unit": "001/7#11", "verdict": "kept", "rules": ["G-78"], "note": "001-T10"}
+{"unit": "001/7#12", "verdict": "kept", "rules": ["G-31"], "note": "001-T11"}
+{"unit": "001/7#13", "verdict": "kept", "rules": ["G-30"], "note": "001-T12"}
+{"unit": "001/7#14", "verdict": "kept", "rules": ["G-65", "G-67"], "note": "001-T13"}
+{"unit": "001/7#15", "verdict": "kept", "rules": ["G-59", "G-63"], "note": "001-T14"}
+{"unit": "001/7#16", "verdict": "kept", "rules": ["G-19", "G-17", "G-73"], "note": "001-T15"}

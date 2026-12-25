@@ -1,0 +1,222 @@
+{"unit": "136/1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1#2", "verdict": "lost", "rules": ["D-3", "D-10", "D-53", "D-58", "D-63", "D-73"], "note": "All other clauses kept.", "severity": "low", "clause": "the title row shows its name beside the connection dot", "fix": "D-63 should say the workspace name button sits next to the connection dot in the title row."}
+{"unit": "136/1#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1#4", "verdict": "kept", "rules": ["D-4", "D-10"], "note": ""}
+{"unit": "136/1#5", "verdict": "kept", "rules": ["D-73", "D-75"], "note": ""}
+{"unit": "136/1#6", "verdict": "kept", "rules": ["D-69"], "note": ""}
+{"unit": "136/1#7", "verdict": "kept", "rules": ["D-53"], "note": ""}
+{"unit": "136/1#8", "verdict": "lost", "rules": ["D-63"], "note": "", "severity": "low", "clause": "the workspace name is a button next to the dot", "fix": "D-63 should say the workspace name button sits next to the connection dot in the title row."}
+{"unit": "136/1#9", "verdict": "lost", "rules": ["D-62", "D-66", "D-140"], "note": "The answering part is superseded by 137 (D-140); the other three powers are not named anywhere in NEW.", "severity": "medium", "clause": "Nothing that answers, approves, edits governed files, merges or changes settings moves to the app.", "fix": "The app does not edit governed files, merge or change settings; answering cards is specs/138a's, and the console keeps everything it does today."}
+{"unit": "136/1.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.1#2", "verdict": "kept", "rules": ["D-52", "D-61", "D-65"], "note": ""}
+{"unit": "136/1.1#3", "verdict": "record", "rules": [], "note": "Hands the lock to 137, which NEW also carries."}
+{"unit": "136/1.1#4", "verdict": "kept", "rules": ["D-73"], "note": ""}
+{"unit": "136/1.1#5", "verdict": "kept", "rules": ["D-9"], "note": ""}
+{"unit": "136/1.1#6", "verdict": "lost", "rules": ["D-51", "D-65"], "note": "Display names are kept in D-51.", "severity": "medium", "clause": "Stopping a workspace from the app (OD-3), a `/workspace` command in the console (OD-4)", "fix": "The app offers no way to stop a workspace (a Stop is specs/138a's to decide), and the console has no `/workspace` command."}
+{"unit": "136/1.1#7", "verdict": "lost", "rules": [], "note": "", "severity": "low", "clause": "needs-you across workspaces in the dot, \"open a console here\", restart when idle, the seat holder shown on a card, a Dock badge. Each is its own amendment.", "fix": "List these five as not included, each needing its own amendment."}
+{"unit": "136/1.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.2#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.2#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/1.3#7", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#3", "verdict": "kept", "rules": ["D-1", "D-2", "D-12"], "note": ""}
+{"unit": "136/2#4", "verdict": "record", "rules": [], "note": "Client-held lock and passed descriptor, replaced by 137."}
+{"unit": "136/2#5", "verdict": "record", "rules": [], "note": "Old defect; the fix is D-3 and D-4."}
+{"unit": "136/2#6", "verdict": "kept", "rules": ["D-9"], "note": ""}
+{"unit": "136/2#7", "verdict": "kept", "rules": ["D-15", "D-17"], "note": "The old lack of a cap is replaced by D-73."}
+{"unit": "136/2#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#9", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#11", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#12", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#13", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#14", "verdict": "kept", "rules": ["D-69"], "note": "The one-time keychain read that moves an older key is a code fact under specs/120 and is not mentioned."}
+{"unit": "136/2#15", "verdict": "record", "rules": [], "note": "Old UI state; superseded by D-63."}
+{"unit": "136/2#16", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/2#17", "verdict": "kept", "rules": ["D-65"], "note": ""}
+{"unit": "136/2#18", "verdict": "kept", "rules": ["D-10", "D-24"], "note": ""}
+{"unit": "136/2#19", "verdict": "kept", "rules": ["D-33", "D-53"], "note": ""}
+{"unit": "136/2#20", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.1#2", "verdict": "kept", "rules": ["D-3", "D-4", "D-24", "D-28", "D-31"], "note": ""}
+{"unit": "136/3.1#3", "verdict": "kept", "rules": ["D-4", "D-8"], "note": ""}
+{"unit": "136/3.1#4", "verdict": "kept", "rules": ["D-9"], "note": ""}
+{"unit": "136/3.1#5", "verdict": "kept", "rules": ["D-10"], "note": ""}
+{"unit": "136/3.1#6", "verdict": "kept", "rules": ["D-10"], "note": ""}
+{"unit": "136/3.1#7", "verdict": "kept", "rules": ["D-10"], "note": ""}
+{"unit": "136/3.1#8", "verdict": "kept", "rules": ["D-10"], "note": "Call-site files (spawn.rs, run.rs, chat.rs, core_main.rs) are not named; behaviour is."}
+{"unit": "136/3.1#9", "verdict": "kept", "rules": ["D-11"], "note": ""}
+{"unit": "136/3.1#10", "verdict": "kept", "rules": ["D-10", "D-52"], "note": ""}
+{"unit": "136/3.1#11", "verdict": "kept", "rules": ["D-50", "D-47", "D-49", "D-30"], "note": ""}
+{"unit": "136/3.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.3#2", "verdict": "kept", "rules": ["D-51"], "note": ""}
+{"unit": "136/3.3#3", "verdict": "kept", "rules": ["D-51"], "note": "The example title form `delphi · ~/work/delphi` is not shown."}
+{"unit": "136/3.3#4", "verdict": "kept", "rules": ["D-51"], "note": ""}
+{"unit": "136/3.3#5", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/3.3#6", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/3.3#7", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/3.3#8", "verdict": "kept", "rules": ["D-52"], "note": ""}
+{"unit": "136/3.3#9", "verdict": "lost", "rules": ["D-52"], "note": "NEW says only \"hostile names\"; the leading `-` appears only in passing in C-8.", "severity": "low", "clause": "a fixture of shell-hostile names: spaces, quotes, `$`, a leading `-`", "fix": "The shared fixture of hostile names includes spaces, quotes, `$` and a leading `-`."}
+{"unit": "136/3.4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.4#2", "verdict": "kept", "rules": ["D-53"], "note": ""}
+{"unit": "136/3.4#3", "verdict": "kept", "rules": ["D-55"], "note": ""}
+{"unit": "136/3.4#4", "verdict": "kept", "rules": ["D-53", "D-50"], "note": ""}
+{"unit": "136/3.4#5", "verdict": "kept", "rules": ["D-66", "D-53"], "note": "Section 16 carries the fixture contents."}
+{"unit": "136/3.4#6", "verdict": "kept", "rules": ["D-58"], "note": ""}
+{"unit": "136/3.4#7", "verdict": "kept", "rules": ["D-53", "D-54", "D-56", "D-57"], "note": ""}
+{"unit": "136/3.4#8", "verdict": "kept", "rules": ["D-55", "D-57"], "note": ""}
+{"unit": "136/3.4#9", "verdict": "kept", "rules": ["D-57"], "note": ""}
+{"unit": "136/3.4#10", "verdict": "kept", "rules": ["D-57"], "note": ""}
+{"unit": "136/3.4#11", "verdict": "kept", "rules": ["D-59"], "note": ""}
+{"unit": "136/3.5#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.5#2", "verdict": "kept", "rules": ["D-69", "D-71"], "note": ""}
+{"unit": "136/3.5#3", "verdict": "kept", "rules": ["D-69", "D-70"], "note": ""}
+{"unit": "136/3.5#4", "verdict": "kept", "rules": ["D-70"], "note": ""}
+{"unit": "136/3.5#5", "verdict": "kept", "rules": ["D-70"], "note": ""}
+{"unit": "136/3.5#6", "verdict": "kept", "rules": ["D-70"], "note": ""}
+{"unit": "136/3.5#7", "verdict": "kept", "rules": ["D-70"], "note": "Carried by the section 16 table."}
+{"unit": "136/3.5#8", "verdict": "kept", "rules": ["D-69"], "note": ""}
+{"unit": "136/3.5#9", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.5#10", "verdict": "kept", "rules": ["D-72"], "note": ""}
+{"unit": "136/3.5#11", "verdict": "kept", "rules": ["D-72"], "note": ""}
+{"unit": "136/3.5#12", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.8#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/3.8#2", "verdict": "lost", "rules": ["D-65"], "note": "The scan, the four sites and \"nothing else\" are kept.", "severity": "medium", "clause": "Both files are gate paths: the operator merges at a terminal (spec 094).", "fix": "`spawn_sites.rs` and `spawn_sites.toml` are gate paths: a change to either is merged by the operator at a terminal (specs/094)."}
+{"unit": "136/4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/4#2", "verdict": "kept", "rules": ["D-8", "D-72", "D-81", "D-137"], "note": ""}
+{"unit": "136/4#3", "verdict": "kept", "rules": ["D-50"], "note": ""}
+{"unit": "136/4#4", "verdict": "kept", "rules": ["D-75", "D-78", "D-81"], "note": ""}
+{"unit": "136/4#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/4#6", "verdict": "kept", "rules": ["D-69", "D-71"], "note": ""}
+{"unit": "136/4#7", "verdict": "kept", "rules": ["D-71"], "note": ""}
+{"unit": "136/4#8", "verdict": "kept", "rules": ["D-66", "D-69", "D-71"], "note": ""}
+{"unit": "136/4#9", "verdict": "kept", "rules": ["D-53"], "note": ""}
+{"unit": "136/4#10", "verdict": "kept", "rules": ["D-61", "D-62", "D-66"], "note": ""}
+{"unit": "136/4#11", "verdict": "kept", "rules": ["D-65"], "note": ""}
+{"unit": "136/4#12", "verdict": "kept", "rules": ["D-62", "D-65", "D-73", "D-140"], "note": "137 later allows a paired app to answer; NEW leaves the method to 138a."}
+{"unit": "136/6#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#2", "verdict": "kept", "rules": ["D-4"], "note": ""}
+{"unit": "136/6#3", "verdict": "kept", "rules": ["D-10", "D-11"], "note": ""}
+{"unit": "136/6#4", "verdict": "kept", "rules": ["D-73"], "note": ""}
+{"unit": "136/6#5", "verdict": "lost", "rules": ["D-74"], "note": "NEW's table names both consoles only for the refusal test.", "severity": "low", "clause": "for both consoles:", "fix": "The seat-sharing, single-connection-loss and SIGKILL tests run against both the full-screen and the plain console."}
+{"unit": "136/6#6", "verdict": "kept", "rules": ["D-74", "D-77"], "note": ""}
+{"unit": "136/6#7", "verdict": "kept", "rules": ["D-74", "D-76"], "note": ""}
+{"unit": "136/6#8", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "136/6#9", "verdict": "kept", "rules": ["D-75"], "note": ""}
+{"unit": "136/6#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#11", "verdict": "kept", "rules": ["D-69"], "note": ""}
+{"unit": "136/6#12", "verdict": "kept", "rules": ["D-69"], "note": ""}
+{"unit": "136/6#13", "verdict": "kept", "rules": ["D-70"], "note": ""}
+{"unit": "136/6#14", "verdict": "kept", "rules": ["D-71"], "note": "Section 16 row."}
+{"unit": "136/6#15", "verdict": "kept", "rules": ["D-53", "D-66"], "note": ""}
+{"unit": "136/6#16", "verdict": "kept", "rules": ["D-79"], "note": ""}
+{"unit": "136/6#17", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#18", "verdict": "kept", "rules": ["D-74", "D-76"], "note": ""}
+{"unit": "136/6#19", "verdict": "kept", "rules": ["D-76"], "note": ""}
+{"unit": "136/6#20", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "136/6#21", "verdict": "kept", "rules": ["D-75"], "note": ""}
+{"unit": "136/6#22", "verdict": "kept", "rules": ["D-73", "D-76"], "note": ""}
+{"unit": "136/6#23", "verdict": "kept", "rules": ["D-76"], "note": ""}
+{"unit": "136/6#24", "verdict": "kept", "rules": ["D-50"], "note": ""}
+{"unit": "136/6#25", "verdict": "kept", "rules": ["D-64"], "note": ""}
+{"unit": "136/6#26", "verdict": "kept", "rules": ["D-65"], "note": ""}
+{"unit": "136/6#27", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#28", "verdict": "kept", "rules": ["D-55", "D-62"], "note": ""}
+{"unit": "136/6#29", "verdict": "kept", "rules": ["D-63"], "note": ""}
+{"unit": "136/6#30", "verdict": "kept", "rules": ["D-51"], "note": ""}
+{"unit": "136/6#31", "verdict": "kept", "rules": ["D-61"], "note": ""}
+{"unit": "136/6#32", "verdict": "kept", "rules": ["D-66"], "note": ""}
+{"unit": "136/6#33", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#34", "verdict": "kept", "rules": ["D-78"], "note": ""}
+{"unit": "136/6#35", "verdict": "kept", "rules": ["D-78"], "note": ""}
+{"unit": "136/6#36", "verdict": "kept", "rules": ["D-78"], "note": ""}
+{"unit": "136/6#37", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/6#38", "verdict": "kept", "rules": ["D-80"], "note": ""}
+{"unit": "136/6#39", "verdict": "lost", "rules": ["D-80"], "note": "Only implied by \"admitted without driving\".", "severity": "low", "clause": "a new console beside it is not refused", "fix": "A new console started beside an old console that sent no `driver` is not refused."}
+{"unit": "136/6#40", "verdict": "kept", "rules": ["D-80"], "note": ""}
+{"unit": "136/6#41", "verdict": "lost", "rules": ["D-52"], "note": "The `sh -c` check, non-default home and no-command case are kept.", "severity": "low", "clause": "a fixture of shell-hostile names (spaces, quotes, `$`, a leading `-`)", "fix": "The shared fixture of hostile names includes spaces, quotes, `$` and a leading `-`."}
+{"unit": "136/6#42", "verdict": "kept", "rules": ["D-57", "D-59"], "note": ""}
+{"unit": "136/6#43", "verdict": "kept", "rules": ["D-77"], "note": ""}
+{"unit": "136/6#44", "verdict": "kept", "rules": ["D-77"], "note": ""}
+{"unit": "136/6#45", "verdict": "kept", "rules": ["D-75", "D-77"], "note": ""}
+{"unit": "136/6#46", "verdict": "kept", "rules": ["D-76"], "note": ""}
+{"unit": "136/6#47", "verdict": "kept", "rules": ["D-78"], "note": ""}
+{"unit": "136/6#48", "verdict": "kept", "rules": ["D-79"], "note": ""}
+{"unit": "136/6#49", "verdict": "kept", "rules": ["D-79"], "note": "Section 16 row."}
+{"unit": "136/6#50", "verdict": "kept", "rules": ["D-79"], "note": "Section 16 row."}
+{"unit": "136/6#51", "verdict": "kept", "rules": ["D-79"], "note": "Section 16 row."}
+{"unit": "136/6#52", "verdict": "kept", "rules": ["D-79"], "note": "Section 16 row."}
+{"unit": "136/6#53", "verdict": "kept", "rules": ["D-73", "D-79"], "note": ""}
+{"unit": "136/8#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/8#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/8#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/8#4", "verdict": "kept", "rules": ["D-73"], "note": "The refusal wording is delegated to 136 §3.2 item 9; the unmeasured point is in section 18."}
+{"unit": "136/8#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/8#6", "verdict": "lost", "rules": ["D-78"], "note": "D-78 says \"a state-changing request\" with no list and no per-method test.", "severity": "medium", "clause": "S2 writes the method list and tests each", "fix": "The daemon keeps an explicit list of the state-changing methods that are fenced, and a test covers each one."}
+{"unit": "136/8#7", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/9#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/9#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/9#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/9#4", "verdict": "record", "rules": [], "note": "Contingency for slice order only."}
+{"unit": "136/9#5", "verdict": "kept", "rules": ["D-66"], "note": ""}
+{"unit": "136/9#6", "verdict": "lost", "rules": ["D-65"], "note": "Same gap as 136/1.1#6.", "severity": "medium", "clause": "No, not in this spec. `delphi daemon stop` stays at the terminal; a Stop is a power for 138a's action table", "fix": "The app's list has no Stop; `delphi daemon stop` stays at the terminal and any Stop belongs to specs/138a."}
+{"unit": "136/9#7", "verdict": "lost", "rules": [], "note": "Same gap as 136/1.1#6.", "severity": "low", "clause": "No for now. `delphi --workspace <name>` from the shell is enough", "fix": "The console has no `/workspace <name>` command."}
+{"unit": "136/9#8", "verdict": "kept", "rules": ["D-60"], "note": "Not settled: NEW reports it as conflict C-6 and states 130's default."}
+{"unit": "136/9#9", "verdict": "kept", "rules": ["D-79"], "note": ""}
+{"unit": "136/9#10", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "136/10#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#4", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#5", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#7", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "136/10.1#8", "verdict": "kept", "rules": ["D-75", "D-78"], "note": ""}
+{"unit": "136/10.1#9", "verdict": "kept", "rules": ["D-75", "D-76"], "note": ""}
+{"unit": "136/10.1#10", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#11", "verdict": "kept", "rules": ["D-10", "D-11", "D-50"], "note": ""}
+{"unit": "136/10.1#12", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#13", "verdict": "lost", "rules": ["D-73", "D-75"], "note": "D-73 excludes the fallback; D-4 and D-73 both use 4 with nothing about telling them apart.", "severity": "low", "clause": "exit 4 distinct from the fallback and the lock refusal", "fix": "A launcher must tell the seat refusal's exit 4 apart from the inline fallback and from the lock refusal's exit 4."}
+{"unit": "136/10.1#14", "verdict": "lost", "rules": ["D-74", "D-76", "D-80"], "note": "Same gap as 136/6#5; the cases themselves are in section 16.", "severity": "low", "clause": "Tests with both real consoles", "fix": "The seat tests (dropped connection, concurrent claim and take, stale disconnect, queued answer, restart, lost reply, version skew) use both real consoles."}
+{"unit": "136/10.1#15", "verdict": "kept", "rules": ["D-80"], "note": ""}
+{"unit": "136/10.1#16", "verdict": "kept", "rules": ["D-51", "D-52"], "note": ""}
+{"unit": "136/10.1#17", "verdict": "kept", "rules": ["D-70", "D-71"], "note": ""}
+{"unit": "136/10.1#18", "verdict": "kept", "rules": ["D-55", "D-57", "D-59"], "note": ""}
+{"unit": "136/10.1#19", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.1#20", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.2#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.2#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.2#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.3#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.3#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.3#3", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.3#4", "verdict": "kept", "rules": ["D-76"], "note": ""}
+{"unit": "136/10.3#5", "verdict": "kept", "rules": ["D-74", "D-75", "D-76"], "note": ""}
+{"unit": "136/10.3#6", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.3#7", "verdict": "kept", "rules": ["D-78", "D-140"], "note": ""}
+{"unit": "136/10.3#8", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.3#9", "verdict": "kept", "rules": ["D-72"], "note": ""}
+{"unit": "136/10.3#10", "verdict": "kept", "rules": ["D-74"], "note": ""}
+{"unit": "136/10.4#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/10.4#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/11#1", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/11#2", "verdict": "record", "rules": [], "note": ""}
+{"unit": "136/11#3", "verdict": "kept", "rules": ["D-9"], "note": ""}
+{"unit": "136/11#4", "verdict": "kept", "rules": ["D-73", "D-75"], "note": ""}
+{"unit": "136/11#5", "verdict": "lost", "rules": ["D-74", "D-76"], "note": "D-74 says only that the seat frees when the console dies.", "severity": "medium", "clause": "free at once; reclaim; no timer", "fix": "The seat frees at once when the console's connections are gone, with no grace timer."}
+{"unit": "136/11#6", "verdict": "kept", "rules": ["D-70"], "note": ""}
+{"unit": "136/11#7", "verdict": "elsewhere", "rules": ["D-65"], "note": "NEW leaves starting a daemon from the app to specs/138a."}
+{"unit": "136/11#8", "verdict": "elsewhere", "rules": ["D-65"], "note": "NEW leaves starting a daemon from the app to specs/138a."}
+{"unit": "136/11#9", "verdict": "kept", "rules": ["D-24", "D-65"], "note": ""}
+{"unit": "136/11#10", "verdict": "kept", "rules": ["D-79"], "note": ""}
+{"unit": "136/11#11", "verdict": "kept", "rules": ["D-3", "D-4", "D-50"], "note": ""}
+{"unit": "136/11#12", "verdict": "record", "rules": [], "note": ""}

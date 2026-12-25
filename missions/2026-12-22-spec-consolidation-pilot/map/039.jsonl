@@ -1,0 +1,48 @@
+{"unit": "039/0#1", "verdict": "record", "rules": [], "note": "heading or table header"}
+{"unit": "039/0#2", "verdict": "record", "rules": [], "note": "status, code locations and guide link; the commands are in D-132, D-133 and check 14 in D-127"}
+{"unit": "039/1#1", "verdict": "record", "rules": [], "note": "heading or table header"}
+{"unit": "039/1#2", "verdict": "record", "rules": [], "note": "history and the operator's question"}
+{"unit": "039/2#1", "verdict": "record", "rules": [], "note": "heading or table header"}
+{"unit": "039/2#2", "verdict": "kept", "rules": ["D-122"], "note": ""}
+{"unit": "039/2#3", "verdict": "kept", "rules": ["D-123"], "note": ""}
+{"unit": "039/2#4", "verdict": "kept", "rules": ["D-124"], "note": ""}
+{"unit": "039/2#5", "verdict": "kept", "rules": ["D-125"], "note": ""}
+{"unit": "039/2#6", "verdict": "kept", "rules": ["D-126"], "note": ""}
+{"unit": "039/2#7", "verdict": "kept", "rules": ["D-127", "D-128"], "note": ""}
+{"unit": "039/2#8", "verdict": "kept", "rules": ["D-128", "D-134", "D-135"], "note": ""}
+{"unit": "039/3#1", "verdict": "record", "rules": [], "note": "heading or table header"}
+{"unit": "039/3#2", "verdict": "record", "rules": [], "note": "heading or table header"}
+{"unit": "039/3#3", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#4", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#5", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#6", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#7", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#8", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#9", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#10", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#11", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#12", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#13", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#14", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/3#15", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#16", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#17", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#18", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#19", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#20", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#21", "verdict": "kept", "rules": ["D-129"], "note": "carried by the D-129 table"}
+{"unit": "039/3#22", "verdict": "kept", "rules": ["D-130"], "note": ""}
+{"unit": "039/4#1", "verdict": "record", "rules": [], "note": "heading or table header"}
+{"unit": "039/4#2", "verdict": "kept", "rules": ["D-132"], "note": ""}
+{"unit": "039/4#3", "verdict": "kept", "rules": ["D-133"], "note": "lost in the final recheck; repaired from the source text (repairs-4.json); this repair was not independently rechecked"}
+{"unit": "039/5#1", "verdict": "record", "rules": [], "note": "heading or table header"}
+{"unit": "039/5#2", "verdict": "kept", "rules": ["D-130"], "note": ""}
+{"unit": "039/5#3", "verdict": "kept", "rules": ["D-129"], "note": "the unchanged eprintln! sites are in section 18"}
+{"unit": "039/5#4", "verdict": "kept", "rules": ["D-126"], "note": ""}
+{"unit": "039/5#5", "verdict": "kept", "rules": ["D-124"], "note": ""}
+{"unit": "039/5#6", "verdict": "kept", "rules": ["D-131"], "note": ""}
+{"unit": "039/5#7", "verdict": "kept", "rules": ["D-129"], "note": ""}
+{"unit": "039/5#8", "verdict": "kept", "rules": ["D-131"], "note": ""}
+{"unit": "039/6#1", "verdict": "record", "rules": [], "note": "heading or table header"}
+{"unit": "039/6#2", "verdict": "kept", "rules": ["D-128"], "note": "Carried by section 18."}
+{"unit": "039/6#3", "verdict": "kept", "rules": ["D-129"], "note": "Carried by section 18."}
