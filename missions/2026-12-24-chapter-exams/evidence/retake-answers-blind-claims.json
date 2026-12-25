@@ -1,0 +1,632 @@
+[
+ {
+  "id": "C01-1",
+  "question": "A session claims a slice. What effect does that have on another session or on a pull request for that slice?",
+  "required_facts": [
+   "A claim is a courtesy, not a repository lock.",
+   "It binds only sessions that ask.",
+   "It is visible only within one $DELPHI_HOME; separate homes or machines do not share it.",
+   "The claim does not cause PR refusal; that belongs to F0b."
+  ],
+  "key_answer": "Only sessions that ask within the same $DELPHI_HOME are bound by the courtesy. It is not a repository lock, does not reach other homes or machines, and does not cause a PR to be refused; that is F0b.",
+  "answers": {
+   "A": "A claim is a courtesy between sessions, not a lock on the repository. It binds only sessions that ask (cooperating sessions that run `forge claim`): another holder's attempt to claim the same slice is refused (exit 1), naming the holder, unless it passes `--take` or the claim has expired. Nothing refuses a pull request because its slice is claimed; `delphi merge` only notes another holder's claim and never refuses. A claim widens nothing, merges nothing and approves nothing: it is a file in the operator's home (and a ref on origin that no gate, merge or check reads).",
+   "B": "A claim is a courtesy between sessions, not a lock on the repository. It binds only sessions that ask (cooperating sessions that run the forge commands and read the claims file). For another session that asks: `forge claim` on the same repository, spec and slice by another holder is refused (exit 1), naming the holder, its branch, its worktree, when it was made and when it expires (remote: holder, machine, branch, expiry), unless `--take` is given, which always works and is printed and recorded (`took_from`); an expired claim is replaced without `--take`. For a pull request: nothing refuses a pull request because its slice is claimed. `delphi merge` only notes that another holder claims the slice and never refuses. A claim widens nothing, merges nothing, approves nothing: it is a file in the operator's home (and a ref on origin that no gate, merge or check reads).",
+   "C": "A claim is a courtesy between sessions, not a lock on the repository, and it grants no new authority. It binds only sessions that ask. Locally it is kept in one $DELPHI_HOME, so other machines or homes do not see it, although \u00a714.11 later added remote claim refs on origin. If another session claims the same slice while the claim is live, that claim is refused with exit 1. The refusal names the holder, its branch, its worktree, when the claim was made and when it expires. The other session can override this with --take, which is printed and recorded as took_from. An expired claim is replaced without --take. A claim has no effect on a pull request. Nothing refuses a pull request for a claimed slice. Under the deferred F0b, `delphi merge`'s evaluate only notes, never refuses, a pull request whose slice another holder claims. No gate, merge or check reads a claim.",
+   "D": "A claim is a courtesy between sessions, not a lock on the repository (\u00a71.1, \u00a710). It binds only sessions that ask (\u00a74.4). Within that, another session that runs `forge claim` on the same repo, spec and slice while the claim is live is refused (exit 1). The refusal names the holder, its branch, its worktree, when the claim was made and when it expires. That session can still pass `--take`, or claim without a flag once the claim has expired. The local claim lives in one `$DELPHI_HOME`, so two machines or two homes do not see each other's local claims; \u00a714.11 later adds remote claim refs on `origin` to fix this. Nothing refuses a pull request for a claimed slice. That is F0b: `delphi merge`'s `evaluate` notes, and never refuses, a pull request whose slice another holder claims, and `after_merge` releases the merged branch's claims. A claim widens nothing; no gate, merge or check reads the remote claim refs; nothing here merges, approves or lets a seat act."
+  }
+ },
+ {
+  "id": "C01-2",
+  "question": "What happens when a claim gets stuck, and why is that behavior specified?",
+  "required_facts": [
+   "A stuck claim must not block the operator.",
+   "The spec allows --take.",
+   "The use of --take is both printed and recorded."
+  ],
+  "key_answer": "The operator can use --take so a stuck claim does not block them. Its use is both printed and recorded.",
+  "answers": {
+   "A": "A stuck claim can always be overridden with --take, which records the new claim with took_from: <old holder> and prints that. The text specifies this because a stuck claim must not block the operator. The take-over is allowed, printed and recorded, so it stays visible. Claims also expire: the default lifetime is 8 h (OD-1), renewed by claiming again or by forge finish. An expired claim is replaced by anyone without --take, with a note that the old one had expired. For the remote form (\u00a714.11), the text cites published practice: leases expire because a lock held too long stops everyone else. It adds that a claim never blocks the operator, since --take always works and an expired claim needs no flag.",
+   "B": "A claim never blocks the operator: `--take` always works, and the take is printed and recorded (`took_from: <old holder>`). The reason given: a stuck claim must not stop the operator. Claims also expire (8 hours by default, `--ttl` changes it) because a lock held too long stops everyone else; an expired claim is replaced without `--take`, with a message that the old one had expired.",
+   "C": "A claim never blocks the operator: `--take` always works, and the take is printed and recorded (the new claim records `took_from: <old holder>`). The stated reason: a stuck claim must not stop the operator. Claims also expire (8 hours by default, `--ttl` changes it) because a lock held too long stops everyone else; an expired claim is replaced by anyone without `--take`, with a message that the old one had expired.",
+   "D": "`--take` exists so a stuck claim cannot block the operator: a stuck claim must not block the operator (\u00a710). With `--take`, the new claim is recorded with `took_from: <old holder>`, and that is printed (exit 0). A claim also expires: the default TTL is 8 h (OD-1), and an expired claim by anyone is replaced without `--take`, with a message that the old one had expired. On the remote, `--take` always works and an expired claim needs no flag (\u00a714.11 item 9), and `list --sweep` deletes expired claims. Published practice also uses leases that expire, because a lock held too long stops everyone else (\u00a714.11). For keys, a stuck claim is ended with `--take` and then release; the take is the record."
+  }
+ },
+ {
+  "id": "C02-1",
+  "question": "How does `forge claim` handle a spec reference that resolves to nothing versus one that resolves to a draft, and why?",
+  "required_facts": [
+   "A nonexistent spec is refused with exit 2.",
+   "An existing spec with any status other than `approved` is refused with exit 1.",
+   "A draft is a proposal, not permission: No Spec, No Build."
+  ],
+  "key_answer": "A missing spec is refused with exit 2. A draft, like any existing spec not marked `approved`, is refused with exit 1 because a proposal does not authorize work.",
+  "answers": {
+   "A": "The spec is resolved with spec_lookup::resolve against <repo>/specs (a number, a stem or a unique prefix). A spec that does not exist is refused with exit 2. A spec whose status is not `approved`, such as a draft, is refused with exit 1. The reason: a draft is a proposal, not permission (No Spec, No Build). For amendment slice ids (A<k>-...), \u00a722.8 adds a check of the amendment's own status. A draft amendment, or one with no readable status, is refused with exit 1. A missing or ambiguous amendment heading is exit 2.",
+   "B": "A spec reference (a number, file stem or unique prefix, resolved against `<repo>/specs`) that names no existing spec is refused with exit 2. A spec that exists but whose `status:` is not `approved` (for example a draft) is refused with exit 1, because a draft is a proposal, not permission (No Spec, No Build). The text gives no separate reason for the exit 2 beyond the spec not existing (exit 2 is the usage-type error also used for a malformed slice id).",
+   "C": "`<spec>` is a number, a file stem or a unique prefix, resolved against `<repo>/specs`. A spec that does not exist is refused with exit 2 (a usage-type error). A spec that exists but whose `status:` is not `approved` (e.g. a draft) is refused with exit 1. Reason given for the draft refusal: a draft is a proposal, not permission (No Spec, No Build). The text gives no separate reason for the exit 2 on a missing spec beyond it not existing. (For slices of an amendment with the `A<k>-` prefix, the amendment's own approval is checked too: missing/ambiguous amendment heading is exit 2, a non-approved or unreadable status is exit 1 - approved, not built.)",
+   "D": "The spec is resolved against `<repo>/specs` as a number, a stem or a unique prefix. A spec that does not exist is refused with exit 2. A spec whose `status:` is not `approved` (for example a draft) is refused with exit 1. The reason: a draft is a proposal, not permission (No Spec, No Build). AC-2 tests both cases. For amendment slices (ids matching `^A([0-9]+)-`), \u00a722.8 adds a check that the amendment section's status is approved. A draft amendment is refused (exit 1); a missing or ambiguous amendment heading is exit 2; no readable status is refused (exit 1)."
+  }
+ },
+ {
+  "id": "C02-2",
+  "question": "For an otherwise valid claim, what happens if the tracker has rows for the spec but omits the requested slice? What happens if the slice has a row that appears to mark it done?",
+  "required_facts": [
+   "An unlisted slice is still claimed, with a warning naming the slices the tracker lists for that spec.",
+   "A state starting with `built and merged` or `merged` triggers a warning that the slice may be done.",
+   "Neither case causes refusal because the tracker is free prose, not an authority."
+  ],
+  "key_answer": "If the tracker has rows for the spec but omits the requested slice, the claim proceeds and the warning names the listed slices. If the slice's row starts with `built and merged` or `merged`, the command warns that the slice may be done. Neither warning blocks the claim.",
+  "answers": {
+   "A": "If the tracker has rows for the spec but none for the requested slice, the slice is still claimed. The claim prints a warning naming the slices the tracker does list. If the slice's row has a state starting with `built and merged` or `merged`, the claim adds a warning that the slice may be done. Neither case refuses, because the tracker is read, not trusted: it is free prose. After E2 (\u00a714.10), the claim warning also reads per-slice tracker files, and where both a file and a row exist, the file wins.",
+   "B": "Neither case refuses the claim, because the tracker is read, not trusted (it is free prose). If the tracker has entries for the spec but does not list the slice, the slice is claimed with a warning that names the slices the tracker does list. If the slice's entry has a state starting with `built and merged` or `merged`, the claim is made with an added warning that the slice may be done. The warning reads both per-slice files and old table rows.",
+   "C": "The tracker is read, not trusted. When the tracker has entries for the spec: (1) a slice it does not list is still claimed, with a warning that names the slices it does list; (2) an entry whose state starts with `built and merged` or `merged` adds a warning that the slice may be done. Neither refuses the claim (both are warnings only), because the tracker is free prose. The warning reads both per-slice files and old table rows.",
+   "D": "The tracker is read, not trusted. When the tracker has rows for the spec but not the requested slice, the slice is still claimed, with a warning naming the slices the tracker does list (AC-5). When the slice's row has a state starting with `built and merged` or `merged`, the claim proceeds with an added warning that the slice may be done. Neither case refuses, because the tracker is free prose. Per \u00a714.10 E2, the claim warning also reads per-slice files; when both a file and a row exist, the file wins."
+  }
+ },
+ {
+  "id": "C03-1",
+  "question": "How does the finisher choose which slice to check, decide whether its tracker entry is current, and respond when it finds a stale entry?",
+  "required_facts": [
+   "Explicit --spec/--slice takes precedence over the branch's live claim; with neither, skip with a note.",
+   "When a target is resolved, a row for that spec and slice is required.",
+   "The state must not start with 'not built', 'not started', or 'approved in advance', case-insensitively; these prefixes mean the row was not updated for the work.",
+   "A stale-row finding prints the row and what to change; the finisher never edits the tracker because only the builder can write the state prose."
+  ],
+  "key_answer": "Use --spec/--slice first, then the branch's live claim; if neither supplies a target, skip with a note. Otherwise require a matching row and check its state for the three case-insensitive stale prefixes. Report the stale row and the needed change without editing it; the builder owns the state prose.",
+  "answers": {
+   "A": "Choosing the slice: from `--spec` and `--slice`, else from this branch's live claim; with neither, the check is skipped with a note. Deciding currency: the tracker must have an entry for the slice and it must have been updated for the work. In a per-slice file, states `not-built` and `approved` are unfinished and any other state passes. In a table row, a state that starts with `not built`, `not started` or `approved in advance` (case ignored), or that says only `approved`, is unfinished (that `approved` alone is unfinished is decided, not built); reason: an approved slice has not been built, and the stop check applies the same rule. Where a slice has both a file and a row, the file wins. Response: a finding prints the entry and what to change, and names the headings it searched; a per-slice file that the lint would fail is reported as a finding and never used. The finisher never edits the tracker, because the state is prose only the builder can write. A tracker finding makes the exit code 1.",
+   "B": "Slice: from `--spec` and `--slice`; else from this branch's live claim; with neither, the tracker check is skipped with a note. Current or not: the tracker must have an entry for the slice and it must have been updated for the work. In a per-slice file, states `not-built` and `approved` are unfinished and any other state passes. In a table row, a state starting with `not built`, `not started` or `approved in advance` (case ignored), or saying only `approved`, is unfinished (that `approved` alone is unfinished is decided, not built). A per-slice file the lint would fail is reported as a finding and never used. Response: a finding prints the entry and what to change and names the headings it searched; the finisher exits 1 on a tracker finding. It never edits the tracker itself, because the state is prose that only the builder can write.",
+   "C": "Choosing the slice: from --spec/--slice, else from this branch's live claim. With neither, the check is skipped with a note. Deciding whether the entry is current: the tracker must have a row for that spec and slice. The row's state must not start with `not built`, `not started` or `approved in advance` (case-insensitive), because those mean the row was not updated for the work. After E2, a per-slice file is also read and wins over a row. A file whose state is `not-built` counts as unfinished, and any other state passes. A file the lint would fail is reported as a finding and never used. Responding to a stale entry: the finding prints the row and what to change, and the exit is 1 (a tracker finding). The finisher never edits the tracker, because the state is prose only the builder can write.",
+   "D": "Choosing the slice: from `--spec`/`--slice`, else from the branch's live claim. With neither, the check is skipped with a note. Deciding if current: the tracker must have a row for that spec and slice, and its state must not start with `not built`, `not started` or `approved in advance` (case-insensitive). Those states say the row was not updated for the work. For per-slice files (\u00a714.10 E2), a file with state `not-built` is unfinished and any other state passes. When both a file and a row exist, the file wins. A file the lint would fail is reported as a finding and never used. Response to a stale entry: a finding that prints the row and what to change, with exit 1. The finisher never edits the tracker, because the state is prose only the builder can write."
+  }
+ },
+ {
+  "id": "C03-2",
+  "question": "How do the finisher and the claim warning decide which tracker rows belong to a requested spec and slice, and what does the finisher report about its search?",
+  "required_facts": [
+   "An explicit spec-and-slice row can match anywhere; a slice-only row must be in the section of the nearest heading above it that names the spec.",
+   "A qualifying heading says 'spec' or 'specs' and names the number directly, through an amendment such as 028-A1, or through a range such as 104 to 110; the section ends at the next heading of the same or higher level.",
+   "Ignore table headers and require the whole, unformatted slice ID: S1 is not S16, and bold or backticked IDs do not match.",
+   "The finisher's finding names the headings searched; the section 4.1 claim warning uses the same row rules."
+  ],
+  "key_answer": "Match either an explicit spec-and-slice row anywhere or a slice-only row within the qualifying spec section. Recognize direct numbers, amendment base numbers, and range members in headings, and stop at the next same- or higher-level heading. Exclude table headers and match the entire bare slice ID. The finisher names the headings it searched, and the claim warning uses the same parser rules.",
+  "answers": {
+   "A": "Per F1c (the 2026-11-22 fix), a row may have either of two shapes. Shape one is `| <spec> | <slice> | ... | <state> |` anywhere. Shape two is `| <slice> | ... | <state> |` inside the section of the nearest heading above it that names the spec. Such a heading says `spec` or `specs` and the number; an amendment `028-A1` names `028`; a range `104 to 110` names each number in it. A section ends at the next heading of the same or a higher level. A table's header line is not a row. The slice id must match whole (`S1` is not `S16`), ignoring bold or backticks around it. Before the fix only the first shape was read, so slices such as 094 S16 were reported as having no row. A finding names the headings it searched. The claim warning of \u00a74.1 reads rows the same way. Later (\u00a714.10 E2), both also read per-slice files, and the file wins.",
+   "B": "Per F1c (2026-11-22), a row can have either of two shapes. The first is `| <spec> | <slice> | ... | <state> |`, anywhere in the file. The second is `| <slice> | ... | <state> |`, inside the section of the nearest heading above it that names the spec. Such a heading says `spec` or `specs` plus the number; an amendment such as 028-A1 names 028, and a range such as `104 to 110` names each number in it. A section ends at the next heading of the same or a higher level. A table's header line is not a row. The slice id must match whole (S1 is not S16), without bold or backticks around it. A finding names the headings it searched. The claim warning of \u00a74.1 reads rows the same way. Per E2, both also read per-slice files, and when both a file and a row exist, the file wins.",
+   "C": "Per-slice files: `missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md` (the file wins over a row when both exist). Old table rows have one of two shapes: `| <spec> | <slice> | ... | <state> |` anywhere, or `| <slice> | ... | <state> |` inside the section of the nearest heading above it that names the spec. A heading names a spec when it says `spec` or `specs` and the number; an amendment `028-A1` names `028`, and a range `104 to 110` names each number in it. A section ends at the next heading of the same or a higher level. A table's header line is not a row. The slice id matches whole (`S1` is not `S16`), without bold or backticks around it. The claim warning reads both per-slice files and table rows. The finisher's finding prints the entry and what to change, and names the headings it searched.",
+   "D": "A per-slice file at `missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md` is read, and where a slice has both a file and a row the file wins. Table rows have one of two shapes: `| <spec> | <slice> | ... | <state> |` anywhere, or `| <slice> | ... | <state> |` inside the section of the nearest heading above it that names the spec. A heading names a spec when it says `spec` or `specs` and the number; an amendment `028-A1` names `028`, and a range `104 to 110` names each number in it. A section ends at the next heading of the same or a higher level. A table's header line is not a row. The slice id must match whole (`S1` is not `S16`), without bold or backticks around it. The finisher's finding prints the entry and what to change, and names the headings it searched."
+  }
+ },
+ {
+  "id": "C04-1",
+  "question": "A pull request touches a slice another holder claims. How does `delphi merge` handle the claim at evaluation and after a successful merge?",
+  "required_facts": [
+   "`evaluate` notes the competing claim.",
+   "`evaluate` never refuses the pull request on that basis.",
+   "`after_merge` releases only the merged branch's claims."
+  ],
+  "key_answer": "The competing claim is noted, never grounds for refusal. After a successful merge, `after_merge` releases the merged branch's claims, not another holder's claim merely because it overlaps.",
+  "answers": {
+   "A": "At evaluation: when another holder claims a pull request's slice, `delphi merge` notes it and never refuses (a claim is a courtesy, not a lock; nothing refuses a pull request because its slice is claimed). After a merge: `delphi merge` releases the claims of the merged branch on this machine. The text does not say that it releases the other holder's claim; separately, `forge list --sweep` deletes remote claims whose branch has merged.",
+   "B": "Under the base design (\u00a74.4), nothing refuses a pull request for a claimed slice. The handling in `delphi merge` is the deferred F0b, which is gate-changing and goes in its own pull request merged at a terminal. At evaluation, `evaluate` notes a pull request whose slice another holder claims, but never refuses it. After a merge, `after_merge` (release_branch) releases the claims of the merged branch, so another holder's claim on that slice is not released. \u00a714.11 says `delphi merge` is not otherwise changed: F0b keeps releasing local claims. Remote claims of merged branches are removed by `forge list --sweep` instead.",
+   "C": "This is F0b, which is deferred and gate-changing, in its own pull request merged at a terminal. At evaluation, `evaluate` notes, and never refuses, a pull request whose slice another holder claims. After merge, `after_merge` releases the claims of the merged branch. In the base F0, nothing refuses a pull request for a claimed slice.",
+   "D": "At evaluation: when another holder claims a pull request's slice, `delphi merge` notes it and never refuses (a claim is a courtesy; nothing refuses a pull request because its slice is claimed). After a successful merge: `delphi merge` releases the claims of the merged branch on this machine. (Remote refs of merged branches are removed by `forge list --sweep`.) The text does not say that merge releases the other holder's claim; it only says the merged branch's claims on this machine are released. Free keys are not touched by the release on merge."
+  }
+ },
+ {
+  "id": "C04-2",
+  "question": "Two daemon writer seats are available for the same slice. How does F3 handle assignment and sign-off, and where does it sit in the spec sequence?",
+  "required_facts": [
+   "Selection uses family and remaining quota.",
+   "There is one writer per slice.",
+   "F2 reviews; the builder accepts.",
+   "F3 gets its own spec after F4."
+  ],
+  "key_answer": "Pick one writer for the slice using family and remaining quota. F2 reviews and the builder accepts. F3 has its own spec after F4.",
+  "answers": {
+   "A": "F3 (writer seats inside the daemon) is deferred and is a non-goal of spec 135. It goes to its own spec, gated on and coming after F4. In F3's sketch, a writer is picked by family and remaining quota, with one writer per slice, so only one of the two seats would be assigned. The writer's work is reviewed by F2 and accepted by the builder. The text does not say how a tie between two equally suitable seats is broken beyond family and remaining quota.",
+   "B": "F3 is the old label for seats inside the daemon that write code: one writer per slice, picked by family and remaining quota, reviewed by another family and accepted by the builder. It is not built: it is deferred to its own spec. The text does not say more about how two available seats are handled, nor where that spec sits in any sequence.",
+   "C": "F3 is an old label for seats inside the daemon that write code: one writer per slice, picked by family and remaining quota, reviewed by another family and accepted by the builder. So of two available seats only one writes the slice (chosen by family and remaining quota), another family reviews, and the builder accepts. It is not built: it is deferred to its own spec (listed under 'Not built, and why'). The text does not say which spec that is or where it falls in any sequence beyond 'deferred to their own spec'.",
+   "D": "F3 (writer seats inside the daemon) is a non-goal of spec 135 and deferred. It goes to its own spec, gated on F4 (after F4). As described: a writer is picked by family and remaining quota, with one writer per slice, so two seats would not both be assigned the same slice. The work is reviewed by F2 and accepted by the builder. The text does not give more detail on how the choice between two available seats is made beyond family and remaining quota."
+  }
+ },
+ {
+  "id": "C05-1",
+  "question": "How does B\u2019s claim behave before and after A\u2019s claim expires, and what information identifies A in each relevant outcome?",
+  "required_facts": [
+   "While A\u2019s claim is active, B without `--take` is refused with exit 1.",
+   "The refusal names A.",
+   "While A\u2019s claim is active, B with `--take` succeeds and records `took_from: A`.",
+   "After expiry, B succeeds without `--take`."
+  ],
+  "key_answer": "Before expiry, B\u2019s ordinary claim exits 1 and names A; B can claim with `--take`, which records `took_from: A`. After expiry, B can claim without `--take`.",
+  "answers": {
+   "A": "Before A's claim expires: B's claim is refused (exit 1) and the refusal names A - on this machine: the holder, its branch, its worktree, when the claim was made and when it expires; for a remote claim: the holder, its machine, branch and expiry. B with `--take` succeeds (exit 0), and the new claim records and prints `took_from: A` (the remote ref also carries `took_from`). After A's claim expires: B succeeds without `--take` (exit 0); the claim replaces the old one and prints that the old one had expired (remote: replaced without `--take`, saying so). The text does not say that `took_from` or A's name is recorded in the after-expiry replacement; it says only that the message says the old one had expired. (AC-1: A refuses B with exit 1 and names A; `--take` records `took_from: A`; after expiry B succeeds without `--take`.)",
+   "B": "While A's claim is live, B's claim is refused (exit 1). The refusal names the holder A, its branch, its worktree, when the claim was made and when it expires (remotely also its machine). With `--take`, B succeeds and the claim records `took_from: A`, which is printed. After A's claim expires, B succeeds without `--take`, and the output prints that the old claim had expired (AC-1). Remotely (\u00a714.11, AC-30), the refusal names the first holder's machine, and `--take` puts `took_from` in the ref's JSON.",
+   "C": "While A's claim is live, B's claim is refused with exit 1. The refusal names A as holder, plus its branch, its worktree, when the claim was made and when it expires. For a remote refusal, it names the holder, its machine, branch and expiry. With --take, B succeeds: the new claim records took_from: A, and the take is printed. After A's claim expires, B succeeds without --take, and the output says the old claim had expired. A remote expired claim is likewise replaced without --take. These outcomes are AC-1 and AC-30.",
+   "D": "Before A's claim expires: B's claim is refused (exit 1), naming A \u2014 locally the holder, its branch, its worktree, when the claim was made and when it expires; for a remote claim the holder, its machine, branch and expiry. B with `--take` succeeds (exit 0) and the new claim records and prints `took_from: A` (on the remote the ref also carries `took_from`). After A's claim expires: B succeeds without `--take` (exit 0); the expired claim is replaced and the command prints that the old one had expired. The text does not say that `took_from` is recorded when an expired claim is replaced."
+  }
+ },
+ {
+  "id": "C05-2",
+  "question": "What happens when a claim targets a draft spec, names an unknown spec, supplies a malformed slice ID, or names an otherwise valid slice missing from the spec\u2019s tracker rows?",
+  "required_facts": [
+   "A claim on a draft spec is refused.",
+   "An unknown spec yields exit 2.",
+   "A malformed slice ID yields exit 2.",
+   "An otherwise valid slice missing from the spec\u2019s tracker rows is claimed with a warning listing the slices the tracker has."
+  ],
+  "key_answer": "Refuse the draft claim; return exit 2 for an unknown spec or malformed slice ID. Claim the otherwise valid unlisted slice and warn with the slices the tracker lists for that spec.",
+  "answers": {
+   "A": "A draft spec is refused, exit 1, because a draft is a proposal, not permission (No Spec, No Build). An unknown spec is exit 2. A malformed slice id (not matching `^[A-Za-z0-9][A-Za-z0-9._\u00a7-]{0,15}$`) is exit 2. A valid slice missing from the spec's tracker rows is claimed with a warning listing the slices the tracker does have; it is not refused, because the tracker is free prose (AC-2, AC-5).",
+   "B": "Draft spec (status not `approved`): refused, exit 1 - a draft is a proposal, not permission (No Spec, No Build). Unknown spec: refused, exit 2. Malformed slice id: exit 2 (valid form: letters, digits, dots and hyphens, starting with a letter or digit, up to 32 characters; decided, not built; existing ids containing `_` or `\u00a7` are still accepted; case ignored when comparing). Otherwise valid slice missing from the spec's tracker entries: the claim is NOT refused; it is claimed with a warning that names the slices the tracker does list (the tracker is read, not trusted, because it is free prose).",
+   "C": "A draft spec (status not approved) is refused with exit 1, because a draft is a proposal, not permission. An unknown spec is exit 2. A malformed slice id, one not matching ^[A-Za-z0-9][A-Za-z0-9._\u00a7-]{0,15}$, is exit 2. A valid slice missing from the spec's tracker rows is still claimed (exit 0), with a warning listing the slices the tracker has, because the tracker is free prose and does not refuse. These cases are AC-2 and AC-5. For an amendment slice id (A<k>-...), the amendment must also be approved: otherwise exit 1, or exit 2 when the amendment heading is missing or ambiguous.",
+   "D": "Draft spec (status not `approved`): refused, exit 1 \u2014 a draft is a proposal, not permission (No Spec, No Build). Unknown spec: refused, exit 2. Malformed slice id (not letters, digits, dots and hyphens starting with a letter or digit, up to 32 characters; existing ids with `_` or `\u00a7` are still accepted; the single form is decided, not built): exit 2. A valid slice the tracker's entries for the spec do not list: not refused \u2014 it is claimed with a warning naming the slices the tracker does list, because the tracker is read, not trusted."
+  }
+ },
+ {
+  "id": "C06-1",
+  "question": "How does `claim` behave with no configured `origin`, a fetch or push failure, or a lease failure? What does the caller see in each case?",
+  "required_facts": [
+   "No configured `origin` means the checkout claims locally as before.",
+   "A non-lease fetch or push failure keeps the local claim and prints the local-only warning with Git's last line.",
+   "The exit status comes from the local claim, not the network failure.",
+   "Lease failures are excluded from this fallback; the excerpt does not specify their outcome."
+  ],
+  "key_answer": "With no configured `origin`, claim locally as before. On a non-lease fetch or push failure, keep the local claim, print `warning: the remote could not be reached (<git's last line>); claimed on this machine only`, and use the local claim's exit status. A lease failure does not take this fallback; its handling is not given here.",
+  "answers": {
+   "A": "The network never fails the command. No `origin`: the claim is made locally (the exit is the local claim's). A fetch or push that fails for any reason other than a lease (no network, no credentials, a timeout, a server refusing the namespace): the local claim is kept and it prints `warning: the remote could not be reached (<git's last line>); claimed on this machine only`; the exit is the local claim's (exit 0 on success). A lease failure (push refused for its lease, or the server refuses and `git ls-remote` shows the ref no longer at the expected value) means another session won: the claim is reported as taken (exit 1), after the ref is read again to name the winner (holder, machine, branch, expiry). When the remote refuses, the local claim this attempt made is released again, and only that one; a local claim already there stays (decided, not built). `--take` overrides another holder's live remote claim; `--local` skips the remote.",
+   "B": "The network never fails the command. No `origin`: the checkout claims locally (the exit is the local claim's; the text gives no specific message for this case beyond claiming locally). Fetch or push failing for any reason other than a lease (no network, no credentials, a timeout, a server that refuses the namespace): the local claim is kept and it prints `warning: the remote could not be reached (<git's last line>); claimed on this machine only`; the exit is the local claim's (AC-32: exit 0 with the warning). Lease failure (push refused for its lease, or the server refuses and `git ls-remote` shows the ref no longer at the expected value): another session won; the claim is reported as taken, exit 1, after the ref is read again to name the winner (holder, machine, branch, expiry). When the remote refuses, the claim this attempt made locally is released again, and only that one - a local claim that was already there stays (decided, not built). `--local` skips the remote; `--take` overrides another holder's live remote claim and records `took_from`.",
+   "C": "The local claim is always made first. No `origin` remote configured: the claim is made locally only, as before. A fetch or push that fails for any reason other than a lease (no network, no credentials, a timeout, a server that refuses the namespace): the local claim is kept, and the command prints `warning: the remote could not be reached (<git's last line>); claimed on this machine only`. The exit is the local claim's, and the network never fails the command. Lease failure: this covers a push refused for its lease, or one refused by the server while ls-remote shows the ref is no longer at the expected value. Either means another session won. The command reads the ref again to name the winner, reports the claim as taken with exit 1, and releases the local claim it just made. --local skips the remote entirely.",
+   "D": "The local claim is always made first. No `origin` remote configured: the claim is made locally, as before. A fetch or push failure for any reason other than a lease (no network, no credentials, a timeout, a server that refuses the namespace): the local claim is kept, and the caller sees `warning: the remote could not be reached (<git's last line>); claimed on this machine only`. The exit is the local claim's (AC-32: exit 0); the network never fails the command. A lease failure means another session won. This covers a push refused for its lease, or refused by the server while `git ls-remote` shows the ref no longer at the expected value. The claim is reported as taken (exit 1) after the ref is read again to name the winner (holder, machine, branch, expiry). The local claim just made is then released again. `--local` skips the remote."
+  }
+ },
+ {
+  "id": "C06-2",
+  "question": "What does `release` do locally and remotely, and how do the remote claim's holder and expiry affect the result?",
+  "required_facts": [
+   "The local release runs first.",
+   "The remote ref is deleted with the lease if its holder has the same `by` or its claim has expired.",
+   "Another holder's live claim is named in a note and left intact.",
+   "The exit status is the local release's."
+  ],
+  "key_answer": "Run the local release first. Delete the remote ref with the lease if its holder has the same `by` or the claim has expired. If another holder's claim is still live, name it in a note and leave it intact. Use the local release's exit status.",
+  "answers": {
+   "A": "Locally: `release` removes this holder's claim (exit 0). Releasing another holder's claim is refused (exit 1) unless it has expired. Releasing nothing is exit 0 with a note. Remotely, after the local release: the remote ref is deleted with the lease when its holder is the same `by` or it has expired. Another holder's live remote claim is named in a note and left in place. The exit code is the local release's.",
+   "B": "Locally: `release` removes this holder's claim (exit 0). Releasing another holder's claim is refused (exit 1) unless it has expired. Releasing nothing is exit 0 with a note. Remotely: after the local release, the remote ref is deleted with the lease (a push of `:<ref>` with the same compare-and-swap lease) when its holder is the same `by` or it has expired. Another holder's live remote claim is named in a note and left in place. The exit code is the local release's, whatever happens remotely.",
+   "C": "Locally, release removes this holder's claim (exit 0). Releasing another holder's claim is refused (exit 1) unless that claim has expired. Releasing nothing is exit 0 with a note. Remotely, after the local release, the ref is deleted with the lease if its holder is the same `by` or it has expired. Another holder's live remote claim is named in a note and left in place. The exit is always the local release's.",
+   "D": "First the local release of \u00a74.2. It removes this holder's claim (exit 0). Releasing another holder's claim is refused (exit 1) unless it has expired. Releasing nothing is exit 0 with a note. Then the remote ref is deleted, with the lease, when its holder is the same `by` or the claim has expired. Another holder's live remote claim is named in a note and left in place. The exit is the local release's."
+  }
+ },
+ {
+  "id": "C07-1",
+  "question": "What changes when a claim is pushed, and how should the operator proceed if a claim is active or expired?",
+  "required_facts": [
+   "The claim is an ordinary push to the repository the session already uses.",
+   "It grants nothing, and no gate, merge, or check reads it.",
+   "An active claim never blocks the operator: --take always works.",
+   "An expired claim needs no flag."
+  ],
+  "key_answer": "Pushing a claim records it in the existing repository without granting authority or affecting any gate, merge, or check. The operator can always use --take for an active claim and needs no flag for an expired one.",
+  "answers": {
+   "A": "Pushing a claim ref under `refs/delphi/claims/` is an ordinary push to the repository the session already pushes its branches to. It grants nothing, and no gate, merge or check reads it; GitHub's rulesets for `main` and the `conflict-label` workflow do not see refs outside `refs/heads`. A claim widens nothing; it only lets sessions on other machines/homes see the claim. For the operator: a claim never blocks them. If another holder's claim is live, `--take` always works; the take is printed and recorded (`took_from`). If the claim has expired, it is replaced without `--take`, with a message saying the old one had expired. (To release: another holder's live claim cannot be released, exit 1, but an expired one can.)",
+   "B": "Pushing a claim creates or updates a ref under `refs/delphi/claims/` on `origin` (an empty-tree, parentless commit) by one compare-and-swap push. It is an ordinary push to the repository the session already pushes branches to: it grants nothing, and no gate, merge or check reads it; GitHub's rulesets for `main` and the `conflict-label` workflow do not see refs outside `refs/heads`. It only makes the claim visible to sessions on other machines and homes. For the operator: a claim never blocks them \u2014 for a live claim by another holder `--take` always works (printed and recorded with `took_from`); an expired claim is replaced without `--take`, with a message saying it had expired. `list --sweep` also deletes expired remote claims.",
+   "C": "Pushing a claim ref under refs/delphi/claims/ is an ordinary push to the repository the session already pushes to. It grants nothing, and no gate, merge or check reads it. GitHub's rulesets for main and the conflict-label workflow do not see refs outside refs/heads. The operator is never blocked. For an active claim, --take always works: it replaces the claim and records took_from. An expired claim needs no flag and is replaced without --take, with a note saying so.",
+   "D": "Pushing a claim ref under `refs/delphi/claims/` is an ordinary push to the repository the session already pushes to. It grants nothing, and no gate, merge or check reads it. GitHub's rulesets for `main` and the `conflict-label` workflow do not see refs outside `refs/heads`. A claim never blocks the operator. For an active claim held by another, `--take` always works; it is recorded with `took_from` and printed. An expired claim needs no flag and is replaced, with a note saying so."
+  }
+ },
+ {
+  "id": "C07-2",
+  "question": "What does the excerpt establish about GitHub support, and what should happen if GitHub refuses a claim push?",
+  "required_facts": [
+   "Two accidental HTTPS claim creates and their leased deletes succeeded; the REST reference describes refs beyond heads and tags.",
+   "Take-over, sweep, and SSH remain unverified against GitHub.",
+   "A refused push invokes item 5: keep the claim local and warn.",
+   "The main rulesets and conflict-label workflow do not see the custom refs; the delphi-claims/<spec>/<slice> branch fallback needs its own check against the main ruleset."
+  ],
+  "key_answer": "GitHub accepted two claim creates over HTTPS and their leased deletes. The REST reference supports using non-head refs but does not verify take-over, sweep, or SSH. On refusal, apply item 5: keep the claim local and warn. If using the branch fallback, check it separately against the main ruleset; the custom-ref conclusion does not carry over.",
+  "answers": {
+   "A": "GitHub's REST reference requires only that a ref start with `refs` and have at least two slashes, and it lists refs other than heads and tags. During the build, two claims reached GitHub by accident and were deleted a few minutes later with the lease. GitHub accepted the create under `refs/delphi/claims/135/` over HTTPS, and the leased delete. A take-over, a sweep and an ssh remote were not verified against GitHub. If a push there is ever refused, the offline fallback applies: the claim is local only, with the warning. The fallback namespace is then a branch namespace `delphi-claims/<spec>/<slice>`, which needs its own check against the `main` ruleset.",
+   "B": "Evidence that GitHub accepts these refs: its REST reference for refs requires only that a ref starts with `refs` and has at least two slashes, and lists refs other than heads and tags; and during the build two claims reached GitHub by accident and were deleted a few minutes later with the lease, so GitHub accepted the create under `refs/delphi/claims/135/` over HTTPS and the leased delete. Not verified against GitHub: a take-over, a sweep and an SSH remote. If a server ever refuses that namespace, the claim falls back to local only (the local claim is kept with the warning that the remote could not be reached; the command does not fail). A possible replacement is a branch namespace, `delphi-claims/<spec>/<slice>`, which would need its own check against the ruleset for `main`.",
+   "C": "Evidence that GitHub accepts these refs: (1) its REST reference for refs requires only that a ref starts with `refs` and has at least two slashes, and lists refs other than heads and tags; (2) during the build two claims reached GitHub by accident and were deleted a few minutes later with the lease, so GitHub accepted the create under `refs/delphi/claims/135/` over HTTPS and the leased delete. Not verified against GitHub: a take-over, a sweep and an SSH remote. If a server ever refuses that namespace, the claim falls back to local only (the local claim is kept, with the warning `the remote could not be reached (...); claimed on this machine only`, and the exit is the local claim's). A possible replacement is a branch namespace, `delphi-claims/<spec>/<slice>`, which would need its own check against the ruleset for `main`.",
+   "D": "GitHub's REST reference requires only that a ref start with `refs` and have at least two slashes, and it lists refs other than heads and tags. During the build, two claims reached GitHub by accident and were deleted a few minutes later with the lease. GitHub accepted both the create under refs/delphi/claims/135/ over HTTPS and the leased delete. Three things are not verified against GitHub: a take-over, a sweep, and an ssh remote. If GitHub ever refuses a push, the offline fallback (item 5) applies: the claim is kept locally only, with the warning, and the exit is the local claim's. The further fallback is a branch namespace, delphi-claims/<spec>/<slice>, which needs its own check against the main ruleset."
+  }
+ },
+ {
+  "id": "C08-1",
+  "question": "Two cells reach the fallback: `notes: fixed before deferred` and `pending review`. What does the migration record for each?",
+  "required_facts": [
+   "The earliest whole-word match in the cell wins.",
+   "`fixed` maps to `built`; no match maps to `not-built`.",
+   "Both mappings must be reported as unclear, naming the chosen state as the closest.",
+   "The retained row keeps the original state cell."
+  ],
+  "key_answer": "The first maps to `built` because `fixed` occurs before `deferred`; the second maps to `not-built` because no listed term matches. For both, the file must say the cell did not map clearly and name the closest state. The retained row keeps the original cell.",
+  "answers": {
+   "A": "In the fallback ('anything else'), the state is the earliest of the listed whole words in the cell. `notes: fixed before deferred`: `fixed` comes first and maps to `built`, so the state is `built` (not `deferred`), marked as not clear. `pending review`: none of the listed words appears, so the state is `not-built`, also not clear. In both cases the result is never a silent guess: the file says 'the state cell did not map clearly to a state; `<state>` is the closest' (with `built` and `not-built` respectively) and keeps the cell in the row (the row, table header and heading are kept as prose).",
+   "B": "In the fallback ('anything else'), the earliest of the listed words in the cell, as a whole word, decides. `notes: fixed before deferred`: `fixed` (mapped to built) comes before `deferred`, so the state is `built`. `pending review`: none of the listed words appear, so the state is `not-built`. Both fallback outcomes are unclear mappings, never a silent guess. Each file says \"the state cell did not map clearly to a state; `<state>` is the closest\", and the original cell is kept in the row copied into the file's prose.",
+   "C": "Both are unclear (the fallback rows are marked not clear), so neither is a silent guess. `notes: fixed before deferred`: the fallback takes the earliest listed whole word in the cell; `fixed` comes before `deferred`, and `fixed` maps to `built`, so the state is `built`. `pending review`: none of the words appear, so the state is `not-built`. In each case the file says \"the state cell did not map clearly to a state; `<state>` is the closest\" and keeps the cell in the row.",
+   "D": "The fallback takes the earliest listed word in the cell, as a whole word. For `notes: fixed before deferred`, `fixed` comes before `deferred`, so the state is `built`. For `pending review`, none of the words match, so the state is `not-built`. Neither is a clear mapping, so each file says \"the state cell did not map clearly to a state; `<state>` is the closest\", and the original cell is kept in the row copied into the prose. It is never a silent guess."
+  }
+ },
+ {
+  "id": "C08-2",
+  "question": "A row says `built (pull request open)`, but the pull request merged before migration. What state is recorded, and why?",
+  "required_facts": [
+   "The table entry maps clearly to `built`.",
+   "The migration copies what the table said rather than reconciling it with current status.",
+   "The migration does not look up the pull request."
+  ],
+  "key_answer": "Record `built`, not `merged`. The migration copies the table\u2019s recorded state without looking up the pull request, even if it has since merged.",
+  "answers": {
+   "A": "The state recorded is `built`. `built (pull request open)` stays `built` even if the pull request has since merged, because the migration copies what the table said and does not look anything up.",
+   "B": "`built`. The cell starts with `built` (the text lists `built (pull request open)` under that rule), which is a clear mapping. The migration copies what the table said and looks nothing up, so it stays `built` even though the pull request has since merged.",
+   "C": "It is recorded as `built`, a clear mapping. The migration copies what the table said and does not look anything up, so the later merge is not consulted.",
+   "D": "`built` (a clear mapping: the cell starts with `built`, and `built (pull request open)` is named explicitly). Reason: the migration copies what the table said and looks nothing up, so `built (pull request open)` stays `built` even if the pull request has since merged."
+  }
+ },
+ {
+  "id": "C09-1",
+  "question": "What happens when each command is invoked from an agent seat, and why do the outcomes differ?",
+  "required_facts": [
+   "`delphi merge` refuses to run in an agent seat.",
+   "Preflight may run in an agent seat.",
+   "Preflight is read-only."
+  ],
+  "key_answer": "`delphi merge` refuses to run in an agent seat; preflight may run there because it only reads.",
+  "answers": {
+   "A": "The two commands are `delphi forge preflight` and `delphi merge`. Preflight may run inside an agent seat, because it only reads (it adds no label, comment, ledger row or approval) - it calls the merge module's public functions so it judges as `delphi merge` does. `delphi merge` refuses to run inside an agent seat. Related rules: a builder never runs `delphi merge <PR>` itself, and any `next` naming `delphi merge <PR>` has `who: operator`. The text does not give a further reason for the merge refusal beyond contrasting it with preflight being read-only.",
+   "B": "`delphi merge` refuses to run inside an agent seat. `delphi forge preflight` may run there, because it only reads: no label, comment, ledger row or approval. Even when preflight reports ready, its next says to ask the operator to merge (who: operator). A builder never runs `delphi merge <PR>` itself.",
+   "C": "`delphi forge preflight` may run inside an agent seat, because it only reads (it adds no label, comment, ledger row or approval). `delphi merge` refuses to run inside an agent seat. Preflight calls the merge module's public functions, so it judges as `delphi merge` does, but it merges nothing. A builder never runs `delphi merge <PR>` itself; a `next` naming it always has `who: operator`. (The `forge` commands also do not need the daemon.)",
+   "D": "`delphi merge` refuses to run inside an agent seat. `forge preflight` may run there, because it only reads: no label, comment, ledger row or approval. Even so, a builder never runs `delphi merge <PR>` itself. When preflight says ready, its `next` tells the builder to ask the operator to merge, with `who: operator`."
+  }
+ },
+ {
+  "id": "C09-2",
+  "question": "How does preflight obtain its merge information, and what makes this PR non-gate-changing and leaves the process-start inventory unchanged?",
+  "required_facts": [
+   "`forge_preflight.rs` calls public merge functions and reuses `merge::forge::Gh`.",
+   "No file under `crates/delphi/src/merge/**` changes, so the PR is not gate-changing.",
+   "No new process-start site is added; `spawn_sites.toml` stays unchanged."
+  ],
+  "key_answer": "Preflight calls existing public merge functions and reuses `merge::forge::Gh`. The PR is not gate-changing because it edits nothing under `crates/delphi/src/merge/**`. It adds no process-start site and leaves `spawn_sites.toml` unchanged; that does not mean it never starts a process.",
+  "answers": {
+   "A": "Preflight runs in crates/delphi/src/forge_preflight.rs. It calls the merge module's public functions in-process: check::evaluate, check::current_checks, record::spec_links, record::spec_approval and gates::hits. It also uses the merge::forge::Gh that module already uses. No file under crates/delphi/src/merge/** changes, so the pull request is not gate-changing. No new process-start site is added, so spawn_sites.toml is unchanged. AC-61 checks this with a diff check in the test.",
+   "B": "Preflight calls the merge module's public functions (so it judges as `delphi merge` does; its `dry-run` check uses what `delphi merge <PR> --dry-run` derives) and reuses the `merge::forge::Gh` it already uses. It is not gate-changing because it only calls those functions, so no file under `crates/delphi/src/merge/**` changes. It adds no process-start site, so `spawn_sites.toml` is unchanged (reusing the existing `Gh`). AC-61 checks that no merge file and no spawn-site line changes.",
+   "C": "`crates/delphi/src/forge_preflight.rs` calls the `merge` module's public functions in-process: `check::evaluate`, `check::current_checks`, `record::spec_links`, `record::spec_approval` and `gates::hits`. It also uses the `merge::forge::Gh` the module already uses. The spec is read as `origin/main` has it. No file under `crates/delphi/src/merge/**` changes, so the pull request is not gate-changing. No new process-start site is added, so `spawn_sites.toml` is unchanged. AC-61 checks both with a diff check in the test.",
+   "D": "Preflight calls the merge module's public functions (so it judges as `delphi merge` does) and reuses the `merge::forge::Gh` it already uses. It is not gate-changing because it only calls those functions: no file under `crates/delphi/src/merge/**` changes. It adds no process-start site, so `spawn_sites.toml` is unchanged."
+  }
+ },
+ {
+  "id": "C10-1",
+  "question": "When a spec is renamed after the slice commits were made and `spec-links` fails, what does `next` do, and what alternative did OD-5 defer?",
+  "required_facts": [
+   "`next` prints instructions with the real names filled in; it does not perform the recovery.",
+   "Create a new branch from `origin/main`, then cherry-pick every slice commit with `-x -e` so each trailer names the spec path on `main`.",
+   "Run `delphi forge finish --body` and open a new PR whose body says it replaces #N.",
+   "OD-5 deferred having `delphi merge` treat the rename as one spec."
+  ],
+  "key_answer": "`next` prints the concrete commands and PR instructions: branch from `origin/main`, cherry-pick every slice commit with `-x -e` and correct its trailer, run `delphi forge finish --body`, and open a replacement PR that names #N. The 2026-12-03 OD-5 decision was not to handle the rename as one spec in `delphi merge` for now.",
+  "answers": {
+   "A": "History is never rewritten: no rebase, no force-push. When spec-links fails because a spec was renamed under the slice commits, next prints recovery steps with the real names filled in: (1) create a new branch from origin/main (`git switch -c <branch>-r origin/main`); (2) `git cherry-pick -x -e` each slice commit, editing each message so its trailer names the path on main; (3) run `delphi forge finish --body`; (4) open a new pull request whose body says it replaces #N; (5) ask the operator to close #N. OD-5 asked whether `delphi merge` should treat a spec renamed on main (same frontmatter id:) as one spec, so that no replacement pull request is needed. It was decided 2026-12-03: not now, because that changes merge/**, which is gate-changing. Preflight prints the recovery instead, and the question is revisited if W-1 happens twice more.",
+   "B": "When two or more `Implements-Spec` paths appear because a spec was renamed under the slice commits (a file on `origin/main` has the same frontmatter `id:`), `spec-links` `next` gives the paths, which commits carry each, and prints the recovery steps with the real names filled in. History is never rewritten (no rebase, no force-push): (1) a new branch from `origin/main`: `git switch -c <branch>-r origin/main`; (2) `git cherry-pick -x -e` of each slice commit, editing each message so its trailer names the path on `main`; (3) `delphi forge finish --body`; (4) a new pull request whose body says it replaces #N; (5) 'ask the operator to close #N'. The alternative (old label OD-5) not adopted: having `delphi merge` treat a renamed spec as one spec - not done because that would change gate files. It is to be looked at again if the case happens twice more.",
+   "C": "When the spec was renamed under the slice commits (a file on `origin/main` has the same frontmatter `id:`), `next` prints recovery steps with the real names filled in, never rewriting history (no rebase, no force-push): (1) a new branch from `origin/main`: `git switch -c <branch>-r origin/main`; (2) `git cherry-pick -x -e` of each slice commit, editing each message so its trailer names the path on `main`; (3) `delphi forge finish --body`; (4) a new pull request whose body says it replaces #N; (5) \"ask the operator to close #N\". The failing check also lists the two or more paths and which commits carry each. OD-5 (old label): `delphi merge` does not treat a renamed spec as one spec, because that would change gate files; this is to be looked at again if the case happens twice more.",
+   "D": "`next` prints recovery steps with the real names filled in, and history is never rewritten (no rebase, no force-push). The steps: (1) make a new branch from `origin/main` (`git switch -c <branch>-r origin/main`). (2) `git cherry-pick -x -e` each slice commit, editing each message so its trailer names the path on `main`. (3) Run `delphi forge finish --body`. (4) Open a new pull request whose body says it replaces #N. (5) \"Ask the operator to close #N\". OD-5 asked whether `delphi merge` should treat a renamed spec (same frontmatter `id:`) as one spec, so no replacement PR is needed. It was decided 2026-12-03: not now, because it changes `merge/**` (gate-changing). Revisit if W-1 happens twice more."
+  }
+ },
+ {
+  "id": "C10-2",
+  "question": "What limits apply to the builder when recovering the branch and dealing with the superseded PR?",
+  "required_facts": [
+   "History is never rewritten.",
+   "Neither rebase nor force-push is permitted by this procedure.",
+   "The builder asks the operator to close #N because closing another session's PR is not the builder's call."
+  ],
+  "key_answer": "The builder must not rewrite history by rebasing or force-pushing. It asks the operator to close the old PR rather than closing another session's PR itself.",
+  "answers": {
+   "A": "The builder must not rewrite history: no rebase and no force-push. Instead the builder makes a new branch from origin/main and cherry-picks the commits with -x. The new pull request's body must say it replaces #N. The builder must not close the superseded pull request: it asks the operator to close #N, because closing another session's pull request is not the builder's call.",
+   "B": "History is never rewritten: no rebase and no force-push. The builder makes a new branch from `origin/main`, cherry-picks each slice commit (`-x -e`) editing the trailer to name the path on `main`, runs `delphi forge finish --body`, and opens a new pull request whose body says it replaces #N. The builder does not close the old pull request: it asks the operator to close #N, because closing another session's pull request is not the builder's call. Also, a builder never runs `delphi merge <PR>` itself.",
+   "C": "History is never rewritten: no rebase and no force-push. The builder makes a new branch from `origin/main`, cherry-picks each slice commit (`-x -e`) with the trailer edited to the path on `main`, runs `delphi forge finish --body`, and opens a new pull request whose body says it replaces #N. The builder does not close the old pull request: it asks the operator to close #N, because closing another session's pull request is not the builder's call. The builder also never runs `delphi merge` itself.",
+   "D": "No history rewriting: no rebase, no force-push. The builder makes a new branch from `origin/main` and cherry-picks with `-x`. The builder does not close the old PR: closing another session's pull request is not the builder's call, so the builder asks the operator to close #N. The new PR's body says it replaces #N."
+  }
+ },
+ {
+  "id": "C11-1",
+  "question": "When Sync updates a branch, what may it modify, how may it integrate changes, and when may it update the remote?",
+  "required_facts": [
+   "Only the author's own branch in the author's own worktree",
+   "Integrates by merge, never by rebase or force",
+   "Pushes only with --push",
+   "Any push must be plain"
+  ],
+  "key_answer": "Sync may modify only the author's own branch in the author's own worktree, by merge, never by rebase or force. It may make only a plain push, and only with --push.",
+  "answers": {
+   "A": "Sync may modify only the branch checked out at --repo, in the author's own worktree. Given a <PR>, it first checks that this branch is the pull request's head and refuses otherwise. It never checks out another branch or touches another worktree. It refuses main or any base branch, a detached head, a worktree with uncommitted changes, and a merge in progress that it did not start. It integrates by `git fetch origin main` then `git merge --no-ff --no-commit origin/main`: a merge, never a rebase. It settles conflicts by rule, regenerates the generated files, and runs a widened check. It commits one merge commit. It updates the remote only with --push, using a plain `git push` and never a force; a branch that moved meanwhile rejects the push. Without --push, next is `git push`. Push only with --push was decided as OD-4.",
+   "B": "What it may modify: only the author's own branch, the one checked out at `--repo`, in the author's own worktree. With `<PR>` it first checks this is that pull request's head branch and refuses otherwise. It never checks out another branch and never touches another worktree. It refuses `main` or any base branch, a detached head, a worktree with uncommitted changes (listed), and a merge in progress it did not start. It settles conflicted generated/tracker paths by rule and always regenerates generated files; code conflicts (gate paths, `spec-tracker.md`, `Cargo.lock`, specs, everything else) are not settled and are left for the author; it checks the branch's change outside generated files is unchanged, else stops with nothing committed. How it integrates: `git fetch origin main` then `git merge --no-ff --no-commit origin/main` - always a merge, never a rebase, and nothing is ever force-pushed; a finished sync makes one merge commit. It never merges into `main`. Remote: it pushes only with `--push`, with a plain `git push`; a branch that moved meanwhile rejects the push and the command says to run sync again. Without `--push`, `next` is `git push`. The skill tells the builder to use `--push`.",
+   "C": "It may modify only the author's own branch, checked out in the author's own worktree. It refuses another PR's branch, `main` or a base branch, a detached head, a dirty worktree, and a merge in progress that it did not start. It never checks out another branch or touches another worktree. It integrates through a merge (`git merge --no-ff --no-commit origin/main`), never a rebase, and never force-pushes. Generated and own-tracker conflicts are settled by rule and regenerated; code conflicts are left for the author. It updates the remote only with `--push`, and then with a plain `git push`; a moved remote branch rejects it, and the command says to run sync again. Without `--push`, `next` is `git push` (OD-4).",
+   "D": "What it may modify: only the branch checked out at `--repo`, in the author's own worktree. It never checks out another branch and never touches another worktree. With `<PR>` it first checks this is the PR's head branch and refuses otherwise. It refuses `main` or any base branch, a detached head, a worktree with uncommitted changes (listed), and a merge in progress it did not start. It settles conflicts in generated files, `compiled/`, and tracker files by rule, always regenerates, and checks that the branch's change outside generated files is what it was before the merge (a difference stops the command with nothing committed). Code conflicts (gate paths, `spec-tracker.md`, `Cargo.lock`, specs, everything else) are not settled. How it integrates: `git fetch origin main` then `git merge --no-ff --no-commit origin/main` \u2014 always a merge, never a rebase; a finished sync makes one merge commit. Remote: it pushes only with `--push`, with a plain `git push`; nothing is ever force-pushed. If the branch moved meanwhile the push is rejected and the command says to run sync again. Without `--push`, `next` is `git push`. The skill tells the builder to use `--push`. It never merges into `main`."
+  }
+ },
+ {
+  "id": "C11-2",
+  "question": "What must the assignee field say when a next step names delphi merge?",
+  "required_facts": [
+   "The rule applies to every next that names delphi merge",
+   "The required field is exactly who: operator, not a default or recommendation"
+  ],
+  "key_answer": "Every next that names delphi merge must have who: operator. The excerpt gives no exception.",
+  "answers": {
+   "A": "`who` must be `operator`. A `next` that names `delphi merge <PR>` always has `who: operator`, because a builder never runs `delphi merge <PR>` itself (when all checks pass: `{\"run\": null, \"say\": \"ready: ask the operator to merge (delphi merge <PR>)\", \"who\": \"operator\"}`).",
+   "B": "A next that names `delphi merge` always has `who: operator`.",
+   "C": "A `next` that names `delphi merge` always has `who: operator`.",
+   "D": "`who: operator`. A `next` that names `delphi merge <PR>` always has `who: operator`, because a builder never runs `delphi merge <PR>` itself (e.g. the all-passing next is `{\"run\": null, \"say\": \"ready: ask the operator to merge (delphi merge <PR>)\", \"who\": \"operator\"}`)."
+  }
+ },
+ {
+  "id": "C12-1",
+  "question": "How does the hook handle a stop by a builder worker whose branch has no live claim?",
+  "required_facts": [
+   "Only the commit trailer and gates are checked.",
+   "The tracker is not checked in this case.",
+   "If the hook refuses, it adds the no-live-claim message with the claim command."
+  ],
+  "key_answer": "Check only the commit trailer and gates. If refusing, append `no live claim: run delphi forge claim <spec> <slice>`.",
+  "answers": {
+   "A": "A builder worker (`delphi:builder`) is checked even with no claim (case a). With no claimed spec and slice, it is checked for the trailer and the gates only. The refusal adds `no live claim: run delphi forge claim <spec> <slice>`. Refuse-once and fail-open still apply.",
+   "B": "A builder worker on a branch with no claim is checked for the trailer only (at least one commit since the merge base with `origin/main` carrying `Implements-Spec:`); the tracker check is not applied. If refused, the refusal adds `no live claim: run delphi forge claim <spec> <slice>`. As with every refusal, it happens once; the second stop is always allowed. (The check applies because the subagent's type is the builder worker; a non-builder subagent on an unclaimed branch stops freely.)",
+   "C": "A builder worker (case a) on a branch with no live claim is checked for the trailer and the gates only. If something is missing, the refusal adds `no live claim: run delphi forge claim <spec> <slice>`. The refuse-once, never-a-trap and fail-open rules apply as for other checked stops. Exactly how the trailer's spec is determined without a claim is not stated in the text.",
+   "D": "The check still applies because the subagent's type is the builder worker (`delphi:builder`, or its legacy name for one release). With no claim, it is checked for the trailer only (at least one commit since the merge base with `origin/main` carrying an `Implements-Spec` trailer); the tracker item is not checked. If the trailer is missing, the refusal adds `no live claim: run delphi forge claim <spec> <slice>`. As with every refusal, it refuses once only (the second stop, or one with `stop_hook_active: true`, is always allowed), and it fails open and always exits 0. The text does not say which spec the trailer must name when there is no claim."
+  }
+ },
+ {
+  "id": "C12-2",
+  "question": "How does the hook respond to incomplete work across stop attempts, and what role does the host agent ID play?",
+  "required_facts": [
+   "IDs outside `[A-Za-z0-9_-]{1,64}` skip the check.",
+   "For an eligible subagent not previously refused, missing requirements produce `decision: \"block\"`, with a reason built from fixed words and validated identifiers.",
+   "The per-tool, per-agent `.stop` marker prevents a second refusal.",
+   "A retry with a one-line `Blocked:` explanation is not refused; non-refusal is not approval or permission."
+  ],
+  "key_answer": "Skip the check for an invalid ID. For a valid ID, block the first stop with missing requirements using fixed wording and validated identifiers, and record the refusal in `local/host-sessions/<tool>-<agent id>.stop`. Never refuse that subagent twice. A one-line `Blocked:` retry explaining why is not refused, and the check grants no approval or permission.",
+  "answers": {
+   "A": "On the first stop with something missing, the hook refuses once. It answers with Claude Code's `decision: \"block\"` and a reason built from fixed words and validated identifiers, naming each missing item and the `Blocked:` way out. It writes `local/host-sessions/<tool>-<agent id>.stop`, so it never refuses the same subagent twice. The second stop is always allowed, whatever is missing. The host agent ID (pattern `[A-Za-z0-9_-]{1,64}`) identifies the subagent for this once-only rule; any other ID skips the check.",
+   "B": "On a first stop with something missing, the hook answers with Claude Code's block (decision: \"block\"). It does this only if this subagent, identified by the host's agent id, has not been refused before. The reason is built from fixed words and validated identifiers. It names each missing item and the way out: finish and stop again, or stop with a line starting \"Blocked:\". The hook then writes local/host-sessions/<tool>-<agent id>.stop, so it never refuses the same subagent twice. The second stop is always allowed, whatever is still missing. The agent id must match [A-Za-z0-9_-]{1,64}; any other id skips the check entirely.",
+   "C": "It refuses once, then always yields. When something is missing and this subagent has not been refused before, the hook answers with Claude Code's block (`decision: \"block\"`) and a reason of fixed words and validated identifiers, naming what is missing and the `Blocked:` way out. The refusal is recorded in `local/host-sessions/<tool>-<agent id>.stop`, so the same subagent is never refused twice. The second stop is always allowed, whatever is missing and whether or not a reason is given; so is any stop whose input says `stop_hook_active: true`. A stop let through while unfinished adds one row to `$DELPHI_HOME/forge/stops.jsonl`. The agent id identifies the subagent for that record and must match `[A-Za-z0-9_-]{1,64}`; any other id skips the check (the stop goes on).",
+   "D": "It refuses once, then always yields. When something is missing and this subagent has not been refused before, the hook answers with Claude Code's block (`decision: \"block\"`) and a reason made of fixed words and validated identifiers, naming each missing item and the `Blocked:` way out. The refusal is recorded in `local/host-sessions/<tool>-<agent id>.stop`, so the same subagent is never refused twice. The second stop is always allowed, whatever is missing and whether or not a reason is given; so is any stop with `stop_hook_active: true`. A stop let through with the slice unfinished adds one row to `$DELPHI_HOME/forge/stops.jsonl` (including `agent_id`, `missing`, and `reason` = first line of the last message starting `Blocked:`, or null). The agent id: it must match `[A-Za-z0-9_-]{1,64}`; any other id skips the check (the stop goes through). It keys the per-subagent record file (so the once-only rule is per agent id) and is stored in the stops row."
+  }
+ },
+ {
+  "id": "C13-1",
+  "question": "How should the hook handle another stop attempt after a refusal, or a stop attempt while a hook is already active? What gets recorded?",
+  "required_facts": [
+   "The second stop after refusal is always allowed, regardless of missing work or whether a reason is given.",
+   "Any stop with stop_hook_active: true is independently allowed.",
+   "An allowed unfinished stop appends one row to stops.jsonl; a finished stop appends none.",
+   "The reason is the first line of the last message starting with Blocked:, flattened and capped at 200 characters, or null if absent."
+  ],
+  "key_answer": "Allow either stop without requiring a reason or completed work. Log one row if the slice is unfinished and none if it is finished; a missing Blocked: line gives a null reason.",
+  "answers": {
+   "A": "Both are always allowed. The second stop (after one refusal) is always allowed, whatever is missing and whether or not a reason is given; any stop whose input says `stop_hook_active: true` is also always allowed (never refused). Recorded: the first refusal is recorded in `local/host-sessions/<tool>-<agent id>.stop` so the subagent is never refused twice. A stop let through while the slice is still unfinished adds one row to `$DELPHI_HOME/forge/stops.jsonl`: `{at, repo, branch, spec, slice, agent_id, missing: [...], reason}`; `reason` is the first line of the subagent's last message that starts with `Blocked:`, flattened, at most 200 characters, stored as agent text, or `null`. A stop that finds the slice finished writes no row (the file exists to show slices left unfinished; such a row would be noise). `delphi forge stops [--json]` prints the rows with the reason fenced and labelled agent text; the parent session gets the subagent's report as usual, with nothing added.",
+   "B": "Both are always allowed: the second stop after a refusal, whatever is missing and whether or not a reason is given, and any stop whose input says `stop_hook_active: true`. Recorded: the first refusal is recorded in `local/host-sessions/<tool>-<agent id>.stop`. A stop let through while the slice is still unfinished adds one row to `$DELPHI_HOME/forge/stops.jsonl`: `{at, repo, branch, spec, slice, agent_id, missing: [...], reason}`, where `reason` is the first line of the subagent's last message starting with `Blocked:`, flattened, at most 200 characters, stored as agent text, or `null`. A stop that finds the slice finished writes no row. `delphi forge stops [--json]` prints the rows with the reason fenced and labelled agent text; the parent session gets the subagent's report as usual, with nothing added.",
+   "C": "Both are always allowed. The second stop of a refused subagent goes through whatever is missing, with or without a reason. So does any stop with `stop_hook_active: true`. A stop let through while the slice is still unfinished appends one row to `$DELPHI_HOME/forge/stops.jsonl`: `{at, repo, branch, spec, slice, agent_id, missing, reason}`. `reason` is the first `Blocked:` line, flattened, at most 200 characters, stored as agent text, or null. A stop that finds the slice finished writes no row (135-A4). The parent session gets the report as usual, with nothing added.",
+   "D": "The hook must allow the stop. The second stop of a refused subagent is always allowed, whatever is still missing and whether or not it gives a reason. Any stop whose input says stop_hook_active: true is also allowed. If such a stop is let through while the slice is still unfinished, one row is appended to $DELPHI_HOME/forge/stops.jsonl: {at, repo, branch, spec, slice, agent_id, missing: [...], reason}. The reason is the first line of the subagent's last message that starts with `Blocked:`, flattened, at most 200 characters, stored as agent text, or null. A stop that finds the slice finished writes no row (135-A4). The brief shows a row only as a pointer. The parent gets the subagent's report as today, with nothing added."
+  }
+ },
+ {
+  "id": "C13-2",
+  "question": "What does the hook do when it cannot make its assessment, and what authority does its result have over later actions?",
+  "required_facts": [
+   "Bad input, no checkout, no claim and no builder type, an unreadable tracker, a Git timeout, or the switch being off lets the stop proceed without hook output.",
+   "The hook always exits 0.",
+   "It checks compliance with AGENTS.md but is not a security boundary under host parity.",
+   "No gate, merge, or check reads stops.jsonl or a receipt."
+  ],
+  "key_answer": "On the listed fail-open paths, let the stop proceed silently; the hook always exits 0. It checks what AGENTS.md asks, but neither the log nor a receipt controls a gate, merge, or check.",
+  "answers": {
+   "A": "It fails open: on bad input, no checkout, no claim and no builder type, an unreadable tracker, a slow `git` or the switch off, it prints nothing and the stop goes on; it always exits 0. Authority: none. The check is a confirmation, not a boundary; it confirms the builder did what `AGENTS.md` asks. A subagent that wants to stop can always stop. No gate, merge or check reads `stops.jsonl` or a receipt. The check writes only its own files in the Delphi home and the host-session folder, and cannot approve, merge or change what a tool may do; its refusal text says it approves nothing and is not a permission. (It is one of the two named exceptions to the rule that Delphi's session hooks never block.)",
+   "B": "It fails open. This covers bad input, no checkout, no claim and no builder type, an unreadable tracker, a `git` that does not answer in time, or the switch off. The hook prints nothing, the stop goes on, and it always exits 0. Its result has no authority. It confirms the builder did what `AGENTS.md` asks, but it is not a boundary under the parity posture. A subagent that wants to stop can always stop. No gate, merge or check reads `stops.jsonl` or a receipt. It cannot approve, merge or change tool permissions.",
+   "C": "It fails open. In these cases the hook prints nothing and the stop goes on: bad input, no checkout, no claim and no builder type, an unreadable tracker, a git that does not answer in time, or the switch off. It always exits 0. Its result has no authority. It only confirms that the builder did what AGENTS.md asks, and under the parity posture of specs/137 it is not a boundary. A subagent can always stop. No gate, merge or check reads stops.jsonl or a receipt. The hook cannot approve, merge or change what a tool may do. A receipt is a note to the next check, not evidence for anyone else.",
+   "D": "It fails open: on bad input, no checkout, no claim and no builder type, an unreadable tracker, a slow `git` or the switch off, it prints nothing and the stop goes on; it always exits 0 (an agent id not matching the pattern also skips the check). Authority: none. The check is a confirmation, not a boundary - it confirms the builder did what `AGENTS.md` asks. A subagent that wants to stop can always stop. No gate, merge or check reads `stops.jsonl` or a receipt. The check writes only its own files in the Delphi home and the host-session folder, and cannot approve, merge or change what a tool may do; the refusal text itself says 'This check approves nothing and is not a permission.' CI and the operator's merge approval still apply. Its one refusal is one of only two named exceptions to the rule that Delphi's session hooks never block."
+  }
+ },
+ {
+  "id": "C14-1",
+  "question": "How should the brief handle a short PR title written by another session, and what evidence would justify revisiting that decision?",
+  "required_facts": [
+   "Spec 105 bars text written by another session from the always-loaded brief, even if fenced and labeled.",
+   "The brief prints only identifiers, fixed words, and a pointer to the command that shows the text.",
+   "The kinds carry the coordination; the text is one command away.",
+   "Revisit if the AC-93 live run shows that readers do not follow the pointers."
+  ],
+  "key_answer": "Do not print the title, even fenced and labeled. Keep the brief to identifiers, fixed words, and a command pointer: the kinds suffice for coordination without loading another session\u2019s prose. Revisit only if AC-93 shows the pointers are not followed.",
+  "answers": {
+   "A": "The brief's forge block does not print it: it prints no pull request title (nor decision question, option label, operator note, stop reason, key label or `--by` holder label), however short, because someone the hook cannot authenticate typed the text and the brief enters every session without a choice. It prints only validated identifiers and fixed words (e.g. the pull request number), and each part names the command that shows the full records (for a PR, `gh pr view <n>`), which the model runs by choice. This is to be looked at again if a live run shows that the pointers are not followed.",
+   "B": "The brief does not print it, even fenced and labelled. It prints only identifiers, fixed words and a pointer to the command that shows the full text, here `gh pr view <n>`. The reason: the title was typed by someone the hook cannot authenticate, and the brief enters every session without a choice. This keeps 105's rule that no text another session wrote enters an always-loaded brief (OD-11). The decision is revisited if the live run (AC-93) shows the pointers are not followed.",
+   "C": "The block prints no pull request title at all (regardless of length), along with no decision question, option label, operator note, stop reason, key label or `--by` holder label. It prints only validated identifiers and fixed words (e.g. the pull request number). Reason: someone the hook cannot authenticate typed each of these texts, and the brief enters every session without a choice. Instead each part names the command that shows the full record (for a PR: `gh pr view <n>`), which the model runs by choice. To be looked at again if a live run shows that the pointers are not followed. (Section is approved, not built.)",
+   "D": "The brief must not print it. It prints only validated identifiers and fixed words, plus a pointer to the command that shows the full record (`gh pr view <n>`) (OD-11). Free text typed by someone the hook cannot authenticate never enters an always-loaded brief, and the text is one command away. Revisit if the live run (AC-93) shows the pointers are not followed."
+  }
+ },
+ {
+  "id": "C14-2",
+  "question": "Which receipts satisfy the stop check when the available receipts differ in tier or commit?",
+  "required_facts": [
+   "A fast-tier receipt never satisfies the check, even for HEAD.",
+   "A full or docs receipt can satisfy the check.",
+   "The qualifying receipt must be for HEAD."
+  ],
+  "key_answer": "Only a full or docs receipt for HEAD satisfies the stop check. A fast-tier receipt for HEAD and a full or docs receipt for an older commit both fail.",
+  "answers": {
+   "A": "As decided (not built), the stop check does not ask for a gate receipt at all (today it does); a slice with its tracker state set and its trailer stops at once, with or without a receipt. When the check asks again (once `AGENTS.md`, the skill and the check all say the same about how an agent runs the gates), a receipt counts only if it is for the branch's `HEAD`, was made with a clean worktree (`tree_clean: false` does not count), and shows that all gates passed and cover the change: the three gates (tier `full`) for a change with code, or the lint and spec checks (a `docs` receipt) for a change inside the documentation fast path. A fast-tier (`--fast-only`) receipt never counts, because the check is about what CI will run. A receipt for an older head does not count.",
+   "B": "Only a receipt for the branch's current HEAD whose gates all passed and cover the change satisfies the stop check. For a change with code, that means a full receipt (the three gates). For a change inside the documentation fast path, a docs receipt (the lint and the spec checks) also satisfies it. A fast-tier receipt (--fast-only, tier: \"fast\") never does (OD-16): the stop check is about what CI will run, and the fast tier is a shortcut while working. A receipt for an older head does not count.",
+   "C": "Only a receipt for the branch's current `HEAD` whose gates all passed and cover the change counts, and it must be of tier `full`, or `docs` for a change inside the documentation fast path. A `fast`-tier receipt (`--fast-only`) never satisfies the check (OD-16), because the check is about what CI will run and the fast tier is a shortcut. A receipt for an older head does not count.",
+   "D": "Decided (not built): the stop check does not ask for a gate receipt at all - today it does. It will ask again once `AGENTS.md`, the skill and the check all say the same about how an agent runs the gates. When it asks, a receipt counts only if it is for the branch's `HEAD`, was made with a clean worktree (`tree_clean: false` does not count), and shows that all gates passed and cover the change: the three gates (tier `full`) for a change with code, or the lint and spec checks (tier `docs`) for a change inside the documentation fast path. A fast-tier receipt (`--fast-only`) never counts, because the check is about what CI will run. A receipt for an older head does not count. (AC-91: a receipt for an older head, of the fast tier or made with uncommitted changes does not count; a `docs` receipt counts for a docs-only change; a finished slice stops at once with or without a receipt.)"
+  }
+ },
+ {
+  "id": "C15-1",
+  "question": "How does T2's logging compare with the written rule when a subagent stops again after a refusal?",
+  "required_facts": [
+   "AC-89 and \u00a716.4 item 4 call for one row per allowed stop after a refusal.",
+   "T2 logs an allowed stop only while a \u00a716.4 item 2 requirement is still unmet.",
+   "A subagent that completes its slice before stopping again produces no row."
+  ],
+  "key_answer": "The written rule calls for a row for every allowed stop after refusal. T2 writes a row only if the slice is still unfinished when the stop is allowed, so a completed slice produces no row.",
+  "answers": {
+   "A": "The text gives one rule and attributes it to old label T2: after a refusal the second stop is always allowed; a stop let through while the slice is still unfinished adds one row to `$DELPHI_HOME/forge/stops.jsonl` (with its reason or `null`); a stop that finds the slice finished writes no row (T2), because the file exists to show slices left unfinished and such a row would be noise. The text does not say that T2's logging differs from a written rule; it describes no mismatch.",
+   "B": "The text states one rule and attaches the old label T2 to part of it: a stop let through while the slice is still unfinished adds one row to `$DELPHI_HOME/forge/stops.jsonl`; a stop that finds the slice finished writes no row (old label: T2). So when a subagent stops again after a refusal, a row is written only if the slice is still unfinished; if it finished the work in between, no row is written. The text does not say that T2's logging differs from a written rule or describe any mismatch between them.",
+   "C": "The written rule (AC-89 and \u00a716.4 item 4) said every stop allowed after a refusal is one row in `stops.jsonl`. T2's built code (#1019, `stop_check.rs`) writes a row only for a stop let through while the slice is still unfinished. A refused subagent that finishes its slice and stops again writes no row.",
+   "D": "The written rule (AC-89 and \u00a716.4 item 4) said each stop allowed after a refusal is one row in stops.jsonl. The stop check built in T2 (#1019) writes a row only for a stop it lets through while the slice is still unfinished. A subagent that was refused, finished its slice, then stopped again writes no row."
+  }
+ },
+ {
+  "id": "C15-2",
+  "question": "What resolution was recommended for the mismatch, and why?",
+  "required_facts": [
+   "The operator was asked whether to change the code or the text.",
+   "The recommendation was to keep T2's behavior and revise the text.",
+   "The log and command surface unfinished slices; completed-slice rows would add noise to the brief."
+  ],
+  "key_answer": "Revise the text to match T2. `stops.jsonl` and `delphi forge stops` are meant to surface unfinished slices, so logging completed slices would only add noise. The excerpt records a recommendation, not the operator's decision.",
+  "answers": {
+   "A": "The recommendation was to keep the built behaviour and correct the text to match the code; this was done in 135-A4, \u00a718. The reason: stops.jsonl and `delphi forge stops` exist to show slices left unfinished, and a row for a finished slice would only be noise in the brief. The row's fields are unchanged.",
+   "B": "The text does not say. It records no mismatch and no recommendation; it only states the rule that a stop finding the slice finished writes no row (old label T2), with the reason that `stops.jsonl` exists to show slices left unfinished and such a row would be noise.",
+   "C": "The text does not say there was a mismatch or what resolution was recommended. It states only the rule that stands and its reason: a stop that finds the slice finished writes no row, because the file exists to show slices left unfinished and such a row would be noise.",
+   "D": "Keep the built behaviour and correct the text (135-A4, \u00a718). AC-89 and \u00a716.4 item 4 now say that only unfinished stops are logged; the row's fields are unchanged. The reason: `stops.jsonl` and `delphi forge stops` exist to show slices left unfinished, and a row for a finished slice would only be noise in the brief."
+  }
+ },
+ {
+  "id": "C16-1",
+  "question": "Who may write each kind of approval record, and what work may a subagent still do?",
+  "required_facts": [
+   "The rule covers `approved_by:`, a spec or amendment status flip to approved, and a decision line recording the operator's answer.",
+   "Only the host session the operator typed into may write those records; relayed words do not authorize a subagent or peer.",
+   "A subagent may draft surrounding text, including the status paragraph, resolved questions, and commit message.",
+   "Text and review enforce the rule, not code."
+  ],
+  "key_answer": "Only the host session whose turn contains the operator's own words may write any of the three approval records. A subagent may draft surrounding text but may not write the approval records, even if the operator's words were relayed. This is a strict rule enforced by text and review, not code.",
+  "answers": {
+   "A": "Three kinds of approval record exist: an `approved_by:` line, a spec or amendment status flipped to approved, and a decision line recording the operator's answer. Each is written only by the session whose turn holds the operator's words, meaning the host session the operator typed into. They are never written by a subagent, or by a peer working from relayed words. A subagent may draft the surrounding text, such as the status paragraph, the resolved questions and the commit message, and leaves the approval line to the session that holds the words. This rule is enforced by text and review, not by code. A proposed protected ledger bound to the exact bytes is noted but not adopted.",
+   "B": "Only the session whose turn holds the operator's words may write an `approved_by:` line, a status flip to approved, or a decision line recording the operator's answer. That is the host session the operator typed into. A subagent or a peer working from relayed words may not. A subagent may still draft the surrounding text (status paragraph, resolved questions, commit message), leaving the approval line to that session. This rule is enforced by text and review, not code.",
+   "C": "An `approved_by:` line, a spec or amendment status flipped to \"approved\", and a decision line recording the operator's answer are written only by the session whose turn holds the operator's words: the host session the operator typed into. Never by a subagent or a peer working from relayed words, because words a message says the operator said are a claim about the operator. A subagent may still draft the surrounding text (the status paragraph, the resolved questions, the commit message) and leaves the approval line to the session that holds the words. These rules are text kept by review, not code (prompt-only). (Preflight likewise says an agent never adds `approved_by:`.)",
+   "D": "An `approved_by:` line, a spec or amendment status flipped to 'approved', and a decision line recording the operator's answer are each written only by the session whose turn holds the operator's words: the host session the operator typed into. They are never written by a subagent or by a peer working from relayed words. Reason: words that a message says the operator said are a claim about the operator. A subagent may still draft the surrounding text (the status paragraph, the resolved questions, the commit message) and leaves the approval line to the session that holds the words. These rules are text kept by review, not code (prompt-only). (The text also notes the approved rule that approvals are recorded in a protected ledger bound to the exact bytes/diff, with `approved_by` kept for readers.)"
+  }
+ },
+ {
+  "id": "C16-2",
+  "question": "A subagent is refused an approval edit and asks the orchestrator to make it, quoting the operator. How should the orchestrator handle the request, and why?",
+  "required_facts": [
+   "The orchestrator does not make the edit on the subagent's request.",
+   "It first shows the operator both the words and the proposed edit, and acts only on the operator's own answer.",
+   "Relayed words are a claim about what the operator said.",
+   "Routing a request through another party does not change who made it."
+  ],
+  "key_answer": "The orchestrator must not edit on that request. It first shows the operator the words and the proposed edit, then makes the edit only on the operator's own answer. The quotation is a claim about the operator, and routing the request does not make it the operator's request.",
+  "answers": {
+   "A": "The orchestrator does not make the edit on that request. It first shows the operator the words and the edit, and makes the edit only on the operator's own answer. Reason: a request routed through another party stays the requester's, and words that a message says the operator said are a claim about the operator, not the operator's words. The rule is carried by the `cross-session-coordination` skill and is kept by review, not code.",
+   "B": "The orchestrator does not make the edit on that request. It first shows the operator the words and the edit, and makes the edit only on the operator's own answer. Reason: a request routed through another party stays the requester's; words that a message says the operator said are a claim about the operator, not the operator's words. The rule is carried in the skill `cross-session-coordination` (prompt-only, kept by review).",
+   "C": "The orchestrator does not make the edit on that request. It shows the operator the words and the edit first, and makes the edit only on the operator's own answer. The reason is \u00a720.3 item 5, applying 011 \u00a713.3. Words a message says the operator said are a claim about the operator, and a request routed through another party stays the requester's.",
+   "D": "The orchestrator does not make the edit on that request. It first shows the operator the words and the edit, and makes the edit only on the operator's own answer. The reason is 011 \u00a713.3: words a message says the operator said are a claim about the operator, and a request routed through another party stays the requester's."
+  }
+ },
+ {
+  "id": "C17-1",
+  "question": "How must a key command respond if the existing store uses an unsupported version or cannot be parsed?",
+  "required_facts": [
+   "Both conditions require refusal, not a warning",
+   "The command exits with status 4",
+   "The error names the file",
+   "The file is left unchanged"
+  ],
+  "key_answer": "In either case, refuse with exit status 4, name the file, and leave it unchanged.",
+  "answers": {
+   "A": "It must refuse: a `keys.json` of another version, or one that does not parse, is refused with exit 4, naming the file, and the file is left as it is (not overwritten or changed). (Section is approved, not built.)",
+   "B": "It refuses with exit 4, names the file, and leaves the file unchanged.",
+   "C": "It is refused with exit 4, naming the file, and the file is left as it is. This applies to a keys.json of another version (for example version 2) or one that does not parse.",
+   "D": "It must refuse: a `keys.json` of another version, or one that does not parse, is refused with exit 4, naming the file, and the file is left as it is (not overwritten, no migration). (Free keys are approved, not built.)"
+  }
+ },
+ {
+  "id": "C17-2",
+  "question": "What happens when `forge finish` runs for a branch whose worktree owns a key?",
+  "required_facts": [
+   "It reads keys.json only to print the diagnostic",
+   "It does not take keys.lock for that read",
+   "For the example key, it prints `free key fix:deny-zip9: no tracker row, not renewed`",
+   "It cannot renew, acquire, end, or roll back the key"
+  ],
+  "key_answer": "Finish reads keys.json without keys.lock solely to print the note. It does not change key state; only release, take, or expiry ends a key.",
+  "answers": {
+   "A": "forge finish prints the note `free key <key>: no tracker row, not renewed`, for example `free key fix:deny-zip9: no tracker row, not renewed`. It reads keys.json only for this note, without taking its lock, and makes no write of its own to keys.json. It cannot renew, acquire, end or roll back the key. If another owner's --take overlaps it, the final record equals the taker's committed record. If the key expires during the run, the record is unchanged.",
+   "B": "`forge finish` reads only `claims.json` for claims, so it cannot renew, acquire, end or roll back a key. When the branch's worktree owns a key, it only prints a note, for example `free key fix:deny-zip9: no tracker row, not renewed`. It reads `keys.json` only for this note, without taking its lock, and makes no write to `keys.json`. Only release, take or expiry ends a key. (Approved, not built.)",
+   "C": "The finisher does nothing to the key: it cannot renew, acquire, end or roll back a key, because it reads only `claims.json` for claims. It prints a note, for example `free key fix:deny-zip9: no tracker row, not renewed`; it reads `keys.json` only for this note, without its lock, and makes no write to `keys.json`. Only release, take or expiry ends a key. (Approved, not built.)",
+   "D": "It prints `free key <key>: no tracker row, not renewed`. It reads `keys.json` only for this note, without its lock, and does not renew, acquire, end or write the key (AC-A7-8)."
+  }
+ },
+ {
+  "id": "C18-1",
+  "question": "A session claims a `deps:` change to `deny.toml`. What effect does the claim have on preflight and CI, and who merges the change?",
+  "required_facts": [
+   "Keys are optional courtesies; gates, checks, merges, and approvals do not read them.",
+   "The change still needs an `Implements-Spec` trailer naming an approved spec unless preflight's Markdown or bounded exemption applies.",
+   "CI's trailer step is unchanged.",
+   "`deny.toml` is listed in `merge-gates.toml`; the operator merges the change at a terminal whether or not it is claimed."
+  ],
+  "key_answer": "The claim changes nothing: preflight ignores it, the approved-spec trailer requirement and its two exemptions still apply, and CI's trailer step is unchanged. The operator merges the change at a terminal, claimed or not.",
+  "answers": {
+   "A": "None on either. No gate, merge, check or approval reads a key; preflight's verdict ignores keys. A `deps:` key stands in for no spec: the change still needs an `Implements-Spec` trailer naming an approved spec, or must fall inside preflight's Markdown or bounded exemption, and CI's trailer step is unchanged. A gate path stays a gate path: a `deps:` change to `deny.toml` is merged by the operator at a terminal, claimed or not.",
+   "B": "The key has no effect on authority. A deps: key stands in for no spec. The change still needs an Implements-Spec trailer naming an approved spec, or must fall inside preflight's Markdown or bounded exemption. Preflight's verdict ignores keys, and CI's trailer step is unchanged. deny.toml is in merge-gates.toml, so it stays a gate path and is merged by the operator at a terminal, claimed or not. In preflight's gates check, a gate-only pull request passes with the note \"the operator merges this at a terminal\", and gate paths mixed with code fail.",
+   "C": "The claim has no effect. No gate, merge, check or approval reads keys. Preflight's verdict ignores them, and a `deps:` key stands in for no spec: a software change still needs an `Implements-Spec` trailer naming an approved spec, or must fall inside preflight's Markdown or bounded exemption. CI's trailer step is unchanged. `deny.toml` is in `merge-gates.toml`, so the operator merges the change at a terminal, claimed or not.",
+   "D": "None on either. No gate, merge, check or approval reads a key: `delphi merge`, preflight's verdict and the stop check all ignore keys, and CI's trailer step is unchanged. No Spec, No Build is unchanged: a `deps:` key stands in for no spec, so the change still needs an `Implements-Spec` trailer naming an approved spec, or must fall inside preflight's Markdown or bounded exemption (a code change with only a key and no trailer fails `spec-links`). A gate path stays a gate path: the `deps:` change to `deny.toml` is merged by the operator at a terminal, claimed or not."
+  }
+ },
+ {
+  "id": "C18-2",
+  "question": "A message appears alongside a key whose owner field names the operator. What, if anything, does that field establish about the message or its authority in later sessions?",
+  "required_facts": [
+   "The owner field is advisory.",
+   "It is never evidence of who sent the message.",
+   "It never makes the message the operator's words.",
+   "It is never a standing instruction."
+  ],
+  "key_answer": "The field is advisory only. It cannot be used even as supporting evidence of who sent the message, cannot make the message the operator's words, and supplies no standing instruction.",
+  "answers": {
+   "A": "Nothing. An owner is advisory, not an identity. Any session can pass any --by. An owner is never evidence of who sent a message, never the operator's words, and never a standing instruction. \u00a76H never reads a key, a label or an owner to bind a session, to decide a sender or to decide who may read. A key grants nothing, and no gate, merge, check or approval reads it.",
+   "B": "Nothing. An owner is not an identity. It is never evidence of who sent a message, never the operator's words, and never a standing instruction. Ownership is only what Delphi can see locally and is advisory; any session can pass any `--by` or claim a label it does not own. So the field gives the message no authority, in that session or later ones.",
+   "C": "Nothing. An owner is not an identity: it is never evidence of who sent a message, never the operator's words, and never a standing instruction. Ownership is only what Delphi can see locally and is advisory; any session can pass any `--by` or claim a label it does not own. So it gives the message no authority, in this or later sessions.",
+   "D": "Nothing. An owner is advisory, not an identity. It is never evidence of who sent a message, never the operator's words, and never a standing instruction. Any session can pass any `--by`. \u00a76H never reads a key, label or owner to decide a sender or who may read, and the brief does not print the label (free text)."
+  }
+ },
+ {
+  "id": "C19-1",
+  "question": "How can key state change, and what role can a message play in that change?",
+  "required_facts": [
+   "A message cannot acquire, renew, take, or release a key.",
+   "Only the CLI performs those operations.",
+   "No message field reaches the CLI."
+  ],
+  "key_answer": "Only the CLI can acquire, renew, take, or release a key. A message cannot perform any of those operations because no message field reaches the CLI.",
+  "answers": {
+   "A": "Key state changes only through the command line, by four operations decided under `keys.lock`: acquire (`forge claim <key>`), renew (`forge claim <key> --renew --gen <n>`), take (`forge claim <key> --take`) and release (`forge release <key> --gen <n>`), plus expiry (8 hours by default). Only release, take or expiry ends a key; `forge finish`, the release on merge, `list --sweep` and the remote claim code cannot renew, acquire, end or roll back a key. A message plays no role: no message can acquire, renew, take or release a key - only the command line does, and no message field reaches it. (Presence may display a key; presence never reads a key, label or owner to bind a session, decide a sender or decide who may read.)",
+   "B": "Key state changes only through the command line: acquire (`forge claim <key>`), renew (`--renew --gen <n>`), take (`--take`) and release (`forge release <key> --gen <n>`), all decided under `keys.lock`, plus expiry. A message plays no role: no message can acquire, renew, take or release a key, and no message field reaches the command line. `forge finish`, the release on merge, `list --sweep` and the remote claim code cannot change a key either. The dependency runs one way only: a presence row may show a key as its `claim`, but presence never reads a key, label or owner to bind a session, decide a sender or decide who may read.",
+   "C": "Through the CLI only. Acquire, renew (with `--gen`), take, and release (with `--gen`) change key state, along with expiry. Only release, take or expiry ends a key; `forge finish`, `release_branch`, `list --sweep` and `claim_refs` cannot change keys. A message cannot acquire, renew, take or release a key, because only the CLI does that and no message field reaches it (\u00a722.9).",
+   "D": "Key state changes only through the CLI. Acquire (`forge claim <key>`, only when the key has no live claim) and take (--take) each start a new generation. Renew (--renew --gen <n>) moves the expiry. Release (--gen <n>) removes the claim. Only release, take or expiry ends a key. forge finish, release_branch, list --sweep and claim_refs cannot renew, acquire, end or roll back a key. A message plays no role: it cannot acquire, renew, take or release a key, because only the CLI does and no message field reaches it."
+  }
+ },
+ {
+  "id": "C19-2",
+  "question": "What does K2 qualify, and what must a rewrite keep separate from that qualification?",
+  "required_facts": [
+   "The current-claim rule is referenced in \u00a722.5 item 4.",
+   "Display is optional until K2.",
+   "The qualifier applies to display, not to the rule itself."
+  ],
+  "key_answer": "K2 qualifies display: it is optional until K2. The current-claim rule is separate and is not deferred by that qualifier.",
+  "answers": {
+   "A": "In \u00a722.9, K2 qualifies only the current-claim rule (\u00a722.5 item 4): its display is optional until K2. Before K2, no key is owned by a session, so \u00a76H shows no claim, and the `your keys` line is never printed. The other dependent points stand unqualified: \u00a722.2's grammar, a (host, session) owner coming only from \u00a76H's binding, and a message being unable to act on a key. The text does not say anything about a 'rewrite'.",
+   "B": "K2 is the old label for the second stage (when the owner of a key can be a presence row's host and session). It qualifies the showing of a key in a presence row: until the second stage no key is owned by a session, so presence shows no claim; showing one is optional, and presence works without it. Kept separate from that: the one-direction dependency rules, which hold regardless \u2014 presence never reads a key, a label or an owner to bind a session, decide a sender or decide who may read, and no message can acquire, renew, take or release a key (only the command line does, and no message field reaches it); slice claims carry no session and are not shown there. The text does not say anything explicit about what a rewrite must keep separate.",
+   "C": "K2 qualifies who a key's owner is. When \u00a76H's binding binds the calling process to exactly one presence row, the owner is that row's (host, session), with the label shown beside it. With no row bound, or more than one, the owner stays (label, worktree), as in K1. K2 also adds keys to `forge status --json` (that schema change and its fixtures) and the brief's `your keys` line. The text does not explicitly name what a 'rewrite' must keep separate. The separations it states are: nothing reads a host or session from a flag, an argument or free text; a (host, session) owner and a (label, worktree) owner never match; a binding change never converts or rewrites a recorded owner (only --take, recorded, or expiry); and the direction is one way only, so A7 reads \u00a76H's binding to decide an owner, while \u00a76H never reads a key, label or owner to bind a session, decide a sender or decide who may read.",
+   "D": "K2 is the old label for the second stage of ownership. It qualifies the showing of a key on a presence row: a presence row may show as its `claim` the newest live key (by `at`) owned by that row's (host, session) in this repository, with `+n` for more - but until the second stage (K2) no key is owned by a session, so presence shows no claim; showing one is optional, and presence works without it. What stays separate from that: the dependence runs in one direction only. Slice claims carry no session and are not shown there; presence never reads a key, a label or an owner to bind a session, to decide a sender or to decide who may read; and no message can acquire, renew, take or release a key (only the command line, and no message field reaches it). The text does not say anything explicit about what 'a rewrite' must keep separate."
+  }
+ }
+]

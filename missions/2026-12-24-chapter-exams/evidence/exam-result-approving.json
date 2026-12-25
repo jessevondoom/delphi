@@ -1,0 +1,983 @@
+{
+ "summary": {
+  "questions": 42,
+  "max": 168,
+  "old": 157,
+  "new": 134,
+  "new_plus_decision": 139,
+  "new_plus_decision_plus_unclear": 154,
+  "deficit_by_class": {
+   "decision": 5,
+   "unclear": 15,
+   "lost": 8
+  },
+  "tally": {
+   "kept": 28,
+   "decision": 3,
+   "lost": 3,
+   "unclear": 8
+  },
+  "passes": false
+ },
+ "questions": [
+  {
+   "id": "A01-1",
+   "old": 4,
+   "new": 0,
+   "by_reader": {
+    "y2": 0,
+    "x1": 2,
+    "x2": 2,
+    "y1": 0
+   },
+   "why_by_reader": {
+    "y2": "Says the text does not name audit R4; describes an unrelated tracker row R4 closed as dropped; misses no code/no check, delphi check spec from lint, and the deferral to a later spec with a trigger.",
+    "y1": "Describes an unrelated tracker row R4 closed as dropped; misses every required fact (no code/check, delphi check spec from lint, criteria tested, deferral with trigger in \u00a72.4)."
+   },
+   "key_issue": "",
+   "question": "How does this spec dispose of audit recommendation R4?",
+   "units": [
+    "133/1.1#2"
+   ],
+   "class": "unclear",
+   "note": "Kept as APPR-10 (no code checks criteria; a later spec extends delphi check spec from delphi lint; deferred, with the reason). The question names audit item \"R4\", a label the chapter drops.",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A01-2",
+   "old": 4,
+   "new": 2,
+   "by_reader": {
+    "y2": 1,
+    "x1": 2,
+    "x2": 2,
+    "y1": 1
+   },
+   "why_by_reader": {
+    "y2": "Hedges that the text does not mention the proposal; never states that the audit proposed authorizing the skill for the builder or that no role gets a new skill.",
+    "y1": "Hedges that the text does not name the proposal; never states that the audit proposed authorizing the skill for the builder or that no role gets a new skill."
+   },
+   "key_issue": "",
+   "question": "How does this spec handle the audit's `scope-creep-detection` proposal, and why?",
+   "units": [
+    "133/1.1#4"
+   ],
+   "class": "unclear",
+   "note": "Kept as APPR-16 (build only this slice, in the contract rather than a separate builder skill, so no manifest widens). The skill name scope-creep-detection is gone; readers looked for it.",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A02-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x1": 2,
+    "y2": 2,
+    "y1": 2,
+    "x2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "A shortened template keeps pass and fail and adds a single incomplete option. What must change to match the excerpt?",
+   "units": [
+    "133/2.1.1#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A02-2",
+   "old": 4,
+   "new": 2,
+   "by_reader": {
+    "x1": 2,
+    "x2": 2,
+    "y1": 1,
+    "y2": 1
+   },
+   "why_by_reader": {
+    "y1": "Drops the specs/134 reference on the Deviations line (cites only GOVERNANCE \u00a71.4).",
+    "y2": "Drops the specs/134 reference on the Deviations line (cites only GOVERNANCE \u00a71.4)."
+   },
+   "key_issue": "",
+   "question": "What should the report record if there are no deviations? What if it has two deviations and one idea for later?",
+   "units": [
+    "133/2.1.1#2"
+   ],
+   "class": "lost",
+   "note": "The report template's Deviations line drops its pointer to specs/134 and keeps GOVERNANCE \u00a71.4 only. Cosmetic.",
+   "severity": "low",
+   "ref": "133/2.1.1#2"
+  },
+  {
+   "id": "A03-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x1": 2,
+    "x2": 2,
+    "y1": 2,
+    "y2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "The architect calls a proposed data-shape change reversible. What happens to the slices the decision names, and how would the default work for an ordinary reversible decision?",
+   "units": [
+    "133/2.3#6"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A03-2",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "y1": 2,
+    "y2": 2,
+    "x2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "An 80-line change has three criteria and one unresolved interface question. Which tables can the spec omit, and what must it still say?",
+   "units": [
+    "133/2.3#4"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A04-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "y2": 2,
+    "x2": 2,
+    "x1": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "A new Council review has ID t_0001. What must the author check before citing it, and what should they do with the result?",
+   "units": [
+    "133/2.3#7"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A04-2",
+   "old": 4,
+   "new": 2,
+   "by_reader": {
+    "y2": 1,
+    "x2": 2,
+    "y1": 1,
+    "x1": 2
+   },
+   "why_by_reader": {
+    "y2": "Does not say the spec starts from the skeleton at status: draft.",
+    "y1": "Does not say the spec starts from the skeleton at status: draft."
+   },
+   "key_issue": "",
+   "question": "A spec with an Authority section has completed a witnessed Panel review with the required seats. What further check applies, and what does the review let the agent do about approval status?",
+   "units": [
+    "133/2.3#7",
+    "133/2.3#8"
+   ],
+   "class": "unclear",
+   "note": "Kept as APPR-1 (starts from the skeleton at status: draft; an agent never marks approved). Readers missed it.",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A05-1",
+   "old": 4,
+   "new": 2,
+   "by_reader": {
+    "x1": 2,
+    "y2": 1,
+    "y1": 1,
+    "x2": 2
+   },
+   "why_by_reader": {
+    "y2": "Does not say the spec adds no code, and does not name the deferred specs/133 \u00a72.4 check as where reviewed_by may become mechanical; describes later spec-153 material instead.",
+    "y1": "Does not name the deferred specs/133 \u00a72.4 check as where reviewed_by may become mechanical; describes later spec-153 material instead."
+   },
+   "key_issue": "",
+   "question": "What does this spec change about automated drift and review checks, and what does it leave for later?",
+   "units": [
+    "134/1.1#2"
+   ],
+   "class": "lost",
+   "note": "APPR-10, APPR-23 and APPR-26 keep most of it; what is gone is that the amendment added no code and that mechanical enforcement of reviewed_by was pointed at the deferred 133 \u00a72.4 check (now overtaken by the 153 verifier).",
+   "severity": "low",
+   "ref": "134/1.1#2"
+  },
+  {
+   "id": "A05-2",
+   "old": 4,
+   "new": 2,
+   "by_reader": {
+    "y1": 1,
+    "x1": 2,
+    "x2": 2,
+    "y2": 1
+   },
+   "why_by_reader": {
+    "y1": "Does not say specs/001 and specs/003 are unchanged, or that the field becomes the signal of the stop tier.",
+    "y2": "Does not say specs/001 and specs/003 are unchanged, or that the field becomes the signal of the stop tier."
+   },
+   "key_issue": "",
+   "question": "What changes, and what stays the same, when a drift halt is handed off?",
+   "units": [
+    "134/1.1#3"
+   ],
+   "class": "unclear",
+   "note": "Kept as APPR-23 (the signal is the handoff field; the designed routing of a drift halt is unchanged). Readers wanted \"specs/001 and 003 unchanged\".",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A06-1",
+   "old": 2,
+   "new": 4,
+   "by_reader": {
+    "y1": 2,
+    "y2": 2,
+    "x2": 1,
+    "x1": 1
+   },
+   "why_by_reader": {
+    "x2": "Does not say the waiver is given in the operator's own turn and never written by an agent.",
+    "x1": "Does not say the waiver is given in the operator's own turn and never written by an agent."
+   },
+   "key_issue": "",
+   "question": "For a spec above specs/134, what evidence satisfies the review requirement?",
+   "units": [
+    "134/2.1#3",
+    "134/2.1#6"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A06-2",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "y1": 2,
+    "x2": 2,
+    "y2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "An agent encounters a stale pointer, a conflict between code and spec, or a spec that says nothing about the needed behavior. How should it decide whether to proceed, and what happens next?",
+   "units": [
+    "134/2.1#5",
+    "134/2.1#6"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A07-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x2": 2,
+    "y1": 2,
+    "y2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "A Council review is complete and a Panel review is scheduled. What goes in the record now, and how would each kind of review be cited?",
+   "units": [
+    "134/2.3#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A07-2",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "y1": 2,
+    "x1": 2,
+    "y2": 2,
+    "x2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "All reviews are complete and recommend approval. What does this rule allow the person recording them to do with the spec's status?",
+   "units": [
+    "134/2.3#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A08-1",
+   "old": 4,
+   "new": 3,
+   "by_reader": {
+    "y1": 2,
+    "x1": 2,
+    "x2": 2,
+    "y2": 1
+   },
+   "why_by_reader": {
+    "y2": "Says the text does not name a Council finding, so it does not state that the Council's P0 is mitigated, not closed."
+   },
+   "key_issue": "",
+   "question": "If Builder attempts to edit a spec inside its worktree, what do the rule and the manifest each say about that edit, and what does that mean for the Council finding?",
+   "units": [
+    "134/3#3"
+   ],
+   "class": "unclear",
+   "note": "Kept as APPR-22 (\"mitigated, not closed\"); one new reader missed it.",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A08-2",
+   "old": 4,
+   "new": 2,
+   "by_reader": {
+    "y1": 1,
+    "x2": 2,
+    "x1": 2,
+    "y2": 1
+   },
+   "why_by_reader": {
+    "y1": "Does not give the reason for the exception (approval belongs to the operator) or say that quoting it makes it visible.",
+    "y2": "Does not give the reason for the exception (approval belongs to the operator) or say that quoting it makes it visible."
+   },
+   "key_issue": "",
+   "question": "An approved software spec has no cited review. What is its status, and what, if anything, can preserve it?",
+   "units": [
+    "134/3#4"
+   ],
+   "class": "unclear",
+   "note": "Kept as APPR-27 (\"The waiver remains because approval is the operator's, and it is quoted so that...\"). Readers missed it.",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A09-1",
+   "old": 3,
+   "new": 2,
+   "by_reader": {
+    "y2": 1,
+    "x2": 2,
+    "y1": 1,
+    "x1": 1
+   },
+   "why_by_reader": {
+    "y2": "Misses that evidence of review is necessary but never sufficient, and that the quote is visible but does not prove the operator said it.",
+    "y1": "Misses that evidence of review is necessary but never sufficient.",
+    "x1": "Misses that evidence of review is necessary but never sufficient, and that the quote is visible but does not prove the operator said it."
+   },
+   "key_issue": "",
+   "question": "A subagent has a panel review record and a quote attributed to the operator. What does that packet establish, and what may the subagent put into the spec?",
+   "units": [
+    "153/1.2#2",
+    "153/1.2#3",
+    "153/1.2#4"
+   ],
+   "class": "unclear",
+   "note": "The chapter says evidence of review is necessary and the operator's decision approves (intro) and APPR-33 covers who writes approval; one old reader missed the same facts. Partly a reader miss.",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A09-2",
+   "old": 3,
+   "new": 4,
+   "by_reader": {
+    "x2": 1,
+    "y1": 2,
+    "y2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {
+    "x2": "Misses the amendments ledger and the since: git:<sha> baseline, and the closed allow-list of older paths for external specs."
+   },
+   "key_issue": "",
+   "question": "A proposed merge amends spec 150 and adds a spec under specs/external/<project>/. What does this excerpt say about reopening, review, and merge detection now, and what does it leave for later?",
+   "units": [
+    "153/1.2#5",
+    "153/1.2#6"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A10-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x1": 2,
+    "y1": 2,
+    "x2": 2,
+    "y2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "What do the checks read, and what happens when the review is absent or does not match?",
+   "units": [
+    "153/2#6"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A10-2",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x2": 2,
+    "x1": 2,
+    "y1": 2,
+    "y2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "What assurance does this mechanism provide, and where does that assurance stop?",
+   "units": [
+    "153/2#6"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A11-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x1": 2,
+    "x2": 2,
+    "y1": 2,
+    "y2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "Assuming the Seats table qualifies, what must the record establish before it can count as Council review?",
+   "units": [
+    "153/3.3#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A11-2",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x2": 2,
+    "y1": 2,
+    "y2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "The asking family is A. Three seats are listed: an answered red-team seat from B, an answered strategist seat from A, and an unanswered seat from B. All other record conditions are met. Does this count if the author family is unknown? What if it is B, or if it is unknown but all seats are from B?",
+   "units": [
+    "153/3.3#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A12-1",
+   "old": 4,
+   "new": 2,
+   "by_reader": {
+    "x2": 2,
+    "x1": 2,
+    "y1": 1,
+    "y2": 1
+   },
+   "why_by_reader": {
+    "y1": "Claims the operator may accept a Panel at any time, with or without a listed reason, which contradicts the requirement of a why_unavailable from \u00a74's closed list.",
+    "y2": "Claims the operator may accept a Panel even when another family could review, with why_unavailable only 'when there is one', which contradicts the requirement of a why_unavailable from \u00a74's closed list."
+   },
+   "key_issue": "",
+   "question": "When does a Panel citation count, and what effect does the operator\u2019s approval have on that decision?",
+   "units": [
+    "153/3.4#2",
+    "153/3.4#3"
+   ],
+   "class": "decision",
+   "note": "New APPR-58: the operator may accept a Panel even when another family could review; why_unavailable only when there is a reason. Old 153/3.4 needed a closed-list reason. Review g5-d04 (operator).",
+   "severity": null,
+   "ref": "review:g5-d04"
+  },
+  {
+   "id": "A12-2",
+   "old": 3,
+   "new": 2,
+   "by_reader": {
+    "x2": 2,
+    "x1": 1,
+    "y2": 1,
+    "y1": 1
+   },
+   "why_by_reader": {
+    "x1": "Presents draft 153-A3's always-required covers_to as the rule, which contradicts the rule that covers_from and covers_to are included together only for a delta.",
+    "y2": "Makes covers_to always required (and calls it approved), which contradicts the rule that covers_from and covers_to are included together only for a delta.",
+    "y1": "Makes covers_to always required, which contradicts the rule that covers_from and covers_to are included together only for a delta; does not say why_unavailable is Panel-only."
+   },
+   "key_issue": "",
+   "question": "Above 153, how must an operator\u2019s waiver be recorded, and what changes if it covers a delta?",
+   "units": [
+    "153/3.4#2",
+    "153/3.4#3"
+   ],
+   "class": "decision",
+   "note": "New APPR-59: covers_to always on a waiver. Old 153/3.4: only with a delta. Review g5-d03 (operator: a waiver covers the exact text version) and 153/13.2#13 in the old text itself.",
+   "severity": null,
+   "ref": "review:g5-d03"
+  },
+  {
+   "id": "A13-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x2": 2,
+    "y2": 2,
+    "x1": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "How should a branchless spec review recover when the red-team seat answers but the strategist is unanswered twice?",
+   "units": [
+    "153/4#2",
+    "153/4#8",
+    "153/4#9"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A13-2",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "y1": 2,
+    "y2": 2,
+    "x1": 2,
+    "x2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "Who decides whether a branchless spec review is available, and what happens if no daemon answers?",
+   "units": [
+    "153/4#2",
+    "153/4#10"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A14-1",
+   "old": 4,
+   "new": 3,
+   "by_reader": {
+    "x2": 2,
+    "x1": 2,
+    "y2": 2,
+    "y1": 1
+   },
+   "why_by_reader": {
+    "y1": "Omits the base requirement: a red-team read from a family other than the author's and the host's, with a strategist scope read, or a full Council."
+   },
+   "key_issue": "",
+   "question": "A host is preparing a spec for approval and edits it after review. What review and permission requirements apply?",
+   "units": [
+    "153/5#3"
+   ],
+   "class": "unclear",
+   "note": "One new reader omitted the base rule that the other new reader gave in full.",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A14-2",
+   "old": 2,
+   "new": 2,
+   "by_reader": {
+    "x2": 1,
+    "y1": 1,
+    "y2": 1,
+    "x1": 1
+   },
+   "why_by_reader": {
+    "x2": "Does not say delphi lint and specs_status refuse an approval without evidence.",
+    "y1": "Does not say delphi lint and specs_status refuse an approval without evidence.",
+    "y2": "Does not say delphi lint and specs_status refuse an approval without evidence.",
+    "x1": "Does not say delphi lint and specs_status refuse an approval without evidence."
+   },
+   "key_issue": "",
+   "question": "How should the host handle the different outcomes when Delphi does not provide a review, and what can it record?",
+   "units": [
+    "153/5#3"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A15-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "y1": 2,
+    "x1": 2,
+    "x2": 2,
+    "y2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "A review-fix edit has used up the review budget. What still counts, and how can the review proceed?",
+   "units": [
+    "153/6#3"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A15-2",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x1": 2,
+    "x2": 2,
+    "y2": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "What changes when no daemon is available?",
+   "units": [
+    "153/6#4"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A16-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x1": 2,
+    "y2": 2,
+    "x2": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "A pull request weakens `verify` and approves a spec in the same change. What does CI do, and why?",
+   "units": [
+    "153/9#11"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A16-2",
+   "old": 4,
+   "new": 2,
+   "by_reader": {
+    "x1": 2,
+    "x2": 2,
+    "y2": 1,
+    "y1": 1
+   },
+   "why_by_reader": {
+    "y2": "Claims asking-family-unknown suggests a Panel only, which contradicts the source table (council or panel).",
+    "y1": "Claims asking-family-unknown suggests a Panel only, which contradicts the source table (council or panel)."
+   },
+   "key_issue": "",
+   "question": "For `request_review` with `spec`, how does an unresolvable session family differ from a strategist seat that goes unanswered twice?",
+   "units": [
+    "153/9#13"
+   ],
+   "class": "decision",
+   "note": "New: an unresolved asking family suggests a Panel only (old: council or panel). Review g5-c05 (followed).",
+   "severity": null,
+   "ref": "review:g5-c05"
+  },
+  {
+   "id": "A17-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x2": 2,
+    "x1": 2,
+    "y2": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "How is a red-team P0 handled at approval time, and what does each reviewer or check decide?",
+   "units": [
+    "153/11#3"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A17-2",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x2": 2,
+    "y2": 2,
+    "y1": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "How should an operator's one-sentence decision identify what it does, and why does the distinction matter?",
+   "units": [
+    "153/11#4"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A18-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x2": 2,
+    "y1": 2,
+    "y2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "A judged spec has only `ask:` entries as evidence. What can be cited in `reviewed_by`, what does the verifier count, and what status results?",
+   "units": [
+    "153/13.2#38",
+    "153/13.2#39"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A18-2",
+   "old": 4,
+   "new": 0,
+   "by_reader": {
+    "x1": 2,
+    "y2": 0,
+    "x2": 2,
+    "y1": 0
+   },
+   "why_by_reader": {
+    "y2": "Says the text does not mention A3-V1 or R1.",
+    "y1": "Says the text does not mention A3-V1 or R1."
+   },
+   "key_issue": "",
+   "question": "Where does A3-V1 fit in the release sequence, and how does it test if R1 is not yet built?",
+   "units": [
+    "153/13.2#40"
+   ],
+   "class": "lost",
+   "note": "APPR-71 keeps the build order but drops the A3-V1 placement (before L1 exposes approvals, before CI1 makes spec_review.rs a gate path) and its fixture-record fallback when R1 is unbuilt.",
+   "severity": "low",
+   "ref": "153/13.2#40"
+  },
+  {
+   "id": "A19-1",
+   "old": 2,
+   "new": 2,
+   "by_reader": {
+    "y2": 1,
+    "x2": 1,
+    "y1": 1,
+    "x1": 1
+   },
+   "why_by_reader": {
+    "y2": "Misses that the record is named by ID and two digests, and that naming the record narrows the \u00a73.4 Panel approval.",
+    "x2": "Misses that naming the record narrows the \u00a73.4 Panel approval.",
+    "y1": "Misses that the record is named by ID and two digests, and that naming the record narrows the \u00a73.4 Panel approval.",
+    "x1": "Misses that naming the record narrows the \u00a73.4 Panel approval."
+   },
+   "key_issue": "",
+   "question": "How far does a counts entry reach, and what does it leave unchanged?",
+   "units": [
+    "153/13.3#3",
+    "153/13.3#4"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A19-2",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "y1": 2,
+    "y2": 2,
+    "x1": 2,
+    "x2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "What makes a ruling binding, and what restriction applies to writing it?",
+   "units": [
+    "153/13.3#6"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A20-1",
+   "old": 2,
+   "new": 4,
+   "by_reader": {
+    "y2": 2,
+    "x1": 1,
+    "x2": 1,
+    "y1": 2
+   },
+   "why_by_reader": {
+    "x1": "Does not say that every model-naming stream event is a report and the answer event has no priority.",
+    "x2": "Does not say that every model-naming stream event is a report and the answer event has no priority."
+   },
+   "key_issue": "",
+   "question": "An early stream event names one concrete Claude model ID, and the answer event names a different Claude model ID. A ruling is issued. What does the receipt record, and how is the read classified and counted?",
+   "units": [
+    "153/14#18"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A20-2",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x1": 2,
+    "y2": 2,
+    "y1": 2,
+    "x2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "The key omits \u00a714 item 4 'From stream to answer': when the stream reports a model other than the one the launch named (Gemini requested, Claude reported), the seat ends with a model_mismatch error and no answer is returned as review evidence. The key's 'binds the concrete Claude ID' is right about the served family (same-family, never cross-family) but incomplete. Answers that add model_mismatch are not penalized.",
+   "question": "A Claude author\u2019s work is read by a launch requesting Gemini. In one run, the sole model-naming stream event reports a concrete Claude ID mapped to the Claude family; in another, it reports only the unmapped label auto. What does each run establish about the served model and its family?",
+   "units": [
+    "153/14#14",
+    "153/14#16",
+    "153/14#18"
+   ],
+   "class": "kept",
+   "note": "Key issue: The key omits \u00a714 item 4 'From stream to answer': when the stream reports a model other than the one the launch named (Gemini requested, Claude reported), the seat ends with a model_mismatch error and no answer is returned as review evidence. The key's 'binds the concrete Claude ID' is right about the served family (same-family, never cross-family) but incomplete. Answers that add model_mismatch are not penalized.",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A21-1",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x2": 2,
+    "y2": 2,
+    "y1": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "A Claude host requests Gemini. What may the receipt report about served family and cross-family status if (a) it omits the served model or (b) it reports a router label absent from the mapping table?",
+   "units": [
+    "153-A4-3",
+    "153-A4-4"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  },
+  {
+   "id": "A21-2",
+   "old": 4,
+   "new": 4,
+   "by_reader": {
+    "x2": 2,
+    "x1": 2,
+    "y1": 2,
+    "y2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "question": "On a Claude host, what flags should a receipt show when Gemini was requested and Claude was served? What happens to lineage if only the carrier or endpoint name changes?",
+   "units": [
+    "153-A4-5",
+    "153-A4-6"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null
+  }
+ ]
+}

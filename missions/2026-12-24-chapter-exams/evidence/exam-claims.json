@@ -1,0 +1,838 @@
+[
+ {
+  "id": "C01-1",
+  "batch": "C01",
+  "type": "limit",
+  "question": "A session claims a slice. What effect does that have on another session or on a pull request for that slice?",
+  "required_facts": [
+   "A claim is a courtesy, not a repository lock.",
+   "It binds only sessions that ask.",
+   "It is visible only within one $DELPHI_HOME; separate homes or machines do not share it.",
+   "The claim does not cause PR refusal; that belongs to F0b."
+  ],
+  "answer": "Only sessions that ask within the same $DELPHI_HOME are bound by the courtesy. It is not a repository lock, does not reach other homes or machines, and does not cause a PR to be refused; that is F0b.",
+  "units": [
+   "135/1.1#5",
+   "135/4.4#2"
+  ],
+  "excerpt_section": "135/1.1+135/4.4+135/10",
+  "written_by": {
+   "ask_id": "t_0277",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C01-2",
+  "batch": "C01",
+  "type": "why",
+  "question": "What happens when a claim gets stuck, and why is that behavior specified?",
+  "required_facts": [
+   "A stuck claim must not block the operator.",
+   "The spec allows --take.",
+   "The use of --take is both printed and recorded."
+  ],
+  "answer": "The operator can use --take so a stuck claim does not block them. Its use is both printed and recorded.",
+  "units": [
+   "135/10#2"
+  ],
+  "excerpt_section": "135/1.1+135/4.4+135/10",
+  "written_by": {
+   "ask_id": "t_0277",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C02-1",
+  "batch": "C02",
+  "type": "strength",
+  "question": "How does `forge claim` handle a spec reference that resolves to nothing versus one that resolves to a draft, and why?",
+  "required_facts": [
+   "A nonexistent spec is refused with exit 2.",
+   "An existing spec with any status other than `approved` is refused with exit 1.",
+   "A draft is a proposal, not permission: No Spec, No Build."
+  ],
+  "answer": "A missing spec is refused with exit 2. A draft, like any existing spec not marked `approved`, is refused with exit 1 because a proposal does not authorize work.",
+  "units": [
+   "135/4.1#3"
+  ],
+  "excerpt_section": "135/4.1",
+  "written_by": {
+   "ask_id": "t_0279",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C02-2",
+  "batch": "C02",
+  "type": "edge",
+  "question": "For an otherwise valid claim, what happens if the tracker has rows for the spec but omits the requested slice? What happens if the slice has a row that appears to mark it done?",
+  "required_facts": [
+   "An unlisted slice is still claimed, with a warning naming the slices the tracker lists for that spec.",
+   "A state starting with `built and merged` or `merged` triggers a warning that the slice may be done.",
+   "Neither case causes refusal because the tracker is free prose, not an authority."
+  ],
+  "answer": "If the tracker has rows for the spec but omits the requested slice, the claim proceeds and the warning names the listed slices. If the slice's row starts with `built and merged` or `merged`, the command warns that the slice may be done. Neither warning blocks the claim.",
+  "units": [
+   "135/4.1#5"
+  ],
+  "excerpt_section": "135/4.1",
+  "written_by": {
+   "ask_id": "t_0279",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C03-1",
+  "batch": "C03",
+  "type": "strength",
+  "question": "How does the finisher choose which slice to check, decide whether its tracker entry is current, and respond when it finds a stale entry?",
+  "required_facts": [
+   "Explicit --spec/--slice takes precedence over the branch's live claim; with neither, skip with a note.",
+   "When a target is resolved, a row for that spec and slice is required.",
+   "The state must not start with 'not built', 'not started', or 'approved in advance', case-insensitively; these prefixes mean the row was not updated for the work.",
+   "A stale-row finding prints the row and what to change; the finisher never edits the tracker because only the builder can write the state prose."
+  ],
+  "answer": "Use --spec/--slice first, then the branch's live claim; if neither supplies a target, skip with a note. Otherwise require a matching row and check its state for the three case-insensitive stale prefixes. Report the stale row and the needed change without editing it; the builder owns the state prose.",
+  "units": [
+   "135/5.3#2"
+  ],
+  "excerpt_section": "135/5.3",
+  "written_by": {
+   "ask_id": "t_0281",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C03-2",
+  "batch": "C03",
+  "type": "edge",
+  "question": "How do the finisher and the claim warning decide which tracker rows belong to a requested spec and slice, and what does the finisher report about its search?",
+  "required_facts": [
+   "An explicit spec-and-slice row can match anywhere; a slice-only row must be in the section of the nearest heading above it that names the spec.",
+   "A qualifying heading says 'spec' or 'specs' and names the number directly, through an amendment such as 028-A1, or through a range such as 104 to 110; the section ends at the next heading of the same or higher level.",
+   "Ignore table headers and require the whole, unformatted slice ID: S1 is not S16, and bold or backticked IDs do not match.",
+   "The finisher's finding names the headings searched; the section 4.1 claim warning uses the same row rules."
+  ],
+  "answer": "Match either an explicit spec-and-slice row anywhere or a slice-only row within the qualifying spec section. Recognize direct numbers, amendment base numbers, and range members in headings, and stop at the next same- or higher-level heading. Exclude table headers and match the entire bare slice ID. The finisher names the headings it searched, and the claim warning uses the same parser rules.",
+  "units": [
+   "135/5.3#3"
+  ],
+  "excerpt_section": "135/5.3",
+  "written_by": {
+   "ask_id": "t_0281",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C04-1",
+  "batch": "C04",
+  "type": "strength",
+  "question": "A pull request touches a slice another holder claims. How does `delphi merge` handle the claim at evaluation and after a successful merge?",
+  "required_facts": [
+   "`evaluate` notes the competing claim.",
+   "`evaluate` never refuses the pull request on that basis.",
+   "`after_merge` releases only the merged branch's claims."
+  ],
+  "answer": "The competing claim is noted, never grounds for refusal. After a successful merge, `after_merge` releases the merged branch's claims, not another holder's claim merely because it overlaps.",
+  "units": [
+   "135/8#2"
+  ],
+  "excerpt_section": "135/8",
+  "written_by": {
+   "ask_id": "t_0283",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C04-2",
+  "batch": "C04",
+  "type": "limit",
+  "question": "Two daemon writer seats are available for the same slice. How does F3 handle assignment and sign-off, and where does it sit in the spec sequence?",
+  "required_facts": [
+   "Selection uses family and remaining quota.",
+   "There is one writer per slice.",
+   "F2 reviews; the builder accepts.",
+   "F3 gets its own spec after F4."
+  ],
+  "answer": "Pick one writer for the slice using family and remaining quota. F2 reviews and the builder accepts. F3 has its own spec after F4.",
+  "units": [
+   "135/8#4"
+  ],
+  "excerpt_section": "135/8",
+  "written_by": {
+   "ask_id": "t_0283",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C05-1",
+  "batch": "C05",
+  "type": "edge",
+  "question": "How does B\u2019s claim behave before and after A\u2019s claim expires, and what information identifies A in each relevant outcome?",
+  "required_facts": [
+   "While A\u2019s claim is active, B without `--take` is refused with exit 1.",
+   "The refusal names A.",
+   "While A\u2019s claim is active, B with `--take` succeeds and records `took_from: A`.",
+   "After expiry, B succeeds without `--take`."
+  ],
+  "answer": "Before expiry, B\u2019s ordinary claim exits 1 and names A; B can claim with `--take`, which records `took_from: A`. After expiry, B can claim without `--take`.",
+  "units": [
+   "135/12#2"
+  ],
+  "excerpt_section": "135/12",
+  "written_by": {
+   "ask_id": "t_0284",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C05-2",
+  "batch": "C05",
+  "type": "strength",
+  "question": "What happens when a claim targets a draft spec, names an unknown spec, supplies a malformed slice ID, or names an otherwise valid slice missing from the spec\u2019s tracker rows?",
+  "required_facts": [
+   "A claim on a draft spec is refused.",
+   "An unknown spec yields exit 2.",
+   "A malformed slice ID yields exit 2.",
+   "An otherwise valid slice missing from the spec\u2019s tracker rows is claimed with a warning listing the slices the tracker has."
+  ],
+  "answer": "Refuse the draft claim; return exit 2 for an unknown spec or malformed slice ID. Claim the otherwise valid unlisted slice and warn with the slices the tracker lists for that spec.",
+  "units": [
+   "135/12#3",
+   "135/12#6"
+  ],
+  "excerpt_section": "135/12",
+  "written_by": {
+   "ask_id": "t_0284",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C06-1",
+  "batch": "C06",
+  "type": "edge",
+  "question": "How does `claim` behave with no configured `origin`, a fetch or push failure, or a lease failure? What does the caller see in each case?",
+  "required_facts": [
+   "No configured `origin` means the checkout claims locally as before.",
+   "A non-lease fetch or push failure keeps the local claim and prints the local-only warning with Git's last line.",
+   "The exit status comes from the local claim, not the network failure.",
+   "Lease failures are excluded from this fallback; the excerpt does not specify their outcome."
+  ],
+  "answer": "With no configured `origin`, claim locally as before. On a non-lease fetch or push failure, keep the local claim, print `warning: the remote could not be reached (<git's last line>); claimed on this machine only`, and use the local claim's exit status. A lease failure does not take this fallback; its handling is not given here.",
+  "units": [
+   "135/14.11#8"
+  ],
+  "excerpt_section": "135/14.11",
+  "written_by": {
+   "ask_id": "t_0287",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C06-2",
+  "batch": "C06",
+  "type": "limit",
+  "question": "What does `release` do locally and remotely, and how do the remote claim's holder and expiry affect the result?",
+  "required_facts": [
+   "The local release runs first.",
+   "The remote ref is deleted with the lease if its holder has the same `by` or its claim has expired.",
+   "Another holder's live claim is named in a note and left intact.",
+   "The exit status is the local release's."
+  ],
+  "answer": "Run the local release first. Delete the remote ref with the lease if its holder has the same `by` or the claim has expired. If another holder's claim is still live, name it in a note and leave it intact. Use the local release's exit status.",
+  "units": [
+   "135/14.11#9"
+  ],
+  "excerpt_section": "135/14.11",
+  "written_by": {
+   "ask_id": "t_0287",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C07-1",
+  "batch": "C07",
+  "type": "strength",
+  "question": "What changes when a claim is pushed, and how should the operator proceed if a claim is active or expired?",
+  "required_facts": [
+   "The claim is an ordinary push to the repository the session already uses.",
+   "It grants nothing, and no gate, merge, or check reads it.",
+   "An active claim never blocks the operator: --take always works.",
+   "An expired claim needs no flag."
+  ],
+  "answer": "Pushing a claim records it in the existing repository without granting authority or affecting any gate, merge, or check. The operator can always use --take for an active claim and needs no flag for an expired one.",
+  "units": [
+   "135/14.11#12"
+  ],
+  "excerpt_section": "135/14.11",
+  "written_by": {
+   "ask_id": "t_0290",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C07-2",
+  "batch": "C07",
+  "type": "limit",
+  "question": "What does the excerpt establish about GitHub support, and what should happen if GitHub refuses a claim push?",
+  "required_facts": [
+   "Two accidental HTTPS claim creates and their leased deletes succeeded; the REST reference describes refs beyond heads and tags.",
+   "Take-over, sweep, and SSH remain unverified against GitHub.",
+   "A refused push invokes item 5: keep the claim local and warn.",
+   "The main rulesets and conflict-label workflow do not see the custom refs; the delphi-claims/<spec>/<slice> branch fallback needs its own check against the main ruleset."
+  ],
+  "answer": "GitHub accepted two claim creates over HTTPS and their leased deletes. The REST reference supports using non-head refs but does not verify take-over, sweep, or SSH. On refusal, apply item 5: keep the claim local and warn. If using the branch fallback, check it separately against the main ruleset; the custom-ref conclusion does not carry over.",
+  "units": [
+   "135/14.11#12"
+  ],
+  "excerpt_section": "135/14.11",
+  "written_by": {
+   "ask_id": "t_0290",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C08-1",
+  "batch": "C08",
+  "type": "strength",
+  "question": "Two cells reach the fallback: `notes: fixed before deferred` and `pending review`. What does the migration record for each?",
+  "required_facts": [
+   "The earliest whole-word match in the cell wins.",
+   "`fixed` maps to `built`; no match maps to `not-built`.",
+   "Both mappings must be reported as unclear, naming the chosen state as the closest.",
+   "The retained row keeps the original state cell."
+  ],
+  "answer": "The first maps to `built` because `fixed` occurs before `deferred`; the second maps to `not-built` because no listed term matches. For both, the file must say the cell did not map clearly and name the closest state. The retained row keeps the original cell.",
+  "units": [
+   "135/14.14#13",
+   "135/14.14#14",
+   "135/14.14#15"
+  ],
+  "excerpt_section": "135/14.14",
+  "written_by": {
+   "ask_id": "t_0292",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C08-2",
+  "batch": "C08",
+  "type": "limit",
+  "question": "A row says `built (pull request open)`, but the pull request merged before migration. What state is recorded, and why?",
+  "required_facts": [
+   "The table entry maps clearly to `built`.",
+   "The migration copies what the table said rather than reconciling it with current status.",
+   "The migration does not look up the pull request."
+  ],
+  "answer": "Record `built`, not `merged`. The migration copies the table\u2019s recorded state without looking up the pull request, even if it has since merged.",
+  "units": [
+   "135/14.14#11",
+   "135/14.14#15"
+  ],
+  "excerpt_section": "135/14.14",
+  "written_by": {
+   "ask_id": "t_0292",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C09-1",
+  "batch": "C09",
+  "type": "strength",
+  "question": "What happens when each command is invoked from an agent seat, and why do the outcomes differ?",
+  "required_facts": [
+   "`delphi merge` refuses to run in an agent seat.",
+   "Preflight may run in an agent seat.",
+   "Preflight is read-only."
+  ],
+  "answer": "`delphi merge` refuses to run in an agent seat; preflight may run there because it only reads.",
+  "units": [
+   "135/15.2#14"
+  ],
+  "excerpt_section": "135/15.2",
+  "written_by": {
+   "ask_id": "t_0293",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C09-2",
+  "batch": "C09",
+  "type": "why",
+  "question": "How does preflight obtain its merge information, and what makes this PR non-gate-changing and leaves the process-start inventory unchanged?",
+  "required_facts": [
+   "`forge_preflight.rs` calls public merge functions and reuses `merge::forge::Gh`.",
+   "No file under `crates/delphi/src/merge/**` changes, so the PR is not gate-changing.",
+   "No new process-start site is added; `spawn_sites.toml` stays unchanged."
+  ],
+  "answer": "Preflight calls existing public merge functions and reuses `merge::forge::Gh`. The PR is not gate-changing because it edits nothing under `crates/delphi/src/merge/**`. It adds no process-start site and leaves `spawn_sites.toml` unchanged; that does not mean it never starts a process.",
+  "units": [
+   "135/15.2#14"
+  ],
+  "excerpt_section": "135/15.2",
+  "written_by": {
+   "ask_id": "t_0293",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C10-1",
+  "batch": "C10",
+  "type": "edge",
+  "question": "When a spec is renamed after the slice commits were made and `spec-links` fails, what does `next` do, and what alternative did OD-5 defer?",
+  "required_facts": [
+   "`next` prints instructions with the real names filled in; it does not perform the recovery.",
+   "Create a new branch from `origin/main`, then cherry-pick every slice commit with `-x -e` so each trailer names the spec path on `main`.",
+   "Run `delphi forge finish --body` and open a new PR whose body says it replaces #N.",
+   "OD-5 deferred having `delphi merge` treat the rename as one spec."
+  ],
+  "answer": "`next` prints the concrete commands and PR instructions: branch from `origin/main`, cherry-pick every slice commit with `-x -e` and correct its trailer, run `delphi forge finish --body`, and open a replacement PR that names #N. The 2026-12-03 OD-5 decision was not to handle the rename as one spec in `delphi merge` for now.",
+  "units": [
+   "135/15.2.1#2"
+  ],
+  "excerpt_section": "135/15.2.1",
+  "written_by": {
+   "ask_id": "t_0296",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C10-2",
+  "batch": "C10",
+  "type": "strength",
+  "question": "What limits apply to the builder when recovering the branch and dealing with the superseded PR?",
+  "required_facts": [
+   "History is never rewritten.",
+   "Neither rebase nor force-push is permitted by this procedure.",
+   "The builder asks the operator to close #N because closing another session's PR is not the builder's call."
+  ],
+  "answer": "The builder must not rewrite history by rebasing or force-pushing. It asks the operator to close the old PR rather than closing another session's PR itself.",
+  "units": [
+   "135/15.2.1#2"
+  ],
+  "excerpt_section": "135/15.2.1",
+  "written_by": {
+   "ask_id": "t_0296",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C11-1",
+  "batch": "C11",
+  "type": "limit",
+  "question": "When Sync updates a branch, what may it modify, how may it integrate changes, and when may it update the remote?",
+  "required_facts": [
+   "Only the author's own branch in the author's own worktree",
+   "Integrates by merge, never by rebase or force",
+   "Pushes only with --push",
+   "Any push must be plain"
+  ],
+  "answer": "Sync may modify only the author's own branch in the author's own worktree, by merge, never by rebase or force. It may make only a plain push, and only with --push.",
+  "units": [
+   "135/15.10#2"
+  ],
+  "excerpt_section": "135/15.10",
+  "written_by": {
+   "ask_id": "t_0298",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C11-2",
+  "batch": "C11",
+  "type": "strength",
+  "question": "What must the assignee field say when a next step names delphi merge?",
+  "required_facts": [
+   "The rule applies to every next that names delphi merge",
+   "The required field is exactly who: operator, not a default or recommendation"
+  ],
+  "answer": "Every next that names delphi merge must have who: operator. The excerpt gives no exception.",
+  "units": [
+   "135/15.10#2"
+  ],
+  "excerpt_section": "135/15.10",
+  "written_by": {
+   "ask_id": "t_0298",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C12-1",
+  "batch": "C12",
+  "type": "edge",
+  "question": "How does the hook handle a stop by a builder worker whose branch has no live claim?",
+  "required_facts": [
+   "Only the commit trailer and gates are checked.",
+   "The tracker is not checked in this case.",
+   "If the hook refuses, it adds the no-live-claim message with the claim command."
+  ],
+  "answer": "Check only the commit trailer and gates. If refusing, append `no live claim: run delphi forge claim <spec> <slice>`.",
+  "units": [
+   "135/16.4#7",
+   "135/16.4#9"
+  ],
+  "excerpt_section": "135/16.4",
+  "written_by": {
+   "ask_id": "t_0300",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C12-2",
+  "batch": "C12",
+  "type": "strength",
+  "question": "How does the hook respond to incomplete work across stop attempts, and what role does the host agent ID play?",
+  "required_facts": [
+   "IDs outside `[A-Za-z0-9_-]{1,64}` skip the check.",
+   "For an eligible subagent not previously refused, missing requirements produce `decision: \"block\"`, with a reason built from fixed words and validated identifiers.",
+   "The per-tool, per-agent `.stop` marker prevents a second refusal.",
+   "A retry with a one-line `Blocked:` explanation is not refused; non-refusal is not approval or permission."
+  ],
+  "answer": "Skip the check for an invalid ID. For a valid ID, block the first stop with missing requirements using fixed wording and validated identifiers, and record the refusal in `local/host-sessions/<tool>-<agent id>.stop`. Never refuse that subagent twice. A one-line `Blocked:` retry explaining why is not refused, and the check grants no approval or permission.",
+  "units": [
+   "135/16.4#8",
+   "135/16.4#9",
+   "135/16.4#10"
+  ],
+  "excerpt_section": "135/16.4",
+  "written_by": {
+   "ask_id": "t_0300",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C13-1",
+  "batch": "C13",
+  "type": "edge",
+  "question": "How should the hook handle another stop attempt after a refusal, or a stop attempt while a hook is already active? What gets recorded?",
+  "required_facts": [
+   "The second stop after refusal is always allowed, regardless of missing work or whether a reason is given.",
+   "Any stop with stop_hook_active: true is independently allowed.",
+   "An allowed unfinished stop appends one row to stops.jsonl; a finished stop appends none.",
+   "The reason is the first line of the last message starting with Blocked:, flattened and capped at 200 characters, or null if absent."
+  ],
+  "answer": "Allow either stop without requiring a reason or completed work. Log one row if the slice is unfinished and none if it is finished; a missing Blocked: line gives a null reason.",
+  "units": [
+   "135/16.4#11"
+  ],
+  "excerpt_section": "135/16.4",
+  "written_by": {
+   "ask_id": "t_0302",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C13-2",
+  "batch": "C13",
+  "type": "limit",
+  "question": "What does the hook do when it cannot make its assessment, and what authority does its result have over later actions?",
+  "required_facts": [
+   "Bad input, no checkout, no claim and no builder type, an unreadable tracker, a Git timeout, or the switch being off lets the stop proceed without hook output.",
+   "The hook always exits 0.",
+   "It checks compliance with AGENTS.md but is not a security boundary under host parity.",
+   "No gate, merge, or check reads stops.jsonl or a receipt."
+  ],
+  "answer": "On the listed fail-open paths, let the stop proceed silently; the hook always exits 0. It checks what AGENTS.md asks, but neither the log nor a receipt controls a gate, merge, or check.",
+  "units": [
+   "135/16.4#12"
+  ],
+  "excerpt_section": "135/16.4",
+  "written_by": {
+   "ask_id": "t_0302",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C14-1",
+  "batch": "C14",
+  "type": "why",
+  "question": "How should the brief handle a short PR title written by another session, and what evidence would justify revisiting that decision?",
+  "required_facts": [
+   "Spec 105 bars text written by another session from the always-loaded brief, even if fenced and labeled.",
+   "The brief prints only identifiers, fixed words, and a pointer to the command that shows the text.",
+   "The kinds carry the coordination; the text is one command away.",
+   "Revisit if the AC-93 live run shows that readers do not follow the pointers."
+  ],
+  "answer": "Do not print the title, even fenced and labeled. Keep the brief to identifiers, fixed words, and a command pointer: the kinds suffice for coordination without loading another session\u2019s prose. Revisit only if AC-93 shows the pointers are not followed.",
+  "units": [
+   "135/16.10#3",
+   "135/16.10#11"
+  ],
+  "excerpt_section": "135/16.10",
+  "written_by": {
+   "ask_id": "t_0304",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C14-2",
+  "batch": "C14",
+  "type": "limit",
+  "question": "Which receipts satisfy the stop check when the available receipts differ in tier or commit?",
+  "required_facts": [
+   "A fast-tier receipt never satisfies the check, even for HEAD.",
+   "A full or docs receipt can satisfy the check.",
+   "The qualifying receipt must be for HEAD."
+  ],
+  "answer": "Only a full or docs receipt for HEAD satisfies the stop check. A fast-tier receipt for HEAD and a full or docs receipt for an older commit both fail.",
+  "units": [
+   "135/16.10#8"
+  ],
+  "excerpt_section": "135/16.10",
+  "written_by": {
+   "ask_id": "t_0304",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C15-1",
+  "batch": "C15",
+  "type": "edge",
+  "question": "How does T2's logging compare with the written rule when a subagent stops again after a refusal?",
+  "required_facts": [
+   "AC-89 and \u00a716.4 item 4 call for one row per allowed stop after a refusal.",
+   "T2 logs an allowed stop only while a \u00a716.4 item 2 requirement is still unmet.",
+   "A subagent that completes its slice before stopping again produces no row."
+  ],
+  "answer": "The written rule calls for a row for every allowed stop after refusal. T2 writes a row only if the slice is still unfinished when the stop is allowed, so a completed slice produces no row.",
+  "units": [
+   "135/18.1#2"
+  ],
+  "excerpt_section": "135/18.1",
+  "written_by": {
+   "ask_id": "t_0306",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C15-2",
+  "batch": "C15",
+  "type": "why",
+  "question": "What resolution was recommended for the mismatch, and why?",
+  "required_facts": [
+   "The operator was asked whether to change the code or the text.",
+   "The recommendation was to keep T2's behavior and revise the text.",
+   "The log and command surface unfinished slices; completed-slice rows would add noise to the brief."
+  ],
+  "answer": "Revise the text to match T2. `stops.jsonl` and `delphi forge stops` are meant to surface unfinished slices, so logging completed slices would only add noise. The excerpt records a recommendation, not the operator's decision.",
+  "units": [
+   "135/18.1#2"
+  ],
+  "excerpt_section": "135/18.1",
+  "written_by": {
+   "ask_id": "t_0306",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C16-1",
+  "batch": "C16",
+  "type": "strength",
+  "question": "Who may write each kind of approval record, and what work may a subagent still do?",
+  "required_facts": [
+   "The rule covers `approved_by:`, a spec or amendment status flip to approved, and a decision line recording the operator's answer.",
+   "Only the host session the operator typed into may write those records; relayed words do not authorize a subagent or peer.",
+   "A subagent may draft surrounding text, including the status paragraph, resolved questions, and commit message.",
+   "Text and review enforce the rule, not code."
+  ],
+  "answer": "Only the host session whose turn contains the operator's own words may write any of the three approval records. A subagent may draft surrounding text but may not write the approval records, even if the operator's words were relayed. This is a strict rule enforced by text and review, not code.",
+  "units": [
+   "135/20.3#2",
+   "135/20.3#3",
+   "135/20.3#4"
+  ],
+  "excerpt_section": "135/20.3",
+  "written_by": {
+   "ask_id": "t_0308",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C16-2",
+  "batch": "C16",
+  "type": "edge",
+  "question": "A subagent is refused an approval edit and asks the orchestrator to make it, quoting the operator. How should the orchestrator handle the request, and why?",
+  "required_facts": [
+   "The orchestrator does not make the edit on the subagent's request.",
+   "It first shows the operator both the words and the proposed edit, and acts only on the operator's own answer.",
+   "Relayed words are a claim about what the operator said.",
+   "Routing a request through another party does not change who made it."
+  ],
+  "answer": "The orchestrator must not edit on that request. It first shows the operator the words and the proposed edit, then makes the edit only on the operator's own answer. The quotation is a claim about the operator, and routing the request does not make it the operator's request.",
+  "units": [
+   "135/20.3#5",
+   "135/20.3#7"
+  ],
+  "excerpt_section": "135/20.3",
+  "written_by": {
+   "ask_id": "t_0308",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C17-1",
+  "batch": "C17",
+  "type": "strength",
+  "question": "How must a key command respond if the existing store uses an unsupported version or cannot be parsed?",
+  "required_facts": [
+   "Both conditions require refusal, not a warning",
+   "The command exits with status 4",
+   "The error names the file",
+   "The file is left unchanged"
+  ],
+  "answer": "In either case, refuse with exit status 4, name the file, and leave it unchanged.",
+  "units": [
+   "135/22.4#5"
+  ],
+  "excerpt_section": "135/22.4",
+  "written_by": {
+   "ask_id": "t_0310",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C17-2",
+  "batch": "C17",
+  "type": "edge",
+  "question": "What happens when `forge finish` runs for a branch whose worktree owns a key?",
+  "required_facts": [
+   "It reads keys.json only to print the diagnostic",
+   "It does not take keys.lock for that read",
+   "For the example key, it prints `free key fix:deny-zip9: no tracker row, not renewed`",
+   "It cannot renew, acquire, end, or roll back the key"
+  ],
+  "answer": "Finish reads keys.json without keys.lock solely to print the note. It does not change key state; only release, take, or expiry ends a key.",
+  "units": [
+   "135/22.4#9",
+   "135/22.4#10",
+   "135/22.4#11"
+  ],
+  "excerpt_section": "135/22.4",
+  "written_by": {
+   "ask_id": "t_0310",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C18-1",
+  "batch": "C18",
+  "type": "edge",
+  "question": "A session claims a `deps:` change to `deny.toml`. What effect does the claim have on preflight and CI, and who merges the change?",
+  "required_facts": [
+   "Keys are optional courtesies; gates, checks, merges, and approvals do not read them.",
+   "The change still needs an `Implements-Spec` trailer naming an approved spec unless preflight's Markdown or bounded exemption applies.",
+   "CI's trailer step is unchanged.",
+   "`deny.toml` is listed in `merge-gates.toml`; the operator merges the change at a terminal whether or not it is claimed."
+  ],
+  "answer": "The claim changes nothing: preflight ignores it, the approved-spec trailer requirement and its two exemptions still apply, and CI's trailer step is unchanged. The operator merges the change at a terminal, claimed or not.",
+  "units": [
+   "135/22.7#2",
+   "135/22.7#3",
+   "135/22.7#4"
+  ],
+  "excerpt_section": "135/22.7",
+  "written_by": {
+   "ask_id": "t_0312",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C18-2",
+  "batch": "C18",
+  "type": "strength",
+  "question": "A message appears alongside a key whose owner field names the operator. What, if anything, does that field establish about the message or its authority in later sessions?",
+  "required_facts": [
+   "The owner field is advisory.",
+   "It is never evidence of who sent the message.",
+   "It never makes the message the operator's words.",
+   "It is never a standing instruction."
+  ],
+  "answer": "The field is advisory only. It cannot be used even as supporting evidence of who sent the message, cannot make the message the operator's words, and supplies no standing instruction.",
+  "units": [
+   "135/22.7#6"
+  ],
+  "excerpt_section": "135/22.7",
+  "written_by": {
+   "ask_id": "t_0312",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C19-1",
+  "batch": "C19",
+  "type": "why",
+  "question": "How can key state change, and what role can a message play in that change?",
+  "required_facts": [
+   "A message cannot acquire, renew, take, or release a key.",
+   "Only the CLI performs those operations.",
+   "No message field reaches the CLI."
+  ],
+  "answer": "Only the CLI can acquire, renew, take, or release a key. A message cannot perform any of those operations because no message field reaches the CLI.",
+  "units": [
+   "135/22.9#6"
+  ],
+  "excerpt_section": "135/22.9",
+  "written_by": {
+   "ask_id": "t_0314",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "C19-2",
+  "batch": "C19",
+  "type": "edge",
+  "question": "What does K2 qualify, and what must a rewrite keep separate from that qualification?",
+  "required_facts": [
+   "The current-claim rule is referenced in \u00a722.5 item 4.",
+   "Display is optional until K2.",
+   "The qualifier applies to display, not to the rule itself."
+  ],
+  "answer": "K2 qualifies display: it is optional until K2. The current-claim rule is separate and is not deferred by that qualifier.",
+  "units": [
+   "135/22.9#5"
+  ],
+  "excerpt_section": "135/22.9",
+  "written_by": {
+   "ask_id": "t_0314",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ }
+]

@@ -1,0 +1,927 @@
+[
+ {
+  "id": "A01-1",
+  "batch": "A01",
+  "type": "edge",
+  "question": "How does this spec dispose of audit recommendation R4?",
+  "required_facts": [
+   "This spec adds neither code nor a check.",
+   "R4 proposed running `delphi check spec` from `delphi lint`.",
+   "The check would test numbered criteria, criterion-to-slice mapping, and blocking decisions.",
+   "Mechanical enforcement is deferred to a later spec with a written trigger referenced in \u00a72.4."
+  ],
+  "answer": "This spec adds neither code nor a check. R4's proposed `delphi check spec`, run from `delphi lint` to test numbered criteria, criterion-to-slice mapping, and blocking decisions, is deferred to a later spec with a written trigger (\u00a72.4).",
+  "units": [
+   "133/1.1#2"
+  ],
+  "excerpt_section": "133/1.1",
+  "written_by": {
+   "ask_id": "t_0278",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A01-2",
+  "batch": "A01",
+  "type": "why",
+  "question": "How does this spec handle the audit's `scope-creep-detection` proposal, and why?",
+  "required_facts": [
+   "No role gets a new skill.",
+   "The audit proposed authorizing the skill for the builder; doing so would widen a manifest.",
+   "The rule is folded into the build contract instead.",
+   "The rule is to build only the current slice and put new ideas on a follow-up list."
+  ],
+  "answer": "No role gets a new skill. Authorizing `scope-creep-detection` for the builder would widen a manifest, so the build contract carries its sole rule instead: build only this slice and put new ideas on a follow-up list.",
+  "units": [
+   "133/1.1#4"
+  ],
+  "excerpt_section": "133/1.1",
+  "written_by": {
+   "ask_id": "t_0278",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A02-1",
+  "batch": "A02",
+  "type": "edge",
+  "question": "A shortened template keeps pass and fail and adds a single incomplete option. What must change to match the excerpt?",
+  "required_facts": [
+   "Keep pass and fail.",
+   "Keep not run, not run live, and not verified as separate options."
+  ],
+  "answer": "Use all five Result options: pass, fail, not run, not run live, and not verified.",
+  "units": [
+   "133/2.1.1#2"
+  ],
+  "excerpt_section": "133/2.1.1",
+  "written_by": {
+   "ask_id": "t_0280",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A02-2",
+  "batch": "A02",
+  "type": "strength",
+  "question": "What should the report record if there are no deviations? What if it has two deviations and one idea for later?",
+  "required_facts": [
+   "Record none when there are no deviations.",
+   "List each deviation when there are any.",
+   "Keep the references to specs/134 and GOVERNANCE \u00a71.4 with Deviations.",
+   "Put ideas outside this slice under Follow-ups."
+  ],
+  "answer": "Record Deviations: none in the first case. In the second, list both deviations individually under Deviations, retain the references to specs/134 and GOVERNANCE \u00a71.4, and put the out-of-slice idea under Follow-ups.",
+  "units": [
+   "133/2.1.1#2"
+  ],
+  "excerpt_section": "133/2.1.1",
+  "written_by": {
+   "ask_id": "t_0280",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A03-1",
+  "batch": "A03",
+  "type": "strength",
+  "question": "The architect calls a proposed data-shape change reversible. What happens to the slices the decision names, and how would the default work for an ordinary reversible decision?",
+  "required_facts": [
+   "The architect proposes reversibility; the operator decides.",
+   "Only an operator-marked reversible decision may take its recommendation by default.",
+   "Any default taken is recorded in the tracker.",
+   "A change to an acceptance criterion, interface, data shape, or authority blocks the named slices until the operator answers."
+  ],
+  "answer": "The named slices wait for the operator\u2019s answer. The architect\u2019s assessment does not authorize a default. For an ordinary decision, only the operator\u2019s reversible marking makes the recommendation eligible to be taken by default, and any default taken is recorded in the tracker.",
+  "units": [
+   "133/2.3#6"
+  ],
+  "excerpt_section": "133/2.3",
+  "written_by": {
+   "ask_id": "t_0282",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A03-2",
+  "batch": "A03",
+  "type": "edge",
+  "question": "An 80-line change has three criteria and one unresolved interface question. Which tables can the spec omit, and what must it still say?",
+  "required_facts": [
+   "Tiny-change eligibility is about 100 lines or fewer and three criteria or fewer.",
+   "An eligible spec may omit the Slices table.",
+   "It may omit the Decisions table only if no open item touches authority, an interface, or something irreversible.",
+   "The spec states the omission in one line."
+  ],
+  "answer": "It may omit the Slices table and say so in one line. It must keep the Decisions table because the interface question is still open.",
+  "units": [
+   "133/2.3#4"
+  ],
+  "excerpt_section": "133/2.3",
+  "written_by": {
+   "ask_id": "t_0282",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A04-1",
+  "batch": "A04",
+  "type": "edge",
+  "question": "A new Council review has ID t_0001. What must the author check before citing it, and what should they do with the result?",
+  "required_facts": [
+   "Council IDs restart at t_0001 in every session.",
+   "Lint maps an ID to one record.",
+   "Before citing, search missions/*/councils/ for the same council_id.",
+   "If a match already exists, stop and ask instead of citing."
+  ],
+  "answer": "Search missions/*/councils/ for the same council_id before citing. IDs restart each session and lint maps each ID to one record, so an existing match makes the citation ambiguous. Stop and ask; do not cite it.",
+  "units": [
+   "133/2.3#7"
+  ],
+  "excerpt_section": "133/2.3",
+  "written_by": {
+   "ask_id": "t_0285",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A04-2",
+  "batch": "A04",
+  "type": "strength",
+  "question": "A spec with an Authority section has completed a witnessed Panel review with the required seats. What further check applies, and what does the review let the agent do about approval status?",
+  "required_facts": [
+   "An Authority section also requires spec-premortem.",
+   "The skeleton starts at status: draft.",
+   "A completed review does not let an agent set status: approved."
+  ],
+  "answer": "The spec also gets spec-premortem. It starts at status: draft, and the agent never marks it approved, even after a qualifying review.",
+  "units": [
+   "133/2.3#7",
+   "133/2.3#8"
+  ],
+  "excerpt_section": "133/2.3",
+  "written_by": {
+   "ask_id": "t_0285",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A05-1",
+  "batch": "A05",
+  "type": "limit",
+  "question": "What does this spec change about automated drift and review checks, and what does it leave for later?",
+  "required_facts": [
+   "No code changes; nothing reads `spec_drift_detected`.",
+   "Lint still checks only reviews a spec cites.",
+   "Lint does not require a spec to cite a review.",
+   "The deferred `specs/133` \u00a72.4 check may make `reviewed_by` mechanical."
+  ],
+  "answer": "This spec adds no code or reader for `spec_drift_detected`. Lint checks reviews already cited, not whether any review is cited. Mechanical enforcement of `reviewed_by` is only a possibility under the deferred `specs/133` \u00a72.4 check.",
+  "units": [
+   "134/1.1#2"
+  ],
+  "excerpt_section": "134/1.1",
+  "written_by": {
+   "ask_id": "t_0286",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A05-2",
+  "batch": "A05",
+  "type": "edge",
+  "question": "What changes, and what stays the same, when a drift halt is handed off?",
+  "required_facts": [
+   "`specs/001` and `specs/003` are unchanged.",
+   "The existing handoff field stays as designed.",
+   "The orchestrator's drift-halt routing under `specs/003` \u00a73.1 stays as designed.",
+   "The field becomes the signal of the stop tier."
+  ],
+  "answer": "Neither referenced spec changes. The existing handoff field and drift-halt routing stay as designed; the change is that the field now signals the stop tier.",
+  "units": [
+   "134/1.1#3"
+  ],
+  "excerpt_section": "134/1.1",
+  "written_by": {
+   "ask_id": "t_0286",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A06-1",
+  "batch": "A06",
+  "type": "strength",
+  "question": "For a spec above specs/134, what evidence satisfies the review requirement?",
+  "required_facts": [
+   "reviewed_by names a Council or witnessed Panel",
+   "That body's review record is committed",
+   "Alternatively, the status line quotes the operator's own waiver",
+   "The operator gives the waiver in their own turn; an agent never writes it"
+  ],
+  "answer": "Name the Council or witnessed Panel in reviewed_by and commit its review record, or quote the operator's own waiver in the status line. The operator must give the waiver in their own turn; an agent cannot supply it.",
+  "units": [
+   "134/2.1#3",
+   "134/2.1#6"
+  ],
+  "excerpt_section": "134/2.1",
+  "written_by": {
+   "ask_id": "t_0289",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A06-2",
+  "batch": "A06",
+  "type": "edge",
+  "question": "An agent encounters a stale pointer, a conflict between code and spec, or a spec that says nothing about the needed behavior. How should it decide whether to proceed, and what happens next?",
+  "required_facts": [
+   "Only typos, wording slips, and stale paths, pointers, or file names qualify, and only if no criterion, interface, data shape, behaviour, or authority changes",
+   "Qualifying items go under Deviations for Architect to amend; the orchestrator routes the list, or the operator does in a host session",
+   "Otherwise, drift requires a stop and a request for a spec amendment; silence also requires a stop",
+   "Builder never edits the spec, and no test or guard is weakened to fit"
+  ],
+  "answer": "Proceed only for a listed defect that changes none of the protected properties. Record it under Deviations for Architect to amend; the orchestrator routes the list, or the operator does in a host session. For other drift, stop and request an amendment. Stop on silence too. Builder does not edit the spec or weaken tests or guards to make the implementation fit.",
+  "units": [
+   "134/2.1#5",
+   "134/2.1#6"
+  ],
+  "excerpt_section": "134/2.1",
+  "written_by": {
+   "ask_id": "t_0289",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A07-1",
+  "batch": "A07",
+  "type": "edge",
+  "question": "A Council review is complete and a Panel review is scheduled. What goes in the record now, and how would each kind of review be cited?",
+  "required_facts": [
+   "Use reviewed_by.",
+   "Use council:<id> for a Council review and panel:<id> for a Panel review.",
+   "Never cite a review that did not happen."
+  ],
+  "answer": "Cite the completed Council review in reviewed_by as council:<id>. Omit the scheduled Panel review; once it happens, cite it as panel:<id>.",
+  "units": [
+   "134/2.3#2"
+  ],
+  "excerpt_section": "134/2.3",
+  "written_by": {
+   "ask_id": "t_0291",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A07-2",
+  "batch": "A07",
+  "type": "strength",
+  "question": "All reviews are complete and recommend approval. What does this rule allow the person recording them to do with the spec's status?",
+  "required_facts": [
+   "Never set status: approved under this rule.",
+   "Completed, favorable reviews do not create an exception."
+  ],
+  "answer": "Record the reviews, but never set status: approved under this rule. That is a prohibition, not advice.",
+  "units": [
+   "134/2.3#2"
+  ],
+  "excerpt_section": "134/2.3",
+  "written_by": {
+   "ask_id": "t_0291",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A08-1",
+  "batch": "A08",
+  "type": "limit",
+  "question": "If Builder attempts to edit a spec inside its worktree, what do the rule and the manifest each say about that edit, and what does that mean for the Council finding?",
+  "required_facts": [
+   "Builder may never edit specs/**.",
+   "The manifest's @worktree/** write scope includes the worktree's specs/ directory.",
+   "The prohibition is prompt-only.",
+   "The Council's P0 is mitigated, not closed."
+  ],
+  "answer": "Builder is forbidden to make the edit, but the manifest still permits writes to that path. The prompt states the restriction; the manifest does not enforce it. A rewrite must not describe the Council's P0 as closed.",
+  "units": [
+   "134/3#3"
+  ],
+  "excerpt_section": "134/3",
+  "written_by": {
+   "ask_id": "t_0294",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A08-2",
+  "batch": "A08",
+  "type": "edge",
+  "question": "An approved software spec has no cited review. What is its status, and what, if anything, can preserve it?",
+  "required_facts": [
+   "Without a cited review, the software spec is no longer approved by default.",
+   "The operator's own waiver is the exception.",
+   "The exception exists because approval belongs to the operator.",
+   "The waiver is quoted in the status line so it is visible."
+  ],
+  "answer": "The spec loses approved status unless the operator personally waives the review requirement. Approval belongs to the operator, and the status line quotes the waiver. A rewrite must preserve both the loss of approval and the visible operator exception.",
+  "units": [
+   "134/3#4"
+  ],
+  "excerpt_section": "134/3",
+  "written_by": {
+   "ask_id": "t_0294",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A09-1",
+  "batch": "A09",
+  "type": "strength",
+  "question": "A subagent has a panel review record and a quote attributed to the operator. What does that packet establish, and what may the subagent put into the spec?",
+  "required_facts": [
+   "Only the operator approves; no review itself approves anything.",
+   "Evidence of review is necessary but never sufficient.",
+   "No agent writes approved_by:, a waiver or panel approval quote, or flips a status; a subagent drafts around those fields and changes.",
+   "The quote is visible and reviewable but does not prove the operator said it."
+  ],
+  "answer": "The panel record can supply evidence of review, not approval, which remains the operator's alone. The quote can be inspected but does not authenticate its author. The subagent drafts around approved_by:, waiver and panel approval quotes, and status changes; it does not write or make any of them.",
+  "units": [
+   "153/1.2#2",
+   "153/1.2#3",
+   "153/1.2#4"
+  ],
+  "excerpt_section": "153/1.2",
+  "written_by": {
+   "ask_id": "t_0295",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A09-2",
+  "batch": "A09",
+  "type": "limit",
+  "question": "A proposed merge amends spec 150 and adds a spec under specs/external/<project>/. What does this excerpt say about reopening, review, and merge detection now, and what does it leave for later?",
+  "required_facts": [
+   "Specs 153 and below are not reopened; OD-3 decides what is said about 148\u2013152.",
+   "153-A1 defers the amendments: ledger and review of amendments to specs 153 and below using a since: git:<sha> baseline.",
+   "Amendment detection in delphi merge is deferred to 153-A1.",
+   "Judging specs/external/<project>/ is deferred to 153-A1, with a closed allow-list of older paths in gated source."
+  ],
+  "answer": "Spec 150 is not reopened, and OD-3 controls what is said about it, not whether it is reopened. The amendment and external spec are not judged under these deferred checks. 153-A1 is the named follow-on for the ledger, baseline-based amendment review, merge detection, and external-spec judging with its closed older-path allow-list.",
+  "units": [
+   "153/1.2#5",
+   "153/1.2#6"
+  ],
+  "excerpt_section": "153/1.2",
+  "written_by": {
+   "ask_id": "t_0295",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A10-1",
+  "batch": "A10",
+  "type": "strength",
+  "question": "What do the checks read, and what happens when the review is absent or does not match?",
+  "required_facts": [
+   "Every check reads committed files.",
+   "A missing or mismatched review is made visible.",
+   "The review failure is refused, not merely reported.",
+   "Refusal applies on every surface Delphi controls, including its gates and base-branch CI."
+  ],
+  "answer": "Every check reads committed files. A missing or mismatched review is surfaced and refused on every Delphi-controlled surface, including Delphi's gates and base-branch CI.",
+  "units": [
+   "153/2#6"
+  ],
+  "excerpt_section": "153/2",
+  "written_by": {
+   "ask_id": "t_0297",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A10-2",
+  "batch": "A10",
+  "type": "limit",
+  "question": "What assurance does this mechanism provide, and where does that assurance stop?",
+  "required_facts": [
+   "The mechanism is review hygiene.",
+   "It is not a security boundary against a process with the operator's own OS privileges.",
+   "Such a process can write any file, including a review record."
+  ],
+  "answer": "The checks provide review hygiene, not protection from a process with the operator's OS privileges: that process can write any file, including the review record itself.",
+  "units": [
+   "153/2#6"
+  ],
+  "excerpt_section": "153/2",
+  "written_by": {
+   "ask_id": "t_0297",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A11-1",
+  "batch": "A11",
+  "type": "strength",
+  "question": "Assuming the Seats table qualifies, what must the record establish before it can count as Council review?",
+  "required_facts": [
+   "The record has `venue: daemon` and is a Council, not a Panel.",
+   "The record satisfies every \u00a73.2 condition that is not about a single seat, and `subject` identifies this spec.",
+   "The record's `subject_blake3` ends a chain at the current hash under \u00a73.1.",
+   "The verdict is `accept`, or `changes` with every P0 dispositioned."
+  ],
+  "answer": "Require a daemon Council record that meets the non-single-seat conditions of \u00a73.2: it names this spec, its hash chain ends at the current hash, and its verdict is `accept` or `changes` with every P0 dispositioned.",
+  "units": [
+   "153/3.3#2"
+  ],
+  "excerpt_section": "153/3.3",
+  "written_by": {
+   "ask_id": "t_0301",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A11-2",
+  "batch": "A11",
+  "type": "edge",
+  "question": "The asking family is A. Three seats are listed: an answered red-team seat from B, an answered strategist seat from A, and an unanswered seat from B. All other record conditions are met. Does this count if the author family is unknown? What if it is B, or if it is unknown but all seats are from B?",
+  "required_facts": [
+   "A full Council requires at least three seats, at least two answered, at least two families, and an answered strategist.",
+   "The answered red-team seat must have a known family different from the recorded asking family and from the author family when known.",
+   "An unknown author family does not stop a full Council because the operator said a full Council supersedes.",
+   "A one-family Council is not full, even if its red-team family differs from the asking family."
+  ],
+  "answer": "Yes when the author family is unknown: the Council is full and red-team B differs from asking family A. No when the author family is B: the red-team seat then matches the known author family. No when all seats are from B: the operator's exception does not make a one-family Council full.",
+  "units": [
+   "153/3.3#2"
+  ],
+  "excerpt_section": "153/3.3",
+  "written_by": {
+   "ask_id": "t_0301",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A12-1",
+  "batch": "A12",
+  "type": "edge",
+  "question": "When does a Panel citation count, and what effect does the operator\u2019s approval have on that decision?",
+  "required_facts": [
+   "The structured review_exception key must contain a non-empty verbatim said and the daemon\u2019s why_unavailable from \u00a74\u2019s closed list.",
+   "The record must have venue: panel, name this spec as its subject, and have a subject_blake3 that ends a chain at the current hash.",
+   "Both the red-team and strategist seats must have answered, and the \u00a73.2 verdict rule must pass.",
+   "The operator\u2019s words approve the exception to family checking, not to record validity."
+  ],
+  "answer": "Count the citation only if both the structured exception and the Panel record meet those requirements. The verifier does not check model families; the operator\u2019s words do not cure an invalid record.",
+  "units": [
+   "153/3.4#2",
+   "153/3.4#3"
+  ],
+  "excerpt_section": "153/3.4",
+  "written_by": {
+   "ask_id": "t_0303",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A12-2",
+  "batch": "A12",
+  "type": "limit",
+  "question": "Above 153, how must an operator\u2019s waiver be recorded, and what changes if it covers a delta?",
+  "required_facts": [
+   "A structured review_exception of kind waiver needs the operator\u2019s verbatim said and an on date.",
+   "reviewed_by may be empty.",
+   "A prose waiver in the status line does not count above 153.",
+   "why_unavailable is Panel-only; covers_from and covers_to are included together only when the waiver covers a delta."
+  ],
+  "answer": "Use the structured waiver with said and on. An empty reviewed_by is allowed, but status-line prose alone does not count. Omit why_unavailable and include both coverage hashes only for a delta.",
+  "units": [
+   "153/3.4#2",
+   "153/3.4#3"
+  ],
+  "excerpt_section": "153/3.4",
+  "written_by": {
+   "ask_id": "t_0303",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A13-1",
+  "batch": "A13",
+  "type": "edge",
+  "question": "How should a branchless spec review recover when the red-team seat answers but the strategist is unanswered twice?",
+  "required_facts": [
+   "Return `strategist-unanswered`.",
+   "Rerun `request_review` with `spec`, `rerun: strategist`, and `of: <review_id>`.",
+   "The rerun adds the scope seat at the same hash.",
+   "Never suggest Panel for this case."
+  ],
+  "answer": "Return `strategist-unanswered` and rerun only the strategist using `request_review` with `spec`, `rerun: strategist`, and `of: <review_id>`. This adds the scope seat at the same hash; Panel is never the fallback.",
+  "units": [
+   "153/4#2",
+   "153/4#8",
+   "153/4#9"
+  ],
+  "excerpt_section": "153/4",
+  "written_by": {
+   "ask_id": "t_0305",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A13-2",
+  "batch": "A13",
+  "type": "strength",
+  "question": "Who decides whether a branchless spec review is available, and what happens if no daemon answers?",
+  "required_facts": [
+   "The daemon, not the host, decides availability.",
+   "The host reports `no-daemon` when no daemon answers.",
+   "Only a waiver or starting the daemon remains."
+  ],
+  "answer": "The daemon decides availability. If no daemon answers, the host reports `no-daemon`; the only remaining paths are a waiver or starting the daemon.",
+  "units": [
+   "153/4#2",
+   "153/4#10"
+  ],
+  "excerpt_section": "153/4",
+  "written_by": {
+   "ask_id": "t_0305",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A14-1",
+  "batch": "A14",
+  "type": "edge",
+  "question": "A host is preparing a spec for approval and edits it after review. What review and permission requirements apply?",
+  "required_facts": [
+   "The red-team reviewer must be from a model family different from both the author\u2019s and the host\u2019s.",
+   "That route also requires a strategist scope read via request_review with spec; a full Council is the alternative.",
+   "A post-review edit requires a read of the change.",
+   "Ask before spending another family\u2019s tokens unless the operator already said yes for this work."
+  ],
+  "answer": "Before approving a spec or amendment, require both a red-team read from a family distinct from the author\u2019s and the host\u2019s and a strategist scope read via request_review with spec, or require a full Council. Have any later change read. Ask before spending another family\u2019s tokens unless the operator already authorized it for this work.",
+  "units": [
+   "153/5#3"
+  ],
+  "excerpt_section": "153/5",
+  "written_by": {
+   "ask_id": "t_0307",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A14-2",
+  "batch": "A14",
+  "type": "strength",
+  "question": "How should the host handle the different outcomes when Delphi does not provide a review, and what can it record?",
+  "required_facts": [
+   "If no review is available, suggest a Panel and ask the operator to approve the substitution; the operator may also explicitly waive review.",
+   "On disabled_by_operator, report it and stop.",
+   "Only the session holding the operator\u2019s words may write approved_by, review_exception, or flip status; an agent never does so on its own.",
+   "delphi lint and specs_status refuse unsupported approvals rather than merely warning."
+  ],
+  "answer": "If review is unavailable, propose a Panel and get the operator\u2019s approval for that substitution, or honor an explicit operator waiver. If Delphi returns disabled_by_operator, report it and stop. Only the session holding the operator\u2019s words may record approval, record an exception, or change status. Both checks refuse an unsupported approval.",
+  "units": [
+   "153/5#3"
+  ],
+  "excerpt_section": "153/5",
+  "written_by": {
+   "ask_id": "t_0307",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A15-1",
+  "batch": "A15",
+  "type": "edge",
+  "question": "A review-fix edit has used up the review budget. What still counts, and how can the review proceed?",
+  "required_facts": [
+   "The full read still counts for the text it read.",
+   "The delta goes to a Panel or waiver.",
+   "Delta coverage uses `covers_from` and `covers_to`."
+  ],
+  "answer": "Keep the full read for the text it covered. Send the delta to a Panel or waiver with `covers_from` and `covers_to` (\u00a73.1); the spent budget does not deadlock the review.",
+  "units": [
+   "153/6#3"
+  ],
+  "excerpt_section": "153/6",
+  "written_by": {
+   "ask_id": "t_0309",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A15-2",
+  "batch": "A15",
+  "type": "limit",
+  "question": "What changes when no daemon is available?",
+  "required_facts": [
+   "Nothing can be recorded.",
+   "A waiver is the only option.",
+   "Verification never needs a daemon."
+  ],
+  "answer": "Without a daemon, nothing can be recorded and only a waiver is available. Verification never needs a daemon.",
+  "units": [
+   "153/6#4"
+  ],
+  "excerpt_section": "153/6",
+  "written_by": {
+   "ask_id": "t_0309",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A16-1",
+  "batch": "A16",
+  "type": "why",
+  "question": "A pull request weakens `verify` and approves a spec in the same change. What does CI do, and why?",
+  "required_facts": [
+   "The pull request still fails CI.",
+   "CI runs the base branch\u2019s verifier, not the changed verifier."
+  ],
+  "answer": "CI fails the pull request because it runs the base branch\u2019s verifier, so the PR\u2019s change to `verify` cannot affect that check.",
+  "units": [
+   "153/9#11"
+  ],
+  "excerpt_section": "153/9",
+  "written_by": {
+   "ask_id": "t_0311",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A16-2",
+  "batch": "A16",
+  "type": "edge",
+  "question": "For `request_review` with `spec`, how does an unresolvable session family differ from a strategist seat that goes unanswered twice?",
+  "required_facts": [
+   "An unresolvable family returns `asking-family-unknown`.",
+   "No seat runs in that case.",
+   "Two unanswered strategist attempts return `strategist-unanswered` with `suggest: rerun`.",
+   "The second case never returns `panel`."
+  ],
+  "answer": "An unresolvable session family returns `asking-family-unknown` without running any seat. If the strategist seat goes unanswered twice, the response is `strategist-unanswered` with `suggest: rerun`, never `panel`.",
+  "units": [
+   "153/9#13"
+  ],
+  "excerpt_section": "153/9",
+  "written_by": {
+   "ask_id": "t_0311",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A17-1",
+  "batch": "A17",
+  "type": "strength",
+  "question": "How is a red-team P0 handled at approval time, and what does each reviewer or check decide?",
+  "required_facts": [
+   "Every P0 needs a disposition line.",
+   "A disposition is either applied or rejected with a reason.",
+   "Lint checks the count.",
+   "The operator judges the reasons."
+  ],
+  "answer": "A P0 must be accounted for, not necessarily applied. Each gets a disposition line: applied or rejected with a reason. Lint checks the count; the operator judges the reasons.",
+  "units": [
+   "153/11#3"
+  ],
+  "excerpt_section": "153/11",
+  "written_by": {
+   "ask_id": "t_0313",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A17-2",
+  "batch": "A17",
+  "type": "why",
+  "question": "How should an operator's one-sentence decision identify what it does, and why does the distinction matter?",
+  "required_facts": [
+   "Panel approval and waiver are distinct acts.",
+   "Panel approval keeps a review on the record; a waiver does not.",
+   "One operator sentence can give either and must say which."
+  ],
+  "answer": "The sentence must identify whether it approves a Panel or grants a waiver. Panel approval keeps the review on the record; a waiver does not.",
+  "units": [
+   "153/11#4"
+  ],
+  "excerpt_section": "153/11",
+  "written_by": {
+   "ask_id": "t_0313",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A18-1",
+  "batch": "A18",
+  "type": "edge",
+  "question": "A judged spec has only `ask:` entries as evidence. What can be cited in `reviewed_by`, what does the verifier count, and what status results?",
+  "required_facts": [
+   "`reviewed_by` holds committed records only.",
+   "`ask:` IDs are never cited in `reviewed_by`.",
+   "The verifier never counts `ask:` entries.",
+   "The resulting status is `approved_unreviewed`."
+  ],
+  "answer": "Cite none of the `ask:` IDs: `reviewed_by` is reserved for committed records. The verifier counts none of the entries, so the judged spec is `approved_unreviewed`.",
+  "units": [
+   "153/13.2#38",
+   "153/13.2#39"
+  ],
+  "excerpt_section": "153/13.2",
+  "written_by": {
+   "ask_id": "t_0315",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A18-2",
+  "batch": "A18",
+  "type": "strength",
+  "question": "Where does A3-V1 fit in the release sequence, and how does it test if R1 is not yet built?",
+  "required_facts": [
+   "A3-V1 follows V0.",
+   "A3-V1 merges before L1 exposes approvals on any surface.",
+   "A3-V1 merges before CI1 makes `spec_review.rs` a gate path.",
+   "If R1 is unbuilt, A3-V1 tests with fixture records."
+  ],
+  "answer": "A3-V1 follows V0 and must merge before either L1 exposes approvals on any surface or CI1 makes `spec_review.rs` a gate path. It tests with fixture records if R1 is unbuilt.",
+  "units": [
+   "153/13.2#40"
+  ],
+  "excerpt_section": "153/13.2",
+  "written_by": {
+   "ask_id": "t_0315",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A19-1",
+  "batch": "A19",
+  "type": "limit",
+  "question": "How far does a counts entry reach, and what does it leave unchanged?",
+  "required_facts": [
+   "It lifts one condition for one record.",
+   "The record is identified by its ID and two digests.",
+   "Naming the record narrows the Panel\u2019s \u00a73.4 approval.",
+   "It never lifts lineage, substitution, family, answer, or verdict rules."
+  ],
+  "answer": "A counts entry lifts exactly one condition for the record identified by its ID and two digests. Naming that record narrows the Panel\u2019s \u00a73.4 approval. Lineage, substitution, family, answer, and verdict rules remain in force.",
+  "units": [
+   "153/13.3#3",
+   "153/13.3#4"
+  ],
+  "excerpt_section": "153/13.3",
+  "written_by": {
+   "ask_id": "t_0316",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A19-2",
+  "batch": "A19",
+  "type": "strength",
+  "question": "What makes a ruling binding, and what restriction applies to writing it?",
+  "required_facts": [
+   "A ruling binds only through the operator\u2019s merge under \u00a73.4.",
+   "No agent writes a ruling."
+  ],
+  "answer": "Only the operator\u2019s merge under \u00a73.4 makes a ruling binding. No agent writes one, even if the operator would later merge it.",
+  "units": [
+   "153/13.3#6"
+  ],
+  "excerpt_section": "153/13.3",
+  "written_by": {
+   "ask_id": "t_0316",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A20-1",
+  "batch": "A20",
+  "type": "strength",
+  "question": "An early stream event names one concrete Claude model ID, and the answer event names a different Claude model ID. A ruling is issued. What does the receipt record, and how is the read classified and counted?",
+  "required_facts": [
+   "Every launch-stream event that names a model is a report; the answer event has no priority.",
+   "Reports must agree on the exact concrete model ID, not just the family.",
+   "Conflicting IDs make the served model unknown; the receipt retains them in served_model_reports.",
+   "The read is ineligible: it is never cross_family: true and never counted, even with a ruling."
+  ],
+  "answer": "The served model is unknown, and the receipt retains both IDs in served_model_reports. Agreement on the Claude family does not resolve the conflict. The read is ineligible, never cross_family: true, and never counted, regardless of the ruling.",
+  "units": [
+   "153/14#18"
+  ],
+  "excerpt_section": "153/14",
+  "written_by": {
+   "ask_id": "t_0317",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A20-2",
+  "batch": "A20",
+  "type": "edge",
+  "question": "A Claude author\u2019s work is read by a launch requesting Gemini. In one run, the sole model-naming stream event reports a concrete Claude ID mapped to the Claude family; in another, it reports only the unmapped label auto. What does each run establish about the served model and its family?",
+  "required_facts": [
+   "The launch\u2019s requested model is not a report.",
+   "A substitution is judged by the served family, not the requested family.",
+   "A unanimous concrete Claude ID mapped to Claude is same-family with the author, never cross-family.",
+   "An unmapped label such as auto leaves the served model unknown; the request cannot supply a fallback."
+  ],
+  "answer": "The first run binds the concrete Claude ID and is same-family, never cross-family. The second leaves the served model unknown. The Gemini request neither conflicts with the Claude report nor resolves auto.",
+  "units": [
+   "153/14#14",
+   "153/14#16",
+   "153/14#18"
+  ],
+  "excerpt_section": "153/14",
+  "written_by": {
+   "ask_id": "t_0317",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A21-1",
+  "batch": "A21",
+  "type": "strength",
+  "question": "A Claude host requests Gemini. What may the receipt report about served family and cross-family status if (a) it omits the served model or (b) it reports a router label absent from the mapping table?",
+  "required_facts": [
+   "An omitted served model gives family_served: unknown.",
+   "An unmapped router label also gives family_served: unknown.",
+   "Neither case may produce cross_family: true, regardless of the requested model."
+  ],
+  "answer": "Both receipts give family_served: unknown, and neither may set cross_family: true. The Gemini request does not fill in missing served-family evidence.",
+  "units": [
+   "153-A4-3",
+   "153-A4-4"
+  ],
+  "excerpt_section": "153/14",
+  "written_by": {
+   "ask_id": "t_0318",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ },
+ {
+  "id": "A21-2",
+  "batch": "A21",
+  "type": "edge",
+  "question": "On a Claude host, what flags should a receipt show when Gemini was requested and Claude was served? What happens to lineage if only the carrier or endpoint name changes?",
+  "required_facts": [
+   "family_substituted is true.",
+   "cross_family is false.",
+   "Cross-family status is judged by the served family, not the requested family.",
+   "Changing only the carrier or endpoint name leaves lineage unchanged."
+  ],
+  "answer": "Set family_substituted: true and cross_family: false: Claude was served on a Claude host despite the Gemini request. Renaming only the carrier or endpoint changes no lineage.",
+  "units": [
+   "153-A4-5",
+   "153-A4-6"
+  ],
+  "excerpt_section": "153/14",
+  "written_by": {
+   "ask_id": "t_0318",
+   "served_model": "gpt-6.2-sol",
+   "family": "openai"
+  }
+ }
+]

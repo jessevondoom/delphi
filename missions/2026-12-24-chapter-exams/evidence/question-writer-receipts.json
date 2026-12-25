@@ -1,0 +1,303 @@
+[
+ {
+  "batch": "C01",
+  "ask_id": "t_0277",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C02",
+  "ask_id": "t_0279",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C03",
+  "ask_id": "t_0281",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C04",
+  "ask_id": "t_0283",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C05",
+  "ask_id": "t_0284",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C06",
+  "ask_id": "t_0287",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C07",
+  "ask_id": "t_0290",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C08",
+  "ask_id": "t_0292",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C09",
+  "ask_id": "t_0293",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C10",
+  "ask_id": "t_0296",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C11",
+  "ask_id": "t_0298",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C12",
+  "ask_id": "t_0300",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C13",
+  "ask_id": "t_0302",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C14",
+  "ask_id": "t_0304",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C15",
+  "ask_id": "t_0306",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C16",
+  "ask_id": "t_0308",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C17",
+  "ask_id": "t_0310",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C18",
+  "ask_id": "t_0312",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "C19",
+  "ask_id": "t_0314",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A01",
+  "ask_id": "t_0278",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A02",
+  "ask_id": "t_0280",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A03",
+  "ask_id": "t_0282",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A04",
+  "ask_id": "t_0285",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A05",
+  "ask_id": "t_0286",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A06",
+  "ask_id": "t_0289",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A07",
+  "ask_id": "t_0291",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A08",
+  "ask_id": "t_0294",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A09",
+  "ask_id": "t_0295",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A10",
+  "ask_id": "t_0297",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A11",
+  "ask_id": "t_0301",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A12",
+  "ask_id": "t_0303",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A13",
+  "ask_id": "t_0305",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A14",
+  "ask_id": "t_0307",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A15",
+  "ask_id": "t_0309",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A16",
+  "ask_id": "t_0311",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A17",
+  "ask_id": "t_0313",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A18",
+  "ask_id": "t_0315",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A19",
+  "ask_id": "t_0316",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A20",
+  "ask_id": "t_0317",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "A21",
+  "ask_id": "t_0318",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "cross_family": true
+ },
+ {
+  "batch": "pointer-test",
+  "ask_id": "t_0266",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "note": "context pointer to a file in this worktree was unreadable to the seat; inline excerpts used instead"
+ },
+ {
+  "batch": "C01..C04 round 1",
+  "ask_id": "t_0269 t_0271 t_0273 t_0275",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "note": "red-team seat returned a review instead of exam items; prompts reworded"
+ },
+ {
+  "batch": "A01..A04 round 1",
+  "ask_id": "t_0268 t_0270 t_0272 t_0274",
+  "served_model": "gpt-6.2-sol",
+  "family_served": "openai",
+  "note": "red-team seat returned a review instead of exam items; prompts reworded"
+ }
+]

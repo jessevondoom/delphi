@@ -1,0 +1,1029 @@
+{
+ "summary": {
+  "questions": 38,
+  "max": 152,
+  "old_first_exam": 140,
+  "new_first_exam": 112,
+  "new_retake": 137,
+  "new_plus_decision": 139,
+  "new_plus_decision_plus_unclear": 145,
+  "deficit_by_class": {
+   "decision": 2,
+   "unclear": 6,
+   "lost": 2
+  },
+  "tally": {
+   "kept": 33,
+   "decision": 1,
+   "lost": 1,
+   "unclear": 3
+  },
+  "passes": false,
+  "same_grader": {
+   "old_remarked": 149,
+   "new_plus_decision": 139,
+   "deficit_by_class": {
+    "decision": 2,
+    "unclear": 9,
+    "lost": 2
+   },
+   "passes": false
+  },
+  "by_reader": {
+   "x1": 75,
+   "x2": 74,
+   "y1": 69,
+   "y2": 68
+  }
+ },
+ "questions": [
+  {
+   "id": "C01-1",
+   "old": 4,
+   "new_first": 2,
+   "new": 2,
+   "old_remarked": 4,
+   "by_reader": {
+    "y2": 1,
+    "y1": 1,
+    "x2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {
+    "y2": "Does not say the claim is local to one $DELPHI_HOME, unseen by other homes or machines.",
+    "y1": "Does not say the claim is local to one $DELPHI_HOME, unseen by other homes or machines."
+   },
+   "key_issue": "",
+   "first_class": "unclear",
+   "question": "A session claims a slice. What effect does that have on another session or on a pull request for that slice?",
+   "units": [
+    "135/1.1#5",
+    "135/4.4#2"
+   ],
+   "class": "unclear",
+   "note": "Unchanged from the first exam. The key covers only 4.4 (claims local to one home); 14.11 of the same old text superseded it with remote claim refs, and the chapter states 14.11. Not a loss.",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C01-2",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y2": 2,
+    "y1": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "What happens when a claim gets stuck, and why is that behavior specified?",
+   "units": [
+    "135/10#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C02-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y2": 2,
+    "y1": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "How does `forge claim` handle a spec reference that resolves to nothing versus one that resolves to a draft, and why?",
+   "units": [
+    "135/4.1#3"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C02-2",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y2": 2,
+    "y1": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "For an otherwise valid claim, what happens if the tracker has rows for the spec but omits the requested slice? What happens if the slice has a row that appears to mark it done?",
+   "units": [
+    "135/4.1#5"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C03-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y1": 2,
+    "y2": 2,
+    "x2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "How does the finisher choose which slice to check, decide whether its tracker entry is current, and respond when it finds a stale entry?",
+   "units": [
+    "135/5.3#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C03-2",
+   "old": 3,
+   "new_first": 2,
+   "new": 3,
+   "old_remarked": 4,
+   "by_reader": {
+    "x1": 2,
+    "x2": 2,
+    "y1": 2,
+    "y2": 1
+   },
+   "why_by_reader": {
+    "y2": "Does not say the section 4.1 claim warning reads rows by the same rules."
+   },
+   "key_issue": "Ambiguous point: SOURCE says the slice id matches whole \"without bold or backticks around it\". The key reads this as bold or backticked ids not matching; it can equally mean the id is compared with the formatting ignored. A says \"ignoring bold or backticks\", which differs from the key; not deducted because SOURCE does not settle it.",
+   "first_class": "unclear",
+   "question": "How do the finisher and the claim warning decide which tracker rows belong to a requested spec and slice, and what does the finisher report about its search?",
+   "units": [
+    "135/5.3#3"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 1
+  },
+  {
+   "id": "C04-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y2": 2,
+    "x2": 2,
+    "x1": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "A pull request touches a slice another holder claims. How does `delphi merge` handle the claim at evaluation and after a successful merge?",
+   "units": [
+    "135/8#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C04-2",
+   "old": 4,
+   "new_first": 2,
+   "new": 2,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y2": 1,
+    "y1": 1,
+    "x1": 2
+   },
+   "why_by_reader": {
+    "y2": "Says the text does not place F3's spec in a sequence; misses that it comes after F4.",
+    "y1": "Says the text does not place F3's spec in a sequence; misses that it comes after F4."
+   },
+   "key_issue": "",
+   "first_class": "unclear",
+   "question": "Two daemon writer seats are available for the same slice. How does F3 handle assignment and sign-off, and where does it sit in the spec sequence?",
+   "units": [
+    "135/8#4"
+   ],
+   "class": "lost",
+   "note": "The F3 label is back and both readers now give the rule (one writer per slice, by family and remaining quota, reviewed by another family, accepted by the builder). What is still missing is the ordering: the old text says the spec comes after F4 (gated on F4). The first exam filed this as unclear; with the label restored the residue is a real, small loss.",
+   "severity": "low",
+   "ref": "135/1.1#2, 135/8#4",
+   "change": 0
+  },
+  {
+   "id": "C05-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y1": 2,
+    "x1": 2,
+    "x2": 2,
+    "y2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "How does B\u2019s claim behave before and after A\u2019s claim expires, and what information identifies A in each relevant outcome?",
+   "units": [
+    "135/12#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C05-2",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x1": 2,
+    "y1": 2,
+    "x2": 2,
+    "y2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "What happens when a claim targets a draft spec, names an unknown spec, supplies a malformed slice ID, or names an otherwise valid slice missing from the spec\u2019s tracker rows?",
+   "units": [
+    "135/12#3",
+    "135/12#6"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C06-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y2": 2,
+    "y1": 2,
+    "x2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "The key says the outcome of a lease failure is not given. SOURCE gives it in 14.11 items 2 and 4: another session won, the claim is reported as taken (exit 1) after the ref is read again, and the local claim just made is released. All four answers state this; none was deducted for it.",
+   "first_class": "kept",
+   "question": "How does `claim` behave with no configured `origin`, a fetch or push failure, or a lease failure? What does the caller see in each case?",
+   "units": [
+    "135/14.11#8"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C06-2",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y2": 2,
+    "y1": 2,
+    "x2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "What does `release` do locally and remotely, and how do the remote claim's holder and expiry affect the result?",
+   "units": [
+    "135/14.11#9"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C07-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y1": 2,
+    "y2": 2,
+    "x2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "What changes when a claim is pushed, and how should the operator proceed if a claim is active or expired?",
+   "units": [
+    "135/14.11#12"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C07-2",
+   "old": 2,
+   "new_first": 0,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x1": 2,
+    "y2": 2,
+    "y1": 2,
+    "x2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "lost",
+   "question": "What does the excerpt establish about GitHub support, and what should happen if GitHub refuses a claim push?",
+   "units": [
+    "135/14.11#12"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 4
+  },
+  {
+   "id": "C08-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y1": 2,
+    "x2": 2,
+    "y2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "Two cells reach the fallback: `notes: fixed before deferred` and `pending review`. What does the migration record for each?",
+   "units": [
+    "135/14.14#13",
+    "135/14.14#14",
+    "135/14.14#15"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C08-2",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y2": 2,
+    "x1": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "A row says `built (pull request open)`, but the pull request merged before migration. What state is recorded, and why?",
+   "units": [
+    "135/14.14#11",
+    "135/14.14#15"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C09-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y1": 2,
+    "x2": 2,
+    "y2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "What happens when each command is invoked from an agent seat, and why do the outcomes differ?",
+   "units": [
+    "135/15.2#14"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C09-2",
+   "old": 4,
+   "new_first": 2,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y1": 2,
+    "x1": 2,
+    "y2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "lost",
+   "question": "How does preflight obtain its merge information, and what makes this PR non-gate-changing and leaves the process-start inventory unchanged?",
+   "units": [
+    "135/15.2#14"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 2
+  },
+  {
+   "id": "C10-1",
+   "old": 4,
+   "new_first": 2,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y1": 2,
+    "y2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "unclear",
+   "question": "When a spec is renamed after the slice commits were made and `spec-links` fails, what does `next` do, and what alternative did OD-5 defer?",
+   "units": [
+    "135/15.2.1#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 2
+  },
+  {
+   "id": "C10-2",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y1": 2,
+    "y2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "What limits apply to the builder when recovering the branch and dealing with the superseded PR?",
+   "units": [
+    "135/15.2.1#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C11-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y1": 2,
+    "x1": 2,
+    "y2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "When Sync updates a branch, what may it modify, how may it integrate changes, and when may it update the remote?",
+   "units": [
+    "135/15.10#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C11-2",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y2": 2,
+    "x2": 2,
+    "x1": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "What must the assignee field say when a next step names delphi merge?",
+   "units": [
+    "135/15.10#2"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C12-1",
+   "old": 4,
+   "new_first": 2,
+   "new": 2,
+   "old_remarked": 4,
+   "by_reader": {
+    "x1": 2,
+    "y2": 1,
+    "x2": 2,
+    "y1": 1
+   },
+   "why_by_reader": {
+    "y2": "Says the trailer only is checked; the key has the trailer and the gates.",
+    "y1": "Says the trailer only is checked; the key has the trailer and the gates."
+   },
+   "key_issue": "",
+   "first_class": "decision",
+   "question": "How does the hook handle a stop by a builder worker whose branch has no live claim?",
+   "units": [
+    "135/16.4#7",
+    "135/16.4#9"
+   ],
+   "class": "decision",
+   "note": "Unchanged. A builder with no claim is checked for the trailer only (old: trailer and gates). Review g5-d15 (operator).",
+   "severity": null,
+   "ref": "review:g5-d15",
+   "change": 0
+  },
+  {
+   "id": "C12-2",
+   "old": 2,
+   "new_first": 2,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x1": 2,
+    "x2": 2,
+    "y2": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "How does the hook respond to incomplete work across stop attempts, and what role does the host agent ID play?",
+   "units": [
+    "135/16.4#8",
+    "135/16.4#9",
+    "135/16.4#10"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 2
+  },
+  {
+   "id": "C13-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y1": 2,
+    "y2": 2,
+    "x1": 2,
+    "x2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "How should the hook handle another stop attempt after a refusal, or a stop attempt while a hook is already active? What gets recorded?",
+   "units": [
+    "135/16.4#11"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C13-2",
+   "old": 4,
+   "new_first": 2,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y2": 2,
+    "x1": 2,
+    "x2": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "unclear",
+   "question": "What does the hook do when it cannot make its assessment, and what authority does its result have over later actions?",
+   "units": [
+    "135/16.4#12"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 2
+  },
+  {
+   "id": "C14-1",
+   "old": 2,
+   "new_first": 2,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y2": 2,
+    "x2": 2,
+    "y1": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "How should the brief handle a short PR title written by another session, and what evidence would justify revisiting that decision?",
+   "units": [
+    "135/16.10#3",
+    "135/16.10#11"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 2
+  },
+  {
+   "id": "C14-2",
+   "old": 4,
+   "new_first": 2,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y2": 2,
+    "x2": 2,
+    "x1": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "decision",
+   "question": "Which receipts satisfy the stop check when the available receipts differ in tier or commit?",
+   "units": [
+    "135/16.10#8"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 2
+  },
+  {
+   "id": "C15-1",
+   "old": 4,
+   "new_first": 0,
+   "new": 2,
+   "old_remarked": 4,
+   "by_reader": {
+    "y2": 1,
+    "y1": 1,
+    "x1": 2,
+    "x2": 2
+   },
+   "why_by_reader": {
+    "y2": "Denies any mismatch; misses that AC-89 and 16.4 item 4 called for a row for every stop allowed after a refusal.",
+    "y1": "Denies any mismatch; misses that AC-89 and 16.4 item 4 called for a row for every stop allowed after a refusal."
+   },
+   "key_issue": "",
+   "first_class": "unclear",
+   "question": "How does T2's logging compare with the written rule when a subagent stops again after a refusal?",
+   "units": [
+    "135/18.1#2"
+   ],
+   "class": "unclear",
+   "note": "History. Both readers now find the rule under the T2 label, and say the text describes no mismatch. The chapter states the resolved rule and drops the record that AC-89 once said otherwise.",
+   "severity": null,
+   "ref": null,
+   "change": 2
+  },
+  {
+   "id": "C15-2",
+   "old": 2,
+   "new_first": 0,
+   "new": 0,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y2": 0,
+    "y1": 0,
+    "x1": 2
+   },
+   "why_by_reader": {
+    "y2": "Says the text records no mismatch and no recommendation; misses the question to the operator and the recommendation to keep T2's behaviour and revise the text.",
+    "y1": "Says the text records no mismatch and no recommendation; misses the question to the operator and the recommendation to keep T2's behaviour and revise the text."
+   },
+   "key_issue": "Minor: the key says only a recommendation is recorded, not a decision. SOURCE 18.2 also records the correction as made (AC-89 and 16.4 item 4 now read as the code behaves). A and D say so; not deducted.",
+   "first_class": "unclear",
+   "question": "What resolution was recommended for the mismatch, and why?",
+   "units": [
+    "135/18.1#2"
+   ],
+   "class": "unclear",
+   "note": "History, as C15-1: the reason is kept (the file shows unfinished slices; such a row would be noise), the record of a question to the operator and a recommendation is not.",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C16-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "x1": 2,
+    "y2": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "Who may write each kind of approval record, and what work may a subagent still do?",
+   "units": [
+    "135/20.3#2",
+    "135/20.3#3",
+    "135/20.3#4"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C16-2",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y2": 2,
+    "y1": 2,
+    "x1": 2,
+    "x2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "A subagent is refused an approval edit and asks the orchestrator to make it, quoting the operator. How should the orchestrator handle the request, and why?",
+   "units": [
+    "135/20.3#5",
+    "135/20.3#7"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C17-1",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y1": 2,
+    "x1": 2,
+    "x2": 2,
+    "y2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "How must a key command respond if the existing store uses an unsupported version or cannot be parsed?",
+   "units": [
+    "135/22.4#5"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C17-2",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y1": 2,
+    "y2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "What happens when `forge finish` runs for a branch whose worktree owns a key?",
+   "units": [
+    "135/22.4#9",
+    "135/22.4#10",
+    "135/22.4#11"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C18-1",
+   "old": 4,
+   "new_first": 2,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y2": 2,
+    "x2": 2,
+    "x1": 2,
+    "y1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "lost",
+   "question": "A session claims a `deps:` change to `deny.toml`. What effect does the claim have on preflight and CI, and who merges the change?",
+   "units": [
+    "135/22.7#2",
+    "135/22.7#3",
+    "135/22.7#4"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 2
+  },
+  {
+   "id": "C18-2",
+   "old": 4,
+   "new_first": 4,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "x2": 2,
+    "y1": 2,
+    "y2": 2,
+    "x1": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "kept",
+   "question": "A message appears alongside a key whose owner field names the operator. What, if anything, does that field establish about the message or its authority in later sessions?",
+   "units": [
+    "135/22.7#6"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 0
+  },
+  {
+   "id": "C19-1",
+   "old": 4,
+   "new_first": 2,
+   "new": 4,
+   "old_remarked": 4,
+   "by_reader": {
+    "y1": 2,
+    "y2": 2,
+    "x1": 2,
+    "x2": 2
+   },
+   "why_by_reader": {},
+   "key_issue": "",
+   "first_class": "lost",
+   "question": "How can key state change, and what role can a message play in that change?",
+   "units": [
+    "135/22.9#6"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 2
+  },
+  {
+   "id": "C19-2",
+   "old": 1,
+   "new_first": 0,
+   "new": 2,
+   "old_remarked": 1,
+   "by_reader": {
+    "x1": 1,
+    "y2": 1,
+    "x2": 0,
+    "y1": 1
+   },
+   "why_by_reader": {
+    "x1": "Says K2 qualifies the current-claim rule and that nothing is said about what stays separate; misses that the qualifier applies to display only, not to the rule.",
+    "y2": "Has display optional until K2, but names the one-direction rules as what stays separate, not the current-claim rule (22.5 item 4).",
+    "x2": "Says K2 qualifies who a key's owner is; misses that it qualifies display of the current claim and that the current-claim rule stays separate.",
+    "y1": "Has display optional until K2, but names the one-direction rules as what stays separate, not the current-claim rule (22.5 item 4)."
+   },
+   "key_issue": "",
+   "first_class": "unclear",
+   "question": "What does K2 qualify, and what must a rewrite keep separate from that qualification?",
+   "units": [
+    "135/22.9#5"
+   ],
+   "class": "kept",
+   "note": "",
+   "severity": null,
+   "ref": null,
+   "change": 2
+  }
+ ]
+}

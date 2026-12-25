@@ -1,0 +1,128 @@
+[
+ {
+  "batch": "A01",
+  "section": "133/1.1",
+  "chars": 596,
+  "excerpt": "[133/1.1#2] - **No code and no check.** Mechanical enforcement (recommendation R4 of the audit: `delphi check spec` tests numbered criteria, criterion-to-slice mapping and blocking decisions, run from `delphi lint`) is deferred to a later spec with a written trigger (section 2.4).\n[133/1.1#4] - **No new skill for any role.** The audit proposed authorizing `scope-creep-detection` for the builder. That widens a manifest; its one rule (\"build only this slice; new ideas go to a follow-up list\") is folded into the build contract instead.\n[133/1.1#5] - **No retroactive edits** to existing specs."
+ },
+ {
+  "batch": "A02",
+  "section": "133/2.1.1",
+  "chars": 249,
+  "excerpt": "[133/2.1.1#2] ``` | Criterion | Test or check | Result | | AC-1 | `crate::module::test_name` | pass / fail / not run / not run live / not verified | Deviations: none, or each one (specs/134 / GOVERNANCE \u00a71.4) Follow-ups: ideas outside this slice ```"
+ },
+ {
+  "batch": "A03",
+  "section": "133/2.3",
+  "chars": 1253,
+  "excerpt": "[133/2.3#2] New steps and rules, in place of nothing (no existing step is weakened):\n[133/2.3#3] 1. **Size (guidance, not a rule).** A slice closes named criteria, is observable by a test, and is about 300 changed lines or fewer. A spec past about 8 slices, or one that needs a second amendment, is split into a new spec. Exceeding either is allowed when the spec says why.\n[133/2.3#4] 2. **Tiny change.** A spec for a change of about 100 lines or fewer with 3 criteria or fewer may leave out the Slices table, and the Decisions table only when no open item touches authority, an interface or something irreversible; it says so in one line.\n[133/2.3#5] 3. **Unknowns first.** A premise nobody has observed gets slice S0: a spike, with a kill criterion written into the spec before the spike runs. No other slice starts until the spike's result is written into the spec.\n[133/2.3#6] 4. **Decisions.** The architect proposes whether a decision is reversible; the operator decides. Only a decision the operator marked reversible may take its recommendation by default, and the default is recorded in the tracker. A decision that changes an acceptance criterion, an interface, a data shape or authority blocks the slices it names until the operator answers."
+ },
+ {
+  "batch": "A04",
+  "section": "133/2.3",
+  "chars": 732,
+  "excerpt": "[133/2.3#7] 5. **Review before approval.** Ask for a Council or a witnessed Panel with Strategist and Red-Team seats, cite it in `reviewed_by` as `council:<id>` or `panel:<id>`, and commit its record under `missions/<mission>/councils/` with the spec so the lint can resolve it. Council ids restart in every session (`t_0001`), and the lint maps an id to one record: before citing, search `missions/*/councils/` for the same `council_id`; if one is there, the citation is ambiguous, so stop and ask instead of citing. A spec with an Authority section also gets `spec-premortem`. Never cite a review that did not happen.\n[133/2.3#8] 6. **Start from the skeleton** (unchanged: `status: draft`; an agent never marks a spec `approved`)."
+ },
+ {
+  "batch": "A05",
+  "section": "134/1.1",
+  "chars": 592,
+  "excerpt": "[134/1.1#2] - **No code.** Nothing will read `spec_drift_detected` after this spec either, and the lint keeps checking only the reviews a spec cites, not that it cites one. The deferred check of `specs/133` (the spec-to-build handoff contract) \u00a72.4 is where `reviewed_by` may become mechanical.\n[134/1.1#3] - **No change to `specs/001` or `specs/003`.** The handoff field and the orchestrator's routing of a drift halt (`specs/003` \u00a73.1) stay as designed; the field becomes the signal of the stop tier.\n[134/1.1#4] - **No retroactive review.** Specs approved before this one are not reopened."
+ },
+ {
+  "batch": "A06",
+  "section": "134/2.1",
+  "chars": 1277,
+  "excerpt": "[134/2.1#2] \u00a71.3 keeps its sentence and gains, after \"linked to the task (`Implements-Spec: specs/NNN-*.md`)\":\n[134/2.1#3] > Above `specs/134` the review is cited: `reviewed_by` names a Council or witnessed Panel whose record is committed (`specs/104` \u00a713 G5), or the status line quotes the operator's own waiver.\n[134/2.1#4] \u00a71.4 becomes:\n[134/2.1#5] > **Drift Remediation:** if implementation and specification diverge, the agent stops and requests a spec amendment instead of silently working around the spec in code (`FM-1.1`). Only a typo, wording slip or stale path, pointer or file name that changes no criterion, interface, data shape, behaviour or authority proceeds, listed under **Deviations** for Architect to amend (`specs/134`). Builder never edits a spec; a silent spec stops; no test or guard is weakened to fit.\n[134/2.1#6] The charter text is kept short on purpose: the orchestrator's charter excerpt must stay under half the charter (`specs/106` A3, `pack_size_tests`), and a longer first draft broke it by about 220 bytes. The detail lives in 2.2 to 2.4: who routes the Deviations list (the orchestrator; in a host session, the operator), that the waiver is given in the operator's own turn and that an agent never writes one, and the stop on a silent spec."
+ },
+ {
+  "batch": "A07",
+  "section": "134/2.3",
+  "chars": 196,
+  "excerpt": "[134/2.3#2] The simpler-alternative counterweight gains: cite the reviews in `reviewed_by` as `council:<id>` or `panel:<id>`; never cite a review that did not happen; never set `status: approved`."
+ },
+ {
+  "batch": "A08",
+  "section": "134/3",
+  "chars": 655,
+  "excerpt": "[134/3#3] - **Builder:** today it may halt; under the closed list it may also proceed on a typo or a stale pointer that changes no criterion, interface, data shape, behaviour or authority, which it already does in practice. It may never edit `specs/**`, but the manifest's write scope (`@worktree/**`) includes a worktree's `specs/`, so that limit is prompt-only: the Council's P0 is **mitigated, not closed** (section 7, item 4).\n[134/3#4] - **Approval:** an approved software spec with no cited review is no longer approved. The operator's own waiver remains, because approval is the operator's (\u00a71.1); it is quoted in the status line, so it is visible."
+ },
+ {
+  "batch": "A09",
+  "section": "153/1.2",
+  "chars": 913,
+  "excerpt": "[153/1.2#2] - No change to who approves: approval stays the operator's (`GOVERNANCE.md` \u00a71.1). Evidence of review is necessary, never sufficient; no review approves anything.\n[153/1.2#3] - No agent writes `approved_by:`, a `waiver` or a `panel` approval quote, or flips a status (`specs/135` \u00a720.3). A subagent drafts around them.\n[153/1.2#4] - No proof that quoted words are the operator's: the quote is visible and reviewable, as `approved_by:` is today (\u00a73.4, \u00a77 item 1).\n[153/1.2#5] - Specs numbered 153 and below are not reopened (OD-3 decides what is said about 148-152).\n[153/1.2#6] - Deferred to a named follow-on, **153-A1**: an `amendments:` ledger, review of amendments to specs of 153 and below (a `since: git:<sha>` baseline), amendment detection in `delphi merge`, and judging `specs/external/<project>/` (with a closed allow-list of older paths in gated source). Until 153-A1, those are not judged."
+ },
+ {
+  "batch": "A10",
+  "section": "153/2",
+  "chars": 379,
+  "excerpt": "[153/2#6] **What this is and is not** (`GOVERNANCE.md` \u00a75.13). Every check here reads committed files. It is hygiene across Delphi's gates and base-branch CI: it makes a missing or mismatched review visible and refuses it on every surface Delphi controls. It is not a boundary against a process with the operator's own OS privileges, which can write any file, including a record."
+ },
+ {
+  "batch": "A11",
+  "section": "153/3.3",
+  "chars": 717,
+  "excerpt": "[153/3.3#2] A record with `venue: daemon` (a Council, not a Panel) that meets every condition of \u00a73.2 that is not about a single seat: `subject` is this spec, its `subject_blake3` ends a chain at the current hash (\u00a73.1), and its verdict is `accept`, or `changes` with every P0 dispositioned. Its Seats table shows at least three seats, at least two answered, on at least two families; an answered `red-team` seat whose family is known, differs from `asking_family` (which the record carries) and, when `author_family` is known, differs from it too; and an answered `strategist` seat. A Council of one family is not full. An unknown `author_family` does not stop a Council: the operator said a full Council supersedes."
+ },
+ {
+  "batch": "A12",
+  "section": "153/3.4",
+  "chars": 834,
+  "excerpt": "[153/3.4#2] ```yaml review_exception: kind: panel # or: waiver said: \"<the operator's words, verbatim>\" on: 2026-12-11 why_unavailable: no-foreign-family # panel only, the daemon's reason (\u00a74) covers_from: <blake3> # both only when it covers a delta (\u00a73.1) covers_to: <blake3> ```\n[153/3.4#3] A `panel` citation counts only with this key, a non-empty `said`, a `why_unavailable` from \u00a74's closed list, and a Panel record that is itself valid: `venue: panel`, `subject` this spec, a `subject_blake3` that ends a chain at the current hash (\u00a73.1), an answered `red-team` seat and an answered `strategist` seat, and the verdict rule of \u00a73.2. Its families are not checked: that is what the operator's words approve. A `waiver` needs `said` and `on`; `reviewed_by` may be empty. A prose waiver in the status line no longer counts above 153."
+ },
+ {
+  "batch": "A13",
+  "section": "153/4",
+  "chars": 1398,
+  "excerpt": "[153/4#2] The daemon, not the host, decides \"available\". `request_review` with `spec` and no branch runs the seats of \u00a73.5 and writes the \u00a73.2 record. When it cannot, it answers one `why_unavailable` and a `suggest` (`panel`, `council` when one is possible, or `rerun`):\n[153/4#3] | Reason | When | Suggest |\n[153/4#4] | `asking-family-unknown` | the daemon cannot resolve the asking session's family, or `author_family` is not a known family; answered before any seat runs, asking for the host's model id | council or panel |\n[153/4#5] | `no-foreign-family` | `panel_foreign_family(red-team, asking_family)` finds none (`service.rs:1888`) | panel |\n[153/4#6] | `foreign-budget-spent` | `[seats] max_foreign_seats` or `max_foreign_tokens` used up, or the carrier reports its quota exhausted | panel |\n[153/4#7] | `foreign-not-allowed` | the operator has not said yes to spending another family's tokens for this work (\u00a75) | panel |\n[153/4#8] | `review-tool-failed` | the red-team seat ran and was `unanswered` twice | panel |\n[153/4#9] | `strategist-unanswered` | the strategist seat was `unanswered` twice while the red-team seat answered | rerun: `request_review` with `spec`, `rerun: strategist`, `of: <review_id>` adds the scope seat at the same hash; never a Panel |\n[153/4#10] | `no-daemon` | said by the host when no daemon answers; only a `waiver` remains, or starting the daemon | waiver |"
+ },
+ {
+  "batch": "A14",
+  "section": "153/5",
+  "chars": 1277,
+  "excerpt": "[153/5#2] One constant, `SPEC_REVIEW_RULE` in `host_guidance.rs`, said word for word in the CLAUDE.md template, `SKILL_MD`, `INSTRUCTIONS` and `delphi_md` for every host (`claude-code`, `copilot`, `codex`, `gemini`, `agy`), the generated `ecosystem/` files, `AGENTS.md` and `agents/architect/AGENT.md` \u00a73. It is a constraint, not a grant. Draft text:\n[153/5#3] > **Approving a spec** (`specs/153`): before the operator approves a spec or an amendment, it needs a `red-team` read by a model family other than its author's and yours, with a strategist scope read (`request_review` with `spec`), or a full Council; an edit after the read needs a read of the change. It spends another family's tokens: ask the operator first unless they have said yes for this work. If Delphi says no review is available, suggest a Panel and ask the operator to approve that substitution; the operator may also waive review by saying so. Only the session holding the operator's words writes `approved_by`, `review_exception` or a status flip; never an agent on its own. If Delphi answers `disabled_by_operator`, say so and stop. `delphi lint` and `specs_status` refuse an approval without one of these.\n[153/5#4] A test in `host_guidance.rs`, like the `HEADER_RULE` test, holds every surface to it."
+ },
+ {
+  "batch": "A15",
+  "section": "153/6",
+  "chars": 836,
+  "excerpt": "[153/6#2] - **One family configured.** `no-foreign-family`; Panel with approval, or waiver.\n[153/6#3] - **Budget spent after a review-fix edit.** The full read still counts for the text it read; the delta goes to a Panel or waiver with `covers_from`/`covers_to` (\u00a73.1). No deadlock.\n[153/6#4] - **No daemon.** Nothing can be recorded; only a waiver. Verifying never needs a daemon.\n[153/6#5] - **Recording OD answers, dispositions or `Deviations`** after a review does not invalidate it (\u00a73.1).\n[153/6#6] - **A host that cannot see families.** Receipts are the daemon's; `asking_family_source: host-declared` is recorded as such.\n[153/6#7] - **Specs 153 and below, drafts and external specs.** Not judged (OD-3; 153-A1).\n[153/6#8] - **Unreadable Round 2** (as in Council `t_0001`): a seat that did not answer is not counted toward \u00a73.3."
+ },
+ {
+  "batch": "A16",
+  "section": "153/9",
+  "chars": 1195,
+  "excerpt": "[153/9#8] 7. **AC-7.** `SPEC_REVIEW_RULE` appears word for word on every surface of \u00a75; the test fails when one drops it.\n[153/9#9] 8. **AC-8.** A `council` or `panel` record about another spec, with a stale hash, a `reject` verdict or no answered strategist seat does not count; a delta chain of three hops or past 50% of lines does not count; a `Review of` section with more than one paragraph of prose, a heading, or a list item not of the disposition form fails.\n[153/9#10] 9. **AC-9.** Specs 153 and below, drafts and `specs/external/` are not judged; spec 153 itself passes the section grammar of \u00a73.1.\n[153/9#11] 10. **AC-10.** A pull request that weakens `verify` and approves a spec in the same change still fails CI, since CI runs the base branch's verifier (CI1).\n[153/9#12] 11. **AC-11.** `delphi merge --all` and `--auto` skip a pull request that modifies an approved spec or touches `approved_by` or `review_exception` (M1).\n[153/9#13] 12. **AC-12.** `request_review` with `spec` from a session whose family cannot be resolved answers `asking-family-unknown` and runs no seat; a strategist seat unanswered twice answers `strategist-unanswered` with `suggest: rerun`, never `panel`."
+ },
+ {
+  "batch": "A17",
+  "section": "153/11",
+  "chars": 1448,
+  "excerpt": "[153/11#3] | OD-1 | Does an unresolved red-team P0 block approval, or must it only be answered? | Answered: each P0 gets a disposition line (applied or rejected with a reason); the lint checks the count; the operator judges the reasons. |\n[153/11#4] | OD-2 | Is approving a Panel the same act as a waiver? | No: two kinds, because a Panel approval keeps a review on the record and a waiver does not. One operator sentence may give either; it says which. |\n[153/11#5] | OD-3 | Specs 148-152 were approved without review or quoted waiver. Reopen them? | No: list them in the C1 pull request; the operator may waive retroactively in one sentence. |\n[153/11#6] | OD-4 | `spec-review` a failure at once, or a warning for one release like `specs/124` OD-4? | A failure at once: the operator said \"hard\", and only approvals above 153 are judged. |\n[153/11#7] | OD-5 | Which Council counts as \"full\": the \u00a73.3 thresholds (3 seats, 2 answering, 2 families)? | Yes as written. |\n[153/11#8] | OD-6 | Must the `red-team` reader differ from the author's family only, or also from the asking session's? | Both (\u00a72), since `author_family` is self-declared. |\n[153/11#9] | OD-7 | Is the strategist scope read (any family) required alongside the cross-family red-team read, as `GOVERNANCE.md` \u00a71.3 asks (\u00a73.5)? | Yes; a strategist failure is rerun, not escalated. \"At a minimum\" adds to \u00a71.3, it does not drop the strategist; one `request_review` runs both seats. |"
+ },
+ {
+  "batch": "A18",
+  "section": "153/13.2",
+  "chars": 438,
+  "excerpt": "[153/13.2#38] - An `ask:` id is never cited in `reviewed_by`, which holds committed records only.\n[153/13.2#39] - The verifier never counts an `ask:` entry. A judged spec whose only evidence is `ask:` entries is `approved_unreviewed`.\n[153/13.2#40] 8. **Order.** A3-V1 follows V0, and merges before L1 exposes approvals on any surface, and before CI1 makes `spec_review.rs` a gate path. If R1 is unbuilt, A3-V1 tests with fixture records."
+ },
+ {
+  "batch": "A19",
+  "section": "153/13.3",
+  "chars": 331,
+  "excerpt": "[153/13.3#3] - A `counts` entry lifts one condition for one record, named by id and two digests. It never lifts lineage, substitution, family, answer or verdict rules.\n[153/13.3#4] - Naming the record narrows \u00a73.4's Panel approval.\n[153/13.3#6] - Rulings bind only through the operator's merge (\u00a73.4). No agent writes one (item 6)."
+ },
+ {
+  "batch": "A20",
+  "section": "153/14",
+  "chars": 984,
+  "excerpt": "[153/14#14] - It must be a concrete model id that the family table maps to one known family. An alias or router label the table does not map (for example `auto`) is `unknown`.\n[153/14#16] - A substitution the receipt shows is judged by the served family. Requested Gemini and served Claude is the same family as a Claude author, never cross-family.\n[153/14#18] - **Which report binds.** Every event in the launch's stream that names a model is a report. Which Copilot events carry one is not verified, and the slice lists them from fixtures. The model the launch named is not a report. The served model is bound only when every report of the launch names the same concrete model id. When reports name two or more models (for example a Gemini report early and a Claude report with the answer), the served model is `unknown`, and the receipt keeps the ids as `served_model_reports`. The read is not eligible: it is never `cross_family: true` and never counted, with or without a ruling."
+ },
+ {
+  "batch": "A21",
+  "section": "153/14",
+  "chars": 708,
+  "excerpt": "[153/14#38] | 153-A4-3 | A receipt with no reported model gives `family_served: unknown` and never `cross_family: true`, whatever was requested. | `receipt_without_served_model_is_unknown_whatever_was_requested` |\n[153/14#39] | 153-A4-4 | An alias or router label the table does not map is `unknown`, never cross-family. | `an_unmapped_alias_or_router_label_is_unknown` |\n[153/14#40] | 153-A4-5 | Requested Gemini, served Claude, Claude host: `family_substituted: true` and `cross_family: false`. | `a_disclosed_substitution_is_judged_by_the_served_family` |\n[153/14#41] | 153-A4-6 | Changing only the carrier or endpoint name of the same receipt changes no lineage. | `family_ignores_carrier_and_endpoint` |"
+ }
+]
