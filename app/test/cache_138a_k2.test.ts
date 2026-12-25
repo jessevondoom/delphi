@@ -48,18 +48,18 @@ test('specs/138a AC-22: the first draw comes from the bridge\'s cache, and stale
   assert.equal(d.events.length, 1);
   assert.equal(firstDrawOf(null), null);
   assert.equal(firstDrawOf({ state: null }), null);
-  assert.equal(staleWords('No daemon is running', true), 'No daemon is running · Updating…');
-  assert.equal(staleWords('daemon connected · read-only', false), 'daemon connected · read-only');
+  assert.equal(staleWords('Not connected', true), 'Not connected · Updating…');
+  assert.equal(staleWords('Connected · read-only', false), 'Connected · read-only');
   const app = src('App.tsx');
   // The cache is asked for at once, a read of the daemon that came first wins, and a read replaces it and clears "Updating…".
-  assert.match(app, /void b\.cached\?\.\(\)\.then\(\(v\) => \{\s*const d = firstDrawOf\(v\);\s*if \(gone \|\| !d \|\| readLive\.current\) return;/);
+  assert.match(app, /void b\.cached\?\.\(r\.mission \?\? undefined\)\.then\(\(v\) => \{\s*const d = firstDrawOf\(v\);\s*if \(gone \|\| !d \|\| readLive\.current \|\| shown\.current !== at \|\| \(r\.mission && d\.state\.mission_id !== r\.mission\)\) return;/);
   assert.match(app, /const kept = fromCache\(s\); readLive\.current \|\|= !kept; setStale\(kept\); setState\(s\);/);
   assert.equal(fromCache({ from_cache: true }), true);
   assert.equal(fromCache({ tasks: {} }), false);
   assert.ok(readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8').includes('m.insert("from_cache".into(), Value::Bool(true));'));
   // Spec 138b-A8 §19.3 item 2: the bar's word and the connection popover carry it; the popover's Status row through `staleWords`.
   assert.match(app, /<ConnButton conn=\{conn\} fixture=\{fixture\} stale=\{stale \|\| refreshing === 'reading'\}/);
-  assert.match(app, /<ConnPopover anchor=\{connRef\} conn=\{conn\} info=\{info\} fixture=\{fixture\} stale=\{stale\}/);
+  assert.match(app, /<ConnPopover anchor=\{connRef\} strip=\{stripAt\} conn=\{conn\} info=\{info\} project=\{openName\} fixture=\{fixture\} stale=\{stale\}/);
   assert.match(src('components/Conn.tsx'), /staleWords\(conn\.connected \? 'Connected' : escapeHidden\(conn\.detail \|\| 'Not connected'\), stale\)/);
 });
 

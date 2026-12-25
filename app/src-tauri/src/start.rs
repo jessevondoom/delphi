@@ -1,15 +1,15 @@
-//! Start, on a workspace's card in the list (spec 138a §2.6, slice W1): the window's one way to start a daemon, and this app's one
+//! Start (spec 138a §2.6, slice W1; spec 151 §14.6 item 2: picking a project): the window's one way to start a daemon, and this app's one
 //! process-start site that is not a read or a hand-off to the system opener (`crates/delphi/tests/spawn_sites.toml`).
 //!
 //! * **What runs** is the installed `delphi`, found as `delphi daemon where` is found ([`crate::locate::candidates`]), with
 //!   `daemon start --workspace=<name>`, and `--home=<home>` when the home is not `~/.delphi`. Each is one `--flag=value`
 //!   argument, so a name that begins with `-` is never read as a flag, and the vector is handed to the program as it is: no shell.
-//! * **What the window names** is a hash from the list it was given. The name, the home and the program are looked up here, from
-//!   the files of the Delphi home; nothing the window sends becomes an argument.
+//! * **What the window names** is a line of the list of projects. The workspace's name, the home and the program are looked up by the app's
+//!   own process, from the files of the Delphi home (`projects::target`); nothing the window sends becomes an argument.
 //! * **What the child gets**: this app's own environment, untouched (spec 137 §4.1 item 6: a start with no terminal), no terminal, a
 //!   closed standard input, and `/` as its folder. The app adds no variable, and in particular no app key, key path or key material
 //!   (AC-13). `delphi daemon start` does the rest: the service manager, the attempt, readiness and rollback (spec 137 §4.2).
-//! * **Who sees the button**: every workspace with no running daemon, in a home this app holds a paired key for (OD-5). No grant is
+//! * **Who may**: a pick in a home this app holds a paired key for (OD-5), when nothing answers there (`opening::open`). No grant is
 //!   checked, since there is no daemon to check one and starting a daemon is within the operator's own reach (137 §2).
 
 use std::ffi::OsString;
@@ -17,11 +17,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-
-use crate::locate::{Workspace, WorkspaceList};
-
-/// The states of a row with no running daemon: a folder nothing runs in, and a daemon that left its presence file behind.
-pub const STARTABLE: [&str; 2] = ["not running", "stopped"];
 
 /// How long the window waits for `delphi daemon start`, which waits for readiness itself (its own limit is shorter).
 pub const WAIT: Duration = Duration::from_secs(120);
@@ -45,19 +40,6 @@ pub fn argv(name: &str, home: &Path, default_home: Option<&Path>) -> Vec<OsStrin
 pub fn paired(home: &Path) -> bool {
     use crate::key::KeyStore;
     matches!(crate::key::FileStore::under(home).load(), Ok(Some(_)))
-}
-
-/// The row of `list` that `hash` names, when it is one Start may start: no running daemon, inside `<home>/workspaces/` (it has a
-/// selector), and a name of one plain path component.
-pub fn startable<'a>(list: &'a WorkspaceList, hash: &str) -> Result<&'a Workspace, String> {
-    let w = list.workspaces.iter().find(|w| w.hash == hash).ok_or("that is not a workspace in the list this window was given")?;
-    if !STARTABLE.contains(&w.state) {
-        return Err(format!("{} is {}; only a workspace with no running daemon can be started", w.name, w.state));
-    }
-    if w.selector.is_none() || w.name.is_empty() || w.name.contains('/') || w.name.contains('\0') || w.name == "." || w.name == ".." {
-        return Err("that workspace is not in the home's workspaces folder, so no command names it; start it in a terminal".into());
-    }
-    Ok(w)
 }
 
 /// The installed `delphi`: the first runnable file of the places `delphi daemon where` is looked for.
@@ -132,15 +114,6 @@ pub fn run(mut cmd: Command, wait: Duration) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::locate::Workspace;
-
-    fn row(name: &str, state: &'static str, selector: bool) -> Workspace {
-        Workspace { hash: format!("h-{name}"), name: name.into(), state, path: format!("/h/workspaces/{name}"), version: None, needs_you: None, running: None, started_from: None, pid: None, selector: selector.then(|| format!("--workspace {name}")), command: None }
-    }
-
-    fn list(rows: Vec<Workspace>) -> WorkspaceList {
-        WorkspaceList { home: "/h".into(), workspaces: rows, not_shown: 0, overflow: None }
-    }
 
     /// A stand-in `delphi`: it writes each argument it was given, one per line with a NUL after it, and its environment, then exits
     /// with `code` after printing `said` on its standard error.
@@ -214,20 +187,6 @@ mod tests {
         assert_eq!(shown("a\u{1b}[31mb\u{202e}c\nd\u{7}"), "a[31mbc\nd");
         let long = format!("{}END", "x".repeat(5_000));
         assert!(shown(&long).ends_with("END") && shown(&long).chars().count() == MESSAGE_MAX + 1);
-    }
-
-    /// Spec 138a §2.6 items 1 and 5: only a row with no running daemon, inside the home's workspaces folder, is started; a running
-    /// one, one outside the home and a hash not in the list are refused.
-    #[test]
-    fn spec_138a_ac_13_only_a_workspace_with_no_running_daemon_is_started() {
-        let mut idle = row("calm", "idle", true);
-        idle.pid = Some(41);
-        let l = list(vec![row("notes", "not running", true), row("old", "stopped", true), idle, row("far", "not running", false), row("cut", "not checked", true), row("x", "older daemon", true)]);
-        assert_eq!(startable(&l, "h-notes").unwrap().name, "notes");
-        assert_eq!(startable(&l, "h-old").unwrap().name, "old");
-        for h in ["h-calm", "h-far", "h-cut", "h-x", "h-none", ""] {
-            assert!(startable(&l, h).is_err(), "{h}");
-        }
     }
 
     /// Spec 138a §2.6 item 5: the button is for a home this app holds a paired key for: a key file in the app's own form.

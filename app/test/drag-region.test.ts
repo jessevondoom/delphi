@@ -10,8 +10,9 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { App, SwitcherPanel } from '../src/App.tsx';
-import { fixtureBridge } from '../src/bridge.ts';
+import { App } from '../src/App.tsx';
+import { fixtureProjects } from '../src/bridge.ts';
+import { SwitcherPanel } from '../src/screens/Projects.tsx';
 import { isMac, stopDoubleClick } from '../src/titlebar.ts';
 import { parseXml } from './mini-dom.ts';
 
@@ -44,8 +45,9 @@ test('spec 138a-A1 only the title bar is a drag region', () => {
   const app = readFileSync(new URL('App.tsx', SRC), 'utf8');
   assert.equal([...app.matchAll(/<SwitcherPanel\b/g)].length, 1);
   assert.ok(app.indexOf('<SwitcherPanel') > app.indexOf('</header>'), 'the switcher is a sibling of the title bar');
-  assert.equal([...app.matchAll(/className="switcher"/g)].length, 1);
-  assert.ok(app.indexOf('className="switcher"') > app.indexOf('export function SwitcherPanel('), 'only SwitcherPanel draws the menu');
+  const menu = readFileSync(new URL('screens/Projects.tsx', SRC), 'utf8');
+  assert.equal([...`${app}${menu}`.matchAll(/className="switcher"/g)].length, 1);
+  assert.ok(menu.indexOf('className="switcher"') > menu.indexOf('export function SwitcherPanel('), 'only SwitcherPanel draws the menu');
 });
 
 test('spec 138a-A1 the traffic lights get room on macOS only, read from the user agent', () => {
@@ -172,18 +174,16 @@ test('spec 138a-A1 a double click on the title bar sends no toggle_maximize', ()
   }
 });
 
-test('spec 138a-A1 with the switcher open, a press on its padding, scrollbar, rows, text or footer starts no drag', async () => {
-  const b = await fixtureBridge();
-  const list = await b.workspaces(true);
-  assert.ok(list.workspaces.length > 0, 'the sample list has rows');
-  const panel = renderToStaticMarkup(createElement(SwitcherPanel, { anchor: { current: null }, list, current: list.workspaces[0]!.hash, conn: { connected: true, detail: '' }, onChoose: () => {}, bridge: null, error: 'That workspace could not be attached.', onClose: () => {} }));
+test('spec 138a-A1 with the switcher open, a press on its padding, scrollbar, rows, text or last line starts no drag', () => {
+  const list = { lines: fixtureProjects('odd'), more: 4, last: null, held: false, current: null };
+  const panel = renderToStaticMarkup(createElement(SwitcherPanel, { anchor: { current: null }, strip: '', list, open: list.lines[0]!.key, connected: true, mac: true, onPick: () => {}, onClose: () => {} }));
   for (const os of ['macos', 'linux', 'windows'] as const) {
     const { root, calls, click } = window_(os, { panel });
     const menu = root.children[1]!;
     assert.equal(menu.className, 'switcher');
     const inside = all(menu);
-    assert.ok(inside.length > 10, 'the menu, its rows and its footer');
-    assert.ok(inside.some((e) => e.getAttribute('role') === 'alert'), 'the error line');
+    assert.ok(inside.length > 10, 'the menu and its lines');
+    assert.ok(inside.some((e) => e.getAttribute('role') === 'status'), 'the last line');
     // The menu itself stands for its padding and its scrollbar: a press there targets the menu.
     for (const target of inside) { click(target); click(target, 2); }
     assert.deepEqual(calls, [], `${os}: nothing in the menu moves the window`);

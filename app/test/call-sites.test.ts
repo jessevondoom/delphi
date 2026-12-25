@@ -17,15 +17,15 @@ function files(dir: URL, base = ''): { name: string; text: string }[] {
   });
 }
 
-/** Where each command may be called from. The control places are slice L1's Stop and Stop all (the Work view), W1's Stop workspace
- * (the list's cards, `StopWorkspaceButton` in `screens/Start.tsx`) and the composer (D2). `requests.ts` names the controls in the
+/** Where each command may be called from. The control places are slice L1's Stop and Stop all (the Work view) and
+ * the composer (D2); Stop workspace left the app (spec 151 §14.6 item 5). `requests.ts` names the controls in the
  * `AskWhat` type only and sends nothing. */
 const ANSWER_SITES = ['screens/Card.tsx'];
-const CONTROL_SITES: string[] = ['requests.ts', 'screens/Council.tsx', 'screens/Start.tsx', 'screens/Team.tsx', 'screens/Work.tsx'];
+const CONTROL_SITES: string[] = ['requests.ts', 'screens/Council.tsx', 'screens/Team.tsx', 'screens/Work.tsx'];
 /** The bridge's own plumbing: the interface, the sample bridge and the app's `invoke` of the command. */
 const PLUMBING = ['bridge.ts', 'bridge-app.ts'];
 
-test('spec 138a AC-5 answer and control commands are called only from Card.tsx and the named Stop, Stop all, Stop workspace and composer buttons', () => {
+test('spec 138a AC-5 answer and control commands are called only from Card.tsx and the named Stop, Stop all, and composer buttons', () => {
   const all = files(SRC);
   assert.ok(all.length > 30 && all.some((f) => f.name === 'screens/Card.tsx'), 'the window\'s files were read');
   const answers: string[] = [];
@@ -50,21 +50,16 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   assert.deepEqual(answers.filter((n) => !PLUMBING.includes(n)).sort(), ANSWER_SITES, 'the answer is sent from the card view alone');
   assert.ok(answers.includes('bridge-app.ts'), 'the app\'s bridge invokes the command');
   assert.deepEqual(controls.sort(), CONTROL_SITES);
-  // `requests.ts` names them in a type, never in a call; Start.tsx sends `daemon.stop` once, from Stop workspace's click handler.
+  // `requests.ts` names them in a type, never in a call.
   const req = all.find((f) => f.name === 'requests.ts')!.text;
   assert.ok(!/\(\s*['"`](task\.cancel|daemon\.stop)['"`]/.test(req), 'requests.ts sends no control');
   assert.ok(!/\bbridge\??\.request\(|\binvoke\b/.test(req), 'requests.ts names the controls and sends nothing');
-  const start = all.find((f) => f.name === 'screens/Start.tsx')!.text;
-  assert.equal([...start.matchAll(/['"`]daemon\.stop['"`]/g)].length, 1);
-  assert.match(start, /export function StopWorkspaceButton[\s\S]*?const stop = \(\) => \{[\s\S]{0,120}bridge\.request\('daemon\.stop', \{\}\)/);
-  // Spec 138b H4: Stop on a workspace the window is not attached to is the bridge's `stopElsewhere`, called from that button's
-  // handler in the workspace list alone, with the row's hash and nothing else.
-  const elsewhere = all.filter((f) => /\.\s*stopElsewhere\b|\bstopElsewhere\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]stop_elsewhere['"`]/.test(f.text)).map((f) => f.name);
-  assert.deepEqual(elsewhere.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Workspaces.tsx']);
-  const list = all.find((f) => f.name === 'screens/Workspaces.tsx')!.text;
-  assert.equal([...list.matchAll(/\bstopElsewhere\(/g)].length, 1);
-  assert.match(list, /const onStop = \(\) => \{[\s\S]{0,120}stopElsewhere\(hash\)\.then\(/);
-  assert.ok(!/['"`](task\.cancel|daemon\.stop|task\.submit|seat\.release)['"`]/.test(list), 'the list sends no other control');
+  // Spec 151 §14.6 item 5: nothing in the window stops a workspace. Stopping everything a Delphi older than the app runs is the bridge's
+  // `stopEverything`, sent from the strip's confirmation alone, through the frame, with the line's key and nothing else.
+  assert.deepEqual(all.filter((f) => /['"`]daemon\.stop['"`]|stopElsewhere|stop_elsewhere/.test(f.text)).map((f) => f.name), []);
+  assert.deepEqual(all.filter((f) => /\bstopEverything\b/.test(f.text)).map((f) => f.name).filter((n) => !PLUMBING.includes(n)).sort(), ['App.tsx']);
+  assert.match(all.find((f) => f.name === 'App.tsx')!.text, /onStopAll=\{raw\?\.stopEverything \? \(key\) => raw\.stopEverything!\(key\) : undefined\}/);
+  assert.match(all.find((f) => f.name === 'components/OpenStrip.tsx')!.text, /strip\.why\.refused === 'older' && onStopAll && \(mine\.asked/);
   // In the Work view (L1), the sends are the Stop and Stop all handlers, through the frame's `send`, and Chat's strip's Stop all (spec 151
   // §9.2 item 2), the same request from its own handler; it never stops the daemon.
   const work = all.find((f) => f.name === 'screens/Work.tsx')!.text;
@@ -148,7 +143,7 @@ test('spec 138b K1b a source card\'s claims are read from the claims view alone,
   assert.equal([...view.matchAll(/if \(gen\.current !== g\) return;/g)].length, 4, 'every reply checks it is still for this view');
   assert.match(card, /useEffect\(\(\) => \{ setClaims\(false\); \}, \[where\]\);/);
   const app = all.find((f) => f.name === 'App.tsx')!.text;
-  assert.match(app, /<SourceCardView key=\{`\$\{openIn \?\? ''\}:\$\{card\}:\$\{list\?\.current \?\? ''\}`\}[^>]*where=\{list\?\.current \?\? ''\}/);
+  assert.match(app, /<SourceCardView key=\{`\$\{openIn \?\? ''\}:\$\{card\}:\$\{where\}`\}[^>]*where=\{where\}/);
 });
 
 test('spec 138b AC-7 a decision is answered from the decision card alone, and a Council started and followed from the Council view alone', () => {

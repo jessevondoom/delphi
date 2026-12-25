@@ -44,12 +44,19 @@ fn hash(v: &Value) -> Option<&str> {
 /// which.
 const OF_MISSION: [&str; 8] = ["handoffs", "handoff", "missions", "context", "settings", "research_running", "councils", "timeline"];
 
+/// Those of [`OF_MISSION`] that also name the project the window shows.
+const OF_PROJECT: [&str; 3] = ["handoffs", "handoff", "context"];
+
 /// The parameters of a read, with the window's `mission` when it names one. `None` for a read the bridge does not make, or a mission
 /// that is not of its form.
 pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
     let (method, mut params) = read_named(what, arg)?;
     if OF_MISSION.contains(&what) && !arg["mission"].is_null() {
         params["mission_id"] = json!(mission_id(&arg["mission"])?);
+        // The three the daemon also holds to the project (spec 138b §21.2 item 1); History's lists by project are A10-S4's.
+        if OF_PROJECT.contains(&what) && !arg["project_id"].is_null() {
+            params["project_id"] = json!(crate::ask::project_id(&arg["project_id"])?);
+        }
     }
     Some((method, params))
 }
@@ -172,6 +179,21 @@ pub fn bound(arg: &Value) -> Option<Bound> {
 /// hash of the session drawn; both in the mission they were drawn in, sent as `mission` (§21.2 item 1); `open_mission` by its id and the hash of its row. `None` when a field is missing or not of its shape, or one is sent that the act does
 /// not take.
 pub fn act_params(arg: &Value) -> Option<(Method, Value)> {
+    let mut o = arg.as_object()?.clone();
+    // The project the act was drawn in (§21.2 item 1), for the acts that start work: sent beside the mission, refused when it is no
+    // project's id, and never dropped.
+    let project = o.remove("project_id").filter(|p| !p.is_null());
+    let (method, mut params) = act_of(&Value::Object(o))?;
+    if let Some(p) = project {
+        if !matches!(method, Method::HandoffResume | Method::SessionNew | Method::RecoveryResume) {
+            return None;
+        }
+        params["project_id"] = json!(crate::ask::project_id(&p)?);
+    }
+    Some((method, params))
+}
+
+fn act_of(arg: &Value) -> Option<(Method, Value)> {
     let o = arg.as_object()?;
     let act = arg["act"].as_str()?;
     let method = ACTS.iter().find(|(a, _)| *a == act).map(|(_, m)| *m)?;
@@ -322,6 +344,36 @@ mod tests {
         }
         // A read of the whole workspace takes none.
         assert_eq!(read_params("org", &json!({"mission": "m-tides"})).unwrap().1, json!({}));
+    }
+
+    /// Spec 138b §21.2 item 1: the acts that start work, and the three reads the daemon holds to a project, carry the project they were
+    /// drawn in; one that is no project's id sends nothing, and an act that takes none is refused with one.
+    #[test]
+    fn spec_151_s13_an_act_and_a_read_name_the_project_they_were_drawn_in() {
+        let p = "a".repeat(32);
+        let with = |v: &Value, p: Value| { let mut v = v.clone(); v["project_id"] = p; v };
+        let acts = [
+            json!({"act": "resume", "mission_id": "m-tides", "handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H}),
+            json!({"act": "new_session", "mission_id": "m-tides", "payload_blake3": H}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"]}),
+        ];
+        for act in &acts {
+            let (_, sent) = act_params(&with(act, json!(p))).unwrap();
+            assert_eq!((sent["mission"].as_str(), sent["project_id"].as_str()), (Some("m-tides"), Some(p.as_str())), "{act}");
+            assert!(act_params(act).unwrap().1.get("project_id").is_none());
+            for bad in [json!("alpha"), json!(""), json!(7), json!("A".repeat(32))] {
+                assert!(act_params(&with(act, bad.clone())).is_none(), "{act} {bad}");
+            }
+        }
+        assert!(act_params(&with(&json!({"act": "recovery_pause", "mission_id": "m-tides"}), json!(p))).is_none());
+        for (what, arg) in [("handoffs", json!({})), ("handoff", json!({"id": "ho_host_abcdef0123456789"})), ("context", json!({}))] {
+            let arg = with(&arg, json!(p));
+            assert!(read_params(what, &arg).unwrap().1.get("project_id").is_none(), "{what}: a project is never named alone");
+            let mut arg = arg;
+            arg["mission"] = json!("m-tides");
+            assert_eq!(read_params(what, &arg).unwrap().1["project_id"], json!(p), "{what}");
+            assert!(read_params(what, &with(&arg, json!("alpha"))).is_none(), "{what}");
+        }
     }
 
     /// Spec 138b AC-10, AC-17 and AC-2 (the bridge's half of P6): Resume is the banner's hash and the task ids it drew, bound to the

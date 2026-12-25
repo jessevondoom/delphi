@@ -72,6 +72,22 @@ fn write_own(to: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::rename(&tmp, to).map_err(io)
 }
 
+/// Write one small file of the app's own, `<home>/app/<name>`, as the marks are written. `name` is a word of this app's, never the window's.
+pub fn write_app_file(home: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
+    let dir = home.join("app");
+    own_dir(&dir)?;
+    write_own(&dir.join(name), bytes)
+}
+
+/// The JSON object in `<home>/app/<name>`, when it is a plain file of at most `max` bytes. `None` for anything else, a missing file included.
+pub fn read_app_file(home: &Path, name: &str, max: u64) -> Option<Value> {
+    let p = home.join("app").join(name);
+    if !plain_file(&p).ok()? || std::fs::metadata(&p).ok()?.len() > max {
+        return None;
+    }
+    serde_json::from_slice::<Value>(&std::fs::read(&p).ok()?).ok().filter(Value::is_object)
+}
+
 /// Keep the marks. Only a JSON object, and only up to [`MARKS_MAX`].
 pub fn save(home: &Path, marks: &Value) -> Result<(), String> {
     if !marks.is_object() {

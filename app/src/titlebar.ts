@@ -15,10 +15,11 @@ export function stopDoubleClick(e: { detail: number; stopPropagation(): void }):
 }
 
 /**
- * Where the workspace switcher's menu sits (fixed, outside the title bar): 8px under `button`, its right edge at the button's. Without
- * a button drawn yet, under the bar at the window's right padding.
+ * Where a menu of the bar sits (fixed, outside the title bar): 8px under `button`, its right edge at the button's, and under the strip that
+ * says what opens, which no open menu covers (spec 151 §17.1 item 5). Without a button drawn yet, under the bar at the window's right padding.
  */
 export function anchorUnder(button: Element | null, width: number): { top: number; right: number } {
   const r = button?.getBoundingClientRect();
-  return r ? { top: r.bottom + 8, right: Math.max(0, width - r.right) } : { top: 50, right: 16 };
+  const strip = typeof document === 'undefined' ? undefined : document.querySelector?.('.open-strip')?.getBoundingClientRect().bottom;
+  return r ? { top: Math.max(r.bottom, strip ?? 0) + 8, right: Math.max(0, width - r.right) } : { top: 50, right: 16 };
 }

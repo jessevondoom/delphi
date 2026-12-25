@@ -586,11 +586,11 @@ test('spec 138b AC-15 refusals are matched whole: busy keeps the card open, a ra
   assert.ok(!drawFetch(c, { outcome: spent, sent: { choice: 'approve', selected: [0] } }).includes('Your answer, as this app sent it'));
   // A workspace switch drops the card, its ticks and its outcome: the view is keyed on the attached workspace and cleared by `choose`.
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /<FetchRequestView key=\{`\$\{openIn \?\? ''\}:\$\{fetchCard\}:\$\{list\?\.current \?\? ''\}`\}/);
+  assert.match(app, /<FetchRequestView key=\{`\$\{openIn \?\? ''\}:\$\{fetchCard\}:\$\{where\}`\}/);
   assert.match(app, /if \(timer\.current\) \{ clearTimeout\(timer\.current\); timer\.current = null; \}\s*setCard\(null\); setDecision\(null\); setFetchCard\(null\); setSources\(\[\]\); setFetches\(\[\]\);/);
-  // A read for a workspace the window has left is dropped, and a failed switch puts back what was listed (red-team read of #1076, P2).
-  assert.match(app, /const at = chosen\.current;\s*void b\.sourceCards\?\.\(\)\.then\(\(r\) => \{ if \(!gone && chosen\.current === at\)/);
-  assert.match(app, /setSources\(kept\.sources\); setFetches\(kept\.fetches\);/);
+  // A read for a project the window has left is dropped (red-team read of #1076, P2). A pick that fails has cleared nothing, so there is
+  // nothing to put back (test/projects_151_s13.test.tsx).
+  assert.match(app, /const mine = \(\) => !gone && shown\.current === at;[\s\S]{0,140}void b\.sourceCards\?\.\(\)\.then\(\(r\) => \{ if \(mine\(\)\)/);
   // The nonce is asked for with the ticks, and a tick before the first nonce is applied still re-arms (P1 1).
   const view = readFileSync(new URL('../src/screens/Card.tsx', import.meta.url), 'utf8');
   assert.match(view, /const item = fetchNonceItem\(card, ticked\);/);

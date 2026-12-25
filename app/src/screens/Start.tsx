@@ -1,9 +1,8 @@
-import { useState } from 'react';
-import type { Bridge } from '../bridge.ts';
-import { refusalWords } from '../requests.ts';
-import { INSTALL_COMMAND, START_COMMAND, cards, selfInstallCommand, switchable, type Card, type DaemonList } from '../daemons.ts';
-import type { Conn } from '../types.ts';
-import { UpdateBanner } from '../UpdateBanner.tsx';
+import { useState, type ReactNode } from 'react';
+import { INSTALL_COMMAND, REGISTER_COMMAND, releaseVersion, selfInstallCommand } from '../daemons.ts';
+import type { ProjectList } from '../projects.ts';
+import { Words } from '../components/OpenStrip.tsx';
+import { ProjectLines } from './Projects.tsx';
 
 async function toClipboard(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
@@ -25,118 +24,30 @@ export function CopyButton({ command, label = 'Copy command' }: { command: strin
 }
 
 /**
- * Start, on a card with no running daemon (spec 138a §2.6, slice W1): one click runs `delphi daemon start` for that workspace through
- * the bridge, which looks the workspace up by `hash` (the window sends nothing else). The card says `starting` until the starter
- * returns, which it does once the daemon is ready; then the window attaches to it as a pick in the list does (`onStarted`). A refused
- * or failed start shows the starter's own message, as text.
+ * The start screen (spec 130 §4, as spec 151 §14.6 item 7 changes it): drawn while no project is open, the same list as the menu's, in the
+ * page. `strip`: what the last pick is doing. `say`: why the last project was not opened again. With no project it says how to add one, and
+ * how to get Delphi when there is none. `update`: a release that a running Delphi names, with the command to copy.
  */
-export function StartButton({ bridge, hash, onStarted }: { bridge: Bridge; hash: string; onStarted: (hash: string) => void }) {
-  const [state, setState] = useState<{ busy: boolean; said: string }>({ busy: false, said: '' });
-  const start = bridge.startWorkspace;
-  if (!start) return null;
-  const go = () => {
-    setState({ busy: true, said: '' });
-    start(hash).then(
-      () => { setState({ busy: false, said: '' }); onStarted(hash); },
-      (e: unknown) => setState({ busy: false, said: e instanceof Error ? e.message : String(e) }),
-    );
-  };
-  return (
-    <span className="copy-line">
-      <button type="button" className="btn small" disabled={state.busy} onClick={go}>Start</button>
-      {state.busy && <span className="daemon-state" data-state="starting" role="status">starting</span>}
-      {state.said && <span className="daemon-line start-failed" role="alert">{state.said}</span>}
-    </span>
-  );
-}
-
-/**
- * Stop workspace, on the card of the running workspace this window is attached to (spec 138a §2.3 item 3): `app.daemon_stop`, as
- * `delphi daemon stop` stops it. One click, no confirmation (OD-7). The daemon refuses it to a key without `control`.
- */
-export function StopWorkspaceButton({ bridge }: { bridge: Bridge }) {
-  const [said, setSaid] = useState('');
-  const [busy, setBusy] = useState(false);
-  const stop = () => {
-    setBusy(true);
-    setSaid('');
-    bridge.request('daemon.stop', {}).then(
-      () => setSaid('Stopping.'),
-      (e: unknown) => { setBusy(false); setSaid(refusalWords(e)); },
-    );
-  };
-  return (
-    <span className="copy-line">
-      <button type="button" className="btn small" disabled={busy} onClick={stop}>Stop workspace</button>
-      {said && <span className="muted" role="status">{said}</span>}
-    </span>
-  );
-}
-
-/** What a card says about the daemon's pairing with this window: known only for the daemon the window is attached to. */
-function pairingWords(conn: Conn | null): string | null {
-  if (!conn || !conn.connected) return null;
-  return conn.paired ? `paired as ${conn.paired}` : 'read-only';
-}
-
-function Body({ c, pairing }: { c: Card; pairing: string | null }) {
-  return (
-    <>
-      <span className="daemon-head">
-        <b>{c.title}</b>
-        <span className="daemon-state" data-state={c.state}>{c.state}</span>
-      </span>
-      {c.path && <span className="muted mono daemon-path">{c.path}</span>}
-      <span className="muted daemon-version">{c.version ? `delphi ${c.version}` : 'version not known'}{pairing ? ` · ${pairing}` : ''}</span>
-      {c.versionNote && <span className="daemon-note">{c.versionNote}</span>}
-      {c.lines.map((l) => <span key={l} className="daemon-line">{l}</span>)}
-      {c.needsYou && <span className="daemon-needs">{c.needsYou}</span>}
-    </>
-  );
-}
-
-/**
- * One card per daemon (spec 130 §4 items 1 to 4), in the order of `daemons.ts`. A daemon that answers is a button that
- * attaches. A stopped one is no button at all but the command that starts it, with a copy button: nothing here starts a
- * process. A card that waits on you says where it is answered, and has no control that answers it.
- */
-export function Cards({ list, now, current, conn, onChoose }: { list: DaemonList; now: number; current: string | null; conn: Conn | null; onChoose: (hash: string) => void }) {
-  return (
-    <div className="daemon-cards">
-      {cards(list, now).map((c) => {
-        const pairing = c.hash === current ? pairingWords(conn) : null;
-        return c.attachable ? (
-          <button key={c.hash} type="button" className={c.hash === current ? 'card link daemon on' : 'card link daemon'} data-state={c.state} aria-current={c.hash === current ? 'true' : undefined} onClick={() => onChoose(c.hash)}>
-            <Body c={c} pairing={pairing} />
-          </button>
-        ) : (
-          <div key={c.hash} className="card daemon" data-state={c.state}>
-            <Body c={c} pairing={pairing} />
-            {c.command ? <><span className="daemon-line">To start it, run this in a terminal:</span><CopyButton command={c.command} /></> : c.state === 'stopped' && <span className="daemon-line">Start it in a terminal.</span>}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * The start screen (spec 130 §4): shown when several daemons run and none was named, and when none runs. With none, it says
- * what to run, and how to install Delphi if there is nothing to run.
- */
-export function Start({ list, now, conn, onChoose, error }: { list: DaemonList | null; now: number; conn: Conn | null; onChoose: (hash: string) => void; error: string }) {
-  const none = switchable(list) === 0;
+export function Start({ list, strip, say, focus, open, mac, update, onPick, held }: { list: ProjectList | null; strip: ReactNode; say: string; focus: string | null; open: string | null; mac: boolean; update: string | null; onPick: (key: string) => void; held?: (busy: boolean) => void }) {
+  const none = !!list && list.lines.length === 0;
   const selfInstall = list ? selfInstallCommand(list.program) : null;
+  const version = releaseVersion(update);
   return (
-    <main className="main start" style={{ maxWidth: 900 }}>
-      <h1 className="title">{none ? 'Nothing is running' : 'Choose a daemon'}</h1>
-      {!list && <div className="empty" role="status">Looking for daemons.</div>}
-      {list && none && (
-        <div className="empty stack" role="status">
-          <span>Nothing is running. Start Delphi in a terminal, and this window attaches by itself:</span>
-          <CopyButton command={START_COMMAND} />
-          <span>No <span className="mono">delphi</span> on this machine yet? Install it with:</span>
-          <CopyButton command={INSTALL_COMMAND} />
+    <main className="main start">
+      <h1 className="title">Projects</h1>
+      {strip}
+      {say && <div className="start-say" role="status"><Words s={say} /></div>}
+      <ProjectLines list={list} open={open} connected={false} mac={mac} focus={focus} onPick={onPick} held={held} />
+      {none && (
+        <div className="empty stack">
+          <span>To add a project, run this in its folder, in a terminal:</span>
+          <CopyButton command={REGISTER_COMMAND} />
+          {list?.program?.installed !== true && (
+            <>
+              <span>No <span className="mono">delphi</span> on this computer yet? Install it with:</span>
+              <CopyButton command={INSTALL_COMMAND} />
+            </>
+          )}
           {selfInstall && (
             <>
               <b>Install the delphi command</b>
@@ -146,13 +57,7 @@ export function Start({ list, now, conn, onChoose, error }: { list: DaemonList |
           )}
         </div>
       )}
-      {list && !none && <div className="muted" style={{ marginBottom: 12 }}>More than one daemon is running here. Choose the one to show; this window reads it, and answers nothing.</div>}
-      {error && <div className="empty" role="alert">{error}</div>}
-      {/* Spec 120 §13.2 item 12: a daemon that names a newer release, or says it was updated, shows it with the command to copy. */}
-      {list && list.daemons.filter((d) => d.state === 'running').map((d) => (
-        <UpdateBanner key={d.hash} d={d} attached={false} paired={false} />
-      ))}
-      {list && list.daemons.length > 0 && <Cards list={list} now={now} current={list.current} conn={conn} onChoose={onChoose} />}
+      {version && <div className="update-banner" role="status"><b>Update to v{version} available</b><CopyButton command="delphi update" /></div>}
     </main>
   );
 }

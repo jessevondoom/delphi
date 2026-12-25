@@ -26,10 +26,10 @@ test('spec 138b A10 a bridge in a mission names it in every read and act that co
   assert.deepEqual(await sent(b.workRead('context', { full: true })), ['workRead', ['context', { mission: 'm-drawn', full: true }]]);
   assert.deepEqual(await sent(b.workRead('handoff', { id: 'ho_host_abcdefgh' })), ['workRead', ['handoff', { mission: 'm-drawn', id: 'ho_host_abcdefgh' }]]);
   for (const w of ['rules', 'held'] as const) assert.deepEqual(await sent(b.workRead(w)), ['workRead', [w, undefined]], 'lessons and held research are the workspace\'s');
-  for (const [what, arg] of [['task.submit', { prompt: 'go' }], ['council.start', { proposition: 'Ship?' }], ['council.follow', { council_id: 't_0001' }], ['research.ask', { topic: 'tides' }], ['research.cancel', { run_id: 'r-c1-0' }], ['task.cancel', { task_id: 't_0001' }]] as const) {
+  for (const [what, arg] of [['task.submit', { prompt: 'go' }], ['council.start', { proposition: 'Ship?' }], ['council.follow', { council_id: 't_0001' }], ['research.ask', { topic: 'tides' }], ['research.continue', { topic_id: 'tides' }], ['research.cancel', { run_id: 'r-c1-0' }], ['task.cancel', { task_id: 't_0001' }]] as const) {
     assert.deepEqual(await sent(b.request(what, arg)), ['request', [what, { mission: 'm-drawn', ...arg }]]);
   }
-  for (const [what, arg] of [['task.cancel', { all: true }], ['daemon.stop', {}], ['page.rebuild', { slug: 'tides' }], ['research.continue', { topic_id: 'tides' }]] as const) {
+  for (const [what, arg] of [['task.cancel', { all: true }], ['page.rebuild', { slug: 'tides' }]] as const) {
     assert.deepEqual(await sent(b.request(what, arg)), ['request', [what, arg]], `${what} names no mission`);
   }
   assert.deepEqual(await sent(b.workAct({ act: 'resume', handoff_id: 'ho_host_abcdefgh', payload_blake3: H, nonce: 'n' })), ['workAct', [{ mission_id: 'm-drawn', act: 'resume', handoff_id: 'ho_host_abcdefgh', payload_blake3: H, nonce: 'n' }]]);
@@ -50,6 +50,19 @@ test('spec 138b A10 a bridge in a mission names it in every read and act that co
   }
   for (const item of [{ id: 'ap_1', hash: H }, { id: 'raised:rd_1', hash: H, of: 'decision', mission: 'm-card' }, { form: 'settings' }] as const) assert.deepEqual(await sent(b.nonce(item)), ['nonce', [item]], 'a card goes to its own mission');
   assert.deepEqual(await sent(b.info()), ['info', []]);
+  // In a project's mission, an act that starts work names the project beside it, and so do the three reads the daemon holds to it (§21.2).
+  const p = 'f'.repeat(32);
+  const of = inMission({ ...raw } as unknown as Bridge, 'm-drawn', { project: p });
+  for (const what of ['task.submit', 'council.start', 'council.follow', 'research.ask', 'research.continue'] as const) assert.deepEqual(await sent(of.request(what, { topic: 'x' })), ['request', [what, { mission: 'm-drawn', project_id: p, topic: 'x' }]]);
+  for (const what of ['task.cancel', 'research.cancel'] as const) assert.deepEqual(await sent(of.request(what, { task_id: 't_1' })), ['request', [what, { mission: 'm-drawn', task_id: 't_1' }]], 'a stop goes to its mission');
+  for (const w of ['handoffs', 'handoff', 'context'] as const) assert.deepEqual(await sent(of.workRead(w)), ['workRead', [w, { mission: 'm-drawn', project_id: p }]]);
+  assert.deepEqual(await sent(of.workAct({ act: 'new_session', mission_id: 'm-drawn', payload_blake3: H, nonce: 'n' })), ['workAct', [{ project_id: p, act: 'new_session', mission_id: 'm-drawn', payload_blake3: H, nonce: 'n' }]]);
+  assert.deepEqual(await sent(of.workAct({ act: 'recovery_pause', mission_id: 'm-drawn' })), ['workAct', [{ act: 'recovery_pause', mission_id: 'm-drawn' }]]);
+  // A conversation of no project, where the workspace has some: nothing new is started in it; a stop still goes.
+  const ro = inMission({ ...raw } as unknown as Bridge, 'm-drawn', { readOnly: true });
+  await assert.rejects(ro.request('task.submit', { prompt: 'go' }), /belongs to no project, so it is read only/);
+  await assert.rejects(ro.workAct({ act: 'new_session', mission_id: 'm-drawn', payload_blake3: H, nonce: 'n' }), /read only/);
+  assert.deepEqual(await sent(ro.request('task.cancel', { task_id: 't_0001' })), ['request', ['task.cancel', { mission: 'm-drawn', task_id: 't_0001' }]]);
   const none = { ...raw } as unknown as Bridge;
   assert.equal(inMission(none, ''), none, 'with nothing drawn there is nothing to name');
 });
@@ -63,7 +76,7 @@ const NAMED = {
   /** The argument names it: the card's own mission, or the one the screen was drawn in. */
   own: ['answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave'],
   /** The workspace's, the home's or the window's: no mission. */
-  none: ['info', 'cached', 'needs', 'daemons', 'workspaces', 'startWorkspace', 'stopElsewhere', 'attach', 'subscribe', 'onMove', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'kb', 'ency', 'approvals', 'sourceCards', 'sourcesBlocked', 'sourceClaims', 'notify', 'connectPlan', 'connectRun', 'org', 'councilEstimate', 'ratifyPreview', 'ratifyApply', 'marks', 'saveMarks'],
+  none: ['info', 'cached', 'needs', 'daemons', 'projects', 'openProject', 'showProject', 'stopEverything', 'subscribe', 'onMove', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'kb', 'ency', 'approvals', 'sourceCards', 'sourcesBlocked', 'sourceClaims', 'notify', 'connectPlan', 'connectRun', 'org', 'councilEstimate', 'ratifyPreview', 'ratifyApply', 'marks', 'saveMarks'],
 } as const;
 const ACTS = {
   drawn: ['resume', 'decisions_review'],
@@ -111,6 +124,9 @@ async function mounted(opts: { hold?: Promise<void>; cached?: string } = {}) {
       if (args.mission && daemon.refuseNamed) throw new Error('the daemon refused (-32004): no mission has that id');
       return stateOf(mission);
     }
+    if (cmd === 'projects') return { lines: [{ key: 'h1/p1', hash: 'h1', project: 'p1', kind: 'project', name: 'w', under: null, waiting: 0, status: null, reason: null, running: true }], more: 0, last: { key: 'h1/p1', name: 'w' }, held: true, current: null };
+    if (cmd === 'open_project') return { hash: 'h1', project: 'p1', mission: daemon.open, cards_only: false, unpaired: false };
+    if (cmd === 'show_project') return true;
     if (cmd === 'cached' && opts.cached) return { state: stateOf(opts.cached), snapshot: { events: [] }, approvals: [], cached: true };
     if (cmd === 'snapshot') return { events: [ev('task.created', mission, { prompt: `prompt of ${mission}` }, 't_0001')] };
     if (cmd === 'work_read' && args.what === 'missions') {
@@ -171,7 +187,7 @@ test('spec 138b AC-A10-2 a turn typed in one mission is sent to it after the dae
   const turn = calls.find((c) => c.cmd === 'request');
   assert.deepEqual([turn?.args.what, (turn?.args.arg as { mission?: string } | undefined)?.mission], ['task.submit', 'm-drawn']);
 
-  // The mission is gone from the daemon: the window reads what the daemon has open, draws that, and names it from then on.
+  // The mission is gone from the daemon: the project is opened again, and the window draws the mission it names from then on.
   daemon.refuseNamed = true;
   await act(async () => { handlers.get('delphi://resync')!({ payload: null }); });
   await settle(60);
@@ -225,7 +241,7 @@ test('spec 151 AC-A6-3 (§15.1): Refresh reads the mission on the screen again, 
     assert.deepEqual(of.map((c) => c.args.mission), ['m-drawn'], `${cmd} is read once, for the mission drawn`);
   }
   const READS = ['info', 'state', 'snapshot', 'session', 'approvals', 'source_cards', 'sources_blocked', 'usage', 'owed', 'work_read', 'needs'];
-  assert.deepEqual([...new Set(calls.map((c) => c.cmd))].filter((c) => !READS.includes(c)), [], 'it only reads: no request, no act, no attach, no start');
+  assert.deepEqual([...new Set(calls.map((c) => c.cmd))].filter((c) => !READS.includes(c)), [], 'it only reads: no request, no act, no pick, no start');
   assert.match(html(host), /prompt of m-drawn/);
   assert.doesNotMatch(html(host), /m-other|Updating…/);
   // A read that fails is said, and what is drawn stays.
@@ -300,10 +316,9 @@ test('spec 138b AC-A10-9 a frame with no mission, from an older daemon, is drawn
 
 test('spec 138b AC-A10-9 the window draws none of another mission\'s live text, also when it came before its first read', async () => {
   let go = () => {};
-  // The first read waits, and what is drawn meanwhile is the app cache's view of another mission.
+  // The first read waits; what the app kept is a view of another mission than the one that was opened, so it is not drawn (spec 151 §14.6).
   const { host, handlers, settle, stop } = await mounted({ hold: new Promise<void>((r) => { go = r; }), cached: 'm-other' });
-  await act(async () => { click(find(host, (e) => e.tagName === 'button' && e.textContent === 'Work view')!); });
-  assert.match(html(host), /prompt of m-other/, 'the cached view is on the screen');
+  assert.doesNotMatch(html(host), /prompt of m-other/, 'the kept view of another mission is not on the screen');
   const events = (...events: Envelope[]) => act(async () => { handlers.get('delphi://events')!({ payload: { daemon: 'h1', events } }); });
   const frames = (...all: [string, string][]) => act(async () => { for (const [m, t] of all) handlers.get('delphi://frame')!({ payload: { daemon: 'h1', frame: frame(m, { sp_scout_1: t }) } }); });
   await events(node('m-drawn', 'sp_scout_1', 't_0001'), node('m-other', 'sp_scout_1', 't_0001'));
@@ -312,6 +327,8 @@ test('spec 138b AC-A10-9 the window draws none of another mission\'s live text, 
   assert.doesNotMatch(html(host), /live from/, 'held until the first read says which mission is shown');
   go();
   await settle(500);
+  await act(async () => { click(find(host, (e) => e.tagName === 'button' && e.textContent === 'Work view')!); });
+  await settle(60);
   assert.match(html(host), /prompt of m-drawn/);
   assert.match(html(host), /live from drawn\./);
   assert.doesNotMatch(html(host), /m-other|live from other/);

@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { Bridge, KbReply, Listener } from './bridge.ts';
 import type { DaemonList } from './daemons.ts';
 import type { Asked } from './requests.ts';
-import type { WorkspaceList } from './workspaces.ts';
+import type { Opened, ProjectList, Refused } from './projects.ts';
 import { needsOf } from './work.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 
@@ -16,7 +16,7 @@ export function appBridge(): Bridge {
     kind: 'app',
     info: () => invoke<Info>('info'),
     // Spec 138a §14.2 item 4: the app cache's first draw (`src-tauri/src/lib.rs`, `cached`).
-    cached: () => invoke<unknown>('cached'),
+    cached: (mission) => invoke<unknown>('cached', { mission: mission ?? null }),
     // Spec 138b §21.2 item 1: `mission` is the one the window drew; the bridge checks its form, passes it on and fills in none.
     state: (mission) => invoke<OState>('state', { mission: mission ?? null }),
     snapshot: async (mission) => (await invoke<{ events?: Envelope[] }>('snapshot', { mission: mission ?? null })).events ?? [],
@@ -89,14 +89,14 @@ export function appBridge(): Bridge {
     // Spec 138b K3: with the token of the question when one was asked; a refusal that asks is passed on as its sentence (`blocked.ts`).
     openUrl: (url: string, token?: string | null) => invoke<void>('open_url', { url, token: token ?? null }).catch(said),
     openAsk: (url: string) => invoke<string>('open_ask', { url }).catch(said),
-    // The bridge reads the run folder and names the daemons; `attach` takes a hash from its last list and nothing else (`src-tauri/src/bridge.rs`).
+    // The bridge reads the run folder; nothing here picks one of them (`src-tauri/src/bridge.rs`).
     daemons: (summaries) => invoke<DaemonList>('daemons', { summaries }).catch(said),
-    workspaces: (summaries) => invoke<WorkspaceList>('workspaces', { summaries }).catch(said),
-    attach: (hash) => invoke<void>('attach', { hash }).catch(said),
-    // Spec 138a §2.6: a hash from the last list and nothing else; the name, the home and the program are the bridge's (`src-tauri/src/start.rs`).
-    startWorkspace: (hash) => invoke<string>('start_workspace', { hash }).catch(said),
-    // Spec 138b H4: a hash from the last list and nothing else; the socket, the key and the one method are the bridge's (`src-tauri/src/bridge.rs`).
-    stopElsewhere: (hash) => invoke<unknown>('stop_elsewhere', { hash }).catch(said),
+    // Spec 151 §14.6: the list, a pick by its line's key alone (the folder, the workspace, the program and the key are the bridge's), and
+    // showing what was opened (`src-tauri/src/projects.rs`, `opening.rs`).
+    projects: (summaries, open) => invoke<ProjectList>('projects', { summaries, open: open ?? null }).catch(said),
+    openProject: (key, start) => invoke<Opened | Refused>('open_project', { key, start }).catch(said),
+    showProject: (key, name, pick) => invoke<boolean>('show_project', { key, name, pick }).catch(said),
+    stopEverything: (key) => invoke<unknown>('stop_everything', { key }).catch(said),
     // Spec 138a-A1 §12.2 item 6: the framework emits `tauri://move` to the window on every move; the answer buttons wait again.
     onMove: (f) => {
       // A refused or failed listen is caught at once, so it never surfaces as an unhandled rejection (red-team read of #1128, P2-4).
@@ -114,7 +114,7 @@ export function appBridge(): Bridge {
         // Spec 138a §2.4: the window came to the front; the 30-second needs-you total; the cards read while it was out of sight.
         listen('delphi://focus', () => l.focus?.()),
         listen<unknown>('delphi://needs', (m) => l.needs?.(needsOf(m.payload))),
-        listen<unknown>('delphi://approvals', (m) => l.approvals?.(m.payload)),
+        listen<{ daemon?: unknown; cards?: unknown } | null>('delphi://approvals', (m) => { if (typeof m.payload?.daemon === 'string') l.approvals?.(m.payload.cards, m.payload.daemon); }),
         // Spec 138b P4b: what the bridge took from a native drop (tokens, names, sizes; never a path).
         listen<unknown>('delphi://drop', (m) => l.drop?.(m.payload)),
       ];

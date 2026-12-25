@@ -363,7 +363,7 @@ export function refusedOf(e: unknown): Outcome {
   const text = raw.replace(/^the daemon refused \(-?\d+\): /, '');
   if (/unknown method|is listed under no grant/.test(text)) return { kind: 'old-daemon' };
   if (/the bridge refused it and asked the daemon nothing/.test(raw)) return { kind: 'held', words: 'Not sent: the card was not on screen long enough, or it changed. Nothing was answered; answer again in a moment.' };
-  if (/^not connected to the daemon|closed the connection/.test(raw)) return { kind: 'not-connected', words: 'Not connected to the daemon: nothing was answered.' };
+  if (/^not connected to (?:the daemon|Delphi)|closed the connection/.test(raw)) return { kind: 'not-connected', words: 'Not connected to the daemon: nothing was answered.' };
   const by = /already answered by ([^:\s]{1,80}): (\w+)/.exec(text);
   if (by) return by[1] === 'timeout' || by[2] === 'TimedOut' ? { kind: 'refused', words: 'Refused: the card expired.' } : { kind: 'refused', words: `Refused: it was answered elsewhere, by ${by[1]}.` };
   if (/no such pending approval/.test(text)) return { kind: 'refused', words: 'Refused: the card is no longer waiting (it expired or was answered).' };

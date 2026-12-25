@@ -266,11 +266,18 @@ pub struct AppCache {
     memory: Mutex<HashMap<(String, String), Value>>,
     /// Whether the open cache's epoch was checked against the daemon's since it was selected.
     checked: Mutex<bool>,
+    /// Held from [`AppCache::select`] to the read or write it is for, so another thread cannot point the cache elsewhere in between.
+    turn: Mutex<()>,
 }
 
 impl AppCache {
     pub fn new(root: Option<PathBuf>) -> AppCache {
-        AppCache { root, open: Mutex::new(None), memory: Mutex::new(HashMap::new()), checked: Mutex::new(false) }
+        AppCache { root, open: Mutex::new(None), memory: Mutex::new(HashMap::new()), checked: Mutex::new(false), turn: Mutex::new(()) }
+    }
+
+    /// One use of the cache, from choosing the workspace to keeping or reading its view.
+    pub fn turn(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.turn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The folder of a workspace's caches.

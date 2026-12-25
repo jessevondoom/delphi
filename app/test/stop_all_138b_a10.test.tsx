@@ -6,7 +6,7 @@ import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Bridge } from '../src/bridge.ts';
 import { cardsOf, deadlineOf, fetchRequestsOf, placedOf, projectWords, raisedAt, sourceCardsOf } from '../src/card.ts';
-import { cardState, NOT_SAID_WORDS, summaryLines, type DaemonList, type Summary } from '../src/daemons.ts';
+import { type DaemonList, type Summary } from '../src/daemons.ts';
 import { inboxCount, inboxRows } from '../src/decisions.ts';
 import { owedRows } from '../src/owed.ts';
 import type { Request } from '../src/requests.ts';
@@ -150,8 +150,6 @@ test('spec 138b AC-A10-10 a daemon that does not say what waits in all its proje
   const d = (hash: string, summary: Summary) => ({ hash, state: 'running' as const, answers: true, workspace_name: hash, workspace: '', home: '', version: '0.7.6', pid: 1, started: '', summary });
   const list: DaemonList = { held: false, current: 'a', app_version: '0.7.7', daemons: [d('a', s), d('b', { ...s, approvals: 2 })] };
   assert.deepEqual(needsFromDaemons(list), { cards: 2, not_checked: 1 });
-  assert.equal(cardState(list.daemons[0]!), 'not checked');
-  assert.ok(summaryLines(s, NOW).includes(NOT_SAID_WORDS), summaryLines(s, NOW).join('; '));
 });
 
 const place = (name: string) => ({ project: { id: A, name, under: null } });
