@@ -39,16 +39,16 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | TB-8 | The sidebar button's icon sat half a pixel higher. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
 | TB-9 | Connection popover: it was 300 px wide, on a lighter ground than the bar, its status in the monospaced font, its other values 12 px, with a row for the workspace's folder; the prototype's is 270 px, on the bar's own colour, its status in the text font, its values 12.5 px, with no such row. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
 | TB-10 | The space beside the lockup was 14 px and between the two buttons 12 px; the prototype has 12 px and 10 px. S12 | v2 12-13 | done | The operator, 2026-12-24, of the title bar as built in pull request #1449 (after 0.7.5): "the title bar and all the rest look perfect. merge pull requests 1451, 1448, 1449 and 1452 once their checks pass" |
-| TB-11 | Connection popover: a fifth row, "Grants", which the prototype has not. `specs/120` §6 item 2 asks that the window shows them, and nothing else does. Found by S12; exception 6 (S13) leaves no such row | v2 12-13 | owed | |
+| TB-11 | Connection popover: a fifth row, "Grants", which the prototype has not. `specs/120` §6 item 2 asks that the window shows them, and nothing else does. Found by S12; exception 6 (S13) leaves no such row | v2 12-13 | built | |
 | TB-12 | On macOS the window's three buttons stand where the system puts them, higher than the middle of the bar and nearer its left edge; the prototype has them in the middle, 16 px from the edge. Seen in the installed 0.7.5; no page can draw or measure them. Found by S12 | v1 | owed | |
 
 ## Switcher
 
 | # | What differs | Since | State | Compared by, date, app version; or the operator's words |
 | :-- | :-- | :-- | :-- | :-- |
-| SW-1 | Menu: the app draws cards in two columns with state, Start, Stop, a command, Copy command, a pairing line and Close; the prototype draws one line for each entry with a dot, a name and a shortcut (F1). S13 | v2 12-13 | owed | |
+| SW-1 | Menu: the app draws cards in two columns with state, Start, Stop, a command, Copy command, a pairing line and Close; the prototype draws one line for each entry with a dot, a name and a shortcut (F1). S13 | v2 12-13 | built | |
 | SW-2 | A running workspace was shown as "stopped" (F2); changed in pull request #1241 | any | built | |
-| SW-3 | Shortcuts: ⌘1 to ⌘9 number the running workspaces by name, not by their place in the menu (138b V7). S13 | v2 12-13 | owed | |
+| SW-3 | Shortcuts: ⌘1 to ⌘9 number the running workspaces by name, not by their place in the menu (138b V7). S13 | v2 12-13 | built | |
 
 ## Chat
 
@@ -130,7 +130,7 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | # | What differs | Since | State | Compared by, date, app version; or the operator's words |
 | :-- | :-- | :-- | :-- | :-- |
 | SE-1 | The prototype's fifth tab, "Terminal-Only & Charter", is not in the app, nor are the subtitle's words on charter edits (F10). The third tab's name and the rest of the subtitle are the prototype's since S12e | v2 12-16 | owed | |
-| SE-2 | Connectors & CLIs has parts that say "Not wired" (F10): nothing reports the list of connectors, a current value or a status, so none is drawn | v1 | owed | |
+| SE-2 | Connectors & CLIs has parts that say "Not wired" (F10): nothing reports the list of connectors or a current value, so none is drawn. The status is SE-10 | v1 | owed | |
 | SE-3 | A row shows a setting's name and not its value; the old value shows only in the preview (138b R2) | v2 12-13 | owed | |
 | SE-4 | Pace is under Routing & Quotas; the prototype has it under Workspace & Appearance (138b P8, whose §18.2 says so) | v2 12-16 | owed | |
 | SE-5 | Workspace & Appearance has the list "What this app may do" (§14.7, §16.1), which the prototype does not draw. S13a | not drawn | built | |
@@ -138,6 +138,7 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | SE-7 | Connectors & CLIs, the card "MCP Connectors" was not drawn. S12e | v2 12-16 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "keep the connect work these screens look good" |
 | SE-8 | Connectors & CLIs, the card "Web Search Providers" was not drawn. S12e | v2 12-16 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "keep the connect work these screens look good" |
 | SE-9 | Connectors & CLIs, the card at the top of the column where a setting is previewed and applied was not drawn. It also lists what changes in words, above the diff (138b §19.9). S12e | v2 12-16 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "keep the connect work these screens look good" |
+| SE-10 | Connectors & CLIs, the column "Status" was not drawn, as nothing was thought to report one. It stands before "Connect", which the prototype has no column for, with Refresh in its heading. Its tags are §18.2's: "Connected" green as in the prototype, "Out of date", "Partly set up" and "Not compatible" amber, the rest grey. There is no "Detected" and no "Healthy"; endpoints have a dash. S12f | v1 | built | |
 
 ## Every screen
 

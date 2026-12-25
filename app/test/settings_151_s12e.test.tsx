@@ -259,15 +259,15 @@ test('specs/151 §17.2 item 5: without the permission the buttons are off, and t
   } finally { await m.unmount(); }
 });
 
-test('specs/151 §17.2: the table and the cards draw no value, status or connector; the connector fields are the config reader\'s', async () => {
+test('specs/151 §17.2: the table and the cards draw no value or connector, and no status without an answer (§18.2); the connector fields are the config reader\'s', async () => {
   const m = await mount(fake().bridge);
   try {
     const rows = all(m.host as never, (e) => e.tagName === 'tr').slice(1).map((r) => r.childNodes[0]!.textContent);
     assert.deepEqual(rows, ['claude', 'agy', 'codex', 'copilot', 'gemini', 'anthropic-api', 'gemini-api', 'local-ollama']);
-    assert.deepEqual(all(m.host as never, (e) => e.tagName === 'th').map((e) => e.textContent), ['CLI / Endpoint', 'Host', 'Seat', 'Bridged', 'Quota source ◆', 'Connect']);
-    assert.ok(m.host.textContent.includes('This is what Delphi supports, not what is set up on this computer.'));
+    assert.deepEqual(all(m.host as never, (e) => e.tagName === 'th').map((e) => e.textContent), ['CLI / Endpoint', 'Host', 'Seat', 'Bridged', 'Quota source ◆', 'Status Refresh', 'Connect']);
+    assert.ok(m.host.textContent.includes('The ticks show what Delphi supports.'));
     assert.ok(m.host.textContent.includes('Connector list not wired yet'));
-    assert.ok(!/Ready|Connected\b|Active|Warning/.test(m.host.textContent));
+    assert.ok(!/Ready|\bConnected\b|Healthy|Active|Warning/.test(m.host.textContent));
     assert.deepEqual(all(m.host as never, (e) => e.tagName === 'button' && e.getAttribute('role') === 'tab').map((e) => e.textContent), ['Connectors & CLIs', 'Routing & Quotas', 'Workspace & Appearance', 'config.toml']);
   } finally { await m.unmount(); }
   const config = readFileSync(new URL('../../crates/delphi-adapter/src/config.rs', import.meta.url), 'utf8');

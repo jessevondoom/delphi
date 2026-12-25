@@ -27,6 +27,7 @@ pub mod messenger;
 pub mod home_path;
 pub mod presence;
 pub mod project_marker;
+pub mod project_scope;
 pub mod workspaces;
 pub mod log;
 pub mod pathguard;

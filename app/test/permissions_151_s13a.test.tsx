@@ -101,7 +101,7 @@ test('specs/151 §14.7: drawing the list asks for nothing of its own, offers no 
   // Every call Settings makes to the bridge is recorded: a tab without the list, then the one with it.
   const recorder = (asked: string[]) => new Proxy({ kind: 'app' } as Record<string, unknown>, { get: (t, k) => (k === 'kind' ? t.kind : k === 'onMove' ? undefined : async () => { asked.push(String(k)); return {}; }) }) as unknown as Bridge;
   const [without, withList]: [string[], string[]] = [[], []];
-  const other = await mount(<Settings bridge={recorder(without)} info={null} conn={paired(['read'])} prefs={DEFAULTS} update={() => {}} tab="connectors" />);
+  const other = await mount(<Settings bridge={recorder(without)} info={null} conn={paired(['read'])} prefs={DEFAULTS} update={() => {}} tab="routing" />);
   assert.equal(find(other.host, isList), null);
   await other.unmount();
   const m = await mount(settings(paired(['read']), fixtureInfo(), recorder(withList)));

@@ -12,16 +12,14 @@ import { fixtureInfo } from '../src/bridge.ts';
 import { escapeDeep, escapeHidden } from '../src/inert.ts';
 import { plainLine } from '../src/plain.ts';
 import type { Conn, Envelope, Info, OState } from '../src/types.ts';
-import { shortcutNumber, shortcuts, shortcutTarget, stateDot, type WorkspaceEntry, type WorkspaceList } from '../src/workspaces.ts';
 import { assertInert, HOSTILE } from './hostile.ts';
 import { byText, click, find, html, installDom } from './mount-dom.ts';
 
 const doc = installDom();
 const { createRoot } = await import('react-dom/client');
 const { Activity, FILTERS, clampOf, FOLD_AT } = await import('../src/screens/Activity.tsx');
-const { ConnButton, ConnPopover, connFacts, connLabel } = await import('../src/components/Conn.tsx');
+const { ConnButton, ConnPopover, connDetails, connFacts, connLabel } = await import('../src/components/Conn.tsx');
 const { Segmented } = await import('../src/components/Segmented.tsx');
-const { Workspaces } = await import('../src/screens/Workspaces.tsx');
 const { OwedList, RunStrip, Work } = await import('../src/screens/Work.tsx');
 
 const css = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
@@ -37,61 +35,26 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const info = fixtureInfo();
 const at = (n: number) => `2026-12-14T10:0${n}:00Z`;
 
-const ws = (hash: string, name: string, state: string, pid: number | null = 1): WorkspaceEntry => ({ hash, name, state, path: `~/.delphi/workspaces/${name}`, version: '0.7.4', needs_you: state === 'needs you' ? 1 : 0, started_from: 'launchd', pid, selector: `--workspace ${name}`, command: `delphi --workspace ${name}` });
-
-test('specs/138b AC-33 (title bar): the switcher numbers the running workspaces ⌘1-⌘9 in an order no summary changes', () => {
-  const list: WorkspaceList = { home: '~/.delphi', not_shown: 0, overflow: null, workspaces: [
-    ws('h3', 'zeta', 'needs you'), ws('h1', 'alpha', 'idle'), ws('h2', 'beta', 'not checked'), ws('h4', 'gone', 'not running', null), ws('h5', 'old', 'stopped', null),
-    ...Array.from({ length: 9 }, (_, i) => ws(`hx${i}`, `w${i}`, 'working')),
-  ] };
-  const keys = shortcuts(list);
-  assert.equal(keys.size, 9, 'the first nine running workspaces only');
-  assert.deepEqual([keys.get('h1'), keys.get('h2')], [1, 2], 'by name, whatever the state');
-  assert.equal(keys.get('h4'), undefined, 'a workspace with no daemon has no number');
-  // A summary that turns `not checked` into `needs you` moves the row in the menu, never its number.
-  const later = { ...list, workspaces: list.workspaces.map((w) => (w.hash === 'h2' ? { ...w, state: 'needs you' } : w)) };
-  assert.equal(shortcuts(later).get('h2'), 2);
-  assert.equal(shortcutTarget(list, 1), 'h1');
-  assert.equal(shortcutTarget(list, 9), shortcutTarget(later, 9));
-  // ⌘ and a digit on macOS, Ctrl and a digit elsewhere; anything else is no shortcut.
-  assert.equal(shortcutNumber({ key: '3', metaKey: true }, true), 3);
-  assert.equal(shortcutNumber({ key: '3', ctrlKey: true }, false), 3);
-  for (const e of [{ key: '3' }, { key: '3', ctrlKey: true }, { key: '0', metaKey: true }, { key: '3', metaKey: true, shiftKey: true }, { key: '3', metaKey: true, repeat: true }, { key: 'a', metaKey: true }]) {
-    assert.equal(shortcutNumber(e, true), null, JSON.stringify(e));
-  }
-  assert.equal(shortcutNumber({ key: '3', metaKey: true }, false), null);
-  // Each row has a status dot; a numbered row shows its key.
-  assert.deepEqual(['needs you', 'working', 'idle', 'not checked', 'not running', 'stopped', 'older daemon'].map(stateDot), ['amber', 'on', 'on', 'hollow', 'off', 'off', 'amber']);
-  const menu = renderToStaticMarkup(createElement(Workspaces, { list, current: 'h1', conn: null, onChoose: () => {}, mac: true }));
-  assert.match(menu, /<span class="live-dot amber" aria-hidden="true"><\/span><b>zeta<\/b>/);
-  assert.match(menu, /<b>alpha<\/b><span class="daemon-state" data-state="idle">idle<\/span><span class="kbd-hint" aria-label="shortcut Command 1">⌘1<\/span>/);
-  assert.ok(!/<b>gone<\/b>[^]*?kbd-hint[^]*?<b>/.test(menu.slice(menu.indexOf('<b>gone</b>'), menu.indexOf('<b>gone</b>') + 200)), 'a row with no daemon has no key');
-  assert.match(renderToStaticMarkup(createElement(Workspaces, { list, current: 'h1', conn: null, onChoose: () => {}, mac: false })), />Ctrl\+1</);
-  // The frame reads the list again at the press and attaches only to another workspace.
-  const app = src('App.tsx');
-  assert.match(app, /const n = shortcutNumber\(e, MAC\);\s*if \(n === null\) return;\s*e\.preventDefault\(\);\s*void bridge\.workspaces\(false\)\.then\(\(l\) => \{\s*const hash = shortcutTarget\(l, n\);\s*if \(hash && hash !== \(chosen\.current \?\? list\?\.current \?\? null\)\) chooseRef\.current\(hash\);/);
-});
-
 test('specs/138b AC-33 (title bar): the switcher is as wide as its name; the connection is a dot and one word, the rest in a popover', () => {
   assert.match(rule('.where-btn'), /width: auto; max-width: \d+px/);
   assert.match(rule('.conn-btn'), /white-space: nowrap/);
-  const off: Conn = { connected: false, detail: 'looking for the daemon' };
+  const off: Conn = { connected: false, detail: 'Looking for Delphi' };
   const paired: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'control', 'private'] };
   const ro: Conn = { connected: true, detail: '', unpaired_because: 'the key was rotated' };
   assert.deepEqual([connLabel(paired, false, false), connLabel(ro, false, false), connLabel(off, false, false), connLabel(paired, false, true), connLabel(off, false, true), connLabel(paired, true, false)],
     ['Connected', 'Connected · read-only', 'Not connected', 'Updating…', 'Cached', 'Sample data']);
-  const facts = Object.fromEntries(connFacts(paired, { ...info, version: '0.7.4', workspace_name: 'delphi', workspace: '/Users/x/.delphi/workspaces/delphi' }, false, true));
+  const facts = Object.fromEntries(connFacts(paired, { ...info, version: '0.7.4', workspace_name: 'delphi', workspace: '/Users/x/.delphi/workspaces/delphi' }, 'site (clients)', false, true));
   assert.equal(facts['Status'], 'Connected · Updating…', 'Updating… while a refresh runs');
-  assert.equal(facts['Pairing ID'], 'app-0a1b2c');
-  assert.equal(facts['Daemon'], 'delphi 0.7.4');
-  assert.equal(facts['Workspace'], 'delphi');
-  assert.equal(facts['Grants'], 'read, control, private');
-  assert.equal(Object.fromEntries(connFacts(ro, null, false, false))['Pairing ID'], 'none: this window only reads');
-  assert.equal(Object.fromEntries(connFacts(ro, null, false, false))['Not paired because'], 'the key was rotated');
+  // Spec 151 §14.3 exception 6: the status, Delphi's version and the project; what this app may do is in Settings, not here (AC-A6-14).
+  assert.deepEqual(Object.keys(facts), ['Status', 'Delphi', 'Project']);
+  assert.equal(facts['Delphi'], '0.7.4');
+  assert.equal(facts['Project'], 'site (clients)');
+  assert.deepEqual(connDetails(paired), ['Paired as app-0a1b2c'], 'behind Details');
+  assert.equal(Object.fromEntries(connFacts(ro, null, '', false, false))['Not paired because'], 'the key was rotated');
   // What the daemon wrote (its version, the workspace's name, the key's name, why a key was refused) is drawn inert.
   const hostileConn: Conn = { connected: true, detail: '', paired: escapeHidden(`app-x${HOSTILE}`), grants: ['read'] };
   const hostileInfo: Info = { ...info, version: escapeHidden(HOSTILE), workspace_name: escapeHidden(HOSTILE), workspace: escapeHidden(`/w/${HOSTILE}`) };
-  const pop = renderToStaticMarkup(createElement(ConnPopover, { anchor: { current: null }, conn: hostileConn, info: hostileInfo, fixture: false, stale: false, onRefresh: () => {}, onClose: () => {} }));
+  const pop = renderToStaticMarkup(createElement(ConnPopover, { anchor: { current: null }, conn: hostileConn, info: hostileInfo, project: escapeHidden(HOSTILE), fixture: false, stale: false, onRefresh: () => {}, onClose: () => {} }));
   assertInert(pop, 'the connection popover');
   // Spec 151 §15.1: the prototype's Refresh is its one control.
   assert.deepEqual([...pop.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]), ['Refresh']);

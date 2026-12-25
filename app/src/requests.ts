@@ -8,14 +8,16 @@
 import { NOTE_MAX } from './ency.ts';
 import type { Conn, Envelope } from './types.ts';
 
-export type AskWhat = 'research.continue' | 'research.ask' | 'page.rebuild' | 'page.dispute' | 'update.apply' | 'job.preflight' | 'job.start' | 'task.cancel' | 'daemon.stop' | 'task.submit' | 'council.start' | 'council.follow' | 'research.cancel';
+export type AskWhat = 'research.continue' | 'research.ask' | 'page.rebuild' | 'page.dispute' | 'update.apply' | 'job.preflight' | 'job.start' | 'task.cancel' | 'task.submit' | 'council.start' | 'council.follow' | 'research.cancel';
 /** The fields a request may carry; the bridge passes on only the ones its request takes (`src-tauri/src/ask.rs`). */
-export type AskArg = { /** The mission the act was drawn in (spec 138b §21.2 item 1); `inMission` in `bridge.ts` adds it. */ mission?: string; topic_id?: string; section?: string; note?: string; question?: string; /** A new question (spec 138b §18.2 P9 item 1, `app.research_ask {topic}`). */ topic?: string; follows?: string; slug?: string; claim?: string; /** A job the app has a button for (spec 143 §2.8 item 2, `jobs.ts`). */ job?: string; /** The operator passed the app's typed dialog. */ confirmed?: boolean; /** A Stop (spec 138a §2.3, `control`): one task by the daemon's id, or every running task. */ task_id?: string; all?: true; /** A turn from the composer (spec 138a §13.5, `control`, no seat): the prompt as the operator typed it, and a role only where a view names one (the teach request); the daemon routes the rest. */ target?: string; prompt?: string; /** A Council (spec 138b P2, `control`): the proposition as typed and a tier; or an option by its number, and again. */ proposition?: string; tier?: string; option?: number; again?: true; /** The Council and its verdict's hash a follow is bound to, and the bridge's nonce for them (138b P2). */ council_id?: string; verdict_blake3?: string; nonce?: string; /** The seats the start sheet chose (spec 138b §19.6 item 2, V3): 3 to 5 role ids. */ seats?: string[]; /** A research run's id, for its cancel (spec 138b §18.2 P9). */ run_id?: string };
+export type AskArg = { /** The project the act was drawn in, a registered project's id; `inMission` adds it beside the mission. */ project_id?: string; /** The mission the act was drawn in (spec 138b §21.2 item 1); `inMission` in `bridge.ts` adds it. */ mission?: string; topic_id?: string; section?: string; note?: string; question?: string; /** A new question (spec 138b §18.2 P9 item 1, `app.research_ask {topic}`). */ topic?: string; follows?: string; slug?: string; claim?: string; /** A job the app has a button for (spec 143 §2.8 item 2, `jobs.ts`). */ job?: string; /** The operator passed the app's typed dialog. */ confirmed?: boolean; /** A Stop (spec 138a §2.3, `control`): one task by the daemon's id, or every running task. */ task_id?: string; all?: true; /** A turn from the composer (spec 138a §13.5, `control`, no seat): the prompt as the operator typed it, and a role only where a view names one (the teach request); the daemon routes the rest. */ target?: string; prompt?: string; /** A Council (spec 138b P2, `control`): the proposition as typed and a tier; or an option by its number, and again. */ proposition?: string; tier?: string; option?: number; again?: true; /** The Council and its verdict's hash a follow is bound to, and the bridge's nonce for them (138b P2). */ council_id?: string; verdict_blake3?: string; nonce?: string; /** The seats the start sheet chose (spec 138b §19.6 item 2, V3): 3 to 5 role ids. */ seats?: string[]; /** A research run's id, for its cancel (spec 138b §18.2 P9). */ run_id?: string };
 export type Request = { what: AskWhat; arg: AskArg };
 /** What the daemon answers a request it counted: its id and where it stands. */
 export type Asked = { request?: string; state?: string; /** A research cancel that stopped its run but whose outcome record could not be written (spec 138b P9). */ audit?: string; /** An update waiting for approval: the code to type at the terminal. Shown, never sent anywhere. */ code?: string };
 
-const OF_MISSION: ReadonlySet<AskWhat> = new Set<AskWhat>(['task.submit', 'council.start', 'council.follow', 'research.ask', 'research.cancel']);
+const OF_MISSION: ReadonlySet<AskWhat> = new Set<AskWhat>(['task.submit', 'council.start', 'council.follow', 'research.ask', 'research.continue', 'research.cancel']);
+/** The requests that start work: they name the project they were drawn in beside its mission (spec 138b §21.2 item 1). */
+export const NEW_WORK: ReadonlySet<AskWhat> = new Set<AskWhat>(['task.submit', 'council.start', 'council.follow', 'research.ask', 'research.continue']);
 /**
  * Whether a request works in a mission and so names the one it was drawn in (spec 138b §21.2 item 1); the others are the workspace's (a
  * page, a job, the daemon). A Stop of one task names it too, because task ids repeat across missions (item 5); Stop all does not.
@@ -86,9 +88,9 @@ export function connWords(conn: Conn, fixture: boolean): { text: string; why: st
   if (!conn.connected || fixture) return { text: conn.detail, why: '' };
   if (conn.paired) {
     const grants = (conn.grants ?? []).filter((g) => /^[a-z]{1,20}$/.test(g));
-    return { text: `daemon connected · paired as ${conn.paired} · ${grants.length ? grants.join(', ') : 'no grants'}`, why: '' };
+    return { text: `Connected · paired as ${conn.paired} · ${grants.length ? grants.join(', ') : 'no grants'}`, why: '' };
   }
-  return { text: 'daemon connected · read-only', why: (conn.unpaired_because ?? '').trim() };
+  return { text: 'Connected · read-only', why: (conn.unpaired_because ?? '').trim() };
 }
 
 /** Where one request stands, from the daemon's `app.request` events. */

@@ -5,8 +5,9 @@
 //! A paired window whose key holds `request` may also ask for four things to be started (spec 120 §4.2; `ask`), and one whose key
 //! holds `answer` may answer a card from the card view (spec 138a §2.2; `answer`).
 //! The operator's own marks on the encyclopedia (spec 117 §5; `marks`) are kept in the app's folder and never sent anywhere.
-//! In a home it holds a paired key for, a workspace with no running daemon has Start (spec 138a §2.6; `start`): the one place the
-//! app starts a daemon, through `delphi daemon start`.
+//! The window shows one project at a time, picked from a list of all of them (spec 151 §14.6; `projects`, `opening`). In a home it holds a
+//! paired key for, picking a project whose daemon does not run starts it (spec 138a §2.6; `start`): the one place the app starts a
+//! daemon, through `delphi daemon start`.
 
 pub mod answer;
 pub mod ask;
@@ -22,11 +23,25 @@ pub mod marks;
 pub mod nap;
 pub mod nonce;
 pub mod open_gate;
+pub mod opening;
+pub mod projects;
 pub mod ratify;
 pub mod review;
 pub mod sink;
 pub mod start;
 pub mod work;
+
+// The daemon's own reading of the registered projects, compiled into this app so that both judge a project alike (spec 151 §14.6 item 1).
+// Standard library, serde, serde_json and libc only; the app reads with it and never calls what writes.
+#[allow(dead_code)]
+#[path = "../../../crates/delphi-core/src/project_marker.rs"]
+mod project_marker;
+#[allow(dead_code)]
+#[path = "../../../crates/delphi-core/src/project_scope.rs"]
+mod project_scope;
+#[allow(dead_code)]
+#[path = "../../../crates/delphi-core/src/tempname.rs"]
+mod tempname;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -87,7 +102,7 @@ pub fn reduce_motion(var: impl Fn(&str) -> Option<String>) -> bool {
 /// A read of the `read` grant, and a narrator method, so a read-only window sees the cards too; only a key with `answer` answers them.
 #[tauri::command(async)]
 fn approvals(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    kept(&bridge, "read:approvals".into(), bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields))
+    kept(&bridge, "read:approvals".into(), || bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields))
 }
 
 /// `app.owed_list` (spec 138b §2.2 P1 item 1): what the operator owes besides the cards, as kinds, ids, fixed labels, ages and counts,
@@ -95,7 +110,7 @@ fn approvals(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
 #[tauri::command(async)]
 fn owed(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
     let params = bridge::mission_param(mission.as_deref())?;
-    kept_of(&bridge, "read:owed".into(), mission.as_deref(), bridge.call(Method::OwedList, params))
+    kept_of(&bridge, "read:owed".into(), mission.as_deref(), || bridge.call(Method::OwedList, params))
 }
 
 /// One of the `private` grant's reads (spec 138b §2.2 P1 items 4-6): `history` (`history.view`) or `notes` (`app.notes_get`), of the
@@ -108,7 +123,7 @@ fn private_read(bridge: State<'_, Arc<Bridge>>, read: String, mission: Option<St
         _ => return Err("that is not a private read this app makes".into()),
     };
     let key = cache::view_key("private", &read, &json!({ "mission": mission }));
-    kept(&bridge, key, bridge.private_read(method, mission.as_deref()))
+    kept(&bridge, key, || bridge.private_read(method, mission.as_deref()))
 }
 
 /// Answer one card (spec 138a §2.2): the card's id, its workspace, the hash of the action it showed, the answer and, for a denial,
@@ -190,10 +205,14 @@ fn read_list(bridge: &Bridge, previews: &ratify::Previews, which: nonce::ListOf,
 #[tauri::command(async)]
 fn work_read(bridge: State<'_, Arc<Bridge>>, what: String, arg: Option<Value>) -> Result<Value, String> {
     let arg = arg.unwrap_or(Value::Null);
+    // Spec 151 §18.2: only the tags reach the window, and nothing of this read is kept in the app cache.
+    if what == "connect_status" {
+        return work::connect_status(bridge.work_read(&what, &arg));
+    }
     // The `private` grant's reads of the session (`handoff`, `context`) are private as a whole; the lists are the `read` grant's.
     let kind = if matches!(what.as_str(), "handoff" | "context" | "rules" | "held") { "private" } else { "read" };
     let key = cache::view_key(kind, &what, &arg);
-    kept(&bridge, key, bridge.work_read(&what, &arg))
+    kept(&bridge, key, || bridge.work_read(&what, &arg))
 }
 
 /// Spec 138b §2.2 P3: resume an opened host handoff, start a new session, or reopen a mission, `{act, handoff_id | mission_id,
@@ -213,7 +232,7 @@ fn work_act(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces
 #[tauri::command(async)]
 fn decision(bridge: State<'_, Arc<Bridge>>, id: String, mission: Option<String>) -> Result<Value, String> {
     let key = cache::view_key("private", "decision", &json!({ "id": id, "mission": mission }));
-    kept(&bridge, key, bridge.decision_read(&id, mission.as_deref()))
+    kept(&bridge, key, || bridge.decision_read(&id, mission.as_deref()))
 }
 
 /// Answer a decision from the generic decision card (spec 138b §2.2 P2 items 1-2): `{act, id, mission_id?, choice_id, payload_blake3,
@@ -375,16 +394,24 @@ fn conn(bridge: State<'_, Arc<Bridge>>) -> Conn {
 /// holds (an object marked `from_cache`), so each screen draws at once. A private read the cache holds only as a placeholder is said as [`cache::PRIVATE_WORDS`]. Only
 /// the window's reads come through here: no act reads the cache (the acts read the daemon again, `read_list`), so an act on a stale row
 /// is refused there (§14.2 item 5).
-fn kept(bridge: &Bridge, key: String, live: Result<Value, String>) -> Result<Value, String> {
+///
+/// A read that was answered after the window went to another Delphi is given back and kept nowhere, and its failure draws nothing from the
+/// new one's cache.
+fn kept(bridge: &Bridge, key: String, read: impl FnOnce() -> Result<Value, String>) -> Result<Value, String> {
+    let (live, from) = bridge.read_at(read);
     let Some(cache) = bridge.cache() else { return live };
+    let _turn = cache.turn();
+    bridge.select_cache();
+    // With no Delphi found at all, the cache is the one the window showed last (`select_cache`).
+    if from.map_or_else(|| bridge.pointed().is_some(), |ws| !bridge.shows(&ws)) {
+        return live;
+    }
     match live {
         Ok(v) => {
-            bridge.select_cache();
             cache.put(&key, &v);
             Ok(v)
         }
         Err(e) if !bridge.conn().connected => {
-            bridge.select_cache();
             match cache.get(&key) {
                 Some(v) if cache::policy(&key) == cache::Policy::Private && v.get("private_ref").is_some() => Err(cache::PRIVATE_WORDS.into()),
                 // An object says it is the cache's, so the window keeps saying "Updating…" (§14.2 item 4).
@@ -402,9 +429,9 @@ fn kept(bridge: &Bridge, key: String, live: Result<Value, String>) -> Result<Val
 
 /// [`kept`] for a read of the mission the window names: with the daemon not connected, a view the cache holds of another mission is not
 /// drawn as this one's (spec 138b §21.2 item 1).
-fn kept_of(bridge: &Bridge, key: String, mission: Option<&str>, live: Result<Value, String>) -> Result<Value, String> {
-    let failed = live.as_ref().err().cloned();
-    let v = kept(bridge, key, live)?;
+fn kept_of(bridge: &Bridge, key: String, mission: Option<&str>, read: impl FnOnce() -> Result<Value, String>) -> Result<Value, String> {
+    let mut failed = None;
+    let v = kept(bridge, key, || read().inspect_err(|e| failed = Some(e.clone())))?;
     match (failed, mission, v["mission_id"].as_str()) {
         (Some(e), Some(asked), Some(held)) if asked != held => Err(e),
         _ => Ok(v),
@@ -415,7 +442,10 @@ fn kept_of(bridge: &Bridge, key: String, mission: Option<&str>, live: Result<Val
 /// daemon's `observe.state` with its forget epoch checked against the cache's first (a moved or `null` epoch wipes the workspace's cache
 /// before anything is drawn, AC-23), or, with no daemon to ask, the cache as it is (AC-22). `null`: nothing to draw, or the start
 /// screen is showing.
-pub fn first_draw(bridge: &Bridge, wait: Duration) -> Value {
+///
+/// `mission`: the one `app.project_open` named for the project that was picked; only that one is drawn. Without one (a workspace with no
+/// project) it is the daemon's own.
+pub fn first_draw(bridge: &Bridge, wait: Duration, mission: Option<&str>) -> Value {
     let Some(cache) = bridge.cache() else { return Value::Null };
     let until = std::time::Instant::now() + wait;
     while bridge.conn().detail == bridge::LOOKING && std::time::Instant::now() < until {
@@ -424,41 +454,46 @@ pub fn first_draw(bridge: &Bridge, wait: Duration) -> Value {
     if bridge.held() {
         return Value::Null;
     }
-    bridge.select_cache();
     if !bridge.conn().connected {
-        return cache.first_draw(None);
+        let _turn = cache.turn();
+        bridge.select_cache();
+        let kept = cache.first_draw(None);
+        return if mission.is_none_or(|m| kept["state"]["mission_id"] == m) { kept } else { Value::Null };
     }
     // Connected: nothing is drawn from the cache before its epoch is checked; a failed read draws nothing here (the window reads again).
-    match bridge.state(None) {
-        Ok(v) => cache.first_draw(Some(v)),
-        Err(_) => Value::Null,
+    let (live, from) = bridge.read_at(|| bridge.state(mission));
+    let _turn = cache.turn();
+    bridge.select_cache();
+    match live {
+        Ok(v) if from.is_some_and(|ws| bridge.shows(&ws)) => cache.first_draw(Some(v)),
+        _ => Value::Null,
     }
 }
 
 /// The app cache's first draw (`first_draw`): `{state, snapshot, approvals, cached}` or `null`.
 #[tauri::command(async)]
-fn cached(bridge: State<'_, Arc<Bridge>>) -> Value {
-    first_draw(&bridge, Duration::from_secs(3))
+fn cached(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Value {
+    first_draw(&bridge, Duration::from_secs(3), mission.as_deref())
 }
 
 /// `observe.state`: the daemon's folded picture of the mission the window shows (`mission`; none before it has drawn one); its `app_seq` seeds the bridge's turn order (spec 138a §13.5).
 #[tauri::command(async)]
 fn state(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
-    kept_of(&bridge, "read:state".into(), mission.as_deref(), bridge.state(mission.as_deref()))
+    kept_of(&bridge, "read:state".into(), mission.as_deref(), || bridge.state(mission.as_deref()))
 }
 
 /// `observe.snapshot`: the newest persisted events of the kinds the daemon folds.
 #[tauri::command(async)]
 fn snapshot(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
     let params = bridge::mission_param(mission.as_deref())?;
-    kept_of(&bridge, "read:snapshot".into(), mission.as_deref(), bridge.call(Method::ObserveSnapshot, params))
+    kept_of(&bridge, "read:snapshot".into(), mission.as_deref(), || bridge.call(Method::ObserveSnapshot, params))
 }
 
 /// `session.snapshot`: the daemon's mode, budget and which agents are on.
 #[tauri::command(async)]
 fn session(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
     let params = bridge::mission_param(mission.as_deref())?;
-    kept_of(&bridge, "read:session".into(), mission.as_deref(), bridge.call(Method::SessionSnapshot, params))
+    kept_of(&bridge, "read:session".into(), mission.as_deref(), || bridge.call(Method::SessionSnapshot, params))
 }
 
 /// `usage.get` (a narrator read): the current mission's token use, grouped by mission. Settings draws its tokens and calls, never
@@ -467,7 +502,7 @@ fn session(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Va
 fn usage(bridge: State<'_, Arc<Bridge>>, mission: Option<String>) -> Result<Value, String> {
     let mut params = bridge::mission_param(mission.as_deref())?;
     params["group"] = json!("mission");
-    kept_of(&bridge, "read:usage".into(), mission.as_deref(), bridge.call(Method::UsageGet, params))
+    kept_of(&bridge, "read:usage".into(), mission.as_deref(), || bridge.call(Method::UsageGet, params))
 }
 
 /// One knowledge base read (`kb.get`): search, a listing, a document or a picture beside one, and nothing else under
@@ -478,7 +513,7 @@ fn kb(bridge: State<'_, Arc<Bridge>>, target: String) -> Result<Value, String> {
         return Err("that is not a knowledge base read this app makes".into());
     };
     let key = cache::view_key("kb", &target, &Value::Null);
-    kept(&bridge, key, bridge.call(Method::KbGet, json!({ "target": target })))
+    kept(&bridge, key, || bridge.call(Method::KbGet, json!({ "target": target })))
 }
 
 /// One of the encyclopedia's eleven reads (spec 117 §3 item 1): topic pages, their versions and links, research topics,
@@ -492,7 +527,7 @@ fn encyclopedia(bridge: State<'_, Arc<Bridge>>, read: String, arg: Option<Value>
         return Err("that is not an encyclopedia read this app makes".into());
     };
     let key = cache::view_key("ency", &read, &arg);
-    kept(&bridge, key, bridge.call(method, params).map(|reply| ency::shown(method, &arg, reply)))
+    kept(&bridge, key, || bridge.call(method, params).map(|reply| ency::shown(method, &arg, reply)))
 }
 
 /// One of the four requests of the daemon's `request` grant (spec 120 §4.2, §6 item 1): continue a research topic, ask a
@@ -547,61 +582,107 @@ fn daemons(app: tauri::AppHandle, bridge: State<'_, Arc<Bridge>>, summaries: Opt
     Ok(Daemons { held: bridge.held(), current: bridge.current(), app_version: app.package_info().version.to_string(), daemons, program: locate::program() })
 }
 
-/// Every workspace of the home, running or not (spec 136 §3.4): the daemons `daemons` finds, merged with the folders of
-/// `<home>/workspaces/` (at most 64, names and file types only). The same list `delphi workspaces` prints. A running daemon past the
-/// summary limit, or one that did not answer in time, is `not checked`; a list a limit cut says so in `overflow`. It reads files and
-/// sockets of the Delphi home and starts nothing.
-#[tauri::command(async)]
-fn workspaces(bridge: State<'_, Arc<Bridge>>, summaries: Option<bool>) -> Result<Workspaces, String> {
-    let home = home()?;
-    Ok(Workspaces { list: bridge.workspaces(&home, summaries.unwrap_or(false)), paired_key: start::paired(&home) })
-}
-
-/// The list, and whether this app holds a paired key for the home: what shows Start on a row with no daemon (spec 138a §2.6 item 5).
+/// The list of projects (spec 151 §14.6) and what the start screen needs with it.
 #[derive(serde::Serialize)]
-struct Workspaces {
+struct Projects {
     #[serde(flatten)]
-    list: locate::WorkspaceList,
-    paired_key: bool,
+    list: projects::Lines,
+    /// The last pick, which the app opens again when its Delphi runs (item 7).
+    last: Option<projects::Last>,
+    /// Whether the bridge shows nothing: no project is open.
+    held: bool,
+    /// The workspace whose daemon the window is attached to, by its hash.
+    current: Option<String>,
+    program: locate::Program,
 }
 
-/// Start, on a row of the list with no running daemon (spec 138a §2.6): the window names the row by its hash; the name, the home
-/// and the program are looked up here, and `start` runs `delphi daemon start --workspace=<name> [--home=<home>]`, which returns
-/// once the daemon is ready or the attempt was rolled back. The list is read again afterwards, so the window can attach to the new
-/// daemon as a pick in the list does. Refused for a home this app holds no paired key for.
+/// Every registered project of the home (spec 151 §14.6 items 1, 3 and 4). `summaries`: with what waits in each, read as `daemons` reads it.
+/// `open`: the line the window shows, kept in the list whatever its limit. It reads the home's files and starts nothing.
 #[tauri::command(async)]
-fn start_workspace(bridge: State<'_, Arc<Bridge>>, hash: String) -> Result<String, String> {
+fn projects(bridge: State<'_, Arc<Bridge>>, summaries: Option<bool>, open: Option<String>) -> Result<Projects, String> {
+    projects_of(&bridge, summaries.unwrap_or(false), open)
+}
+
+fn projects_of(bridge: &Bridge, summaries: bool, open: Option<String>) -> Result<Projects, String> {
     let home = home()?;
-    if !start::paired(&home) {
-        return Err("this app holds no paired key for this home; start the workspace in a terminal".into());
-    }
-    let list = bridge.workspaces(&home, false);
-    let w = start::startable(&list, &hash)?;
-    let exe = start::program().ok_or("no installed delphi was found; install it, or start the workspace in a terminal")?;
-    let said = start::run(start::command(&exe, &start::argv(&w.name, &home, locate::default_home().as_deref())), start::WAIT);
-    // The daemon just started is in the list `attach` is held to only once the list is read again.
-    bridge.workspaces(&home, false);
-    said
+    let current = bridge.current().filter(|_| !bridge.held());
+    let last = projects::last(&home);
+    let keep: Vec<String> = open.into_iter().chain(last.iter().map(|l| l.key.clone())).collect();
+    let found = bridge.daemons(&home, summaries);
+    let with = projects::With { found: &found, paired: bridge.has_key(), keep: &keep, max: projects::LINES_MAX };
+    let list = locate::operator_uid(&home).map(|uid| projects::lines(&home, uid, &with)).unwrap_or_default();
+    Ok(Projects { list, last, held: bridge.held(), current, program: locate::program() })
 }
 
-/// Stop on a running workspace this window is not attached to (spec 138b §2.5 H4, AC-19): the window names the row by its hash;
-/// the bridge opens a short-lived connection to that daemon with the home's key, sends `app.daemon_stop {}` only, claims no seat and
-/// closes it (`Bridge::stop_elsewhere`). The `main` window only, as every control is. The one confirmation, naming the running
-/// tasks when the row's summary shows any (OD-5), is the window's, before this.
+/// What the app does as it starts (spec 151 §14.6 items 2 and 7, §18.1). Nothing is shown until a project is opened: the window reads the
+/// list and opens the last pick when its Delphi runs, or shows the start screen. A terminal that started the app with `delphi app` left a
+/// pairing ticket on the standard input (a pipe); a window started any other way has none. It is used at once, at the daemon that gave it,
+/// since a ticket does not wait for a pick; that neither picks a project nor changes the one shown.
+/// One that could not be used there (its daemon is gone) is dropped: another daemon would only refuse it. Reading it may take two seconds,
+/// so a project may be open by now: the caller holds the bridge before the window can ask for one, and nothing here does.
+fn launch(bridge: &Bridge, ticket: Option<String>) {
+    bridge.offer_ticket(ticket);
+    if bridge.has_ticket() {
+        if let Some(app) = locate::locate().and_then(|l| locate::app_socket_in(&l.info)) {
+            bridge.pair_while_held(&app);
+        }
+        bridge.drop_ticket();
+    }
+}
+
+/// Start the workspace `name` (spec 138a §2.6): `delphi daemon start --workspace=<name> [--home=<home>]`, which returns once the daemon is
+/// ready or the attempt was rolled back. `name` is a folder of the home's workspaces ([`projects::target`]), never the window's word.
+fn start_named(home: &std::path::Path, name: &str) -> Result<String, String> {
+    let exe = start::program().ok_or("no installed delphi was found; install it, then try again")?;
+    start::run(start::command(&exe, &start::argv(name, home, locate::default_home().as_deref())), start::WAIT)
+}
+
+/// Open the project a line of the list names, up to showing it (`opening::open`): `{hash, project, mission, …}`, or `{refused, detail}`. With
+/// `start`, which only a pick, Try again and Open send, its Delphi is started when it does not run. The window still shows the project it
+/// was on; `show_project` moves it. The main window only: `app.project_open` is a control.
 #[tauri::command(async)]
-fn stop_elsewhere(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, hash: String) -> Result<Value, String> {
+fn open_project(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, key: String, start: bool) -> Result<Value, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("a project is opened from the main window only".into());
+    }
+    let home = home()?;
+    let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
+    let at = opening::Place { home: &home, uid };
+    let done = match opening::open(&bridge, &at, &key, start, &|name| start_named(&home, name)) {
+        Ok(o) => serde_json::to_value(o),
+        Err(r) => serde_json::to_value(r),
+    };
+    done.map_err(|e| e.to_string())
+}
+
+/// Show the project that was just opened: attach to its workspace's daemon when that is another one, and keep the pick (spec 151 §14.6 items
+/// 2 and 7). `pick`: the window's number for it; an earlier one that comes late changes nothing and answers `false`. `name`: what the line
+/// said, kept for the sentence said when the project is gone.
+#[tauri::command(async)]
+fn show_project(bridge: State<'_, Arc<Bridge>>, gate: State<'_, Arc<open_gate::Gate>>, key: String, name: String, pick: u64) -> Result<bool, String> {
+    let home = home()?;
+    let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
+    let target = projects::target(&home, uid, &key).map_err(String::from)?;
+    let found = locate::look(&home, uid, &target.hash).filter(|f| f.answers || f.state == locate::State::Unchecked).ok_or("not_running")?;
+    if !bridge.adopt(pick, &found, locate::info_for) {
+        return Ok(false);
+    }
+    gate.forget();
+    // A pick that cannot be kept is still shown; the start screen then has no line to come back to.
+    let _ = projects::remember(&home, &target, &name);
+    Ok(true)
+}
+
+/// Stop everything a Delphi older than this app is running (spec 138b §22.1 item 4), after the window said so and was told yes. The main
+/// window only.
+#[tauri::command(async)]
+fn stop_everything(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, key: String) -> Result<Value, String> {
     if !answer::from_main_window(window.label()) {
         return Err("work is stopped from the main window only".into());
     }
-    bridge.stop_elsewhere(&hash)
-}
-
-/// Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2): the bridge attaches to it again. Any other
-/// hash is refused and nothing changes.
-#[tauri::command(async)]
-fn attach(bridge: State<'_, Arc<Bridge>>, gate: State<'_, Arc<open_gate::Gate>>, hash: String) -> Result<(), String> {
-    gate.forget();
-    bridge.attach_to(&hash, locate::info_for)
+    let home = home()?;
+    let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
+    opening::stop_everything(&bridge, &opening::Place { home: &home, uid }, &key)
 }
 
 /// How often the bridge reads the needs-you total of every workspace, and, while the window is not visible, the attached daemon's
@@ -631,7 +712,7 @@ fn needs_now(bridge: &Bridge) -> Result<NeedsYou, String> {
     let home = home()?;
     let found = bridge.daemons(&home, true);
     let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
-    let list = locate::workspaces_from(&home, locate::default_home().as_deref(), uid, &found);
+    let list = bridge.workspaces_of(&home, uid, &found);
     Ok(locate::needs_you_total(&found, &list))
 }
 
@@ -660,8 +741,9 @@ fn refresh_loop(app: tauri::AppHandle, bridge: Arc<Bridge>) {
         }
         if out_of_sight(&app) && bridge.conn().connected {
             // The same read, with the same fields, as the `approvals` command the window makes itself.
-            if let Ok(cards) = bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields) {
-                let _ = app.emit("delphi://approvals", cards);
+            // Tagged with the Delphi it was read from, as a batch of events is; one the window left meanwhile is not sent at all.
+            if let (Ok(cards), Some(daemon)) = bridge.read_at(|| bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields)) {
+                let _ = app.emit("delphi://approvals", json!({ "daemon": daemon, "cards": cards }));
             }
         }
     }
@@ -676,7 +758,7 @@ fn needs(app: tauri::AppHandle, bridge: State<'_, Arc<Bridge>>) -> Result<NeedsY
 }
 
 fn home() -> Result<std::path::PathBuf, String> {
-    locate::delphi_home().ok_or_else(|| "no Delphi home was found on this machine".to_string())
+    locate::delphi_home().ok_or_else(|| "Delphi is not set up on this computer".to_string())
 }
 
 /// The operator's own marks (spec 117 §5): read pages, notes on passages, pins. Kept in `<home>/app/marks.json` and never
@@ -847,12 +929,15 @@ pub fn run() {
         .setup(|app| {
             // The guarded window first, so the bridge's first notification has a window to reach.
             main_window(app)?;
-            let locator: bridge::Locator = Box::new(|| locate::locate().map(|l| (l.info, l.narrator)));
+            // Only a pick names a daemon to attach to (`Bridge::adopt`): there is none to find before one.
+            let locator: bridge::Locator = Box::new(|| None);
             // The key is kept per Delphi home (spec 120 §2 item 4): the keychain on macOS, a file only the operator reads elsewhere.
             let bridge = match locate::delphi_home() {
                 Some(home) => Bridge::with_keys(env!("CARGO_PKG_VERSION"), locator, key::default_store(&home)),
                 None => Bridge::new(env!("CARGO_PKG_VERSION"), locator),
             };
+            // Before the window can reach the bridge at all: a pick made while the ticket is read is never undone (spec 151 §14.6 item 7).
+            bridge.hold();
             // The app cache (spec 138a §14.2, slice K2): in the app's own data folder, one folder per workspace.
             bridge.set_cache(Arc::new(cache::AppCache::new(app.path().app_data_dir().ok().map(|d| d.join("cache")))));
             app.manage(bridge.clone());
@@ -868,22 +953,7 @@ pub fn run() {
             let (handle, refreshed) = (app.handle().clone(), bridge.clone());
             std::thread::spawn(move || refresh_loop(handle, refreshed));
             std::thread::spawn(move || {
-                // Which daemon to show (spec 130 §3.2): the one that runs, or the one `DELPHI_WORKSPACE` names, as before; with
-                // several and no name, none until the start screen's choice.
-                if let Some(home) = locate::delphi_home() {
-                    let found = bridge.daemons(&home, false);
-                    let named = std::env::var("DELPHI_WORKSPACE").ok();
-                    match locate::start_choice(&found, named.as_deref()) {
-                        locate::Start::Ask => bridge.hold(),
-                        locate::Start::Attach(hash) => {
-                            let _ = bridge.attach_to(&hash, locate::info_for);
-                        }
-                        locate::Start::Locate => {}
-                    }
-                }
-                // A terminal that started the app with `delphi app` left a pairing ticket on the standard input (a pipe); a
-                // window started any other way has none.
-                bridge.offer_ticket(key::ticket_from_stdin());
+                launch(&bridge, key::ticket_from_stdin());
                 bridge.run(sink)
             });
             Ok(())
@@ -900,7 +970,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![info, conn, cached, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, notify, export_mission, pin, kb_save, work_read, work_act, ratify_preview, ratify_apply, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, cached, state, snapshot, session, usage, daemons, projects, open_project, show_project, stop_everything, kb, encyclopedia, request, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, notify, export_mission, pin, kb_save, work_read, work_act, ratify_preview, ratify_apply, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }
@@ -1007,3 +1077,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod projects_tests;

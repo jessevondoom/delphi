@@ -24,7 +24,7 @@ import { ContextBody, MissionRows, Missions, ReopenPanel } from '../src/screens/
 import { handoffOf, handoffRows, missionsOf } from '../src/sessions.ts';
 import { Orphans, SourceText } from '../src/screens/Encyclopedia.tsx';
 import { Settings } from '../src/screens/Settings.tsx';
-import { Cards } from '../src/screens/Start.tsx';
+import { Start } from '../src/screens/Start.tsx';
 import { LiveReply, OwedList, Work } from '../src/screens/Work.tsx';
 import { OrgBody, orgOf } from '../src/screens/Org.tsx';
 import { RoleSettings } from '../src/screens/Settings.tsx';
@@ -37,10 +37,11 @@ import { DocPin, ExportButtons, ReplyPin, ReplyText } from '../src/screens/Pin.t
 import { BannerBody, RestartBanner } from '../src/screens/Restart.tsx';
 import { bannerOf } from '../src/restart.ts';
 import { owedRows } from '../src/owed.ts';
-import { StopElsewhereView, Workspaces, stopRefusal } from '../src/screens/Workspaces.tsx';
+import { ProjectLines } from '../src/screens/Projects.tsx';
+import { OpenStrip } from '../src/components/OpenStrip.tsx';
 import type { Envelope, OState } from '../src/types.ts';
 import { cardsOf } from '../src/work.ts';
-import { stopElsewhereConfirm, type WorkspaceList } from '../src/workspaces.ts';
+import type { ProjectList } from '../src/projects.ts';
 import { DEFAULTS } from '../src/prefs.ts';
 import { DocBody } from '../src/DocView.tsx';
 import { appBridge } from '../src/bridge-app.ts';
@@ -79,7 +80,7 @@ const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   'screens/Card.tsx': 'drawn', 'screens/Work.tsx': 'drawn', 'screens/Activity.tsx': 'drawn', 'screens/Decisions.tsx': 'drawn', 'screens/Council.tsx': 'drawn',
   'screens/Encyclopedia.tsx': 'drawn', 'DocView.tsx': 'drawn', 'screens/Memory.tsx': 'drawn', 'Rich.tsx': 'drawn',
   'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn', 'screens/Pin.tsx': 'drawn', 'screens/Handoff.tsx': 'drawn', 'screens/Missions.tsx': 'drawn', 'screens/Org.tsx': 'drawn', 'screens/Restart.tsx': 'drawn',
-  'screens/Settings.tsx': 'drawn', 'screens/ResearchRun.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
+  'screens/Settings.tsx': 'drawn', 'screens/ResearchRun.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Projects.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
   'BlockedMark.tsx': 'drawn',
   // Spec 138b R2: Settings' ratification draws only `ratifyPreview`'s reply, read through `inertBridge` (below); drawn with the fixture
   // in test/settings_138b_r2.test.tsx too.
@@ -134,7 +135,7 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `researchRunning` (138b §18.2 P9): `app.research_running`, escaped as every read is (drawn as text after `runsOf`).
   // `councils` and `councilEstimate` (138b §19.6, V3): `app.councils_list` and `app.council_estimate`, escaped as every read is (drawn as
   // text after `councilsOf` and `estimateOf`).
-  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org', 'settings', 'researchRunning', 'councils', 'councilEstimate'] as const;
+  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'daemons', 'projects', 'openProject', 'owed', 'privy', 'sourceClaims', 'org', 'settings', 'researchRunning', 'councils', 'councilEstimate'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
@@ -152,7 +153,7 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `connectPlan` and `connectRun` (spec 152, 151 S12e) are the app's bridge's only too: a plan and what a run printed, escaped as every read
   // is (checked below).
   // `cached` (138a K2) is the app cache's first draw, escaped as every read is (`test/cache_138a_k2.test.ts`); the fixture has no cache.
-  const OTHER = ['kind', 'cached', 'needs', 'subscribe', 'onMove', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave', 'workRead', 'workAct', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere', 'notify', 'ratifyPreview', 'ratifyApply', 'connectPlan', 'connectRun'];
+  const OTHER = ['kind', 'cached', 'needs', 'subscribe', 'onMove', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave', 'workRead', 'workAct', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'showProject', 'stopEverything', 'notify', 'ratifyPreview', 'ratifyApply', 'connectPlan', 'connectRun', 'connectStatus'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -164,7 +165,9 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   for (const r of READS) assertEscaped(leaves(await (gate[r] as (...a: unknown[]) => Promise<unknown>)('x', {})), `the ${r} read`);
   const ratifying = inertBridge({ ...raw, ratifyPreview: reply, ratifyApply: reply } as Bridge);
   assertEscaped(leaves(await ratifying.ratifyPreview!({ kind: 'setting', target: 'x', proposed: 'x' })), 'the ratify preview');
-  const connecting = inertBridge({ ...raw, connectPlan: reply, connectRun: reply } as Bridge);
+  const connecting = inertBridge({ ...raw, connectPlan: reply, connectRun: reply, connectStatus: reply } as Bridge);
+  // Spec 151 S12f: closed words only, taken by `statusOf` (test/status_151_s12f.test.tsx), and escaped all the same.
+  assertEscaped(leaves(await connecting.connectStatus!()), 'the status of the tools');
   assertEscaped(leaves(await connecting.connectPlan!('codex', 'connect')), 'the connect plan');
   assertEscaped(leaves(await connecting.connectRun!({ host: 'codex', action: 'connect', plan_blake3: H, phrase: 'connect codex', nonce: H })), 'the connect run');
   // Events and the connection reach the window through the same gate.
@@ -584,17 +587,10 @@ test('spec 138b AC-22 Settings, the start screen, the workspace list and the upd
   const info = shown({ ...fixtureInfo(), workspace: '~/w', workspace_name: 'w', version: '0.7.0' });
   assertInert(draw(createElement(Settings, { bridge: null, info, conn: shown(conn), prefs: DEFAULTS, update: () => {} })), 'Settings', false);
   const list = shown({ daemons: fixtureDaemons(0), home: '~/.delphi' });
-  assertInert(draw(createElement(Cards, { list: list as never, now: 0, current: null, conn: null, onChoose: () => {} })), 'the start screen');
-  const ws: WorkspaceList = shown({ home: '~/.delphi', not_shown: 0, overflow: null, workspaces: [{ hash: 'h1', name: 'w', state: 'running', path: '~/.delphi/workspaces/w', version: '0.7.0', needs_you: 1, started_from: 'launchd', pid: 4, selector: '--workspace w', command: 'delphi --workspace w' }] });
-  assertInert(draw(createElement(Workspaces, { list: ws, current: null, conn: null, onChoose: () => {} })), 'the workspace list');
-  // Spec 138b H4: the list with Stop on a workspace the window is not attached to, and Stop's confirmation with a refusal that
-  // carries the fixture (as the bridge's error would): fixed words and the count only, and the refusal as text.
-  const stopping = { ...ws, workspaces: ws.workspaces.map((w) => ({ ...w, state: 'working', running: 2 })) };
-  const withStop = { kind: 'app' as const, stopElsewhere: async () => ({}) } as unknown as Bridge;
-  assertInert(draw(createElement(Workspaces, { list: stopping, current: 'other', conn: shown(conn), onChoose: () => {}, bridge: withStop })), 'the workspace list with Stop');
-  assertInert(draw(createElement(StopElsewhereView, { ask: stopElsewhereConfirm(2), s: { confirming: true, busy: false, said: stopRefusal(new Error(`refused: ${HOSTILE}`)) }, onStop: () => {}, onAsk: () => {}, onKeep: () => {} })), 'Stop\'s confirmation', false);
-  // The refusal is cut at 300 characters (`refusalWords`); what is kept of the fixture is shown as marks, never raw.
-  assert.ok(stopRefusal(new Error(`refused: ${HOSTILE}`)).includes('<'), 'markup is kept as text');
+  const projects: ProjectList = shown({ lines: [{ key: 'h1/p1', hash: 'h1', project: 'p1', kind: 'project', name: 'w', under: 'folder', waiting: 1, status: 'on hold', reason: 'on_hold', running: true }], more: 0, last: null, held: true, current: null });
+  assertInert(draw(createElement(ProjectLines, { list: projects, open: null, connected: true, mac: true, onPick: () => {} })), 'the list of projects');
+  assertInert(draw(createElement(Start, { list: projects, strip: null, say: shown('gone'), focus: null, open: null, mac: true, update: null, onPick: () => {} })), 'the start screen');
+  for (const refused of ['start_failed', 'no_control', 'older']) assertInert(draw(createElement(OpenStrip, { strip: { kind: 'failed', name: shown('w'), key: 'k', why: { refused, detail: shown('why'), key: 'app-x' }, n: 1 }, onOpen: () => {}, onList: () => {}, onStopAll: async () => ({}) })), `the strip, ${refused}`, false);
   assertInert(draw(createElement(UpdateBanner, { d: { ...list.daemons[0]!, update_available: '0.7.1' }, attached: false, paired: false })), 'the update banner', false);
 });
 
