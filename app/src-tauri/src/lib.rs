@@ -205,6 +205,10 @@ fn read_list(bridge: &Bridge, previews: &ratify::Previews, which: nonce::ListOf,
 #[tauri::command(async)]
 fn work_read(bridge: State<'_, Arc<Bridge>>, what: String, arg: Option<Value>) -> Result<Value, String> {
     let arg = arg.unwrap_or(Value::Null);
+    // Spec 151 §18.2: only the tags reach the window, and nothing of this read is kept in the app cache.
+    if what == "connect_status" {
+        return work::connect_status(bridge.work_read(&what, &arg));
+    }
     // The `private` grant's reads of the session (`handoff`, `context`) are private as a whole; the lists are the `read` grant's.
     let kind = if matches!(what.as_str(), "handoff" | "context" | "rules" | "held") { "private" } else { "read" };
     let key = cache::view_key(kind, &what, &arg);
@@ -614,13 +618,15 @@ fn projects_of(bridge: &Bridge, summaries: bool, open: Option<String>) -> Result
 /// list and opens the last pick when its Delphi runs, or shows the start screen. A terminal that started the app with `delphi app` left a
 /// pairing ticket on the standard input (a pipe); a window started any other way has none. It is used at once, at the daemon that gave it,
 /// since a ticket does not wait for a pick; that neither picks a project nor changes the one shown.
+/// One that could not be used there (its daemon is gone) is dropped: another daemon would only refuse it. Reading it may take two seconds,
+/// so a project may be open by now: the caller holds the bridge before the window can ask for one, and nothing here does.
 fn launch(bridge: &Bridge, ticket: Option<String>) {
-    bridge.hold();
     bridge.offer_ticket(ticket);
     if bridge.has_ticket() {
         if let Some(app) = locate::locate().and_then(|l| locate::app_socket_in(&l.info)) {
             bridge.pair_while_held(&app);
         }
+        bridge.drop_ticket();
     }
 }
 
@@ -930,6 +936,8 @@ pub fn run() {
                 Some(home) => Bridge::with_keys(env!("CARGO_PKG_VERSION"), locator, key::default_store(&home)),
                 None => Bridge::new(env!("CARGO_PKG_VERSION"), locator),
             };
+            // Before the window can reach the bridge at all: a pick made while the ticket is read is never undone (spec 151 §14.6 item 7).
+            bridge.hold();
             // The app cache (spec 138a §14.2, slice K2): in the app's own data folder, one folder per workspace.
             bridge.set_cache(Arc::new(cache::AppCache::new(app.path().app_data_dir().ok().map(|d| d.join("cache")))));
             app.manage(bridge.clone());

@@ -402,6 +402,11 @@ impl Bridge {
         }
     }
 
+    /// Forget a ticket that was not used.
+    pub fn drop_ticket(&self) {
+        *self.ticket.lock().unwrap() = None;
+    }
+
     /// Whether a ticket was handed over and not used yet.
     pub fn has_ticket(&self) -> bool {
         self.ticket.lock().unwrap().is_some()

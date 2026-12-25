@@ -66,7 +66,7 @@ async function mounted(opts: { readOnly?: string | null; grants?: string[]; pass
   const callbacks = new Map<number, (e: { payload: unknown }) => void>();
   const gates = new Map<string, Gate>();
   const hold = (k: string) => { const x = new Gate(); gates.set(k, x); return x; };
-  const world = { shown: '', pick: 0, grants: opts.grants ?? ['read', 'control', 'private'], readOnly: opts.readOnly ?? null as string | null, notices: [] as string[], drawn: '' };
+  const world = { shown: '', pick: 0, grants: opts.grants ?? ['read', 'control', 'private'], readOnly: opts.readOnly ?? null as string | null, notices: [] as string[], drawn: '', gone: '' };
   const attached = () => ({ connected: true, detail: '', paired: 'app-0a1b2c', grants: world.grants, methods: ['task.submit', 'owed.list', 'missions.list', 'session.new', 'history.timeline', 'handoff.list', 'handoff.get', 'handoff.resume', 'session.context', 'notes.get', 'mission.open'] });
   const nameOf = (p: unknown) => (p === B ? 'beacon' : 'atlas');
   const read = async (what: string, arg: Record<string, unknown>): Promise<unknown> => {
@@ -86,6 +86,8 @@ async function mounted(opts: { readOnly?: string | null; grants?: string[]; pass
     if (cmd === 'projects') return { lines: [line(A, 'atlas'), line(B, 'beacon')], more: 0, last: { key: `h1/${A}`, name: 'atlas' }, held: !world.shown, current: null, program: { installed: true, bundled: null } };
     if (cmd === 'open_project') {
       const project = (args.key as string).split('/')[1]!;
+      await gates.get(`open:${nameOf(project)}`)?.wait;
+      if (world.gone === project) return { refused: 'folder_missing', detail: 'gone' };
       const may = world.grants.includes('control');
       return { hash: 'h1', project, mission: may ? `m-${nameOf(project)}` : null, cards_only: false, unpaired: false, no_control: may ? null : 'app-0a1b2c', passed_over: !!opts.passed };
     }
@@ -206,6 +208,25 @@ test('spec 138b §21.2 item 2: a permission taken away while the project is open
   assert.match(w.text(), /its permission “Send, pause and stop work” is off/);
   assert.match(w.text(), /Merge of atlas/);
   await w.stop();
+});
+
+test('spec 138b §21.2 item 2: a permission that changes while another project is opening does not take that pick away; if it fails, the open one is read', async () => {
+  for (const fails of [false, true]) {
+    const w = await mounted();
+    const slow = w.hold('open:beacon');
+    await w.pick('beacon');
+    w.world.grants = ['read'];
+    await w.emit('delphi://conn', { connected: false, detail: 'Reconnecting to Delphi…' });
+    await w.emit('delphi://conn', { ...w.attached(), epoch: 7 });
+    if (fails) w.world.gone = B;
+    slow.go();
+    await w.settle(200);
+    await w.screen('History');
+    assert.equal(w.reads('timeline').at(-1)!.project_id, fails ? A : B);
+    assert.ok(w.text().includes("delphi app grant 'app-0a1b2c' control"), w.text());
+    if (fails) assert.ok(find(w.host, (e) => e.className.includes('open-strip') && e.textContent.includes('beacon')), 'why the pick failed stays');
+    await w.stop();
+  }
 });
 
 test('spec 138b §21.2 item 6: the missions are the project\'s, then those of no project; the handoffs are the project\'s', async () => {

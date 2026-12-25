@@ -134,7 +134,7 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | # | What differs | Since | State | Compared by, date, app version; or the operator's words |
 | :-- | :-- | :-- | :-- | :-- |
 | SE-1 | The prototype's fifth tab, "Terminal-Only & Charter", is not in the app, nor are the subtitle's words on charter edits (F10). The third tab's name and the rest of the subtitle are the prototype's since S12e | v2 12-16 | owed | |
-| SE-2 | Connectors & CLIs has parts that say "Not wired" (F10): nothing reports the list of connectors, a current value or a status, so none is drawn | v1 | owed | |
+| SE-2 | Connectors & CLIs has parts that say "Not wired" (F10): nothing reports the list of connectors or a current value, so none is drawn. The status is SE-10 | v1 | owed | |
 | SE-3 | A row shows a setting's name and not its value; the old value shows only in the preview (138b R2) | v2 12-13 | owed | |
 | SE-4 | Pace is under Routing & Quotas; the prototype has it under Workspace & Appearance (138b P8, whose §18.2 says so) | v2 12-16 | owed | |
 | SE-5 | Workspace & Appearance has the list "What this app may do" (§14.7, §16.1), which the prototype does not draw. S13a | not drawn | built | |
@@ -142,6 +142,7 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | SE-7 | Connectors & CLIs, the card "MCP Connectors" was not drawn. S12e | v2 12-16 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "keep the connect work these screens look good" |
 | SE-8 | Connectors & CLIs, the card "Web Search Providers" was not drawn. S12e | v2 12-16 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "keep the connect work these screens look good" |
 | SE-9 | Connectors & CLIs, the card at the top of the column where a setting is previewed and applied was not drawn. It also lists what changes in words, above the diff (138b §19.9). S12e | v2 12-16 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "keep the connect work these screens look good" |
+| SE-10 | Connectors & CLIs, the column "Status" was not drawn, as nothing was thought to report one. It stands before "Connect", which the prototype has no column for, with Refresh in its heading. Its tags are §18.2's: "Connected" green as in the prototype, "Out of date", "Partly set up" and "Not compatible" amber, the rest grey. There is no "Detected" and no "Healthy"; endpoints have a dash. S12f | v1 | built | |
 
 ## Every screen
 

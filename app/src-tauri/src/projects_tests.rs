@@ -561,6 +561,21 @@ fn spec_151_a_list_is_read_from_the_file_that_was_checked() {
     });
 }
 
+/// §14.6 item 7: the ticket may be waited for two seconds, and the last project opens by itself meanwhile: the start does not undo it. The
+/// bridge is held before the window can reach it at all.
+#[test]
+fn spec_151_a_pick_made_before_the_ticket_was_read_is_not_undone() {
+    let h = Home::new();
+    let bridge = h.bridge();
+    bridge.hold();
+    assert!(bridge.adopt(1, &at(&h, "aaaaaaaaaaaa"), |f| json!({"workspace_name": f.hash})));
+    crate::launch(&bridge, None);
+    assert!(!bridge.held());
+    let setup = include_str!("lib.rs").split(".setup(|app| {").nth(1).unwrap();
+    let (held, managed, started) = (setup.find("bridge.hold();").unwrap(), setup.find("app.manage(bridge.clone())").unwrap(), setup.find("launch(&bridge").unwrap());
+    assert!(held < managed && managed < started);
+}
+
 /// The app's start, in a process of its own, since what is tested is what its environment does: [`crate::launch`] and the first read of the
 /// list, written to the file named. Run by the test below only.
 #[test]
@@ -569,6 +584,7 @@ fn a_start_of_the_app() {
     let Some(out) = std::env::var_os("S13_OUT") else { return };
     let home = locate::delphi_home().unwrap();
     let bridge = Bridge::with_keys("9.9.9", Box::new(|| None), Box::new(FileStore::under(&home)));
+    bridge.hold();
     crate::launch(&bridge, std::env::var("S13_TICKET").ok());
     let mut said = serde_json::to_value(crate::projects_of(&bridge, true, None).unwrap()).unwrap();
     // "not paired" goes once the app is paired, which is what a ticket is for.
@@ -576,6 +592,7 @@ fn a_start_of_the_app() {
         (l["status"], l["reason"]) = (Value::Null, Value::Null);
     }
     said["paired"] = json!(bridge.has_key());
+    said["ticket"] = json!(bridge.has_ticket());
     std::fs::write(out, said.to_string()).unwrap();
 }
 
@@ -620,7 +637,8 @@ fn spec_151_ac_a6_18_what_a_terminal_names_changes_nothing_but_whose_ticket_it_i
         let mut said = start(workspace, ticket);
         let at = format!("DELPHI_WORKSPACE {workspace:?}, ticket: {ticket}");
         assert_eq!(said["paired"].take(), json!(pairs.is_some()), "{at}");
-        assert_eq!(said, json!({"paired": null, "lines": plain["lines"], "more": plain["more"], "last": plain["last"], "held": plain["held"], "current": plain["current"], "program": plain["program"]}), "{at}");
+        assert_eq!(said["ticket"].take(), json!(false), "{at}: one that could not be used where it is from is not kept for another daemon");
+        assert_eq!(said, json!({"paired": null, "ticket": null, "lines": plain["lines"], "more": plain["more"], "last": plain["last"], "held": plain["held"], "current": plain["current"], "program": plain["program"]}), "{at}");
         assert_eq!(ran.exists(), ticket, "{at}: a process is started to ask whose ticket it is, and for nothing else");
         let gained: Vec<usize> = paired_at().iter().zip(before).map(|(now, was)| now - was).collect();
         assert_eq!(gained, [usize::from(pairs == Some(0)), usize::from(pairs == Some(1))], "{at}: paired where the ticket is from");

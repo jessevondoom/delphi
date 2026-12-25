@@ -93,6 +93,19 @@ It is not signed with a developer certificate. An app you build yourself, or one
 
 An agent is always written the same way: its chip, its name in bold in its colour, then its role in grey. Names and colours are the ones your `delphi` sends, so they follow your theme; a `delphi` older than this app sends role ids as names, and the role is then written once. Documents and replies are drawn as Markdown, with tables, task lists and pictures; a picture or a link to a deck opens outside the window.
 
+**The Status column** on the first page of Settings says whether Delphi's tools are set up in each command-line program on this computer. It does not say whether you are signed in there or have quota left. It needs a paired app, writes nothing and starts none of the programs.
+
+| Status | What it means |
+| :-- | :-- |
+| Connected | Everything the program needs from Delphi is there and current |
+| Out of date | It is all there, and a part is from another release. **Connect…** brings it up to date |
+| Partly set up | One part is there and another is not |
+| Not connected | Nothing of Delphi's is set up there, or its plugin is turned off |
+| Not compatible | The Delphi plugin there is newer than this Delphi. Update Delphi |
+| Not known | The app could not tell. `delphi connect <program> --status` at a terminal gives the details |
+
+Rest the pointer on a status to see which part is missing or old. It is read when you open the page or come back to the window, after a new connection, when a Connect run ends, and with **Refresh**; never on a timer.
+
 ## What it can and cannot reach
 
 - It attaches to the daemon's read-only socket (the narrator scope). Once you have paired it (below), it attaches to the daemon's app socket instead, proving its key each time. It attaches to no other socket and is never given a console token.
@@ -182,7 +195,7 @@ The name in the title bar is a button that lists your projects, one line each, w
 - **A workspace with no project** is a line under its own name. One that has projects gets such a line only while an approval waits that belongs to none of them; it opens Decisions, and no new work can be started there.
 - **The start screen** is the same list. The app opens the project you picked last, if its daemon runs. Otherwise it starts here, with that project's line selected, and starts nothing until you pick.
 - **What you typed and did not send** stays with its project while the window is open: come back to the project and it is in the box again. It is kept in memory only.
-- **While the list is open its lines stay where they are**, and a number opens the line it is drawn on. A project added or removed meanwhile shows the next time you open the list.
+- **Once the open list has been read its lines stay where they are**, and a number opens the line it is drawn on. A project added or removed after that shows the next time you open the list.
 - **The list is the same however you open the app**, from a terminal, the Finder or the Dock. The app opens the project you picked last, also when you open it from another project's terminal; the title bar names it.
 - **One Delphi home shows all its projects by name**, some with a folder's name. Projects that must not be seen together, on a shared screen for example, need a home of their own (`DELPHI_HOME`).
 - **If the daemon stops or crashes**, the strip says which, with "Open". The app starts nothing by itself.
