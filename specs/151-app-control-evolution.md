@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\"); erratum 151-A6-E1 (§15), OD-13 (a): operator (2026-12-24, PR #1444, at 903cf0c4d, \"approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts\"); erratum 151-A6-E2 (§16), OD-14 (a), OD-15 (a): operator (2026-12-24, PR #1454, at a994be002, \"approve both, merge 1453 and 1454 once checks pass\"); erratum 151-A6-E3 (§17), OD-16 (a): operator (2026-12-24, PR #1468, at bcbd9cdac, \"yes it's approved, follow your recommendation on connect. merge 1468\")"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\"); erratum 151-A6-E1 (§15), OD-13 (a): operator (2026-12-24, PR #1444, at 903cf0c4d, \"approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts\"); erratum 151-A6-E2 (§16), OD-14 (a), OD-15 (a): operator (2026-12-24, PR #1454, at a994be002, \"approve both, merge 1453 and 1454 once checks pass\"); erratum 151-A6-E3 (§17), OD-16 (a): operator (2026-12-24, PR #1468, at bcbd9cdac, \"yes it's approved, follow your recommendation on connect. merge 1468\"); erratum 151-A6-E4 (§18), OD-17 (a): operator (2026-12-24, PR #1474, at 0be3ec465, \"approve with the status column in 0.7.6, merge 1474\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -1023,3 +1023,70 @@ Merged as #1463 and #1464. These belong to no new slice.
 **Not verified:** 360 px is a judgement from the prototype, not a measurement with real project names.
 
 **Review.** One outside red-team read of an earlier text (`t_0016`, at `ece5ceee1`), 2026-12-24, verdict "changes". The reader saw only this erratum, not the code. Its findings were then checked in the code. This revision has not been read again.
+
+## 18. Erratum 151-A6-E4 (approved 2026-12-24): the same project list however the app is opened, and the Status column
+
+**Status: approved** by the operator on 2026-12-24, at `0be3ec465`: "approve with the status column in 0.7.6, merge 1474". OD-17 is answered (a): the Status column is built for 0.7.6.
+
+**Amends:** the last bullet of §14.6 item 7; §14.3 exceptions 10 and 11 (exception 11 only if OD-17 is (a)); §17.1 item 2; §17.2 items 1, 2, 4 and 6; OD-16's reason; §17.4; AC-A6-16 and AC-A6-17.
+
+### 18.1 The list (S13)
+
+The operator, 2026-12-23: "the switcher should let you switch between projects — and if those projects are under multiple workspaces who cares? the user should see a list of projects, pick one, and that's the context". §14.6 item 7 lets `DELPHI_WORKSPACE` shorten the list to one workspace. `delphi` and `delphi app` always set it, so an app opened from a terminal would list only a part of the projects, with nothing on the screen that says so.
+
+1. The list, its counts, and what opens or has the focus at launch are the same however the app was opened. `DELPHI_WORKSPACE` changes none of them, whatever it holds. The rest of §14.6 item 7 stands: the last pick opens when its Delphi runs, and otherwise has the focus.
+2. The variable is read for one thing: `delphi app` hands the app a pairing ticket, good once, and the variable names the workspace whose Delphi gave it. Without a ticket the variable does nothing. Pairing is for this app and the whole home, so it neither picks a project nor changes the one shown.
+3. So an app opened from one project's terminal may open on another, the last one picked. The title bar names it, as always.
+4. The guide for the app says that one Delphi home shows all its projects by name, some with a folder's name, and that projects which must not be seen together, on a shared screen for example, need a home of their own (`DELPHI_HOME`).
+
+### 18.2 The Status column (S12f, only if OD-17 is (a))
+
+Exception 10 said that nothing reports a status. That was wrong. `app.connect_status` (`specs/152` AC-1, the `read` grant) reports it for the five command-line tools, without running them or writing anything. The operator had been told that the app could not know it.
+
+1. The first Settings page has the prototype's Status column, between "Quota source" and "Connect". A tag says, in this app's own words:
+
+   | Tag | When |
+   | :-- | :-- |
+   | Connected | every part that the tool needs is reported as there and current: for Claude Code and Copilot the plugin, which must also be able to start Delphi; for the others the server and the instruction section |
+   | Out of date | a needed part is stale, and none is missing |
+   | Partly set up | some needed parts are there and others are not |
+   | Not connected | no needed part is there |
+   | Not compatible | a needed part is reported as incompatible |
+   | Not known | anything else: no answer in 10 seconds, a failure, or a line or word this app does not know |
+
+2. The method's text is never drawn, in the tag, its hint or its screen-reader text, because it can hold paths and text from the tool's own files. The tag's hint says which part is missing or old, in this app's words. The details stay behind Connect's plan, as today.
+3. The line under the table (exception 11) now says: the ticks show what Delphi supports; Status shows whether Delphi's tools are set up in that program on this computer, not whether it is signed in or has quota left. What it says about "~" stays.
+4. Endpoints and the local model have a dash: nothing reports theirs, and "Healthy" is not shown.
+5. It is read when the page opens, when the window gets the focus again with the page open, after a new connection to Delphi, when a Connect run ends, and on a small Refresh button in the column's heading. It is never read on a timer. While it is read the first time, the tag's place says "Checking…". Only the answer to the newest read is drawn.
+6. Exception 10 now reads: "Connect" is a column of its own after Status, with Refresh in the heading of Status, and Status has a dash where nothing reports one.
+
+- **OD-17 (answered 2026-12-24: (a)): is the Status column built for 0.7.6?**
+  - (a) Yes (recommended). The data is there, the prototype has it, and it shows which tool needs an update.
+  - (b) Later. The page stays as S12e builds it, and the ledger gets an `owed` row.
+
+### 18.3 Corrections from S12e and S13
+
+1. **§17.1 item 2 and AC-A6-16:** the folder text that tells equal names apart is whole wherever it fits. Only when the name is already as short as it can be is the folder text shortened too, at its end, because its first folder is the part that differs. Its whole text is in the line's hint and its screen-reader name. The waiting number and the status word are always whole.
+2. **§17.2 item 4:** the rule also holds for settings whose name ends in `_credential`, in any letter case. A table given as a value, also inside a list, is refused whole, for every setting, before anything is sent. The daemon goes on refusing tables too. AC-A6-17 holds for these cases as well.
+3. **§17.2 item 6 and OD-16:** "it works today" was wrong. The installed app could neither read a plan nor run one. S12e adds both, by the two methods that `specs/152` (approved 2026-12-10) already has: `app.connect_plan` (`read`), and `app.connect_run` (`control`, the plan's hash and the typed phrase). It adds no grant and no method. The operator was told before the merge, and answered on 2026-12-24: "keep the connect work these screens look good".
+   - Some tools ask their question at a terminal only. For those the card says what was done and what was not, and gives the command.
+   - For Antigravity and Gemini, Connect is also the update: its plan lists each of Delphi's own files that it will replace, and it runs only after the phrase, like any other.
+4. **§17.4:** S12e's files are those of pull request #1471, listed in its tracker note.
+
+### 18.4 Slice and acceptance
+
+| Slice | What | Files | Depends on |
+| :-- | :-- | :-- | :-- |
+| S12f | §18.2, only if OD-17 is (a) | `app/src/screens/Connectors.tsx`, `app/src/connect.ts`, `app/src/bridge.ts`, `app/src/bridge-app.ts`, `app/src-tauri/src/work.rs`, `app/src/theme.css`, `app/dev/visual-check.mjs`, `docs/guides/desktop-app.md`, tests, `conformance.md` | S12e |
+
+- **AC-A6-18 (S13):** with two workspaces and no ticket, and `DELPHI_WORKSPACE` unset, empty, naming either one, or unknown, the list, the counts, the project that opens and the line with the focus are the same, and no process starts. With a ticket the app pairs, and those four are the same too.
+- **AC-A6-19 (S12f):** the tags are tested on the real lines that `delphi connect <host> --status` prints, for every state of each part, and the test breaks when those lines change. A tool with one needed part missing is never "Connected". A failure and no answer give "Not known". A late answer to an older read changes nothing. No text of the method is on the page. Every table row is one line at 1,024 px. Nothing that is read this way writes.
+
+**Simpler Alternative Considered:** put the focus on the project of the terminal that opened the app. Rejected after the outside read: the variable names a workspace, not a project, so Enter could open one the operator did not choose.
+
+**Review.** A first outside red-team read of an earlier text (`t_0017`, at `6e5826cb4`), 2026-12-24, had the verdict "changes". The reader saw only that text, not the spec or the code.
+
+- Accepted: the unsafe focus (the rule is gone), names on a shared screen, tables inside lists, letter case, the named methods and grants, and an untestable criterion.
+- Not taken: refusing to open the last pick from another project's terminal, because a pick is the context until the next pick. A narrower AC-A6-6 was proposed in that text and is withdrawn.
+- A second read (`t_0018`, at `12465bc87`) of the text with §18.2, 2026-12-24, verdict "changes", was checked in the code. Accepted: "Connected" for a part of a setup, stale and overlapping reads, the method's text on the page, exception 11, no time limit, AC-A6-16 and AC-A6-17, and what the pairing variable does. Not taken: other words than the prototype's "Connected"; the line under the table says what it means.
+- This revision has not been read again.

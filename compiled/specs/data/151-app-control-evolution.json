@@ -499,12 +499,42 @@
       "line": 1012,
       "number": "17.5",
       "title": "Acceptance"
+    },
+    {
+      "level": 2,
+      "line": 1027,
+      "number": "18",
+      "title": "Erratum 151-A6-E4 (approved 2026-12-24): the same project list however the app is opened, and the Status column"
+    },
+    {
+      "level": 3,
+      "line": 1033,
+      "number": "18.1",
+      "title": "The list (S13)"
+    },
+    {
+      "level": 3,
+      "line": 1042,
+      "number": "18.2",
+      "title": "The Status column (S12f, only if OD-17 is (a))"
+    },
+    {
+      "level": 3,
+      "line": 1067,
+      "number": "18.3",
+      "title": "Corrections from S12e and S13"
+    },
+    {
+      "level": 3,
+      "line": 1076,
+      "number": "18.4",
+      "title": "Slice and acceptance"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "f0f8ca23956e82c1b9f1783a2f89d3ac9f0ed5e24d050fe5dd0b03a2f8f9411f"
+    "sha256": "513e717a37ec7a818e691b55175ff7ba25aff91d672a4960f864e9c7d30dc8cb"
   },
   "source_status_at_hash": {
     "line": {
@@ -517,7 +547,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "f0f8ca23956e82c1b9f1783a2f89d3ac9f0ed5e24d050fe5dd0b03a2f8f9411f",
+    "sha256": "513e717a37ec7a818e691b55175ff7ba25aff91d672a4960f864e9c7d30dc8cb",
     "word": "approved"
   },
   "spec": {
@@ -532,10 +562,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2023,
+      "end": 2164,
       "end_line": 19,
       "line": 19,
-      "start": 1737
+      "start": 1878
     },
     "text": "Define the target information architecture, window chrome, and 10-panel operator experience for the Tauri + React desktop application (`app/`), advancing the transition begun in `specs/146` where `delphi` opens the desktop app and the legacy `ui/` console is retired once parity closes."
   }
