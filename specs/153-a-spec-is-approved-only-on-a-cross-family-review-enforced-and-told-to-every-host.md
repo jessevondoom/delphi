@@ -592,15 +592,17 @@ The evidence is the Stage A count (`missions/2026-12-24-stage-a-review-yield/REP
 
 1. **Two reads by default.** Read 1 reads the change. The author applies its findings or dispositions them. Read 2 reads the text as it then stands: a full read, or a delta read within §3.1's caps.
 2. **A third full read only for a gate-path or security-shaped change.** Gate-path: the change touches a path in `merge-gates.toml`. Security-shaped: the change touches the sandbox, an approval or authorization path, a credential or secret, taint or trust computation, or the review verifier itself (V0). The author states which applies in the change's record (item 4). When in doubt, the operator decides.
-3. **One delta read after an applied P0, and it is the last.** The author may apply a P0 found by the last full read. That gets exactly one delta read, limited to the lines the fix changed (§3.1's `since:`). After it, no read is asked. The operator decides: approve, waive, or order a new change.
-4. **What happens to later findings.** A finding of the last full read that is not an applied P0, and every finding of the delta read, goes to the spec's open-issues list. That list is `missions/2026-10-23-foundational-design/open-issues/<spec>.md`, one line per finding: the read id, the severity and one sentence. The next change to that spec takes the list up as a batch. Such a finding is never added to the current change as a repair. A P0 left unapplied is dispositioned under §3.2 (OD-1): it is `rejected` with a reason, or it goes on the list and the operator sees it before approving.
-5. **What it does not change.** §3's evidence rules stand. A review counts only for the hash it read. A delta read is still needed after any edit to a counted text. The cap is on how many reads are asked, never on what counts. An operator may ask for more reads in their own words; an agent may not.
+3. **The scheduled last read.** The last read the schedule allows (read 2, or read 3 under item 2) is the *scheduled last read*, whether it is a full or a delta read.
+4. **One delta read after an applied P0, and it is the last.** The author may apply a P0 found by the scheduled last read. That gets exactly one delta read, limited to the lines the fix changed (§3.1's `since:`, within its caps). After it, no read is asked, and the operator decides: approve on §3's evidence, waive in their own words (§3.4), or order a new change. A fix that goes outside the lines a delta read may cover gets no further read: the text is left without a counting chain, so it is not approved on review evidence, only on a waiver.
+5. **Every P0 is dispositioned.** OD-1 applies to every P0, the delta read's included: each gets a disposition item under §3.1 (`applied`, `rejected` with a reason, or `forwarded`). A line on the open-issues list is not a disposition. A P0 of the delta read that is not dispositioned leaves the review not counting (§3.2), and the operator decides as in item 4.
+6. **Where the other findings go.** A P1 or P2 of the scheduled last read, and every P1 or P2 of the delta read, goes to the spec's open-issues list and is not applied to the current change. Applying it would change the text and need another read (§3.1). The list is `missions/2026-10-23-foundational-design/open-issues/<spec>.md`, one line per finding: the read id, the severity and one sentence. The next change to that spec takes the list up as a batch. Findings of earlier reads are applied or dispositioned as today.
+7. **What it does not change.** §3's evidence rules stand. A review counts only for the hash it read. A delta read is still needed after any edit to a counted text. Reaching the cap never supplies missing evidence, disposes of a P0 or carries an approval to changed text. The cap is on how many reads an agent asks for. The operator may ask for more reads in their own words; an agent may not.
 
 **2. Three kinds of change.** Every change to a spec is one of three. Its record says which.
 
 | Kind | What it may do | Reads (item 1) | Limits | Where its record lives |
 | :-- | :-- | :-- | :-- | :-- |
-| **Erratum** | Corrects text without adding behaviour: a wrong count, a stale path, a contradiction between two rules resolved toward the one already built, a criterion that names the wrong test | One read; two on a gate path | At most 5 rules touched and 60 changed lines. Over either, it is a revision. | Edited in place. The commit carries the trailer `Spec-Change: erratum`. |
+| **Erratum** | Corrects text so that it says what the approved requirements already require, and nothing else: a wrong count, a stale path, a typo, a test name that does not exist where the criterion is unchanged. The test is equivalence to the approved text, never agreement with what was built. | One read; two on a gate path | At most 5 rules touched and 60 changed lines. Over either, it is a revision. The counted read must say the change is equivalent, on the final hash. A read that disputes it, or cannot tell, makes it a revision. | Edited in place. The commit carries the trailer `Spec-Change: erratum`. |
 | **Revision** | Changes behaviour in place | Two reads (item 1) | Below the new-version threshold | Edited in place. Its slices, its criteria-to-tests table and the operator's approval words are in a tracker file, `missions/2026-10-23-foundational-design/tracker/<spec>/<revision id>.md`, not in the spec. The commit carries `Spec-Change: revision`. |
 | **New version** | A new numbered spec whose frontmatter names `supersedes: specs/<old file>` | Two reads; three if gate-path or security-shaped | Required when the scope or the authority model changes, or when about a third or more of the old spec's rules would change | The new spec. The old one takes `status: superseded` and is not edited again. |
 
@@ -610,18 +612,20 @@ The erratum's limits rest on two items the operator answered in the spec-rewrite
 
 1. Its text holds the rules in force and what a reader needs to apply them: scope, the rules, the acceptance criteria, Authority where it applies, Simpler Alternative Considered and the Verification Plan (`delphi check spec`).
 2. It holds no amendment sections, review logs, decision tables, status prose, or "what changed" notes. Git holds the history. The tracker file of each revision holds its record, and the open-issues list holds the findings waiting.
-3. **One status word** is in the frontmatter: `draft`, `approved` or `superseded`. `approved_by:` stays in the frontmatter, holding the latest approval only, because `delphi merge` and §3.4 read it there. Earlier approvals are in the tracker files and in git (OD-D2).
+3. **Frontmatter.** One status word: `draft`, `approved` or `superseded`. `approved_by:`, `reviewed_by:` and `review_exception:` stay in the frontmatter, where `delphi merge`, §3 and §3.4 read them. `approved_by:` holds the latest approval only and names the revision and the head it approves. An approval of another head does not approve the text: a revision on its branch is a draft until the operator's words for its own head are written there, by the session that holds them. Earlier approvals are in the tracker files and in git (OD-D2).
 4. **Rule ids.** Each rule carries an id unique in its spec (`R<n>`), never reused after the rule is removed.
-5. **Build tags.** Each rule not yet built ends with "(not built)". The pull request that builds the rule removes the tag. A pull request that changes no rule's built state says "no spec text change" in its body.
+5. **Build tags.** Each rule not yet built ends with "(not built)". The building pull request removes the tag, and only the tag: the edit deletes exactly that string, the slice's tracker file says `merged` in the same pull request, and the check of AC-153-A5-5 holds both. The tag is left out of the review hash, as `status` is (§3.1 item 1), so removing it changes no approved text. A builder still never authors or rewords a spec (`GOVERNANCE.md` §1.4). This removal is a bounded exception to that sentence, so it takes effect only with the charter change of slice A5-C1. Until then the architect removes the tags. A pull request that changes no rule's built state says "no spec text change" in its body.
 
-**4. Size.** A converted spec warns at 12,000 words and fails at 15,000. Words are counted as `wc -w` counts them, over the body without the frontmatter. A spec not converted gets the warning only; it is a candidate for conversion, never refused for its size. This spec, with this amendment, is about 15,500 words: under this rule it would warn (it is not converted), and it converts at its next revision.
+**Converted areas.** Conversion is per section. The frontmatter key `converted:` lists the top-level sections already converted, or says `all`. Shape and rule-id checks judge only the listed sections. A file with sections not yet converted may keep its history in them.
+
+**4. Size.** A converted spec (`converted: all`) warns at 12,000 words and fails at 15,000. Words are counted as `wc -w` counts them, over the body without the frontmatter. A spec not converted, or converted only in part, gets the warning only; it is a candidate for conversion, never refused for its size. This spec, with this amendment, is about 15,500 words: under this rule it would warn (it is not converted), and it converts at its next revision.
 
 **5. Convert on touch.**
 
 1. A spec not converted takes errata only.
 2. Its next revision converts the area it changes first: the sections the revision touches are rewritten as rules in force, with their amendment, review and decision history removed to git. The rest of the spec waits for its own next revision.
 3. Conversion never blocks a fix. A bug fix that restores what an approved spec already says needs no conversion and no amendment (g5-d10, once ratified).
-4. For 058, 135 and 138b, which are long mostly because of history, the history and review records may move to an appendix file beside the spec (`specs/<file>.history.md`) in one change. That change rewords no rule. A reviewer checks it with a diff that shows only moved lines.
+4. For 058, 135 and 138b, which are long mostly because of history, the history and review records may move to an appendix file beside the spec (`specs/<file>.history.md`) in one change. That change rewords no rule and moves no rule in force: only review logs, answered decision tables and status prose move, and every acceptance criterion id and every section number that another spec or a tracker file cites still resolves in the spec. A review and approval record the spec's frontmatter cites stays where it resolves.
 5. Spec 153 (this file) is written in the old format because the rule it states is not in force yet. This amendment is the last of its kind here.
 
 **6. Ownership.**
@@ -636,22 +640,23 @@ This amendment narrows how many reads an agent asks for. It never widens what co
 
 - A cap on reads changes nothing in §3. A change that has not met §3's evidence still fails it, whatever the cap.
 - "The operator decides" means their own words, as §3.4 and `specs/094` require. An agent may not waive, order a fourth read or approve.
-- An erratum is still reviewed and approved by the operator. Its smaller read count takes effect only after the charter ratification of §15.2 item 2.
+- An erratum is still reviewed and approved by the operator. Its smaller read count takes effect only after the charter ratification of §15.2 item 2, and only when the counted read says the change is equivalent.
+- The build-tag removal of §15.2 item 3.5 is the one edit a building pull request makes to a spec. It is bounded to deleting one string, left out of the review hash, and waits for the charter change of slice A5-C1.
 - Moving history to an appendix file rewords no rule. A move that changes a rule is a revision.
-- Classifying a change as erratum, revision or new version is the author's claim. The read count follows that claim, and the reviewer or the operator may reject it. A check (AC-153-A5-4) holds an erratum to its line and rule limits.
+- Classifying a change as erratum, revision or new version is the author's claim. The read count follows that claim only when the counted read confirms an erratum is equivalent. The reviewer or the operator may reject the claim. A check (AC-153-A5-4) holds an erratum to its line and rule limits.
 
 ### 15.4 Acceptance criteria (for later slices; none is built)
 
 | AC | Criterion | Test or check |
 | :-- | :-- | :-- |
-| 153-A5-1 | A converted spec with a heading that names an amendment, a review, a decision table or a status section (for example `## Amendment`, `## Review of`, `## Decisions`, `**Status:`) fails `delphi lint` (`spec-shape`). A spec not converted is not judged. | `spec_shape_refuses_history_headings_in_a_converted_spec`, `spec_shape_ignores_a_spec_not_converted` |
-| 153-A5-2 | A converted spec over 15,000 words fails, and one over 12,000 warns. A spec not converted over 12,000 warns only. | `spec_shape_word_cap` |
+| 153-A5-1 | A converted section with a heading that names an amendment, a review, a decision table or a status section (for example `## Amendment`, `## Review of`, `## Decisions`, `**Status:`) fails `delphi lint` (`spec-shape`). A section not listed in `converted:` is not judged, in the same file too. | `spec_shape_refuses_history_headings_in_a_converted_section`, `spec_shape_judges_a_mixed_file_by_section`, `spec_shape_ignores_a_spec_not_converted` |
+| 153-A5-2 | A spec with `converted: all` over 15,000 words fails, and one over 12,000 warns. Any other spec over 12,000 warns only. | `spec_shape_word_cap` |
 | 153-A5-3 | Two rules with the same id in one converted spec fail. | `spec_shape_rule_ids_are_unique` |
 | 153-A5-4 | A commit that changes a spec carries `Spec-Change: erratum`, `revision` or `version`. An erratum over 5 rules or 60 changed lines fails `forge preflight`. A revision without its tracker file fails. | `preflight_spec_change_trailer`, `preflight_erratum_limits`, `preflight_revision_has_a_tracker_file` |
-| 153-A5-5 | A rule tagged "(not built)" whose slice's tracker file says `merged`, or a rule without the tag whose slice says `not-built`, fails. | `spec_shape_build_tags_match_the_tracker` |
+| 153-A5-5 | A rule tagged "(not built)" whose slice's tracker file says `merged`, or a rule without the tag whose slice says `not-built`, fails. Removing the tag leaves the review hash unchanged; any other edit in the same line changes it. | `spec_shape_build_tags_match_the_tracker` |
 | 153-A5-6 | A rule without the tag that names no test warns, never fails. | `spec_shape_built_rule_names_its_test_warns` |
 | 153-A5-7 | `delphi lint` checks the format of an open-issues file (one line per finding, a read id, a severity). The release checklist prints the count per spec. | `open_issues_file_format`, the release checklist test |
-| 153-A5-8 | A history move for 058, 135 or 138b changes no line outside the moved blocks. | `history_move_rewords_no_rule` (a diff test over the moved file) |
+| 153-A5-8 | A history move for 058, 135 or 138b changes no line outside the moved blocks, and after it every acceptance criterion id, every section number cited by another spec or tracker file, and every record cited in the frontmatter still resolves. A move of an unchanged rule in force fails. | `history_move_rewords_no_rule`, `history_move_keeps_every_cited_id`, `history_move_refuses_a_rule_in_force` |
 
 The stop rule itself (item 1) is not checked in code in this cut. The orchestrator and the operator hold to it. A read counter is OD-D3.
 
@@ -664,11 +669,11 @@ Write only the stop rule into the spec-authoring skill and change nothing else. 
 | Slice | Criteria closed | Files | Lines (est.) | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | :-- | :-- |
 | A5-S0 | (this amendment) | this file, `compiled/` | 200 | none | the operator's approval |
-| A5-K1 | 153-A5-1 to 153-A5-3, 153-A5-5, 153-A5-6 | `crates/delphi/src/lint.rs` (`spec-shape`), a converted-spec marker in the frontmatter schema | 300 | A5-S0 | none |
+| A5-K1 | 153-A5-1 to 153-A5-3, 153-A5-5, 153-A5-6 | `crates/delphi/src/lint.rs` (`spec-shape`), the `converted:` frontmatter key and the build tag left out of the review hash | 300 | A5-S0 | none |
 | A5-K2 | 153-A5-4 | `crates/delphi/src/forge_preflight.rs` | 200 | A5-S0 | none |
 | A5-K3 | 153-A5-7 | `crates/delphi/src/lint.rs`, the release checklist, `skills/spec-authoring/` (skeleton and skill text) | 150 | A5-S0 | none |
 | A5-H1 | 153-A5-8 | `specs/058`, `specs/135`, `specs/138b` and their `.history.md` files | moves only | A5-K1 | the operator's approval of each move |
-| A5-C1 | (charter) | `GOVERNANCE.md` (g5-d10, g5-c04) | 20 | none | the operator at a terminal |
+| A5-C1 | (charter) | `GOVERNANCE.md` (g5-d10, g5-c04, and §1.4's bounded build-tag exception) | 20 | none | the operator at a terminal |
 
 ### 15.7 What is not verified
 
@@ -682,9 +687,9 @@ Write only the stop rule into the spec-authoring skill and change nothing else. 
 
 | OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
 | :-- | :-- | :-- | :-- | :-- |
-| OD-D1 | Does the stop rule cover code pull-request reads under `specs/135` §20 as well as spec changes? | Yes. Stage A shows code reads keep their value through read 2 and fall after it, as spec reads do. | yes | none |
+| OD-D1 | Does the stop rule cover code pull-request reads under `specs/135` §20 as well as spec changes? | Yes, as a trial reviewed after two releases, reported apart from spec reads. Stage A shows code reads keep their value through read 2 and fall after it, on thin numbers. | yes | none |
 | OD-D2 | Keep `approved_by:` in the frontmatter of a converted spec, holding the latest approval, because `delphi merge` reads it there? | Yes, until a gate-path slice teaches `delphi merge` to read the tracker file. | yes | A5-K1 |
-| OD-D3 | Build a read counter that warns when a third read of a change is asked without a gate-path or security mark? | Not now. Measure first: count third reads per release for two releases from the open-issues lists and the daemon's events, then decide. | yes | none |
+| OD-D3 | Build a read counter that warns when a third read of a change is asked without a gate-path or security mark? | Not now. Measure first, for two releases, from the daemon's events: every read asked, zero-finding reads included, by kind of change, by gate or security mark, and whether it counted as evidence. Then decide. | yes | none |
 | OD-D4 | Where does the open-issues list live? | `missions/2026-10-23-foundational-design/open-issues/<spec>.md`, outside the tracker folder, whose files the lint reads as slices. | yes | A5-K3 |
 
 ## Review of 2026-12-11, first read
@@ -738,3 +743,14 @@ A strategist scope read in the host (same family as the author, so `homogeneous`
 A fourth read by gemini-4-argon (strategist seat asked red-team questions) of this text returned `accept`, with no P0 or P1.
 
 - F1: forwarded (§3.1 item 2, V0): the parser matches the OD answer line on one line with a bounded quote of at most 200 characters and no inner double quote.
+
+## Review of 2026-12-24, 153-A5 first read
+
+Red-team read `t_0267` of 153-A5 at `ad2b0d1ab6fb`, through `ask_family` (seat `red-team`), served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; the receipt marks it not eligible as a required review (rubric drift, informational until A8-W1). Verdict `changes`: one P0, four P1, one P2.
+
+- t_0267-P0: applied (§15.2 item 3.5, §15.3, AC 153-A5-5, slice A5-C1): the tag is removed only as one string with the tracker in the same pull request, is left out of the review hash, and waits for a charter change; until then the architect removes tags.
+- t_0267-P1-1: applied (§15.2 item 1.3 to 1.6): the scheduled last read is defined whether full or delta; OD-1 covers every P0, the delta read's included; a list line is not a disposition; a fix outside the delta's reach is left to a waiver.
+- t_0267-P1-2: applied (§15.2 item 2, §15.3): an erratum is defined by equivalence to the approved text, never to what was built, and the counted read must confirm it on the final hash.
+- t_0267-P1-3: applied (§15.2 item 3.3): `reviewed_by` and `review_exception` stay in the frontmatter; `approved_by` names the revision and head it approves, and an approval of another head approves nothing.
+- t_0267-P1-4: applied (§15.2 "Converted areas", AC 153-A5-1, 153-A5-2, 153-A5-8): conversion is per section through `converted:`; a history move keeps every cited id and record resolvable and refuses a rule in force.
+- t_0267-P2: applied (OD-D1, OD-D3): code-read coverage is a trial reported apart; measurement counts every read asked, zero-finding reads included.

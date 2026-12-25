@@ -256,75 +256,81 @@
     },
     {
       "level": 3,
-      "line": 633,
+      "line": 637,
       "number": "15.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 643,
+      "line": 648,
       "number": "15.4",
       "title": "Acceptance criteria (for later slices; none is built)"
     },
     {
       "level": 3,
-      "line": 658,
+      "line": 663,
       "number": "15.5",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 662,
+      "line": 667,
       "number": "15.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 673,
+      "line": 678,
       "number": "15.7",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 681,
+      "line": 686,
       "number": "15.8",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 690,
+      "line": 695,
       "number": null,
       "title": "Review of 2026-12-11, first read"
     },
     {
       "level": 2,
-      "line": 703,
+      "line": 708,
       "number": null,
       "title": "Review of 2026-12-11, second read"
     },
     {
       "level": 2,
-      "line": 716,
+      "line": 721,
       "number": null,
       "title": "Review of 2026-12-11, third read"
     },
     {
       "level": 2,
-      "line": 725,
+      "line": 730,
       "number": null,
       "title": "Review of 2026-12-11, strategist read"
     },
     {
       "level": 2,
-      "line": 736,
+      "line": 741,
       "number": null,
       "title": "Review of 2026-12-11, fourth read"
+    },
+    {
+      "level": 2,
+      "line": 747,
+      "number": null,
+      "title": "Review of 2026-12-24, 153-A5 first read"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "141fc17e8bdb39c4fe862d232ba5ad09dd0d48654f2ff9583773625044e7374c"
+    "sha256": "3c83315c802bf6dd3303a6caedb0b481248e4ed97a82d576dea85c67cc759e68"
   },
   "source_status_at_hash": {
     "line": {
@@ -337,7 +343,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "141fc17e8bdb39c4fe862d232ba5ad09dd0d48654f2ff9583773625044e7374c",
+    "sha256": "3c83315c802bf6dd3303a6caedb0b481248e4ed97a82d576dea85c67cc759e68",
     "word": "approved"
   },
   "spec": {
