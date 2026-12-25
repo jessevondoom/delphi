@@ -438,3 +438,88 @@ The common cause is that §10 decides a title's privacy by **checking, later, th
 ### 11.3 Verification plan
 
 AC-141-E2-1 to 5 run in slice F's tests, beside AC-141-E1-1 to 7: `cargo test -p delphi-engine library_topics`, the replay tests of `library_page_validate`, and `topic_origin`. The red-team read of #1405 is run on every file slice F changes, with as many seats as its size needs. It records, for each of t_0137's three P0s and two P1s, whether it is closed and on what evidence.
+
+## 12. Erratum 141-E3 (draft, 2026-12-24): a claim of a private research record is private
+
+**Status: draft.** Not approved; nothing is built. Found on 2026-12-24 by an investigator on the operator's install, at `origin/main` `506e9c91d`. One research record marked `private: true` has 7 claims whose `topics` name only that record. The claims carry no private mark, and five of them have no anchor. They appear on 11 topic pages that are not private. A page rebuilt on that main cites them, is labelled `text_held` only, and `delphi handling check` says it may be sent.
+
+**The cause is a gap in this spec.** §2.1's table gives `library_private` to a research record that is private and to "a claim that rests on such a source". It says nothing of a claim that belongs to a private record and is anchored to no private source. §2.6 item 1 lets such a claim join any page's material. The code follows the text:
+- `Labeller::claim` (`label.rs:568-590`) joins the claim's handling traits and the marks of its anchored sources, and nothing else;
+- `Library::rests_on_private` (`library_claims.rs:1719`) reads anchors only, so a claim with no anchor is never private;
+- the gathers (`library_topics.rs:1511-1525`, `topic_gather.rs:140-150`) take any live claim that matches, and `strip_private` (`library_topics.rs:1846`) asks `rests_on_private`.
+
+**The operator's decision (2026-12-24, as relayed by the coordinating session):** a claim takes `library_private` from every private research record in its `topics`. A claim shared by a private and a public record is private.
+
+**Why an erratum and not an amendment.** It adds one "set by" case to a mark §2.1 already defines, and changes no sink, no policy and no authority. Errata 141-E1 and 141-E2 added rules of the same size in the same way. §2.1 to §11 stand; this section adds to them.
+
+1. **The rule.** A claim's label (§2.2, "record") is the join of what §2.2 already names and, for **each** id in the claim's `topics`, the label of that research record as `Labeller::research_record` reads it (`label.rs:593`):
+   - a record that is private gives `library_private`, from the item `research/topics/<id>`;
+   - a record that is not private gives nothing;
+   - a record that is missing or cannot be read, or a claim with a topic when no workspace is known, gives every mark (§2.1 item 4).
+
+   The join is a union (§2.1 item 2), so one private record among several is enough. A public record, a public anchor or a public source beside it removes nothing.
+2. **`topics` is the daemon's.** A claim's `topics` is written only by the daemon, from the run that reported the claim (`library_claims.rs:603`, `:664`). Nothing in this erratum lets an agent, a host or a tool argument add to it or take from it (§2.1 item 3). The mark is lowered only by the operator making the record itself not private; the claim then loses the mark at the next relabel or rebuild, as for any other fact.
+3. **One question, one answer.** "Is this claim private?" has one answer everywhere: the claim's label holds `library_private`. `Library::rests_on_private` gives that answer: true when an anchored source is private, as today, **or** when item 1 gives the claim `library_private`, the every-mark cases included. `rests_on_internal` is true whenever `rests_on_private` is. Every place that asks today follows without a rule of its own. Those places are:
+   - **the page gather:** under `all` a private claim still joins a local page's material (§2.6 item 4 is unchanged), and the page's label now holds `library_private` with the record's id (§2.2). A gather that already leaves out a claim resting on a private source leaves this one out too: a search page at an external scope (`library_page_search.rs:281`), the evidence-pack merge (`library_topics.rs:1960`), and the claims list of `library_pages.rs:74`;
+   - **`strip_private`** (`library_topics.rs:1846`), and so `judge_material` (`page_run.rs:409`): under `deny`, or `allow` on a route it excludes, the claim is taken from the writer's claims and from the contradicting list;
+   - **the brief's classification** (`brief_private`, `library_topics.rs:1572`, `:2191`; `library_page_validate.rs:1635`) and the seed's private labels (`topic_seed.rs:790`), which §10 and §11 read;
+   - **the index** (§2.6 item 3): the claim is filed apart (`research_index.rs:119`; a project's claim under its internal directory), and its row's `marks` hold `library_private`;
+   - **the text shown for a claim pointer** (`claim_slice`, `library_claims.rs:1892`), the digest, the known-research list and the background fact check (`digest_review.rs:47`, `research_known.rs:96`, `fact_background.rs:165`, `research_host.rs:907`, `library_page_check.rs:585`, `library_page_learn.rs:366`).
+4. **Fingerprints.** A page's fingerprint (§2.1 item 4) is made from the facts lines of its material. A claim's line gains, after its anchors, one part for each id in its `topics`, sorted and without repeats: `|topic:` and the record's own line (`research/topics/<id>=rr:private=<true|false>`, or `=unknown`). So:
+   - flagging a record private, or making it not private, makes every page that holds one of its claims stale at once, as AC-21 has it for a source;
+   - **the first start on the build of this erratum changes the fingerprint of every page that holds a claim with a topic**, in its material or in its contradicting list. Research runs put their topic on the claims they report, so plan for every page. Each such page is stale: it is every mark at every sink (§2.1 item 4, §2.2) and it is due (`library_topics.rs:1422`), until `delphi handling relabel` runs. Relabel recomputes each label from the recorded material, calls no model and changes no page's text but its `handling:` view and its visible line;
+   - an index row has no fingerprint. Its `marks` are written again at the next sync, which relabels every row (`kb.rs:882`, `:2962`), and by `delphi handling relabel`. Until one of them runs, the row of a claim this erratum makes private holds its old marks and its old path.
+5. **What the release says.** The release note of the build names `delphi handling relabel` as the step to run after `delphi update`, and says why: until it runs, pages refuse to leave, and a page that is due may be rebuilt by a writer. The command is not run by the update (OD-E3-2).
+6. **What does not change.** No sink row, no decision of §2.4, and nothing of §10 or §11. Under the default `all`, nothing new is withheld from a model or from a local page: a claim of a private record is still on the page, and the page now says so and cannot leave.
+
+### 12.1 Acceptance criteria (slice G carries them)
+
+- **AC-141-E3-1** (`claim_of_private_record_is_private`, `label_tests.rs`): a live claim with no anchor whose `topics` name one private record is labelled `library_private` from `research/topics/<id>`. With one private and one public record it holds the mark. With a private record and an anchor to a public source it holds the mark. With public records only it holds none. A topic whose record is missing or unreadable, and a claim with a topic read with no workspace, give every mark. A claim with no `topics` is labelled as before this erratum.
+- **AC-141-E3-2** (`private_predicate_agrees_with_label`, `library_claims.rs` tests): for each fixture of AC-141-E3-1, and for a claim anchored to a private source with no topic, `rests_on_private` is true exactly when `Labeller::claim` gives `library_private`; `rests_on_internal` is true whenever it is.
+- **AC-141-E3-3** (`page_with_private_record_claim_cannot_leave`, `library_topics` tests): the operator's case as a fixture. A topic that follows no private research gathers, by its words, an unanchored claim of a private record. Under `all` the claim is in the page's material, the sidecar's `label` holds `library_private` with the record's id, the page-export sink refuses the page, and `delphi handling check` on the page file exits non-zero and names the mark (`handling_cmd.rs` tests).
+- **AC-141-E3-4** (`strip_private_takes_record_claims`, `library_topics` tests): under `deny`, with a canary as the claim's text, the writer's brief and the validator's contradicting list hold no canary, `brief_private` is true, and the seed page still holds the claim. Under `all` the brief holds it.
+- **AC-141-E3-5** (`record_flag_makes_pages_stale`, `label_tests.rs`): making a public record private makes a page that holds one of its claims stale, and the sink reads every mark; after `delphi handling relabel` the page is `library_private` and not stale. Making the record public again makes it stale again, and after relabel the mark is gone. A sidecar stored with the fingerprint of the build before this erratum is every mark at the sink and due; one relabel gives it its true label and changes no byte of the page's body; a second relabel changes nothing.
+- **AC-141-E3-6** (`index_files_record_claims_apart`, `research_index.rs` tests): a team claim of a private record is listed under the private prefix and not under `research/claims/`, and after a sync its row's `marks` hold `library_private`; a project's claim is listed under its project's internal directory. A search page at an external scope counts the claim as withheld, and `claim_slice` withholds its text.
+- **AC-141-E3-7** (live, dated; §4): on the operator's workspace, after the build and one `delphi handling relabel`, the tracker file records the date, the command and what was seen: each of the 7 claims of the record the investigator named is labelled `library_private`; each of the 11 pages holds the mark; `delphi handling check` on one of them refuses; and how many claims, if any, read as every mark because a record in their `topics` was not found.
+
+### 12.2 Slice
+
+| Slice | Content | Criteria | Files | Hours | Depends on |
+| :-- | :-- | :-- | :-- | --: | :-- |
+| G | item 1 in `Labeller::claim`; item 3 in `rests_on_private` and `rests_on_internal`; the fingerprint part of item 4; the tests; the release-note fragment of item 5; the dated run of AC-141-E3-7 | AC-141-E3-1 to 7 | `label.rs`, `label_tests.rs`, `library_claims.rs`, the tests of `library_topics`, `research_index.rs`, `handling_cmd.rs`, `changelog.d/` | 4-6 | this erratum approved on main; slice F on main |
+
+No sink, command, setting or file format is added. The slice changes two functions and their tests; every caller of item 3 is reached through them.
+
+### 12.3 Options considered
+
+1. **Conventional: add the record clause to `Labeller::claim` only.** Tested by AC-141-E3-1. Not chosen: the page's label would be right, and `strip_private`, the index and the external gather would still ask `rests_on_private` and treat the claim as public. Under `deny` its text would still reach a writer.
+2. **Removes a named constraint ("a claim is private only through an anchored source"): one rule in the label, and the one predicate reads the same facts.** Tested by AC-141-E3-1 to 6. **Chosen.** It is the smallest change that makes the label and every existing guard agree, and it adds no new place to keep in step.
+3. **By a named method (stamping at write time): write a `private` flag on the claim when the run records it.** Tested by a write test and a migration test. Not chosen: a stored flag is a declared label (§2.1 item 3), it goes stale when the record's flag changes, and the claims already written would need a migration. Reading the record when the label is read needs none.
+
+**Simpler alternative considered:** leave the claims unmarked and keep them off pages that do not follow their record. Rejected: §2.6 item 4 says nothing is left out for a mark, and the claims would still be unmarked in the index and at `strip_private`.
+
+### 12.4 Verification plan
+
+AC-141-E3-1, 2 and 5 run in `cargo test -p delphi-engine label` and the tests of `library_claims`; AC-141-E3-3 and 4 in `cargo test -p delphi-engine library_topics` and `cargo test -p delphi handling`; AC-141-E3-6 in the tests of `research_index`. AC-141-E3-7 is a dated tracker entry (§4). The egress sink tests of §6 run unchanged and must stay green: no row of §2.4 moves.
+
+### 12.5 What is not verified
+
+- **Nothing was run for this erratum.** The investigator's finding (the record, the 7 claims, the 11 pages, what `delphi handling check` printed) is taken from the coordinating session's relay. The code anchors were read at `origin/main` `506e9c91d`.
+- **How many pages go stale.** "Every page" is the planning figure. The exact set is the pages that hold a claim with a topic; it was not counted on any install.
+- **How many claims name a record that is not found.** `research_record::find` looks in the workspace and its registered projects. A claim whose topic was made in a workspace or project that is no longer registered would read as every mark, and so would every page that holds it. AC-141-E3-7 counts them; none were counted here.
+- **A claim that a private record lists and that does not name the record.** A project run's topic id is not put on a claim of another scope (`library_claims.rs:599-604`). Such a claim is in the record's `claims` list, has no entry in `topics` for it, and is **not** made private by this rule. Whether the operator's workspace holds one was not checked (OD-E3-1).
+- **That the index removes the old row** when a claim's path moves to the private prefix. The sync is expected to drop a path it no longer lists; no test of that was read.
+- **Whether a stale page that is due is rebuilt by a writer before the operator runs relabel**, and what that would spend. The due reason is read from the code (`library_topics.rs:1422`); the scheduler was not read.
+- **The time `Labeller::claim` now takes.** It reads one record file for each topic of each claim, at each page label and each sink check. It was not measured.
+- **Text already written.** A page written before the build keeps its text. Relabel gives it the mark; it does not find copies of the page that have already left.
+
+### 12.6 Decisions for the operator
+
+| OD | Question | Recommendation | Blocks |
+| :-- | :-- | :-- | :-- |
+| OD-E3-1 | Should a claim also be private when a private record lists it in `claims` although the claim's `topics` does not name that record (§12.5, fourth item)? | Decide before slice G is built. The rule as decided reads `topics` only, and this text builds only that. Reading the records' lists as well needs a scan of every record, or a reverse index, and is not in the 4-6 hours | nothing; G builds the rule as decided |
+| OD-E3-2 | Should the first start on the new build run the relabel by itself? | No for slice G: say it in the release note (item 5), and keep the relabel the operator's command. A page that is every mark until then fails closed | nothing |
+
+### 12.7 Review
+
+No review has read this erratum yet. The cross-family red-team reads are recorded here as they are made.
