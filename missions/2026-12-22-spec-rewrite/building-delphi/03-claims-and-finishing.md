@@ -106,7 +106,7 @@ The local file binds only one `$DELPHI_HOME`. Sessions run on more than one mach
 - **CLAIM-30.** Text read from a ref is data. It is printed, truncated and stripped of control characters, and decides nothing except whether this claim is refused. [135/14.11#6]
 - **CLAIM-31.** `claim` makes the local claim first, then follows the same table on the remote. Another holder's live remote claim is refused (exit 1), naming the holder, its machine, branch and expiry, unless `--take` is given; the take records `took_from`. An expired remote claim is replaced without `--take`, saying so. When the remote refuses, the claim that this attempt made is released again, and only that one: a local claim that was already there stays (decided, not built). `--local` skips the remote. [135/14.11#7, review:g5-c32]
 - **CLAIM-32.** The network never fails the command. A checkout with no `origin` claims locally. A fetch or push that fails for any reason other than a lease (no network, no credentials, a timeout, a server that refuses the namespace) keeps the local claim and prints `warning: the remote could not be reached (<git's last line>); claimed on this machine only`. The exit is the local claim's. [135/14.11#8]
-- **CLAIM-33.** Pushing a ref under `refs/delphi/claims/` is an ordinary push to the repository the session already pushes its branches to. It grants nothing, and no gate, merge or check reads it. If a server ever refuses that namespace, the claim falls back to local only. A possible replacement is a branch namespace, `delphi-claims/<spec>/<slice>`, which needs its own check against the ruleset for `main`. [135/14.11#12]
+- **CLAIM-33.** Pushing a ref under `refs/delphi/claims/` is an ordinary push to the repository the session already pushes its branches to. It grants nothing, and no gate, merge or check reads it. GitHub's rulesets for `main` and the `conflict-label` workflow (on a push to `main`) do not see refs outside `refs/heads`. The evidence that GitHub accepts these refs: its REST reference for refs requires only that a ref starts with `refs` and has at least two slashes, and lists refs other than heads and tags; and during the build two claims reached GitHub by accident and were deleted a few minutes later with the lease, so GitHub accepted the create under `refs/delphi/claims/135/` over HTTPS and the leased delete. A take-over, a sweep and an SSH remote are not verified against GitHub. If a server ever refuses that namespace, the claim falls back to local only. A possible replacement is a branch namespace, `delphi-claims/<spec>/<slice>`, which needs its own check against the ruleset for `main`. [135/14.11#12]
 
 ### Releasing and listing
 
@@ -195,10 +195,10 @@ Fixing a red `main`, reviewing a pull request and bumping a dependency have no s
 ### What a key does not mean
 
 - **CLAIM-145.** No gate, merge, check or approval reads a key: `delphi merge`, preflight's verdict and the stop check all ignore keys. [135/22.7#2]
-- **CLAIM-146.** No Spec, No Build is unchanged. A `fix:` or `deps:` key stands in for no spec. A software change still needs an `Implements-Spec` trailer naming an approved spec, or must fall inside preflight's Markdown or bounded exemption. A gate path stays a gate path: a `deps:` change to `deny.toml` is merged by the operator at a terminal, claimed or not. [135/22.7#3, 135/22.7#4]
+- **CLAIM-146.** No Spec, No Build is unchanged. A `fix:` or `deps:` key stands in for no spec. A software change still needs an `Implements-Spec` trailer naming an approved spec, or must fall inside preflight's Markdown or bounded exemption. CI's trailer step is unchanged. A gate path stays a gate path: a `deps:` change to `deny.toml` is merged by the operator at a terminal, claimed or not. [135/22.7#3, 135/22.7#4]
 - **CLAIM-147.** A `review:` key says nothing about the review. It does not make its holder the reviewer of record, and it is neither a cross-family read nor a verdict. [135/22.7#5]
 - **CLAIM-148.** An owner is not an identity. It is never evidence of who sent a message, never the operator's words, and never a standing instruction. [135/22.7#6]
-- **CLAIM-149.** Keys and presence rows depend on each other in one direction only. A presence row may show as its `claim` the newest live key (by `at`) owned by that row's (host, session) in this repository, with `+n` when it owns more. Slice claims carry no session, so they are not shown there. Until the second stage no key is owned by a session, so presence shows no claim; showing one is optional, and presence works without it. Presence never reads a key, a label or an owner to bind a session, to decide a sender or to decide who may read. No message can acquire, renew, take or release a key: only the command line does. See "Messages between agents and sessions". [135/22.5#14, 135/22.5#15, 135/22.5#16, 135/22.5#17, 135/22.5#18, 135/22.9#3, 135/22.9#4, 135/22.9#5, 135/22.9#6]
+- **CLAIM-149.** Keys and presence rows depend on each other in one direction only. A presence row may show as its `claim` the newest live key (by `at`) owned by that row's (host, session) in this repository, with `+n` when it owns more. Slice claims carry no session, so they are not shown there. Until the second stage (old label: K2) no key is owned by a session, so presence shows no claim; showing one is optional, and presence works without it. Presence never reads a key, a label or an owner to bind a session, to decide a sender or to decide who may read. No message can acquire, renew, take or release a key: only the command line does, and no message field reaches it. See "Messages between agents and sessions". [135/22.5#14, 135/22.5#15, 135/22.5#16, 135/22.5#17, 135/22.5#18, 135/22.9#3, 135/22.9#4, 135/22.9#5, 135/22.9#6]
 
 ## The tracker
 
@@ -347,7 +347,7 @@ The full local gate is slow and the machine is shared: about three concurrent ca
 - **CLAIM-87.** The top-level `next` is that of the first failing check in table order, because a wrong spec link is fixed before anything else is worth doing. With none failing, it is the first waiting check's. With all passing, it is `{"run": null, "say": "ready: ask the operator to merge (delphi merge <PR>)", "who": "operator"}`. [135/15.2#12]
 - **CLAIM-88.** A builder never runs `delphi merge <PR>` itself. A `next` that names `delphi merge <PR>` always has `who: operator`. [135/15.2#12, 135/15.10#2]
 - **CLAIM-89.** Exit codes: 0 ready, 1 blocked, 2 usage, 3 waiting (nothing fails, something runs), 4 `gh` missing or failing (nothing else is judged, and the line says so). Zero means ready and nothing else, so that a builder can chain on it (`preflight && ...`). [135/15.2#13, 135/15.12#9]
-- **CLAIM-90.** Preflight calls the merge module's public functions, so it judges as `delphi merge` does. Because it only reads, it may run inside an agent seat, where `delphi merge` refuses to run. [135/15.2#14]
+- **CLAIM-90.** Preflight calls the merge module's public functions, so it judges as `delphi merge` does. Because it only reads, it may run inside an agent seat, where `delphi merge` refuses to run. Preflight is not gate-changing: it calls those functions and reuses the `merge::forge::Gh` it already uses, so no file under `crates/delphi/src/merge/**` changes, and it adds no process-start site (`spawn_sites.toml` is unchanged). [135/15.2#14]
 - **CLAIM-91.** Recovery when a spec was renamed under the slice commits (a file on `origin/main` has the same frontmatter `id:`). History is never rewritten: no rebase, no force-push. `next` prints these steps with the real names filled in [135/15.2.1#2]:
   1. a new branch from `origin/main`: `git switch -c <branch>-r origin/main`;
   2. `git cherry-pick -x -e` of each slice commit, editing each message so that its trailer names the path on `main`;
@@ -355,7 +355,7 @@ The full local gate is slow and the machine is shared: about three concurrent ca
   4. a new pull request whose body says it replaces #N;
   5. "ask the operator to close #N", because closing another session's pull request is not the builder's call.
 
-  `delphi merge` does not treat a renamed spec as one spec, because that would change gate files. This is to be looked at again if the case happens twice more. [135/15.12#4]
+  `delphi merge` does not treat a renamed spec as one spec (old label: OD-5), because that would change gate files. This is to be looked at again if the case happens twice more. [135/15.12#4]
 
 ## Sync
 
@@ -491,7 +491,7 @@ A builder subagent can stop with its tracker file unset or with no trailer. The 
   - When something is missing and this subagent has not been refused before, the hook answers with Claude Code's block (`decision: "block"`) and a reason made of fixed words and validated identifiers. The agent id must match `[A-Za-z0-9_-]{1,64}`; any other id skips the check. [135/16.4#8]
   - The refusal is recorded in `local/host-sessions/<tool>-<agent id>.stop`, so the same subagent is never refused twice. [135/16.4#10]
   - The second stop is always allowed, whatever is missing and whether or not a reason is given. So is any stop whose input says `stop_hook_active: true`. [135/16.4#11]
-  - A stop let through while the slice is still unfinished adds one row to `$DELPHI_HOME/forge/stops.jsonl`: `{at, repo, branch, spec, slice, agent_id, missing: [...], reason}`. `reason` is the first line of the subagent's last message that starts with `Blocked:`, flattened, at most 200 characters, stored as agent text, or `null`. A stop that finds the slice finished writes no row, because the file exists to show slices left unfinished and such a row would be noise. [135/16.4#11, 135/18.2#2, 135/18.2#3, 135/18.1#2]
+  - A stop let through while the slice is still unfinished adds one row to `$DELPHI_HOME/forge/stops.jsonl`: `{at, repo, branch, spec, slice, agent_id, missing: [...], reason}`. `reason` is the first line of the subagent's last message that starts with `Blocked:`, flattened, at most 200 characters, stored as agent text, or `null`. A stop that finds the slice finished writes no row (old label: T2), because the file exists to show slices left unfinished and such a row would be noise. [135/16.4#11, 135/18.2#2, 135/18.2#3, 135/18.1#2]
   - `delphi forge stops [--json]` prints the rows, with the reason fenced and labelled agent text. The parent session gets the subagent's report as usual, with nothing added. [135/16.4#11]
 
   The refusal reads, for example [135/16.4#9]:
@@ -520,7 +520,7 @@ These rules are text, kept by review and not by code (prompt-only) [135/20.1#2, 
 
 ## Not built, and why
 
-- **CLAIM-138.** Seats inside the daemon that write code (one writer per slice, picked by family and remaining quota, reviewed by another family and accepted by the builder) are deferred to their own spec. [135/1.1#2, 135/8#4]
+- **CLAIM-138.** Seats inside the daemon that write code (old label: F3; one writer per slice, picked by family and remaining quota, reviewed by another family and accepted by the builder) are deferred to their own spec. [135/1.1#2, 135/8#4]
 
 ## Acceptance checks
 
