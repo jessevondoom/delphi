@@ -1,0 +1,32 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-5630" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/017-timers.md#L34-L42" confidence="low" label="not validated" -->
+### 2.1 Limits (all checked in one place, so the tool, the RPC and the CLI agree)
+| Limit | Value | Why |
+| :--- | :--- | :--- |
+| Pending per creator | 10 | A looping role cannot flood the daemon. |
+| Pending in the workspace | 50 | |
+| `note` | required, 1–500 chars | A timer without a reason is not worth waking for, and the note is all the woken role will see. |
+| Horizon | 30 days | |
+| `every_secs` | ≥ 60 | Faster polling is a watch (`specs/008` §2). |
+| Kept after finishing | 100 | `delph…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-7175" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/089-panel-hardening-from-e2.md#L234-L256" confidence="low" label="not validated" -->
+### 13.3 What the logs must show to classify H-2, and how to capture it
+
+Per failing seat run, in `<home>/logs/delphi.log.jsonl`, the `harness_failed` entry gives the classification:
+
+| Observed | Reading |
+| :-- | :-- |
+| `exit_code` set, `stderr_tail` mentions auth, quota, rate limit or 429 | account or quota problem, not a stall |
+| `reason` "the CLI reported an error", short elapsed time between the `harness.started` event and the failure, empty stderr | `agy` returned a quick error; the 20…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5211" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005-console-and-narrator-tui.md#L67-L89" confidence="low" label="not validated" -->
+### 2.1 Daemon Auto-Spawn & Socket Security Invariants
+1. **Zero-Config Auto-Spawn (race-free):** Running `delphi` computes `<workspace-hash>` from the *canonical* workspace path (`realpath`) and connects to `$DELPHI_HOME/run/<workspace-hash>.sock`. If the connect fails, the client:
+   1. Takes an exclusive `flock` on `$DELPHI_HOME/run/<workspace-hash>.lock`, which serializes concurrent launches.
+   2. Retries the connect; a daemon may have started while it waited.
+   3. Since it now holds the …
+<!-- delphi:rag:end -->

@@ -1,0 +1,23 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-5632" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/017-timers.md#L55-L67" confidence="low" label="not validated" -->
+## 4. Firing
+The daemon looks at the store once a second. For each pending timer that is due, in this order:
+1. start a task for `target` in the timer's mission. Its prompt names the timer, the scheduled time, how late it is, and quotes the note as the creator's words, not an instruction from the operator;
+2. append `timer.fired` (`timer_id`, `task_id`, `late_by_secs`, `missed`, …);
+3. record the firing in the store. A one-shot becomes `fired`. A repeating timer moves to its next tick after now…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5635" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/017-timers.md#L81-L90" confidence="low" label="not validated" -->
+## 6. Verification Plan
+1. **Real-time test:** the tool result states the current time and the exact wake time. `at` in the past, an unparseable `at`, both or neither of `in_secs` and `at`, and an empty note are each refused, and nothing is stored.
+2. **Capability test:** the architect is not offered `timer`, and a forged call is refused with no timer stored.
+3. **Fire-once test:** advancing the clock past the due time and ticking twice produces one `timer.fired` and one task, whose prompt quot…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5627" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/017-timers.md#L17-L22" confidence="low" label="not validated" -->
+## 1. Scope & Objectives
+A role that writes "I'll check back in 20 minutes" has no clock and no way to wake. Nothing happens unless something outside the model makes it happen. This spec adds that something: a **timer** is a wake the daemon keeps. It is stored on disk, shown to the operator, and fires as an ordinary task.
+
+1. **No timer hallucination.** A role that wants to come back later calls the `timer` tool. The result states the real current time and the exact wake time, so it has no cale…
+<!-- delphi:rag:end -->

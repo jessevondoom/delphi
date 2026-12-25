@@ -1,0 +1,22 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-6594" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/062-delphi-as-host-agent-mcp-server.md#L876-L882" confidence="low" label="not validated" -->
+**How (S12, amended 2026-11-07).** A reply from `search_project` or `search_memory` adds `matched` (documents that matched before the cut), `returned`, the `limit` applied (after the clamp to 10) and, only when it helps, a `hint`: one of Delphi's fixed sentences with at most one number ("3 more matched: raise `limit` (at most 10) or add specific words to the query"; "nothing matched: try fewer or different words"; "the query has no searchable words: use words of two or more letters or digits").…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6351" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/049-context-management-recoverable-compaction-and-handles.md#L100-L104" confidence="low" label="not validated" -->
+## 10. Known limits
+
+Handles add a read when the model needs the content. A preview can mislead about what follows it. A structured digest costs more to write than a paragraph. All defaults are unmeasured.
+
+**Sources checked (2026-11-07).** This spec's `confidence: low` says its techniques came from recollection of LangChain's published work. Two of Anthropic's own posts say the same things, and were read for this note. [Effective context engineering for AI agents](https://www.anthropic.com/eng…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6079" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/039-error-log.md#L30-L66" confidence="low" label="not validated" -->
+## 2. Design
+
+**One file.** `$DELPHI_HOME/logs/delphi.log.jsonl` (directory `0700`, file `0600`), JSON Lines, appended by the CLI, the daemon and the
+console. Appends use `O_APPEND`, one `write` per record (at most 16 KB), so concurrent processes cannot interleave inside a line
+and no lock is held to write. Rotation at `max_mb` (10) keeping `files` (3) files: `delphi.log.jsonl`, `.1`, `.2`; a non-blocking
+`flock` on a side file lets one process rotate while the rest keep appending. The file is …
+<!-- delphi:rag:end -->

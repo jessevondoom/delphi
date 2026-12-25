@@ -1,0 +1,16 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-6136" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/040-validator-role-and-fact-ratification.md#L422-L423" confidence="low" label="not validated" -->
+### 17.4 Decision pending
+- **D-4 (decided by the operator, 2026-10-27):** an adopted org fact counts as `already_known` only after the receiving operator audits it.
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6116" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/040-validator-role-and-fact-ratification.md#L280-L290" confidence="low" label="not validated" -->
+## 14. Review Record and Decisions Pending
+**Review.** The operator asked for the Council. The `delphi run /council` attempt returned no seats (0 answered, nothing spent): a scratch workspace's endpoint block is not ratified, and the main workspace's daemon only accepts a terminal. So the review was a **stand-in**, not the Delphi Council: three blind Claude-only reviewers with the architect, strategist and red-team lenses (homogeneous, no cross-family seat). **Repeat it with the real Council be…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6163" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/040-validator-role-and-fact-ratification.md#L593-L594" confidence="low" label="not validated" -->
+## 23. Revision 3: Approval and Alignment (operator, 2026-10-28)
+The operator approved this spec and asked for it to be improved. This section amends §7, §15.7 and §22 and wins on conflict. Nothing here widens authority: the validator still cannot approve its own action, raise the trust of material it read from outside, or act outside the sandbox.
+<!-- delphi:rag:end -->

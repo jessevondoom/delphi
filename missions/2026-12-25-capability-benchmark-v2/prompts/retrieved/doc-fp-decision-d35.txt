@@ -1,0 +1,15 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-5321" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005e-console-ux-review-and-redesign.md#L444-L446" confidence="low" label="not validated" -->
+## 9. The narrator window (formerly the Observer)
+
+> **Superseded by [`specs/111`](111-the-desktop-app-a-read-only-window-on-the-daemon.md) §10 (operator, 2026-11-14):** the terminal's narrator window, `delphi observe` and `/observe` are retired; the desktop app shows what this section describes. Read what follows as history.
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5364" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005g-epic-threads.md#L16-L17" confidence="low" label="not validated" -->
+> **Superseded by [`specs/111`](111-the-desktop-app-a-read-only-window-on-the-daemon.md) §10 (operator, 2026-11-14):** the terminal's narrator window, `delphi observe` and `/observe` are retired; the desktop app shows what this section describes. Read what follows as history.
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6006" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/034-narrator-monitoring-panes-spike.md#L15-L16" confidence="low" label="not validated" -->
+> **Superseded by [`specs/111`](111-the-desktop-app-a-read-only-window-on-the-daemon.md) §10 (operator, 2026-11-14):** the terminal's narrator window, `delphi observe` and `/observe` are retired; the desktop app shows what this section describes. Read what follows as history.
+<!-- delphi:rag:end -->

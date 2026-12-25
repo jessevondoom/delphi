@@ -1,0 +1,21 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-6742" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/070-spec-gate-scope-and-artifact-prompt-log.md#L446-L470" confidence="low" label="not validated" -->
+**Change.**
+1. **Spec-gated work.** Before any guidance that specs are optional, the work target (the session's `cwd` for the brief; the root `specs_status` is given) is checked for Delphi's identity, apart from the registry (the first bullet below). Then the project is resolved by `specs/058` §3.2 from that target: the most specific registered root that contains it. The work is spec-gated when any of these holds:
+   - **Delphi's own repository, by the target's git repository, whatever the regi…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-7339" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/094-core-repo-merge-flow.md#L732-L736" confidence="low" label="not validated" -->
+### 18.5 Slice (one pull request; gate-changing, merged by the operator at a terminal)
+
+| Slice | Content | Hours |
+| :-- | :-- | --: |
+| S30 | §18.2: `Check` carries workflow, event and run; `Forge::run_head`; `check::current_checks` in `evaluate`; the notes; tests; the guide and the skill line | 2 |
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5109" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/001-governance-and-manifests.md#L945-L956" confidence="low" label="not validated" -->
+### 6H.10 Dependencies and what is out
+
+1. **Project resolution for `delphi mcp`** (Copilot's and agy's MCP servers found the wrong workspace on 2026-12-17) belongs to `specs/062`, amendment 062-A2 §3.3.1 (PR #1264), with the roots mechanics in 062-A4 (PR #1285), built in slice S13a: part 1 is PR #1278, part 2 PR #1288, both merged. This amendment needs it and does not redesign it. 062-A2 §3.3.1 names `--cwd` and `DELPHI_PROJECT_DIR` as sources "set in the host's configuration" but does not req…
+<!-- delphi:rag:end -->

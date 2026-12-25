@@ -1,0 +1,23 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-5264" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005c-inline-console.md#L30-L38" confidence="low" label="not validated" -->
+### 2.1 In (the core)
+1. **Inline shell.** On start the console clears the screen once. Finished chat lines are printed above a pinned block (`ratatui` inline viewport with `insert_before`), so terminal scrollback, selection, search, tmux and screen readers keep working. The block holds, top to bottom: the **status header** (two lines), the **prompt**, and the **footer**.
+2. **Status header.** Line 1 is the priority line from 005b §3.1: the single active agent badge and what it is doing; the fu…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5292" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005e-console-ux-review-and-redesign.md#L64-L72" confidence="low" label="not validated" -->
+### P2
+
+12. The header's idle strip keeps a stale `x_x` for a role whose task escalated until the next task starts (observed after the no-model escalation; `fold.ts:112`).
+13. Scroll offset (`m.back`) is shared between the chat and activity decks (`screen.ts:179-180`, `231`): `PgUp` in the chat also scrolls the activity deck.
+14. The slash menu shows five items with no "N more" cue and no description wrapping; at 80 columns descriptions clip mid-word (`screen.ts:236-244`; observed).
+15. Notes f…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-5294" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/005e-console-ux-review-and-redesign.md#L78-L85" confidence="low" label="not validated" -->
+## 4. Design principles for the changes
+
+1. **The terminal's theme is the palette.** Delphi draws with the terminal's default foreground and background, the 16 ANSI colours and the attributes bold, dim, italic, reverse and underline. The only true colour on screen is a role's chassis colour (from the ratified theme pack), and it has an ANSI-16 fallback. So a Solarized, a Dracula and a stock Terminal.app each get a console that looks native to them.
+2. **Structure survives without colour.** Ever…
+<!-- delphi:rag:end -->

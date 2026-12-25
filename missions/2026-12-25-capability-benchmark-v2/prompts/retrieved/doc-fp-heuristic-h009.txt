@@ -1,0 +1,24 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-6343" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/049-context-management-recoverable-compaction-and-handles.md#L27-L33" confidence="low" label="not validated" -->
+## 2. Principles
+
+1. **Additive, never widening** (045 §2.1). A handle names content already in the mission's payload store; it grants no access to anything else. `read_file` on a handle is subject to the same sandbox as any read.
+2. **Lossy summaries, lossless store.** Whatever a compaction or trim removes from the prompt stays recoverable from the payload store for the life of the mission.
+3. **Taint travels.** A handle, a preview and a summary carry the lowest taint of the content they stand…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6350" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/049-context-management-recoverable-compaction-and-handles.md#L96-L98" confidence="low" label="not validated" -->
+## 9. Non-goals
+
+Compacting a CLI seat's own context (the CLI manages it, 045 T5/T6). Vector storage of history. Letting the model choose what to keep without the deterministic check. Raising the envelope limit.
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6344" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/049-context-management-recoverable-compaction-and-handles.md#L35-L45" confidence="low" label="not validated" -->
+## 3. The additions
+
+| # | Addition | Behavior |
+| :-- | :-- | :-- |
+| CX-1 | **Argument trimming** | Before any tool result is cleared (045 T5) and long before a compaction, replace *old, large tool-call arguments* (a written file body, a patch, a long command) with a stub: `[argument trimmed: 4.1 KB, @payload/…]`. The content is first stored in the payload store, so the stub is lossless. Keeps the last N turns intact. Deterministic, no tokens. |
+| CX-2 | **Offload previews** | A handle for an…
+<!-- delphi:rag:end -->

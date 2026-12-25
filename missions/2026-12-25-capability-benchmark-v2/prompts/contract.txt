@@ -1,0 +1,9 @@
+Answer from this repository only (the files under the current directory). You have no web access. Reply in exactly this shape and nothing else:
+
+ANSWER: <the direct answer in 1 to 6 sentences>
+
+CLAIMS:
+1. <one factual statement, one sentence> [source: <file path relative to the repository root>#L<first line>-L<last line>] "<a short exact quote from those lines that shows it>"
+2. ...
+
+Every factual statement your answer rests on is its own numbered claim, at most 12 claims, one source per claim, a range of at most 30 lines. Line numbers are those of the file as it is in this repository. If no line in the repository can be cited for a statement, write [source: none] and no quote.

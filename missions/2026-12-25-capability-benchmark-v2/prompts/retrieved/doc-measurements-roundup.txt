@@ -1,0 +1,28 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-7000" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/086-outside-council-panel-and-host-subagents.md#L49-L53" confidence="low" label="not validated" -->
+### 1.2 Simpler alternative considered
+
+*Only fix the agenda prompt and the skill text.* Rejected as the whole answer, kept as S1: the agenda cannot make the barrier real, cannot parse Round 2, and leaves `propose_council_record` as a model-written, self-reported record. It is the right first slice, not the design.
+
+---
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-7029" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/086-outside-council-panel-and-host-subagents.md#L330-L342" confidence="low" label="not validated" -->
+### 15.1 Author's triage against the built code (not the Council's words)
+
+The seats read this spec and some code; several findings are already met, one is a real gap the Council did not name, and two conflict with decisions already taken.
+
+| Finding | State in the built code |
+| :-- | :-- |
+| Dissent copied verbatim by the server; absent seats never dropped | **Met.** The Minority Report is built by `council::minority_report` from the parsed critiques and checked by `lint_artifact`; an unreada…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-7005" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/086-outside-council-panel-and-host-subagents.md#L107-L118" confidence="low" label="not validated" -->
+### 4.1 Tools (all advice; none writes outside Delphi's own log)
+
+| Tool | Does |
+| :-- | :-- |
+| `council_frame` | Takes the host's question, stakes, options, pointers. Returns the framed proposition, the **tier suggestion** (§4.5), the seat list with a model plan (§6), a **token estimate** from past `agent.usage` for Councils (daemon tier only) and the question to ask the operator before spending. Spends nothing. |
+| `council_open` | Starts a Panel. Returns `council_id`. Records `venue: host`…
+<!-- delphi:rag:end -->

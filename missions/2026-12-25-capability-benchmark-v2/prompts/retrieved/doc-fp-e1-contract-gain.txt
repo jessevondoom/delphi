@@ -1,0 +1,30 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-6941" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/082-orchestrator-outside-delegation-contracts.md#L169-L182" confidence="low" label="not validated" -->
+## 7. The experiment that gates everything after S2
+
+Before specifying venue tagging or the model-capability column, measure whether the contract helps.
+
+- **Arms (two):** (A) a terse brief; (B) the same brief with the §6.1 items added. There is no other arm.
+- **Cases:** 10 existing cases, 3 seeds each, from the spec 037 pack, on one cheap seat (a Haiku or Flash seat).
+- **Scoring:** the existing deterministic checks only; passes and tokens, against the noise band of the seeds.
+- **Pre-registe…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6945" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/082-orchestrator-outside-delegation-contracts.md#L219-L227" confidence="low" label="not validated" -->
+## 11. Council record (host-federated, spec 072 §8.2, 2026-11-05)
+
+Seats: architect (Opus), red-team (Sonnet), strategist (Haiku). All three are Claude models, so cross-family pairing (`[H-007]`) was not met.
+
+**Decision:** approve with changes, narrowed to a contract fix and a shape check, with measurement before anything further.
+
+**Findings that shaped this text:** the fixed Rust `definition_of_done` (§2.1); `check handoff` targets the wrong artifact (§2.2); the spec number clash (078 taken)…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-6925" status="noted" source="projects/8bacfbed3978aaf5369e310e930aad6e/files/specs/082-orchestrator-outside-delegation-contracts.md#L36-L42" confidence="low" label="not validated" -->
+### 1.1 Non-goals
+
+- **No pressure-language design.** This spec contains no lint, rule, skill text or experiment arm about urgency, ALL-CAPS, exclamation marks, stakes inflation or the tone of a brief. It was considered and removed (§11). Nothing here depends on a claim about how tone affects a model.
+- **No new skill.** The few brief rules go into the existing `handoff-packaging` skill (§6.3).
+- **No venue-keyed learning.** Tagging dispatches and lessons by venue and model family is deferred (…
+<!-- delphi:rag:end -->
