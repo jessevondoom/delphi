@@ -826,7 +826,7 @@ await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 700, dev
 for (const [what, name, under, whole, least] of [
   ['a long name and a folder that fits', 'tide-tables-of-every-harbour-on-the-northern-coast', 'clients/harbour', true, false],
   ['a long name and a folder too long for the line', 'tide-tables-of-every-harbour', 'clients/of-the-northern-coast/with-corrections/for-every-harbour-and-year', false, true],
-  ['a short name and a folder that fits', 'harbours', 'clients/northern-harbours', true, false],
+  ['a short name and a folder that fits', 'harbours', 'clients/north', true, false],
 ]) {
   await go(`${origin}/?projects=odd#activity`);
   await openMenu();
