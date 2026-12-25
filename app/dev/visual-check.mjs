@@ -275,6 +275,14 @@ const PAIRED_WINDOW = `(() => {
     nonce: () => 'n'.repeat(32), guard_rearm: () => 'm'.repeat(32),
     ratify_preview: ({ arg }) => ({ preview_id: 'rp_0123456789abcdef01234567', hash: 'c'.repeat(64), kind: 'setting', target: arg.target, red: true, apply: true, diff: '  [search]\\n- providers = ["parallel"]\\n+ providers = ' + arg.proposed + '\\n', what_changes: ['Widens what agents can reach.', arg.target + ' changes.'], expires_in: 600 }),
     work_read: ({ what, arg }) => {
+      // The native side's answer (spec 151 §18.2), one set of tags or another; status=wait never answers.
+      if (what === 'connect_status') {
+        const row = (host, tag, missing = [], old = []) => ({ host, tag, missing, old });
+        const set = q.get('status') ?? 'one';
+        if (set === 'wait') return new Promise(() => {});
+        if (set === 'two') return { hosts: [row('claude-code', 'incompatible'), row('agy', 'connected'), row('codex', 'connected'), row('copilot', 'none', ['plugin']), row('gemini', 'old', [], ['server', 'section'])] };
+        return { hosts: [row('claude-code', 'connected'), row('agy', 'old', [], ['server', 'section']), row('codex', 'none', ['server', 'section']), row('copilot', 'partly', ['launch']), row('gemini', 'unknown')] };
+      }
       if (what !== 'connect_plan') throw new Error('not served here');
       if (arg.host === 'agy') throw new Error('the daemon refused (-32000): delphi connect: agy was not found on this computer');
       const command = 'delphi connect ' + arg.host + (arg.action === 'update' ? ' --update' : '');
@@ -450,11 +458,11 @@ const FIRST = (root) => `(() => {
   const rows = [...table.querySelectorAll('tbody tr')], row = (n) => rows.find((r) => text(r.cells[0]) === n);
   return {
     column: at(col.getBoundingClientRect().width), rowHeights: rows.map((r) => at(r.getBoundingClientRect().height)),
-    heads: [...table.querySelectorAll('th')].map(text), order: rows.map((r) => text(r.cells[0])), signs: Object.fromEntries(rows.map((r) => [text(r.cells[0]), [1, 2, 3].map((i) => (r.cells[i].querySelector('[aria-hidden]') ?? r.cells[i]).textContent.trim()).join('')])),
+    heads: [...table.querySelectorAll('th')].map((e) => text(e.firstChild)), order: rows.map((r) => text(r.cells[0])), signs: Object.fromEntries(rows.map((r) => [text(r.cells[0]), [1, 2, 3].map((i) => (r.cells[i].querySelector('[aria-hidden]') ?? r.cells[i]).textContent.trim()).join('')])),
     options: [...mcp.querySelectorAll('option')].map((o) => o.value),
     words: [text(mcp.firstElementChild), text(mcp.children[1]), ...[...mcp.querySelectorAll('input')].map((i) => i.placeholder), text(mcp.querySelector('button')), text(web.firstElementChild), ...[...web.children[1].children].map(text)],
     parts: {
-      'the table': read(table, box), 'a head cell': read(table.querySelector('th'), ['paddingLeft', 'backgroundColor', 'letterSpacing']), "a row's name": read(row('claude').cells[0].querySelector('strong')), 'a sign': read(row('claude').cells[1], ['paddingLeft']), 'Edit quota_source': read(row('claude').querySelector('button'), box),
+      'the table': read(table, box), 'a head cell': read(table.querySelector('th'), ['paddingLeft', 'backgroundColor', 'letterSpacing']), "a row's name": read(row('claude').cells[0].querySelector('strong')), 'a sign': read(row('claude').cells[1], ['paddingLeft']), "a status cell's tag": read(row('claude').querySelector('.tag'), box.concat('borderTopStyle')), 'Edit quota_source': read(row('claude').querySelector('button'), box),
       'the connector card': read(mcp, box), "the connector card's title": read(leaf(mcp, 'MCP Connectors')), "the connector card's hint": read(mcp.children[1]),
       'the name': read(mcp.querySelector('input'), box.concat('borderTopColor')), 'the field': read(mcp.querySelector('select'), box), 'the value': read(mcp.querySelectorAll('input')[1], box), 'Preview (Red)': read(mcp.querySelector('button'), box),
       'the search card': read(web, box), "the search card's title": read(leaf(web, 'Web Search')), "the search card's tag": read(web.querySelector('.tag'), box), 'Edit providers': read(web.querySelectorAll('button')[0], box), 'Edit credential': read(web.querySelectorAll('button')[1], box),
@@ -466,14 +474,14 @@ const firstDifferences = (want, got) => {
   // Below its full width the column is what the window leaves beside the sidebar, which is the shell's row of the ledger, not this page's.
   const wider = got.column - want.column;
   if (wider && got.column >= 940) out.push(`column ${got.column}, prototype ${want.column}`);
-  if (want.heads.slice(0, 5).join() !== got.heads.slice(0, 5).join() || got.heads[5] !== 'Connect') out.push(`columns ${got.heads}`);
+  if (want.heads.join() !== got.heads.slice(0, 6).join() || got.heads[6] !== 'Connect') out.push(`columns ${got.heads}`);
   if (want.order.join() !== got.order.filter((n) => want.order.includes(n)).join()) out.push(`rows ${got.order}`);
   for (const n of want.order) if (want.signs[n] !== got.signs[n]) out.push(`${n}: ${got.signs[n]}, prototype ${want.signs[n]}`);
   if (want.options.join() !== got.options.join()) out.push(`fields ${got.options}`);
   want.words.forEach((w, i) => { if (w !== got.words[i]) out.push(`"${got.words[i]}", prototype "${w}"`); });
   for (const [part, w] of Object.entries(want.parts)) for (const k of Object.keys(w ?? {})) {
     const g = got.parts[part]?.[k];
-    // The columns share the table's width by what they hold, and the last one holds another word (exception 10): a cell's place and width are not compared.
+    // The columns share the table's width by what they hold, and Connect is one more (exception 10): a cell's place and width are not compared.
     if (/cell|sign|quota|name$/.test(part) && part !== 'the name' && (k === 'x' || (k === 'w' && !/quota/.test(part)))) continue;
     // Its rows are more (§17.2 item 1); a card's own letters are its children's; a tag's ground is mixed from §17.3's colours.
     if ((part === 'the table' && k === 'h') || (/ card$/.test(part) && k === 'size') || (/tag$/.test(part) && k === 'backgroundColor')) continue;
@@ -497,7 +505,7 @@ for (const [mode, light] of [['dark', false], ['light', true]]) for (const width
   await evaluate(`document.querySelector('#stab-connectors [data-ratify-open="search.providers"]').click()`); await sleep(100);
   await evaluate(`document.getElementById('ratify-run-preview-btn').click()`); await sleep(900);
   await shot(name('preview-prototype'));
-  const open = async (grants) => { await go(`${origin}/?window=paired&key=app-0a1b2c&grants=${grants}#settings`); };
+  const open = async (grants, status = 'one') => { await go(`${origin}/?window=paired&key=app-0a1b2c&grants=${grants}&status=${status}#settings`); };
   const calm = async (what) => {
     const cut = await evaluate(CUT), over = await evaluate(`[...document.querySelectorAll('.settings-first *')].filter((e) => e.getBoundingClientRect().right > document.querySelector('.settings-first').getBoundingClientRect().right + 1).map((e) => e.textContent.slice(0, 40))`);
     fail(`${at}, ${what}: no text cut off, nothing outside the column`, cut.length + over.length === 0, [...cut, ...over].join(' | '));
@@ -509,6 +517,23 @@ for (const [mode, light] of [['dark', false], ['light', true]]) for (const width
   fail(`${at}: the table and the two cards are the prototype's (151 AC-A6-17)`, d.length === 0, d.join('; '));
   fail(`${at}: every row is one line`, got.rowHeights.every((h) => h <= Math.max(...want.rowHeights) + 1), got.rowHeights.join());
   await calm('app');
+  // The Status column (§18.2, AC-A6-19): every tag, "Checking…", and one line a row in each.
+  const statuses = () => evaluate(`[...document.querySelectorAll('.settings-first tbody tr')].map((r) => r.cells[5].firstChild.textContent)`);
+  const edges = () => evaluate(`[...document.querySelectorAll('.settings-first th')].map((e) => Math.round(e.getBoundingClientRect().x)).join()`);
+  const stood = await edges();
+  const oneLine = async (what, words) => {
+    const now = await statuses(), h = (await evaluate(FIRST(`document.querySelector('.settings-first')`))).rowHeights;
+    fail(`${at}, ${what}: each status is drawn, and every row is one line`, now.join() === [...words, '—', '—', '—'].join() && h.every((x) => x <= Math.max(...want.rowHeights) + 1), `${now} ${h}`);
+    fail(`${at}, ${what}: no column moves with what Status says`, await edges() === stood, `${await edges()}, ${stood}`);
+  };
+  await oneLine('the tags', ['Connected', 'Out of date', 'Not connected', 'Partly set up', 'Not known']);
+  await open('read,control,ratify', 'two');
+  await oneLine('the other tags', ['Not compatible', 'Connected', 'Connected', 'Not connected', 'Out of date']);
+  await calm('other-tags');
+  await open('read,control,ratify', 'wait');
+  await oneLine('the first read', Array(5).fill('Checking…'));
+  await calm('checking');
+  await open('read,control,ratify');
   await clickText('Edit search.providers ◆'); await typeInto('Proposed value', '["parallel", "brave"]'); await clickText('Preview (Red)'); await sleep(900);
   fail(`${at}: a preview is drawn at the top with its Apply`, await evaluate(`document.querySelector('.settings-open')?.textContent.includes('+ providers') && [...document.querySelectorAll('.settings-open button')].some((b) => b.textContent === 'Apply' && !b.disabled)`));
   await calm('preview');

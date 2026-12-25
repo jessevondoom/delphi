@@ -76,7 +76,7 @@ const NAMED = {
   /** The argument names it: the card's own mission, or the one the screen was drawn in. */
   own: ['answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave'],
   /** The workspace's, the home's or the window's: no mission. */
-  none: ['info', 'cached', 'needs', 'daemons', 'projects', 'openProject', 'showProject', 'stopEverything', 'subscribe', 'onMove', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'kb', 'ency', 'approvals', 'sourceCards', 'sourcesBlocked', 'sourceClaims', 'notify', 'connectPlan', 'connectRun', 'org', 'councilEstimate', 'ratifyPreview', 'ratifyApply', 'marks', 'saveMarks'],
+  none: ['info', 'cached', 'needs', 'daemons', 'projects', 'openProject', 'showProject', 'stopEverything', 'subscribe', 'onMove', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'kb', 'ency', 'approvals', 'sourceCards', 'sourcesBlocked', 'sourceClaims', 'notify', 'connectPlan', 'connectRun', 'connectStatus', 'org', 'councilEstimate', 'ratifyPreview', 'ratifyApply', 'marks', 'saveMarks'],
 } as const;
 const ACTS = {
   drawn: ['resume', 'decisions_review'],
