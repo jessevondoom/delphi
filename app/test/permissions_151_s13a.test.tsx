@@ -97,8 +97,9 @@ test('specs/151 AC-A6-8, AC-A6-14: two workspaces of one home show the same list
 });
 
 test('specs/151 §14.7: drawing the list asks for nothing of its own, offers no change, and keeps the key\'s name behind Details', async () => {
+  // `onMove` asks nothing: it listens for the window moving, and the tab without the list does.
   // Every call Settings makes to the bridge is recorded: a tab without the list, then the one with it.
-  const recorder = (asked: string[]) => new Proxy({ kind: 'app' } as Record<string, unknown>, { get: (t, k) => (k === 'kind' ? t.kind : async () => { asked.push(String(k)); return {}; }) }) as unknown as Bridge;
+  const recorder = (asked: string[]) => new Proxy({ kind: 'app' } as Record<string, unknown>, { get: (t, k) => (k === 'kind' ? t.kind : k === 'onMove' ? undefined : async () => { asked.push(String(k)); return {}; }) }) as unknown as Bridge;
   const [without, withList]: [string[], string[]] = [[], []];
   const other = await mount(<Settings bridge={recorder(without)} info={null} conn={paired(['read'])} prefs={DEFAULTS} update={() => {}} tab="connectors" />);
   assert.equal(find(other.host, isList), null);
@@ -117,11 +118,11 @@ test('specs/151 §14.7: drawing the list asks for nothing of its own, offers no 
   } finally { await m.unmount(); }
 });
 
-test('specs/151 §14.7 item 1: the list is under Workspace & Theme, and a hidden character in the key\'s name is shown', async () => {
+test('specs/151 §14.7 item 1: the list is under Workspace & Appearance, and a hidden character in the key\'s name is shown', async () => {
   const m = await mount(<Settings bridge={null} info={null} conn={{ ...paired(['read']), paired: 'app-\u202e01' }} prefs={DEFAULTS} update={() => {}} />);
   try {
     assert.equal(find(m.host, isList), null);
-    await act(async () => { click(byText(m.host, 'button', 'Workspace & Theme')!); await sleep(0); });
+    await act(async () => { click(byText(m.host, 'button', 'Workspace & Appearance')!); await sleep(0); });
     const list = find(m.host, isList)!;
     assert.equal(lines(list).length, 9);
     assert.ok(!list.textContent.includes('\u202e'));

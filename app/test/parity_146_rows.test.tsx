@@ -137,7 +137,7 @@ test("spec 146 row 58 mounted: the app's own theme is dark by default, light wit
     await m.unmount();
   }
 
-  // Settings' Workspace & Theme tab sets it, and the choice is kept by this window.
+  // Settings' Workspace & Appearance tab sets it, and the choice is kept by this window.
   const patches: Partial<Prefs>[] = [];
   const s = await mount(createElement(Settings, { bridge: null, info, conn: { connected: false, detail: 'offline' }, prefs: DEFAULTS, update: (p: Partial<Prefs>) => patches.push(p), tab: 'workspace' }));
   try {

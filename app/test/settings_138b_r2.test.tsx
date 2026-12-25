@@ -155,7 +155,7 @@ test('specs/138b AC-26 (view): a stale apply shows the new preview; refusals are
     assert.ok(html(m.section()).includes('changed since this preview. Here is the new one.'));
     assert.ok(card(), 'the new preview is drawn');
   } finally { await m.unmount(); }
-  assert.deepEqual(refusalOf(new Error('ratify_denied: a deny hook refused it')), { reason: 'ratify_denied', words: 'One of your deny hooks refused this change.', again: false });
+  assert.deepEqual(refusalOf(new Error('ratify_denied: a deny hook refused it')), { reason: 'ratify_denied', words: 'One of your deny hooks refused this change.', again: false, unsure: false });
   assert.equal(refusalOf('not a reason: x').reason, '');
   assert.equal(previewOf(reply({ red: 'yes' })), null, 'a Red flag that cannot be read is not drawn as not Red');
   assert.equal(previewOf(reply({ preview_id: 'rp_x' })), null);

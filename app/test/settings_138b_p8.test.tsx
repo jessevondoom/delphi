@@ -85,7 +85,7 @@ test("spec 138b P8 row 40: Settings draws each role's shipped tier, override and
     assert.ok(!page.includes('$') && !/usd/i.test(page), 'no money');
     // Settings changes nothing: the only buttons on this tab are the four tab pills.
     const buttons = all(m.host as never, (e) => e.tagName === 'button').map((e) => e.textContent);
-    assert.deepEqual(buttons, ['Connectors & CLIs', 'Routing & Quotas', 'Workspace & Theme', 'config.toml']);
+    assert.deepEqual(buttons, ['Connectors & CLIs', 'Routing & Quotas', 'Workspace & Appearance', 'config.toml']);
     assert.ok(!NO_CHANGE.test(page), 'no Change, Narrow or Accept control');
   } finally { await m.unmount(); }
 });

@@ -90,6 +90,25 @@ export class Element extends Node {
   set innerHTML(_s: string) { this.textContent = ''; }
 }
 
+/** A `<select>` and its `<option>`s as a browser has them: `options` and `value`, and one option selected at a time. */
+function choices(el: Element): Element {
+  if (el.tagName === 'option') {
+    let on = false;
+    Object.defineProperties(el, {
+      value: { get: () => el.getAttribute('value') ?? el.textContent, configurable: true },
+      selected: { get: () => on, set: (v: boolean) => { if (v) for (const o of el.parentNode?.childNodes ?? []) if (o !== el) (o as unknown as { selected: boolean }).selected = false; on = v; }, configurable: true },
+    });
+  }
+  if (el.tagName === 'select') {
+    const opts = () => el.childNodes.filter((n) => (n as Element).tagName === 'option') as (Element & { selected?: boolean; value: string })[];
+    Object.defineProperties(el, {
+      options: { get: opts, configurable: true },
+      value: { get: () => (opts().find((o) => o.selected) ?? opts()[0])?.value ?? '', set: (v: string) => { for (const o of opts()) o.selected = o.value === v; }, configurable: true },
+    });
+  }
+  return el;
+}
+
 class Doc extends Node {
   documentElement: Element;
   body: Element;
@@ -106,7 +125,7 @@ class Doc extends Node {
     this.documentElement.appendChild(this.body);
     this.activeElement = this.body;
   }
-  createElement(tag: string): Element { return new Element(tag.toLowerCase(), this); }
+  createElement(tag: string): Element { return choices(new Element(tag.toLowerCase(), this)); }
   createElementNS(_ns: string, tag: string): Element { return new Element(tag, this); }
   createTextNode(s: string): Text { return new Text(s, this); }
   createComment(s: string): Comment { return new Comment(s, this); }
