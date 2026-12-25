@@ -140,7 +140,6 @@ fn matched_comparison_on_a_labelled_set() {
     let dir = std::path::PathBuf::from(var("DELPHI_ROUTE_COMPARE_WS"));
     let home = dir.parent().and_then(|p| p.parent()).expect("a workspace dir is <home>/workspaces/<name>").to_path_buf();
     let ws = crate::workspace::WorkspacePaths { home: home.clone(), dir: dir.clone() };
-    let set = parse_set(&std::fs::read_to_string(var("DELPHI_ROUTE_COMPARE_SET")).unwrap()).unwrap();
     let reg = ar::registry(&ws);
     let roles = crate::route_any::role_rows(&crate::mcp_packs::Packs::new(ws.clone())).unwrap();
     let cards = crate::role_cards::bundle_cards(&ws, &reg.entries.iter().collect::<Vec<_>>());
@@ -169,7 +168,11 @@ fn matched_comparison_on_a_labelled_set() {
             let provider = ProviderPicker::new(&picker.model, Box::new(call), picker.known.clone(), picker.roles.clone());
             compare(&f, &ds, &provider).unwrap()
         }
-        Err(_) => compare_loose(&f, &set, &picker).unwrap(),
+        // Read loosely only without a manifest: a strict decision set (`operator_label`, no `target`) is not a loose set.
+        Err(_) => {
+            let set = parse_set(&std::fs::read_to_string(var("DELPHI_ROUTE_COMPARE_SET")).unwrap()).unwrap();
+            compare_loose(&f, &set, &picker).unwrap()
+        }
     };
     println!("{}", serde_json::to_string_pretty(&r.to_json()).unwrap());
     match decide(&r) {

@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { fixtureBridge, fixtureInfo, fixtureProjects } from '../src/bridge.ts';
+import { fixtureBridge, fixtureInfo, fixtureProjects, type Bridge } from '../src/bridge.ts';
+import { guarded, heldTo } from '../src/guard.ts';
 import { accepts, dotClass, landing, lastLine, lineDot, lineName, namedCards, refusedWords, shortcutNumber, shortcuts, shortcutTarget, type Line, type ProjectList } from '../src/projects.ts';
 import { ProjectLines } from '../src/screens/Projects.tsx';
 import { all, byText, click, dispatch, find, html, installDom, pointerInto } from './mount-dom.ts';
@@ -643,4 +644,15 @@ test('what was typed and not sent waits in its own project, in this window only'
   // Kept in memory alone.
   assert.ok(!/draft/i.test(src('prefs.ts')) && !/localStorage/.test(src('App.tsx')));
   await w.stop();
+});
+
+test('connecting a tool is sent only while the open project is shown, and holds no pick up', async () => {
+  const sent: string[] = [];
+  const raw = { connectRun: () => { sent.push('connect'); return new Promise(() => {}); }, approvals: async () => [], owed: async () => ({}) } as unknown as Bridge;
+  const g = { ready: () => true, inFlight: new Set<Promise<unknown>>(), why: async (e: unknown) => { throw e; }, named: <T,>(x: T) => x };
+  void guarded(raw, g).connectRun!({} as never);
+  assert.deepEqual([sent.length, g.inFlight.size], [1, 0]);
+  await assert.rejects(guarded(raw, { ...g, ready: () => false }).connectRun!({} as never), /nothing was sent/);
+  await assert.rejects(heldTo(raw, () => false).connectRun!({} as never), /nothing was sent/);
+  assert.equal(sent.length, 1);
 });

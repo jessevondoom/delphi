@@ -7,7 +7,9 @@ import { NEW_WORK } from './requests.ts';
 /** Said when an act is not sent. The views know its first words (`card.ts`). */
 export const NOT_SENT = 'not connected to Delphi: nothing was sent';
 
-const ACTS = ['request', 'answer', 'decide', 'exportMission', 'pin', 'kbSave', 'workAct', 'ratifyApply'] as const;
+const ACTS = ['request', 'answer', 'decide', 'exportMission', 'pin', 'kbSave', 'workAct', 'ratifyApply', 'connectRun'] as const;
+/** One that is this computer's, not a project's, and may take minutes: the window does not wait for it before it opens another project. */
+const UNWAITED: ReadonlySet<string> = new Set(['connectRun']);
 
 export type Guard = {
   ready(): boolean;
@@ -28,6 +30,7 @@ export function guarded(b: Bridge, g: Guard): Bridge {
       if (!g.ready()) return Promise.reject(new Error(NOT_SENT));
       const starts = k === 'request' ? NEW_WORK.has(a[0] as never) : k === 'workAct' && 'project_id' in (a[0] as object);
       const sent = starts ? send(...a).catch(g.why) : send(...a);
+      if (UNWAITED.has(k)) return sent;
       const known: Promise<unknown> = sent.then(() => {}, () => {}).finally(() => { g.inFlight.delete(known); });
       g.inFlight.add(known);
       return sent;

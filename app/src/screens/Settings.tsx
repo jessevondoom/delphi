@@ -8,6 +8,8 @@ import { CANONICAL_ROLES, councilShown, readRefusedWords, settingsCannot, settin
 import { daemonFacts, usageFacts } from '../team.ts';
 import type { Conn, Info } from '../types.ts';
 import { escapeHidden } from '../inert.ts';
+import { ratifyOff } from '../ratify.ts';
+import { Connectors } from './Connectors.tsx';
 import { RatifySettings } from './Ratify.tsx';
 import { tilde } from '../view.ts';
 
@@ -17,24 +19,6 @@ import { tilde } from '../view.ts';
 type Props = { bridge: Bridge | null; info: Info | null; conn: Conn; prefs: Prefs; update: (patch: Partial<Prefs>) => void; tab?: Tab; still?: boolean };
 type Tab = 'connectors' | 'routing' | 'workspace' | 'toml';
 const THEMES: { key: Prefs['theme']; label: string }[] = [{ key: 'system', label: 'Follow the system' }, { key: 'dark', label: 'Dark' }, { key: 'light', label: 'Light' }];
-/**
- * Reference (specs/151 §9.3): what each CLI or endpoint can do in Delphi, as Delphi documents it. It is about Delphi, not this machine:
- * it carries no status and no count, and is labelled so where it is drawn.
- */
-const CAPABILITIES: { id: string; connectHost?: string; kind: string; host: string; seat: string; bridged: string; notes: string }[] = [
-  { id: 'claude', connectHost: 'claude-code', kind: 'CLI', host: '✓', seat: '✓', bridged: '✓', notes: 'keychain:bridge-claude · quota_source: oauth' },
-  { id: 'agy', connectHost: 'agy', kind: 'CLI', host: '✓', seat: '✓', bridged: '—', notes: 'Antigravity plugin · tools always on (no bridge)' },
-  { id: 'copilot', connectHost: 'copilot', kind: 'CLI', host: '✓', seat: '✓', bridged: '✓', notes: 'keychain:bridge-copilot · quota_source: gh' },
-  { id: 'codex', connectHost: 'codex', kind: 'CLI', host: '✓', seat: '✓', bridged: '—', notes: 'Host + Seat only (tools always on)' },
-  { id: 'gemini', connectHost: 'gemini', kind: 'CLI', host: '~', seat: '—', bridged: '—', notes: 'MCP-only host (settings.json)' },
-  { id: 'anthropic-api', kind: 'API', host: '—', seat: '✓', bridged: '✓', notes: 'Direct API (separate from CLI limits)' },
-  { id: 'gemini-api', kind: 'API', host: '—', seat: '✓', bridged: '✓', notes: 'Direct API · cross-provider critic pool' },
-  { id: 'local-ollama', kind: 'Local', host: '—', seat: '~', bridged: '—', notes: 'Emergency handoff stop-gap only' },
-];
-
-type ConnectPlanState = { host: string; action: string; command: string; plan: string; plan_blake3: string; phrase: string };
-
-const cap = (v: string) => <span className={`cap-check ${v === '✓' ? 'yes' : v === '~' ? 'part' : 'no'}`} aria-label={v === '✓' ? 'yes' : v === '~' ? 'partly' : 'no'}>{v}</span>;
 /**
  * The `[routing]` and `[budget]` keys of §2.5 item 2: named, never valued, until a read serves this workspace's own (§9.3). Settings
  * shows and never changes (§11.3 item 2): each row says it is set at a terminal, and with what where a command exists. The budget cap
@@ -57,17 +41,13 @@ export function SetAt({ how }: { how: string }) {
 
 /**
  * Screen 5b (spec 111 §5.5, specs/151 §2.5): the four tabs, opening on Connectors & CLIs. It shows no configuration of its own: the
- * capability table is reference, and what no daemon read or method serves says `Not wired` or `Not live yet` (§9.3). It shows and never
- * changes (§11.3 item 2): a setting is set at a terminal.
+ * first page's table is what Delphi supports (`Connectors.tsx`, §17.2), and what no daemon read or method serves says `Not wired` or
+ * `Not live yet` (§9.3). A setting is set at a terminal (§11.3 item 2), or previewed and applied here under `ratify`.
  */
 export function Settings({ bridge, info, conn, prefs, update, tab: first = 'connectors', still }: Props) {
   const [tab, setTab] = useState<Tab>(first);
   const [session, setSession] = useState<Record<string, unknown>>({});
   const [usage, setUsage] = useState<unknown>(null);
-  const [plan, setPlan] = useState<ConnectPlanState | null>(null);
-  const [phrase, setPhrase] = useState('');
-  const [connectBusy, setConnectBusy] = useState(false);
-  const [connectOut, setConnectOut] = useState('');
   // Spec 138b §18.2 P8: what `/settings` shows, from `app.settings_get`. A refresh keeps the rows drawn until the new reply is in.
   const [read, setRead] = useState<SettingsRead | null>(null);
   const [readSaid, setReadSaid] = useState('');
@@ -96,91 +76,24 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
   }, [bridge, conn.connected]);
   const facts = daemonFacts(session);
   const tokens = usageFacts(usage);
-  const canControl = !!conn.grants?.includes('control');
-
-  const openPlan = (host: string, action: 'connect' | 'update' | 'remove') => {
-    setConnectOut('');
-    setPhrase('');
-    if (bridge?.connectPlan) {
-      setConnectBusy(true);
-      void bridge.connectPlan(host, action)
-        .then((p) => { setPlan(p); setConnectBusy(false); })
-        .catch((e: unknown) => { setConnectOut(e instanceof Error ? e.message : String(e)); setConnectBusy(false); });
-    } else {
-      const cmd = action === 'connect' ? `delphi connect ${host}` : `delphi connect ${host} --${action}`;
-      setPlan({ host, action, command: cmd, plan: `Run in a terminal: ${cmd} --dry-run`, plan_blake3: 'preview', phrase: `${action} ${host}` });
-    }
-  };
-  const runConnect = () => {
-    if (!plan || !bridge?.connectRun || phrase.trim() !== plan.phrase) return;
-    setConnectBusy(true);
-    void bridge.connectRun({ host: plan.host, action: plan.action, plan_blake3: plan.plan_blake3, phrase: phrase.trim() })
-      .then((r) => { setConnectOut(r.output || (r.ok ? 'Connected.' : r.command)); setConnectBusy(false); })
-      .catch((e: unknown) => { setConnectOut(e instanceof Error ? e.message : String(e)); setConnectBusy(false); });
-  };
+  const off = ratifyOff(bridge ? bridge.kind : null, conn, !!bridge?.ratifyPreview && !!bridge.ratifyApply);
+  // The first page's ◆ buttons are off for one reason, said here once with the command that changes it (§17.2 item 5). The other tabs
+  // say their own beside their controls.
+  const sub = tab === 'connectors' && off ? <span role="status">{off.why} <code className="settings-command">{off.command}</code></span> : 'Ratified settings (◆) preview in red with a 500 ms guard';
 
   return (
     <main className="main">
-      <PageHead title="Settings" sub="Central interface to config.toml · ◆ sections require /ratify" right={(
+      <PageHead title="Settings" sub={sub} right={(
         <div className="segmented" role="tablist" aria-label="Settings sections">
           <button type="button" role="tab" aria-selected={tab === 'connectors'} className="seg-btn" aria-pressed={tab === 'connectors'} onClick={() => setTab('connectors')}>Connectors &amp; CLIs</button>
           <button type="button" role="tab" aria-selected={tab === 'routing'} className="seg-btn" aria-pressed={tab === 'routing'} onClick={() => setTab('routing')}>Routing &amp; Quotas</button>
-          <button type="button" role="tab" aria-selected={tab === 'workspace'} className="seg-btn" aria-pressed={tab === 'workspace'} onClick={() => setTab('workspace')}>Workspace &amp; Theme</button>
+          <button type="button" role="tab" aria-selected={tab === 'workspace'} className="seg-btn" aria-pressed={tab === 'workspace'} onClick={() => setTab('workspace')}>Workspace &amp; Appearance</button>
           <button type="button" role="tab" aria-selected={tab === 'toml'} className="seg-btn" aria-pressed={tab === 'toml'} onClick={() => setTab('toml')}>config.toml</button>
         </div>
       )} />
 
-      <Narrow width={920}>
-      {tab === 'connectors' && (
-        <section className="stack">
-          <div className="head-row">
-            <h2 className="caps">Model &amp; Host Capability Matrix ◆ <span className="tag">reference</span></h2>
-            <span className="rel-time">What each CLI or endpoint can serve in Delphi, not this machine's status · credentials stay in the Keychain</span>
-          </div>
-          <table className="cap-table">
-            <thead>
-              <tr><th>CLI / Endpoint</th><th className="c" title="Interactive host where you @-address Delphi">Host</th><th className="c" title="Isolated Council, Panel, or agent span">Seat</th><th className="c" title="Tool-less single-turn background bridge">Bridged</th><th>Credential &amp; Notes</th><th>Host Connect</th></tr>
-            </thead>
-            <tbody>
-              {CAPABILITIES.map((c) => (
-                <tr key={c.id}>
-                  <td><strong>{c.id}</strong> <span className="rel-time">{c.kind}</span></td>
-                  <td className="c">{cap(c.host)}</td>
-                  <td className="c">{cap(c.seat)}</td>
-                  <td className="c">{cap(c.bridged)}</td>
-                  <td className="rel-time mono">{c.notes}</td>
-                  <td>
-                    {c.connectHost ? (
-                      <div className="row" style={{ gap: 6 }}>
-                        <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'connect')}>Dry-run connect…</button>
-                        <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'update')}>Dry-run update…</button>
-                      </div>
-                    ) : <span className="muted">—</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <h2 className="caps">MCP connectors [connectors.*] ◆</h2>
-          <NotWired what="No daemon read serves this workspace's [connectors.*] table to the app yet; `delphi connectors status` in a terminal lists them." />
-          {plan && (
-            <section className="card stack" aria-label="Dry-Run Plan & Consent">
-              <div className="row">
-                <strong>{plan.command}</strong>
-                <span className="chip line push">Dry-run plan</span>
-              </div>
-              <div className="code" style={{ whiteSpace: 'pre-wrap' }}>{plan.plan}</div>
-              <div className="row" style={{ gap: 8 }}>
-                <input className="field" style={{ flex: '1 1 220px' }} type="text" value={phrase} placeholder={`Type "${plan.phrase}" to confirm…`} onChange={(e) => setPhrase(e.target.value)} />
-                <button type="button" className="btn small" onClick={() => setPlan(null)}>Cancel</button>
-                <button type="button" className="btn" disabled={connectBusy || !canControl || !bridge?.connectRun || phrase.trim() !== plan.phrase} onClick={runConnect}>Confirm &amp; Run</button>
-              </div>
-              {!canControl && <div className="muted" style={{ fontSize: 12 }}>Requires <code>control</code> grant; run <code>{plan.command}</code> in a terminal.</div>}
-              {connectOut && <div className="daemon-line" role="status">{connectOut}</div>}
-            </section>
-          )}
-        </section>
-      )}
+      <Narrow width={tab === 'connectors' ? 940 : 920}>
+      {tab === 'connectors' && <Connectors bridge={bridge} conn={conn} off={!!off} />}
 
       {tab === 'routing' && (
         <>

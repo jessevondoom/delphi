@@ -143,10 +143,13 @@ export interface Bridge {
    * Ratify (each with its nonce), Discard and the validator's pass (`review`); called from `screens/Review.tsx` alone.
    */
   workAct(arg: WorkAct | RestartAct | ReviewAct | C3Act): Promise<unknown>;
-  /** Spec 152: read-only host connect `--status`, `--dry-run` plan, and `control`-gated execution. */
-  connectStatus?(host?: string): Promise<unknown>;
-  connectPlan?(host: string, action: 'connect' | 'update' | 'remove'): Promise<{ host: string; action: string; command: string; plan: string; plan_blake3: string; phrase: string }>;
-  connectRun?(arg: { host: string; action: string; plan_blake3: string; phrase: string }): Promise<{ ok: boolean; tty_required?: boolean; command: string; output: string }>;
+  /**
+   * Spec 152 and 151 §17.2 item 6: what connecting or updating a host would do (`app.connect_plan`, `read`; it writes nothing), and
+   * running it by the plan's hash and the typed phrase, with the settings form's nonce (`app.connect_run`, `control`). Called from
+   * `screens/Connect.tsx` alone; the sample bridge has neither.
+   */
+  connectPlan?(host: string, action: ConnectAction): Promise<unknown>;
+  connectRun?(arg: ConnectRunArg): Promise<unknown>;
   /** Spec 138b P7: `org.view` (`read`; 026 §7.1): the added bundles, their goals and perspectives, and the open items. A read of a paired
    * key, escaped as every read is; the Org view draws it as text and offers no change (changes stay with `delphi bundle`). */
   org(): Promise<unknown>;
@@ -513,6 +516,9 @@ type TauriWindow = { __TAURI_INTERNALS__?: unknown };
 
 /** Spec 138b R2: a setting's preview, `kind` `setting` and the value as the operator typed it (one TOML value). */
 export type RatifyPreviewArg = { kind: 'setting'; target: string; proposed: string };
+/** Spec 152: what the app offers for a host; removing one stays at a terminal. */
+export type ConnectAction = 'connect' | 'update';
+export type ConnectRunArg = { host: string; action: ConnectAction; plan_blake3: string; phrase: string; nonce: string };
 /** Spec 138b R2: an apply, the preview's id and the daemon's hash, with the drawn preview's nonce. */
 export type RatifyApplyArg = { preview_id: string; hash: string; nonce: string };
 
@@ -543,6 +549,8 @@ export function inertBridge(b: Bridge): Bridge {
     councils: (m) => clean(b.councils(m)),
     councilEstimate: (seats) => clean(b.councilEstimate(seats)),
     // Spec 138b R2: a preview's diff and lines are config text, escaped as every read is; its id and hash are hex and pass unchanged.
+    ...(b.connectPlan ? { connectPlan: (h: string, a: ConnectAction) => clean(b.connectPlan!(h, a)) } : {}),
+    ...(b.connectRun ? { connectRun: (a: ConnectRunArg) => clean(b.connectRun!(a)) } : {}),
     ...(b.ratifyPreview ? { ratifyPreview: (a: RatifyPreviewArg) => clean(b.ratifyPreview!(a)) } : {}),
     // Spec 138b K1b: a source card's claims, untrusted text, escaped as every other read is (the claims view escapes them again).
     ...(b.sourceClaims ? { sourceClaims: (h: string, c?: string | null) => clean(b.sourceClaims!(h, c)) } : {}),

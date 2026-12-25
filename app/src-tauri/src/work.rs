@@ -83,6 +83,8 @@ fn read_named(what: &str, arg: &Value) -> Option<(Method, Value)> {
         // Spec 138b §19.7 item 2 (V5): the History timeline's milestones, by a zoom word, an optional time to page back from and an
         // optional page size; each checked for its form here, and nothing else the window sends is passed on.
         "timeline" => Some((Method::HistoryTimeline, timeline_params(arg)?)),
+        // Spec 152 AC-1: what connecting or updating one host would do. It writes nothing.
+        "connect_plan" => connect_of(arg).map(|(host, action)| (Method::ConnectPlan, json!({"host": host, "action": action}))),
         "handoff" => Some((Method::HandoffGet, json!({"handoff_id": handoff_id(&arg["id"])?}))),
         // Spec 138b §2.3 C2: the proposed rules and the accepted lessons (`private`); it takes no parameter.
         "rules" => Some((Method::RulesList, json!({}))),
@@ -99,6 +101,25 @@ fn read_named(what: &str, arg: &Value) -> Option<(Method, Value)> {
         },
         _ => None,
     }
+}
+
+/// The hosts `delphi connect` knows (`specs/152` §2.1; the daemon's `CONNECT_HOSTS`), and what this app offers for each: to connect it or to
+/// update it (spec 151 §17.2 item 6). Removing one stays at a terminal.
+const CONNECT_HOSTS: [&str; 5] = ["claude-code", "agy", "copilot", "codex", "gemini"];
+const CONNECT_ACTIONS: [&str; 2] = ["connect", "update"];
+
+/// The host and the action a plan or a run names, each one of those words and nothing else.
+fn connect_of(arg: &Value) -> Option<(&'static str, &'static str)> {
+    let one = |from: &[&'static str], v: &Value| from.iter().copied().find(|w| v.as_str() == Some(w));
+    Some((one(&CONNECT_HOSTS, &arg["host"])?, one(&CONNECT_ACTIONS, &arg["action"])?))
+}
+
+/// `connect_run {host, action, plan_blake3, phrase}` (`specs/152` AC-2): the daemon's hash of the plan drawn, and the phrase the operator
+/// typed, which is the action and the host. The daemon checks both against the plan it holds, once.
+fn connect_params(arg: &Value) -> Option<(&'static [&'static str], Value)> {
+    let (host, action) = connect_of(arg)?;
+    let phrase = arg["phrase"].as_str().filter(|p| *p == format!("{action} {host}"))?;
+    Some((&["act", "host", "action", "plan_blake3", "phrase"][..], json!({"host": host, "action": action, "plan_blake3": hash(&arg["plan_blake3"])?, "phrase": phrase})))
 }
 
 /// The parameters of the timeline read: `zoom` (`day`, `week` or `month`), `before` (an RFC 3339 time of at most 40 characters, digits,
@@ -119,13 +140,15 @@ fn timeline_params(arg: &Value) -> Option<Value> {
 }
 
 /// The acts, by the word the window names them with, and the daemon's method for each.
-pub const ACTS: [(&str, Method); 5] = [
+pub const ACTS: [(&str, Method); 6] = [
     ("resume", Method::HandoffResume),
     ("new_session", Method::SessionNew),
     ("open_mission", Method::MissionOpen),
     // Spec 138b §2.2 P6: the restart banner's two answers.
     ("recovery_resume", Method::RecoveryResume),
     ("recovery_pause", Method::RecoveryPause),
+    // Spec 152 AC-2, AC-3: Run on the connect card (`control`).
+    ("connect_run", Method::ConnectRun),
 ];
 
 /// The acts that start nothing and take no nonce (spec 138b §3: "Leave paused"; no seat either). A nonce sent with one is taken out
@@ -135,11 +158,13 @@ pub const UNBOUND: [&str; 1] = ["recovery_pause"];
 /// The item an act's arguments name, as they came (not yet checked for shape): what its nonce is spent against before the parameters
 /// are built, so a malformed act uses its nonce up too. An unknown act is bound to no item the bridge ever issues a nonce for.
 /// `None` for an act of [`UNBOUND`]: it spends no nonce. Spec 138b P6: Resume after a restart is bound to `recovery:<mission id>` and the
-/// daemon's hash of the banner drawn.
+/// daemon's hash of the banner drawn. Spec 152: a connect is typed into a form, so it is bound to `settings`; its plan's hash goes to the
+/// daemon, which holds the plan.
 pub fn bound(arg: &Value) -> Option<Bound> {
     let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
     let id = match arg["act"].as_str() {
         Some(a) if UNBOUND.contains(&a) => return None,
+        Some("connect_run") => return Some(Bound::Form("settings")),
         Some("resume") => format!("handoff:{}", s("handoff_id")),
         Some("new_session") => format!("session:{}", s("mission_id")),
         Some("open_mission") => format!("mission:{}", s("mission_id")),
@@ -206,7 +231,7 @@ pub fn act(nonces: &crate::nonce::Nonces, mut arg: Value, now: std::time::Instan
     send(method, params)
 }
 
-/// Spec 138b §2.2 P6's acts: `Some(None)` when the act is P6's and a field is missing or not of its shape; `None` for any other act.
+/// Spec 138b §2.2 P6's acts and spec 152's run: `Some(None)` when the act is one of them and a field is missing or not of its shape; `None` for any other act.
 /// - `recovery_resume {mission_id, payload_blake3, task_ids}`: the banner's hash, the task ids it drew, at least one, and the mission it was
 ///   drawn in, which also names the nonce's item (sent as `mission`, §21.2 item 1);
 /// - `recovery_pause {mission_id}`: the mission the banner was drawn for.
@@ -224,6 +249,7 @@ fn p6_params(method: Method, arg: &Value) -> Option<Option<(&'static [&'static s
             }
             Some((&["act", "mission_id", "payload_blake3", "task_ids"][..], json!({"payload_blake3": hash(&arg["payload_blake3"])?, "task_ids": tasks, "mission": mission})))
         })(),
+        Method::ConnectRun => connect_params(arg),
         Method::RecoveryPause => mission_id(&arg["mission_id"]).map(|m| (&["act", "mission_id"][..], json!({"mission_id": m}))),
         _ => return None,
     };
@@ -381,5 +407,46 @@ mod tests {
         }
         assert_eq!(read_params("timers", &json!({})), None, "no timer read");
         assert_eq!(read_params("timer", &json!({"id": "tm_0001"})), None, "no timer read");
+    }
+
+    /// Spec 151 §17.2 item 6 and spec 152 AC-1 to AC-3 (the bridge's half): a plan names one known host, to connect or to update; a run adds
+    /// the plan's hash and the typed phrase, needs `control`, and spends the settings form's nonce, at least 500 ms old, first.
+    #[test]
+    fn spec_152_ac_3_a_connect_is_a_known_host_a_plans_hash_and_the_typed_phrase() {
+        use std::time::{Duration, Instant};
+        let ask = json!({"host": "codex", "action": "connect"});
+        assert_eq!(read_params("connect_plan", &ask), Some((Method::ConnectPlan, ask.clone())));
+        assert!(Method::ConnectPlan.paired_only() && !Method::ConnectPlan.asks() && Method::ConnectRun.grant() == "control");
+        for bad in [json!({}), json!({"host": "vim", "action": "connect"}), json!({"host": "codex", "action": "remove"}), json!({"host": "codex; ls", "action": "connect"}), json!({"host": "codex"}), json!({"host": 1, "action": "connect"})] {
+            assert_eq!(read_params("connect_plan", &bad), None, "{bad}");
+        }
+        let daemons = include_str!("../../../crates/delphi-engine/src/app_connect.rs");
+        assert!(daemons.contains(&format!("pub const CONNECT_HOSTS: [&str; 5] = {CONNECT_HOSTS:?};")), "the daemon's hosts are these");
+        let run = json!({"act": "connect_run", "host": "codex", "action": "update", "plan_blake3": H, "phrase": "update codex"});
+        assert_eq!(act_params(&run), Some((Method::ConnectRun, json!({"host": "codex", "action": "update", "plan_blake3": H, "phrase": "update codex"}))));
+        for (k, v) in [("host", json!("vim")), ("action", json!("remove")), ("action", json!("connect")), ("plan_blake3", json!("00")), ("phrase", json!("update")), ("phrase", Value::Null), ("argv", json!(["sh"]))] {
+            let mut bad = run.clone();
+            bad[k] = v;
+            assert_eq!(act_params(&bad), None, "{bad}");
+        }
+        let (nonces, t0) = (crate::nonce::Nonces::new(), Instant::now());
+        let form = json!({"form": "settings"});
+        let fresh = |at: Instant| crate::nonce::issue_for(&nonces, &form, false, |_| unreachable!("a form is read from nowhere"), &|| at).unwrap();
+        let sent = std::cell::RefCell::new(Vec::new());
+        let go = |nonce: Option<String>, at: Instant| {
+            let mut arg = run.clone();
+            if let Some(n) = nonce {
+                arg["nonce"] = json!(n);
+            }
+            act(&nonces, arg, at, |m, p| { sent.borrow_mut().push((m, p)); Ok(json!({"ok": true})) })
+        };
+        assert!(go(None, t0).is_err());
+        assert!(go(Some(fresh(t0)), t0 + Duration::from_millis(499)).is_err());
+        assert!(sent.borrow().is_empty());
+        let n = fresh(t0);
+        go(Some(n.clone()), t0 + Duration::from_millis(600)).unwrap();
+        assert!(go(Some(n), t0 + Duration::from_secs(2)).is_err(), "used once");
+        assert_eq!(sent.borrow().len(), 1);
+        assert!(sent.borrow()[0].1.get("nonce").is_none());
     }
 }
