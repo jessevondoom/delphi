@@ -175,12 +175,60 @@
       "line": 438,
       "number": "11.3",
       "title": "Verification plan"
+    },
+    {
+      "level": 2,
+      "line": 442,
+      "number": "12",
+      "title": "Erratum 141-E3 (approved 2026-12-25, revision 2): a claim takes the private mark of the research records its `topics` name"
+    },
+    {
+      "level": 3,
+      "line": 488,
+      "number": "12.1",
+      "title": "Acceptance criteria (slice G carries them)"
+    },
+    {
+      "level": 3,
+      "line": 499,
+      "number": "12.2",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 507,
+      "number": "12.3",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 515,
+      "number": "12.4",
+      "title": "Verification plan"
+    },
+    {
+      "level": 3,
+      "line": 519,
+      "number": "12.5",
+      "title": "What is not verified"
+    },
+    {
+      "level": 3,
+      "line": 535,
+      "number": "12.6",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 544,
+      "number": "12.7",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/141-labels-enforced-at-the-sinks-max-label-inheritance-and-private-research-on-local-pages.md",
-    "sha256": "3ca524d92a61c242aa43650247edccc35cae179451b1d883d18fe242652f3128"
+    "sha256": "6c15b6ef3a9d5829a79b9fed23fe84bc4d760697efd99c226f99b82524f29d87"
   },
   "source_status_at_hash": {
     "line": {
@@ -193,7 +241,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-25: \"approve 139–143 as recommended, waive §1.3\". The words are the operator's, as relayed by the coordinating session to the architect agent that wrote this line; the approval takes effect when the operator merges the pull request that carries it. \"As recommended\" settles every open decision of section 8 at its recommended value. \"waive §1.3\" is the operator's own waiver of the review GOVERNANCE §1.3 asks for, and it is needed: no independent review of this text exists. Council t_0003 read an earlier draft with its context cut, and its red-team seat (the one seat of a second family) gave no readable final critique; Panel t_0004 read the text whole, with a red-team seat, on one model family only, the family that wrote the spec, so it does not count as an independent review and cannot be cited in reviewed_by. The findings of both, and of the Panel's recheck, are applied (section 9)."
     },
-    "sha256": "3ca524d92a61c242aa43650247edccc35cae179451b1d883d18fe242652f3128",
+    "sha256": "6c15b6ef3a9d5829a79b9fed23fe84bc4d760697efd99c226f99b82524f29d87",
     "word": "approved"
   },
   "spec": {
@@ -208,10 +256,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 5403,
+      "end": 5581,
       "end_line": 28,
       "line": 28,
-      "start": 5080
+      "start": 5258
     },
     "text": "**The operator's rulings, 2026-11-25.** Rulings 1, 2, 5 and 6 quote the operator's words of that day as typed, with the employer's name replaced by `[employer]` because this repository is public. Rulings 3, 4, 7 and 8 are as relayed by the coordinating session. They narrow the two P0 findings an earlier Council escalated."
   }
