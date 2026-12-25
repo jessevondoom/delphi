@@ -516,17 +516,17 @@
       "level": 3,
       "line": 1042,
       "number": "18.2",
-      "title": "The Status column (S12f)"
+      "title": "The Status column (S12f, only if OD-17 is (a))"
     },
     {
       "level": 3,
-      "line": 1056,
+      "line": 1067,
       "number": "18.3",
       "title": "Corrections from S12e and S13"
     },
     {
       "level": 3,
-      "line": 1065,
+      "line": 1076,
       "number": "18.4",
       "title": "Slice and acceptance"
     }
@@ -534,7 +534,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "32b10fbed8edd6af542b0fde4afeeab7a1aacfdbb5227d2665563349cac99732"
+    "sha256": "33599143f13ef1cc3be6092e8d7c9b5dbc2e8ae9129adc299c888c7fa28656ab"
   },
   "source_status_at_hash": {
     "line": {
@@ -547,7 +547,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "32b10fbed8edd6af542b0fde4afeeab7a1aacfdbb5227d2665563349cac99732",
+    "sha256": "33599143f13ef1cc3be6092e8d7c9b5dbc2e8ae9129adc299c888c7fa28656ab",
     "word": "approved"
   },
   "spec": {
