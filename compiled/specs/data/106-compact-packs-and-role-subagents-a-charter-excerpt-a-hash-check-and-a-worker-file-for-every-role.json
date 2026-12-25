@@ -424,55 +424,55 @@
     },
     {
       "level": 3,
-      "line": 888,
+      "line": 889,
       "number": "19.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 895,
+      "line": 896,
       "number": "19.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 907,
+      "line": 908,
       "number": "19.5",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 920,
+      "line": 921,
       "number": "19.6",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 926,
+      "line": 927,
       "number": "19.7",
       "title": "Verification Plan"
     },
     {
       "level": 3,
-      "line": 930,
+      "line": 931,
       "number": "19.8",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 938,
+      "line": 939,
       "number": "19.9",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 947,
+      "line": 948,
       "number": null,
       "title": "Review of 2026-12-24, 106-A10 first read"
     },
     {
       "level": 2,
-      "line": 959,
+      "line": 960,
       "number": null,
       "title": "Review of 2026-12-24, 106-A10 second read"
     }
@@ -480,7 +480,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "54b8953867f825773f811ee10c383d030a634a632efdafb4716ea90b5141a94f"
+    "sha256": "95ca0841238238a989ca5ac6ea7a543996c1faa43de4472be213f1630de2dc8b"
   },
   "source_status_at_hash": {
     "line": {
@@ -493,7 +493,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "54b8953867f825773f811ee10c383d030a634a632efdafb4716ea90b5141a94f",
+    "sha256": "95ca0841238238a989ca5ac6ea7a543996c1faa43de4472be213f1630de2dc8b",
     "word": "approved"
   },
   "spec": {
