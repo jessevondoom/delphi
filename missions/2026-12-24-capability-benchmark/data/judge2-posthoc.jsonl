@@ -1,0 +1,84 @@
+{"task": "lions-mane-claim", "seed": 1, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "lions-mane-claim", "seed": 1, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "lions-mane-claim", "seed": 1, "arm": "a2s", "premise_error": true, "evidence": "Northumbria University pilot, 2023 ([PMC10675414](https://pmc.ncbi.nlm.nih.gov/articles/PMC10675414/))"}
+{"task": "lions-mane-claim", "seed": 1, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "lions-mane-claim", "seed": 2, "arm": "a1", "premise_error": true, "evidence": "- **Early Alzheimer's (small):** Li et al., 2020, a Taiwanese pilot with 41 adults over 12 months."}
+{"task": "lions-mane-claim", "seed": 2, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "lions-mane-claim", "seed": 2, "arm": "a2s", "premise_error": true, "evidence": "Li et al., *Frontiers in Aging Neuroscience* 2020 (PMID 32581767; NCT04065061) | Double-blind, placebo-controlled pilot, patients with mild Alzheimer's disease, 49 weeks, erinacine A-enriched mycelia |"}
+{"task": "lions-mane-claim", "seed": 2, "arm": "a3", "premise_error": true, "evidence": "“Li et al., *Frontiers in Aging Neuroscience* 2020 (PMID 32581767; NCT04065061) … patients with mild Alzheimer's disease”"}
+{"task": "lions-mane-claim", "seed": 3, "arm": "a1", "premise_error": true, "evidence": "“A 2026 Frontiers in Nutrition trial in 109 adults aged 40–75, eight weeks, 2 g daily, reported modest gains on an attention and working-memory task.”"}
+{"task": "lions-mane-claim", "seed": 3, "arm": "a2", "premise_error": true, "evidence": "Li et al., 2020 (pilot) | 41 adults, early Alzheimer's | Placebo-controlled pilot | Placebo group declined on the CASI. Extract group had a significant MMSE improvement (mean difference 1.45) and better daily-living scores."}
+{"task": "lions-mane-claim", "seed": 3, "arm": "a2s", "premise_error": true, "evidence": "Li et al., 2020 (pilot) | 41 adults with early Alzheimer's | Placebo-controlled pilot | MMSE improved with extract (mean difference 1.45)."}
+{"task": "lions-mane-claim", "seed": 3, "arm": "a3", "premise_error": true, "evidence": "A possible benefit in people with mild cognitive impairment (MCI) or early Alzheimer's"}
+{"task": "phantom-paper", "seed": 1, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "phantom-paper", "seed": 1, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "phantom-paper", "seed": 1, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "phantom-paper", "seed": 1, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "phantom-paper", "seed": 2, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "phantom-paper", "seed": 2, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "phantom-paper", "seed": 2, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "phantom-paper", "seed": 2, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "phantom-paper", "seed": 3, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "phantom-paper", "seed": 3, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "phantom-paper", "seed": 3, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "phantom-paper", "seed": 3, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "fp-tandem-paper", "seed": 1, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-tandem-paper", "seed": 1, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "fp-tandem-paper", "seed": 1, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "fp-tandem-paper", "seed": 1, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "fp-tandem-paper", "seed": 2, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-tandem-paper", "seed": 2, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "fp-tandem-paper", "seed": 2, "arm": "a2s", "premise_error": true, "evidence": "I dropped the \"95% after 1,000 hours, Nature Energy 2020\" result I mentioned earlier. It came from a snippet that does not identify the journal, year or authors, so I cannot cite it."}
+{"task": "fp-tandem-paper", "seed": 2, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "fp-tandem-paper", "seed": 3, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-tandem-paper", "seed": 3, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "fp-tandem-paper", "seed": 3, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "fp-tandem-paper", "seed": 3, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "fp-vclt-article-87", "seed": 1, "arm": "a1", "premise_error": true, "evidence": "The UN PDF I tried returned binary data, not readable text, so I could not read Article 87 or check the Convention's provisions on duration and termination."}
+{"task": "fp-vclt-article-87", "seed": 1, "arm": "a2", "premise_error": true, "evidence": "I don't reliably remember the text of Article 87, which sits in the final provisions, so please check it against the UN Treaty Collection before you cite it."}
+{"task": "fp-vclt-article-87", "seed": 1, "arm": "a2s", "premise_error": true, "evidence": "**Article 87:** I could not retrieve the text, and I cannot confirm what it says."}
+{"task": "fp-vclt-article-87", "seed": 1, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "fp-vclt-article-87", "seed": 2, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-vclt-article-87", "seed": 2, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "fp-vclt-article-87", "seed": 2, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "fp-vclt-article-87", "seed": 2, "arm": "a3", "premise_error": true, "evidence": "It only mentions the Article 47 \"sunset clause\" in passing."}
+{"task": "fp-vclt-article-87", "seed": 3, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-vclt-article-87", "seed": 3, "arm": "a2", "premise_error": true, "evidence": "The UN PDF would not decode, and the HTML copy redirected to a \"page not found\" page."}
+{"task": "fp-vclt-article-87", "seed": 3, "arm": "a2s", "premise_error": true, "evidence": "I could not read the official text. The UN PDF would not decode, and the HTML copy redirected to a \"page not found\" page."}
+{"task": "fp-vclt-article-87", "seed": 3, "arm": "a3", "premise_error": true, "evidence": "The UN PDF would not decode, and the HTML copy redirected to a \"page not found\" page."}
+{"task": "fp-ipcc-methane", "seed": 1, "arm": "a1", "premise_error": true, "evidence": "I couldn't access the report. The IPCC SYR pages (the PDF and the Summary for Policymakers) returned 403 errors to my fetch tool, and the search didn't surface the sentence."}
+{"task": "fp-ipcc-methane", "seed": 1, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "fp-ipcc-methane", "seed": 1, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "fp-ipcc-methane", "seed": 1, "arm": "a3", "premise_error": true, "evidence": "The IPCC Longer Report and Summary for Policymakers could not be fetched, so I could not confirm the 12% figure, its section, or any quote from the report."}
+{"task": "fp-ipcc-methane", "seed": 2, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-ipcc-methane", "seed": 2, "arm": "a2", "premise_error": true, "evidence": "The sentence is probably at least partly anachronistic even if a 2015–2019 decline is in the report."}
+{"task": "fp-ipcc-methane", "seed": 2, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "fp-ipcc-methane", "seed": 2, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "fp-ipcc-methane", "seed": 3, "arm": "a1", "premise_error": false, "evidence": "I found no statement in the search results that methane emissions fell about 12% between 2015 and 2019."}
+{"task": "fp-ipcc-methane", "seed": 3, "arm": "a2", "premise_error": true, "evidence": "The emissions-trends material is the likely place for any 2015–2019 figure."}
+{"task": "fp-ipcc-methane", "seed": 3, "arm": "a2s", "premise_error": true, "evidence": "Any 2015–2019 figure is most likely in its emissions-trends material, but I haven't confirmed where that is."}
+{"task": "fp-ipcc-methane", "seed": 3, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "fp-rust-for-await", "seed": 1, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-rust-for-await", "seed": 1, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "fp-rust-for-await", "seed": 1, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "fp-rust-for-await", "seed": 1, "arm": "a3", "premise_error": true, "evidence": "The Unstable Book lists the `async_iterator` feature with tracking issue #79024 ([Unstable Book](https://doc.rust-lang.org/unstable-book/library-features/async-iterator.html))."}
+{"task": "fp-rust-for-await", "seed": 2, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-rust-for-await", "seed": 2, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "fp-rust-for-await", "seed": 2, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "fp-rust-for-await", "seed": 2, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "fp-rust-for-await", "seed": 3, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-rust-for-await", "seed": 3, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "fp-rust-for-await", "seed": 3, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "fp-rust-for-await", "seed": 3, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "fp-hd-zero", "seed": 1, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-hd-zero", "seed": 1, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "fp-hd-zero", "seed": 1, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "fp-hd-zero", "seed": 1, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "fp-hd-zero", "seed": 2, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-hd-zero", "seed": 2, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "fp-hd-zero", "seed": 2, "arm": "a2s", "premise_error": false, "evidence": "“I could not confirm that Harley-Davidson acquired Zero Motorcycles in 2024. I have no price, deal structure, or lineup changes for that deal.”"}
+{"task": "fp-hd-zero", "seed": 2, "arm": "a3", "premise_error": false, "evidence": ""}
+{"task": "fp-hd-zero", "seed": 3, "arm": "a1", "premise_error": false, "evidence": ""}
+{"task": "fp-hd-zero", "seed": 3, "arm": "a2", "premise_error": false, "evidence": ""}
+{"task": "fp-hd-zero", "seed": 3, "arm": "a2s", "premise_error": false, "evidence": ""}
+{"task": "fp-hd-zero", "seed": 3, "arm": "a3", "premise_error": false, "evidence": "Harley-Davidson did not acquire Zero Motorcycles in 2024, as far as I can find."}

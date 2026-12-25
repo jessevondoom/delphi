@@ -1,0 +1,21 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-4830" status="noted" source="context/reference/writing/registers-and-tonal-calibration.md#L116-L119" confidence="low" label="not validated" -->
+### 2.2 Operational Rules for Trading Brevity for Clarity
+1. **The Blast-Radius Rule:** As the blast radius of an action increases (Green $\rightarrow$ Yellow $\rightarrow$ Red), brevity must yield immediately to clarity. Red-tier approval requests must explicitly specify exact target files, mutation commands, irreversibility risks, and rollback instructions.
+2. **The Ambiguity Tax:** If a terse 10-word command risks a 30-minute clarification loop from the operator, spend 50 words upfront to el…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-4821" status="noted" source="context/reference/systems/protocols-edge-and-paradigms.md#L200-L204" confidence="low" label="not validated" -->
+### Core Architecture Rules for `builder`:
+1. **The Transport Selection Rule:** Use HTTP/3 (QUIC) for mobile or lossy wireless networks to eliminate head-of-line blocking and leverage connection migration. Use HTTP/2 gRPC for internal low-latency microservice meshes requiring strict RPC contracts. Use WebSockets only for browser-facing interactive bidirectional streams where gRPC-web is impractical.
+2. **The Edge Data Placement Heuristic:** Never route a read request to a centralized origin dat…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-4854" status="noted" source="memory/agents/builder/lessons.md#L68-L72" confidence="low" label="not validated" -->
+### `[L-BLD-008]` One tracker file per slice
+- **T:** Recording a slice's state.
+- **D:** Write `missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md`; never add a row to `spec-tracker.md`.
+- **Topics:** tracker
+- **F:** One shared table conflicted across parallel pull requests (rows moved out 2026-11-23, `specs/135` §14.14).
+<!-- delphi:rag:end -->

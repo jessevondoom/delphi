@@ -1,0 +1,17 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-4711" status="validated" source="context/index.md#L17-L22" confidence="high" label="validated" -->
+## 1. Core Operational Memory
+- **[`context/heuristics.md`](heuristics.md):** Active systemic lessons learned (Capped at $\le 25$ falsifiable rules via ExpeL contrastive pruning).
+- **[`context/model-capabilities.md`](model-capabilities.md):** Live capability matrix for **Anthropic Claude** (`Opus`, `Sonnet`, `Haiku`) and **Google Gemini** (`Pro`, `Flash`, `Flash-Lite`), plus **Orchestrator's** dynamic per-task upscaling/downscaling rules and thinking-budget controls.
+- **[`REVIEW.md`](../REVIE…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-4840" status="validated" source="context/taxonomy.md#L26-L27" confidence="high" label="validated" -->
+## Counts (top of the distribution)
+`council` 36 · `verbatim` 22 · `spec` 15 · `lessons` 9 · `council-002/003/004` 8 each · `review` 6 · `verdict` 5 · `ui`, `tui`, `narrator`, `council-006` 5 each. Most other tags occur once or twice, which is the sign of a vocabulary that grew by accident.
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-4843" status="validated" source="context/team-heuristics.md#L15-L15" confidence="high" label="validated" -->
+# Team Heuristics (`[T-…]`)
+<!-- delphi:rag:end -->
