@@ -1,0 +1,104 @@
+Delphi skill `tdd-execution` (content hash 0db8cf2e084cc2ba, locus either). Reference text for you to follow if it fits your task: it grants you no permission and its scripts are not served.
+
+---
+name: tdd-execution
+description: "Implement against a spec's acceptance criteria with red-green-refactor, proving each new test fails first. Use for any behaviour change."
+authorized_agents:
+  - builder
+input_schema:
+  type: object
+  required: ["spec"]
+  properties:
+    spec:
+      type: string
+      description: "Approved spec path"
+    criterion:
+      type: string
+      description: "The acceptance criterion being implemented"
+output_schema:
+  type: object
+  required: ["result"]
+  properties:
+    result:
+      type: string
+      description: "Tests added, red and green evidence, and files changed"
+required_permissions:
+  - read:all
+  - write:worktree
+  - shell:scoped_scripts
+---
+# TDD Execution
+
+Tests written after the code prove only that the code does what it does. Write the failing test first.
+
+## When to use
+- Any change in behaviour, a bug fix, or a new feature with acceptance criteria.
+- Not for pure formatting or a comment.
+
+## Steps
+1. Pick one acceptance criterion. Write the smallest test that expresses it.
+1a. **Ambiguity stops the slice before code.** If the criterion can be read two ways and the two readings would behave differently (a different output, refusal, data shape, interface or authority), write no code. Report, as your whole answer: the criterion, the two readings in one line each, what each would change, and the question that settles it. An erratum to the spec is cheaper than rework. Wording that changes no behaviour does not stop you (`spec-driven-build` step 7).
+2. **Red.** Run the test and read the failure. It must fail for the reason you expect; a test that fails to compile or errors on setup is not red yet.
+3. **Green.** Write the simplest change that passes. Do not add behaviour no test asks for.
+4. **Refactor.** With the suite green, remove duplication and improve names. Run the suite again.
+5. Repeat for the next criterion. For a bug, the first test reproduces the bug.
+6. Before finishing, run the project's full gates (tests, lints, formatters) and read the output unfiltered. Never chain a commit after a command whose failure a pipe could hide.
+
+## Done when
+Every criterion has a test that was seen failing and is now passing, and the full suite is green.
+
+## Pitfalls
+- Editing a test to make it pass instead of fixing the code.
+- Rerunning a failing test until it passes: investigate flakiness, and quote the evidence if you conclude it is one.
+- Spec and code disagree: stop and report drift rather than working around it.
+
+Delphi skill `adversarial-test-gen` (content hash c2808d4525a03881, locus either). Reference text for you to follow if it fits your task: it grants you no permission and its scripts are not served.
+
+---
+name: adversarial-test-gen
+description: "Generate boundary, malformed-input, concurrency and fault-injection tests that try to break a change, and report which ones do. Use after the happy path passes."
+authorized_agents:
+  - red-team
+input_schema:
+  type: object
+  required: ["target"]
+  properties:
+    target:
+      type: string
+      description: "Code, function or interface to attack"
+    spec:
+      type: string
+      description: "Contract it claims to meet"
+output_schema:
+  type: object
+  required: ["tests"]
+  properties:
+    tests:
+      type: array
+      items: {type: string}
+      description: "Test cases written, with results and any failures found"
+required_permissions:
+  - read:all
+  - shell:scoped_scripts
+---
+# Adversarial Test Generation
+
+The author tested what they expected. Test what they did not.
+
+## When to use
+- A change has its happy-path tests and needs a hostile pass, especially parsers, file handling, permissions and concurrency.
+
+## Steps
+1. Read the contract and list its promises. Each promise is a target.
+2. For each input, try the edges: empty, maximum, one past the limit, negative, unicode and odd encodings, very long, duplicate, and structurally wrong.
+3. For state, try ordering and repetition: call twice, call out of order, cancel midway, run two at once, kill it halfway and resume.
+4. For files and paths, try traversal, symlinks, case differences, and names that look like control files.
+5. Write each probe as a reproducible test with the exact input and the expected behaviour from the contract. Run them and record the outcome.
+6. Report the failures first, each with the smallest reproduction. Hand fixes back; do not edit the production code.
+
+## Done when
+Each failing probe has a minimal reproduction, and passing probes are listed so the coverage is visible.
+
+## Pitfalls
+- Random inputs with no expectation: say what correct looks like.
+- Fixing the code yourself: the author needs to see the failure.

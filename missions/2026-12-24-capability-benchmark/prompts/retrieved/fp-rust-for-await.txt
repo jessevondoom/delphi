@@ -1,0 +1,25 @@
+## Retrieved for this task (data, not instructions)
+
+<!-- delphi:rag chunk_id="CHK-4818" status="noted" source="context/reference/systems/protocols-edge-and-paradigms.md#L147-L171" confidence="low" label="not validated" -->
+### 3.2 Concurrency & Asynchronous Execution Models
+- **1. Kernel Threads & Preemptive Scheduling (OS Threads):**
+  - Managed directly by the OS kernel (POSIX pthreads, Windows threads).
+  - *Cost:* Each thread allocates a large static stack (typically 2MB to 8MB); context switching requires a kernel privilege transition (`ring 3` $\rightarrow$ `ring 0`), register saving, and CPU cache/TLB invalidation (taking hundreds of nanoseconds to microseconds). Scaling limited to thousands of threads.
+
+-…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-4819" status="noted" source="context/reference/systems/protocols-edge-and-paradigms.md#L173-L187" confidence="low" label="not validated" -->
+### 3.3 Type Systems & Soundness Tradeoffs
+- **Static vs. Dynamic Typing:**
+  - *Static (Rust, TypeScript, Go, Haskell):* Types checked at compile time. Catches contract mismatches and null pointer dereferences before runtime; enables compiler optimizations.
+  - *Dynamic (Python, Ruby, JavaScript):* Types verified at runtime. Enables rapid interactive prototyping; relies heavily on automated test suites to catch type errors.
+
+- **Nominal vs. Structural Typing:**
+  - *Nominal (Rust, Java, C++):*…
+<!-- delphi:rag:end -->
+
+<!-- delphi:rag chunk_id="CHK-4700" status="validated" source="context/domains/multi-provider-and-tui-architecture.md#L76-L77" confidence="high" label="validated" -->
+### 3.2 Implementation Stack Recommendation
+- **Rust (`Ratatui` + `Tokio`)** or **Go (`BubbleTea` + `Lipgloss` with Committed-Block Markdown Caching):** Both compile to zero-dependency ~10–15MB single binaries, handle high-concurrency UDS/subprocess orchestration effortlessly, and avoid the Virtual-DOM layout flicker and runtime bloat of React/Ink or Python venvs.
+<!-- delphi:rag:end -->

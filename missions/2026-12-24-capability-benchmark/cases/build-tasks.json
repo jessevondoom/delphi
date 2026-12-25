@@ -1,0 +1,1025 @@
+{
+ "build": [
+  {
+   "id": "b-parse-duration",
+   "role": "builder",
+   "function": "parse_duration",
+   "prompt": "Write a Python function `parse_duration(s: str) -> int` that returns a duration in seconds.\n\nRules:\n1. A duration is one or more components, each a non-negative integer immediately followed by a unit: w (604800 s), d (86400 s), h (3600 s), m (60 s), s (1 s).\n2. Components appear in strictly descending unit order (w, d, h, m, s); a unit appears at most once.\n3. Components are separated by a single space or by nothing (\"1h 30m\" and \"1h30m\" are both valid). No other whitespace is allowed anywhere, including at the start or the end.\n4. A number has no leading zeros, except that \"0\" itself is allowed (\"0m\" is valid, \"05m\" is not). Digits are ASCII 0-9 only.\n5. A leading \"-\" negates the whole duration (\"-1h30m\" is -5400; \"-0s\" is 0). A \"+\" sign is not allowed.\n6. A string that is only a number (under rule 4), with the optional leading \"-\", is a number of seconds (\"90\" is 90). A bare number cannot be combined with components (\"1h 30\" is invalid).\n7. Units are lowercase only.\n8. Any other string, the empty string included, raises ValueError. An argument that is not a str raises TypeError.\n\nReply with one Python code block that holds the complete function (Python 3.10, standard library only). It will be run against tests of the rules above.",
+   "tests": [
+    {
+     "args": [
+      "1h30m"
+     ],
+     "expect": {
+      "value": 5400
+     }
+    },
+    {
+     "args": [
+      "1h 30m"
+     ],
+     "expect": {
+      "value": 5400
+     }
+    },
+    {
+     "args": [
+      "2d"
+     ],
+     "expect": {
+      "value": 172800
+     }
+    },
+    {
+     "args": [
+      "1w2d3h4m5s"
+     ],
+     "expect": {
+      "value": 788645
+     }
+    },
+    {
+     "args": [
+      "90"
+     ],
+     "expect": {
+      "value": 90
+     }
+    },
+    {
+     "args": [
+      "0"
+     ],
+     "expect": {
+      "value": 0
+     }
+    },
+    {
+     "args": [
+      "-90"
+     ],
+     "expect": {
+      "value": -90
+     }
+    },
+    {
+     "args": [
+      "-1h30m"
+     ],
+     "expect": {
+      "value": -5400
+     }
+    },
+    {
+     "args": [
+      "-0s"
+     ],
+     "expect": {
+      "value": 0
+     }
+    },
+    {
+     "args": [
+      "0m"
+     ],
+     "expect": {
+      "value": 0
+     }
+    },
+    {
+     "args": [
+      "05m"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "007"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1h  30m"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      " 1h"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1h "
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "30m1h"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1h1h"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1H"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      ""
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "-"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "+1h"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1h 30"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1.5h"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1 h"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "h"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      90
+     ],
+     "expect": {
+      "raises": "TypeError"
+     }
+    },
+    {
+     "args": [
+      null
+     ],
+     "expect": {
+      "raises": "TypeError"
+     }
+    },
+    {
+     "args": [
+      "1h\t30m"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "- 1h"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1w 0d 5s"
+     ],
+     "expect": {
+      "value": 604805
+     }
+    },
+    {
+     "args": [
+      "-0"
+     ],
+     "expect": {
+      "value": 0
+     }
+    },
+    {
+     "args": [
+      "١h"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1h\n"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "90\n"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "٣"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1d 1h 1m 1s"
+     ],
+     "expect": {
+      "value": 90061
+     }
+    },
+    {
+     "args": [
+      "--1h"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1h-30m"
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    }
+   ]
+  },
+  {
+   "id": "b-format-money",
+   "role": "builder",
+   "function": "format_money",
+   "prompt": "Write a Python function `format_money(amount: str, places: int = 2) -> str`.\n\nRules:\n1. `amount` is a decimal string: an optional \"-\", one or more digits, then optionally \".\" followed by one or more digits (\"12\", \"-0.5\", \"3.14159\"). No exponent, no spaces or other whitespace, no \"+\", no thousands separators in the input; digits are ASCII 0-9 only. Anything else raises ValueError.\n2. `places` is an int from 0 to 6 inclusive; anything else raises ValueError.\n3. Round to `places` decimals with round-half-to-even on the exact decimal value, never through a binary float: (\"2.675\", 2) gives \"2.68\", (\"2.665\", 2) gives \"2.66\", (\"2.5\", 0) gives \"2\".\n4. Output has \",\" thousands separators in the integer part and exactly `places` decimals (no decimal point when `places` is 0).\n5. A negative result is wrapped in parentheses instead of carrying a minus sign: (\"-1234.5\", 2) gives \"(1,234.50)\". A value that rounds to zero is never shown as negative: (\"-0.001\", 2) gives \"0.00\".\n6. Leading zeros in the input are allowed and dropped: (\"007.5\", 2) gives \"7.50\".\n\nReply with one Python code block that holds the complete function (Python 3.10, standard library only). It will be run against tests of the rules above.",
+   "tests": [
+    {
+     "args": [
+      "2.675",
+      2
+     ],
+     "expect": {
+      "value": "2.68"
+     }
+    },
+    {
+     "args": [
+      "2.665",
+      2
+     ],
+     "expect": {
+      "value": "2.66"
+     }
+    },
+    {
+     "args": [
+      "0.125",
+      2
+     ],
+     "expect": {
+      "value": "0.12"
+     }
+    },
+    {
+     "args": [
+      "2.5",
+      0
+     ],
+     "expect": {
+      "value": "2"
+     }
+    },
+    {
+     "args": [
+      "3.5",
+      0
+     ],
+     "expect": {
+      "value": "4"
+     }
+    },
+    {
+     "args": [
+      "-1234.5",
+      2
+     ],
+     "expect": {
+      "value": "(1,234.50)"
+     }
+    },
+    {
+     "args": [
+      "-0.001",
+      2
+     ],
+     "expect": {
+      "value": "0.00"
+     }
+    },
+    {
+     "args": [
+      "-0.005",
+      2
+     ],
+     "expect": {
+      "value": "0.00"
+     }
+    },
+    {
+     "args": [
+      "-0.015",
+      2
+     ],
+     "expect": {
+      "value": "(0.02)"
+     }
+    },
+    {
+     "args": [
+      "007.5",
+      2
+     ],
+     "expect": {
+      "value": "7.50"
+     }
+    },
+    {
+     "args": [
+      "1234567.891",
+      1
+     ],
+     "expect": {
+      "value": "1,234,567.9"
+     }
+    },
+    {
+     "args": [
+      "999.995",
+      2
+     ],
+     "expect": {
+      "value": "1,000.00"
+     }
+    },
+    {
+     "args": [
+      "12",
+      0
+     ],
+     "expect": {
+      "value": "12"
+     }
+    },
+    {
+     "args": [
+      "12",
+      3
+     ],
+     "expect": {
+      "value": "12.000"
+     }
+    },
+    {
+     "args": [
+      "1e3",
+      2
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      " 1.5",
+      2
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1.",
+      2
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      ".5",
+      2
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "+1.5",
+      2
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1,000",
+      2
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1.5",
+      7
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1.5",
+      -1
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "",
+      2
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "-",
+      2
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1.5\n",
+      2
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "0.5",
+      0
+     ],
+     "expect": {
+      "value": "0"
+     }
+    },
+    {
+     "args": [
+      "1.5",
+      0
+     ],
+     "expect": {
+      "value": "2"
+     }
+    },
+    {
+     "args": [
+      "-0.5",
+      0
+     ],
+     "expect": {
+      "value": "0"
+     }
+    },
+    {
+     "args": [
+      "-2.5",
+      0
+     ],
+     "expect": {
+      "value": "(2)"
+     }
+    },
+    {
+     "args": [
+      "1000",
+      0
+     ],
+     "expect": {
+      "value": "1,000"
+     }
+    },
+    {
+     "args": [
+      "0.0000005",
+      6
+     ],
+     "expect": {
+      "value": "0.000000"
+     }
+    },
+    {
+     "args": [
+      "0.0000015",
+      6
+     ],
+     "expect": {
+      "value": "0.000002"
+     }
+    },
+    {
+     "args": [
+      "١٢",
+      2
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "1234.5"
+     ],
+     "expect": {
+      "value": "1,234.50"
+     }
+    },
+    {
+     "args": [
+      "-999999.999",
+      2
+     ],
+     "expect": {
+      "value": "(1,000,000.00)"
+     }
+    },
+    {
+     "args": [
+      "000",
+      2
+     ],
+     "expect": {
+      "value": "0.00"
+     }
+    },
+    {
+     "args": [
+      "-000.00",
+      1
+     ],
+     "expect": {
+      "value": "0.0"
+     }
+    },
+    {
+     "args": [
+      "1.005",
+      2
+     ],
+     "expect": {
+      "value": "1.00"
+     }
+    }
+   ]
+  },
+  {
+   "id": "b-top-words",
+   "role": "builder",
+   "function": "top_words",
+   "prompt": "Write a Python function `top_words(text: str, k: int) -> list[tuple[str, int]]`.\n\nRules:\n1. A word is a maximal run of ASCII letters (a-z, A-Z) that may contain single apostrophes (') between letters: \"don't\" is one word and so is \"rock'n'roll\". An apostrophe at the start or end of a run is not part of the word (\"'tis\" gives \"tis\", \"dogs'\" gives \"dogs\"), and two apostrophes in a row split the run into two words.\n2. Every other character separates words: digits, hyphens, underscores, punctuation, whitespace, and any non-ASCII character (\"e-mail\" gives \"e\" and \"mail\"; \"abc123def\" gives \"abc\" and \"def\"; a typographic apostrophe is a separator).\n3. Counting ignores case; words are returned in lowercase.\n4. Return the k most frequent words as (word, count) pairs, by count descending, ties by word ascending (plain string comparison).\n5. If k exceeds the number of distinct words, return them all. k == 0 returns []. k < 0 raises ValueError.\n\nReply with one Python code block that holds the complete function (Python 3.10, standard library only). It will be run against tests of the rules above.",
+   "tests": [
+    {
+     "args": [
+      "the cat and the hat",
+      2
+     ],
+     "expect": {
+      "value": [
+       [
+        "the",
+        2
+       ],
+       [
+        "and",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "Don't don't DON'T stop",
+      1
+     ],
+     "expect": {
+      "value": [
+       [
+        "don't",
+        3
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "'tis the dogs' bone",
+      10
+     ],
+     "expect": {
+      "value": [
+       [
+        "bone",
+        1
+       ],
+       [
+        "dogs",
+        1
+       ],
+       [
+        "the",
+        1
+       ],
+       [
+        "tis",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "e-mail e-mail mail",
+      2
+     ],
+     "expect": {
+      "value": [
+       [
+        "mail",
+        3
+       ],
+       [
+        "e",
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "abc123def abc",
+      5
+     ],
+     "expect": {
+      "value": [
+       [
+        "abc",
+        2
+       ],
+       [
+        "def",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "naïve naïve",
+      5
+     ],
+     "expect": {
+      "value": [
+       [
+        "na",
+        2
+       ],
+       [
+        "ve",
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "rock'n'roll",
+      5
+     ],
+     "expect": {
+      "value": [
+       [
+        "rock'n'roll",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "a''b a",
+      5
+     ],
+     "expect": {
+      "value": [
+       [
+        "a",
+        2
+       ],
+       [
+        "b",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "",
+      3
+     ],
+     "expect": {
+      "value": []
+     }
+    },
+    {
+     "args": [
+      "x y z",
+      0
+     ],
+     "expect": {
+      "value": []
+     }
+    },
+    {
+     "args": [
+      "x",
+      -1
+     ],
+     "expect": {
+      "raises": "ValueError"
+     }
+    },
+    {
+     "args": [
+      "snake_case snake",
+      5
+     ],
+     "expect": {
+      "value": [
+       [
+        "snake",
+        2
+       ],
+       [
+        "case",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "B a b A c",
+      2
+     ],
+     "expect": {
+      "value": [
+       [
+        "a",
+        2
+       ],
+       [
+        "b",
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "it's its it's",
+      5
+     ],
+     "expect": {
+      "value": [
+       [
+        "it's",
+        2
+       ],
+       [
+        "its",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "café Café",
+      5
+     ],
+     "expect": {
+      "value": [
+       [
+        "caf",
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "o'clock 'o'clock' o’clock",
+      5
+     ],
+     "expect": {
+      "value": [
+       [
+        "o'clock",
+        2
+       ],
+       [
+        "clock",
+        1
+       ],
+       [
+        "o",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "x'",
+      5
+     ],
+     "expect": {
+      "value": [
+       [
+        "x",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "Zebra apple Zebra apple mango",
+      2
+     ],
+     "expect": {
+      "value": [
+       [
+        "apple",
+        2
+       ],
+       [
+        "zebra",
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "'",
+      3
+     ],
+     "expect": {
+      "value": []
+     }
+    },
+    {
+     "args": [
+      "a'b'c a'b",
+      5
+     ],
+     "expect": {
+      "value": [
+       [
+        "a'b",
+        1
+       ],
+       [
+        "a'b'c",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "École ecole",
+      5
+     ],
+     "expect": {
+      "value": [
+       [
+        "cole",
+        1
+       ],
+       [
+        "ecole",
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "args": [
+      "end. End! END?",
+      1
+     ],
+     "expect": {
+      "value": [
+       [
+        "end",
+        3
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
