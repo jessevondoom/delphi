@@ -1,0 +1,36 @@
+{
+ "checked": "every citation of the form NNN/section#n or NNN/section~slug#n in both chapters, against the rewrite's own clause units (165 unit files made by the rewrite's splitter; they are not committed, they sit in the rewrite session's scratch folder)",
+ "base_origin_spec_rewrite_1eea32fd8": {
+  "claims-and-finishing": {
+   "citations": 422,
+   "unresolved": []
+  },
+  "approving-a-spec": {
+   "citations": 286,
+   "unresolved": []
+  }
+ },
+ "repair_a0afc4262": {
+  "claims-and-finishing": {
+   "citations": 422,
+   "unresolved": []
+  },
+  "approving-a-spec": {
+   "citations": 286,
+   "unresolved": [
+    "153/10#4",
+    "153/10#5",
+    "153/10#6",
+    "153/14#88"
+   ]
+  }
+ },
+ "same_clause_in_the_rewrites_form": {
+  "153/14#88": "153/14~Review-of-2026-12-11-f_2#3",
+  "153/10#4": "153/10~Options-considered#2",
+  "153/10#5": "153/10~Options-considered#3",
+  "153/10#6": "153/10~Options-considered#4"
+ },
+ "where_the_new_ids_come_from": "the first exam's own splitter (evidence/old-text-approving.md), which numbers clauses through an unnumbered heading; the rewrite's splitter starts a ~slug section there",
+ "in_repo_sign": "records/approving-a-spec.json on spec-rewrite lists the sections 153/10~Options-considered and 153/14~Review-of-2026-12-11-f_2 under dropped; section 153/10 has only #1 and #2 in the rewrite's units"
+}
