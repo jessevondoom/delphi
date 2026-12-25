@@ -4,9 +4,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { PROJECT_REASONS, refusedWords, STOP_EVERYTHING, type Refused } from '../projects.ts';
 
+/** `key`: '' for a list that could not be read, which names no project. `also`: why the project the window was on could not be opened again. */
 export type Strip =
   | { kind: 'opening'; name: string }
-  | { kind: 'failed'; name: string; key: string; why: Refused; n: number }
+  | { kind: 'failed'; name: string; key: string; why: Refused; n: number; also?: string }
   | { kind: 'gone'; name: string; key: string; crashed: boolean };
 
 /** One text for the strip, so what is anchored under it is placed again when it changes. */
@@ -30,10 +31,10 @@ export function OpenStrip({ strip, onOpen, onDismiss, onList, onStopAll }: { str
   if (strip.kind === 'opening') return <div className="open-strip" role="status"><span>{text}</span></div>;
   if (strip.kind === 'gone') return <div className="open-strip" role="status" data-kind="failed"><b>{text}</b><button type="button" className="btn small" onClick={() => onOpen(strip.key)}>Open</button></div>;
   const key = strip.key;
-  const other = strip.why.refused === 'other_project';
+  const other = strip.why.refused === 'other_project' || !key;
   return (
     <div className="open-strip" role="alert" data-kind="failed">
-      <span>{other ? null : <b>{text}. </b>}<Words s={refusedWords(strip.why)} /></span>
+      <span>{other ? null : <b>{text}. </b>}<Words s={refusedWords(strip.why)} />{strip.also && <> <Words s={strip.also} /></>}</span>
       {!other && <button type="button" ref={again} className="btn small" onClick={() => onOpen(key)}>Try again</button>}
       {onList && (other || PROJECT_REASONS.includes(strip.why.refused)) && <button type="button" ref={other ? again : undefined} className="btn small" onClick={onList}>Show the projects</button>}
       {strip.why.refused === 'older' && onStopAll && (mine.asked

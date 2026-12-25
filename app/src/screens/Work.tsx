@@ -33,7 +33,9 @@ type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; so
 const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
 
 /** One project's unsent text, in the window's memory: never written, and sent only by Send. */
-export type Draft = { read(): string; keep(text: string): void };
+export type Draft = { read(): string; keep(text: string): void;
+  /** A turn that was refused: kept unless something else is there, and given to the box that is drawn now, with why. */ back(text: string, why: string): void;
+  /** The box that is drawn: what `back` tells, until the returned function is called. */ box(put: (text: string, why: string) => void): () => void };
 
 /**
  * The composer (spec 138a §13.5, slice D4): type, send. There is no "To" field: `@` at the start or after a space opens the interactive
@@ -73,6 +75,8 @@ export function Composer({ bridge, conn, send, onSent, info, cites = [], uncite,
     return () => { gone = true; };
   }, [may, bridge, conn.connected]);
   useEffect(() => { if (!taken.current) draft?.keep(typed); }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A turn sent before this box was drawn, refused since: its text is put back where it can be seen, never over what was typed.
+  useEffect(() => draft?.box((text, why) => { setTyped(text); setLine(why); }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const at = useAtComplete({ info, roles, typed, setTyped });
 
   if (!app) return <section className="card composer" aria-label="Send a turn"><div className="time">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to send a turn to.' : noControlWords(conn)}</div></section>;
@@ -94,7 +98,7 @@ export function Composer({ bridge, conn, send, onSent, info, cites = [], uncite,
     }, (e: unknown) => {
       const raw = e instanceof Error ? e.message : String(e);
       taken.current = false;
-      if (draft && !draft.read()) draft.keep(latest.current);
+      draft?.back(latest.current, MOVED_ON.test(raw) ? MOVED_ON_WORDS : errorWords(e));
       if (MOVED_ON.test(raw)) { setLine(MOVED_ON_WORDS); onSent?.(); } else setLine(errorWords(e));
     }).finally(() => setBusy(false));
   };

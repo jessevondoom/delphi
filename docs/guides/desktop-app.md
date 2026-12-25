@@ -195,7 +195,7 @@ The name in the title bar is a button that lists your projects, one line each, w
 - **A workspace with no project** is a line under its own name. One that has projects gets such a line only while an approval waits that belongs to none of them; it opens Decisions, and no new work can be started there.
 - **The start screen** is the same list. The app opens the project you picked last, if its daemon runs. Otherwise it starts here, with that project's line selected, and starts nothing until you pick.
 - **What you typed and did not send** stays with its project while the window is open: come back to the project and it is in the box again. It is kept in memory only.
-- **While the list is open its lines stay where they are**, and a number opens the line it is drawn on. A project added or removed meanwhile shows the next time you open the list.
+- **Once the open list has been read its lines stay where they are**, and a number opens the line it is drawn on. A project added or removed after that shows the next time you open the list.
 - **The list is the same however you open the app**, from a terminal, the Finder or the Dock. The app opens the project you picked last, also when you open it from another project's terminal; the title bar names it.
 - **One Delphi home shows all its projects by name**, some with a folder's name. Projects that must not be seen together, on a shared screen for example, need a home of their own (`DELPHI_HOME`).
 - **If the daemon stops or crashes**, the strip says which, with "Open". The app starts nothing by itself.
