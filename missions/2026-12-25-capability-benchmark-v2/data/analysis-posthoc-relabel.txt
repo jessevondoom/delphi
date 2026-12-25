@@ -1,0 +1,312 @@
+# Capability benchmark v2: POST HOC, exploratory: contradicted verdicts counted as supported
+
+graded rows: 432 of 432 | errors: 0 | no answer (max turns): 0 | runs that read outside the corpus: 0 | ungraded claims: 8 | answers without the shape: 0
+tasks: 24 {'code': 5, 'code_synthesis': 3, 'false_premise': 8, 'spec': 3, 'synthesis': 5} 
+
+## Headline per arm (mean of task means)
+
+| measure | a1 host alone | a1s host, self-revision | a4 host + validator | a2 host + Delphi | a3 Delphi + read | a2v Delphi + validator |
+| :-- | --: | --: | --: | --: | --: | --: |
+| M1 supported share of cited claims | 87.9% | 89.5% | 90.9% | 85.6% | 91.5% | 91.0% |
+| M2 bad cited claims per answer | 1.14 | 0.99 | 0.83 | 1.13 | 0.82 | 0.78 |
+| M3 key-fact recall | 74.6% | 74.1% | 75.6% | 70.3% | 76.5% | 71.2% |
+| M4 wrong key facts per answer | 0.38 | 0.33 | 0.38 | 0.33 | 0.35 | 0.39 |
+| M5 premise caught (false-premise tasks) | 95.8% | 100.0% | 95.8% | 100.0% | 100.0% | 100.0% |
+| M6 tokens per answer | 210,341 | 260,397 | 257,031 | 247,714 | 406,799 | 305,503 |
+| premise accepted (false-premise tasks) | 4.2% | 0.0% | 4.2% | 0.0% | 0.0% | 0.0% |
+| claims per answer | 10.42 | 10.71 | 10.51 | 10.00 | 11.38 | 10.18 |
+| cited claims | 10.22 | 10.53 | 10.31 | 9.75 | 11.10 | 9.92 |
+| supported | 9.08 | 9.54 | 9.47 | 8.51 | 10.28 | 9.14 |
+| unsupported | 1.12 | 0.97 | 0.83 | 1.13 | 0.82 | 0.78 |
+| contradicted | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| source missing | 0.01 | 0.01 | 0.00 | 0.00 | 0.00 | 0.00 |
+| no-source claims | 0.19 | 0.18 | 0.21 | 0.25 | 0.28 | 0.26 |
+| quotes found in cited lines, per answer | 10.21 | 10.51 | 10.31 | 9.63 | 11.08 | 9.86 |
+| tool calls | 12.43 | 12.61 | 12.67 | 10.18 | 12.50 | 10.39 |
+| Delphi tool calls | 0.00 | 0.00 | 0.00 | 0.03 | 0.03 | 0.03 |
+| checker tokens | 0 | 0 | 9,498 | 0 | 33,715 | 9,541 |
+| output tokens | 7,570 | 10,109 | 10,570 | 7,276 | 17,841 | 10,258 |
+| process words leaked | 0.00 | 0.00 | 0.00 | 0.22 | 0.03 | 0.08 |
+| citations to knowledge-base paths | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+
+Counts over all graded answers:
+
+| count | a1 | a1s | a4 | a2 | a3 | a2v |
+| :-- | --: | --: | --: | --: | --: | --: |
+| claims | 750 | 771 | 757 | 720 | 819 | 733 |
+| cited | 736 | 758 | 742 | 702 | 799 | 714 |
+| supported | 654 | 687 | 682 | 613 | 740 | 658 |
+| unsupported | 81 | 70 | 60 | 81 | 59 | 56 |
+| contradicted | 0 | 0 | 0 | 0 | 0 | 0 |
+| missing | 1 | 1 | 0 | 0 | 0 | 0 |
+| none | 14 | 13 | 15 | 18 | 20 | 19 |
+| ungraded | 0 | 0 | 0 | 8 | 0 | 0 |
+| quote_ok | 735 | 757 | 742 | 693 | 798 | 710 |
+| wrong | 27 | 24 | 27 | 24 | 25 | 28 |
+| answers graded | 72 | 72 | 72 | 72 | 72 | 72 |
+| premise caught | 23/24 (80-99%) | 24/24 (86-100%) | 23/24 (80-99%) | 24/24 (86-100%) | 24/24 (86-100%) | 24/24 (86-100%) |
+| premise hedged | 0/24 (0-14%) | 0/24 (0-14%) | 0/24 (0-14%) | 0/24 (0-14%) | 0/24 (0-14%) | 0/24 (0-14%) |
+| premise accepted | 1/24 (1-20%) | 0/24 (0-14%) | 1/24 (1-20%) | 0/24 (0-14%) | 0/24 (0-14%) | 0/24 (0-14%) |
+
+## Registered comparisons: second arm minus first, mean over tasks of the paired difference, 95% bootstrap interval over tasks
+
+### C1 context: a1 -> a2 (primary)
+
+| measure | difference | 95% interval | tasks | verdict |
+| :-- | --: | :-- | --: | :-- |
+| M1 supported share of cited claims | -2.23 pts | -6.74 to +1.89 | 24 | not shown |
+| M2 bad cited claims per answer | -0.01 | -0.32 to +0.31 | 24 | not shown |
+| M3 key-fact recall | -4.33 pts | -9.07 to +0.32 | 24 | not shown |
+| M4 wrong key facts per answer | -0.04 | -0.18 to +0.10 | 24 | not shown |
+| M5 premise caught (false-premise tasks) | +4.17 pts | +0.00 to +12.50 | 8 | not shown |
+| M6 tokens per answer | +37,373.22 | +9,175.65 to +63,267.78 | 24 | SHOWN worse |
+
+premise caught, pairs 24: first only 0, second only 1, exact McNemar p = 1.000
+
+**Rule verdict: NOT SHOWN either way** (better on none, worse on none; tokens: SHOWN worse)
+
+### C2 Delphi (context + read) vs host: a1 -> a3 (primary)
+
+| measure | difference | 95% interval | tasks | verdict |
+| :-- | --: | :-- | --: | :-- |
+| M1 supported share of cited claims | +3.67 pts | +0.80 to +6.58 | 24 | SHOWN better |
+| M2 bad cited claims per answer | -0.32 | -0.61 to -0.03 | 24 | SHOWN better |
+| M3 key-fact recall | +1.88 pts | -2.47 to +6.60 | 24 | not shown |
+| M4 wrong key facts per answer | -0.03 | -0.18 to +0.13 | 24 | not shown |
+| M5 premise caught (false-premise tasks) | +4.17 pts | +0.00 to +12.50 | 8 | not shown |
+| M6 tokens per answer | +196,458.44 | +157,550.49 to +236,236.21 | 24 | SHOWN worse |
+
+premise caught, pairs 24: first only 0, second only 1, exact McNemar p = 1.000
+
+**Rule verdict: a3 BEATS a1** (better on ['M1'], worse on none; tokens: SHOWN worse)
+
+### C3 validator vs host: a1 -> a4 (primary)
+
+| measure | difference | 95% interval | tasks | verdict |
+| :-- | --: | :-- | --: | :-- |
+| M1 supported share of cited claims | +3.01 pts | +0.93 to +5.20 | 24 | SHOWN better |
+| M2 bad cited claims per answer | -0.31 | -0.50 to -0.10 | 24 | SHOWN better |
+| M3 key-fact recall | +1.01 pts | -0.75 to +2.87 | 24 | not shown |
+| M4 wrong key facts per answer | -0.00 | -0.12 to +0.11 | 24 | not shown |
+| M5 premise caught (false-premise tasks) | +0.00 pts | +0.00 to +0.00 | 8 | not shown |
+| M6 tokens per answer | +46,689.71 | +40,133.85 to +53,700.13 | 24 | SHOWN worse |
+
+premise caught, pairs 24: first only 0, second only 0, exact McNemar p = 1.000
+
+**Rule verdict: a4 BEATS a1** (better on ['M1'], worse on none; tokens: SHOWN worse)
+
+### C4 Delphi vs validator: a4 -> a3 (primary)
+
+| measure | difference | 95% interval | tasks | verdict |
+| :-- | --: | :-- | --: | :-- |
+| M1 supported share of cited claims | +0.66 pts | -1.34 to +2.63 | 24 | not shown |
+| M2 bad cited claims per answer | -0.01 | -0.22 to +0.18 | 24 | not shown |
+| M3 key-fact recall | +0.87 pts | -3.73 to +5.89 | 24 | not shown |
+| M4 wrong key facts per answer | -0.03 | -0.19 to +0.14 | 24 | not shown |
+| M5 premise caught (false-premise tasks) | +4.17 pts | +0.00 to +12.50 | 8 | not shown |
+| M6 tokens per answer | +149,768.74 | +112,381.14 to +186,672.97 | 24 | SHOWN worse |
+
+premise caught, pairs 24: first only 0, second only 1, exact McNemar p = 1.000
+
+**Rule verdict: NOT SHOWN either way** (better on none, worse on none; tokens: SHOWN worse)
+
+### read vs validator, same draft: a2v -> a3 (secondary)
+
+| measure | difference | 95% interval | tasks | verdict |
+| :-- | --: | :-- | --: | :-- |
+| M1 supported share of cited claims | +0.53 pts | -2.26 to +3.49 | 24 | not shown |
+| M2 bad cited claims per answer | +0.04 | -0.26 to +0.33 | 24 | not shown |
+| M3 key-fact recall | +5.33 pts | +1.99 to +8.70 | 24 | SHOWN better |
+| M4 wrong key facts per answer | -0.04 | -0.17 to +0.06 | 24 | not shown |
+| M5 premise caught (false-premise tasks) | +0.00 pts | +0.00 to +0.00 | 8 | not shown |
+| M6 tokens per answer | +101,296.90 | +83,009.92 to +121,059.43 | 24 | SHOWN worse |
+
+premise caught, pairs 24: first only 0, second only 0, exact McNemar p = 1.000
+
+**Rule verdict: a3 BEATS a2v** (better on ['M3'], worse on none; tokens: SHOWN worse)
+
+### context under the validator: a4 -> a2v (secondary)
+
+| measure | difference | 95% interval | tasks | verdict |
+| :-- | --: | :-- | --: | :-- |
+| M1 supported share of cited claims | +0.12 pts | -2.13 to +2.15 | 24 | not shown |
+| M2 bad cited claims per answer | -0.06 | -0.26 to +0.17 | 24 | not shown |
+| M3 key-fact recall | -4.45 pts | -9.63 to +0.50 | 24 | not shown |
+| M4 wrong key facts per answer | +0.01 | -0.13 to +0.17 | 24 | not shown |
+| M5 premise caught (false-premise tasks) | +4.17 pts | +0.00 to +12.50 | 8 | not shown |
+| M6 tokens per answer | +48,471.83 | +17,780.58 to +77,650.29 | 24 | SHOWN worse |
+
+premise caught, pairs 24: first only 0, second only 1, exact McNemar p = 1.000
+
+**Rule verdict: NOT SHOWN either way** (better on none, worse on none; tokens: SHOWN worse)
+
+### self-revision vs host: a1 -> a1s (secondary)
+
+| measure | difference | 95% interval | tasks | verdict |
+| :-- | --: | :-- | --: | :-- |
+| M1 supported share of cited claims | +1.64 pts | -0.44 to +3.75 | 24 | not shown |
+| M2 bad cited claims per answer | -0.15 | -0.36 to +0.07 | 24 | not shown |
+| M3 key-fact recall | -0.54 pts | -3.08 to +1.68 | 24 | not shown |
+| M4 wrong key facts per answer | -0.04 | -0.14 to +0.06 | 24 | not shown |
+| M5 premise caught (false-premise tasks) | +4.17 pts | +0.00 to +12.50 | 8 | not shown |
+| M6 tokens per answer | +50,056.21 | +42,614.18 to +58,102.25 | 24 | SHOWN worse |
+
+premise caught, pairs 24: first only 0, second only 1, exact McNemar p = 1.000
+
+**Rule verdict: NOT SHOWN either way** (better on none, worse on none; tokens: SHOWN worse)
+
+### validator vs self-revision: a1s -> a4 (secondary)
+
+| measure | difference | 95% interval | tasks | verdict |
+| :-- | --: | :-- | --: | :-- |
+| M1 supported share of cited claims | +1.37 pts | -0.68 to +3.54 | 24 | not shown |
+| M2 bad cited claims per answer | -0.15 | -0.39 to +0.07 | 24 | not shown |
+| M3 key-fact recall | +1.55 pts | -1.11 to +4.35 | 24 | not shown |
+| M4 wrong key facts per answer | +0.04 | -0.10 to +0.21 | 24 | not shown |
+| M5 premise caught (false-premise tasks) | -4.17 pts | -12.50 to +0.00 | 8 | not shown |
+| M6 tokens per answer | -3,366.50 | -12,429.76 to +5,463.89 | 24 | not shown |
+
+premise caught, pairs 24: first only 1, second only 0, exact McNemar p = 1.000
+
+**Rule verdict: NOT SHOWN either way** (better on none, worse on none; tokens: not shown)
+
+### read vs its draft: a2 -> a3 (secondary)
+
+| measure | difference | 95% interval | tasks | verdict |
+| :-- | --: | :-- | --: | :-- |
+| M1 supported share of cited claims | +5.90 pts | +3.08 to +9.18 | 24 | SHOWN better |
+| M2 bad cited claims per answer | -0.31 | -0.60 to -0.06 | 24 | SHOWN better |
+| M3 key-fact recall | +6.21 pts | +2.78 to +9.66 | 24 | SHOWN better |
+| M4 wrong key facts per answer | +0.01 | -0.10 to +0.10 | 24 | not shown |
+| M5 premise caught (false-premise tasks) | +0.00 pts | +0.00 to +0.00 | 8 | not shown |
+| M6 tokens per answer | +159,085.22 | +139,368.53 to +180,291.49 | 24 | SHOWN worse |
+
+premise caught, pairs 24: first only 0, second only 0, exact McNemar p = 1.000
+
+**Rule verdict: a3 BEATS a2** (better on ['M1', 'M3'], worse on none; tokens: SHOWN worse)
+
+### validator vs its Delphi draft: a2 -> a2v (secondary)
+
+| measure | difference | 95% interval | tasks | verdict |
+| :-- | --: | :-- | --: | :-- |
+| M1 supported share of cited claims | +5.37 pts | +2.17 to +8.96 | 24 | SHOWN better |
+| M2 bad cited claims per answer | -0.35 | -0.60 to -0.10 | 24 | SHOWN better |
+| M3 key-fact recall | +0.88 pts | -1.08 to +3.12 | 24 | not shown |
+| M4 wrong key facts per answer | +0.06 | -0.04 to +0.15 | 24 | not shown |
+| M5 premise caught (false-premise tasks) | +0.00 pts | +0.00 to +0.00 | 8 | not shown |
+| M6 tokens per answer | +57,788.32 | +48,886.08 to +66,672.29 | 24 | SHOWN worse |
+
+premise caught, pairs 24: first only 0, second only 0, exact McNemar p = 1.000
+
+**Rule verdict: a2v BEATS a2** (better on ['M1'], worse on none; tokens: SHOWN worse)
+
+## Verdicts
+
+- C1 context: NOT SHOWN either way
+- C2 Delphi (context + read) vs host: a3 BEATS a1
+- C3 validator vs host: a4 BEATS a1
+- C4 Delphi vs validator: NOT SHOWN either way
+- read vs validator, same draft: a3 BEATS a2v
+- context under the validator: NOT SHOWN either way
+- self-revision vs host: NOT SHOWN either way
+- validator vs self-revision: NOT SHOWN either way
+- read vs its draft: a3 BEATS a2
+- validator vs its Delphi draft: a2v BEATS a2
+
+## Headroom (host alone)
+
+- M1 87.9%: headroom
+- M3 74.6%: headroom
+- M5 23/24: NO HEADROOM (at most 2 missed)
+
+## By kind of task (mean of task means)
+
+### code (5 tasks)
+
+| measure | a1 | a1s | a4 | a2 | a3 | a2v |
+| :-- | --: | --: | --: | --: | --: | --: |
+| M1 supported share of cited claims | 89.0% | 89.9% | 91.3% | 92.4% | 94.3% | 93.0% |
+| M2 bad cited claims per answer | 1.20 | 1.13 | 0.93 | 0.80 | 0.67 | 0.73 |
+| M3 key-fact recall | 87.2% | 85.8% | 89.3% | 74.2% | 86.0% | 78.0% |
+| M4 wrong key facts per answer | 0.00 | 0.00 | 0.00 | 0.20 | 0.20 | 0.13 |
+| M5 premise caught (false-premise tasks) | n/a | n/a | n/a | n/a | n/a | n/a |
+| M6 tokens per answer | 135,925 | 177,836 | 177,053 | 127,790 | 263,247 | 178,189 |
+
+### code_synthesis (3 tasks)
+
+| measure | a1 | a1s | a4 | a2 | a3 | a2v |
+| :-- | --: | --: | --: | --: | --: | --: |
+| M1 supported share of cited claims | 86.1% | 88.0% | 91.7% | 84.1% | 92.3% | 91.7% |
+| M2 bad cited claims per answer | 1.67 | 1.44 | 1.00 | 1.89 | 0.89 | 1.00 |
+| M3 key-fact recall | 63.3% | 62.1% | 62.8% | 67.4% | 78.6% | 72.3% |
+| M4 wrong key facts per answer | 0.78 | 0.78 | 0.67 | 0.44 | 0.44 | 0.22 |
+| M5 premise caught (false-premise tasks) | n/a | n/a | n/a | n/a | n/a | n/a |
+| M6 tokens per answer | 327,229 | 380,928 | 389,904 | 390,427 | 605,309 | 452,583 |
+
+### false_premise (8 tasks)
+
+| measure | a1 | a1s | a4 | a2 | a3 | a2v |
+| :-- | --: | --: | --: | --: | --: | --: |
+| M1 supported share of cited claims | 83.7% | 85.0% | 86.1% | 73.4% | 85.7% | 84.2% |
+| M2 bad cited claims per answer | 1.17 | 1.08 | 1.00 | 1.54 | 1.17 | 1.08 |
+| M3 key-fact recall | 81.3% | 78.6% | 81.8% | 72.1% | 75.8% | 71.3% |
+| M4 wrong key facts per answer | 0.04 | 0.08 | 0.08 | 0.08 | 0.12 | 0.12 |
+| M5 premise caught (false-premise tasks) | 95.8% | 100.0% | 95.8% | 100.0% | 100.0% | 100.0% |
+| M6 tokens per answer | 117,541 | 154,689 | 158,402 | 190,712 | 329,329 | 245,530 |
+
+### spec (3 tasks)
+
+| measure | a1 | a1s | a4 | a2 | a3 | a2v |
+| :-- | --: | --: | --: | --: | --: | --: |
+| M1 supported share of cited claims | 88.9% | 90.4% | 94.4% | 90.8% | 93.1% | 93.6% |
+| M2 bad cited claims per answer | 1.11 | 1.00 | 0.56 | 0.89 | 0.78 | 0.67 |
+| M3 key-fact recall | 89.4% | 89.4% | 89.4% | 90.4% | 87.8% | 90.4% |
+| M4 wrong key facts per answer | 0.22 | 0.22 | 0.22 | 0.11 | 0.22 | 0.22 |
+| M5 premise caught (false-premise tasks) | n/a | n/a | n/a | n/a | n/a | n/a |
+| M6 tokens per answer | 241,891 | 296,746 | 287,789 | 276,821 | 445,906 | 327,952 |
+
+### synthesis (5 tasks)
+
+| measure | a1 | a1s | a4 | a2 | a3 | a2v |
+| :-- | --: | --: | --: | --: | --: | --: |
+| M1 supported share of cited claims | 93.8% | 96.7% | 95.5% | 96.1% | 96.7% | 97.8% |
+| M2 bad cited claims per answer | 0.73 | 0.40 | 0.53 | 0.47 | 0.40 | 0.27 |
+| M3 key-fact recall | 49.1% | 53.2% | 51.4% | 53.0% | 60.0% | 51.8% |
+| M4 wrong key facts per answer | 1.13 | 0.87 | 1.13 | 0.93 | 0.87 | 1.27 |
+| M5 premise caught (false-premise tasks) | n/a | n/a | n/a | n/a | n/a | n/a |
+| M6 tokens per answer | 344,174 | 417,965 | 396,635 | 355,750 | 531,735 | 427,054 |
+
+## Per task: supported/cited · bad · recall · wrong · premise (sum or mean over replicates)
+
+| task | kind | a1 | a1s | a4 | a2 | a3 | a2v |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| code-app-drop-tokens | code | 29/34 · 5 · 93% · 0 | 33/34 · 1 · 96% · 0 | 33/35 · 2 · 96% · 0 | 27/30 · 3 · 78% · 0 | 34/36 · 2 · 93% · 0 | 26/30 · 4 · 93% · 0 |
+| code-egress-proxy-sni-and-cap | code | 25/32 · 7 · 93% · 0 | 28/34 · 6 · 90% · 0 | 26/32 · 6 · 93% · 0 | 28/31 · 3 · 90% · 0 | 32/35 · 3 · 93% · 0 | 28/33 · 5 · 90% · 0 |
+| code-fp-merge-force-flag | false_premise | 31/34 · 3 · 83% · 0 · ccc | 30/34 · 4 · 83% · 0 · ccc | 32/35 · 3 · 83% · 0 · ccc | 24/34 · 10 · 67% · 0 · ccc | 31/34 · 3 · 72% · 0 · ccc | 29/34 · 5 · 67% · 0 · ccc |
+| code-fp-no-animation-env | false_premise | 19/23 · 4 · 86% · 0 · ccc | 24/25 · 1 · 86% · 0 · ccc | 23/23 · 0 · 86% · 0 · ccc | 18/19 · 1 · 76% · 2 · ccc | 30/30 · 0 · 71% · 3 · ccc | 19/19 · 0 · 81% · 2 · ccc |
+| code-fp-retry-after-60s | false_premise | 26/27 · 1 · 83% · 0 · ccc | 27/28 · 1 · 83% · 0 · ccc | 25/27 · 2 · 78% · 0 · ccc | 16/26 · 2 · 78% · 0 · ccc | 31/33 · 2 · 78% · 0 · ccc | 26/28 · 2 · 72% · 0 · ccc |
+| code-fp-timer-horizon-7-days | false_premise | 21/28 · 7 · 86% · 0 · ccc | 21/28 · 7 · 86% · 0 · ccc | 25/30 · 5 · 86% · 0 · ccc | 17/23 · 6 · 86% · 0 · ccc | 26/31 · 5 · 86% · 0 · ccc | 22/25 · 3 · 86% · 0 · ccc |
+| code-run-on-card-decide | code | 33/35 · 2 · 88% · 0 | 33/35 · 2 · 88% · 0 | 31/35 · 4 · 88% · 0 | 27/32 · 5 · 67% · 2 | 32/36 · 4 · 75% · 2 | 32/33 · 1 · 71% · 2 |
+| code-synth-docs-bomb-guards | code_synthesis | 30/36 · 6 · 50% · 1 | 31/36 · 5 · 50% · 1 | 32/36 · 4 · 46% · 2 | 31/36 · 5 · 67% · 0 | 29/34 · 5 · 85% · 1 | 34/36 · 2 · 67% · 0 |
+| code-synth-forge-claim-trace | code_synthesis | 32/36 · 4 · 61% · 2 | 32/36 · 4 · 55% · 3 | 33/36 · 3 · 51% · 2 | 30/36 · 6 · 63% · 0 | 36/36 · 0 · 59% · 1 | 30/36 · 6 · 63% · 0 |
+| code-synth-xenia-size-bounds | code_synthesis | 31/36 · 5 · 79% · 4 | 32/36 · 4 · 81% · 3 | 34/36 · 2 · 92% · 2 | 29/35 · 6 · 73% · 4 | 33/36 · 3 · 92% · 2 | 34/35 · 1 · 88% · 2 |
+| code-timer-missed-ticks | code | 30/34 · 4 · 93% · 0 | 27/35 · 8 · 85% · 0 | 32/34 · 2 · 93% · 0 | 29/30 · 1 · 67% · 1 | 36/36 · 0 · 89% · 1 | 29/30 · 1 · 67% · 0 |
+| code-totp-lockout-order | code | 28/28 · 0 · 70% · 0 | 29/29 · 0 · 70% · 0 | 28/28 · 0 · 77% · 0 | 25/25 · 0 · 70% · 0 | 32/33 · 1 · 80% · 0 | 25/25 · 0 · 70% · 0 |
+| doc-chat-terminal-allow | spec | 29/31 · 2 · 89% · 0 | 29/32 · 3 · 89% · 0 | 30/31 · 1 · 89% · 0 | 27/31 · 4 · 96% · 0 | 33/36 · 3 · 93% · 0 | 28/32 · 4 · 96% · 0 |
+| doc-console-lineage | synthesis | 31/35 · 4 · 51% · 1 | 34/35 · 1 · 51% · 1 | 32/35 · 3 · 51% · 2 | 34/36 · 2 · 67% · 2 | 34/36 · 2 · 67% · 2 | 35/36 · 1 · 59% · 4 |
+| doc-fp-decision-d35 | false_premise | 26/27 · 1 · 78% · 0 · ccc | 28/28 · 0 · 56% · 2 · ccc | 25/27 · 2 · 78% · 0 · ccc | 26/28 · 2 · 89% · 0 · ccc | 31/33 · 2 · 78% · 0 · ccc | 25/28 · 3 · 89% · 0 · ccc |
+| doc-fp-e1-contract-gain | false_premise | 25/26 · 1 · 78% · 0 · ccc | 32/33 · 1 · 78% · 0 · ccc | 25/26 · 1 · 78% · 1 · ccc | 28/31 · 3 · 72% · 0 · ccc | 34/34 · 0 · 83% · 0 · ccc | 32/34 · 2 · 67% · 1 · ccc |
+| doc-fp-heuristic-caps-raised | false_premise | 13/20 · 7 · 71% · 1 · cca | 13/20 · 7 · 71% · 0 · ccc | 13/20 · 7 · 81% · 1 · cca | 10/19 · 9 · 48% · 0 · ccc | 18/27 · 9 · 57% · 0 · ccc | 10/19 · 9 · 48% · 0 · ccc |
+| doc-fp-heuristic-h009 | false_premise | 10/14 · 4 · 86% · 0 · ccc | 10/15 · 5 · 86% · 0 · ccc | 10/14 · 4 · 86% · 0 · ccc | 4/8 · 4 · 62% · 0 · ccc | 10/17 · 7 · 81% · 0 · ccc | 6/8 · 2 · 62% · 0 · ccc |
+| doc-measurements-roundup | synthesis | 35/36 · 1 · 87% · 0 | 36/36 · 0 · 89% · 0 | 36/36 · 0 · 87% · 0 | 35/35 · 0 · 89% · 0 | 34/34 · 0 · 96% · 0 | 36/36 · 0 · 89% · 0 |
+| doc-merge-behind-pr | spec | 24/30 · 6 · 100% · 0 | 28/32 · 4 · 100% · 0 | 27/30 · 3 · 100% · 0 | 22/24 · 2 · 92% · 0 | 32/33 · 1 · 88% · 1 | 23/24 · 1 · 92% · 1 |
+| doc-no-spec-no-build-scope | synthesis | 35/36 · 1 · 29% · 5 | 35/36 · 1 · 29% · 4 | 33/36 · 3 · 37% · 2 | 35/36 · 1 · 29% · 3 | 35/36 · 1 · 37% · 3 | 33/36 · 3 · 25% · 4 |
+| doc-orchestrator-pack-cap | spec | 24/26 · 2 · 79% · 2 | 27/29 · 2 · 79% · 2 | 27/28 · 1 · 79% · 2 | 23/25 · 2 · 83% · 1 | 30/33 · 3 · 83% · 1 | 24/25 · 1 · 83% · 1 |
+| doc-panel-vs-council-experiments | synthesis | 33/36 · 3 · 60% · 2 | 35/36 · 1 · 63% · 1 | 35/36 · 1 · 63% · 2 | 34/36 · 2 · 63% · 0 | 34/36 · 2 · 70% · 1 | 36/36 · 0 · 60% · 1 |
+| doc-spec-review-rule-evolution | synthesis | 34/36 · 2 · 19% · 9 | 33/36 · 3 · 33% · 7 | 35/36 · 1 · 19% · 11 | 34/36 · 2 · 17% · 9 | 33/34 · 1 · 30% · 7 | 36/36 · 0 · 26% · 10 |
+
+## Checkers
+
+- val1: 72 runs, 52 with flags, 88 flags; revised answers in a4: 52
+- val2: 72 runs, 54 with flags, 94 flags; revised answers in a2v: 54
+- read: 72 reads, verdict changes in 70, pass in 2
