@@ -10,259 +10,313 @@
     },
     {
       "level": 2,
-      "line": 19,
+      "line": 21,
       "number": "1",
       "title": "Scope & Objectives"
     },
     {
       "level": 3,
-      "line": 36,
+      "line": 38,
       "number": "1.1",
       "title": "What is true today (cited)"
     },
     {
       "level": 3,
-      "line": 49,
+      "line": 51,
       "number": "1.2",
       "title": "Non-Goals"
     },
     {
       "level": 3,
-      "line": 57,
+      "line": 59,
       "number": "1.3",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 2,
-      "line": 61,
+      "line": 63,
       "number": "2",
       "title": "Families"
     },
     {
       "level": 2,
-      "line": 72,
+      "line": 74,
       "number": "3",
       "title": "Evidence (machine-checkable)"
     },
     {
       "level": 3,
-      "line": 76,
+      "line": 78,
       "number": "3.1",
       "title": "Binding a review to the text"
     },
     {
       "level": 3,
-      "line": 90,
+      "line": 92,
       "number": "3.2",
       "title": "`red-team:<id>`: a cross-family red-team read"
     },
     {
       "level": 3,
-      "line": 96,
+      "line": 98,
       "number": "3.3",
       "title": "`council:<id>`: a full Council"
     },
     {
       "level": 3,
-      "line": 100,
+      "line": 102,
       "number": "3.4",
       "title": "`panel:<id>` and `waiver`: the operator's words"
     },
     {
       "level": 3,
-      "line": 116,
+      "line": 118,
       "number": "3.5",
       "title": "Strategist scope review"
     },
     {
       "level": 3,
-      "line": 120,
+      "line": 122,
       "number": "3.6",
       "title": "One verifier, every surface"
     },
     {
       "level": 2,
-      "line": 130,
+      "line": 132,
       "number": "4",
       "title": "Availability and the Panel suggestion"
     },
     {
       "level": 2,
-      "line": 146,
+      "line": 148,
       "number": "5",
       "title": "The host instruction"
     },
     {
       "level": 2,
-      "line": 154,
+      "line": 156,
       "number": "6",
       "title": "Edge cases"
     },
     {
       "level": 2,
-      "line": 164,
+      "line": 166,
       "number": "7",
       "title": "Risks and limits"
     },
     {
       "level": 2,
-      "line": 171,
+      "line": 173,
       "number": "8",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 185,
+      "line": 187,
       "number": "9",
       "title": "Acceptance Criteria"
     },
     {
       "level": 2,
-      "line": 200,
+      "line": 202,
       "number": "10",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 204,
+      "line": 206,
       "number": null,
       "title": "Options considered"
     },
     {
       "level": 2,
-      "line": 210,
+      "line": 212,
       "number": "11",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 228,
+      "line": 230,
       "number": "12",
       "title": "Amendment 153-A2 (operator, 2026-12-12): a red-team seat for `ask_family`, and slice tables a quote can read"
     },
     {
       "level": 3,
-      "line": 234,
+      "line": 236,
       "number": "12.1",
       "title": "Problem"
     },
     {
       "level": 3,
-      "line": 241,
+      "line": 243,
       "number": "12.2",
       "title": "The change"
     },
     {
       "level": 3,
-      "line": 276,
+      "line": 278,
       "number": "12.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 287,
+      "line": 289,
       "number": "12.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 308,
+      "line": 310,
       "number": "12.5",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 318,
+      "line": 320,
       "number": "12.6",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 330,
+      "line": 332,
       "number": "12.7",
       "title": "Reviews of 153-A2"
     },
     {
       "level": 2,
-      "line": 379,
+      "line": 381,
       "number": "13",
       "title": "Amendment 153-A3 (draft, 2026-12-12): operator rulings that name what they rule on"
     },
     {
       "level": 3,
-      "line": 383,
+      "line": 385,
       "number": "13.1",
       "title": "Problem"
     },
     {
       "level": 3,
-      "line": 390,
+      "line": 392,
       "number": "13.2",
       "title": "The change"
     },
     {
       "level": 3,
-      "line": 444,
+      "line": 446,
       "number": "13.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 453,
+      "line": 455,
       "number": "13.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 477,
+      "line": 479,
       "number": "13.5",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 486,
+      "line": 488,
       "number": "13.6",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 498,
+      "line": 500,
       "number": "13.7",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 2,
-      "line": 503,
+      "line": 505,
       "number": "14",
       "title": "Amendment 153-A4 (approved 2026-12-18): a family is the served model's lineage, never the CLI's"
     },
     {
       "level": 2,
-      "line": 571,
+      "line": 573,
+      "number": "15",
+      "title": "Amendment 153-A5 (draft, 2026-12-24): a stop rule for review reads, three kinds of spec change, and specs that hold only rules"
+    },
+    {
+      "level": 3,
+      "line": 577,
+      "number": "15.1",
+      "title": "Problem"
+    },
+    {
+      "level": 3,
+      "line": 589,
+      "number": "15.2",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 633,
+      "number": "15.3",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 643,
+      "number": "15.4",
+      "title": "Acceptance criteria (for later slices; none is built)"
+    },
+    {
+      "level": 3,
+      "line": 658,
+      "number": "15.5",
+      "title": "Simpler Alternative Considered"
+    },
+    {
+      "level": 3,
+      "line": 662,
+      "number": "15.6",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 673,
+      "number": "15.7",
+      "title": "What is not verified"
+    },
+    {
+      "level": 3,
+      "line": 681,
+      "number": "15.8",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 2,
+      "line": 690,
       "number": null,
       "title": "Review of 2026-12-11, first read"
     },
     {
       "level": 2,
-      "line": 584,
+      "line": 703,
       "number": null,
       "title": "Review of 2026-12-11, second read"
     },
     {
       "level": 2,
-      "line": 597,
+      "line": 716,
       "number": null,
       "title": "Review of 2026-12-11, third read"
     },
     {
       "level": 2,
-      "line": 606,
+      "line": 725,
       "number": null,
       "title": "Review of 2026-12-11, strategist read"
     },
     {
       "level": 2,
-      "line": 617,
+      "line": 736,
       "number": null,
       "title": "Review of 2026-12-11, fourth read"
     }
@@ -270,7 +324,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "ea31318f0db3079f15e43bf1ad96b8ff26d9a8c5b2ad2295fa3a5019da0b01e4"
+    "sha256": "141fc17e8bdb39c4fe862d232ba5ad09dd0d48654f2ff9583773625044e7374c"
   },
   "source_status_at_hash": {
     "line": {
@@ -283,7 +337,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "ea31318f0db3079f15e43bf1ad96b8ff26d9a8c5b2ad2295fa3a5019da0b01e4",
+    "sha256": "141fc17e8bdb39c4fe862d232ba5ad09dd0d48654f2ff9583773625044e7374c",
     "word": "approved"
   },
   "spec": {
@@ -298,10 +352,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1516,
-      "end_line": 21,
-      "line": 21,
-      "start": 1427
+      "end": 1676,
+      "end_line": 23,
+      "line": 23,
+      "start": 1587
     },
     "text": "The operator's words, 2026-12-11, said of approving a spec or a spec amendment, verbatim:"
   }
