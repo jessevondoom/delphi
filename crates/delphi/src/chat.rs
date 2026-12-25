@@ -126,7 +126,7 @@ pub fn parse_input(line: &str) -> Input {
             "pause" => Input::Pause,
             "build" => {
                 let text = cmd.trim_start().strip_prefix("build").unwrap_or("").trim();
-                if text.is_empty() { Input::Unknown("/build needs a request, for example `/build implement @specs/011-x.md in @project/app`".into()) } else { Input::Build(text.to_string()) }
+                if text.is_empty() { Input::Unknown("/build needs a request, for example `/build implement @specs/011-x.md`".into()) } else { Input::Build(text.to_string()) }
             }
             // Retired with the terminal narrator (`specs/111` §10).
             "narrator" | "observe" | "visualize" => Input::Unknown("the terminal narrator is retired: the desktop app shows the team, a council, the knowledge base and what was produced (docs/guides/desktop-app.md)".into()),
@@ -249,7 +249,7 @@ pub fn command_names() -> Vec<(String, Vec<String>, bool)> {
 fn help_text(list: &[Value]) -> String {
     const LABEL: usize = 36; // columns taken by `  /name args` before the description
     const WIDTH: usize = 100;
-    let mut out = String::from("Type a request and press Enter. Reference files with @project/<name>/path or @specs/…; route to a role with `@architect …`.\n");
+    let mut out = String::from("Type a request and press Enter. Reference a spec with @specs/…, name a project and its files in words; route to a role with `@architect …`.\n");
     for c in list.iter().filter(|c| c["rust"].as_bool().unwrap_or(false)) {
         let label = format!("  {}{}", c["name"].as_str().unwrap_or(""), c["args"].as_str().map(|a| format!(" {}", a)).unwrap_or_default());
         let mut lines: Vec<String> = Vec::new();

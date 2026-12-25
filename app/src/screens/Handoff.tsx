@@ -11,6 +11,7 @@ import type { Bridge } from '../bridge.ts';
 import { daemonLacks } from '../card.ts';
 import { privateWords } from '../owed.ts';
 import { handoffItem, handoffOf, handoffRows, refusalOf, resumeArg, sizeWords, type HandoffRow, type HandoffView } from '../sessions.ts';
+import { readOnlyWords, type ReadOnly } from '../projects.ts';
 import type { Conn } from '../types.ts';
 import { canControl, noControlWords } from '../work.ts';
 import { Inert, noEnter } from './Card.tsx';
@@ -25,7 +26,7 @@ const errorOf = (e: unknown): string => (e instanceof Error ? e.message : String
  * choosing one opens it beside the list. Nothing here resumes. Exported so the inert suite draws it.
  */
 export function HandoffList({ rows, active = null, onOpen }: { rows: HandoffRow[]; active?: string | null; onOpen?: (id: string) => void }) {
-  if (rows.length === 0) return <div className="empty">No host handoff waits for this mission's project. A coding tool leaves one with <span className="mono">handoff_put</span>.</div>;
+  if (rows.length === 0) return <div className="empty">No handoff waits for this project. A coding tool leaves one with <span className="mono">handoff_put</span>.</div>;
   return (
     <>
       {rows.map((r) => (
@@ -88,8 +89,9 @@ export function resumeWords(conn: Conn, kind: 'fixture' | 'app' | null): string 
 }
 
 /** `where`: the attached workspace (its daemon's hash), so a switch clears what was shown and reads again. `initial`: the handoff History
- * opened this view on (spec 138b §19.7 item 4), read here before it can be resumed; it opens only once it is in the list. */
-export function Handoffs({ bridge, conn, where = '', initial = null }: { bridge: Bridge | null; conn: Conn; where?: string; initial?: string | null }) {
+ * opened this view on (spec 138b §19.7 item 4), read here before it can be resumed; it opens only once it is in the list. `project`: the one
+ * that is open, whose handoffs these are; `why`: nothing is resumed in the conversation that is drawn. */
+export function Handoffs({ bridge, conn, where = '', project = null, why = null, initial = null }: { bridge: Bridge | null; conn: Conn; where?: string; project?: string | null; why?: ReadOnly | null; initial?: string | null }) {
   const [rows, setRows] = useState<HandoffRow[] | null>(null);
   const [listSaid, setListSaid] = useState('');
   const [open, setOpen] = useState<string | null>(null);
@@ -109,7 +111,7 @@ export function Handoffs({ bridge, conn, where = '', initial = null }: { bridge:
     let gone = false;
     bridge.workRead('handoffs').then((v) => { if (gone) return; const r = handoffRows(v); setRows(r); if (initial && r.some((x) => x.id === initial)) setOpen(initial); }, (e: unknown) => { if (!gone) setListSaid(errorOf(e)); });
     return () => { gone = true; };
-  }, [bridge, noList, conn.connected, conn.paired, where, initial]);
+  }, [bridge, noList, conn.connected, conn.paired, where, project, initial]);
 
   // One handoff, read when it is opened; nothing of the last one stays.
   useEffect(() => {
@@ -121,7 +123,7 @@ export function Handoffs({ bridge, conn, where = '', initial = null }: { bridge:
   }, [bridge, open, noBody, where]);
 
   const shown = h && h !== 'gone' ? h : null;
-  const cannot = shown ? resumeWords(conn, kind) : '';
+  const cannot = shown ? (why && why !== 'no_control' ? readOnlyWords(why) : resumeWords(conn, kind)) : '';
   const actable = !!shown && !cannot && !sent && !busy;
   const armed = useArmed(bridge, shown ? handoffItem(shown) : null, actable, JSON.stringify([shown?.id ?? '', shown?.hash ?? '', cannot, sent, said]));
 
@@ -152,7 +154,7 @@ export function Handoffs({ bridge, conn, where = '', initial = null }: { bridge:
   return (
     <main className="main inbox">
       {/* Not read-only: an opened handoff can be resumed (`control`); reading a body takes the private grant, which the tag says. */}
-      <PageHead title="Handoffs" sub="What a coding tool left for this mission's project, to carry on here. Open one to read it before you resume it." right={<span className="tag amber">BODY · PRIVATE GRANT</span>} />
+      <PageHead title="Handoffs" sub="What a coding tool left for this project, to carry on here. Open one to read it before you resume it." right={<span className="tag amber">BODY · PRIVATE GRANT</span>} />
       <Split label="Host handoffs" list={list} detail={detail} />
     </main>
   );

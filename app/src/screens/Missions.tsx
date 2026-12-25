@@ -11,6 +11,7 @@ import type { Bridge } from '../bridge.ts';
 import { daemonLacks } from '../card.ts';
 import { privateWords } from '../owed.ts';
 import { missionCommand, missionItem, missionsOf, newSessionArg, openArg, refusalOf, sessionBegan, sessionItem, type MissionRow, type Missions as MissionList } from '../sessions.ts';
+import { readOnlyWords, type ReadOnly } from '../projects.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
 import { canControl, noControlWords } from '../work.ts';
 import { Inert, noEnter } from './Card.tsx';
@@ -107,8 +108,9 @@ export function ContextBody({ c }: { c: Record<string, unknown> }) {
 }
 
 /** `where`: the attached workspace (its daemon's hash), so a switch clears what was shown and reads again. `events`: the daemon's events,
- * for the `session.started` that ends a new session's wait. `onOpened`: a mission was reopened, so the window reads its state again. */
-export function Missions({ bridge, conn, where = '', events = [], onOpened, onChat, state = null }: { bridge: Bridge | null; conn: Conn; where?: string; events?: Envelope[]; onOpened?: (mission: string) => void; /** Continue in Chat. */ onChat?: () => void; /** The daemon's state, for the current mission's waiting count. */ state?: OState | null }) {
+ * for the `session.started` that ends a new session's wait. `project`: the one that is open; its missions are listed, then those of no
+ * project. `why`: no new session begins in the mission that is drawn. `onOpened`: a mission was reopened, so the window reads its state again. */
+export function Missions({ bridge, conn, where = '', project = null, why = null, events = [], onOpened, onChat, state = null }: { bridge: Bridge | null; conn: Conn; where?: string; project?: string | null; why?: ReadOnly | null; events?: Envelope[]; onOpened?: (mission: string) => void; /** Continue in Chat. */ onChat?: () => void; /** The daemon's state, for the current mission's waiting count. */ state?: OState | null }) {
   const [page, setPage] = useState<'list' | 'notebook'>('list');
   const [only, setOnly] = useState<'active' | 'closed'>('active');
   const [list, setList] = useState<MissionList | null>(null);
@@ -153,29 +155,29 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened, onCh
     setList(null); setListSaid('');
     if (!bridge || noList) return;
     let gone = false;
-    bridge.workRead('missions').then((v) => { if (!gone) setList(missionsOf(v)); }, (e: unknown) => { if (!gone) setListSaid(errorOf(e)); });
+    bridge.workRead('missions').then((v) => { if (gone) return; const got = missionsOf(v); if (got && project && got.rows.some((r) => r.project === undefined)) setListSaid('This daemon must be updated to list one project’s missions: `delphi update`, then restart it.'); else setList(got); }, (e: unknown) => { if (!gone) setListSaid(errorOf(e)); });
     return () => { gone = true; };
-  }, [bridge, noList, conn.connected, conn.paired, where, reads]);
+  }, [bridge, noList, conn.connected, conn.paired, where, project, reads]);
 
   // Everything chosen or said is the workspace's: a switch drops it.
   useEffect(() => { setChosen(null); setNewSaid(''); setOpenSaid(''); setWaitFor(null); setBusy(false); }, [where]);
 
   useEffect(() => {
     setContext(null); setContextSaid('');
-    if (!bridge || noContext) return;
+    if (!bridge || noContext || why === 'no_control') return;
     let gone = false;
     bridge.workRead('context', { full }).then((v) => { if (!gone) setContext((v ?? {}) as Record<string, unknown>); }, (e: unknown) => { if (!gone) setContextSaid(errorOf(e)); });
     return () => { gone = true; };
-  }, [bridge, noContext, full, where, reads]);
+  }, [bridge, noContext, why, full, where, reads]);
 
-  const newCannot = actWords(conn, kind, 'session.new');
+  const newCannot = why && why !== 'no_control' ? readOnlyWords(why) : actWords(conn, kind, 'session.new');
   const row = list?.rows.find((r) => r.id === chosen) ?? null;
   const openCannot = actWords(conn, kind, 'mission.open');
-  const session = useArmed(bridge, list ? sessionItem(list) : null, !!list && !newCannot && !busy && waitFor === null, JSON.stringify([list?.mission ?? '', list?.sessionHash ?? '', newCannot, waitFor]));
+  const session = useArmed(bridge, list?.mission ? sessionItem(list) : null, !!list?.mission && !newCannot && !busy && waitFor === null, JSON.stringify([list?.mission ?? '', list?.sessionHash ?? '', newCannot, waitFor]));
   const reopen = useArmed(bridge, row && !row.held && !row.current ? missionItem(row) : null, !!row && !row.held && !row.current && !openCannot && !busy, JSON.stringify([row?.id ?? '', row?.hash ?? '', openCannot, openSaid]));
 
   const newSession = () => {
-    if (!bridge || !list || busy || waitFor !== null) return;
+    if (!bridge || !list?.mission || busy || waitFor !== null) return;
     const nonce = session.take();
     if (!nonce) return;
     const arg = newSessionArg(list, nonce);
@@ -206,7 +208,8 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened, onCh
   };
 
   const guard = { 'aria-disabled': !session.armed || busy ? true : undefined, 'data-guard': session.armed ? undefined : 'wait' } as const;
-  const notebook = page === 'notebook' && !!list;
+  const choose = (id: string) => { setOpenSaid(''); setChosen(id); };
+  const notebook = page === 'notebook' && !!list?.mission;
   const shown = list ? list.rows.filter((r) => (only === 'active') === (r.current || r.open)) : [];
   return (
     <main className="main">
@@ -221,7 +224,13 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened, onCh
         <>
           {row && <ReopenPanel row={row} cannot={openCannot} armed={reopen.armed} stale={reopen.stale} said={openSaid} busy={busy} onReopen={reopenMission} />}
           {!row && openSaid && <div className="outcome" role="status"><Inert s={openSaid} /></div>}
-          <MissionRows rows={shown} state={state} chosen={chosen} onChoose={(id) => { setOpenSaid(''); setChosen(id); }} onNotebook={() => setPage('notebook')} />
+          <MissionRows rows={shown.filter((r) => r.project !== null)} state={state} chosen={chosen} onChoose={choose} onNotebook={() => setPage('notebook')} />
+          {shown.some((r) => r.project === null) && (
+            <>
+              <h2 className="section-label no-project-head">No project</h2>
+              <MissionRows rows={shown.filter((r) => r.project === null)} state={state} chosen={chosen} onChoose={choose} onNotebook={() => setPage('notebook')} />
+            </>
+          )}
         </>
       ) : (
         <>

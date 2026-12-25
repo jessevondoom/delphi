@@ -19,7 +19,7 @@ import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
 import { useAtComplete, type AtInfo } from '../components/AtList.tsx';
-import { canControl, composer, enterAction, ENTER_HINT, interactiveRoles, liveCount, LIVE, MOVED_ON, MOVED_ON_WORDS, noControlWords, PROMPT_MAX, stopAllConfirm, stopAllFor, stopAllOf, stopAllWhat, stopOne, turnArg, unplacedWords, workRows, type CardRef, type FetchRef, type SourceRef } from '../work.ts';
+import { canControl, composer, enterAction, ENTER_HINT, interactiveRoles, liveCount, LIVE, MOVED_ON, MOVED_ON_WORDS, noControlWords, PROMPT_MAX, stopAllConfirm, stopAllFor, stopAllOf, stopAllWhat, stopOne, stillRunning, turnArg, unplacedWords, workRows, type CardRef, type FetchRef, type SourceRef } from '../work.ts';
 import { NOTHING_YET } from '../cached.ts';
 
 /** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop and a turn go through; absent where nothing can be
@@ -212,7 +212,7 @@ export function RunStrip({ bridge, state, cards, conn, now, send, onStopped, wor
     const every = stopAllWhat(all);
     setConfirming(null);
     setSaid(`Stopping ${every}…`);
-    send({ what: 'task.cancel', arg: all.arg }).then(() => { setSaid(`Stopped ${every}.`); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
+    send({ what: 'task.cancel', arg: all.arg }).then((r) => { setSaid(`Stopped ${every}.${stillRunning(r)}`); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
   return (
     <>
@@ -280,7 +280,7 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
     const every = stopAllWhat(all);
     setConfirming(null);
     setSaid(`Stopping ${every}…`);
-    send({ what: 'task.cancel', arg: all.arg }).then(() => { setSaid(`Stopped ${every}.`); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
+    send({ what: 'task.cancel', arg: all.arg }).then((r) => { setSaid(`Stopped ${every}.${stillRunning(r)}`); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
 
   if (!state) return <main className="main"><PageHead title="Work" /><div className="empty">{NOTHING_YET}</div></main>;

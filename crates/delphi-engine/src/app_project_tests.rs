@@ -508,11 +508,11 @@ async fn spec_138b_ac_a10_4_a_build_in_a_held_project_is_refused_and_one_begun_k
     assert_eq!(made, 1);
 }
 
-/// AC-A10-10, first row: an app from before this slice names a mission with no project, or none, and work starts as before, in a
-/// workspace with projects too. And a workspace with no project works as it did, with no `project_id` (AC-A10-7).
+/// AC-A10-10 and AC-A10-7: an app that names a mission with no project, or none, starts work as before in a workspace with no project. In
+/// one that has projects it is refused from A10-S4 (`no_project`'s tests).
 #[tokio::test(flavor = "multi_thread")]
-async fn spec_138b_ac_a10_10_an_older_app_starts_work_as_before_in_a_workspace_with_projects() {
-    let t = two(texts("Done.", 12));
+async fn spec_138b_ac_a10_10_an_older_app_starts_work_as_before_in_a_workspace_with_no_project() {
+    let t = unjoined(texts("Done.", 12));
     act(&t.svc, "app.task_submit", turn("m1", "hello", 'a', 0)).await.unwrap();
     idle(&t.svc).await;
     let session = read(&t.svc, "app.missions_list", json!({})).await.unwrap();
@@ -557,14 +557,14 @@ async fn spec_138b_ac_a10_11_research_continues_in_the_project_drawn_and_not_in_
     }
     let e = ask(&t.svc, "app.research_ask", json!({"question": "and beta?", "follows": own, "mission": b})).await.unwrap_err();
     assert_eq!(e.code, code::FORBIDDEN, "{}", e.message);
-    // A mission with no project follows no project's topic either, whether that project could be worked in or not.
+    // A mission with no project starts no work of the app's, so it follows no project's topic either, whether that project could be worked in or not.
     for held in [false, true] {
         let marker = std::fs::read(t.a.join(".delphi-project")).unwrap();
         if held {
             damage(&t.a);
         }
         let e = ask(&t.svc, "app.research_ask", json!({"question": "and gamma?", "follows": own, "mission": "m1"})).await.expect_err("a project's topic from no project");
-        assert_eq!((e.code, e.message.as_str()), (code::FORBIDDEN, super::TOPIC_OTHER), "held: {held}");
+        assert_eq!((e.code, e.message.as_str()), (code::FORBIDDEN, super::OLDER_APP), "held: {held}");
         std::fs::write(t.a.join(".delphi-project"), marker).unwrap();
     }
     assert!(run().is_none(), "nothing started");
@@ -577,14 +577,11 @@ async fn spec_138b_ac_a10_11_research_continues_in_the_project_drawn_and_not_in_
     let r = run().unwrap();
     assert_eq!((r.mission.as_deref(), r.project, r.topic.unwrap().dir.starts_with(&ws)), (Some(a.as_str()), false, true), "the topic is given no project");
     research_ended(&t.svc).await;
-    // An app that names neither goes on as it did.
-    ask(&t.svc, "app.research_continue", json!({"topic_id": own})).await.unwrap_or_else(|e| panic!("{}", e.message));
-    assert_eq!(run().unwrap().mission.as_deref(), Some("m1"));
-    research_ended(&t.svc).await;
-    // So does a follow-up question that names neither, until A10-S4 (§22.1 item 3): it runs in the topic's project.
-    ask(&t.svc, "app.research_ask", json!({"question": "and why does alpha wait?", "follows": own})).await.unwrap_or_else(|e| panic!("{}", e.message));
-    let r = run().unwrap();
-    assert_eq!((r.mission.as_deref(), r.project), (Some("m1"), true));
+    // One that names neither a mission nor a project is refused, though the topic is a project's (§22.1 item 3, A10-S4).
+    for (method, p) in [("app.research_continue", json!({"topic_id": own})), ("app.research_ask", json!({"question": "and why does alpha wait?", "follows": own}))] {
+        let e = ask(&t.svc, method, p).await.expect_err(method);
+        assert_eq!((e.code, e.message.as_str()), (code::FORBIDDEN, super::OLDER_APP), "{method}");
+    }
 }
 
 /// §21.3: research an agent asks for in the app's mission of a project is filed in the workspace, not in the project's own folder.
@@ -790,10 +787,10 @@ async fn spec_138b_ac_a10_11_a_fetch_card_of_a_project_that_cannot_be_worked_in_
 }
 
 /// AC-A10-11, a followed Council: each step is a new task, so each looks at the project before it starts. The chain stops with its reason
-/// in the log. A follow from the console in a mission made outside the app goes on as before.
+/// in the log. In a mission made outside the app the app follows nothing (A10-S4), and a follow from the console goes on as before.
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_138b_ac_a10_11_a_council_s_next_step_does_not_start_in_a_project_put_on_hold() {
-    for (mission, from_app, steps) in [("app", true, 1), ("outside", true, 1), ("app", false, 1), ("outside", false, 2)] {
+    for (mission, from_app, steps) in [("app", true, 1), ("outside", true, 0), ("app", false, 1), ("outside", false, 2)] {
         let t = two(vec![]);
         let m = if mission == "app" {
             open(&t.svc, A).await
@@ -810,7 +807,13 @@ async fn spec_138b_ac_a10_11_a_council_s_next_step_does_not_start_in_a_project_p
             Step::text("Done.")
         });
         if from_app {
-            act(&t.svc, "app.council_follow", json!({"council_id": "t_0001", "verdict_blake3": hash, "mission": m})).await.unwrap_or_else(|e| panic!("{}", e.message));
+            let r = act(&t.svc, "app.council_follow", json!({"council_id": "t_0001", "verdict_blake3": hash, "mission": m})).await;
+            if steps == 0 {
+                assert_eq!(r.expect_err("made outside the app").message, super::OUTSIDE_APP);
+                assert!(!state.replay().unwrap().iter().any(|e| e.kind == "council.followed" || e.kind == "task.created"));
+                continue;
+            }
+            r.unwrap_or_else(|e| panic!("{}", e.message));
         } else {
             t.svc.council_follow_in(&state, &Value::Null, false, None, "console").await.unwrap_or_else(|e| panic!("{}", e.message));
         }
@@ -1225,3 +1228,6 @@ fn spec_138b_ac_a10_6_projects_of_one_name_are_told_apart() {
 
 #[path = "app_waiting_tests.rs"]
 mod waiting;
+
+#[path = "app_no_project_tests.rs"]
+mod no_project;

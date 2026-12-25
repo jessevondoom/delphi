@@ -760,8 +760,14 @@ impl EngineService {
         if cancel.stopped() {
             return Err(err(code::FORBIDDEN, CANCELLED));
         }
-        // The mission it was drawn in, checked before anything is opened or started. An app that names none goes on as it did.
-        let place = if p.0["mission"].is_null() { None } else { Some(self.work_place(p.0)?) };
+        // The mission it was drawn in, checked before anything is opened or started. An app that names none goes on as it did in a
+        // workspace with no project, and is refused in one that has some (§22.1 item 3).
+        let place = if p.0["mission"].is_null() {
+            super::app_project::unplaced(&self.engine.ws.dir)?;
+            None
+        } else {
+            Some(self.work_place(p.0)?)
+        };
         let out = self.continue_as_operator(&params, place).await?;
         self.app_research_started(req, out, cancel).await
     }
@@ -791,8 +797,9 @@ impl EngineService {
             return Err(err(code::FORBIDDEN, CANCELLED));
         }
         // The mission the request was drawn in (§21.2 item 1), checked before anything starts. A call that names neither a mission nor a
-        // project asks as it did, until A10-S4 refuses it in a workspace that has projects (§22.1 item 3).
+        // project asks as it did in a workspace with no project, and is refused in one that has some (§22.1 item 3).
         let mission = if p.0["mission"].is_null() {
+            super::app_project::unplaced(&self.engine.ws.dir)?;
             None
         } else {
             let at = self.work_place(p.0)?;
@@ -1028,7 +1035,7 @@ impl EngineService {
         // `specs/138b` §21.2 item 5: the decisions raised in every other mission as well, apart from `items`, whose rows an older window
         // takes for the shown mission's and would answer there.
         let mut elsewhere: Vec<Value> = Vec::new();
-        for w in self.raised_waiting().await {
+        for w in self.raised_waiting().await.unwrap_or_default() {
             let r = &w.rec;
             let id = format!("raised:{}", r.id);
             if w.snoozed {

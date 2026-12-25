@@ -7,6 +7,7 @@
 //!   for a mission of a project; `{project_id: null, tasks}`, every task, in a workspace with no project; `null` in a mission with no
 //!   project of a workspace that has projects, where only one task at a time is stopped. `unplaced`, with a project: how many tasks run in
 //!   missions whose project cannot be read, which the project's Stop all leaves.
+//! - `waiting` is `null` when the open decisions cannot be read: how many wait is not known then, which is not none.
 //! - **A card's `project`**, for the app: `{id, name, under}`, or `null` for none, with `project_unread` when it has one that cannot be read.
 //!
 //! A mission's project is the one it is stamped with, registered or not. Nothing here asks whether work may start in it: what waits is
@@ -45,8 +46,13 @@ impl EngineService {
         stamp_unread(&delphi_core::sessions::dir(&self.engine.ws.dir, mission))
     }
 
-    /// Every mission with a raised decision open, from its log.
+    /// Every mission with a raised decision open, from its log; none when they cannot be read.
     pub(crate) async fn raised_open(&self) -> Vec<(String, Arc<Open>)> {
+        self.raised_read().await.unwrap_or_default()
+    }
+
+    /// [`Self::raised_open`], or `None` when they cannot be read.
+    async fn raised_read(&self) -> Option<Vec<(String, Arc<Open>)>> {
         let (index, ws) = (self.raised.clone(), self.engine.ws.dir.clone());
         let live: Vec<(String, std::path::PathBuf)> = self.missions.lock().unwrap().values().map(|m| (m.id.clone(), m.dir.clone())).collect();
         tokio::task::spawn_blocking(move || {
@@ -55,15 +61,15 @@ impl EngineService {
             index.open(&all.into_iter().collect::<Vec<_>>())
         })
         .await
-        .unwrap_or_default()
+        .ok()
     }
 
     /// The raised decisions the operator can still answer in the app, of every mission. A source card its triage no longer holds and a
-    /// fetch card past its age are answered nowhere here, and are not among them.
-    pub(super) async fn raised_waiting(&self) -> Vec<Waiting> {
-        let open = self.raised_open().await;
+    /// fetch card past its age are answered nowhere here, and are not among them. `None` when they cannot be read.
+    pub(super) async fn raised_waiting(&self) -> Option<Vec<Waiting>> {
+        let open = self.raised_read().await?;
         if open.is_empty() {
-            return Vec::new();
+            return Some(Vec::new());
         }
         let ws = &self.engine.ws.dir;
         let of = |kind: &str| open.iter().any(|(_, o)| o.recs.iter().any(|r| r.raise.kind == kind));
@@ -86,12 +92,13 @@ impl EngineService {
                 }
             }
         }
-        out
+        Some(out)
     }
 
     pub(super) async fn waiting_json(&self) -> Value {
+        let Some(raised) = self.raised_waiting().await else { return Value::Null };
         let mut missions: Vec<String> = self.engine.broker.pending().into_iter().map(|c| c.mission_id).collect();
-        missions.extend(self.raised_waiting().await.into_iter().filter(|w| w.own_card() || !w.snoozed).map(|w| w.mission));
+        missions.extend(raised.into_iter().filter(|w| w.own_card() || !w.snoozed).map(|w| w.mission));
         let (mut projects, mut none) = (BTreeMap::<String, u32>::new(), 0u32);
         for mission in missions {
             match self.project_of(&mission) {

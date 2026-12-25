@@ -1,0 +1,9 @@
+---
+section: Changed
+---
+- **History, Handoffs and Missions in the app show the project you picked, and no other** (spec 138b-A10, slice S4). Conversations that belong to no project stand under "No project". They, and conversations started outside the app, can be read there and not continued: the page says so where the message box would be, and offers this project's own conversation. The app changes nothing in them when it opens them.
+- **The app no longer starts work that belongs to no project in a workspace that has projects** (same slice). An app from before this release is told `Update the Delphi app, then try again.`; it can still read, answer cards and stop tasks. The console, `delphi chat`, `delphi run`, coding tools and the timers they set work as before, and so does a workspace with no project.
+- **A timer the app set waits while its project cannot be worked in, and says why** (same slice): in the app, in `delphi chat` and in `delphi timers`. It fires once when the project is well again; if the project was taken out of the workspace, it ends as failed. A research question that waited in the queue is refused, with the reason in its log, if its project went on hold, moved or was taken out meanwhile.
+- **The app shows the daemon's notices** in a band under the title bar, among them one for a conversation that was passed over because it could not be read (same slice).
+- **Without the permission to send work the app still shows a project's History** and the command that gives the permission (same slice). Before, the project did not open at all.
+- **Smaller corrections** (same slice): Stop all says how many tasks still run after its last try; the count of what waits is "not known", never 0, when the open decisions cannot be read; a page-fetch card that was already answered says so, not that it is more than 7 days old.

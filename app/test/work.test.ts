@@ -371,7 +371,7 @@ test('spec 138b AC-4 the frames are replaced by the finished reply, late frames 
   // The window drops a frame of another workspace than the one chosen, as it drops its events (App.tsx, `accepts`), clears on a switch,
   // and the frame reaches it through the inert gate unchanged (it is escaped where it is drawn, over everything shown).
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /frame: \(f, from\) => \{ if \(openNow\.current && !openNow\.current\.cardsOnly && accepts\(chosen\.current, from\) && liveText\.current\.frame\(f\)\) gate\.current\.request\(\); \}/);
+  assert.match(app, /frame: \(f, from\) => \{ if \(openNow\.current && !bare\(openNow\.current\) && accepts\(chosen\.current, from\) && liveText\.current\.frame\(f\)\) gate\.current\.request\(\); \}/);
   assert.match(app, /liveText\.current\.clear\(\); gate\.current\.stop\(\); setLiveShown\(new Map\(\)\);/);
   let got: unknown = null;
   const raw = { subscribe: (lis: Listener) => { lis.frame?.({ spans: { n_1: { text: 'x' } } }, 'abc'); return () => {}; } } as unknown as Bridge;

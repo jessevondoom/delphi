@@ -1,11 +1,14 @@
 //! The History timeline in the desktop app (`specs/138b` §19.7, amendment 138b-A8; slice V5).
 //!
-//! `app.history_timeline {zoom, before?, limit?}` (`read`, no seat, no nonce) returns the workspace's **milestones**: the events of its
+//! `app.history_timeline {zoom, before?, limit?, project_id?}` (`read`, no seat, no nonce) returns the workspace's **milestones**: the events of its
 //! missions and host sessions that mark the project's evolution, each with its kind, its time, its chapter (the mission or host session
 //! it belongs to) and a title. The title is a fixed phrase of this module chosen by the event's kind (and, for a merge's outcome or a
 //! Council's venue, by a closed word of the record); no event's body, no agent's text and nothing the operator typed is ever copied
 //! into the reply (§19.7 item 2, AC-31). A research run's topic, a decision's note, a setting's quote and a Council's question stay in
 //! their records: they are the `private` grant's to show, through `history.view`, or nobody's.
+//!
+//! With `project_id` (§21.2 item 6, slice A10-S4) the chapters are that project's and those with no project, each saying which, and no
+//! other project's: nor one whose project cannot be read, which is not the same as having none.
 //!
 //! It is a read (§2.1 rule 5, §19.10 item 3): it reads the event logs and starts and writes nothing, `app.request` included.
 //!
@@ -17,7 +20,9 @@ use super::{err, EngineService};
 use delphi_core::event::EventEnvelope;
 use delphi_core::proto::code;
 use delphi_core::server::RpcOutcome;
+use crate::scope::{stamp_unread, stamped_project, ProjectId};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The most milestones one page returns.
@@ -86,11 +91,19 @@ fn at_text(secs: i64) -> String {
 }
 
 /// The timeline of the workspace at `ws`: the reply of `app.history_timeline` for already-checked parameters. `current` is the app's
-/// mission and `open` the missions this daemon holds open.
-pub fn timeline(ws: &Path, zoom: &str, before: Option<i64>, limit: u64, current: &str, open: &[String]) -> Value {
+/// mission, if one is asked for, and `open` the missions this daemon holds open. `project`: only its chapters and those of none.
+pub fn timeline(ws: &Path, zoom: &str, before: Option<i64>, limit: u64, current: Option<&str>, open: &[String], project: Option<&ProjectId>) -> Value {
+    let mut of: BTreeMap<String, Option<ProjectId>> = BTreeMap::new();
     let mut dirs: Vec<(String, std::path::PathBuf, Option<std::time::SystemTime>)> = delphi_core::sessions::dirs(ws)
         .into_iter()
         .filter(|(id, _)| super::valid_mission_id(id))
+        .filter(|(id, dir)| {
+            let Some(asked) = project else { return true };
+            let stamped = stamped_project(dir);
+            let shown = stamped.as_ref().map_or_else(|| !stamp_unread(dir), |p| p == asked);
+            of.insert(id.clone(), stamped);
+            shown
+        })
         .map(|(id, dir)| {
             let newest = std::fs::read_dir(dir.join("events")).ok().and_then(|r| r.flatten().filter_map(|e| e.metadata().and_then(|m| m.modified()).ok()).max());
             (id, dir, newest)
@@ -129,16 +142,20 @@ pub fn timeline(ws: &Path, zoom: &str, before: Option<i64>, limit: u64, current:
     let used: std::collections::BTreeSet<&str> = all.iter().map(|r| r.2.as_str()).collect();
     let chapters: Vec<Value> = chapters
         .iter()
-        .filter(|(id, _, _)| used.contains(id.as_str()) || id == current)
+        .filter(|(id, _, _)| used.contains(id.as_str()) || current == Some(id.as_str()))
         .map(|(id, first, last)| {
-            json!({
+            let mut row = json!({
                 "id": id,
                 "kind": if id.starts_with("host-") { "host_session" } else { "mission" },
                 "started": first.map(at_text),
                 "last": last.map(at_text),
-                "current": id == current,
+                "current": current == Some(id.as_str()),
                 "open": open.contains(id),
-            })
+            });
+            if project.is_some() {
+                row["project_id"] = json!(of.get(id).and_then(|p| p.as_ref()).map(ProjectId::as_str));
+            }
+            row
         })
         .collect();
     let milestones: Vec<Value> = all
@@ -149,7 +166,7 @@ pub fn timeline(ws: &Path, zoom: &str, before: Option<i64>, limit: u64, current:
 }
 
 impl EngineService {
-    /// `app.history_timeline {zoom, before?, limit?, mission_id?}` (`read`): the workspace's milestones, newest first, with no body and no operator
+    /// `app.history_timeline {zoom, before?, limit?, mission_id?, project_id?}` (`read`): the workspace's milestones, newest first, with no body and no operator
     /// text. The app scope's alone; it writes nothing.
     pub(super) async fn history_timeline_for_app(&self, p: &Value) -> RpcOutcome {
         let Some(zoom) = p["zoom"].as_str().filter(|z| default_limit(z).is_some()).map(String::from) else {
@@ -164,10 +181,11 @@ impl EngineService {
             Value::Null => default_limit(&zoom).unwrap_or(100),
             v => v.as_u64().filter(|n| (1..=LIMIT_MAX).contains(n)).ok_or_else(|| err(code::INVALID_PARAMS, "`limit` is a whole number from 1 to 500"))?,
         };
-        let current = self.app_existing_mission(p).await?.id.clone();
+        let project = super::app_project::asked_project(p)?;
+        let current = if self.listed_project(p)?.is_some() { None } else { Some(self.listing_mission(p).await?.id.clone()) };
         let open: Vec<String> = self.missions.lock().unwrap().keys().cloned().collect();
         let ws = self.engine.ws.dir.clone();
-        tokio::task::spawn_blocking(move || timeline(&ws, &zoom, before, limit, &current, &open)).await.map_err(|e| err(-32000, e.to_string()))
+        tokio::task::spawn_blocking(move || timeline(&ws, &zoom, before, limit, current.as_deref(), &open, project.as_ref())).await.map_err(|e| err(-32000, e.to_string()))
     }
 }
 
@@ -298,10 +316,10 @@ mod tests {
             ev("m-a", 3, "2026-12-04T10:00:00.000Z", "decision.resolved", json!({}), None),
         ];
         write_log(t.path(), "m-a", &log);
-        let v = timeline(t.path(), "day", None, 2, "m-a", &[]);
+        let v = timeline(t.path(), "day", None, 2, Some("m-a"), &[], None);
         assert_eq!(v["milestones"].as_array().unwrap().len(), 1, "{v}");
         assert_eq!(v["next_before"], "2026-12-03T10:00:01.000Z");
-        let next = timeline(t.path(), "day", delphi_core::time::parse_rfc3339(v["next_before"].as_str().unwrap()), 2, "m-a", &[]);
+        let next = timeline(t.path(), "day", delphi_core::time::parse_rfc3339(v["next_before"].as_str().unwrap()), 2, Some("m-a"), &[], None);
         assert_eq!((next["milestones"].as_array().unwrap().len(), next["more"].as_bool()), (2, Some(false)));
     }
 

@@ -616,6 +616,14 @@ details.card > summary { cursor: pointer; }
 .ws-status, .ws-last { color: var(--dim); font-size: 12px; }
 .ws-last { padding: 7px 10px; }
 /* What the last pick is doing (spec 151 §17.1 item 5). In the page on the start screen. */
+/* The daemon's notices (spec 138b §23.1 item 3, §23.2): words and a Dismiss, under the title bar. */
+.notices { flex: none; display: flex; flex-direction: column; gap: 6px; max-height: 30vh; overflow-y: auto; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--side); color: var(--text); font-size: 13px; }
+.notice-line { display: flex; align-items: center; gap: 10px; justify-content: space-between; overflow-wrap: anywhere; }
+.notice-line > span { min-width: 0; }
+.notice-line > .btn { flex: none; }
+.notices details .notice-line { margin-top: 6px; }
+.read-only { font-size: 13.5px; }
+.no-project-head { margin: 22px 0 8px; }
 .open-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--side); color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
 .open-strip[data-kind='failed'] { background: var(--warn-bg); color: var(--warn-fg); }
 .main .open-strip { border: 1px solid var(--line); border-radius: 8px; }

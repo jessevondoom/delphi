@@ -24,7 +24,8 @@ const CHAPTER_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const TASK_ID = /^t_[0-9]{1,12}$/;
 
 export type Milestone = { kind: string; at: string; ms: number; chapter: string; title: string; seq: number; task: string | null };
-export type Chapter = { id: string; host: boolean; started: number | null; current: boolean; open: boolean };
+export type Chapter = { id: string; host: boolean; started: number | null; current: boolean; open: boolean;
+  /** Its project, `null` for none; absent where History was not asked for by project (spec 138b §21.2 item 6). */ project?: string | null };
 export type TimelinePage = { milestones: Milestone[]; chapters: Chapter[]; more: boolean; nextBefore: string | null };
 
 /** The tag a milestone shows, by its kind; a kind this list does not know shows "MILESTONE". */
@@ -62,7 +63,7 @@ export function timelineOf(reply: unknown): TimelinePage | null {
     const id = str(o.id);
     if (!CHAPTER_ID.test(id)) return [];
     const started = msOf(str(o.started));
-    return [{ id, host: o.kind === 'host_session', started: Number.isFinite(started) ? started : null, current: o.current === true, open: o.open === true }];
+    return [{ id, host: o.kind === 'host_session', started: Number.isFinite(started) ? started : null, current: o.current === true, open: o.open === true, ...(o.project_id === undefined ? {} : { project: str(o.project_id) || null }) }];
   });
   const next = str(r.next_before);
   return { milestones, chapters, more: r.more === true, nextBefore: r.more === true && Number.isFinite(msOf(next)) ? next : null };
@@ -169,6 +170,13 @@ export function relTime(ms: number, now: number): string {
   const d = new Date(ms);
   return `${short(d)}${d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`}`;
 }
+
+/** Whether a page is one project's, as it was asked for: every chapter says whose it is. A daemon that does not know the question answers for
+ * every project, and that is not drawn under one project's name. */
+export const pageOfProject = (page: TimelinePage, project: string): boolean => page.chapters.every((c) => c.project === null || c.project === project) && page.milestones.every((m) => page.chapters.some((c) => c.id === m.chapter));
+
+/** The project's chapters, then those of no project, each part in its own order. */
+export const byProject = (groups: ChapterGroup[]): { own: ChapterGroup[]; none: ChapterGroup[] } => ({ own: groups.filter((g) => g.chapter.project !== null), none: groups.filter((g) => g.chapter.project === null) });
 
 /** A chapter the daemon did not list (a session's mission it did not read): a mission chapter with nothing known about it. */
 const bare = (id: string): Chapter => ({ id, host: id.startsWith('host-'), started: null, current: false, open: false });

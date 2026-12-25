@@ -348,7 +348,11 @@ impl EngineService {
         if rec.payload_blake3 != hash {
             return bad(STALE);
         }
-        if !answerable(&load(&self.engine.ws.dir), &m.id, &rec) {
+        let kept = load(&self.engine.ws.dir);
+        if standing(&kept, &m.id, &rec).1 {
+            return bad("this card was already answered");
+        }
+        if !answerable(&kept, &m.id, &rec) {
             return bad("this card is more than 7 days old; it is no longer answered");
         }
         let items: Vec<Value> = rec.evidence["items"].as_array().cloned().unwrap_or_default();

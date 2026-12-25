@@ -7,6 +7,8 @@
 //!   registry on disk. Work that starts later than its act (an approved card, a Council's next step) is admitted again when it starts
 //!   ([`EngineService::may_begin`]). An act that is refused has opened, made and started nothing. An act that stops work never comes here: stopping
 //!   must not get harder.
+//! - **Work of no project, and in a mission made outside the app, is not started from the app** (slice A10-S4, [`unplaced`], [`read_only`]):
+//!   only the app's acts come here, so the console, a coding tool, `delphi chat`, `delphi run` and the timers they set keep their order.
 //! - **A read** that names a `project_id` is only held to it ([`EngineService::read_project`]): a project on hold or gone can still be read.
 
 use super::{err, EngineService};
@@ -22,6 +24,13 @@ pub const PROJECT_FORM: &str = "`project_id` is a registered project's id: 32 lo
 pub const PROJECT_ALONE: &str = "a `project_id` goes with the mission it was drawn in: name both";
 pub const PROJECT_OTHER: &str = "that mission is not of the project named, so nothing was started";
 pub const PROJECT_NEEDED: &str = "this workspace has projects: name the one to open";
+/// To an app that names no project, or a mission with none, where there are projects (§22.1 item 3).
+pub const OLDER_APP: &str = "Update the Delphi app, then try again.";
+/// Of a project's mission the app did not make (§21.2 item 4).
+pub const OUTSIDE_APP: &str = "This conversation was started outside the app, so it is read only here. Start a new one to go on.";
+/// Why a mission takes no work from the app: the `data.reason` of the refusal and `observe.state`'s `read_only`.
+pub const NO_PROJECT: &str = "no_project";
+pub const NOT_THE_APP_S: &str = "outside_app";
 pub const TOPIC_OTHER: &str = "that research topic belongs to a project, and the mission named is not of it: open the topic's project first";
 pub const TOPIC_GONE: &str = "that research topic is not in the workspace or in a project's folder: its project may have been moved or taken out of Delphi";
 
@@ -40,6 +49,75 @@ fn refused(why: ProjectRefusal) -> RpcError {
     RpcError { data: Some(json!({"reason": why.code()})), ..err(c, why.line()) }
 }
 
+/// Whether the app may start work that belongs to no project: only in a workspace that has none. A list that cannot be read may hold some.
+pub(super) fn unplaced(ws: &Path) -> Result<(), RpcError> {
+    match crate::scope::registered_ids(ws) {
+        Err(_) => Err(refused(ProjectRefusal::ListUnreadable)),
+        Ok(known) if known.is_empty() => Ok(()),
+        Ok(_) => Err(RpcError { data: Some(json!({"reason": NO_PROJECT})), ..err(code::FORBIDDEN, OLDER_APP) }),
+    }
+}
+
+/// Why the mission at `dir` is only read in the app, whatever the state of its project, or `None`.
+pub(super) fn read_only(ws: &Path, dir: &Path) -> Option<&'static str> {
+    match stamped_project(dir) {
+        Some(_) => (!app_marked(dir)).then_some(NOT_THE_APP_S),
+        None => unplaced(ws).is_err().then_some(NO_PROJECT),
+    }
+}
+
+/// Whether work that starts later than the act that asked for it may start now in the mission at `dir` ([`EngineService::may_begin`]).
+/// One with the app's mark whose stamp cannot be read is of no known project, so nothing starts there.
+pub(super) fn begins(ws: &Path, dir: &Path, from_app: bool) -> Result<(), ProjectRefusal> {
+    match stamped_project(dir) {
+        Some(id) if from_app || app_marked(dir) => admit_project(ws, &id).map(|_| ()),
+        None if app_marked(dir) => Err(ProjectRefusal::NotUsable),
+        _ => Ok(()),
+    }
+}
+
+/// Whether work may start in the registered project whose folder is `root`, now.
+fn folder_begins(ws: &Path, root: &Path) -> Result<(), ProjectRefusal> {
+    let known = crate::scope::registered_ids(ws).map_err(|_| ProjectRefusal::ListUnreadable)?;
+    let entry = crate::scope::project_entries(ws).into_iter().find(|e| e.root == root && known.contains(e.id.as_str())).ok_or(ProjectRefusal::Unregistered)?;
+    admit_project(ws, &entry.id).map(|_| ())
+}
+
+/// The check a research run makes when it is asked for and again when it leaves the queue (§23.1 item 3): the project of its mission, and
+/// the one whose folder its record is in. `None` for either that its caller was never held to.
+pub(super) struct RunCheck {
+    pub ws: PathBuf,
+    pub mission: Option<PathBuf>,
+    pub from_app: bool,
+    pub folder: Option<PathBuf>,
+}
+
+impl RunCheck {
+    fn begins(&self) -> Result<(), ProjectRefusal> {
+        self.mission.as_deref().map_or(Ok(()), |dir| begins(&self.ws, dir, self.from_app))?;
+        self.folder.as_deref().map_or(Ok(()), |root| folder_begins(&self.ws, root))
+    }
+
+    pub fn now(&self) -> Result<(), RpcError> {
+        self.begins().map_err(refused)
+    }
+
+    /// The reason a run that waited may not start, as its record keeps it.
+    pub fn late(&self) -> Result<(), String> {
+        self.begins().map_err(|why| why.line().to_string())
+    }
+}
+
+tokio::task_local! {
+    /// Whether this task answers one of the app's reads, on its own socket or on the narrator's, which only reads ([`reading`]).
+    pub(super) static READING: bool;
+}
+
+/// Whether this is a read of the app's: a mission it may only read is then opened with nothing written to it.
+pub(super) fn reading() -> bool {
+    READING.try_with(|r| *r).unwrap_or(false)
+}
+
 /// Where an act that starts work works: a mission that exists, and its project when it has one. Checked, not yet opened.
 pub(super) struct WorkPlace {
     pub mission: String,
@@ -48,8 +126,8 @@ pub(super) struct WorkPlace {
 
 impl EngineService {
     /// The mission an act that starts work names, checked (§21.2 items 1 and 3, §22.1 item 3) and not opened. Only `mission`: its project
-    /// is the one it is stamped with, checked as if it had been named. Only `project_id`: refused. A mission with no project is checked
-    /// as before.
+    /// is the one it is stamped with, checked as if it had been named. Only `project_id`: refused. A mission with no project, and one
+    /// the app did not make for its project, are read only here ([`read_only`]).
     pub(super) fn work_place(&self, p: &Value) -> Result<WorkPlace, RpcError> {
         let asked = asked_project(p)?;
         if p["mission"].is_null() && asked.is_some() {
@@ -60,8 +138,15 @@ impl EngineService {
         if asked.is_some() && asked != project {
             return Err(err(code::FORBIDDEN, PROJECT_OTHER));
         }
-        if let Some(id) = &project {
-            admit_project(&self.engine.ws.dir, id).map_err(refused)?;
+        let ws = &self.engine.ws.dir;
+        match &project {
+            Some(id) => {
+                admit_project(ws, id).map_err(refused)?;
+                if !app_marked(&dir) {
+                    return Err(RpcError { data: Some(json!({"reason": NOT_THE_APP_S})), ..err(code::FORBIDDEN, OUTSIDE_APP) });
+                }
+            }
+            None => unplaced(ws)?,
         }
         Ok(WorkPlace { mission, project })
     }
@@ -70,17 +155,7 @@ impl EngineService {
     /// mission at `dir`: its project is admitted again, as the act's own check did. For the app's missions whoever asked, and for any
     /// stamped mission when the app asked (`from_app`). Others keep their order.
     pub(super) fn may_begin(&self, dir: &Path, from_app: bool) -> Result<(), RpcError> {
-        match stamped_project(dir) {
-            Some(id) if from_app || app_marked(dir) => admit_project(&self.engine.ws.dir, &id).map(|_| ()).map_err(refused),
-            _ => Ok(()),
-        }
-    }
-
-    /// Whether work may start in the registered project whose folder is `root`, now.
-    pub(super) fn folder_may_begin(&self, root: &Path) -> Result<(), RpcError> {
-        let ws = &self.engine.ws.dir;
-        let entry = crate::scope::project_entries(ws).into_iter().find(|e| e.root == root).ok_or_else(|| refused(ProjectRefusal::Unregistered))?;
-        admit_project(ws, &entry.id).map(|_| ()).map_err(refused)
+        begins(&self.engine.ws.dir, dir, from_app).map_err(refused)
     }
 
     /// A research topic to go on with after an answer: its question, its project's folder when it has one, and itself. The project is
@@ -117,6 +192,30 @@ impl EngineService {
         }
     }
 
+    /// The project a list's read names with no mission beside it (a key that may only read opens none): registered, on hold or not.
+    pub(super) fn listed_project(&self, p: &Value) -> Result<Option<ProjectId>, RpcError> {
+        let Some(id) = asked_project(p)?.filter(|_| p["mission_id"].is_null()) else { return Ok(None) };
+        match crate::scope::registered_ids(&self.engine.ws.dir) {
+            Err(_) => Err(refused(ProjectRefusal::ListUnreadable)),
+            Ok(known) if known.contains(id.as_str()) => Ok(Some(id)),
+            Ok(_) => Err(refused(ProjectRefusal::Unregistered)),
+        }
+    }
+
+    /// The mission a list of a project is read from: one of that project, or one with none, which such a list holds too.
+    pub(super) async fn listing_mission(&self, p: &Value) -> Result<Arc<MissionState>, RpcError> {
+        let mut p = p.clone();
+        let of_none = |id: &str| {
+            let dir = delphi_core::sessions::dir(&self.engine.ws.dir, id);
+            stamped_project(&dir).is_none() && !crate::scope::stamp_unread(&dir)
+        };
+        if p["mission_id"].as_str().is_some_and(|id| super::valid_mission_id(id) && of_none(id)) {
+            asked_project(&p)?;
+            p["project_id"] = Value::Null;
+        }
+        self.app_existing_mission(&p).await
+    }
+
     /// `app.project_open {project_id}` (`control`): the project's mission, opened. The project must be admitted now (registered, not on
     /// hold, its folder there); otherwise nothing changes. `project_id` may be left out only in a workspace with no registered project:
     /// the app then works in the daemon's open mission, as before. The daemon keeps no "current project": the window holds what it drew.
@@ -126,7 +225,7 @@ impl EngineService {
             return match crate::scope::registered_ids(&ws) {
                 Err(_) => Err(refused(ProjectRefusal::ListUnreadable)),
                 Ok(known) if !known.is_empty() => Err(err(code::INVALID_PARAMS, PROJECT_NEEDED)),
-                Ok(_) => Ok(self.opened(None, &*self.app_mission_unheld().await?)),
+                Ok(_) => Ok(self.opened(None, &*self.app_mission_unheld().await?, false)),
             };
         };
         // One at a time, so two calls at once make one mission.
@@ -137,19 +236,24 @@ impl EngineService {
             Ok(list) => self.engine.projects.set(list),
             Err(e) => delphi_core::elog::error("app", "project_list", &format!("the list of projects was not renewed: {e}"), json!({})),
         }
+        let mut passed_over = false;
         for (mission, _) in app_missions_of(&ws, &id) {
             match self.mission(Some(&mission)).await {
-                Ok(m) => return Ok(self.opened(Some(&id), &m)),
+                Ok(m) => return Ok(self.opened(Some(&id), &m, passed_over)),
                 // One that cannot be opened is not usable; the next newest is tried, and else a new one is made.
-                Err(e) => delphi_core::elog::error("app", "project_mission", &format!("the mission {mission} could not be opened: {}", e.message), json!({"mission": mission})),
+                Err(e) => {
+                    passed_over = true;
+                    delphi_core::elog::error("app", "project_mission", &format!("the mission {mission} could not be opened: {}", e.message), json!({"mission": mission}));
+                }
             }
         }
         let m = self.make_app_mission(&id, &root).await?;
-        Ok(self.opened(Some(&id), &m))
+        Ok(self.opened(Some(&id), &m, passed_over))
     }
 
-    fn opened(&self, project: Option<&ProjectId>, m: &MissionState) -> Value {
-        json!({"project_id": project.map(ProjectId::as_str), "mission_id": m.id, "budget": EngineService::budget_json(m), "recovery": self.recovery_json(&m.id)})
+    /// `passed_over`: a newer mission of the project could not be opened, so what waits in it cannot be shown (§23.2).
+    fn opened(&self, project: Option<&ProjectId>, m: &MissionState, passed_over: bool) -> Value {
+        json!({"passed_over": passed_over, "project_id": project.map(ProjectId::as_str), "mission_id": m.id, "budget": EngineService::budget_json(m), "recovery": self.recovery_json(&m.id)})
     }
 
     /// A new mission of `id`, stamped by [`EngineService::mission_at`] from the project's root and then marked as the app's. One that

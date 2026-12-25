@@ -161,6 +161,12 @@ export function noControlWords(conn: Conn | null): string {
   return `This app's key does not hold \`control\`: ${grantCommand(conn.paired, 'control')}`;
 }
 
+/** What Stop all's answer adds when tasks went on starting while it ran: how many still do. '' when none does. */
+export function stillRunning(reply: unknown): string {
+  const n = (reply as { still_running?: unknown } | null)?.still_running;
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? ` ${n} started meanwhile and still ${n === 1 ? 'runs' : 'run'}.` : '';
+}
+
 /** A Stop for one task: its id, as the daemon made it, and nothing else. `null` for anything that is not a task id. */
 export const stopOne = (taskId: string): { task_id: string } | null => (TASK_ID.test(taskId) ? { task_id: taskId } : null);
 

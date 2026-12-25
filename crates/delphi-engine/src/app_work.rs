@@ -195,10 +195,14 @@ impl EngineService {
     }
 
     /// The mission an act works in (`specs/138b` §21.2 item 1): the one it names, which must exist and not be held, whatever mission the
-    /// daemon has open for the app, and whose project is admitted ([`super::app_project`]). An app from before that amendment names none: its act works in the app's mission, as it did.
+    /// daemon has open for the app, and whose project is admitted ([`super::app_project`]). An app from before that amendment names none: its act
+    /// works in the app's mission, as it did, in a workspace with no project, and is refused in one that has some (slice A10-S4).
     pub(super) async fn act_mission(&self, p: &Value) -> Result<Arc<MissionState>, RpcError> {
         match &p["mission"] {
-            Value::Null if p["project_id"].is_null() => self.app_mission_unheld().await,
+            Value::Null if p["project_id"].is_null() => {
+                super::app_project::unplaced(&self.engine.ws.dir)?;
+                self.app_mission_unheld().await
+            }
             _ => self.work_mission(p).await,
         }
     }
@@ -225,15 +229,20 @@ impl EngineService {
         }
     }
 
-    /// `app.handoff_list {mission_id?}` (`read`): the host handoffs waiting for the mission's project, newest first; ids, a host word,
-    /// times and sizes only. A mission opened in a held folder lists none.
+    /// `app.handoff_list {mission_id?, project_id?}` (`read`): the host handoffs waiting for the mission's project, or for the registered
+    /// project named alone, newest first; ids, a host word, times and sizes only. A mission opened in a held folder lists none.
     pub(super) async fn handoff_list_for_app(&self, p: Value) -> RpcOutcome {
-        let m = self.app_existing_mission(&p).await?;
         let ws = self.engine.ws.dir.clone();
-        if crate::scope::held_call(&ws, &m.dir, Path::new("")).is_some() {
-            return Ok(json!({"mission_id": m.id, "held": true, "handoffs": []}));
-        }
-        let project = self.mission_project(&m);
+        let (mission, project) = match self.listed_project(&p)? {
+            Some(id) => (None, Some(id.as_str().to_string())),
+            None => {
+                let m = self.app_existing_mission(&p).await?;
+                if crate::scope::held_call(&ws, &m.dir, Path::new("")).is_some() {
+                    return Ok(json!({"mission_id": m.id, "held": true, "handoffs": []}));
+                }
+                (Some(m.id.clone()), self.mission_project(&m))
+            }
+        };
         let rows = tokio::task::spawn_blocking(move || {
             handoffs_of(&ws, project.as_deref())
                 .into_iter()
@@ -246,15 +255,15 @@ impl EngineService {
         })
         .await
         .map_err(|e| err(-32000, e.to_string()))?;
-        Ok(json!({"mission_id": m.id, "held": false, "handoffs": rows}))
+        Ok(json!({"mission_id": mission, "held": false, "handoffs": rows}))
     }
 
     /// One handoff of the mission's project, checked against its writer's envelope, with what the app draws and the daemon's hash.
-    fn handoff_shown(&self, m: &MissionState, id: &str) -> Result<(String, crate::handoff::HandoffEnvelope, Value), RpcError> {
+    /// `reader`: the mission it is read in, or `""` for a project named with none.
+    fn handoff_shown(&self, project: Option<&str>, reader: &str, id: &str) -> Result<(String, crate::handoff::HandoffEnvelope, Value), RpcError> {
         let session = handoff_session(id).ok_or_else(|| err(code::INVALID_PARAMS, "`handoff_id` is `ho_host_` and a host session's id"))?;
         let ws = &self.engine.ws.dir;
-        let project = self.mission_project(m);
-        let Some((session, env)) = crate::host_rpc::read_handoff(ws, project.as_deref(), Some(session)) else {
+        let Some((session, env)) = crate::host_rpc::read_handoff(ws, project, Some(session)) else {
             return Err(err(code::NOT_FOUND, HANDOFF_GONE));
         };
         // `specs/001` §6E.3: a handoff changed since its host left it is neither shown nor resumed. Here nothing is logged: a read
@@ -264,7 +273,7 @@ impl EngineService {
         let dir = delphi_core::sessions::dir(ws, &format!("host-{session}"));
         let Some(envelope) = crate::host_rpc::read_handoff_envelope(&dir) else { return Err(err(-32000, HANDOFF_NO_ENVELOPE)) };
         let handed = serde_json::to_value(&env).map_err(|e| err(-32000, e.to_string()))?;
-        if crate::messenger_route::deliver(&m.id, &envelope, &handed, &m.id).refusal().is_some() {
+        if crate::messenger_route::deliver(reader, &envelope, &handed, reader).refusal().is_some() {
             return Err(err(-32000, HANDOFF_TAMPERED));
         }
         if handoff_consumed(&dir) {
@@ -279,16 +288,22 @@ impl EngineService {
         Ok((session, env, shown))
     }
 
-    /// `app.handoff_get {handoff_id, mission_id?}` (`private`): one handoff's body, host, taint, bound role and the daemon's hash over
+    /// `app.handoff_get {handoff_id, mission_id?, project_id?}` (`private`): one handoff's body, host, taint, bound role and the daemon's hash over
     /// them, and the role it would run as. Reads only: nothing is delivered, logged or started.
     pub(super) async fn handoff_get_for_app(&self, p: Value) -> RpcOutcome {
-        let m = self.app_existing_mission(&p).await?;
-        if crate::scope::held_call(&self.engine.ws.dir, &m.dir, Path::new("")).is_some() {
-            return Err(err(code::NOT_FOUND, HANDOFF_GONE));
-        }
+        let (mission, project) = match self.listed_project(&p)? {
+            Some(project) => (None, Some(project.as_str().to_string())),
+            None => {
+                let m = self.app_existing_mission(&p).await?;
+                if crate::scope::held_call(&self.engine.ws.dir, &m.dir, Path::new("")).is_some() {
+                    return Err(err(code::NOT_FOUND, HANDOFF_GONE));
+                }
+                (Some(m.id.clone()), self.mission_project(&m))
+            }
+        };
         let Some(id) = p["handoff_id"].as_str() else { return Err(err(code::INVALID_PARAMS, NO_HANDOFF_ID)) };
-        let (_, _, shown) = self.handoff_shown(&m, id)?;
-        Ok(json!({"mission_id": m.id, "handoff": shown}))
+        let (_, _, shown) = self.handoff_shown(project.as_deref(), mission.as_deref().unwrap_or_default(), id)?;
+        Ok(json!({"mission_id": mission, "handoff": shown}))
     }
 
     /// `app.handoff_resume {handoff_id, payload_blake3, mission}` (`control`, the seat): the handoff the app opened, bound by the daemon's hash
@@ -306,7 +321,7 @@ impl EngineService {
         if !p["mission"].is_null() {
             self.work_place(p)?;
         }
-        let (session, env, shown) = self.handoff_shown(&m, id)?;
+        let (session, env, shown) = self.handoff_shown(self.mission_project(&m).as_deref(), &m.id, id)?;
         if shown["payload_blake3"].as_str() != Some(hash) {
             return Err(err(code::INVALID_PARAMS, HANDOFF_CHANGED));
         }
@@ -366,17 +381,11 @@ impl EngineService {
     /// and the daemon's hash of the row; and that mission's current session with its hash. Host sessions are not listed. Reads only.
     ///
     /// With `project_id` (`specs/138b` §21.2 item 6): that registered project's missions, then those with no project, each row naming its
-    /// `project_id` or null, and none of another project's. The project may be on hold, and needs no mission: named alone, no mission
-    /// is the one asked for, and there is no session.
+    /// `project_id` or null, and none of another project's, nor one whose project cannot be read. The project may be on hold, and needs
+    /// no mission: named alone, no mission is the one asked for, and there is no session.
     pub(super) async fn missions_list_for_app(&self, p: &Value) -> RpcOutcome {
         let project = super::app_project::asked_project(p)?;
-        let current = if project.is_some() && p["mission_id"].is_null() { None } else { Some(self.app_existing_mission(p).await?) };
-        if let Some(id) = &project {
-            let known = crate::scope::registered_ids(&self.engine.ws.dir).map_err(|_| err(code::FORBIDDEN, crate::scope::ProjectRefusal::ListUnreadable.line()))?;
-            if !known.contains(id.as_str()) {
-                return Err(err(code::NOT_FOUND, crate::scope::ProjectRefusal::Unregistered.line()));
-            }
-        }
+        let current = if self.listed_project(p)?.is_some() { None } else { Some(self.listing_mission(p).await?) };
         let session = match &current {
             Some(m) => Some(crate::session::current(&m.replay().map_err(|e| err(-32000, e.to_string()))?).0),
             None => None,
@@ -386,7 +395,7 @@ impl EngineService {
         let rows = tokio::task::spawn_blocking(move || {
             let mut rows: Vec<(String, Option<SystemTime>, String, Option<crate::scope::ProjectId>)> = delphi_core::sessions::dirs(&ws)
                 .into_iter()
-                .filter(|(id, _)| super::valid_mission_id(id) && !id.starts_with("host-"))
+                .filter(|(id, dir)| super::valid_mission_id(id) && !id.starts_with("host-") && (project.is_none() || !crate::scope::stamp_unread(dir)))
                 .map(|(id, dir)| {
                     let stamp = std::fs::read_to_string(dir.join("scope")).map(|s| s.trim().to_string()).unwrap_or_default();
                     let of = crate::scope::stamp_project(&stamp);
@@ -452,7 +461,7 @@ impl EngineService {
         if mission_hash(id, &stamp) != hash {
             return Err(err(code::INVALID_PARAMS, MISSION_CHANGED));
         }
-        let m = self.mission(Some(id)).await?;
+        let m = super::app_project::READING.scope(true, self.mission(Some(id))).await?;
         // Under the research lock (`set_app_mission`): a research cancel checks the mission and stops a run under it (138b P9).
         self.set_app_mission((m.id != self.default_mission).then(|| m.id.clone()));
         Ok(json!({"mission_id": m.id, "budget": EngineService::budget_json(&m), "recovery": self.recovery_json(&m.id)}))

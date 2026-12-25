@@ -217,8 +217,8 @@ test('spec 138b AC-33 History holds no export, copy, pin or save, names no daemo
   assert.ok(src.includes("bridge.privy('history')") && src.includes("bridge.workRead('timeline'") && !src.includes('history.view') && !src.includes('app.history_timeline'));
   // A switch between workspaces clears what was shown before it reads again, and every read follows the workspace (red-team read of #1049).
   assert.match(src, /useEffect\(\(\) => \{\s*setPage\(null\);/);
-  assert.match(src, /\[bridge, blocked, zoom, conn\.connected, conn\.paired, where\]/);
-  assert.match(src, /\[bridge, noPrivate, conn\.connected, conn\.paired, where\]/);
+  assert.match(src, /\[bridge, blocked, zoom, conn\.connected, conn\.paired, where, project\]/);
+  assert.match(src, /\[bridge, noPrivate, unopened, conn\.connected, conn\.paired, where\]/);
   assert.ok(!/setInterval|setTimeout|requestAnimationFrame|Date\.now\(\) *%/.test(src), 'no private clock');
   const css = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
   const block = css.split('/* The History timeline')[1]!.split('\n').slice(0, 14).join('\n');

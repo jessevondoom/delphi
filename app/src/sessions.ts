@@ -55,17 +55,20 @@ export function sessionBegan(events: { type: string; mission_id?: string; payloa
   return events.some((e) => e.type === 'session.started' && e.mission_id === mission && e.payload?.session_id === session);
 }
 
-export type MissionRow = { id: string; last: string; open: boolean; held: boolean; current: boolean; hash: string };
+/** `project`: its own, `null` for none; absent where the list was not asked for by project. */
+export type MissionRow = { id: string; last: string; open: boolean; held: boolean; current: boolean; hash: string; project?: string | null };
 export type Missions = { mission: string; session: string; sessionHash: string; rows: MissionRow[] };
 
-/** An `app.missions_list` reply, or `null` when it is not of the daemon's shape. A row whose id or hash is not of its form is left out. */
+/** An `app.missions_list` reply, or `null` when it is not of the daemon's shape. A row whose id or hash is not of its form is left out. Of a
+ * project read with no mission there is no session, so `mission` and `session` are ''. */
 export function missionsOf(reply: unknown): Missions | null {
   const r = (reply ?? {}) as Record<string, unknown>;
-  if (!MISSION_ID.test(str(r.mission_id)) || !HASH.test(str(r.session_blake3)) || !Array.isArray(r.missions)) return null;
+  const alone = r.mission_id === null && r.session_blake3 === null;
+  if ((!alone && (!MISSION_ID.test(str(r.mission_id)) || !HASH.test(str(r.session_blake3)))) || !Array.isArray(r.missions)) return null;
   const rows = (r.missions as unknown[]).flatMap((x) => {
     const o = (x ?? {}) as Record<string, unknown>;
     if (!MISSION_ID.test(str(o.mission_id)) || !HASH.test(str(o.mission_blake3))) return [];
-    return [{ id: str(o.mission_id), last: str(o.last_active), open: o.open === true, held: o.held === true, current: o.current === true, hash: str(o.mission_blake3) }];
+    return [{ id: str(o.mission_id), last: str(o.last_active), open: o.open === true, held: o.held === true, current: o.current === true, hash: str(o.mission_blake3), ...(o.project_id === undefined ? {} : { project: str(o.project_id) || null }) }];
   });
   return { mission: str(r.mission_id), session: str(r.session_id), sessionHash: str(r.session_blake3), rows };
 }
