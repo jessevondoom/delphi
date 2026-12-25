@@ -240,7 +240,7 @@
       "level": 2,
       "line": 573,
       "number": "15",
-      "title": "Amendment 153-A5 (draft, 2026-12-24): a stop rule for review reads, three kinds of spec change, and specs that hold only rules"
+      "title": "Amendment 153-A5 (approved 2026-12-25, drafted 2026-12-24): a stop rule for review reads, three kinds of spec change, and specs that hold only rules"
     },
     {
       "level": 3,
@@ -342,7 +342,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "067224731f264b77626e4f74f3d409b2c9520fd70ff04da402057de73b19023f"
+    "sha256": "f71a7660389ef47ca9ff8ab881dbb527b4c11672caa56a696785925f54cfd06c"
   },
   "source_status_at_hash": {
     "line": {
@@ -355,7 +355,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "067224731f264b77626e4f74f3d409b2c9520fd70ff04da402057de73b19023f",
+    "sha256": "f71a7660389ef47ca9ff8ab881dbb527b4c11672caa56a696785925f54cfd06c",
     "word": "approved"
   },
   "spec": {
@@ -370,10 +370,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1676,
+      "end": 1836,
       "end_line": 23,
       "line": 23,
-      "start": 1587
+      "start": 1747
     },
     "text": "The operator's words, 2026-12-11, said of approving a spec or a spec amendment, verbatim:"
   }

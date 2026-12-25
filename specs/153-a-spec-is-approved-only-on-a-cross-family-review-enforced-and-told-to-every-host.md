@@ -4,7 +4,7 @@ title: "153: A spec is approved only on a cross-family review, enforced in code 
 author: architect
 timestamp: "2026-12-11T10:00:00Z"
 status: approved
-approved_by: "operator (2026-12-11); amendment 153-A2 (§12): operator (2026-12-12, PR #1152, at e02f160deeeb609c03d0e7dd0db55b11f009c842, \"approve 1152 at e02f160deeeb; I waive the red-team and strategist reads for that revision\"); amendment 153-A4 (§14): operator (2026-12-18, PR #1305, at beab9d71baac, \"approve them once they're cleared by @[red-team]\")"   # "138a-A1 is approved as is 153"; OD-7 as recommended
+approved_by: "operator (2026-12-11); amendment 153-A2 (§12): operator (2026-12-12, PR #1152, at e02f160deeeb609c03d0e7dd0db55b11f009c842, \"approve 1152 at e02f160deeeb; I waive the red-team and strategist reads for that revision\"); amendment 153-A4 (§14): operator (2026-12-18, PR #1305, at beab9d71baac, \"approve them once they're cleared by @[red-team]\"); 153-A5 approved 2026-12-25, PR #1476, at dc6d5b68e, with no Council (two cross-family reads recorded): \"i approve 153-A5, 106-A10 and 141-E3. merge #1476, #1477 and #1482?\""   # "138a-A1 is approved as is 153"; OD-7 as recommended
 reviewed_by: []   # four cross-family reads by gemini-4-argon/gemini-4-carbon-medium via ask_family (strategist seat asked red-team questions; the fourth, of this text, accepts) and a host strategist read, recorded in the Review sections; no committed review record exists yet (slice R1 builds it), so none is cited
 source_type: internal_generated
 confidence: medium
@@ -16,7 +16,7 @@ tags: [governance, review, approval, families, red-team, council, panel, lint, h
 
 > **Amendment 153-A4 (approved 2026-12-18 by the operator, §14):** a family is the served model's lineage, never the CLI's; a second family carried by the same CLI counts.
 >
-> **Amendment 153-A5 (draft, §15):** a stop rule for review reads, three kinds of spec change, and specs that hold only rules. Binds nothing until approved.
+> **Amendment 153-A5 (approved 2026-12-25, §15):** a stop rule for review reads, three kinds of spec change, and specs that hold only rules.
 
 ## 1. Scope & Objectives
 
@@ -570,9 +570,9 @@ Today the `ask_family` answer computes `cross_family` from the receipts' served 
 - What the Copilot harness does today on a launch-versus-stream mismatch (refuse, or record the stream's model). Item 4 fixes what the receipt must say; the slice adapts the harness if it differs.
 - Which events of a Copilot (or agy, or Claude) stream carry a model id. Item 4's binding rule needs every one of them; a missed one could hide a conflict.
 
-## 15. Amendment 153-A5 (draft, 2026-12-24): a stop rule for review reads, three kinds of spec change, and specs that hold only rules
+## 15. Amendment 153-A5 (approved 2026-12-25, drafted 2026-12-24): a stop rule for review reads, three kinds of spec change, and specs that hold only rules
 
-**Status: draft.** Drafted by the architect, with the orchestrator session as scribe, on the operator's words of 2026-12-24 approving the drafting: "yes to B and to all 4 of your questions". Drafting is not approval. This section binds nothing until the operator approves it in their own words. Sections 1 to 14 keep their text, except where §15.2 says how a later change is made. The rules agreed between the architect and the strategist are stated here. Every check named is a criterion for a later slice (§15.6): **none of it is built.**
+**Status: approved** by the operator on 2026-12-25 (PR #1476), at `dc6d5b68e`, in their words: "i approve 153-A5, 106-A10 and 141-E3. merge #1476, #1477 and #1482?". Drafted by the architect, with the orchestrator session as scribe, on the operator's words of 2026-12-24 approving the drafting: "yes to B and to all 4 of your questions". Drafting is not approval. This section binds nothing until the operator approves it in their own words. Sections 1 to 14 keep their text, except where §15.2 says how a later change is made. The rules agreed between the architect and the strategist are stated here. Every check named is a criterion for a later slice (§15.6): **none of it is built.**
 
 ### 15.1 Problem
 
