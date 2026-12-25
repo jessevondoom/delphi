@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\"); erratum 151-A6-E1 (§15), OD-13 (a): operator (2026-12-24, PR #1444, at 903cf0c4d, \"approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts\"); erratum 151-A6-E2 (§16), OD-14 (a), OD-15 (a): operator (2026-12-24, PR #1454, at a994be002, \"approve both, merge 1453 and 1454 once checks pass\"); erratum 151-A6-E3 (§17), OD-16 (a): operator (2026-12-24, PR #1468, at bcbd9cdac, \"yes it's approved, follow your recommendation on connect. merge 1468\")"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\"); amendment 151-A5 (§13): operator (2026-12-15, PR #1238, \"yes approve 151-A5 and waive review\"); amendment 151-A6 (§14): operator (2026-12-23, PR #1429, at 791febf80, \"Approve all three, merge 1429, 1437, 1436 and 1435\"); erratum 151-A6-E1 (§15), OD-13 (a): operator (2026-12-24, PR #1444, at 903cf0c4d, \"approve and merge 1440, 1441, 1442, 1443 and 1444, colours and fonts\"); erratum 151-A6-E2 (§16), OD-14 (a), OD-15 (a): operator (2026-12-24, PR #1454, at a994be002, \"approve both, merge 1453 and 1454 once checks pass\"); erratum 151-A6-E3 (§17), OD-16 (a): operator (2026-12-24, PR #1468, at bcbd9cdac, \"yes it's approved, follow your recommendation on connect. merge 1468\"); erratum 151-A6-E4 (§18), OD-17 (a): operator (2026-12-24, PR #1474, at 0be3ec465, \"approve with the status column in 0.7.6, merge 1474\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -1024,9 +1024,9 @@ Merged as #1463 and #1464. These belong to no new slice.
 
 **Review.** One outside red-team read of an earlier text (`t_0016`, at `ece5ceee1`), 2026-12-24, verdict "changes". The reader saw only this erratum, not the code. Its findings were then checked in the code. This revision has not been read again.
 
-## 18. Erratum 151-A6-E4 (draft, 2026-12-24): the same project list however the app is opened, and the Status column
+## 18. Erratum 151-A6-E4 (approved 2026-12-24): the same project list however the app is opened, and the Status column
 
-**Status: draft.** A proposal for the operator; it binds nothing until approved.
+**Status: approved** by the operator on 2026-12-24, at `0be3ec465`: "approve with the status column in 0.7.6, merge 1474". OD-17 is answered (a): the Status column is built for 0.7.6.
 
 **Amends:** the last bullet of §14.6 item 7; §14.3 exceptions 10 and 11 (exception 11 only if OD-17 is (a)); §17.1 item 2; §17.2 items 1, 2, 4 and 6; OD-16's reason; §17.4; AC-A6-16 and AC-A6-17.
 
@@ -1060,7 +1060,7 @@ Exception 10 said that nothing reports a status. That was wrong. `app.connect_st
 5. It is read when the page opens, when the window gets the focus again with the page open, after a new connection to Delphi, when a Connect run ends, and on a small Refresh button in the column's heading. It is never read on a timer. While it is read the first time, the tag's place says "Checking…". Only the answer to the newest read is drawn.
 6. Exception 10 now reads: "Connect" is a column of its own after Status, with Refresh in the heading of Status, and Status has a dash where nothing reports one.
 
-- **OD-17: is the Status column built for 0.7.6?**
+- **OD-17 (answered 2026-12-24: (a)): is the Status column built for 0.7.6?**
   - (a) Yes (recommended). The data is there, the prototype has it, and it shows which tool needs an update.
   - (b) Later. The page stays as S12e builds it, and the ledger gets an `owed` row.
 
