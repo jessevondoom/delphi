@@ -38,15 +38,15 @@ const ONE_LINE: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', text
 
 /** In place of a control whose method this daemon lacks: the same box as the button, saying to update; nothing to click. */
 function UpdateNotice({ act, small }: { act: string; small?: boolean }) {
-  return <span className={small ? 'btn small' : 'btn'} data-notice={act} role="note" aria-disabled style={ONE_LINE}>Update the daemon (`delphi update`)</span>;
+  return <span className={small ? 'btn small' : 'btn'} data-notice={act} role="note" aria-disabled style={ONE_LINE}>Update Delphi (`delphi update`)</span>;
 }
 
 /** What stands between the window and an act: `''` when nothing does (no seat: spec 138a §13.2 item 3). `method`: the act in the
  * window's words (`recovery.resume`). A daemon without the method says "update" before any word about the key's grants. */
 export function restartWords(conn: Conn, kind: 'fixture' | 'app' | null, method: string): string {
-  if (kind === 'fixture') return 'Sample data: there is no daemon to act on.';
+  if (kind === 'fixture') return 'Sample data: there is no Delphi to act on.';
   if (!conn.connected || !conn.paired) return noControlWords(conn);
-  if (daemonLacks(conn, method, 'control')) return 'This daemon must be updated for this: `delphi update`, then restart it.';
+  if (daemonLacks(conn, method, 'control')) return 'Delphi must be updated for this: `delphi update`, then restart it.';
   if (!canControl(conn)) return noControlWords(conn);
   return '';
 }
@@ -230,7 +230,7 @@ export function RestartBanner({ bridge, conn, events, mission, workspace = '', s
   return (
     <div ref={slot} className="restart-slot" data-slot="restart-banner" data-state="shown" style={box}>
       <section className="card gold stack" role="region" aria-label="After a restart" style={{ height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
-        <strong style={{ display: 'block', height: HEAD_HEIGHT, lineHeight: `${HEAD_HEIGHT}px`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 'none' }}>{banner ? `The daemon restarted. This work waits for you${banner.paused ? ' (left paused)' : ''}.` : current.failed ? 'After a restart' : 'The daemon restarted. Nothing waits any more.'}</strong>
+        <strong style={{ display: 'block', height: HEAD_HEIGHT, lineHeight: `${HEAD_HEIGHT}px`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 'none' }}>{banner ? `Delphi restarted. This work waits for you${banner.paused ? ' (left paused)' : ''}.` : current.failed ? 'After a restart' : 'Delphi restarted. Nothing waits any more.'}</strong>
         <div className="stack" data-area="tasks" style={{ gap: 4, height: LIST_HEIGHT, overflowY: 'auto', flex: 'none' }} {...steady.listProps}>
           {rows.map((t) => <TaskRow key={t.id} t={t} gone={steady.gone.has(t.id)} full={full} cut={cutIds.has(t.id)} />)}
           {banner && !allShown && <button type="button" className="btn small" data-act="show-all" onKeyDown={noEnter} onClick={() => setExpanded(scope)}>Show all {banner.tasks.length} in full</button>}
@@ -244,7 +244,7 @@ export function RestartBanner({ bridge, conn, events, mission, workspace = '', s
         <div data-area="said" role="status" style={{ height: SAID_HEIGHT, overflowY: 'auto', flex: 'none' }}>
           {current.failed && <div className="outcome" data-kind="failed"><Inert s={failedWords} /></div>}
           {!current.failed && note && <div className="empty cannot" role="note"><Inert s={note} /></div>}
-          {banner && !resumeCannot && armed.stale && <div className="outcome" data-kind="stale">What waits could not be confirmed with the daemon. Nothing was sent.</div>}
+          {banner && !resumeCannot && armed.stale && <div className="outcome" data-kind="stale">What waits could not be confirmed with Delphi. Nothing was sent.</div>}
           {words && <div className="outcome"><Inert s={words} /></div>}
         </div>
       </section>

@@ -193,9 +193,9 @@ test('spec 138b K3 the list is read again on a source event', () => {
   for (const e of [{ type: 'task.output' }, { type: 'decision.raised', payload: { kind: 'spec' } }, { type: 'approval.raised' }, { type: 'resources.x' }]) assert.ok(!isSourceEvent(e), e.type);
   // The window reads it on an attach, a resync and focus too (`all()`), and the bridge forgets its own copy on the same (`lib.rs`).
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /const all = \(\) => \{[\s\S]*?blockedRead\(\);\n\s*return read;\n\s*\};/);
+  assert.match(app, /const all = \(\): Promise<boolean> => \{[\s\S]*?blockedRead\(\);\n\s*return read;\n\s*\};/);
   const lib = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8');
-  for (const forget of ['self.2.forget();\n        let _ = self.0.emit("delphi://resync"', 'if batch.iter().any(open_gate::source_event)', 'gate.forget();\n    bridge.attach_to(']) assert.ok(lib.includes(forget), forget);
+  for (const forget of ['self.2.forget();\n        let _ = self.0.emit("delphi://resync"', 'if batch.iter().any(open_gate::source_event)', 'gate.forget();\n    // A pick that cannot be kept']) assert.ok(lib.includes(forget), forget);
 });
 
 test('spec 138b K3 the window\'s bridge asks before open_url for a rejected host, and the sample bridge has a list', async () => {

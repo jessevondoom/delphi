@@ -9,12 +9,12 @@ import type { AnswerArg, DecideArg, ExportArg, FetchAnswerArg, NonceItem, Notice
 import { openChecked } from './blocked.ts';
 import { escapeDeep } from './inert.ts';
 import { withPlaceholders } from './cached.ts';
-import { ofMission, type Asked, type AskArg, type AskWhat } from './requests.ts';
+import { NEW_WORK, ofMission, type Asked, type AskArg, type AskWhat } from './requests.ts';
 import type { WorkAct } from './sessions.ts';
 import type { ReviewAct } from './lessons.ts';
 import type { C3Act } from './review.ts';
 import type { RestartAct } from './restart.ts';
-import type { WorkspaceList } from './workspaces.ts';
+import { NO_PROJECT_WORDS, type Line, type Opened, type ProjectList, type Refused } from './projects.ts';
 import { needsFromDaemons, needsOf, type Needs } from './work.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 
@@ -24,7 +24,7 @@ import type { Conn, Envelope, Info, OState } from './types.ts';
  * timer; `approvals`: the waiting cards it read while the window was out of sight (§2.4 item 6).
  */
 export type Listener = {
-  event(e: Envelope, from?: string): void; conn(c: Conn): void; resync(): void; focus?(): void; needs?(n: Needs): void; approvals?(list: unknown): void;
+  event(e: Envelope, from?: string): void; conn(c: Conn): void; resync(): void; focus?(): void; needs?(n: Needs): void; approvals?(list: unknown, from: string): void;
   /** Spec 138b P7: a `delta.frame` (text still being written), with the hash of the daemon it came from. Never persisted. Its text is
    * an agent's: `live.ts` keeps it and the Work view escapes it as it draws it, over the whole of what is shown. */
   frame?(params: unknown, from?: string): void;
@@ -37,8 +37,9 @@ export interface Bridge {
   readonly kind: 'app' | 'fixture';
   info(): Promise<Info>;
   /** The app cache's first draw (spec 138a §14.2 item 4, slice K2): what the bridge kept for this workspace, its forget epoch checked
-   * first when the daemon answers; null when there is nothing to draw. Absent: a bridge with no cache (a browser, a test). */
-  cached?(): Promise<unknown>;
+   * first when the daemon answers; null when there is nothing to draw, or when what it kept is of another mission than the one named.
+   * Absent: a bridge with no cache (a browser, a test). */
+  cached?(mission?: string): Promise<unknown>;
   state(mission?: string): Promise<OState>;
   /** The newest persisted events of the kinds the daemon folds, oldest first. */
   snapshot(mission?: string): Promise<Envelope[]>;
@@ -132,7 +133,7 @@ export interface Bridge {
    * timeline's milestones (`app.history_timeline`, `read`: a kind, a time, a chapter and a fixed title; no body), by a zoom word, an
    * optional time to page back from and an optional page size; drawn inert by History.
    */
-  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context' | 'timeline' | 'rules' | 'held', arg?: { /** The mission the window shows (§21.2 item 1); `inMission` adds it. */ mission?: string; id?: string; full?: boolean; project?: string; zoom?: 'day' | 'week' | 'month'; before?: string; limit?: number }): Promise<unknown>;
+  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context' | 'timeline' | 'rules' | 'held', arg?: { /** The project it shows, for the three the daemon holds to it (`inMission` adds it). */ project_id?: string; /** The mission the window shows (§21.2 item 1); `inMission` adds it. */ mission?: string; id?: string; full?: boolean; project?: string; zoom?: 'day' | 'week' | 'month'; before?: string; limit?: number }): Promise<unknown>;
   /**
    * Spec 138b §2.2 P3: resume an opened handoff, start a new session, or reopen a mission: ids and the daemon's hash, with the item's
    * nonce; each needs `control` (no seat: spec 138a §13.2 item 3). Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
@@ -202,25 +203,23 @@ export interface Bridge {
   openAsk?(url: string): Promise<string>;
   /**
    * The daemons on this machine (spec 130 §3): read from the Delphi home's run folder, probed, and, when `summaries` is
-   * asked for (the start screen and the switcher are showing), each running one with what `observe.state` says.
+   * asked for (the start screen is showing), each running one with what `observe.state` says.
    */
   daemons(summaries: boolean): Promise<DaemonList>;
-  /** The workspaces of the home (spec 136 §3.4): the daemons, as `daemons` reads them, merged with the folders of `<home>/workspaces/`. */
-  workspaces(summaries: boolean): Promise<WorkspaceList>;
   /**
-   * Start, on a row of the last `workspaces` list with no running daemon (spec 138a §2.6): the bridge looks the row up by its hash and
-   * runs `delphi daemon start --workspace=<name>`, which returns once the daemon is ready. Rejected with the starter's own message
-   * when the start was refused or failed. Only the app has it; a browser starts nothing.
+   * The list of projects (spec 151 §14.6), whichever workspace holds each and whether or not its Delphi runs, and the last pick. `open`: the
+   * line the window shows, which a limit never leaves out. Read from the home's files; with `summaries`, with what waits in each.
    */
-  startWorkspace?(hash: string): Promise<string>;
+  projects(summaries: boolean, open?: string | null): Promise<ProjectList>;
   /**
-   * Stop, on a running row of the last `workspaces` list the window is not attached to (spec 138b §2.5 H4): the bridge looks the row
-   * up by its hash, opens a short-lived connection to that daemon with the home's key, sends `app.daemon_stop` only, claims no seat and
-   * closes it. Rejected, with the sentence to show, when refused. Only the app has it.
+   * Open the project a line names, up to showing it (§14.6 item 2): its Delphi is asked for the mission to draw, and is started first only
+   * with `start`, which a pick, Try again and Open send and nothing else does. What the window shows, and is attached to, is unchanged.
    */
-  stopElsewhere?(hash: string): Promise<unknown>;
-  /** Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2). Any other hash is refused, with the sentence to show. */
-  attach(hash: string): Promise<void>;
+  openProject(key: string, start: boolean): Promise<Opened | Refused>;
+  /** Show the project just opened, and remember it. `pick`: the window's number for it; false when a later one was shown already. */
+  showProject(key: string, name: string, pick: number): Promise<boolean>;
+  /** Stop everything a Delphi older than the app runs (spec 138b §22.1 item 4), after the window said so and asked. Only the app has it. */
+  stopEverything?(key: string): Promise<unknown>;
   subscribe(l: Listener): () => void;
   /**
    * Call `f` each time the window moves (the framework's `tauri://move`, which the window may hear under `core:event:default`), so
@@ -330,11 +329,39 @@ export function fixtureDaemons(now = Date.now()): Daemon[] {
   ];
 }
 
-/** `?daemons=none|one|several` picks the sample list; a browser's default is several, so the start screen shows. */
-function fixtureMode(): 'none' | 'one' | 'several' {
-  const named = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('daemons') : null;
-  if (named === 'none' || named === 'one' || named === 'several') return named;
-  return typeof location !== 'undefined' ? 'several' : 'one';
+/**
+ * Sample projects for a browser (spec 151 §14.6). `?projects=` picks the list: `1`, `3`, `40`, `300` (past the limit), `none`, or `odd` (an
+ * 80-character name, two of one name, 128 waiting, and one of each status). The first opens by itself unless `&start=1`, which begins on the
+ * start screen, as the app does when it has no last pick. `?slow=<ms>` makes a pick take that long; `?refuse=<word>` refuses each but the
+ * first. `?daemons=none|one` are the older names of `none` and `1`.
+ */
+export function fixtureProjects(which: string): Line[] {
+  const line = (n: number, name: string, extra: Partial<Line> = {}): Line => {
+    const hash = extra.hash ?? '1a2b3c4d5e6f';
+    const project = n.toString(16).padStart(32, '0');
+    return { key: `${hash}/${project}`, hash, project, kind: 'project', name, under: null, waiting: 0, status: null, reason: null, running: true, ...extra };
+  };
+  const few = [line(1, 'atlas'), line(2, 'delphi', { waiting: 2 }), line(3, 'harbour', { hash: '2b3c4d5e6f7a', running: false, waiting: null })];
+  if (which === 'none') return [];
+  if (which === '3') return few;
+  if (which === '40' || which === '300') return Array.from({ length: which === '40' ? 40 : 200 }, (_, i) => line(i + 1, `project-${String(i + 1).padStart(3, '0')}`, i === 37 ? { waiting: 3 } : {}));
+  if (which === 'odd') {
+    return [
+      line(1, 'atlas'), line(2, 'crashed-one', { status: 'stopped unexpectedly', running: false, waiting: null }), line(3, 'held-project', { status: 'on hold', reason: 'on_hold' }), line(4, 'moved-away', { status: 'folder not found', reason: 'folder_missing' }),
+      { ...line(5, 'notes', { hash: '3c4d5e6f7a8b', running: false, waiting: null, project: null, kind: 'plain' }), key: '3c4d5e6f7a8b/' },
+      line(6, 'site', { under: 'clients', waiting: 1 }), line(7, 'site', { under: 'home', hash: '2b3c4d5e6f7a', running: false, waiting: null }),
+      line(8, 'the-tide-tables-of-every-harbour-on-the-northern-coast-with-corrections-for-2026', { waiting: 128 }), line(9, 'unpaired', { status: 'not paired', reason: 'not_paired', running: false, waiting: null }),
+      { ...line(10, 'wrecked', { hash: '4d5e6f7a8b9c', running: false, waiting: null, project: null, kind: 'unread', status: "can't be read", reason: 'list_unreadable' }), key: '4d5e6f7a8b9c/' },
+    ];
+  }
+  return [line(2, 'delphi')];
+}
+
+/** The page's own words for the sample list; a test, which has no page, gets one project. */
+function fixtureAsked(): { which: string; start: boolean; slow: number; refuse: string } {
+  const q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+  const old = q.get('daemons');
+  return { which: q.get('projects') ?? (old === 'none' ? 'none' : '1'), start: q.get('start') === '1', slow: Number(q.get('slow')) || 0, refuse: q.get('refuse') ?? '' };
 }
 
 /**
@@ -353,11 +380,12 @@ function fixtureVariant(sim: Fixture): 'offline' | 'readonly' | null {
 export async function fixtureBridge(): Promise<Bridge> {
   const sim = await fixtureData();
   const variant = fixtureVariant(sim);
-  const mode = fixtureMode();
-  const all = fixtureDaemons();
-  const listed = mode === 'none' ? [] : mode === 'one' ? [all[0]!] : all;
-  let held = mode === 'several';
-  let current: string | null = mode === 'one' ? all[0]!.hash : null;
+  const asked = fixtureAsked();
+  const lines = fixtureProjects(asked.which);
+  const listed = fixtureDaemons().slice(0, 1);
+  let held = true;
+  let current: string | null = null;
+  let shown = 0;
   const listeners = new Set<Listener>();
   const says = (c: Conn) => listeners.forEach((l) => l.conn(c));
   return {
@@ -365,7 +393,7 @@ export async function fixtureBridge(): Promise<Bridge> {
     info: async () => (sim.info?.roles && Object.keys(sim.info.roles).length ? sim.info : fixtureInfo()),
     state: async () => sim.state,
     snapshot: async () => sim.events,
-    needs: async () => needsFromDaemons({ held, current, app_version: '0.6.5', daemons: listed }),
+    needs: async () => (lines.length > 1 ? { cards: lines.reduce((n, l) => n + (l.waiting ?? 0), 0), not_checked: 0 } : needsFromDaemons({ held, current, app_version: '0.6.5', daemons: listed })),
     session: async () => ({ mission_id: sim.state.mission_id, mode: 'default', budget: { cap_usd: 25, spent_usd: 3.4, reserved_usd: 0.5, available_usd: 21.1 }, solo_mode: false, running_tasks: [{}], pending_approvals: [{}], interactive_agents: ['orchestrator'], forbidden_agents: [] }),
     usage: async () => ({ mission_id: sim.state.mission_id, rows: [{ key: sim.state.mission_id, calls: 14, input_tokens: 8000, cache_read_tokens: 4000, cache_write_tokens: 0, output_tokens: 2200, thinking_tokens: 0, cost_usd: 0 }] }),
     kb: fixtureKb,
@@ -460,27 +488,28 @@ export async function fixtureBridge(): Promise<Bridge> {
     print: async () => { globalThis.print?.(); },
     // A browser has no Finder; an address opens in a tab of its own.
     openUrl: async (url: string) => { if (/^https?:\/\//i.test(url)) globalThis.open?.(url, '_blank', 'noopener'); },
-    workspaces: async () => ({
-      home: '~/.delphi',
-      workspaces: listed.map((d) => ({ hash: d.hash, name: d.workspace_name || d.hash, state: d.state === 'older' ? 'older daemon' : d.state === 'stopped' ? 'not running' : !d.summary || d.summary.approvals === null ? 'not checked' : d.summary.approvals + d.summary.waiting + d.summary.escalated > 0 ? 'needs you' : d.summary.running > 0 ? 'working' : 'idle', path: d.workspace, version: d.version, needs_you: d.summary && d.summary.approvals !== null ? d.summary.approvals + d.summary.waiting + d.summary.escalated : null, started_from: d.state === 'older' ? null : 'launchd', pid: d.state === 'stopped' ? null : d.pid, selector: d.workspace_name ? `--workspace ${d.workspace_name}` : null, command: d.workspace_name ? `delphi --workspace ${d.workspace_name}` : null })),
-      not_shown: 0,
-      overflow: null,
-    }),
     daemons: async (summaries) => ({ held, current, app_version: '0.6.5', daemons: listed.map((d) => (summaries || d.state !== 'running' ? d : { ...d, summary: null })) }),
-    attach: async (hash) => {
-      const d = listed.find((x) => x.hash === hash);
-      if (!d) throw new Error('that is not a daemon in the list this window was given');
-      if (!d.answers && d.state !== 'unchecked') throw new Error('that daemon is not running; start it in a terminal');
-      held = false;
-      current = hash;
-      says({ connected: true, detail: 'sample data, no daemon' });
+    projects: async () => ({ lines, more: asked.which === '300' ? 100 : 0, last: !asked.start && lines[0] ? { key: lines[0].key, name: lines[0].name } : null, held, current, program: { installed: true, bundled: null } }),
+    openProject: async (key, start) => {
+      const l = lines.find((x) => x.key === key);
+      if (asked.slow && start) await new Promise((r) => setTimeout(r, asked.slow));
+      if (!l) return { refused: 'unregistered', detail: '' };
+      if (l.reason) return { refused: l.reason, detail: '' };
+      if (asked.refuse && l !== lines[0]) return { refused: asked.refuse, detail: 'sample data: what the program said' };
+      return { hash: l.hash, project: l.project, mission: l.project ? sim.state.mission_id ?? null : null, cards_only: false, unpaired: false };
+    },
+    showProject: async (key, _name, pick) => {
+      if (pick <= shown) return false;
+      [shown, held, current] = [pick, false, key.split('/')[0]!];
+      if (variant !== 'offline') says({ connected: true, detail: variant === 'readonly' ? 'sample data, no daemon, read-only' : 'sample data, no daemon' });
+      return true;
     },
     subscribe(l) {
       listeners.add(l);
       // A browser has no bridge to say the window came to the front: its own focus event does.
       const focus = () => l.focus?.();
       globalThis.addEventListener?.('focus', focus);
-      l.conn(held ? { connected: false, detail: 'Choose a daemon to show' } : mode === 'none' || variant === 'offline' ? { connected: false, detail: 'No daemon is running' } : { connected: true, detail: variant === 'readonly' ? 'sample data, no daemon, read-only' : 'sample data, no daemon' });
+      l.conn({ connected: false, detail: variant === 'offline' ? 'Reconnecting to Delphi…' : 'No project is open' });
       return () => { listeners.delete(l); globalThis.removeEventListener?.('focus', focus); };
     },
   };
@@ -508,7 +537,7 @@ export function inertBridge(b: Bridge): Bridge {
   return {
     ...b,
     info: () => clean(b.info()),
-    ...(b.cached ? { cached: () => clean(b.cached!()) } : {}),
+    ...(b.cached ? { cached: (m?: string) => clean(b.cached!(m)) } : {}),
     state: (m) => clean(b.state(m)),
     snapshot: (m) => clean(b.snapshot(m)),
     session: (m) => clean(b.session(m)),
@@ -536,13 +565,15 @@ export function inertBridge(b: Bridge): Bridge {
     // Spec 138a-A1: a window move carries nothing to the view, only that it happened.
     ...(b.onMove ? { onMove: (f: () => void) => b.onMove!(() => f()) } : {}),
     daemons: (s) => clean(b.daemons(s)),
-    workspaces: (s) => clean(b.workspaces(s)),
+    projects: (s, o) => clean(b.projects(s, o)),
+    openProject: (k, s) => clean(b.openProject(k, s)),
+    ...(b.stopEverything ? { stopEverything: (k: string) => clean(b.stopEverything!(k)) } : {}),
     needs: () => b.needs().then(needsOf),
     // Spec 138a §2.4: focus, the 30-second needs-you total (counts only, read again as counts) and the cards read while the window
     // was out of sight (the same read as `approvals`, the cards' exception above) reach the window too.
     subscribe: (l) => b.subscribe({
       event: (e, from) => l.event(escapeDeep(e), from), conn: (c) => l.conn(escapeDeep(c)), resync: () => l.resync(),
-      focus: () => l.focus?.(), needs: (n) => l.needs?.(needsOf(n)), approvals: (list) => l.approvals?.(list),
+      focus: () => l.focus?.(), needs: (n) => l.needs?.(needsOf(n)), approvals: (list, from) => l.approvals?.(list, from),
       // Spec 138b P7: live text is escaped where it is drawn, over everything shown at once (`live.ts`, `LiveReply`), so a mark split
       // across two frames is still caught.
       frame: (f, from) => l.frame?.(f, from),
@@ -555,17 +586,34 @@ const READS_OF_MISSION: ReadonlySet<string> = new Set(['handoffs', 'handoff', 'm
 /** The drawn items whose ids name no mission, and that the bridge reads again in one before it issues their nonce. */
 const ITEM_OF_MISSION = /^(?:council|handoff|provisional):/;
 
+/** The acts of `workAct` that start work. */
+const WORK_ACTS: ReadonlySet<string> = new Set(['resume', 'new_session', 'recovery_resume']);
+/** The reads the daemon also holds to the project named (`src-tauri/src/work.rs`, `OF_PROJECT`). */
+const READS_OF_PROJECT: ReadonlySet<string> = new Set(['handoffs', 'handoff', 'context']);
+
+/** Where a screen was drawn: its project, when the mission has one, and whether the mission belongs to none while the workspace has some
+ * (`readOnly`), so nothing new is started in it (spec 138b §21.2 item 7). */
+export type Place = { project?: string | null; readOnly?: boolean };
+
 /**
  * `b` in `mission`, the mission drawn on the screen that holds it (spec 138b §21.2 item 1): every read and act that concerns a mission
- * names it. The name is fixed when the screen is drawn, so an act sent after another mission was opened still goes where it was drawn,
- * or is refused; and another mission is another bridge, so what a screen read of the last one is read again. An argument that names its
- * own mission (a card's, a mission's row) keeps it. With nothing drawn there is nothing to name.
+ * names it, and an act that starts work names its project too. Both are fixed when the screen is drawn, so an act sent after another was
+ * opened still goes where it was drawn, or is refused; and another mission is another bridge, so what a screen read of the last one is read
+ * again. An argument that names its own mission (a card's, a mission's row) keeps it. With nothing drawn there is nothing to name.
  */
-export function inMission(b: Bridge, mission: string): Bridge {
-  if (!mission) return b;
+export function inMission(b: Bridge, mission: string, { project, readOnly }: Place = {}): Bridge {
+  if (!mission && !readOnly) return b;
   const item = (i: NonceItem): NonceItem => ('id' in i && ITEM_OF_MISSION.test(i.id) ? { mission, ...i } : i);
+  const of = project ? { project_id: project } : {};
+  const no = <T,>(): Promise<T> => Promise.reject(new Error(NO_PROJECT_WORDS));
+  const acts = {
+    request: (what: AskWhat, arg: AskArg) => (readOnly && NEW_WORK.has(what) ? no<Asked>() : b.request(what, mission && ofMission(what, arg) ? { mission, ...(NEW_WORK.has(what) ? of : {}), ...arg } : arg)),
+    workAct: (arg: Parameters<Bridge['workAct']>[0]) => (readOnly && WORK_ACTS.has(arg.act) ? no<unknown>() : b.workAct(mission ? { ...(arg.act === 'resume' || arg.act === 'decisions_review' ? { mission_id: mission } : {}), ...(WORK_ACTS.has(arg.act) ? of : {}), ...arg } : arg)),
+  };
+  if (!mission) return { ...b, ...acts };
   return {
     ...b,
+    ...acts,
     state: () => b.state(mission),
     snapshot: () => b.snapshot(mission),
     session: () => b.session(mission),
@@ -574,9 +622,7 @@ export function inMission(b: Bridge, mission: string): Bridge {
     settings: () => b.settings(mission),
     researchRunning: () => b.researchRunning(mission),
     councils: () => b.councils(mission),
-    request: (what, arg) => b.request(what, ofMission(what, arg) ? { mission, ...arg } : arg),
-    workRead: (what, arg) => b.workRead(what, READS_OF_MISSION.has(what) ? { mission, ...arg } : arg),
-    workAct: (arg) => b.workAct(arg.act === 'resume' || arg.act === 'decisions_review' ? { mission_id: mission, ...arg } : arg),
+    workRead: (what, arg) => b.workRead(what, READS_OF_MISSION.has(what) ? { mission, ...(READS_OF_PROJECT.has(what) ? of : {}), ...arg } : arg),
     privy: (read, m) => b.privy(read, m || mission),
     nonce: (i) => b.nonce(item(i)),
     guardRearm: (i) => b.guardRearm(item(i)),

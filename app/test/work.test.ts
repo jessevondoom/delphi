@@ -51,11 +51,11 @@ test('spec 138a AC-8 the view is rebuilt on resync and never shows an ended task
   assert.equal(liveCount(rows), 0);
   // The window rebuilds from `observe.state` and `approval.list` on a reconnect, a resync and focus (App.tsx): not from the fold.
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  const all = app.slice(app.indexOf('const all = () => {'), app.indexOf('};', app.indexOf('const all = () => {')));
+  const all = app.slice(app.indexOf('const all = (): Promise<boolean> => {'), app.indexOf('};', app.indexOf('const all = (): Promise<boolean> => {')));
   assert.ok(all.includes('refetch()') && all.includes('cardsNow()'), all);
-  assert.match(app, /conn: \(c\) => \{ setConn\(c\); if \(c\.connected\) all\(\);/);
-  assert.match(app, /resync: all,/);
-  assert.match(app, /focus: \(\) => \{ all\(\); needsNow\(\); \}/);
+  assert.match(app, /else if \(ready\.current && was\.connected && was\.epoch === c\.epoch\) void all\(\);\s*else void reopen\(\);/);
+  assert.match(app, /resync: \(\) => \{ void all\(\); \}/);
+  assert.match(app, /focus: \(\) => \{ void all\(\); needsNow\(\); \}/);
   // And the bridge tells the window of focus, of the 30-second total, and of the cards it read while the window was hidden.
   const bridge = readFileSync(new URL('../src/bridge-app.ts', import.meta.url), 'utf8');
   for (const ev of ['delphi://focus', 'delphi://needs', 'delphi://approvals', 'delphi://resync']) assert.ok(bridge.includes(ev), ev);
@@ -127,11 +127,11 @@ test('spec 138a AC-8 the inert bridge passes focus, the needs-you total and the 
   const raw = { kind: 'app', needs: async () => ({ cards: 2, not_checked: 1, role: 'x' }), subscribe: (l: Listener) => { inner = l; return () => {}; } } as unknown as Bridge;
   const b = inertBridge(raw);
   const got: unknown[] = [];
-  b.subscribe({ event: () => {}, conn: () => {}, resync: () => {}, focus: () => got.push('focus'), needs: (n) => got.push(n), approvals: (l) => got.push(l) });
+  b.subscribe({ event: () => {}, conn: () => {}, resync: () => {}, focus: () => got.push('focus'), needs: (n) => got.push(n), approvals: (l, from) => got.push(l, from) });
   inner!.focus!();
   inner!.needs!({ cards: 3, not_checked: 0, extra: 'text' } as never);
-  inner!.approvals!([{ approval_id: 'ap_1', task_id: 't_1' }]);
-  assert.deepEqual(got, ['focus', { cards: 3, not_checked: 0 }, [{ approval_id: 'ap_1', task_id: 't_1' }]]);
+  inner!.approvals!([{ approval_id: 'ap_1', task_id: 't_1' }], 'h1');
+  assert.deepEqual(got, ['focus', { cards: 3, not_checked: 0 }, [{ approval_id: 'ap_1', task_id: 't_1' }], 'h1']);
   assert.deepEqual(await b.needs(), { cards: 2, not_checked: 1 }, 'counts only, whatever else came with them');
 });
 
@@ -371,7 +371,7 @@ test('spec 138b AC-4 the frames are replaced by the finished reply, late frames 
   // The window drops a frame of another workspace than the one chosen, as it drops its events (App.tsx, `accepts`), clears on a switch,
   // and the frame reaches it through the inert gate unchanged (it is escaped where it is drawn, over everything shown).
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /frame: \(f, from\) => \{ if \(accepts\(chosen\.current, from\) && liveText\.current\.frame\(f\)\) gate\.current\.request\(\); \}/);
+  assert.match(app, /frame: \(f, from\) => \{ if \(openNow\.current && !openNow\.current\.cardsOnly && accepts\(chosen\.current, from\) && liveText\.current\.frame\(f\)\) gate\.current\.request\(\); \}/);
   assert.match(app, /liveText\.current\.clear\(\); gate\.current\.stop\(\); setLiveShown\(new Map\(\)\);/);
   let got: unknown = null;
   const raw = { subscribe: (lis: Listener) => { lis.frame?.({ spans: { n_1: { text: 'x' } } }, 'abc'); return () => {}; } } as unknown as Bridge;

@@ -54,6 +54,9 @@ function rust() {
         case 'plugin:event|unlisten': return null;
         case 'conn': return { connected: true, detail: '' };
         case 'info': return info;
+        case 'projects': return { lines: [{ key: 'd1/p1', hash: 'd1', project: 'p1', kind: 'project', name: 'w', under: null, waiting: 0, status: null, reason: null, running: true }], more: 0, last: { key: 'd1/p1', name: 'w' }, held: true, current: null };
+        case 'open_project': return { hash: 'd1', project: 'p1', mission: null, cards_only: false, unpaired: false };
+        case 'show_project': return true;
         case 'state': return { agents: {}, nodes: {}, councils: [], tasks: {}, approvals: {} };
         case 'session': { r.sessions += 1; const reply = { reduce_motion: r.reduce }; if (r.held) await new Promise<void>((go) => { r.held!.push(go); }); return reply; }
         case 'snapshot': return { events: [] };

@@ -32,6 +32,9 @@ type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; so
 
 const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
 
+/** One project's unsent text, in the window's memory: never written, and sent only by Send. */
+export type Draft = { read(): string; keep(text: string): void };
+
 /**
  * The composer (spec 138a §13.5, slice D4): type, send. There is no "To" field: `@` at the start or after a space opens the interactive
  * roles (badge, theme name, role ID) and a pick writes the mention into the text; the daemon routes the turn by it, the orchestrator by
@@ -39,15 +42,20 @@ const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.m
  * thread moved on since it was drawn (`thread_seq_mismatch`), the thread is redrawn and the text stays in the box, unsent. "Delivered"
  * and the working bubble are the stream's (`Activity.tsx`). Nothing here moves.
  */
-export function Composer({ bridge, conn, send, onSent, info, cites = [], uncite, onCouncil }: { bridge: Bridge | null; conn: Conn; send?: (r: Request) => Promise<Asked>;
+export function Composer({ bridge, conn, send, onSent, info, cites = [], uncite, onCouncil, draft }: { bridge: Bridge | null; conn: Conn;
+  /** What the operator typed in this project and did not send: read when the composer is drawn, and told of every change. */ draft?: Draft; send?: (r: Request) => Promise<Asked>;
   /** Spec 138b §19.6 item 2 (V3): open Councils with the start sheet showing. It sends nothing. */ onCouncil?: () => void;
   /** Reads the thread again: after a turn is sent, and when the daemon said the thread moved on. */ onSent?: () => void; info?: AtInfo;
   /** Spec 138b P4b (row 49): the pointers "Cite in prompt" put beside the composer, as chips, sent as `@<pointer>` with the turn; `uncite`
    * removes one, or every one (`null`) once a turn carried them. The only strings not typed here that reach a turn. */
   cites?: readonly string[]; uncite?: (pointer: string | null) => void }) {
   const [roles, setRoles] = useState<string[]>([]);
-  // What the operator typed: never set from anything else (a pick from the @ list writes the mention the operator chose).
-  const [typed, setTyped] = useState('');
+  // What the operator typed: never set from anything else (a pick from the @ list writes the mention the operator chose; a project shown
+  // again has what was typed there).
+  const [typed, setTyped] = useState(() => draft?.read() ?? '');
+  const taken = useRef(false);
+  const latest = useRef(typed);
+  latest.current = typed;
   const [line, setLine] = useState('');
   const [busy, setBusy] = useState(false);
   const app = !!bridge && bridge.kind === 'app' && !!send;
@@ -64,22 +72,29 @@ export function Composer({ bridge, conn, send, onSent, info, cites = [], uncite,
     void bridge.session().then((s) => { if (!gone) setRoles(interactiveRoles(s)); }).catch(() => {});
     return () => { gone = true; };
   }, [may, bridge, conn.connected]);
+  useEffect(() => { if (!taken.current) draft?.keep(typed); }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
   const at = useAtComplete({ info, roles, typed, setTyped });
 
   if (!app) return <section className="card composer" aria-label="Send a turn"><div className="time">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to send a turn to.' : noControlWords(conn)}</div></section>;
   if (!may) return <section className="card composer" aria-label="Send a turn"><div className="time">{noControlWords(conn)}</div></section>;
 
+  // Out of the draft while it is sent: a composer drawn again meanwhile does not offer it a second time.
+  const away = () => { taken.current = true; draft?.keep(''); };
   // Send: on the operator's press only. A refusal is shown; the text is cleared only once the daemon took the turn.
   const sendTurn = () => {
     setBusy(true);
     setLine('');
+    away();
     ctl.current.send(withCites(typed, cites)).then((v) => {
-      if (v === null) return;
+      taken.current = false;
+      if (v === null) { draft?.keep(latest.current); return; }
       setTyped('');
       uncite?.(null);
       onSent?.();
     }, (e: unknown) => {
       const raw = e instanceof Error ? e.message : String(e);
+      taken.current = false;
+      if (draft && !draft.read()) draft.keep(latest.current);
       if (MOVED_ON.test(raw)) { setLine(MOVED_ON_WORDS); onSent?.(); } else setLine(errorWords(e));
     }).finally(() => setBusy(false));
   };
