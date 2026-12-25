@@ -152,6 +152,10 @@ span.skill-pill { cursor: default; }
 .settings-confirm { display: flex; align-items: center; gap: 10px; }
 .settings-card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .settings-card-foot > .rel-time:first-child { margin-right: auto; }
+.settings-again { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.settings-left { margin: 6px 0 0; padding-left: 18px; }
+.settings-left li { margin: 4px 0; overflow-wrap: anywhere; }
+.settings-left .settings-command { white-space: pre-wrap; }
 .settings-command { user-select: all; white-space: nowrap; color: var(--text); font-variant-ligatures: none; }
 /* Spec 138b P9 (AC-18, H3): the Research front page's "Research this" slot is one size whether it holds the button or the update
    notice, and the running rows and their status line hold one line each, so a run, none, `…`, `—` or a notice moves nothing. */

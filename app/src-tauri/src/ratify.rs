@@ -194,11 +194,31 @@ fn bare(word: &[u8]) -> bool {
     whole && unsigned.starts_with(|c: char| c.is_ascii_digit()) && unsigned.bytes().all(|c| c.is_ascii_digit() || b"_.eE+-".contains(&c)) && unsigned.replace('_', "").parse::<f64>().is_ok()
 }
 
-/// Why a setting's value is not sent, by the reason the window reads first; `None` when it may be. No refusal repeats the value: it may be
+/// config.toml's ratified blocks and single keys, the only settings the daemon previews: `ACCESS_KEYS` and `PINNED_KEYS` of
+/// `crates/delphi-core/src/lock.rs`, compared with that file by a test. The window holds them too (`src/ratify.ts`).
+const RATIFIED_BLOCKS: [&str; 14] = ["endpoints", "access", "auth", "harness", "connectors", "exec", "relay", "hooks", "update", "search", "library", "grades", "daemon", "bridge"];
+const RATIFIED_KEYS: [(&str, &str); 3] = [("seats", "spread"), ("routing", "max_cost_class"), ("forge", "ask_family_tools")];
+
+/// Whether the name is one of a ratified setting (spec 151 §17.2 item 4): the daemon records the name in its event log, so a key pasted
+/// as one must not be sent. A connector's name is of the config reader's form. A key pasted as a later part of a name still passes.
+fn ratified_name(segs: &[&str]) -> bool {
+    match segs {
+        [a, b] if RATIFIED_KEYS.contains(&(*a, *b)) => true,
+        ["connectors", name, _, ..] => name.len() <= 32 && !name.starts_with('-') && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+        ["connectors", ..] => false,
+        [a, _, ..] => RATIFIED_BLOCKS.contains(a),
+        _ => false,
+    }
+}
+
+/// Why a setting's name or value is not sent, by the reason the window reads first; `None` when it may be. No refusal repeats the value: it may be
 /// a pasted key. The window holds the same rule (`valueRefused` in `src/ratify.ts`), so this one is met only when it is passed by.
 fn refused(segs: &[&str], proposed: &str) -> Option<&'static str> {
     if segs.iter().any(|s| secret_key(s)) {
         return Some("ratify_secret: a secret is set at a terminal, never through the app; nothing was sent");
+    }
+    if !ratified_name(segs) {
+        return Some("ratify_name: that is not the name of a setting this app can change; nothing was sent");
     }
     if segs.iter().any(|s| credential_key(s)) {
         return (!credential_value(proposed)).then_some("ratify_credential: a credential is `keychain:` and a name, or `env:` and a variable's name, never the key itself; nothing was sent");
@@ -232,7 +252,7 @@ fn file_target(t: &str) -> Result<&str, String> {
 
 /// `app.ratify_preview`'s parameters from the window's `{kind, target, proposed}`, each a string and nothing else. Refused here, before a
 /// byte is sent: a setting whose name holds a secret ([`secret_key`]: it is set at a terminal), a credential that is not a reference, a
-/// table, a value that cannot be read ([`refused`]), a `specs/` file, a `rewind` (slice R3),
+/// table, a value that cannot be read, a name outside the ratified blocks ([`refused`]), a `specs/` file, a `rewind` (slice R3),
 /// any other kind, a field of another shape, and a value over a megabyte.
 pub fn preview_params(arg: &Value) -> Result<Value, String> {
     let o = arg.as_object().ok_or("a preview names a kind, a target and the proposed value")?;
@@ -483,6 +503,7 @@ mod tests {
             let got = preview_params(&ask);
             let first = match c["refused"].as_str() {
                 None => None,
+                Some("name") => Some("ratify_name:"),
                 Some("credential") => Some("ratify_credential:"),
                 Some("table") => Some("ratify_table:"),
                 Some("unreadable") => Some("ratify_unreadable:"),
@@ -495,6 +516,11 @@ mod tests {
                 _ => wrong.push(format!("{}: {got:?}", c["why"])),
             }
         }
+        // The two lists are the daemon's own.
+        let lock = include_str!("../../../crates/delphi-core/src/lock.rs");
+        let quoted = |name: &str| lock.lines().find(|l| l.contains(name)).and_then(|l| l.split_once('=')).map(|(_, r)| r.split('"').skip(1).step_by(2).map(String::from).collect::<Vec<_>>()).expect("the list is where it was");
+        assert_eq!(quoted("pub const ACCESS_KEYS"), RATIFIED_BLOCKS);
+        assert_eq!(quoted("pub const PINNED_KEYS"), RATIFIED_KEYS.iter().flat_map(|(a, b)| [*a, *b]).collect::<Vec<_>>());
         assert!(cases.len() > 50 && wrong.is_empty(), "{} of {} wrong:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
         // Nested past any setting's depth: refused, not followed.
         let deep = json!({"kind": "setting", "target": "search.providers", "proposed": "[".repeat(100_000)});

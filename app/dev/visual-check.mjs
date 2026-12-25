@@ -261,6 +261,7 @@ const PAIRED_WINDOW = `(() => {
   const q = new URLSearchParams(location.search);
   if (q.get('window') !== 'paired') return;
   const callbacks = new Map();
+  const GEMINI = "delphi connect gemini: plan (nothing has been run or written yet)\\nDelphi's own files (written now, no question asked; --remove takes them out):\\n  /Users/you/.gemini/extensions/delphi/DELPHI.md  (differs: it will be replaced (a file Delphi did not write is never touched; see below))\\n  /Users/you/.gemini/extensions/delphi/adapter.json  (already there, unchanged)";
   const reply = {
     info: () => ({ workspace_name: 'delphi', version: '0.7.0', roles: {}, projects: [{ name: 'delphi', root: '~/delphi', home: true }] }),
     conn: () => ({ connected: true, detail: '', paired: q.get('key') ?? 'pair-7f3a…9c12', grants: (q.get('grants') ?? 'read,control').split(','), methods: ['owed.list', 'ratify.preview', 'ratify.apply'] }),
@@ -275,9 +276,17 @@ const PAIRED_WINDOW = `(() => {
       if (what !== 'connect_plan') throw new Error('not served here');
       if (arg.host === 'agy') throw new Error('the daemon refused (-32000): delphi connect: agy was not found on this computer');
       const command = 'delphi connect ' + arg.host + (arg.action === 'update' ? ' --update' : '');
+      // The words of the real plan (crates/delphi-engine/src/host_install.rs), with made-up paths. Gemini's files are there already.
+      if (arg.host === 'gemini') return { host: arg.host, action: arg.action, command, plan: GEMINI, plan_blake3: 'c'.repeat(64), phrase: arg.action + ' ' + arg.host };
       return { host: arg.host, action: arg.action, command, plan: 'would write  ~/.example/' + arg.host + '/config\\nwould add    the delphi MCP server\\nwould keep   everything else in the file', plan_blake3: 'c'.repeat(64), phrase: arg.action + ' ' + arg.host };
     },
-    'plugin:event|listen': () => 1, 'plugin:event|unlisten': () => null,
+    work_act: ({ arg }) => {
+      if (arg.act !== 'connect_run') throw new Error('not served here');
+      if (arg.host === 'gemini') return { ok: true, output: GEMINI + '\\nwrote /Users/you/.gemini/extensions/delphi/DELPHI.md' };
+      return { ok: true, output: 'would write  ~/.example/codex/config\\nwould add    the delphi MCP server\\nwould keep   everything else in the file\\nwrote /Users/you/.codex/delphi/DELPHI.md\\nNot run. To add the server yourself: codex mcp add delphi -- /Users/you/.local/bin/delphi mcp\\nNot changed: /Users/you/.codex/AGENTS.md. To add the section yourself, paste the block above into it.' };
+    },
+    ratify_apply: () => new Promise(() => {}),
+    'plugin:event|listen': ({ event, handler }) => { (window.__heard ??= {})[event] = (payload) => callbacks.get(handler)?.({ event, payload }); return 1; }, 'plugin:event|unlisten': () => null,
   };
   window.__TAURI_INTERNALS__ = { transformCallback: (cb) => { callbacks.set(callbacks.size + 1, cb); return callbacks.size; }, invoke: async (cmd, args) => { (window.__sent ??= []).push([cmd, args]); if (!reply[cmd]) throw new Error('not served here'); return reply[cmd](args ?? {}); } };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -507,6 +516,29 @@ for (const [mode, light] of [['dark', false], ['light', true]]) for (const width
   await clickText('Connect agy…'); await sleep(300);
   fail(`${at}: a failed plan says why`, await evaluate(`document.querySelector('.settings-open').textContent.includes('agy was not found on this computer')`));
   await calm('plan-failed');
+  // Update for a tool that has none of its own, and what is said after a run (spec 152 AC-3).
+  await clickText('Update'); await sleep(200);
+  fail(`${at}: Update for agy points to Connect, with no plan asked for`, await evaluate(`document.querySelector('.settings-open').textContent.includes('Connect also brings') && !window.__sent.some(([c, a]) => c === 'work_read' && a.arg?.host === 'agy' && a.arg.action === 'update')`));
+  await calm('update-by-connect');
+  const runNow = async (host) => {
+    await clickText('Close'); await clickText(`Connect ${host}…`); await sleep(300);
+    await evaluate(`(() => { const i = document.querySelector('.settings-confirm input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'connect ${host}'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(900);
+    await clickText('Run'); await sleep(300);
+  };
+  await runNow('codex');
+  fail(`${at}: a run that left a part says which, and not "Connected."`, await evaluate(`(() => { const t = document.querySelector('.settings-open').textContent; return t.includes('Not finished.') && t.includes('codex mcp add delphi') && !t.includes('Connected.'); })()`));
+  await calm('run-left');
+  await runNow('gemini');
+  fail(`${at}: Connect again is said as an update`, await evaluate(`document.querySelector('.settings-open').textContent.includes("Delphi's files for gemini are up to date.")`));
+  await calm('run-updated');
+  await clickText('Close'); await clickText('Edit search.providers ◆'); await typeInto('Setting', MADE_UP); await typeInto('Proposed value', 'true');
+  await evaluate(`window.__sent = []`); await clickText('Preview (Red)'); await sleep(300);
+  fail(`${at}: a key pasted as a name is in no request and not on the page, and both fields are empty`, await evaluate(`!JSON.stringify(window.__sent).includes('MADEUP') && !document.documentElement.outerHTML.includes('MADEUP') && ['Setting', 'Proposed value'].every((l) => document.querySelector('input[aria-label="' + l + '"]').value === '')`));
+  await calm('refused-name');
+  await typeInto('Setting', 'search.providers'); await typeInto('Proposed value', '["brave"]'); await clickText('Preview (Red)'); await sleep(900); await clickText('Apply'); await sleep(100);
+  await evaluate(`window.__heard['delphi://conn']({ connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'control', 'ratify'], methods: ['owed.list', 'ratify.preview', 'ratify.apply'], epoch: 9 })`); await sleep(300);
+  fail(`${at}: a connection lost during an Apply leaves one line`, await evaluate(`document.querySelector('.settings-open').textContent.includes('may have been made')`));
+  await calm('connection-lost');
   await open('read');
   fail(`${at}: without the permission every ◆ button is off, and the command is said once`, await evaluate(`[...document.querySelectorAll('main button')].filter((b) => b.textContent.includes('◆')).every((b) => b.disabled) && document.querySelector('main').textContent.split('delphi app grant').length === 2`));
   await calm('no-permission');

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { useArmed, type Armed } from '../armed.ts';
-import { credentialTarget, diffLines, editable, grantLine, previewOf, proposedOf, RATIFY_ROWS, ratifyCannot, REFUSED_WORDS, refusalOf, secretTarget, valueRefused, type RatifyPreview } from '../ratify.ts';
+import { credentialTarget, diffLines, editable, grantLine, previewOf, proposedOf, RATIFY_ROWS, ratifyCannot, REFUSED_WORDS, refusalOf, secretTarget, unsureApply, valueRefused, type Refused, type RatifyPreview } from '../ratify.ts';
 import { withoutDaemon } from '../connect.ts';
 import type { Conn } from '../types.ts';
 
@@ -37,8 +37,10 @@ export type Ratifying = {
   said: string;
   busy: '' | 'asking' | 'applying';
   armed: Armed;
-  /** Ask for a preview. `false`: the value was refused here and nothing was sent; the caller empties its field. */
-  ask(target: string, typed: string): boolean;
+  /** The setting whose apply was sent and has no answer that says how it ended, else `''`: what to keep a line about when the card closes. */
+  unsure: string;
+  /** Ask for a preview. A reason: it was refused here and nothing was sent; the caller empties the value's field, and the name's for `name`. */
+  ask(target: string, typed: string): Refused | null;
   apply(): void;
   /** Drop the preview, the words and any answer still on its way. */
   clear(): void;
@@ -54,6 +56,7 @@ export function useRatify(bridge: Bridge | null, can: boolean, applied: () => vo
   const [preview, setPreview] = useState<RatifyPreview | null>(null);
   const [said, setSaid] = useState('');
   const [busy, setBusy] = useState<Ratifying['busy']>('');
+  const [doubt, setDoubt] = useState('');
   const turn = useRef(0);
   const item = preview?.apply ? { id: `ratify:${preview.id}`, hash: preview.hash } : null;
   const armed = useArmed(bridge, item, !!item && can && !busy, JSON.stringify([preview?.id ?? '', preview?.hash ?? '', !!busy]));
@@ -63,24 +66,24 @@ export function useRatify(bridge: Bridge | null, can: boolean, applied: () => vo
   }, [preview?.id]);
   useEffect(() => () => { turn.current += 1; }, []);
 
-  const ask = (target: string, typed: string, note = ''): boolean => {
-    if (!can || !bridge?.ratifyPreview || !typed.trim()) return true;
+  const ask = (target: string, typed: string, note = ''): Refused | null => {
+    if (!can || !bridge?.ratifyPreview || !typed.trim()) return null;
     const mine = ++turn.current;
     setPreview(null);
     setAsked(null);
     setBusy('');
+    setDoubt('');
     const proposed = proposedOf(target, typed);
     const bad = valueRefused(target, proposed);
-    if (bad) { setSaid(REFUSED_WORDS[bad]); return false; }
-    if (!editable(target)) { setSaid('Nothing was sent: that is not the name of a setting this app can change.'); return false; }
+    if (bad) { setSaid(REFUSED_WORDS[bad]); return bad; }
     setBusy('asking');
     setSaid(note);
     setAsked({ target, proposed });
     bridge.ratifyPreview({ kind: 'setting', target, proposed }).then(
       (r) => { if (mine !== turn.current) return; const p = previewOf(r); setPreview(p); if (!p) setSaid('The daemon sent a preview this app does not read: nothing can be applied.'); setBusy(''); },
-      (e: unknown) => { if (mine !== turn.current) return; setSaid(refusalOf(e).words); setBusy(''); },
+      (e: unknown) => { if (mine !== turn.current) return; setSaid(refusalOf(e, 'preview').words); setBusy(''); },
     );
-    return true;
+    return null;
   };
   const apply = () => {
     if (!preview || !bridge?.ratifyApply) return;
@@ -95,14 +98,15 @@ export function useRatify(bridge: Bridge | null, can: boolean, applied: () => vo
         const r = refusalOf(e);
         setPreview(null);
         setBusy('');
+        setDoubt(r.unsure ? preview.target : '');
         // A preview that moved, expired or was used: the daemon's new one is shown in its place (§19.9 item 1).
         if (r.again && asked) ask(asked.target, asked.proposed, r.words);
         else setSaid(r.words);
       },
     );
   };
-  const clear = () => { turn.current += 1; setPreview(null); setAsked(null); setSaid(''); setBusy(''); };
-  return { preview, said, busy, armed, ask, apply, clear };
+  const clear = () => { turn.current += 1; setPreview(null); setAsked(null); setSaid(''); setBusy(''); setDoubt(''); };
+  return { preview, said, busy, armed, unsure: busy === 'applying' ? preview?.target ?? '' : doubt, ask, apply, clear };
 }
 
 /** What the daemon says an apply changes, and its whole diff (Red is never shortened, §19.9 item 3). */
@@ -133,7 +137,7 @@ export function RatifyCard({ target, value, setTarget, setValue, r, onClose }: {
       <div className="settings-line">
         <input {...PLAIN} className="settings-field" aria-label="Setting" value={target} disabled={busy === 'applying'} placeholder="e.g. exec.sandbox, library.pages.per_day, routing.max_cost_class" onChange={(e) => { r.clear(); setTarget(e.target.value.trim()); }} />
         <input {...PLAIN} className="settings-field" aria-label="Proposed value" value={value} disabled={busy === 'applying'} placeholder={credential ? 'keychain:name or env:NAME' : 'Proposed TOML value (e.g. "prefer", 25, true)'} onChange={(e) => { r.clear(); setValue(e.target.value); }} />
-        <button type="button" className="btn small danger" disabled={!!busy || !target || !value.trim()} onClick={() => { if (!r.ask(target, value)) setValue(''); }}>Preview (Red)</button>
+        <button type="button" className="btn small danger" disabled={!!busy || !target || !value.trim()} onClick={() => { const bad = r.ask(target, value); if (bad) setValue(''); if (bad === 'name') setTarget(''); }}>Preview (Red)</button>
       </div>
       <div className="rel-time" role="status">{withoutDaemon(said) || (busy === 'asking' ? 'Asking Delphi for the preview…' : busy ? 'Applying…' : preview?.apply ? 'Nothing is written until you press Apply.' : 'Enter any ratified dotted key and proposed TOML value. Secrets are masked with no Apply.')}</div>
       {credential && <div className="rel-time">For this setting, type {CREDENTIAL_HINT}.</div>}
@@ -155,14 +159,22 @@ export function RatifySettings({ bridge, conn }: { bridge: Bridge | null; conn: 
   const r = useRatify(bridge, !cannot, () => { setEditing(null); setValue(''); });
   const { preview, said, armed } = r;
   const busy = !!r.busy;
-  const open = (target: string | null) => { setEditing(target); setValue(''); r.clear(); };
+  const [lost, setLost] = useState('');
+  const open = (target: string | null) => { setEditing(target); setValue(''); setLost(''); r.clear(); };
+  // As on the first page: another connection may be another project, so nothing typed for the first is kept; an apply it cut off is said.
+  useEffect(() => {
+    const cut = r.unsure ? unsureApply(r.unsure) : lost;
+    open(null);
+    setOther('');
+    setLost(cut);
+  }, [conn.epoch, conn.connected, cannot]);
   const row = (target: string, label: string) => (
     <div key={target} className="setting-row">
       <span><code>{target}</code> <span className="rel-time">{label || (credentialTarget(target) ? CREDENTIAL_HINT : '')}</span></span>
       {editing === target ? (
         <span className="row" style={{ gap: 6 }}>
           <input {...PLAIN} className="field mono" aria-label={`New value for ${target}`} value={value} disabled={r.busy === 'applying'} placeholder={credentialTarget(target) ? 'keychain:name or env:NAME' : 'one TOML value'} onChange={(e) => { if (preview || busy) r.clear(); setValue(e.target.value); }} />
-          <button type="button" className="btn small" disabled={busy || !value.trim()} onClick={() => { if (!r.ask(target, value)) setValue(''); }}>Preview</button>
+          <button type="button" className="btn small" disabled={busy || !value.trim()} onClick={() => { if (r.ask(target, value)) setValue(''); }}>Preview</button>
           <button type="button" className="btn small" disabled={r.busy === 'applying'} onClick={() => open(null)}>Cancel</button>
         </span>
       ) : <button type="button" className="btn small" disabled={busy} onClick={() => open(target)}>Edit</button>}
@@ -184,14 +196,14 @@ export function RatifySettings({ bridge, conn }: { bridge: Bridge | null; conn: 
         <div className="card">
           {RATIFY_ROWS.map((r) => row(r.target, r.label))}
           <div className="setting-row">
-            <span>Another key of config.toml's ratified blocks: <input className="field mono" type="text" aria-label="Key" value={other} placeholder="harness.claude.command" onChange={(e) => setOther(e.target.value.trim())} /></span>
+            <span>Another key of config.toml's ratified blocks: <input {...PLAIN} className="field mono" aria-label="Key" value={other} placeholder="harness.claude.command" onChange={(e) => setOther(e.target.value.trim())} /></span>
             {other && secretTarget(other) ? <span className="rel-time">A secret is set at a terminal, never through the app.</span>
               : other && editable(other) && !RATIFY_ROWS.some((r) => r.target === other) && editing !== other ? <button type="button" className="btn small" disabled={busy} onClick={() => open(other)}>Edit</button> : null}
           </div>
           {editing && !RATIFY_ROWS.some((r) => r.target === editing) && row(editing, '')}
         </div>
       )}
-      {said && <div className="daemon-line" role="status">{said}</div>}
+      {(said || lost) && <div className="daemon-line" role="status">{said || lost}</div>}
       {preview && (
         <section className="card stack" aria-label="What changes if you apply this">
           {preview.red && <div className="red-banner" role="note">Widens what agents can reach</div>}

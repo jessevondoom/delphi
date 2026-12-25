@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useArmed } from '../armed.ts';
 import type { Bridge, ConnectAction } from '../bridge.ts';
-import { connectCommand, plainError, planOf, ranOf, type ConnectPlan } from '../connect.ts';
+import { connectCommand, plainError, planOf, ranOf, updatesByConnect, type ConnectPlan, type Ran } from '../connect.ts';
 import type { Conn } from '../types.ts';
 
+/** A run sent and not answered, or answered with nothing that says how it ended (`unsure`); `''` otherwise. */
+export type RunState = '' | 'running' | 'unsure';
 const CHOICES: { action: ConnectAction; label: string }[] = [{ action: 'connect', label: 'Connect' }, { action: 'update', label: 'Update' }];
 
 /**
@@ -12,13 +14,13 @@ const CHOICES: { action: ConnectAction; label: string }[] = [{ action: 'connect'
  * an answer for an earlier choice is not drawn. Running it needs `control` and spends the settings form's nonce, 500 ms after the last
  * change. Drawn once for each opening (its `key`); it keeps no clock of its own.
  */
-export function ConnectCard({ bridge, conn, host, name, onClose, onBusy }: { bridge: Bridge; conn: Conn; host: string; name: string; onClose: () => void; onBusy?: (running: boolean) => void }) {
+export function ConnectCard({ bridge, conn, host, name, onClose, onRun }: { bridge: Bridge; conn: Conn; host: string; name: string; onClose: () => void; onRun?: (state: RunState) => void }) {
   const [action, setAction] = useState<ConnectAction>('connect');
   const [plan, setPlan] = useState<ConnectPlan | null>(null);
   const [phrase, setPhrase] = useState('');
   const [failed, setFailed] = useState('');
   const [running, setRunning] = useState(false);
-  const [ran, setRan] = useState<ReturnType<typeof ranOf> | null>(null);
+  const [ran, setRan] = useState<Ran | null>(null);
   const asked = useRef(0);
   const ask = (next: ConnectAction) => {
     const mine = ++asked.current;
@@ -27,12 +29,17 @@ export function ConnectCard({ bridge, conn, host, name, onClose, onBusy }: { bri
     setPhrase('');
     setFailed('');
     setRan(null);
+    onRun?.('');
+    if (next === 'update' && updatesByConnect(host)) return;
     bridge.connectPlan!(host, next).then(
       (r) => { if (mine !== asked.current) return; const p = planOf(r, host, next); setPlan(p); if (!p) setFailed('Delphi did not answer with a plan for this. Nothing was run.'); },
       (e: unknown) => { if (mine === asked.current) setFailed(plainError(e)); },
     );
   };
   useEffect(() => { ask('connect'); return () => { asked.current += 1; }; }, []);
+
+  const again = action === 'update' && updatesByConnect(host);
+  const first = useRef<HTMLButtonElement | null>(null);
 
   const can = !!conn.grants?.includes('control') && !!bridge.connectRun;
   const typed = !!plan && phrase.trim() === plan.phrase;
@@ -43,12 +50,12 @@ export function ConnectCard({ bridge, conn, host, name, onClose, onBusy }: { bri
     if (!nonce) return;
     const p = plan;
     setRunning(true);
-    onBusy?.(true);
+    onRun?.('running');
     // A plan runs once, whatever the answer: another run asks for another plan.
-    const done = (r: ReturnType<typeof ranOf>) => { setRan(r); setPlan(null); setPhrase(''); setRunning(false); onBusy?.(false); };
+    const done = (r: Ran) => { setRan(r); setPlan(null); setPhrase(''); setRunning(false); onRun?.(r.unsure ? 'unsure' : ''); };
     bridge.connectRun!({ host: p.host, action: p.action, plan_blake3: p.plan_blake3, phrase: p.phrase, nonce }).then(
       (r) => done(ranOf(r, p)),
-      (e: unknown) => done({ ok: false, words: `Delphi did not say that it ran: ${plainError(e)}. Check at a terminal:`, output: '', command: `delphi connect ${p.host} --status` }),
+      (e: unknown) => done({ ok: false, words: `Delphi did not say that it ran: ${plainError(e)}. Check at a terminal:`, output: '', command: `delphi connect ${p.host} --status`, left: [], unsure: true }),
     );
   };
 
@@ -57,13 +64,25 @@ export function ConnectCard({ bridge, conn, host, name, onClose, onBusy }: { bri
       <div className="settings-card-head">
         <span className="settings-card-title">Connect {name}</span>
         <div className="segmented" role="group" aria-label="What to do">
-          {CHOICES.map((c) => <button key={c.action} type="button" className="seg-btn" aria-pressed={action === c.action} disabled={running} onClick={() => ask(c.action)}>{c.label}</button>)}
+          {CHOICES.map((c) => <button key={c.action} ref={c.action === 'connect' ? first : undefined} type="button" className="seg-btn" aria-pressed={action === c.action} disabled={running} onClick={() => ask(c.action)}>{c.label}</button>)}
         </div>
       </div>
-      {!ran && !plan && <div className="rel-time" role="status">{failed ? `There is no plan for this: ${failed}` : 'Asking Delphi what this would do…'}</div>}
+      {again && (
+        <div className="settings-again">
+          <span className="rel-time" role="status">{name} has no separate update. Connect also brings Delphi's files for it up to date.</span>
+          <button type="button" className="btn small" onClick={() => { ask('connect'); first.current?.focus?.(); }}>Show the Connect plan</button>
+        </div>
+      )}
+      {!ran && !plan && !again && <div className="rel-time" role="status">{failed ? `There is no plan for this: ${failed}` : 'Asking Delphi what this would do…'}</div>}
       {ran && (
         <>
-          <div className="rel-time" role="status">{ran.words}{ran.command && <> <code className="settings-command">{ran.command}</code></>}</div>
+          <div className="rel-time" role="status">{ran.words}{ran.command && !ran.left.length && <> <code className="settings-command">{ran.command}</code></>}</div>
+          {ran.left.length > 0 && (
+            <ul className="rel-time settings-left" aria-label="Still to do">
+              {ran.left.map((l, i) => <li key={i}>{l.words}{l.command && <> <code className="settings-command">{l.command}</code></>}</li>)}
+              {ran.command && <li>It printed more than this app knows. Check at a terminal: <code className="settings-command">{ran.command}</code></li>}
+            </ul>
+          )}
           {ran.output && <div className="diff-box settings-plan" tabIndex={0} aria-label="What it printed">{ran.output}</div>}
         </>
       )}
@@ -82,7 +101,7 @@ export function ConnectCard({ bridge, conn, host, name, onClose, onBusy }: { bri
       <div className="settings-card-foot">
         <span className="rel-time" role="status">{running ? 'Running…' : armed.stale && typed ? 'This cannot be run now. Close this card and open it again.' : ''}</span>
         <button type="button" className="btn small" disabled={running} onClick={onClose}>Close</button>
-        {!ran && <button type="button" className="btn small primary" disabled={!can || !typed || running || !armed.armed} onClick={run}>Run</button>}
+        {!ran && !again && <button type="button" className="btn small primary" disabled={!can || !typed || running || !armed.armed} onClick={run}>Run</button>}
       </div>
     </section>
   );

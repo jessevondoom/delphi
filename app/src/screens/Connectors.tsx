@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
-import { CONNECTOR_FIELDS, editable } from '../ratify.ts';
+import { CONNECTOR_FIELDS, editable, unsureApply } from '../ratify.ts';
+import { unsureRun } from '../connect.ts';
 import type { Conn } from '../types.ts';
-import { ConnectCard } from './Connect.tsx';
+import { ConnectCard, type RunState } from './Connect.tsx';
 import { PLAIN, RatifyCard, useRatify } from './Ratify.tsx';
 
 /**
@@ -40,17 +41,24 @@ export function Connectors({ bridge, conn, off }: { bridge: Bridge | null; conn:
   const [name, setName] = useState('');
   const [field, setField] = useState<string>(CONNECTOR_FIELDS[0]);
   const [typed, setTyped] = useState('');
-  const [running, setRunning] = useState(false);
+  const [run, setRun] = useState<RunState>('');
+  const [lost, setLost] = useState('');
   const r = useRatify(bridge, !off, () => setValue(''));
   const top = useRef<HTMLDivElement | null>(null);
   const from = useRef<HTMLElement | null>(null);
   const opened = useRef(0);
-  const locked = running || r.busy === 'applying';
+  const locked = run === 'running' || r.busy === 'applying';
   const canPlan = !!conn.connected && !!conn.paired && !!bridge?.connectPlan;
 
-  const shut = () => { r.clear(); setOpen(null); setTarget(''); setValue(''); setRunning(false); };
+  const shut = () => { r.clear(); setOpen(null); setTarget(''); setValue(''); setRun(''); setLost(''); };
   // Another connection may be another project, and a permission taken away closes the card: nothing typed for the first is kept.
-  useEffect(() => { shut(); setTyped(''); }, [conn.epoch, conn.connected, off]);
+  // An apply or a run that it cut off may have been done, so one line about it stays until something else is opened.
+  useEffect(() => {
+    const cut = r.unsure ? unsureApply(r.unsure) : open?.what === 'connect' && run ? unsureRun(open.host) : lost;
+    shut();
+    setTyped('');
+    setLost(cut);
+  }, [conn.epoch, conn.connected, off]);
   // The card opens above the button that was pressed: bring it into view and move the reading place to it, to no control in it.
   useEffect(() => {
     if (!open) return;
@@ -58,7 +66,7 @@ export function Connectors({ bridge, conn, off }: { bridge: Bridge | null; conn:
     top.current?.focus?.({ preventScroll: true });
   }, [open]);
 
-  const show = (next: Open, el: unknown) => { from.current = el as HTMLElement; r.clear(); setTarget(''); setValue(''); setOpen(next); };
+  const show = (next: Open, el: unknown) => { from.current = el as HTMLElement; r.clear(); setLost(''); setRun(''); setTarget(''); setValue(''); setOpen(next); };
   const close = () => { shut(); from.current?.focus?.(); };
   const edit = (key: string, el: unknown) => { show({ what: 'setting' }, el); setTarget(key); };
   const connector = `connectors.${name}.${field}`;
@@ -67,15 +75,16 @@ export function Connectors({ bridge, conn, off }: { bridge: Bridge | null; conn:
     show({ what: 'setting' }, el);
     setTarget(connector);
     setTyped('');
-    if (r.ask(connector, v)) setValue(v);
+    if (!r.ask(connector, v)) setValue(v);
   };
   const editButton = (key: string, label = 'Edit ◆') => <button type="button" className="btn small" aria-label={`Edit ${key} ◆`} disabled={off || locked} onClick={(e) => edit(key, e.currentTarget)}>{label}</button>;
 
   return (
     <div className="settings-first">
       <div ref={top} tabIndex={-1} className="settings-open">
+        {!open && lost && <section className="card settings-top" aria-label="The last change"><div className="rel-time" role="status">{lost}</div></section>}
         {open?.what === 'setting' && !off && <RatifyCard target={target} value={value} setTarget={setTarget} setValue={setValue} r={r} onClose={close} />}
-        {open?.what === 'connect' && bridge && canPlan && <ConnectCard key={open.n} bridge={bridge} conn={conn} host={open.host} name={open.name} onClose={close} onBusy={setRunning} />}
+        {open?.what === 'connect' && bridge && canPlan && <ConnectCard key={open.n} bridge={bridge} conn={conn} host={open.host} name={open.name} onClose={close} onRun={setRun} />}
       </div>
 
       <table className="cap-table">

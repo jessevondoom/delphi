@@ -131,10 +131,10 @@ The exceptions of §14.3 are not differences and have no row. Codes such as F1 a
 | SE-3 | A row shows a setting's name and not its value; the old value shows only in the preview (138b R2) | v2 12-13 | owed | |
 | SE-4 | Pace is under Routing & Quotas; the prototype has it under Workspace & Appearance (138b P8, whose §18.2 says so) | v2 12-16 | owed | |
 | SE-5 | Workspace & Appearance has the list "What this app may do" (§14.7, §16.1), which the prototype does not draw. S13a | not drawn | built | |
-| SE-6 | Connectors & CLIs, the table: it had a heading, boxed signs and a notes column, and its rows wrapped. It is the prototype's, in a 940 px column, but for exceptions 10 and 11 of §14.3 and the rows of §2.5 it leaves out. S12e | v1 | built | |
-| SE-7 | Connectors & CLIs, the card "MCP Connectors" was not drawn. S12e | v2 12-16 | built | |
-| SE-8 | Connectors & CLIs, the card "Web Search Providers" was not drawn. S12e | v2 12-16 | built | |
-| SE-9 | Connectors & CLIs, the card at the top of the column where a setting is previewed and applied was not drawn. It also lists what changes in words, above the diff (138b §19.9). S12e | v2 12-16 | built | |
+| SE-6 | Connectors & CLIs, the table: it had a heading, boxed signs and a notes column, and its rows wrapped. It is the prototype's, in a 940 px column, but for exceptions 10 and 11 of §14.3 and the rows of §2.5 it leaves out. S12e | v1 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "keep the connect work these screens look good" |
+| SE-7 | Connectors & CLIs, the card "MCP Connectors" was not drawn. S12e | v2 12-16 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "keep the connect work these screens look good" |
+| SE-8 | Connectors & CLIs, the card "Web Search Providers" was not drawn. S12e | v2 12-16 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "keep the connect work these screens look good" |
+| SE-9 | Connectors & CLIs, the card at the top of the column where a setting is previewed and applied was not drawn. It also lists what changes in words, above the diff (138b §19.9). S12e | v2 12-16 | built | The operator, 2026-12-24, on pictures of the app beside the prototype, light and dark, on sample data; not the installed app: "keep the connect work these screens look good" |
 
 ## Every screen
 
