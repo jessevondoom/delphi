@@ -968,3 +968,11 @@ Red-team read `t_0299` of 106-A10 at `37e660bec7d8`, the second and last read as
 - t_0299-P1-3: forwarded to specs/106-A10 (§19.2 item 3, AC A10-5, slices T2 and T3): open; measure the full rendered addition per surface, test the boundary in both T2 and T3, and state whether the block adds to G2's pack and §15's budgets.
 - t_0299-P2-1: forwarded to specs/106-A10 (§19.2 items 1 and 2, §19.3, AC A10-6): open; call both selectors steerable and non-authorizing, and test A10-6 on both surfaces.
 - t_0299-P2-2: applied (OD-A10-1): the ratio now reads 18.75% for the section text and 25% for the block.
+
+## Review of 2026-12-24, 106-A10 delta read
+
+Red-team read `t_0320` of 106-A10 at `7f361adaf9ee`, the one delta read of the P0 fixes for `t_0299` and the last read, through `ask_family` (seat `red-team`, the diff against `main` with only the changes since `917c8a418` in scope), served by gpt-6.2-sol (openai) through copilot; host family claude, `host-declared`; not eligible as a required review (rubric drift, informational until A8-W1). Verdict `changes`: no P0, two P1, one P2. It found both earlier P0s addressed as requirements, no widened grant and no tool window before the taint in the stated order, and the ratios and hour total correct. Nothing below is applied: the text stands as read, no further read is asked, and the operator decides.
+
+- t_0320-A10-DELTA-1: forwarded to specs/106-A10 (§19.2 item 4, slice T4): open, P1; that the read authorization can be called is not enough; T4 stops if any required property cannot be shown, with an integration test through the ordinary read and the verdict under one narrowed grant, both refusing the denied file and its in-root alias.
+- t_0320-A10-DELTA-2: forwarded to specs/106-A10 (§19.2 item 4, §19.3, AC A10-4): open, P1; say the span takes the lower of its own trust and the file's, never a raise; assert the taint before rendering and inspect the first exposed tool set, for over-cap and check-error outcomes too.
+- t_0320-A10-DELTA-3: forwarded to specs/106-A10 (§19.2 item 4, AC A10-4): open, P2; "fails on the file's bytes" can mean a negative verdict or a processing error; tell them apart and require the same taint for both.
