@@ -525,10 +525,10 @@ mod tests {
         (r["tag"].as_str().unwrap().into(), list("missing"), list("old"))
     }
     fn plugin(host: &str, state: &str, launch: &str) -> String {
-        format!("{host}: {state}\n{host}: launchable: {launch}\n{host}: launch path: /Users/me/.local/bin/delphi\n{host}: source: a/b\n{host}: channel: stable (x)\nnext: nothing to do\npre-push label check: installed in this project (x)")
+        format!("{host}: {state}\n{host}: launchable: {launch}\n{host}: launch path: /made-up/.local/bin/delphi\n{host}: source: a/b\n{host}: channel: stable (x)\nnext: nothing to do\npre-push label check: installed in this project (x)")
     }
     fn files(host: &str, server: &str, section: &str) -> String {
-        format!("{host}: server: {server}: /Users/me/x\n{host}: instruction section: {section}: /Users/me/y\n{host}: role files: absent: none\n{host}: hooks: installed: /Users/me/z")
+        format!("{host}: server: {server}: /made-up/x\n{host}: instruction section: {section}: /made-up/y\n{host}: role files: absent: none\n{host}: hooks: installed: /made-up/z")
     }
 
     /// Spec 151 AC-A6-19: the lines are read from the source that prints them, so a changed line or word fails here.
@@ -606,18 +606,18 @@ mod tests {
     #[test]
     fn spec_151_ac_a6_19_an_unknown_answer_is_not_known_and_no_text_passes() {
         let good = files("agy", "current", "current");
-        for bad in ["", "agy: server: current: x", &format!("{good}\nagy: server: current: x"), &format!("{good}\nsomething else"), &format!("{good}\nagy: a new part: current: x"), &format!("{good}\nagy: hooks: odd: x").replace("agy: hooks: installed: /Users/me/z\n", ""), &good.replace("agy: ", "codex: "), &format!("{good}\nnext: x"), &good.replace("server: current", "server: currently")] {
+        for bad in ["", "agy: server: current: x", &format!("{good}\nagy: server: current: x"), &format!("{good}\nsomething else"), &format!("{good}\nagy: a new part: current: x"), &format!("{good}\nagy: hooks: odd: x").replace("agy: hooks: installed: /made-up/z\n", ""), &good.replace("agy: ", "codex: "), &format!("{good}\nnext: x"), &good.replace("server: current", "server: currently")] {
             assert_eq!(row("agy", bad), ("unknown".into(), vec![], vec![]), "{bad}");
         }
         let all_unknown = |v: &Value| v["hosts"].as_array().is_some_and(|h| h.len() == 5 && h.iter().all(|r| r["tag"] == "unknown"));
         for odd in [json!(null), json!({}), json!({"hosts": "x"}), json!({"hosts": [{"host": "agy", "ok": false, "output": good}]}), json!({"hosts": [{"host": "agy", "output": good}]}), json!({"hosts": [{"host": "agy", "ok": true, "output": good}, {"host": "agy", "ok": true, "output": good}]})] {
             assert!(all_unknown(&connect_status(Ok(odd.clone())).unwrap()), "{odd}");
         }
-        let secret = "SECRET-/Users/me/.codex/token";
+        let secret = "SECRET-/made-up/.codex/token";
         let rows: Vec<Value> = CONNECT_HOSTS.iter().flat_map(|h| [json!({"host": h, "ok": true, "extra": secret, "output": format!("{}\n{secret}", files(h, "current", secret))})]).collect();
         let mut fine = json!({"hosts": rows, "more": secret});
         assert!(!connect_status(Ok(fine.clone())).unwrap().to_string().contains("SECRET"));
-        fine["hosts"][1]["output"] = json!(files("agy", "stale", "current").replace("/Users/me/x", secret));
+        fine["hosts"][1]["output"] = json!(files("agy", "stale", "current").replace("/made-up/x", secret));
         let said = connect_status(Ok(fine)).unwrap();
         assert!(said["hosts"][1]["tag"] == "old" && !said.to_string().contains("SECRET"));
         assert_eq!(connect_status(Err(secret.into())).unwrap_err(), "the status of the tools could not be read");
