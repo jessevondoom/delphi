@@ -821,6 +821,28 @@ for (const [w, h] of SIZES) {
 }
 await scheme('dark');
 await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 700, deviceScaleFactor: 1, mobile: false }, s);
+// What gives way in a full line: the name alone while it has room to give, then the folder text too, at its end; never the number, the
+// status word or the shortcut (spec 151 §18.3 item 1). Text is measured, not its box: an ellipsis may hide a part of a pixel.
+for (const [what, name, under, whole, least] of [
+  ['a long name and a folder that fits', 'tide-tables-of-every-harbour-on-the-northern-coast', 'clients/harbour', true, false],
+  ['a long name and a folder too long for the line', 'tide-tables-of-every-harbour', 'clients/of-the-northern-coast/with-corrections/for-every-harbour-and-year', false, true],
+  ['a short name and a folder that fits', 'harbours', 'clients/northern-harbours', true, false],
+]) {
+  await go(`${origin}/?projects=odd#activity`);
+  await openMenu();
+  const g = await evaluate(`(() => {
+    const l = [...document.querySelectorAll('.switcher .ws-opt')].find((b) => b.querySelector('.ws-under') && b.querySelector('.badge'));
+    l.querySelector('.ws-name').textContent = ${JSON.stringify(name)}; l.querySelector('.ws-under').textContent = '(' + ${JSON.stringify(under)} + ')';
+    const st = document.createElement('span'); st.className = 'ws-status'; st.textContent = 'stopped'; l.querySelector('.badge').after(st);
+    const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width; };
+    const of = (q) => { const e = l.querySelector(q); return { cut: text(e) > e.getBoundingClientRect().width + 0.02 || e.scrollWidth > e.clientWidth, w: e.getBoundingClientRect().width }; };
+    const n = l.querySelector('.ws-name'), u = l.querySelector('.ws-under');
+    return { name: of('.ws-name'), under: of('.ws-under'), rest: ['.badge', '.ws-status', '.kbd-hint'].map((q) => l.querySelector(q) && of(q).cut), least: parseFloat(getComputedStyle(n).minWidth), end: getComputedStyle(u).textOverflow, high: l.getBoundingClientRect().height, sideways: l.scrollWidth > l.clientWidth };
+  })()`);
+  await shot(`switcher-line-${what.split(' ').join('-')}`);
+  const atLeast = g.name.w <= g.least + 0.5;
+  fail(`switcher, ${what}: the name gives way first, the folder text only after it, and the rest is whole (151 §18.3 item 1)`, g.under.cut === !whole && atLeast === least && g.name.cut === name.length > 20 && !g.rest.some((c) => c === true) && g.end === 'ellipsis' && !g.sideways && g.high <= 34, JSON.stringify(g));
+}
 // The current project far down the list: it opens in view.
 await go(`${origin}/?projects=40#activity`);
 await openMenu();

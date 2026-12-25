@@ -596,20 +596,32 @@ struct Projects {
 /// `open`: the line the window shows, kept in the list whatever its limit. It reads the home's files and starts nothing.
 #[tauri::command(async)]
 fn projects(bridge: State<'_, Arc<Bridge>>, summaries: Option<bool>, open: Option<String>) -> Result<Projects, String> {
+    projects_of(&bridge, summaries.unwrap_or(false), open)
+}
+
+fn projects_of(bridge: &Bridge, summaries: bool, open: Option<String>) -> Result<Projects, String> {
     let home = home()?;
     let current = bridge.current().filter(|_| !bridge.held());
     let last = projects::last(&home);
     let keep: Vec<String> = open.into_iter().chain(last.iter().map(|l| l.key.clone())).collect();
-    let found = bridge.daemons(&home, summaries.unwrap_or(false));
-    let only = only_workspace();
-    let with = projects::With { found: &found, paired: bridge.has_key(), only: only.as_deref(), keep: &keep, max: projects::LINES_MAX };
+    let found = bridge.daemons(&home, summaries);
+    let with = projects::With { found: &found, paired: bridge.has_key(), keep: &keep, max: projects::LINES_MAX };
     let list = locate::operator_uid(&home).map(|uid| projects::lines(&home, uid, &with)).unwrap_or_default();
     Ok(Projects { list, last, held: bridge.held(), current, program: locate::program() })
 }
 
-/// `DELPHI_WORKSPACE`, which only narrows the list (spec 151 §14.6 item 7).
-fn only_workspace() -> Option<String> {
-    std::env::var("DELPHI_WORKSPACE").ok().filter(|w| !w.is_empty())
+/// What the app does as it starts (spec 151 §14.6 items 2 and 7, §18.1). Nothing is shown until a project is opened: the window reads the
+/// list and opens the last pick when its Delphi runs, or shows the start screen. A terminal that started the app with `delphi app` left a
+/// pairing ticket on the standard input (a pipe); a window started any other way has none. It is used at once, at the daemon that gave it,
+/// since a ticket does not wait for a pick; that neither picks a project nor changes the one shown.
+fn launch(bridge: &Bridge, ticket: Option<String>) {
+    bridge.hold();
+    bridge.offer_ticket(ticket);
+    if bridge.has_ticket() {
+        if let Some(app) = locate::locate().and_then(|l| locate::app_socket_in(&l.info)) {
+            bridge.pair_while_held(&app);
+        }
+    }
 }
 
 /// Start the workspace `name` (spec 138a §2.6): `delphi daemon start --workspace=<name> [--home=<home>]`, which returns once the daemon is
@@ -627,9 +639,9 @@ fn open_project(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, ke
     if !answer::from_main_window(window.label()) {
         return Err("a project is opened from the main window only".into());
     }
-    let (home, only) = (home()?, only_workspace());
+    let home = home()?;
     let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
-    let at = opening::Place { home: &home, uid, only: only.as_deref() };
+    let at = opening::Place { home: &home, uid };
     let done = match opening::open(&bridge, &at, &key, start, &|name| start_named(&home, name)) {
         Ok(o) => serde_json::to_value(o),
         Err(r) => serde_json::to_value(r),
@@ -642,9 +654,9 @@ fn open_project(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, ke
 /// said, kept for the sentence said when the project is gone.
 #[tauri::command(async)]
 fn show_project(bridge: State<'_, Arc<Bridge>>, gate: State<'_, Arc<open_gate::Gate>>, key: String, name: String, pick: u64) -> Result<bool, String> {
-    let (home, only) = (home()?, only_workspace());
+    let home = home()?;
     let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
-    let target = projects::target(&home, uid, only.as_deref(), &key).map_err(String::from)?;
+    let target = projects::target(&home, uid, &key).map_err(String::from)?;
     let found = locate::look(&home, uid, &target.hash).filter(|f| f.answers || f.state == locate::State::Unchecked).ok_or("not_running")?;
     if !bridge.adopt(pick, &found, locate::info_for) {
         return Ok(false);
@@ -662,9 +674,9 @@ fn stop_everything(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>,
     if !answer::from_main_window(window.label()) {
         return Err("work is stopped from the main window only".into());
     }
-    let (home, only) = (home()?, only_workspace());
+    let home = home()?;
     let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
-    opening::stop_everything(&bridge, &opening::Place { home: &home, uid, only: only.as_deref() }, &key)
+    opening::stop_everything(&bridge, &opening::Place { home: &home, uid }, &key)
 }
 
 /// How often the bridge reads the needs-you total of every workspace, and, while the window is not visible, the attached daemon's
@@ -911,7 +923,8 @@ pub fn run() {
         .setup(|app| {
             // The guarded window first, so the bridge's first notification has a window to reach.
             main_window(app)?;
-            let locator: bridge::Locator = Box::new(|| locate::locate().map(|l| (l.info, l.narrator)));
+            // Only a pick names a daemon to attach to (`Bridge::adopt`): there is none to find before one.
+            let locator: bridge::Locator = Box::new(|| None);
             // The key is kept per Delphi home (spec 120 §2 item 4): the keychain on macOS, a file only the operator reads elsewhere.
             let bridge = match locate::delphi_home() {
                 Some(home) => Bridge::with_keys(env!("CARGO_PKG_VERSION"), locator, key::default_store(&home)),
@@ -932,18 +945,7 @@ pub fn run() {
             let (handle, refreshed) = (app.handle().clone(), bridge.clone());
             std::thread::spawn(move || refresh_loop(handle, refreshed));
             std::thread::spawn(move || {
-                // Nothing is shown until a project is opened (spec 151 §14.6 items 2 and 7): the window reads the list and opens the last
-                // pick when its Delphi runs, or shows the start screen.
-                bridge.hold();
-                // A terminal that started the app with `delphi app` left a pairing ticket on the standard input (a pipe); a window
-                // started any other way has none. It is used at once, at the daemon that terminal named, since a ticket does not wait
-                // for a pick; that opens no project.
-                bridge.offer_ticket(key::ticket_from_stdin());
-                if bridge.has_ticket() {
-                    if let Some(app) = locate::locate().and_then(|l| locate::app_socket_in(&l.info)) {
-                        bridge.pair_while_held(&app);
-                    }
-                }
+                launch(&bridge, key::ticket_from_stdin());
                 bridge.run(sink)
             });
             Ok(())

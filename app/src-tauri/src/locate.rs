@@ -124,7 +124,9 @@ fn ask(exe: &Path, home: Option<&Path>, workspace: &str) -> Option<(Value, PathB
     out.status.success().then(|| parse_where(&out.stdout)).flatten()
 }
 
-/// Find the daemon's narrator socket and the roles' look. `None` when there is no Delphi home to look in.
+/// The daemon of the workspace `DELPHI_WORKSPACE` names, `default` otherwise. `None` when there is no Delphi home to look in. The app
+/// calls it for one thing: to know whose daemon gave the pairing ticket a terminal handed it (spec 151 §18.1 item 2, `launch`). The
+/// probes in `examples/` use it to find the daemon they are pointed at.
 pub fn locate() -> Option<Located> {
     let user_home = env_path("HOME");
     let home = delphi_home()?;

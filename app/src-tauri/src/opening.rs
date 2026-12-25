@@ -47,12 +47,10 @@ fn no(refused: &'static str, detail: impl Into<String>) -> Refused {
     Refused { refused, detail: detail.into(), key: None }
 }
 
-/// The home a pick is made in, and what of it is used.
+/// The home a pick is made in.
 pub struct Place<'a> {
     pub home: &'a Path,
     pub uid: u32,
-    /// `DELPHI_WORKSPACE`.
-    pub only: Option<&'a str>,
 }
 
 fn answers(f: &Found) -> bool {
@@ -128,7 +126,7 @@ fn ask(bridge: &Bridge, f: &Found, project: &str) -> Result<String, Refused> {
 /// Open what `key` names, up to showing it. `start`: a pick, Try again or Open, which may start its Delphi; without it (the app opening, a
 /// reconnect) one that does not run is refused with `not_running` and nothing starts.
 pub fn open(bridge: &Bridge, at: &Place, key: &str, start: bool, starter: &dyn Fn(&str) -> Result<String, String>) -> Result<Opened, Refused> {
-    let t = projects::target(at.home, at.uid, at.only, key).map_err(|w| no(w, ""))?;
+    let t = projects::target(at.home, at.uid, key).map_err(|w| no(w, ""))?;
     let f = running(bridge, at, &t, start, starter)?;
     let opened = Opened { hash: t.hash.clone(), project: t.project.clone(), mission: None, cards_only: t.cards_only, unpaired: false };
     if !bridge.has_key() {
@@ -143,7 +141,7 @@ pub fn open(bridge: &Bridge, at: &Place, key: &str, start: bool, starter: &dyn F
 /// Stop all tasks of a Delphi that is older than this app and cannot open a project (spec 138b §22.1 item 4): `app.task_cancel` with `all`
 /// alone, which stops everything it runs, sent only there. The window says so first, and asks once.
 pub fn stop_everything(bridge: &Bridge, at: &Place, key: &str) -> Result<Value, String> {
-    let t = projects::target(at.home, at.uid, at.only, key).map_err(|_| "that is not in the list any more")?;
+    let t = projects::target(at.home, at.uid, key).map_err(|_| "that is not in the list any more")?;
     let f = locate::look(at.home, at.uid, &t.hash).filter(answers).ok_or("Delphi is not running there")?;
     let (mut c, has) = control(bridge, &f).map_err(|r| if r.detail.is_empty() { r.refused.replace('_', " ") } else { r.detail })?;
     if has {

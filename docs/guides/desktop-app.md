@@ -76,7 +76,7 @@ It is not signed with a developer certificate. An app you build yourself, or one
 ## What it needs
 
 - **A running daemon.** `delphi` starts it, and so does `delphi daemon start`; picking a project in the app starts it for you, as `delphi daemon start` would (in a Delphi home the app holds a paired key for). The app attaches again if the daemon restarts.
-- **Your `delphi`.** The app asks it where the daemon is (`delphi daemon where`). It looks in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, then in its own bundle; set `DELPHI_EXE` to the full path if yours is elsewhere. `DELPHI_HOME` and `DELPHI_WORKSPACE` are honoured (the workspace is `default` otherwise).
+- **Your `delphi`.** The app runs it to start a project's daemon, and to find the daemon that gave it a pairing ticket (`delphi daemon where`). It looks in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, then in its own bundle; set `DELPHI_EXE` to the full path if yours is elsewhere. `DELPHI_HOME` says which Delphi home the app shows (`~/.delphi` otherwise). `DELPHI_WORKSPACE` matters only when `delphi app` pairs the app: it says which workspace's daemon gave the pairing ticket.
 
 ## What it shows
 
@@ -183,7 +183,8 @@ The name in the title bar is a button that lists your projects, one line each, w
 - **The start screen** is the same list. The app opens the project you picked last, if its daemon runs. Otherwise it starts here, with that project's line selected, and starts nothing until you pick.
 - **What you typed and did not send** stays with its project while the window is open: come back to the project and it is in the box again. It is kept in memory only.
 - **While the list is open its lines stay where they are**, and a number opens the line it is drawn on. A project added or removed meanwhile shows the next time you open the list.
-- **With `DELPHI_WORKSPACE` set**, the list holds that workspace's projects only. `delphi` and `delphi app` set it for the app they open, so an app opened from a terminal lists one workspace; opened from the Finder or the Dock it lists them all.
+- **The list is the same however you open the app**, from a terminal, the Finder or the Dock. The app opens the project you picked last, also when you open it from another project's terminal; the title bar names it.
+- **One Delphi home shows all its projects by name**, some with a folder's name. Projects that must not be seen together, on a shared screen for example, need a home of their own (`DELPHI_HOME`).
 - **If the daemon stops or crashes**, the strip says which, with "Open". The app starts nothing by itself.
 - **A daemon older than the app** cannot open a project: the strip says to run `delphi update`. "Stop all" there stops everything that daemon runs, in every project, and asks first.
 - **Stopping a workspace's daemon** is done in a terminal: `delphi daemon stop`.

@@ -186,8 +186,6 @@ pub struct With<'a> {
     pub found: &'a [Found],
     /// Whether this app holds a paired key for the home.
     pub paired: bool,
-    /// `DELPHI_WORKSPACE`: the one workspace the list is narrowed to (§14.6 item 7).
-    pub only: Option<&'a str>,
     /// Keys that are listed whatever the limit: the project that is open, and the last pick.
     pub keep: &'a [String],
     pub max: usize,
@@ -200,7 +198,7 @@ pub fn lines(home: &Path, uid: u32, with: &With) -> Lines {
     let wanted: BTreeSet<String> = with.keep.iter().filter_map(|k| k.split_once('/')).map(|(h, _)| h.to_string()).chain(with.found.iter().filter(waits).map(|f| f.hash.clone())).collect();
     let (folders, cut) = locate::scan_folders(home, uid, FOLDERS_MAX, &wanted);
     let mut rows: Vec<Raw> = Vec::new();
-    for (ws, dir) in folders.into_iter().filter(|(n, _)| with.only.is_none_or(|o| o == n)) {
+    for (ws, dir) in folders {
         let Some(hash) = locate::workspace_hash(&dir) else { continue };
         let found = with.found.iter().find(|f| f.hash == hash);
         let running = found.is_some_and(|f| f.answers || f.state == State::Unchecked);
@@ -249,7 +247,7 @@ pub fn lines(home: &Path, uid: u32, with: &With) -> Lines {
             fits
         });
     }
-    let more = all - rows.len() + if with.only.is_some() { 0 } else { cut };
+    let more = all - rows.len() + cut;
     let lines = rows
         .into_iter()
         .map(|mut r| {
@@ -280,11 +278,11 @@ pub struct Target {
 
 /// The pick `key` names, or the word for why it cannot be opened: `unregistered` for one that is in no list any more, else what the
 /// daemon would say ([`ProjectRefusal::code`]).
-pub fn target(home: &Path, uid: u32, only: Option<&str>, key: &str) -> Result<Target, &'static str> {
+pub fn target(home: &Path, uid: u32, key: &str) -> Result<Target, &'static str> {
     let gone = ProjectRefusal::Unregistered.code();
     let (hash, rest) = key.split_once('/').filter(|(h, _)| locate::is_hash(h)).ok_or(gone)?;
     let (folders, _) = locate::scan_folders(home, uid, FOLDERS_MAX, &BTreeSet::from([hash.to_string()]));
-    let (workspace, dir) = folders.into_iter().filter(|(n, _)| only.is_none_or(|o| o == n)).find(|(_, d)| locate::workspace_hash(d).as_deref() == Some(hash)).ok_or(gone)?;
+    let (workspace, dir) = folders.into_iter().find(|(_, d)| locate::workspace_hash(d).as_deref() == Some(hash)).ok_or(gone)?;
     let Listed::Projects(entries) = listed(&dir, uid) else { return Err(ProjectRefusal::ListUnreadable.code()) };
     let hash = hash.to_string();
     match rest {

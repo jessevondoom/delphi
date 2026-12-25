@@ -58,7 +58,7 @@ impl Home {
         locate::workspace_hash(&dir).unwrap()
     }
     fn list(&self, found: &[Found], max: usize, keep: &[String]) -> Lines {
-        lines(&self.path(), self.uid(), &With { found, paired: true, only: None, keep, max })
+        lines(&self.path(), self.uid(), &With { found, paired: true, keep, max })
     }
     fn pair(&self) {
         FileStore::under(&self.path()).save(&AppKey::new(NAME, [7u8; 32]).unwrap()).unwrap();
@@ -153,15 +153,15 @@ fn spec_151_ac_a6_4_a_line_that_cannot_open_says_why() {
         ("fine", Some(CRASHED), None), ("gone", Some(NO_FOLDER), Some("folder_missing")), ("held", Some(ON_HOLD), Some("on_hold")), ("link", Some(UNREADABLE), Some("list_unreadable")),
     ]);
     // Without a paired key every other line says so, a crash included.
-    let unpaired = lines(&h.path(), h.uid(), &With { found: &[], paired: false, only: None, keep: &[], max: 200 });
+    let unpaired = lines(&h.path(), h.uid(), &With { found: &[], paired: false, keep: &[], max: 200 });
     assert_eq!(unpaired.lines.iter().filter(|l| l.status == Some(NOT_PAIRED)).count(), 1);
     // The pick is judged again, in the same words.
-    let at = |rest: &str| target(&h.path(), h.uid(), None, rest).unwrap_err();
+    let at = |rest: &str| target(&h.path(), h.uid(), rest).unwrap_err();
     assert_eq!([at(&format!("{one}/{}", pid('a'))), at(&format!("{one}/{}", pid('b'))), at(&format!("{one}/{}", pid('d'))), at(&format!("{bad}/")), at(&format!("{one}/{}", pid('f'))), at("../x/"), at(&format!("{one}/default"))],
         ["folder_missing", "on_hold", "not_usable", "list_unreadable", "unregistered", "unregistered", "unregistered"]);
 }
 
-/// AC-A6-16: past the limit, the current and the waiting ones are listed, and the count of the rest is right. `DELPHI_WORKSPACE` narrows.
+/// AC-A6-16: past the limit, the current and the waiting ones are listed, and the count of the rest is right.
 #[test]
 fn spec_151_ac_a6_16_the_limit_keeps_the_current_and_the_waiting_and_counts_the_rest() {
     let h = Home::new();
@@ -179,9 +179,6 @@ fn spec_151_ac_a6_16_the_limit_keeps_the_current_and_the_waiting_and_counts_the_
     let all: serde_json::Map<String, Value> = ids[..8].iter().map(|i| (i.clone(), json!(1))).collect();
     let l = h.list(&[found(&one, locate::State::Running, json!({"projects": all, "no_project": 0}))], 5, &[]);
     assert_eq!((l.lines.len(), l.more), (8, 23));
-    let only = lines(&h.path(), h.uid(), &With { found: &[], paired: true, only: Some("two"), keep: &[], max: 200 });
-    assert_eq!((only.lines.len(), only.more, only.lines[0].name.as_str()), (1, 0, "two"));
-    assert_eq!(target(&h.path(), h.uid(), Some("two"), &format!("{one}/{}", ids[0])), Err("unregistered"));
 }
 
 /// Item 7: the last pick is kept in the app's own folder, as ids and the name it had, and a file that is not the app's is no pick.
@@ -245,6 +242,7 @@ impl Fake {
         serve(&run.join(format!("{hash}.narrator.sock")), false, |r| match r["method"].as_str().unwrap() {
             "auth.issue" => json!({"result": {"token": "t", "scope": "narrator"}}),
             "hello" => json!({"result": {"protocol_version": 1, "binary_version": "0.7.6", "scope": "narrator", "pid": 1, "instance": INSTANCE}}),
+            "observe.state" => json!({"result": {"waiting": {"projects": {(pid('a')): 2}, "no_project": 0}}}),
             m => json!({"result": {"echo": m}}),
         });
         let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
@@ -254,6 +252,7 @@ impl Fake {
             match r["method"].as_str().unwrap() {
                 "app.hello" => json!({"result": {"protocol_version": 1, "scope": "app", "name": NAME, "grants": grants, "methods": methods}}),
                 "app.project_open" => reply.clone(),
+                "app.pair" => json!({"result": {"name": NAME, "grants": grants}}),
                 m => json!({"result": {"echo": m}}),
             }
         });
@@ -282,7 +281,7 @@ fn spec_151_ac_a6_5_a_pick_starts_once_and_opens() {
     h.pair();
     let (home, uid, a) = (h.path(), h.uid(), pid('a'));
     let hash = h.workspace("one", &[(&a, "harbour", &h.folder("harbour"))]);
-    let at = Place { home: &home, uid, only: None };
+    let at = Place { home: &home, uid };
     let key = format!("{hash}/{a}");
     let bridge = h.bridge();
     bridge.hold();
@@ -320,7 +319,7 @@ fn spec_151_ac_a6_5_a_refusal_says_its_word_and_changes_nothing() {
     std::fs::write(held.join(".delphi-project"), "damaged").unwrap();
     let (a, b) = (pid('a'), pid('b'));
     let hash = h.workspace("one", &[(&a, "harbour", &h.folder("harbour")), (&b, "held", &held)]);
-    let at = Place { home: &home, uid, only: None };
+    let at = Place { home: &home, uid };
     let bridge = h.bridge();
     let word = |key: &str, start: &dyn Fn(&str) -> Result<String, String>| open(&bridge, &at, key, true, start).unwrap_err();
     let (fine, on_hold) = (format!("{hash}/{a}"), format!("{hash}/{b}"));
@@ -358,7 +357,7 @@ fn spec_138b_22_1_an_older_delphi_opens_no_project_and_can_be_stopped() {
     h.pair();
     let (home, uid, a) = (h.path(), h.uid(), pid('a'));
     let hash = h.workspace("one", &[(&a, "harbour", &h.folder("harbour"))]);
-    let at = Place { home: &home, uid, only: None };
+    let at = Place { home: &home, uid };
     let key = format!("{hash}/{a}");
     let bridge = h.bridge();
     let f = Fake::start(&home, &hash, json!(["read", "control"]), json!(["app.task_cancel"]), json!({}));
@@ -378,7 +377,7 @@ fn spec_151_a_workspace_by_itself_names_no_mission() {
     let h = Home::new();
     let (home, uid) = (h.path(), h.uid());
     let (plain, one) = (h.workspace("notes", &[]), h.workspace("one", &[(&pid('a'), "harbour", &h.folder("harbour"))]));
-    let at = Place { home: &home, uid, only: None };
+    let at = Place { home: &home, uid };
     let bridge = h.bridge();
     let (f, g) = (Fake::start(&home, &plain, json!(["control"]), all_methods(), json!({})), Fake::start(&home, &one, json!(["control"]), all_methods(), json!({})));
     let o = open(&bridge, &at, &format!("{one}/{}", pid('a')), true, &never).unwrap();
@@ -516,7 +515,7 @@ fn spec_151_ac_a6_16_a_folder_past_the_limit_is_read_when_it_is_open_or_waits() 
     let names: Vec<&str> = l.lines.iter().map(|x| x.name.as_str()).collect();
     assert!(names.contains(&"x-open") && names.contains(&"y-waits") && !names.contains(&"z-rest"), "{names:?}");
     assert_eq!((l.lines.len(), l.more), (200, FOLDERS_MAX + 3 - 200));
-    assert_eq!(target(&h.path(), h.uid(), None, &key).map(|t| t.workspace), Ok("x-open".to_string()));
+    assert_eq!(target(&h.path(), h.uid(), &key).map(|t| t.workspace), Ok("x-open".to_string()));
 }
 
 /// §14.6 item 1: the list is read from the file that was checked: a link put in its place between the two is never followed.
@@ -543,4 +542,71 @@ fn spec_151_a_list_is_read_from_the_file_that_was_checked() {
         stop.store(true, Ordering::SeqCst);
         assert_eq!(seen.map(|l| shown(&l)), None);
     });
+}
+
+/// The app's start, in a process of its own, since what is tested is what its environment does: [`crate::launch`] and the first read of the
+/// list, written to the file named. Run by the test below only.
+#[test]
+#[ignore = "run by spec_151_ac_a6_18 in a process of its own"]
+fn a_start_of_the_app() {
+    let Some(out) = std::env::var_os("S13_OUT") else { return };
+    let home = locate::delphi_home().unwrap();
+    let bridge = Bridge::with_keys("9.9.9", Box::new(|| None), Box::new(FileStore::under(&home)));
+    crate::launch(&bridge, std::env::var("S13_TICKET").ok());
+    let mut said = serde_json::to_value(crate::projects_of(&bridge, true, None).unwrap()).unwrap();
+    // "not paired" goes once the app is paired, which is what a ticket is for.
+    for l in said["lines"].as_array_mut().unwrap().iter_mut().filter(|l| l["reason"] == "not_paired") {
+        (l["status"], l["reason"]) = (Value::Null, Value::Null);
+    }
+    said["paired"] = json!(bridge.has_key());
+    std::fs::write(out, said.to_string()).unwrap();
+}
+
+/// AC-A6-18: however the app is opened, with a ticket or without, the list, the counts, the project that opens and the line with the focus
+/// (both are the last pick's) are the same, and without a ticket no process starts. With one the app pairs at the daemon that gave it.
+#[test]
+fn spec_151_ac_a6_18_what_a_terminal_names_changes_nothing_but_whose_ticket_it_is() {
+    let h = Home::new();
+    let [a, b, c] = ["a", "b", "c"].map(|f| h.folder(f));
+    let one = h.workspace("one", &[(&pid('a'), "atlas", &a), (&pid('b'), "site", &b)]);
+    let two = h.workspace("two", &[(&pid('a'), "tides", &c)]);
+    let daemons = [&one, &two].map(|hash| Fake::start(&h.path(), hash, json!(["read"]), all_methods(), opened("x")));
+    remember(&h.path(), &target(&h.path(), h.uid(), &format!("{one}/{}", pid('b'))).unwrap(), "site").unwrap();
+    // The `delphi` the app would ask: it notes that it was run, and names the sockets of the workspace it was asked about.
+    let (exe, ran, out) = (h.t.path().join("delphi"), h.t.path().join("ran"), h.t.path().join("out.json"));
+    let run = h.path().join("run");
+    std::fs::write(&exe, format!("#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$4\" in one) h={one};; two) h={two};; *) h=000000000000;; esac\nprintf '{{\"narrator_socket\":\"%s/%s.narrator.sock\",\"app_socket\":\"%s/%s.app.sock\"}}' '{r}' $h '{r}' $h\n", ran.display(), r = run.display())).unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let start = |workspace: Option<&str>, ticket: bool| -> Value {
+        let _ = (std::fs::remove_file(&out), std::fs::remove_file(&ran), std::fs::remove_file(FileStore::under(&h.path()).path()));
+        let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "projects_tests::a_start_of_the_app", "--ignored"]).env_remove("DELPHI_WORKSPACE").env_remove("S13_TICKET");
+        cmd.env("HOME", h.t.path()).env("DELPHI_HOME", h.path()).env("DELPHI_EXE", &exe).env("S13_OUT", &out);
+        if let Some(w) = workspace {
+            cmd.env("DELPHI_WORKSPACE", w);
+        }
+        if ticket {
+            cmd.env("S13_TICKET", "7a".repeat(32));
+        }
+        assert!(cmd.output().unwrap().status.success());
+        serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap()
+    };
+    let paired_at = || daemons.iter().map(|d| d.asked().iter().filter(|m| *m == "app.pair").count()).collect::<Vec<_>>();
+    let plain = start(None, false);
+    let names: Vec<(&str, u64)> = plain["lines"].as_array().unwrap().iter().map(|l| (l["name"].as_str().unwrap(), l["waiting"].as_u64().unwrap())).collect();
+    assert_eq!((names, &plain["more"], &plain["last"]["name"], &plain["held"], &plain["current"]), (vec![("atlas", 2), ("site", 0), ("tides", 2)], &json!(0), &json!("site"), &json!(true), &Value::Null));
+    for (ticket, workspace, pairs) in [
+        (false, Some(""), None), (false, Some("one"), None), (false, Some("two"), None), (false, Some("unknown"), None),
+        (true, None, None), (true, Some(""), None), (true, Some("one"), Some(0)), (true, Some("two"), Some(1)), (true, Some("unknown"), None),
+    ] {
+        let before = paired_at();
+        let mut said = start(workspace, ticket);
+        let at = format!("DELPHI_WORKSPACE {workspace:?}, ticket: {ticket}");
+        assert_eq!(said["paired"].take(), json!(pairs.is_some()), "{at}");
+        assert_eq!(said, json!({"paired": null, "lines": plain["lines"], "more": plain["more"], "last": plain["last"], "held": plain["held"], "current": plain["current"], "program": plain["program"]}), "{at}");
+        assert_eq!(ran.exists(), ticket, "{at}: a process is started to ask whose ticket it is, and for nothing else");
+        let gained: Vec<usize> = paired_at().iter().zip(before).map(|(now, was)| now - was).collect();
+        assert_eq!(gained, [usize::from(pairs == Some(0)), usize::from(pairs == Some(1))], "{at}: paired where the ticket is from");
+    }
+    assert!(daemons.iter().all(|d| !d.asked().iter().any(|m| m == "app.project_open")), "no project is opened by any of it");
 }

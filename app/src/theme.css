@@ -603,10 +603,10 @@ details.card > summary { cursor: pointer; }
 .ws-opt { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-width: 0; padding: 7px 10px; border: none; border-radius: 6px; background: transparent; color: var(--text); font: 400 13px var(--sans); text-align: left; white-space: nowrap; cursor: pointer; }
 .ws-opt:hover { background: var(--hover); }
 .ws-opt > * { flex: none; }
-/* Only the project's name is shortened; a folder name gives way last, when the name has nothing left to give. */
+/* The name gives way first, alone, until it is as short as it can be; only then the folder text, at its end (spec 151 §18.3 item 1). */
 .ws-opt > .ws-opt-left { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .ws-opt-left > .live-dot { flex: none; }
-.ws-name { flex: 0 1000 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
+.ws-name { flex: 0 1000000 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
 .ws-under { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .ws-status, .ws-last { color: var(--dim); font-size: 12px; }
 .ws-last { padding: 7px 10px; }

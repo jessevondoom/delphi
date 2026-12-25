@@ -23,6 +23,7 @@ test('spec 151 AC-A6-4 one line for each project: its dot, name, what tells it a
   assert.equal((drawn.match(/<button/g) ?? []).length, lines.length, 'a line is one button');
   assert.equal((drawn.match(/aria-current="true"/g) ?? []).length, 1);
   assert.match(drawn, /<span class="ws-name">site<\/span><span class="ws-under">\(clients\)<\/span>/);
+  assert.match(drawn, /title="site \(clients\)"/, 'the whole text is in the hint, whatever is shortened (151 §18.3 item 1)');
   assert.match(drawn, /aria-label="128 waiting on you">128</);
   for (const s of ['stopped unexpectedly', 'on hold', 'folder not found', 'not paired', 'can&#x27;t be read']) assert.ok(drawn.includes(`<span class="ws-status">${s}</span>`), s);
   assert.ok(!/workspace|daemon|started by|\bStop\b|\bStart\b|Copy|Close|\.delphi/i.test(drawn), drawn);

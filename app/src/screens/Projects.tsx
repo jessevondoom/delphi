@@ -37,7 +37,7 @@ export function ProjectLines({ list, open, connected, mac, focus = null, onPick,
       {(list?.lines ?? []).map((l) => {
         const n = keys.get(l.key);
         return (
-          <button key={l.key} type="button" className="ws-opt" data-key={l.key} aria-current={l.key === open ? 'true' : undefined} onClick={() => onPick(l.key)}>
+          <button key={l.key} type="button" className="ws-opt" data-key={l.key} aria-current={l.key === open ? 'true' : undefined} title={l.under ? `${l.name} (${l.under})` : l.name} onClick={() => onPick(l.key)}>
             <span className="ws-opt-left">
               <span className={`live-dot ${lineDot(l, l.key === open, connected)}`} aria-hidden="true" />
               <span className="ws-name">{l.name}</span>
