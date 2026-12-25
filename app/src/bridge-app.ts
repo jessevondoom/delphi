@@ -76,6 +76,7 @@ export function appBridge(): Bridge {
     // (`src-tauri/src/work.rs`).
     connectPlan: (host, action) => invoke<unknown>('work_read', { what: 'connect_plan', arg: { host, action } }).catch(said),
     connectRun: (arg) => invoke<unknown>('work_act', { arg: { act: 'connect_run', ...arg } }).catch(said),
+    connectStatus: () => invoke<unknown>('work_read', { what: 'connect_status', arg: {} }).catch(said),
     // Spec 138b §2.5 H2: the nonce of a drawn item, kept and checked by the bridge (`src-tauri/src/nonce.rs`).
     nonce: (item) => invoke<string>('nonce', { item }).catch(said),
     guardRearm: (item) => invoke<string>('guard_rearm', { item }).catch(said),

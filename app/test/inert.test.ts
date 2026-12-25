@@ -152,7 +152,7 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `connectPlan` and `connectRun` (spec 152, 151 S12e) are the app's bridge's only too: a plan and what a run printed, escaped as every read
   // is (checked below).
   // `cached` (138a K2) is the app cache's first draw, escaped as every read is (`test/cache_138a_k2.test.ts`); the fixture has no cache.
-  const OTHER = ['kind', 'cached', 'needs', 'subscribe', 'onMove', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave', 'workRead', 'workAct', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere', 'notify', 'ratifyPreview', 'ratifyApply', 'connectPlan', 'connectRun'];
+  const OTHER = ['kind', 'cached', 'needs', 'subscribe', 'onMove', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave', 'workRead', 'workAct', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere', 'notify', 'ratifyPreview', 'ratifyApply', 'connectPlan', 'connectRun', 'connectStatus'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -164,7 +164,9 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   for (const r of READS) assertEscaped(leaves(await (gate[r] as (...a: unknown[]) => Promise<unknown>)('x', {})), `the ${r} read`);
   const ratifying = inertBridge({ ...raw, ratifyPreview: reply, ratifyApply: reply } as Bridge);
   assertEscaped(leaves(await ratifying.ratifyPreview!({ kind: 'setting', target: 'x', proposed: 'x' })), 'the ratify preview');
-  const connecting = inertBridge({ ...raw, connectPlan: reply, connectRun: reply } as Bridge);
+  const connecting = inertBridge({ ...raw, connectPlan: reply, connectRun: reply, connectStatus: reply } as Bridge);
+  // Spec 151 S12f: closed words only, taken by `statusOf` (test/status_151_s12f.test.tsx), and escaped all the same.
+  assertEscaped(leaves(await connecting.connectStatus!()), 'the status of the tools');
   assertEscaped(leaves(await connecting.connectPlan!('codex', 'connect')), 'the connect plan');
   assertEscaped(leaves(await connecting.connectRun!({ host: 'codex', action: 'connect', plan_blake3: H, phrase: 'connect codex', nonce: H })), 'the connect run');
   // Events and the connection reach the window through the same gate.

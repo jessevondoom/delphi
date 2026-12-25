@@ -149,6 +149,9 @@ export interface Bridge {
    */
   connectPlan?(host: string, action: ConnectAction): Promise<unknown>;
   connectRun?(arg: ConnectRunArg): Promise<unknown>;
+  /** Spec 151 §18.2: each host's tag with its missing and old parts (`app.connect_status`, `read`), reduced from the method's text by the
+   * native side (`src-tauri/src/work.rs`), which passes none of it on. Called from `screens/Connectors.tsx` alone. */
+  connectStatus?(): Promise<unknown>;
   /** Spec 138b P7: `org.view` (`read`; 026 §7.1): the added bundles, their goals and perspectives, and the open items. A read of a paired
    * key, escaped as every read is; the Org view draws it as text and offers no change (changes stay with `delphi bundle`). */
   org(): Promise<unknown>;
@@ -522,6 +525,7 @@ export function inertBridge(b: Bridge): Bridge {
     // Spec 138b R2: a preview's diff and lines are config text, escaped as every read is; its id and hash are hex and pass unchanged.
     ...(b.connectPlan ? { connectPlan: (h: string, a: ConnectAction) => clean(b.connectPlan!(h, a)) } : {}),
     ...(b.connectRun ? { connectRun: (a: ConnectRunArg) => clean(b.connectRun!(a)) } : {}),
+    ...(b.connectStatus ? { connectStatus: () => clean(b.connectStatus!()) } : {}),
     ...(b.ratifyPreview ? { ratifyPreview: (a: RatifyPreviewArg) => clean(b.ratifyPreview!(a)) } : {}),
     // Spec 138b K1b: a source card's claims, untrusted text, escaped as every other read is (the claims view escapes them again).
     ...(b.sourceClaims ? { sourceClaims: (h: string, c?: string | null) => clean(b.sourceClaims!(h, c)) } : {}),

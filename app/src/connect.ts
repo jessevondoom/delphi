@@ -88,3 +88,32 @@ export function ranOf(reply: unknown, p: ConnectPlan): Ran {
 
 /** The one line kept when a run was sent and its answer never came. */
 export const unsureRun = (host: string): string => unsureWords(`The setup of ${host} may have run`, `Check with delphi connect ${host} --status at a terminal`);
+
+/** The tag words of the Status column (spec 151 §18.2 item 1), by the native side's word for each (`src-tauri/src/work.rs`, `tag_of`). */
+export const STATUS_WORDS = { connected: 'Connected', old: 'Out of date', partly: 'Partly set up', none: 'Not connected', incompatible: 'Not compatible', unknown: 'Not known' } as const;
+const PART_WORDS = { plugin: 'the Delphi plugin', launch: 'the delphi program that the plugin starts', server: 'the Delphi server', section: "Delphi's instructions" } as const;
+type Part = keyof typeof PART_WORDS;
+export type Status = { tag: keyof typeof STATUS_WORDS; missing: Part[]; old: Part[] };
+export const UNKNOWN: Status = { tag: 'unknown', missing: [], old: [] };
+
+/** One host's status from the native side's answer. Only its closed words are taken; anything else, or a cached answer, is not known. */
+export function statusOf(reply: unknown, host: string): Status {
+  const r = reply && typeof reply === 'object' ? (reply as Record<string, unknown>) : {};
+  const mine = Array.isArray(r.hosts) && !r.from_cache ? (r.hosts as Record<string, unknown>[]).filter((h) => h?.host === host) : [];
+  const h = mine.length === 1 ? mine[0]! : {};
+  const parts = (v: unknown): v is Part[] => Array.isArray(v) && v.every((p) => typeof p === 'string' && Object.hasOwn(PART_WORDS, p));
+  if (typeof h.tag !== 'string' || !Object.hasOwn(STATUS_WORDS, h.tag) || !parts(h.missing) || !parts(h.old)) return UNKNOWN;
+  return { tag: h.tag as Status['tag'], missing: h.missing, old: h.old };
+}
+
+/** The tag's hint, in this app's words: which part is missing or old (§18.2 item 2). */
+export function statusHint(s: Status): string {
+  if (s.tag === 'unknown') return 'This app cannot tell what is set up here.';
+  if (s.tag === 'incompatible') return 'The Delphi plugin there is newer than this Delphi. Update Delphi.';
+  const list = (p: Part[]) => p.map((x) => PART_WORDS[x]).join(' and ');
+  const said = [
+    s.missing.length ? `Missing${s.missing.includes('plugin') ? ' or turned off' : ''}: ${list(s.missing)}.` : '',
+    s.old.length ? `Out of date: ${list(s.old)}.` : '',
+  ].filter(Boolean).join(' ');
+  return said || "Delphi's tools are set up in this program.";
+}
