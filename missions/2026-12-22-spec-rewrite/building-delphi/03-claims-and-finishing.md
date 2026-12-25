@@ -479,7 +479,7 @@ stopped unfinished 135 B2 · missing: trailer · delphi forge stops [agent · bu
 
 A builder subagent can stop with its tracker file unset or with no trailer. The parent would then find the gap only in preflight or CI [135/16.1#3]. The stop check asks once.
 
-- **CLAIM-123.** Claude Code's `SubagentStop` event runs `delphi mcp --hook subagent-stop --host claude-code`. The check applies when the subagent's type is the release's builder worker (`delphi:builder`, or its legacy name for one release), or when its `cwd` is a checkout whose branch holds a live claim on this machine. It looks only at the branch the builder worked on, and at no other (decided, not built) [review:g5-d15]. Any other subagent stops freely: a claim is the forge's own signal that a slice is being built, and a worktree alone is not. A main session's `Stop` is never checked, because it stops at every turn the operator reads, and a refusal there would interrupt the operator. That is to be looked at again for headless `delphi run` sessions. [135/16.4#2, 135/16.10#5, 135/16.10#6, 135/16.10#13, 135/16.10#14]
+- **CLAIM-123.** Claude Code's `SubagentStop` event runs `delphi mcp --hook subagent-stop --host claude-code`. The check (old label: T2) applies when the subagent's type is the release's builder worker (`delphi:builder`, or its legacy name for one release), or when its `cwd` is a checkout whose branch holds a live claim on this machine. It looks only at the branch the builder worked on, and at no other (decided, not built) [review:g5-d15]. Any other subagent stops freely: a claim is the forge's own signal that a slice is being built, and a worktree alone is not. A main session's `Stop` is never checked, because it stops at every turn the operator reads, and a refusal there would interrupt the operator. That is to be looked at again for headless `delphi run` sessions. [135/16.4#2, 135/16.10#5, 135/16.10#6, 135/16.10#13, 135/16.10#14]
 - **CLAIM-124.** For the spec and slice of the branch's live claim, the check requires [135/16.4#3]:
   1. **Tracker:** the slice's tracker file exists and its `state` is past `not-built` and `approved` [135/16.4#4].
   2. **Trailer:** at least one commit since the merge base with `origin/main` carries `Implements-Spec: specs/<the claimed spec's file>`. One `git log` reads this, through the finisher's spawn site, inside the 2 s deadline [135/16.4#5].
@@ -491,7 +491,7 @@ A builder subagent can stop with its tracker file unset or with no trailer. The 
   - When something is missing and this subagent has not been refused before, the hook answers with Claude Code's block (`decision: "block"`) and a reason made of fixed words and validated identifiers. The agent id must match `[A-Za-z0-9_-]{1,64}`; any other id skips the check. [135/16.4#8]
   - The refusal is recorded in `local/host-sessions/<tool>-<agent id>.stop`, so the same subagent is never refused twice. [135/16.4#10]
   - The second stop is always allowed, whatever is missing and whether or not a reason is given. So is any stop whose input says `stop_hook_active: true`. [135/16.4#11]
-  - A stop let through while the slice is still unfinished adds one row to `$DELPHI_HOME/forge/stops.jsonl`: `{at, repo, branch, spec, slice, agent_id, missing: [...], reason}`. `reason` is the first line of the subagent's last message that starts with `Blocked:`, flattened, at most 200 characters, stored as agent text, or `null`. A stop that finds the slice finished writes no row (old label: T2), because the file exists to show slices left unfinished and such a row would be noise. [135/16.4#11, 135/18.2#2, 135/18.2#3, 135/18.1#2]
+  - A stop let through while the slice is still unfinished adds one row to `$DELPHI_HOME/forge/stops.jsonl`: `{at, repo, branch, spec, slice, agent_id, missing: [...], reason}`. `reason` is the first line of the subagent's last message that starts with `Blocked:`, flattened, at most 200 characters, stored as agent text, or `null`. A stop that finds the slice finished writes no row, because the file exists to show slices left unfinished and such a row would be noise. [135/16.4#11, 135/18.2#2, 135/18.2#3, 135/18.1#2]
   - `delphi forge stops [--json]` prints the rows, with the reason fenced and labelled agent text. The parent session gets the subagent's report as usual, with nothing added. [135/16.4#11]
 
   The refusal reads, for example [135/16.4#9]:
@@ -520,7 +520,7 @@ These rules are text, kept by review and not by code (prompt-only) [135/20.1#2, 
 
 ## Not built, and why
 
-- **CLAIM-138.** Seats inside the daemon that write code (old label: F3; one writer per slice, picked by family and remaining quota, reviewed by another family and accepted by the builder) are deferred to their own spec. [135/1.1#2, 135/8#4]
+- **CLAIM-138.** Seats inside the daemon that write code (old label: F3; one writer per slice, picked by family and remaining quota, reviewed by another family and accepted by the builder) are deferred to their own spec, which is gated on the experiment (old label: F4) and comes after it. [135/1.1#2, 135/8#4]
 
 ## Acceptance checks
 
