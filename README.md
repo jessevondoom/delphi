@@ -41,6 +41,8 @@ Your library is a folder of plain files, `~/Delphi` unless you choose another. D
 
 It cannot stop an agent from doing in a terminal what you let that tool do.
 
+Copilot keeps a session log with the work and its sources in its own home folder, and shows no option against it. Antigravity keeps its conversations, under `~/.gemini`; whether it has an option against that is not checked yet. Claude Code is told to keep none.
+
 ## How well does it work?
 
 Early, and measured on small tests:
