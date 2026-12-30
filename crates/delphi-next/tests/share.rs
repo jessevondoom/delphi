@@ -486,6 +486,15 @@ fn share_12_start_creates_first_snapshot_and_a_second_library_joins_pulls_and_ve
     assert_eq!(joined1.code, 0, "{}\n{}", joined1.text, joined1.verdict);
     let team1 = delphi_layers::Pins::load(&lib1).unwrap().team.unwrap().dir;
     put(&team1.join("records/followup.md"), "# Follow-up\n\nSecond snapshot.\n");
+    if let Ok(sig) = fs::read(team1.join(delphi_layers::SNAPSHOT_SIG)) {
+        if let Ok(prev) = delphi_xenia::bundle_sig::BundleSig::parse(&sig) {
+            if let Some(ts) = delphi_xenia::time::parse_utc(&prev.signed_at) {
+                while std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64 <= ts {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+        }
+    }
     let published = share::command_with(&ctx(&lib1, &["publish"]), &mut Yes { calls: 0, previews: Vec::new() });
     assert_eq!(published.code, 0, "{}\n{}", published.text, published.verdict);
 
