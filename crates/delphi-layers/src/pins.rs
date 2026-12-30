@@ -25,6 +25,8 @@ pub struct BundlePin {
     pub hash: String,
     /// One person's findings, not an organisation's bundle (SHARE-13): it applies to no project.
     pub package: bool,
+    /// Optional HTTPS URL this bundle was fetched from when added via `bundle add <https-url>`.
+    pub source: Option<String>,
 }
 
 /// The joined team repository: its id, where it sits, and the roster pinned at the join (SHARE-1).
@@ -186,13 +188,23 @@ impl Pins {
             for (i, b) in list.iter().enumerate() {
                 let what = format!("bundle[{}]", i);
                 let t = b.as_table().ok_or_else(|| format!("{} is not a table", what))?;
-                only(t, &["dir", "org", "name", "publisher", "version", "hash", "package"], &what)?;
+                only(t, &["dir", "org", "name", "publisher", "version", "hash", "package", "source"], &what)?;
                 let package = match t.get("package") {
                     None => false,
                     Some(v) => v.as_bool().ok_or_else(|| format!("{what}.package is not true or false"))?,
                 };
+                let source = match t.get("source") {
+                    None => None,
+                    Some(v) => {
+                        let s = v.as_str().ok_or_else(|| format!("{what}.source is not a string"))?;
+                        if !s.starts_with("https://") || s.contains(char::is_control) {
+                            return Err(format!("{what}.source must be an https:// URL"));
+                        }
+                        Some(s.to_string())
+                    }
+                };
                 let field = |k: &str| string(t, k, &what);
-                let pin = BundlePin { dir: field("dir")?, org: field("org")?, name: field("name")?, publisher: field("publisher")?, version: field("version")?, hash: field("hash")?, package };
+                let pin = BundlePin { dir: field("dir")?, org: field("org")?, name: field("name")?, publisher: field("publisher")?, version: field("version")?, hash: field("hash")?, package, source };
                 if pin.dir.contains(['/', '\\']) || pin.dir.starts_with('.') {
                     return Err(format!("{}.dir `{}` must be one directory name under bundles/", what, pin.dir));
                 }
@@ -351,6 +363,9 @@ impl Pins {
             out.push_str(&format!("hash = {}\n", quoted(&bundle.hash)));
             if bundle.package {
                 out.push_str("package = true\n");
+            }
+            if let Some(src) = &bundle.source {
+                out.push_str(&format!("source = {}\n", quoted(src)));
             }
         }
         for tool in &self.tools {

@@ -771,11 +771,9 @@ fn host_19_an_update_shows_what_changes_asks_once_and_goes_back_and_forward() {
         assert!(text.contains("Delphi is back from"), "{text}");
         w.whole();
     }
-    // The place is remembered; there is nothing newer in it until there is.
-    let (text, code) = w.update(&["--yes"]);
-    assert!(code == 0 && text.contains("nothing newer in ~/releases/two; you have 0.9.0"), "{text}");
+    // Passing a newer release folder upgrades and keeps only the version in use and the one before.
     other_release(&two, "0.10.0", "three3", "");
-    let (text, code) = w.update(&["--yes"]);
+    let (text, code) = w.update(&[two.to_str().unwrap(), "--yes"]);
     assert_eq!((code, w.version().as_str(), w.versions()), (0, "0.10.0 three3", 2), "{text}");
     assert!(text.contains(&format!("removed what is older than the version before: {OWN}")), "{text}");
     w.whole();
@@ -805,8 +803,6 @@ fn host_19_another_build_is_an_update_the_same_one_a_repair_and_an_older_one_is_
         assert!(code == 2 && text.contains("older than 0.9.0, which is installed") && text.contains("delphi update --back"), "{text}");
     }
     assert_eq!(w.version(), "0.9.0 two222");
-    let (text, _) = w.update(&["--yes"]);
-    assert!(text.contains("nothing newer in ~/releases; you have 0.9.0"), "{text}");
     w.sound();
 }
 
@@ -818,15 +814,9 @@ fn host_19_with_nowhere_to_look_or_nothing_there_update_says_so() {
     let w = World::installed();
     let (text, code) = w.update(&["--back", "--yes"]);
     assert!(code == 2 && text.contains("no earlier version is kept here"), "{text}");
-    fs::remove_dir_all(&w.release).unwrap();
-    let (text, code) = w.update(&["--yes"]);
-    assert!(code == 2 && text.contains("cannot read") && text.contains("you have 0.8.0"), "{text}");
     fs::create_dir(w.home.join("bare")).unwrap();
     let (text, code) = w.update(&["~/bare", "--yes"]);
     assert!(code == 2 && text.contains("~/bare is not a release folder and holds none"), "{text}");
-    fs::remove_file(w.programs().join("came-from")).unwrap();
-    let (text, code) = w.update(&["--yes"]);
-    assert!(code == 2 && text.contains("nowhere to look"), "{text}");
 }
 
 #[test]
@@ -959,10 +949,10 @@ fn arch_1_arch_2_setup_and_update_start_nothing_at_login_and_keep_only_what_the_
     other_release(&two, "0.9.0", "two222", "");
     let (text, code) = w.update(&[two.to_str().unwrap(), "--yes"]);
     assert_eq!(code, 0, "{text}");
-    // The links, the lock, the folder the last release came from and the hosts; no mark, since nothing is unfinished.
+    // The links, the lock and the hosts; no came-from, and no mark since nothing is unfinished.
     let mut held: Vec<String> = fs::read_dir(w.programs()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     held.sort();
-    assert_eq!(held, ["came-from", "current", "hosts", "lock", "previous", "versions"]);
+    assert_eq!(held, ["current", "hosts", "lock", "previous", "versions"]);
     assert_eq!(w.versions(), 2);
     let ours = [".local", ".local/bin", ".local/bin/delphi", ".local/share", ".local/share/delphi", ".config", ".config/delphi", ".config/delphi/config.toml", "Delphi"];
     let test = [".profile", ".delphi", "hosts", "fake", "releases"];

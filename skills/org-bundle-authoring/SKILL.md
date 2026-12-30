@@ -39,13 +39,13 @@ An organisation bundle is one validated directory (or `.xbundle` archive) carryi
 4. **Respect `LAYER-7` limits honestly.**
    - Today, `LAYER-7` forbids any layer or bundle from changing the charter text, widening a tool scope, pre-approving a tool, adding a hook, command, or executable, stating its own trust, or fetching.
    - Bundles cannot add trigger rows (`SKILL-2`, `LAYER-6`).
-   - A proposed opt-in tool amendment is separate and **not yet in force**. Do not design or advertise a bundle as shipping runnable hooks, commands, or executables.
+   - Optional `[[tools]]` are governed by `LAYER-5`/`LAYER-7`/`LAYER-9`: never pre-approved or auto-run; operators manage opt-in tool pins with `bundle tool list|approve|run|revoke`.
 5. **Handle guidance and agreed decisions cleanly (`LAYER-3`, `LAYER-6`, `LAYER-12`).**
    - Role guidance is displayed after `LAYER-3`'s fixed line, prefixed with `>`, and labelled as neither checked nor measured. View it with `delphi role <id> --added`.
    - `knowledge/agreed.md` holds one decision per line. It is shown after the operator's own decisions under a fixed heading saying it is not the operator's and permits nothing (`LAYER-12`). Where they differ, the operator's decision holds.
 6. **Build, inspect, and pin (`LAYER-8`, `LAYER-9`, `LAYER-13`).**
    - Run `delphi bundle make <folder>` in a terminal. It writes the index, manifest hash, version, and signature into the `.xbundle` file after showing all contents and web addresses and asking for confirmation. Never answer that prompt for the operator.
-   - Install or update with `delphi bundle add <file|folder> [--all]`. This pins origin, publisher key, version, and content hash in `.local/layers.toml`.
+   - Install or update with `delphi bundle add <file|folder|https-url> [--all]` (accepts `.xbundle`, a signed folder, or an `https://` URL to an `.xbundle` or `.tar.gz` archive; refuses `http://` and embedded credentials, and installs the exact previewed in-memory bytes). This pins origin, publisher key, version, and content hash in `.local/layers.toml`.
    - An older version is warned as older; the same version with changed contents is refused; a changed publisher key requires typing `new maker` in place of `yes`. Age never stops a pinned bundle.
    - Remove with `delphi bundle remove <name>` (removes pin first, keeps user records).
    - When two or more bundles are installed, bind each project with `delphi project start --organisation <bundle|none>` (`LAYER-13`).

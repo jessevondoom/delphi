@@ -605,10 +605,17 @@ fn install(ctx: &Ctx, p: &Places, screen: Screen, only: Option<Host>) -> Outcome
     if let Some(h) = only.filter(|_| seen.is_empty()) {
         return fail(2, format!("{} was not found: there is no command `{}`. {UNTOUCHED}", h.name(), h.program()), format!("install {}, then run setup again", h.name()));
     }
+    let origin = match ctx.origin.as_deref() {
+        Some(raw) => match crate::net_fetch::parse_repo_slug(raw) {
+            Ok(slug) => Some(slug),
+            Err(e) => return fail(2, format!("{e}. {UNTOUCHED}"), "pass `--origin <owner/repo>` or omit it for a local install"),
+        },
+        None => None,
+    };
     let mut left_out: Vec<Host> = Vec::new();
     screen.say(format!("Delphi setup, version {}. Nothing changes until you say yes.\n", manifest.version));
     loop {
-        plan(p, screen, &shelf, &seen, &left_out, &id, &from);
+        plan(p, screen, &shelf, &seen, &left_out, &id, &from, origin.as_deref());
         if ctx.yes {
             break;
         }
@@ -627,7 +634,7 @@ fn install(ctx: &Ctx, p: &Places, screen: Screen, only: Option<Host>) -> Outcome
         Ok(g) => g,
         Err(e) => return fail(2, e, "wait until it has finished, then run setup again"),
     };
-    if let Err(e) = place(p, screen, &from, &id, &manifest, &shelf) {
+    if let Err(e) = place(p, screen, &from, &id, &manifest, &shelf, origin.as_deref()) {
         return fail(2, format!("setup stopped: {e}. Claude Code, Copilot CLI and Antigravity were told nothing in this run"), "correct that, then run setup again; it goes on from here");
     }
     let mut troubles: Vec<(Host, String)> = Vec::new();
@@ -650,7 +657,7 @@ fn install(ctx: &Ctx, p: &Places, screen: Screen, only: Option<Host>) -> Outcome
         }
     }
 
-    if let Err(e) = update::remember(p, &from).and_then(|()| update::finish(p, screen)) {
+    if let Err(e) = update::finish(p, screen) {
         return fail(2, format!("setup stopped: {e}"), "correct that, then run setup again; it goes on from here");
     }
 
@@ -673,9 +680,13 @@ fn install(ctx: &Ctx, p: &Places, screen: Screen, only: Option<Host>) -> Outcome
     out
 }
 
-fn plan(p: &Places, screen: Screen, shelf: &Shelf, seen: &[Seen], left_out: &[Host], id: &str, from: &Path) {
+#[allow(clippy::too_many_arguments)]
+fn plan(p: &Places, screen: Screen, shelf: &Shelf, seen: &[Seen], left_out: &[Host], id: &str, from: &Path, origin: Option<&str>) {
     let found: Vec<String> = seen.iter().map(|s| format!("{} {}", s.host.name(), s.version).trim().to_string()).collect();
     screen.say(format!("Found:    {}", if found.is_empty() { "none of Claude Code, Copilot CLI and Antigravity".into() } else { found.join(", ") }));
+    if let Some(repo) = origin {
+        screen.say(format!("Origin:   github.com/{repo}"));
+    }
     let note = match (shelf.kept, shelf.root.exists()) {
         (true, true) => "the one you have; it is kept as it is",
         (true, false) => "named in your settings, but the folder is not there now; setup does not make it",
@@ -740,9 +751,13 @@ fn change(p: &Places, screen: Screen, shelf: &mut Shelf, seen: &[Seen], left_out
 }
 
 /// Everything on our side: the program, its links, the library and the settings.
-fn place(p: &Places, screen: Screen, from: &Path, id: &str, manifest: &Manifest, shelf: &Shelf) -> Result<(), String> {
+fn place(p: &Places, screen: Screen, from: &Path, id: &str, manifest: &Manifest, shelf: &Shelf, origin: Option<&str>) -> Result<(), String> {
     let io = |path: &Path, e: std::io::Error| format!("{}: {e}", p.short(path));
     update::switch(p, id, Some(from), manifest, "to")?;
+    if let Some(repo) = origin {
+        update::write_origin(p, repo)?;
+        screen.say(format!("  done     origin recorded as github.com/{repo}"));
+    }
     screen.say(format!("  done     the program is in {}", p.short(&p.programs())));
     let bin = p.command();
     std::fs::create_dir_all(bin.parent().unwrap_or(&p.home)).map_err(|e| io(&bin, e))?;
@@ -1036,7 +1051,7 @@ fn remove_program(p: &Places, ours: bool) -> Result<Vec<PathBuf>, String> {
             gone(&entry.path(), std::fs::remove_dir_all(entry.path()))?;
         }
     }
-    for file in [p.record(), p.came_from(), p.unfinished(), p.lock_file()] {
+    for file in [p.record(), p.origin(), p.came_from(), p.unfinished(), p.lock_file()] {
         gone(&file, std::fs::remove_file(&file))?;
     }
     if ours {

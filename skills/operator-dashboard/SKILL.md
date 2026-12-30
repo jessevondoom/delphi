@@ -34,7 +34,7 @@ The page is never a condition. An answer given in the session counts as much.
 
 When more than one review is open, or a question waits too, give the dashboard and not a list of links: `delphi spec review --dashboard --open`.
 
-A worker with no shell hands its notes to the session that started it. With no browser, as on a remote computer, run the command of step 3 with `--text`: it prints the same items and notes, and writes nothing. Show them and ask about at most five at a time in the session, or make the page and say where it is.
+A worker with no shell hands its notes to the session that started it. With no browser, on a remote computer, or when the operator is connected through Remote Control (mobile or a secondary browser that cannot open host `file://` pages), run the command of step 3 with `--text` instead of `--open` or `--wait`: it prints the same items and notes, and writes nothing. Show them and ask about at most five at a time in the session, or make the page and say where it is.
 
 ## The notes
 A JSON file. An item's name is the rule's id, or its heading after those above it (`Fees > Late payment`), or `Opening` for the text before the first heading.

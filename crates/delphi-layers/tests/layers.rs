@@ -868,7 +868,7 @@ fn layer_3_a_line_of_only_a_non_breaking_space_makes_no_heading() {
 #[test]
 fn layer_3_layer_10_a_second_bundle_of_one_name_does_not_hide_what_the_first_refused() {
     let source = |at: &str, status: Status| Source { layer: Layer::Org, label: "acme".into(), detail: format!("bundles/{at}"), dir: PathBuf::new(), signer: None, hash: None, status };
-    let pin = |dir: &str| BundlePin { dir: dir.into(), org: "acme".into(), name: "acme".into(), publisher: "did:key:x".into(), version: "1.0.0".into(), hash: "blake3:x".into(), package: false };
+    let pin = |dir: &str| BundlePin { dir: dir.into(), org: "acme".into(), name: "acme".into(), publisher: "did:key:x".into(), version: "1.0.0".into(), hash: "blake3:x".into(), package: false, source: None };
     let mut l = Loaded::default();
     l.pins.bundles = vec![pin("acme@11111111"), pin("acme@22222222")];
     l.sources = vec![source("acme@11111111", Status::Served), source("acme@22222222", Status::Skipped("another bundle in use is already named `acme`".into()))];
@@ -990,7 +990,7 @@ fn layer_4_rewrite_team_off_rewrites_only_unambiguous_legacy_entries_and_dedupli
     // When a bundle of the same name is already pinned, the entry belongs to the bundle and is not rewritten.
     let mut with_bundle = Pins {
         team: Some(TeamPin { id: "trust-team".into(), dir: PathBuf::from("team"), roster: vec!["did:key:x".into()], accepted_head: None }),
-        bundles: vec![BundlePin { dir: "trust-team@00000000".into(), org: "trust-team".into(), name: "trust-team".into(), publisher: "did:key:y".into(), version: "1.0.0".into(), hash: format!("blake3:{}", "0".repeat(64)), package: false }],
+        bundles: vec![BundlePin { dir: "trust-team@00000000".into(), org: "trust-team".into(), name: "trust-team".into(), publisher: "did:key:y".into(), version: "1.0.0".into(), hash: format!("blake3:{}", "0".repeat(64)), package: false, source: None }],
         off: vec!["trust-team".into(), "trust-team:press".into()],
         ..Default::default()
     };

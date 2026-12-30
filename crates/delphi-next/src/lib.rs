@@ -41,6 +41,7 @@ pub mod mcp;
 mod md_links;
 pub mod messaging;
 pub mod names;
+pub mod net_fetch;
 pub mod numbers;
 mod old_words;
 pub mod offered;
